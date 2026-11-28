@@ -119,3 +119,26 @@ def test_a_company_held_under_a_gleif_id_is_enriched_too(it_db, tmp_path):
     stmt = it_db.run_sql(f"SELECT code, source_url FROM {TYPE} WHERE entity_id = 'lei:2138007AJRLHRVQZLD07'")
     assert [(r["code"], r["source_url"]) for r in stmt] == [
         ("70100", "https://find-and-update.company-information.service.gov.uk/company/05334698")]
+
+
+def test_the_register_does_not_rename_a_company_a_more_credible_source_named(it_db, tmp_path):
+    """Findings item 165, the sibling writer: EDGAR (98) named the company; the
+    register's company data (97) refreshes everything else, its own name joins
+    the aliases beside the previous names — and a company nobody named better
+    takes the register's name as before. A second import changes nothing."""
+    from app.scraper.basic_company_data import import_basic_company_data
+
+    it_db.run_command("CREATE (:Entity {id:'gb-coh:09446231', companies_house_id:'09446231', name:'Monzo Bank Ltd', "
+                      "name_normalized:'monzo bank', name_credibility:98, aliases:['Monzo'], sec_cik:'0000000001'})")
+    it_db.run_command("CREATE (:Entity {id:'gb-coh:05334698', companies_house_id:'05334698', name:'Fevertree', "
+                      "name_credibility:80})")
+    for _ in range(2):
+        import_basic_company_data(_basic_zip(tmp_path), 97)
+        [m] = it_db.run_sql("SELECT name, name_credibility, aliases, search_text, incorporated_on FROM Entity "
+                            "WHERE id = 'gb-coh:09446231'")
+        assert (m["name"], m["name_credibility"]) == ("Monzo Bank Ltd", 98)
+        assert list(m["aliases"]) == ["Monzo", "MONZO BANK LIMITED", "MONDO LTD"]
+        assert "Monzo Bank Ltd" in m["search_text"] and "MONZO BANK LIMITED" in m["search_text"]
+        assert m["incorporated_on"] == "2015-02-24"            # the record's other fields are written
+        [f] = it_db.run_sql("SELECT name, name_credibility FROM Entity WHERE id = 'gb-coh:05334698'")
+        assert (f["name"], f["name_credibility"]) == ("FEVERTREE DRINKS PLC", 97)

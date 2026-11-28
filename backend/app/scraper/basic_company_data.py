@@ -49,7 +49,7 @@ from typing import IO, Iterator
 from app import addresses
 from app.scraper.bulk_import import (
     _drop_secondary_indexes, _flush_script, _now_iso, _ProgressBar,
-    _rebuild_indexes,
+    _rebuild_indexes, keep_better_names,
 )
 from app import former_names
 from app.industry import parse_uk_sic, sync_uk_sic
@@ -245,6 +245,7 @@ class _UpdateBatch:
     def __init__(self, batch_size: int = 400):
         self._batch = batch_size
         self._buf: list[tuple[str, dict]] = []
+        self.names_kept = 0
 
     def update(self, node_id: str, props: dict) -> None:
         self._buf.append((node_id, props))
@@ -254,8 +255,12 @@ class _UpdateBatch:
     def flush(self) -> None:
         if not self._buf:
             return
+        # the register names its own companies — unless a more credible source
+        # did (EDGAR's name on Unilever PLC): the scrape's rule (findings item 165)
+        rows, kept = keep_better_names(self._buf)
+        self.names_kept += kept
         stmts, params = [], {}
-        for k, (node_id, props) in enumerate(self._buf):
+        for k, (node_id, props) in enumerate(rows):
             sets = []
             for name, val in props.items():
                 pk = f"{name}__{k}"

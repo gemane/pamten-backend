@@ -412,3 +412,25 @@ class TestSurvivorLookup:
             assert _survivors_by_number(page=2) == {"00000002": ["lei:X", "lei:Y"],
                                                      "00000003": ["lei:Z"]}
         assert sum("ORDER BY" in q for q in queries) == 3
+
+
+def test_the_company_data_keeps_a_name_a_more_credible_source_gave(monkeypatch):
+    # findings item 165, the sibling writer: EDGAR (98) named Unilever PLC; the
+    # register's company data (97) wrote its own spelling back on every import
+    from unittest.mock import patch
+    from app.scraper import basic_company_data, bulk_import
+    held = {"gb-coh:00041424": {"name": "UNILEVER PLC", "cred": 98, "aliases": []}}
+    monkeypatch.setattr(bulk_import, "_held_names", lambda ids, above: held)
+    flushed = []
+    with patch.object(basic_company_data, "_flush_script", side_effect=lambda script, params: flushed.append(params)):
+        batch = basic_company_data._UpdateBatch()
+        batch.update("gb-coh:00041424", {"name": "UNILEVER PUBLIC LIMITED COMPANY", "name_credibility": 97,
+                                         "search_text": "UNILEVER PUBLIC LIMITED COMPANY LEVER BROTHERS",
+                                         "aliases": ["LEVER BROTHERS"]})
+        batch.update("gb-coh:00000002", {"name": "WIENERBERGER LTD", "name_credibility": 97})
+        batch.flush()
+    params = flushed[0]
+    assert params["name__0"] == "UNILEVER PLC" and params["name_credibility__0"] == 98
+    assert params["aliases__0"] == ["UNILEVER PUBLIC LIMITED COMPANY", "LEVER BROTHERS"]
+    assert params["name__1"] == "WIENERBERGER LTD"
+    assert batch.names_kept == 1

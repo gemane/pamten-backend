@@ -153,6 +153,64 @@ class _DiskMap:
         self.close()
 
 
+def keep_better_name(node_id: str, props: dict, held: dict[str, dict]) -> bool:
+    """The scrape's rule for a name, applied to one bulk row (findings item 165,
+    the user 2026-11-28): a register's name replaces a node's name only when it
+    is at least as credible (`graph_writer._take_register_name`). An EDGAR
+    scrape (98) names a company GLEIF (92) created — and GLEIF's nightly delta,
+    which writes what it reads, put its legal name back: after one night "Sony
+    Group Corp" read "ソニーグループ株式会社" and 45 more filers had changed
+    names, until their next scrape changed them again. The more credible name
+    stays; the incoming name joins the aliases (with those the row brings), and
+    both stay searchable. A row that states no credibility never replaces a
+    name that has one. ``props`` is changed in place; True when the name was
+    kept. ``held``: {node id: {name, cred, aliases}} of the nodes as stored."""
+    was = held.get(node_id)
+    if not was or not props.get("name") or was["name"] == props["name"] \
+            or (was["cred"] or 0) <= (props.get("name_credibility") or 0):
+        return False
+    from app.scraper.graph_writer import _merge_aliases
+    incoming = props["name"]
+    props["aliases"] = _merge_aliases(was["aliases"], [incoming, *(props.get("aliases") or [])], was["name"])
+    props["search_text"] = " ".join(p for p in (was["name"], *was["aliases"], props.get("search_text")) if p)
+    props["name"], props["name_normalized"], props["name_credibility"] = (
+        was["name"], normalize_entity_name(was["name"]), was["cred"])
+    props["is_nominee"] = is_nominee_name(was["name"])
+    return True
+
+
+def _held_names(ids: list[str], above: int) -> dict[str, dict]:
+    """{node id: {name, cred, aliases}} of those of ``ids`` whose stored name is
+    more credible than ``above`` — one read by the unique id index."""
+    from app.db.arcadedb import run_sql
+    return {r["id"]: {"name": r["name"], "cred": r["name_credibility"], "aliases": r.get("aliases") or []}
+            for r in run_sql("SELECT id, name, name_credibility, aliases FROM Entity "
+                             "WHERE id IN :ids AND name_credibility > :c", {"ids": ids, "c": above}) or []
+            if r.get("name")}
+
+
+def keep_better_names(rows: list[tuple[str, dict]]) -> tuple[list[tuple[str, dict]], int]:
+    """`keep_better_name` for a batch of Entity rows about to be written — the
+    rule for EVERY bulk writer, not for the importer that happened to be caught
+    (GLEIF's; its succession pass, the Companies House company data and the BODS
+    import set a name the same way). One indexed read of the batch's own ids,
+    and only of the rows that bring a name; the rows a name is kept on are
+    copies, the caller's stay as given. Returns (rows, how many names kept)."""
+    named = [(i, p) for i, p in rows if p.get("name")]
+    if not named:
+        return rows, 0
+    held = _held_names([i for i, _ in named], min((p.get("name_credibility") or 0) for _, p in named))
+    if not held:
+        return rows, 0
+    out, kept = [], 0
+    for node_id, props in rows:
+        if node_id in held:
+            props = dict(props)
+            kept += keep_better_name(node_id, props, held)
+        out.append((node_id, props))
+    return out, kept
+
+
 class _BatchWriter:
     """
     Buffers BODS node upserts and edge creates, flushing them to ArcadeDB in
@@ -174,6 +232,7 @@ class _BatchWriter:
         self._edges:    list[tuple] = []   # (etype, from_label, from_id, to_label, to_id, props)
         self._claims:   list[dict] = []    # per-source assertions behind those edges
         self._pending = 0
+        self.names_kept = 0            # names a more credible source gave, kept (item 165)
 
     def _claim(self, kind: str, from_id: str, to_id: str, props: dict) -> None:
         """Record what this source asserts, alongside the edge itself.
@@ -248,7 +307,9 @@ class _BatchWriter:
             self.flush()
 
     def flush(self) -> None:
-        self._flush_nodes("Entity", self._entities)
+        entities, kept = keep_better_names(self._entities)
+        self.names_kept += kept
+        self._flush_nodes("Entity", entities)
         self._flush_nodes("Person", self._persons)
         self._flush_edges()
         self._flush_claims()

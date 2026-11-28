@@ -114,3 +114,26 @@ def test_the_curated_import_writes_only_the_successions_touching_it(it_db, tmp_p
     ids = {r["id"] for r in it_db.run_sql("SELECT id FROM Entity WHERE id LIKE 'lei:%'")}
     assert ids == {"lei:XCORPLEI000000000002", "lei:TWITTERLEI0000000001"}      # no Other Ltd pair
     assert it_db.run_sql("SELECT count(*) AS n FROM SUCCEEDED_BY")[0]["n"] == 1
+
+
+def test_a_succession_does_not_rename_an_end_a_more_credible_source_named(it_db, tmp_path):
+    """Findings item 165, the sibling writer: the succession pass names both ends
+    from GLEIF's records and states no credibility — it never replaces a name
+    that has one (EDGAR's on a filer), and still names a node nobody named."""
+    from app.scraper.gleif_succession import import_lei_cdf_succession
+
+    it_db.run_command("CREATE (:Source {id: 'gleif-src', name: 'GLEIF', type: 'register'})")
+    it_db.run_command("CREATE (:Entity {id: 'lei:XCORPLEI000000000002', lei_id: 'XCORPLEI000000000002', "
+                      "name: 'X Corp', name_normalized: 'x', name_credibility: 98, aliases: ['Twitter']})")
+    it_db.run_command("CREATE (:Entity {id: 'lei:TWITTERLEI0000000001', lei_id: 'TWITTERLEI0000000001'})")
+
+    import_lei_cdf_succession(_lei_cdf_zip(tmp_path), "gleif-src", 92)
+
+    [x] = it_db.run_sql("SELECT name, name_credibility, aliases FROM Entity WHERE id = 'lei:XCORPLEI000000000002'")
+    assert (x["name"], x["name_credibility"]) == ("X Corp", 98)
+    assert list(x["aliases"]) == ["Twitter", "X Corp."]
+    [t] = it_db.run_sql("SELECT name FROM Entity WHERE id = 'lei:TWITTERLEI0000000001'")
+    assert t["name"] == "Twitter, Inc."
+    edges = it_db.run_command("MATCH (:Entity {id:'lei:TWITTERLEI0000000001'})-[r:SUCCEEDED_BY]->"
+                              "(:Entity {id:'lei:XCORPLEI000000000002'}) RETURN count(r) AS n")
+    assert edges[0]["n"] == 1

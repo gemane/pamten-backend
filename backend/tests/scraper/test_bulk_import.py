@@ -500,3 +500,114 @@ class TestAStatedEndStands:
     def test_a_record_that_states_its_end_is_not_active(self):
         _, params = self._bound({"name": "ALTABA INC.", "active": True, "dissolved_on": "2019-10-04"})
         assert params["active__0"] is False
+
+
+class TestKeepBetterName:
+    """`keep_better_name` (findings item 165): a bulk write follows the scrape's
+    rule — a register's name replaces a node's name only when it is at least as
+    credible. The nightly delta renamed 46 EDGAR filers on 2026-11-27."""
+    SONY = "lei:529900R5WX9N2OI2N910"
+
+    def _props(self, cred=92):
+        return {"name": "ソニーグループ株式会社", "name_normalized": "ソニーグループ株式会社", "name_credibility": cred,
+                "search_text": "ソニーグループ株式会社 Sony Group Corporation 0104-01-045521", "is_nominee": False}
+
+    def _held(self, cred=98, name="Sony Group Corp"):
+        return {self.SONY: {"name": name, "cred": cred, "aliases": ["Sony Corp"]}}
+
+    def test_the_more_credible_name_stays_and_gleif_s_becomes_an_alias(self):
+        from app.scraper.bulk_import import keep_better_name
+        props = self._props()
+        assert keep_better_name(self.SONY, props, self._held()) is True
+        from app.scraper.mapper import normalize_entity_name
+        assert (props["name"], props["name_credibility"]) == ("Sony Group Corp", 98)
+        assert props["name_normalized"] == normalize_entity_name("Sony Group Corp")
+        assert props["aliases"] == ["Sony Corp", "ソニーグループ株式会社"]
+        # both names, the old aliases and GLEIF's own tokens stay findable
+        for token in ("Sony Group Corp", "Sony Corp", "ソニーグループ株式会社", "0104-01-045521"):
+            assert token in props["search_text"]
+
+    def test_a_name_of_the_same_credibility_is_replaced_as_a_scrape_would(self):
+        from app.scraper.bulk_import import keep_better_name
+        props = self._props(cred=92)
+        assert keep_better_name(self.SONY, props, self._held(cred=92)) is False
+        assert props["name"] == "ソニーグループ株式会社" and "aliases" not in props
+
+    def test_an_unchecked_gleif_record_does_not_beat_a_name_gleif_itself_would(self):
+        # ENTITY_SUPPLIED_ONLY scores 82: a held GLEIF-grade name (92) stays
+        from app.scraper.bulk_import import keep_better_name
+        props = self._props(cred=82)
+        assert keep_better_name(self.SONY, props, self._held(cred=92)) is True
+        assert props["name"] == "Sony Group Corp"
+
+    def test_the_same_name_and_an_unknown_node_are_left_alone(self):
+        from app.scraper.bulk_import import keep_better_name
+        props = self._props()
+        assert keep_better_name(self.SONY, props, self._held(name="ソニーグループ株式会社")) is False
+        assert keep_better_name("lei:OTHER", props, self._held()) is False
+        assert "aliases" not in props and props["name_credibility"] == 92
+
+    def test_the_aliases_the_row_brings_are_kept(self):
+        # Companies House's company data brings the previous names as aliases
+        from app.scraper.bulk_import import keep_better_name
+        props = {**self._props(cred=97), "aliases": ["Sony Kabushiki Kaisha"]}
+        assert keep_better_name(self.SONY, props, self._held()) is True
+        assert props["aliases"] == ["Sony Corp", "ソニーグループ株式会社", "Sony Kabushiki Kaisha"]
+
+    def test_a_row_that_states_no_credibility_never_replaces_a_name_that_has_one(self):
+        # the GLEIF succession pass names both ends of a succession and states none
+        from app.scraper.bulk_import import keep_better_name
+        props = {"lei_id": "529900R5WX9N2OI2N910", "name": "ソニーグループ株式会社", "search_text": "ソニーグループ株式会社"}
+        assert keep_better_name(self.SONY, props, self._held(cred=92)) is True
+        assert (props["name"], props["name_credibility"]) == ("Sony Group Corp", 92)
+
+    def test_a_row_without_a_name_is_left_alone(self):
+        from app.scraper.bulk_import import keep_better_name
+        props = {"lei_id": "529900R5WX9N2OI2N910"}
+        assert keep_better_name(self.SONY, props, self._held()) is False and props == {"lei_id": "529900R5WX9N2OI2N910"}
+
+
+class TestTheWriterKeepsBetterNames:
+    """The rule sits in the writer, so every importer that queues a name gets it
+    (findings item 165): GLEIF's entities and delta, its succession pass, the
+    UK PSC and BODS imports — and the Companies House company data's own writer."""
+    SONY = "lei:529900R5WX9N2OI2N910"
+    HELD = {SONY: {"name": "Sony Group Corp", "cred": 98, "aliases": ["Sony Corp"]}}
+
+    def _flush(self, monkeypatch, rows, held):
+        from app.scraper import bulk_import
+        asked: list = []
+        monkeypatch.setattr(bulk_import, "_held_names", lambda ids, above: asked.append((ids, above)) or held)
+        flushes: list = []
+        with patch("app.scraper.bulk_import.run_sqlscript",
+                   side_effect=lambda script, params=None: flushes.append(params)):
+            b = bulk_import._BatchWriter(batch_size=100)
+            for node_id, props in rows:
+                b.entity(node_id, props)
+            b.flush()
+        return b, asked, flushes
+
+    @pytest.mark.usefixtures("fake_arcadedb")
+    def test_a_flush_writes_the_held_name_and_counts_it(self, monkeypatch):
+        gleif = {"name": "ソニーグループ株式会社", "name_credibility": 92, "search_text": "ソニーグループ株式会社"}
+        rows = [(self.SONY, gleif), ("lei:OTHER", {"name": "NEWS CORP", "name_credibility": 92}),
+                ("lei:BARE", {"lei_id": "BARE"})]
+        b, asked, flushes = self._flush(monkeypatch, rows, self.HELD)
+        assert asked == [([self.SONY, "lei:OTHER"], 92)]          # only the rows that bring a name, one read
+        params = flushes[0]
+        assert params["name__0"] == "Sony Group Corp" and params["name_credibility__0"] == 98
+        assert params["aliases__0"] == ["Sony Corp", "ソニーグループ株式会社"]
+        assert params["name__1"] == "NEWS CORP"
+        assert b.names_kept == 1
+        assert gleif["name"] == "ソニーグループ株式会社"            # the caller's row is not changed
+
+    @pytest.mark.usefixtures("fake_arcadedb")
+    def test_no_named_row_no_read(self, monkeypatch):
+        b, asked, _ = self._flush(monkeypatch, [("lei:BARE", {"lei_id": "BARE"})], self.HELD)
+        assert asked == [] and b.names_kept == 0
+
+    @pytest.mark.usefixtures("fake_arcadedb")
+    def test_the_floor_is_the_lowest_credibility_in_the_batch(self, monkeypatch):
+        rows = [("a", {"name": "A", "name_credibility": 97}), ("b", {"name": "B"})]
+        _, asked, _ = self._flush(monkeypatch, rows, {})
+        assert asked == [(["a", "b"], 0)]
