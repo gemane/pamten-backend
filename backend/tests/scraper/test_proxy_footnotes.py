@@ -1,0 +1,379 @@
+"""The footnote reader's storage, checks and model gate (app/scraper/proxy_footnotes.py).
+
+The model proposes, code checks: every test here is about what the code lets
+through — the model itself is a stub.
+"""
+import json
+
+import pytest
+
+from app.scraper import footnote_model, proxy_footnotes as pf
+
+URL = "https://www.sec.gov/Archives/edgar/data/1319161/000119312526012345/d1def14a.htm"
+
+HTML = """<html><body>
+<p>The following table sets forth beneficial ownership as of January 6, 2026.</p>
+<table>
+<tr><th>Name of Beneficial Owner</th><th>Shares of Class B Common Stock</th><th>Percent of Class B</th></tr>
+<tr><td>AI Entertainment Holdings LLC (2)</td><td>372,000,000</td><td>99.3%</td></tr>
+<tr><td>Entertainment Holdings II LLC (2)</td><td>125,000,000</td><td>33.3%</td></tr>
+<tr><td>Len Blavatnik (12)</td><td>374,000,000</td><td>99.8%</td></tr>
+<tr><td>Small Holder LP</td><td>1,000</td><td>1.0%</td></tr>
+</table>
+<p>(2) EH is a wholly-owned subsidiary of AIEH. Shares of Class B Common Stock directly owned by EH are
+included in the number of shares of Class B Common Stock beneficially owned by AIEH.</p>
+<p>(12) Represents shares held by entities over which Len Blavatnik either exercises or may be deemed to
+exercise direct or indirect control as of the date of this proxy statement.</p>
+</body></html>"""
+
+ROWS = [{"name": "AI Entertainment Holdings LLC", "stake_pct": 99.3, "share_class": "Class B"},
+        {"name": "Entertainment Holdings II LLC", "stake_pct": 33.3, "share_class": "Class B"},
+        {"name": "Len Blavatnik", "stake_pct": 99.8, "share_class": "Class B"},
+        {"name": "Small Holder LP", "stake_pct": 1.0, "share_class": "Class B"}]
+QUOTE = ("Shares of Class B Common Stock directly owned by EH are included in the number of shares of "
+         "Class B Common Stock beneficially owned by AIEH.")
+CONTROL = "Represents shares held by entities over which Len Blavatnik either exercises or may be deemed to exercise"
+
+
+@pytest.fixture
+def bucket(monkeypatch):
+    """An object store in memory."""
+    store: dict[str, bytes] = {}
+    monkeypatch.setattr(pf.objectstore, "enabled", lambda: True)
+    monkeypatch.setattr(pf.objectstore, "get", lambda key: store.get(key))
+    monkeypatch.setattr(pf.objectstore, "put", lambda key, data, content_type="": store.__setitem__(key, data) or True)
+    monkeypatch.setattr(pf, "_kept", set())
+    return store
+
+
+def _record(**over):
+    tables, notes = pf.extract(HTML)
+    return {"v": pf.RECORD_VERSION, "url": URL, "rows": ROWS, "tables": tables, "notes": notes, "answers": [], **over}
+
+
+def _group():
+    [g] = pf.over_100(ROWS)
+    return g
+
+
+def _relation(**over):
+    return {"inner": "Entertainment Holdings II LLC", "outer": "AI Entertainment Holdings LLC", "extent": "full",
+            "basis": "stated", "quote": QUOTE, **over}
+
+
+class TestWhichModelMaySpeak:
+    @pytest.mark.parametrize("model, ok", [
+        ("claude-fable-5-2", True), ("claude-mythos-5-2", True), ("claude-opus-5-5", True),
+        ("claude-opus-5", False), ("claude-opus-4-8", False), ("claude-sonnet-5-5", False), ("claude-haiku-5-5", False),
+        ("gpt-9", False), ("claude-opus-5-5-20260401", False), ("", False), (None, False),
+    ])
+    def test_the_minimum_is_opus_5_5(self, model, ok):
+        assert pf.meets_minimum(model, "claude-opus-5-5") is ok
+
+    def test_a_family_outranks_a_version(self):
+        assert pf.model_rank("claude-fable-5") > pf.model_rank("claude-opus-5-5") > pf.model_rank("claude-sonnet-5-5")
+
+    def test_a_minimum_that_is_no_model_admits_nobody(self):
+        assert pf.meets_minimum("claude-fable-5-2", "the-best-one") is False
+
+
+class TestTheRecord:
+    def test_the_key_is_the_filing(self):
+        assert pf.key_for(URL) == "footnotes/0001319161/000119312526012345.json"
+        assert pf.key_for("https://example.com/x.htm") is None and pf.key_for(None) is None
+
+    def test_the_tables_and_the_text_after_them_are_kept_apart(self):
+        tables, notes = pf.extract(HTML)
+        assert "AI Entertainment Holdings LLC (2) | 372,000,000 | 99.3%" in tables
+        assert "wholly-owned subsidiary of AIEH" in notes and "372,000,000" not in notes
+        assert "wholly-owned" not in tables
+
+    def test_a_filing_without_a_table_keeps_nothing(self, bucket):
+        assert pf.extract("<html><body><p>No table here.</p></body></html>") == ("", "")
+        assert pf.keep({"url": URL}, "<html><body><p>No table here.</p></body></html>") is None and not bucket
+
+    def test_every_table_is_kept_once(self, bucket):
+        rec = pf.keep({"url": URL, "form": "DEF 14A", "date": "2026-01-20"}, HTML)
+        assert rec["form"] == "DEF 14A" and rec["filed"] == "2026-01-20" and rec["answers"] == []
+        assert [r["name"] for r in rec["rows"]][:2] == ["AI Entertainment Holdings LLC", "Entertainment Holdings II LLC"]
+        stored = json.loads(bucket[pf.key_for(URL)])
+        assert "wholly-owned subsidiary of AIEH" in stored["notes"]
+        before = dict(bucket)
+        assert pf.keep({"url": URL}, HTML) is None and bucket == before       # the same process: not even read again
+
+    def test_a_record_in_the_bucket_is_not_rewritten(self, bucket):
+        bucket[pf.key_for(URL)] = json.dumps(_record(answers=[{"model": "claude-opus-5-5"}])).encode()
+        before = dict(bucket)
+        assert pf.keep({"url": URL}, HTML)["answers"] == [{"model": "claude-opus-5-5"}] and bucket == before
+
+    def test_a_new_record_version_keeps_the_answers(self, bucket):
+        bucket[pf.key_for(URL)] = json.dumps({"v": 0, "url": URL, "answers": [{"model": "claude-opus-5-5"}]}).encode()
+        rec = pf.keep({"url": URL}, HTML)
+        assert rec["v"] == pf.RECORD_VERSION and rec["answers"] == [{"model": "claude-opus-5-5"}] and rec["notes"]
+
+    def test_the_store_off_keeps_nothing(self, bucket, monkeypatch):
+        monkeypatch.setattr(pf.objectstore, "enabled", lambda: False)
+        assert pf.keep({"url": URL}, HTML) is None and not bucket
+
+    def test_the_table_pass_survives_a_failing_copy(self, monkeypatch):
+        from app.scraper import sec_writer
+        monkeypatch.setattr(pf, "keep", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("bucket down")))
+        sec_writer._keep_footnotes({"url": URL}, HTML)                        # no raise
+
+
+class TestOver100:
+    def test_a_class_over_100_is_asked_about_largest_row_first(self):
+        assert pf.over_100(ROWS) == [{"share_class": "Class B", "sum": 232.4, "rows": [
+            ("Len Blavatnik", 99.8), ("AI Entertainment Holdings LLC", 99.3), ("Entertainment Holdings II LLC", 33.3)]}]
+
+    def test_under_100_a_single_row_and_other_classes_are_not(self):
+        assert pf.over_100([{"name": "A", "stake_pct": 60.0, "share_class": None},
+                            {"name": "B", "stake_pct": 30.0, "share_class": None}]) == []
+        assert pf.over_100([{"name": "A", "stake_pct": 100.0, "share_class": "Class A"},
+                            {"name": "B", "stake_pct": 90.0, "share_class": "Class B"}]) == []
+
+    def test_rows_of_one_percent_are_the_writers_block_already(self):
+        # Molson's two family companies, 50.0 each beside 30: the writer leaves both out
+        rows = [{"name": "X Corp", "stake_pct": 60.0, "share_class": None}, {"name": "Y Corp", "stake_pct": 60.0, "share_class": None},
+                {"name": "Z Corp", "stake_pct": 30.0, "share_class": None}]
+        assert pf.over_100(rows) == []
+        # … one company among people (Skydance): the company's row is written, and is one row under 100
+        rows[1]["name"] = "David Ellison"
+        assert pf.over_100(rows) == []
+
+
+class TestTheCheck:
+    def test_a_quoted_relation_between_two_rows_stands(self):
+        good, bad = pf.check({"relations": [_relation()]}, _group(), _record())
+        assert bad == [] and good == [{"inner": "Entertainment Holdings II LLC", "outer": "AI Entertainment Holdings LLC",
+                                       "extent": "full", "basis": "stated", "quote": QUOTE}]
+
+    def test_a_quote_may_break_lines_where_the_filing_does(self):
+        good, _ = pf.check({"relations": [_relation(quote=QUOTE.replace("included in", "included\n  in"))]}, _group(), _record())
+        assert len(good) == 1
+
+    @pytest.mark.parametrize("change, why", [
+        ({"quote": "AI Entertainment Holdings LLC (2) | 372,000,000 | 99.3%"}, "quote"),      # a table row proves nothing
+        ({"quote": "Shares directly owned by EH are included in AIEH's number."}, "quote"),   # a paraphrase
+        ({"quote": "EH is a"}, "quote"),                                                      # too short to mean anything
+        ({"inner": "Access Industries"}, "no row"),
+        ({"outer": "Small Holder LP"}, "no row"),                                             # a row, but not one in question
+        ({"outer": "Entertainment Holdings II LLC"}, "itself"),
+        ({"extent": "mostly"}, "extent"),
+        ({"basis": "guessed"}, "basis"),
+    ])
+    def test_what_does_not_stand(self, change, why):
+        good, bad = pf.check({"relations": [_relation(**change)]}, _group(), _record())
+        assert good == [] and why in bad[0]["rejected"]
+
+    def test_a_pair_is_reported_once(self):
+        good, bad = pf.check({"relations": [_relation(), _relation(inner="AI Entertainment Holdings LLC",
+                                                                   outer="Entertainment Holdings II LLC")]}, _group(), _record())
+        assert len(good) == 1 and "twice" in bad[0]["rejected"]
+
+    def test_a_name_is_matched_spaces_and_case_aside(self):
+        good, _ = pf.check({"relations": [_relation(inner="entertainment holdings II  LLC ")]}, _group(), _record())
+        assert good[0]["inner"] == "Entertainment Holdings II LLC"
+
+    def test_an_inferred_relation_is_kept_as_inferred(self):
+        good, _ = pf.check({"relations": [_relation(inner="AI Entertainment Holdings LLC", outer="Len Blavatnik",
+                                                    basis="inferred", quote=CONTROL)]}, _group(), _record())
+        assert good[0]["basis"] == "inferred"
+
+
+def _answer(model="claude-fable-5-2", at="2026-11-28T10:00:00+00:00", prompt=None, cls="Class B", relations=None):
+    return {"model": model, "asked_at": at, "prompt": pf.PROMPT_VERSION if prompt is None else prompt, "share_class": cls,
+            "relations": [_relation()] if relations is None else relations}
+
+
+class TestTheAnswerInForce:
+    def test_nobody_asked_no_answer(self):
+        assert pf.answer_for(_record(), "Class B") is None and pf.relations_for(_record()) == []
+
+    def test_a_model_below_the_minimum_is_not_used(self):
+        assert pf.answer_for(_record(answers=[_answer("claude-sonnet-5-5")]), "Class B") is None
+
+    def test_an_answer_to_an_older_prompt_is_not_used(self):
+        assert pf.answer_for(_record(answers=[_answer(prompt=pf.PROMPT_VERSION - 1)]), "Class B") is None
+
+    def test_the_most_capable_model_then_the_newest(self):
+        rec = _record(answers=[_answer("claude-fable-5-2", "2026-11-28T10:00:00+00:00"),
+                               _answer("claude-opus-5-5", "2026-11-29T10:00:00+00:00", relations=[]),
+                               _answer("claude-fable-5-2", "2026-11-28T12:00:00+00:00")])
+        assert pf.answer_for(rec, "Class B")["asked_at"] == "2026-11-28T12:00:00+00:00"
+
+    def test_another_class_s_answer_is_another_s(self):
+        assert pf.answer_for(_record(answers=[_answer(cls="Class A")]), "Class B") is None
+
+    def test_the_relations_name_their_model_and_filing(self):
+        [r] = pf.relations_for(_record(answers=[_answer()]))
+        assert (r["model"], r["url"], r["share_class"], r["basis"]) == ("claude-fable-5-2", URL, "Class B", "stated")
+
+
+class TestAsking:
+    def _reply(self, **over):
+        return {"relations": [_relation(), _relation(inner="Small Holder LP")], "not_a_holder": [], "independent": False,
+                "model": "claude-fable-5-2", "input_tokens": 5000, "output_tokens": 300, **over}
+
+    def test_an_answer_is_checked_and_stored(self, bucket, monkeypatch):
+        cases = []
+        monkeypatch.setattr(footnote_model, "ask", lambda case, model: cases.append((case, model)) or self._reply())
+        rec = _record()
+        res = pf.ask("Warner Music Group Corp.", rec)
+        assert res == {"asked": 1, "kept": 0, "relations": 1, "rejected": 1, "input_tokens": 5000, "output_tokens": 300}
+        [(case, model)] = cases
+        assert model == "claude-fable-5-2" and case.startswith("COMPANY: Warner Music Group Corp.\nSHARE CLASS IN QUESTION: Class B")
+        assert "- Len Blavatnik : 99.8" in case and "=== TEXT AFTER THE TABLE (footnotes) ===" in case
+        [a] = json.loads(bucket[pf.key_for(URL)])["answers"]
+        assert (a["model"], a["prompt"], a["by"], a["share_class"]) == ("claude-fable-5-2", pf.PROMPT_VERSION, "operator", "Class B")
+        assert len(a["relations"]) == 1 and a["rejected"][0]["inner"] == "Small Holder LP"       # what was dropped is kept too
+        assert pf.relations_for(rec)[0]["quote"] == QUOTE
+
+    def test_nobody_is_asked_twice(self, bucket, monkeypatch):
+        calls = []
+        monkeypatch.setattr(footnote_model, "ask", lambda case, model: calls.append(model) or self._reply())
+        rec = _record()
+        pf.ask("W", rec)
+        assert pf.ask("W", rec)["asked"] == 0 and pf.ask("W", rec)["kept"] == 1 and calls == ["claude-fable-5-2"]
+        assert pf.ask("W", rec, again=True)["asked"] == 1                              # unless told to
+        assert pf.ask("W", rec, model="claude-opus-5-5")["asked"] == 1                 # another model is another answer
+        assert len(rec["answers"]) == 3
+
+    def test_the_answer_ranks_by_the_model_asked_for(self, bucket, monkeypatch):
+        # the API may report a dated id; the answer must still rank
+        monkeypatch.setattr(footnote_model, "ask", lambda case, model: self._reply(model="claude-fable-5-2-20261101"))
+        rec = _record()
+        pf.ask("W", rec)
+        assert rec["answers"][0]["model"] == "claude-fable-5-2" and rec["answers"][0]["served_by"] == "claude-fable-5-2-20261101"
+        assert pf.answer_for(rec, "Class B") is not None
+
+    def test_a_model_that_cannot_be_asked_stores_nothing(self, bucket, monkeypatch):
+        def down(case, model):
+            raise footnote_model.Unavailable("HTTP 529")
+        monkeypatch.setattr(footnote_model, "ask", down)
+        rec = _record()
+        with pytest.raises(footnote_model.Unavailable):
+            pf.ask("W", rec)
+        assert rec["answers"] == [] and not bucket
+
+    def test_a_model_below_the_minimum_is_not_asked(self, bucket, monkeypatch):
+        monkeypatch.setattr(footnote_model, "ask", lambda case, model: pytest.fail("asked"))
+        with pytest.raises(footnote_model.Unavailable, match="below the minimum"):
+            pf.ask("W", _record(), model="claude-sonnet-5-5")
+
+    def test_a_table_under_100_asks_nobody(self, bucket, monkeypatch):
+        monkeypatch.setattr(footnote_model, "ask", lambda case, model: pytest.fail("asked"))
+        assert pf.ask("W", _record(rows=ROWS[1:2]))["asked"] == 0
+
+
+class _Usage:
+    input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens = 100, 40, 900, 0
+
+
+class _Response:
+    stop_reason, model, usage = "end_turn", "claude-fable-5-2", _Usage()
+
+    def __init__(self, **over):
+        self.parsed_output = footnote_model.Answer(relations=[footnote_model.Relation(**_relation())],
+                                                   not_a_holder=[], independent=False)
+        self.__dict__.update(over)
+
+
+class TestTheModelCall:
+    def _client(self, monkeypatch, result):
+        import anthropic
+        sent = {}
+
+        class Messages:
+            def parse(self, **kwargs):
+                sent.update(kwargs)
+                if isinstance(result, Exception):
+                    raise result
+                return result
+
+        class Client:
+            def __init__(self, api_key=None):
+                sent["api_key"] = api_key
+            messages = Messages()
+        monkeypatch.setattr(anthropic, "Anthropic", Client)
+        monkeypatch.setattr(footnote_model.settings, "ANTHROPIC_API_KEY", "k" * 12)
+        counted = []
+        monkeypatch.setattr(footnote_model.source_calls, "count", lambda source, kind, n=1, what="": counted.append((source, kind, what)))
+        return sent, counted
+
+    def test_one_request_the_task_as_the_cached_system_prompt(self, monkeypatch):
+        sent, counted = self._client(monkeypatch, _Response())
+        out = footnote_model.ask("THE CASE", "claude-fable-5-2")
+        assert sent["model"] == "claude-fable-5-2" and sent["messages"] == [{"role": "user", "content": "THE CASE"}]
+        assert sent["system"] == [{"type": "text", "text": pf.PROMPT, "cache_control": {"type": "ephemeral"}}]
+        assert sent["output_format"] is footnote_model.Answer
+        assert "thinking" not in sent and "temperature" not in sent        # Fable rejects both
+        assert out["relations"][0]["quote"] == QUOTE and (out["input_tokens"], out["output_tokens"]) == (1000, 40)
+        assert counted == [("anthropic", "ok", "claude-fable-5-2")]
+
+    @pytest.mark.parametrize("over", [{"stop_reason": "refusal"}, {"stop_reason": "max_tokens"}, {"parsed_output": None}])
+    def test_a_refusal_or_a_cut_off_answer_is_no_answer(self, monkeypatch, over):
+        self._client(monkeypatch, _Response(**over))
+        with pytest.raises(footnote_model.Unavailable, match="no answer"):
+            footnote_model.ask("THE CASE", "claude-fable-5-2")
+
+    def test_no_key_nobody_is_asked(self, monkeypatch):
+        sent, _ = self._client(monkeypatch, _Response())
+        monkeypatch.setattr(footnote_model.settings, "ANTHROPIC_API_KEY", "")
+        with pytest.raises(footnote_model.Unavailable, match="ANTHROPIC_API_KEY"):
+            footnote_model.ask("THE CASE", "claude-fable-5-2")
+        assert "model" not in sent
+
+    def test_an_api_error_is_counted_and_unavailable(self, monkeypatch):
+        import anthropic
+        import httpx2
+        response = httpx2.Response(401, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+        err = anthropic.AuthenticationError("invalid x-api-key", response=response, body=None)
+        _, counted = self._client(monkeypatch, err)
+        with pytest.raises(footnote_model.Unavailable, match="HTTP 401"):
+            footnote_model.ask("THE CASE", "claude-fable-5-2")
+        assert counted == [("anthropic", "refused", "claude-fable-5-2")]
+
+
+class TestTheManualPass:
+    def _graph(self, monkeypatch, records):
+        monkeypatch.setattr(pf, "tables_in_graph", lambda: [{"id": f"sec:{i}", "name": n, "url": URL + str(i)}
+                                                            for i, n in enumerate(records)])
+        by_url = {URL + str(i): r for i, r in enumerate(records.values())}
+        monkeypatch.setattr(pf, "_record_of", lambda url: by_url[url])
+
+    def test_a_dry_run_lists_and_asks_nobody(self, monkeypatch):
+        self._graph(monkeypatch, {"Warner Music Group Corp.": _record(), "Under Ltd": _record(rows=ROWS[1:2])})
+        monkeypatch.setattr(pf, "ask", lambda *a, **k: pytest.fail("asked"))
+        res = pf.read_tables(dry_run=True)
+        assert (res["tables"], res["over_100"], res["asked"]) == (2, 1, 0)
+        assert res["lines"] == ["Warner Music Group Corp. — Class B: 3 rows, 232.4 % (no answer yet)"]
+
+    def test_it_asks_the_tables_over_100_and_adds_up(self, monkeypatch):
+        self._graph(monkeypatch, {"Warner Music Group Corp.": _record(), "Under Ltd": _record(rows=ROWS[1:2])})
+        asked = []
+        monkeypatch.setattr(pf, "ask", lambda name, record, model=None, again=False: asked.append((name, model, again)) or
+                            {"asked": 1, "kept": 0, "relations": 2, "rejected": 1, "input_tokens": 10, "output_tokens": 5})
+        res = pf.read_tables(model="claude-opus-5-5")
+        assert asked == [("Warner Music Group Corp.", "claude-opus-5-5", False)]
+        assert (res["asked"], res["relations"], res["rejected"], res["stopped"]) == (1, 2, 1, None)
+
+    def test_it_stops_at_a_model_that_cannot_be_asked(self, monkeypatch):
+        self._graph(monkeypatch, {"A Corp": _record(), "B Corp": _record()})
+        calls = []
+
+        def down(name, record, model=None, again=False):
+            calls.append(name)
+            raise footnote_model.Unavailable("ANTHROPIC_API_KEY is not set")
+        monkeypatch.setattr(pf, "ask", down)
+        res = pf.read_tables()
+        assert calls == ["A Corp"] and res["stopped"] == "ANTHROPIC_API_KEY is not set"
+
+    def test_one_company_and_a_limit(self, monkeypatch):
+        self._graph(monkeypatch, {"A Corp": _record(), "B Corp": _record(), "C Corp": _record()})
+        asked = []
+        monkeypatch.setattr(pf, "ask", lambda name, record, model=None, again=False: asked.append(name) or
+                            {"asked": 1, "kept": 0, "relations": 0, "rejected": 0, "input_tokens": 0, "output_tokens": 0})
+        pf.read_tables(company="b corp")
+        pf.read_tables(limit=2)
+        assert asked == ["B Corp", "A Corp", "B Corp"]

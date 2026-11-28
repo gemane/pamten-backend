@@ -32,7 +32,8 @@ class Settings(BaseSettings):
     SEC_NAME_LIST_DIR:                str  = ""
     # The shared S3-compatible object store (app/objectstore.py): one bucket for
     # every environment, a prefix per purpose (edgar/ = the filing cache,
-    # geocode/ = the geocoder's answers, images/ = logos and portraits with
+    # geocode/ = the geocoder's answers, footnotes/ = ownership-table
+    # footnotes and what a model said about them, images/ = logos and portraits with
     # their credit). Any
     # S3 API — endpoint may be given with or without the https:// scheme.
     # Bucket empty = off. Keys are secrets: env only.
@@ -41,6 +42,15 @@ class Settings(BaseSettings):
     OBJECT_STORE_ACCESS_KEY:          str  = ""     # secret — env only
     OBJECT_STORE_SECRET_KEY:          str  = ""     # secret — env only
     OBJECT_STORE_REGION:              str  = ""     # most providers ignore it; AWS needs it
+    # The language model that reads an ownership table's footnotes
+    # (app/scraper/proxy_footnotes.py): asked by `manage.py proxy-footnotes`
+    # only, never by a scrape or a rebuild — its answers live in the bucket
+    # (footnotes/). FOOTNOTE_MODEL is the one asked; an answer is USED only
+    # when its model is at least FOOTNOTE_MIN_MODEL. Key empty = nobody is
+    # asked, stored answers are still read.
+    ANTHROPIC_API_KEY:                str  = ""     # secret — env only
+    FOOTNOTE_MODEL:                   str  = "claude-fable-5-2"
+    FOOTNOTE_MIN_MODEL:               str  = "claude-opus-5-5"
     SCRAPER_OPENCORPORATES_ENABLED:   bool = False
     # Where the BODS importer spills its on-disk id maps (and downloads) for a
     # multi-GB import. Defaults to the system temp dir — but on boxes where /tmp

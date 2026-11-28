@@ -797,6 +797,15 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       empty, the bulk writer overwrote it, so GLEIF's import stamped itself on every company
       EDGAR had created. The bulk writer now applies the rule to the field itself
       (`_BatchWriter._flush_nodes`), which covers every importer that uses it.
+- [ ] **A model reads only behind a check, a minimum and a store.** When a language model
+      reads a source (the proxy footnotes, `proxy_footnotes.py`): it proposes and code checks —
+      a verbatim quote from the right part of the document, names that exist — and it never
+      writes a node, a number or an edge; every answer records its model and prompt version and
+      is used only from a model at least the configured minimum; answers are stored outside the
+      database, by document, so a rebuild repeats nothing and costs nothing; the raw text is
+      stored for every document, asked about or not; the model is called by a manual command,
+      never by a scrape. Measure it on real documents twice before trusting it: one model
+      missed a fifth of the relations and quoted table rows as evidence.
 - [ ] **Read by the id the database already holds before searching by name.** A per-company
       reader resolves the query to its node first and, when the node carries the source's id,
       fetches by that id; the name search is the fallback. The SEC scrape searched by name

@@ -918,6 +918,51 @@ def _args_close_absent_from_table(subparsers):
     p_cat.set_defaults(func=cmd_close_absent_from_table)
 
 
+def cmd_proxy_footnotes(args):
+    """Ask the footnote model about the ownership tables one class of which adds up past 100 %
+    (app/scraper/proxy_footnotes.py) — the only place a model is asked; answers are kept in the bucket."""
+    _apply_direct_db_url(args)
+    from app.config import settings
+    from app.scraper import proxy_footnotes
+    model = args.model or settings.FOOTNOTE_MODEL
+    if not proxy_footnotes.meets_minimum(model):
+        print(f"{model} is below the minimum model ({settings.FOOTNOTE_MIN_MODEL}) — its answers would not be used")
+        sys.exit(1)
+    if not args.dry_run and not settings.ANTHROPIC_API_KEY:
+        print("proxy-footnotes asks a model: set ANTHROPIC_API_KEY (or run it with --dry-run to see what would be asked)")
+        sys.exit(1)
+    res = proxy_footnotes.read_tables(company=args.company, limit=args.limit, dry_run=args.dry_run,
+                                      model=model, again=args.again)
+    for line in res["lines"]:
+        print(f"  {line}")
+    if args.dry_run:
+        print(f"{res['over_100']} of {res['tables']} tables add up past 100 % in a class (dry run: nobody was asked)")
+    else:
+        print(f"{res['over_100']} of {res['tables']} tables add up past 100 % in a class: {model} was asked "
+              f"{res['asked']} time(s) ({res['kept']} answered before), {res['relations']} relation(s) stand, "
+              f"{res['rejected']} dropped by the check; {res['input_tokens']:,} tokens in, {res['output_tokens']:,} out")
+    if res["stopped"]:
+        print(f"  ! stopped: {res['stopped']}")
+        sys.exit(1)
+
+
+def _args_proxy_footnotes(subparsers):
+    """The arguments of `manage.py proxy-footnotes`."""
+    p_pf = subparsers.add_parser(
+        'proxy-footnotes',
+        help="Ask the footnote model which rows of an ownership table report the same shares — only for "
+             "tables one class of which adds up past 100 %%, only where no answer is stored yet. "
+             "Needs ANTHROPIC_API_KEY; spends tokens. Answers are kept in the bucket (footnotes/)")
+    p_pf.add_argument('--company', help='Only the companies whose name contains this (or the node id)')
+    p_pf.add_argument('--limit', type=int, help='Only the first N tables over 100 %% (a trial run)')
+    p_pf.add_argument('--dry-run', action='store_true', help='List what would be asked; ask nobody')
+    p_pf.add_argument('--model', help='Ask this model instead of FOOTNOTE_MODEL (it must meet FOOTNOTE_MIN_MODEL)')
+    p_pf.add_argument('--again', action='store_true', help='Ask even where this model has answered this prompt')
+    p_pf.add_argument('--db-url',
+                       help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
+    p_pf.set_defaults(func=cmd_proxy_footnotes)
+
+
 def cmd_close_reported_by_parent(args):
     """End every subsidiary 13D/G holding its parent's newer statement replaces
     (findings item 34) — the whole graph, for a rebuild where a parent link
@@ -2039,6 +2084,7 @@ COMMANDS = (
     _args_sec_name_list,
     _args_ch_officers,
     _args_close_absent_from_table,
+    _args_proxy_footnotes,
     _args_close_held_by_subsidiary,
     _args_mark_stale,
     _args_quality_report,

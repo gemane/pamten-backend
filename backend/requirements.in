@@ -19,6 +19,7 @@ email-validator      # Unlicense (public domain) — validates signup emails
 python-dotenv        # BSD-3-Clause
 httpx                # BSD-3-Clause
 boto3                # Apache-2.0 — S3-compatible object store (app/objectstore.py)
+anthropic            # MIT — the footnote model (app/scraper/footnote_model.py)
 PyJWT                # MIT
 bcrypt               # Apache-2.0 — password hashing, used directly (passlib dropped: unmaintained, breaks with modern bcrypt)
 beautifulsoup4       # MIT
