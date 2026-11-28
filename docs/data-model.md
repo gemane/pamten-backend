@@ -709,10 +709,13 @@ node**, with `name_credibility` beside it: SEC 98, Companies House 97, GLEIF 92
 writer replaces a name only of lower or equal credibility; the SEC scrape gives the
 filer EDGAR's own name for its CIK on the same rule and keeps the replaced name in
 `aliases`, so search still finds it. A name another filing spells (a 13D party, an
-Exhibit 21 row) never renames a node. GLEIF's own writers — the full import and the
-nightly delta — follow the rule too since 2026-11-28 (`gleif_lei_cdf.keep_better_name`,
-findings item 165): a more credible name stays, GLEIF's legal name joins `aliases` and
-the search text. Before, they wrote what they read, and a filer's name went back to
+Exhibit 21 row) never renames a node. **Every bulk writer follows the rule too** since
+2026-11-28 (`bulk_import.keep_better_names`, findings item 165): the shared batch writer
+— GLEIF's full import and nightly delta, its succession pass, the UK PSC and BODS
+imports — and the Companies House company data's own writer read, per batch, which of
+their rows carry a more credible name; that name stays, the incoming one joins `aliases`
+and the search text. A row that states no credibility (the succession pass) never
+replaces a name that has one. Before, they wrote what they read, and a filer's name went back to
 GLEIF's with the next delta that touched its record ("Sony Group Corp" →
 "ソニーグループ株式会社") until the next scrape changed it again. Until 2026-10-28 the SEC writer never renamed,
 so 23 filers showed the Wikidata label of whichever source ran first: Molson Coors

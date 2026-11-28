@@ -39,7 +39,7 @@ from app.db.arcadedb import run_command, run_sql
 from app.claims import KIND_OWNS, record_claim
 from app.scraper.bulk_import import _BatchWriter, _now_iso, _ProgressBar, _ProgressStream
 from app.scraper.gleif_lei_cdf import (  # noqa: F401 — the status readers are re-exported
-    _entity_props, _entity_status, _registration_status, better_names, hold_end_of_live_filer, joined_filers, keep_better_name,
+    _entity_props, _entity_status, _registration_status, hold_end_of_live_filer, joined_filers,
     not_an_entity)
 from app.scraper.gleif_rr import (
     _CONSOLIDATION, NOT_A_STATEMENT, UNMAINTAINED_STATUSES, _node_lei, _record_date,
@@ -501,9 +501,6 @@ def import_lei_cdf_delta(filepath: str, source_id: str, credibility_score: int,
     # the GLEIF nodes that are EDGAR filers too: an end a delta states about one
     # of them is held back while the filer keeps filing (findings item 85a)
     filers = joined_filers()
-    # … and those a more credible source named: the delta writes what it reads,
-    # and would put GLEIF's legal name back on an EDGAR filer (findings item 165)
-    named = better_names(credibility_score)
     batch = _BatchWriter()
     succession: list[tuple[str, str]] = []
     bar = _ProgressBar("LEI-CDF delta")
@@ -526,8 +523,6 @@ def import_lei_cdf_delta(filepath: str, source_id: str, credibility_score: int,
                     node_id, props = built
                     if hold_end_of_live_filer(node_id, props, filers):
                         counts["ends_held"] += 1
-                    if keep_better_name(node_id, props, named):
-                        counts["names_kept"] = counts.get("names_kept", 0) + 1
                     # `active` + `gleif_registration_status` come with the props
                     # now (gleif_lei_cdf._entity_props stamps them on both paths)
                     if props.get("active") is False:
@@ -557,6 +552,10 @@ def import_lei_cdf_delta(filepath: str, source_id: str, credibility_score: int,
                 if counts["errors"] <= 5:
                     log.warning("LEI-CDF delta record error: %s", exc)
         batch.flush()                      # entities upserted before succession edges
+        # a name a more credible source gave stays — the writer's rule
+        # (`bulk_import.keep_better_names`, findings item 165)
+        if batch.names_kept:
+            counts["names_kept"] = batch.names_kept
         for pred, succ in succession:
             # A succession edge needs both ends; in only_existing mode the successor
             # is often a company this database does not carry, and creating it would

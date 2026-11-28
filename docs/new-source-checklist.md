@@ -787,9 +787,12 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       nightly delta set `name` with everything else they read, so a filer EDGAR had named
       (98) took GLEIF's legal name (92) back the night its record changed, and the SEC
       name again at its next scrape — 46 names in one night on dev (findings item 165).
-      A batch writer cannot read each node; read the exceptions once (the nodes a more
-      credible source named are a handful) and correct the row before it is queued. When
-      you add a rule to one writer, grep for every other `SET` of that property.
+      The first fix sat in GLEIF's importer and left three siblings writing names the old
+      way (its succession pass, the Companies House company data, the BODS import), so the
+      rule moved into the writers: one read by id per batch of the rows that bring a name
+      (`bulk_import.keep_better_names`). Put a field's rule where the field is written,
+      not in the importer that was caught; when you add a rule to one writer, grep for
+      every other `SET` of that property.
       The record's own `source_id` was the same case: the scrapes fill it only where it is
       empty, the bulk writer overwrote it, so GLEIF's import stamped itself on every company
       EDGAR had created. The bulk writer now applies the rule to the field itself
