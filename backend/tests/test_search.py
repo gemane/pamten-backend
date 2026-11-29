@@ -513,6 +513,34 @@ class TestCountedInAnotherOwnersRow:
         owners = [_row_owner("blavatnik", 99.8), _row_owner("aieh", 99.3, **_inside("blavatnik")), _row_owner("x", 0.1)]
         assert _looked_through(owners) == {1}
 
+    def test_the_summary_names_who_is_left_out_and_in_whose_stake(self):
+        # the panel says it on the row: every holder is listed with its own percent
+        owners = [_row_owner("blavatnik", 99.8), _row_owner("aieh", 99.3, **_inside("blavatnik")),
+                  _row_owner("eh", 33.3, **_inside("aieh")), _row_owner("x", 0.1)]
+        assert _ownership_summary(owners)["counted_in"] == [
+            {"owner": "eh", "in": "aieh"}, {"owner": "aieh", "in": "blavatnik"}]
+
+    @pytest.mark.parametrize("owners", [
+        [_row_owner("a", 70.0), _row_owner("b", 60.0, **_inside("a", "partial"))],     # added: not named
+        [_row_owner("a", 40.0), _row_owner("b", 70.0, **_inside("a"))],
+        [_row_owner("a", 70.0), _row_owner("b", 60.0, **_inside("gone"))],
+        [_row_owner("a", 70.0), _row_owner("b", 20.0)],
+        [],
+    ])
+    def test_a_holder_that_is_added_is_not_named(self, owners):
+        assert _ownership_summary(owners)["counted_in"] == []
+
+    def test_of_a_ring_the_one_that_stays_is_not_named(self):
+        owners = [_row_owner("a", 60.0, **_inside("b", "same_block")), _row_owner("b", 60.5, **_inside("a", "same_block"))]
+        assert _ownership_summary(owners)["counted_in"] == [{"owner": "a", "in": "b"}]
+
+    def test_a_stale_holder_is_named_by_its_stale_mark_alone(self):
+        # it is out of the sum as stale (item 171); nothing stale is what another is counted in
+        owners = [_row_owner("a", 70.0), _row_owner("b", 60.0, stale=True, **_inside("a")),
+                  _row_owner("c", 50.0, **_inside("d")), _row_owner("d", 55.0, stale=True)]
+        s = _ownership_summary(owners)
+        assert (s["counted_in"], s["disclosed_pct"], s["stale_owners"]) == ([], 120.0, 2)
+
 
 class TestStaleHoldingsAreNotAdded:
     """Findings item 171: a stake no source confirms any more is listed, not summed."""
