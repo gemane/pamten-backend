@@ -1149,6 +1149,7 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     html = sec_client._get_text(filing["url"])
     rows = read_holder_rows(html)
     written = since = older = None
+    _keep_footnotes(filing, html)
     if write and source_id:
         table = read_holder_table(html)
         day = str(filing["date"])[:10]
@@ -1164,6 +1165,16 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
                                       unasked=bool((older or {}).get("lost")))
     return {"filing": filing, "rows": len(rows), "written": written, "statements": since, "older": older,
             "closed": close_absent_from_table(owned_id, filing, rows)}
+
+
+def _keep_footnotes(filing: dict, html: str) -> None:
+    """Every table read leaves its text and footnotes in the bucket
+    (`proxy_footnotes.keep`) — never at the cost of the pass that read it."""
+    try:
+        from app.scraper import proxy_footnotes
+        proxy_footnotes.keep(filing, html)
+    except Exception as exc:  # noqa: BLE001 - keeping a copy must not fail a scrape
+        log.warning("SEC: the footnotes of %s were not kept: %s", filing.get("url"), exc)
 
 
 # ── The holders the issuer's table adds (findings item 86) ──────────────────

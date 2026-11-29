@@ -174,10 +174,15 @@ def test_replaying_an_old_cookie_burns_the_session(client, fake_db):
     assert client.post("/auth/refresh").status_code == 200   # legitimate rotation
     live = client.cookies[COOKIE]
 
+    # the jar is emptied first: the test client's jar (httpx2 since the Anthropic
+    # SDK brought it in, 2026-11-28) keeps the server's cookie beside one set by
+    # hand, and would send the live one
+    client.cookies.clear()
     client.cookies.set(COOKIE, stolen)                       # thief replays
     fake_db.queue(_profile_row())
     assert client.post("/auth/refresh").status_code == 401
 
+    client.cookies.clear()
     client.cookies.set(COOKIE, live)                         # victim now locked out too
     fake_db.queue(_profile_row())
     assert client.post("/auth/refresh").status_code == 401

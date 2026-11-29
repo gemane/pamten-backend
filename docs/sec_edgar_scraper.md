@@ -2294,6 +2294,63 @@ Franklin BSP Realty (100 % of Series H). Harbor Lights itself stays unwritten:
 EDGAR still names CIK 913264 "NATIONAL AMUSEMENTS INC /MD/", so no registrant of
 that name exists and the graph has no node for it.
 
+## The table's footnotes — kept, and read by a model (`proxy_footnotes.py`)
+
+An ownership table lists the same shares more than once — a person and the company they
+control, a subsidiary and its parent, two co-trustees — and only its footnotes say which rows
+are one block. Warner Music's Class B reads 99.8 % + 99.3 % + 33.3 %. Two rules that tried to
+tell without reading the footnotes were measured and rejected (one dropped an independent
+holder in 8 of 28 tables; findings items 116(a), 134, 161, 163). So a language model reads
+them, behind four locks (the user, 2026-11-28/29):
+
+1. **The model proposes, code checks** (`proxy_footnotes.check`). Each relation — "row B's
+   shares are counted in row A" — carries a quote. It stands only when both names are rows of
+   the table in question, the quote is word for word in the text **after** the table (a table
+   row proves nothing: two rows of equal share counts are a hint, not a statement), and extent
+   and grade are of the vocabulary. The model writes no holder, no percent and no edge.
+2. **A minimum model.** `FOOTNOTE_MODEL` (default `claude-fable-5-2`) is the one asked; an answer
+   is *used* only when its model is at least `FOOTNOTE_MIN_MODEL` (default `claude-opus-5-5`) —
+   ranked by family (Haiku < Sonnet < Opus < Fable/Mythos), then version; a model of no known
+   family is never used. Each answer records its model, the prompt version it answered and who
+   asked (`by`), so answers from other askers can be held to the same bar later.
+3. **Nothing is asked twice, and nothing is asked by a scrape.** Every table the table pass
+   reads leaves a record in the shared bucket, `footnotes/{cik}/{accession}.json`: the rows as
+   read, the tables as text, up to 40,000 characters of what follows them, and every answer —
+   **whether or not a model is ever asked** (a better model can read them later). A rebuild
+   reads the bucket and spends no token. The model is asked by `manage.py proxy-footnotes`
+   only, and only about a table one class of which adds up past 100 % (`over_100`, over the
+   rows the writer would write) that has no answer by that model to the current prompt.
+4. **A token budget** (`footnote_model.py`). Every request is paid for, so each passes two
+   limits first: `FOOTNOTE_TOKENS_PER_RUN` (default 500,000, in + out, one run of the command;
+   `--token-limit` for one run) and `FOOTNOTE_TOKENS_PER_MONTH` (default 2,000,000, per calendar
+   month UTC, counted in the bucket: `footnotes/_usage/YYYY-MM.json`, written after every
+   request). A request is sent only when its **worst case** fits both — the text sent at three
+   characters a token, plus an answer as long as the request allows (16,000 tokens) — so a
+   limit is never passed, and the pass stops there (exit 1, "stopped: the token limit per …").
+   What the API reports is what is counted, also for an answer thrown away (a refusal, one cut
+   off: the SDK's `messages.parse` raised on a cut-off answer before the count could be read,
+   so the call is `messages.create` with the schema and the JSON is validated here). With the
+   bucket off, a ledger that is not JSON, or a ledger that could not be written, nobody is
+   asked. `--dry-run` prints the open requests and their worst case; every run ends with what
+   is left. These are a second line: the hard limit is the spend limit of the API account.
+
+A relation is graded **`stated`** (a footnote says it outright, naming both parties) or
+**`inferred`** (the model joined a footnote with a matching share count or percentage, or with a
+party it does not name — Blavatnik's "entities over which Len Blavatnik … exercises … control").
+Its extent is `full`, `same_block`, `partial` or `unclear`.
+
+Measured on 25 tables over 100 % (2026-11-22/28, by hand against the filings): Claude Fable
+found 45 relations twice running, identical in all 25 tables, none wrong; Claude Opus 40, the
+same 40 twice; Claude Sonnet 33 and 36, missing six and quoting table rows for two — hence the
+minimum. The production prompt (version 2, with the grade) gave 49 relations, none dropped by
+the check, 24 stated and 25 inferred. Not resolvable from the text: a link stated only in a
+director's biography far from the table.
+
+What is sent is public filing text, which names people: Anthropic is a processor (record of
+processing, pamten-legal). A refusal, a cut-off answer or an API error stores nothing — the
+table stays as filed. What the stored relations do to a company's total is described in
+docs/data-model.md once they are applied to the graph.
+
 ## Industry — the filer's SIC code
 
 EDGAR assigns every filer a Standard Industrial Classification code, in the
