@@ -834,6 +834,16 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       generous one a harmless decision uses elsewhere.
       Measure it on real documents twice before trusting it: one model
       missed a fifth of the relations and quoted table rows as evidence.
+      And give the check a NUMBER to hold the words against wherever the source has one. Read
+      over several holders' own statements (findings item 170, `statement_overlaps.py`), a
+      model called the Control Trust's 17.7 bn América Móvil shares wholly counted in a son's
+      2.3 bn — on a true sentence ("may be deemed to share beneficial ownership of all Series B
+      Shares held by the Control Trust"), quoted word for word. The share counts dropped it:
+      "wholly inside" needs the outer holder to report at least as many shares and to name the
+      inner holder's count. A second reader that writes the same mark says so on the mark
+      (`counted_in_read_from`), and each clears only its own: the table pass took every mark
+      off an issuer's edges that its table did not want. Send no more of a document than the
+      question needs — a Form 3 carries a home address.
 - [ ] **Read by the id the database already holds before searching by name.** A per-company
       reader resolves the query to its node first and, when the node carries the source's id,
       fetches by that id; the name search is the fallback. The SEC scrape searched by name

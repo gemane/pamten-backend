@@ -1,7 +1,9 @@
-"""The one place that calls a language model (app/scraper/proxy_footnotes.py).
+"""The one place that calls a language model (app/scraper/proxy_footnotes.py for
+an ownership table's footnotes, app/scraper/statement_overlaps.py for holders'
+own statements).
 
 Anthropic's Messages API through the official SDK, one request per table and
-share class: the task as the system prompt (the same bytes every time, so the
+share class, or per case of statements: the task as the system prompt (the same bytes every time, so the
 API caches it), the case as the user message, the answer as JSON of a schema,
 checked here. The key is `ANTHROPIC_API_KEY` (env only, never logged). What is sent
 is public filing text — which names people: the provider is a processor of
@@ -69,12 +71,19 @@ def usage(month: str | None = None) -> dict:
         raise Unavailable(f"the usage ledger {_usage_key(month)} is not JSON") from None
 
 
-def worst_case(case: str) -> int:
+def _task(prompt: str | None) -> str:
+    """The task a request is sent with: the caller's, else the table reader's."""
+    if prompt is not None:
+        return prompt
+    from app.scraper.proxy_footnotes import PROMPT
+    return PROMPT
+
+
+def worst_case(case: str, prompt: str | None = None) -> int:
     """The most tokens one request can cost: the text sent at three characters
     a token (English runs nearer four — the estimate errs high on purpose) and
     the longest answer the request allows."""
-    from app.scraper.proxy_footnotes import PROMPT
-    return (len(PROMPT) + len(case)) // 3 + MAX_TOKENS
+    return (len(_task(prompt)) + len(case)) // 3 + MAX_TOKENS
 
 
 def left() -> dict:
@@ -85,14 +94,14 @@ def left() -> dict:
             "month": settings.FOOTNOTE_TOKENS_PER_MONTH - spent if settings.FOOTNOTE_TOKENS_PER_MONTH else None}
 
 
-def _allow(case: str) -> None:
+def _allow(case: str, prompt: str | None = None) -> None:
     """Raise unless the request's worst case fits what is left."""
     if not objectstore.enabled():
         # no bucket, no ledger — and no place to keep the answer that was paid for
         raise Unavailable("the object store is off: an answer could not be kept, nor the tokens counted")
     if _run["unrecorded"]:
         raise Unavailable("the usage ledger could not be written after the last request")
-    need = worst_case(case)
+    need = worst_case(case, prompt)
     for name, room in left().items():
         if room is not None and need > room:
             raise OverBudget(f"the token limit per {name} would be passed: {max(room, 0):,} left, "
@@ -132,14 +141,16 @@ class Answer(BaseModel):
     independent: bool
 
 
-def ask(case: str, model: str) -> dict:
+def ask(case: str, model: str, prompt: str | None = None) -> dict:
     """One answer: {"relations", "not_a_holder", "independent", "model",
-    "input_tokens", "output_tokens"} — unchecked. Raises `Unavailable`
-    (`OverBudget` when a token limit stands in the way: nothing was sent)."""
-    from app.scraper.proxy_footnotes import PROMPT
+    "input_tokens", "output_tokens"} — unchecked. ``prompt``: the task (the
+    table reader's by default; `statement_overlaps` brings its own). Raises
+    `Unavailable` (`OverBudget` when a token limit stands in the way: nothing
+    was sent)."""
+    PROMPT = _task(prompt)
     if not settings.ANTHROPIC_API_KEY:
         raise Unavailable("ANTHROPIC_API_KEY is not set")
-    _allow(case)
+    _allow(case, prompt)
     import anthropic
     client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
     try:

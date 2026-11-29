@@ -115,7 +115,7 @@ def test_a_person_merge_carries_every_owns_property(it_db):
               "counted_in": "sec:0000000042", "counted_in_extent": "full", "counted_in_basis": "stated",
               "counted_in_quote": "Shares directly owned by EH are included in the shares beneficially owned by AIEH.",
               "counted_in_via": "AI Entertainment Holdings LLC", "counted_in_model": "claude-fable-5-2",
-              "counted_in_source_url": "https://sec.example.test/def14a"}
+              "counted_in_source_url": "https://sec.example.test/def14a", "counted_in_read_from": "table"}
     assert set(sample) == set(OWNS_PROPS), "keep the fixture in step with the schema"
 
     it_db.run_command("CREATE (:Person {id:'keep', full_name:'Warren Buffett', aliases: []})")

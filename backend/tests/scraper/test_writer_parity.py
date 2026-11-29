@@ -174,7 +174,7 @@ def test_claim_props_knows_every_fact_a_claim_should_record():
         # our reading of the issuer's footnotes about TWO holders' rows, not
         # this holder's statement (edge_schema.COUNTED_IN)
         "counted_in", "counted_in_extent", "counted_in_basis", "counted_in_quote",
-        "counted_in_via", "counted_in_model", "counted_in_source_url",
+        "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from",
     }
     missing = factual - claim_fields
     assert not missing, (f"claim_props lacks {sorted(missing)} — a claim that "

@@ -61,6 +61,9 @@ BASES = (STATED, INFERRED)
 #: the extents that put ALL of the inner row's shares in the outer row — what
 #: a sum may leave out (app.routers.search._looked_through)
 WHOLLY = ("full", "same_block")
+#: what the marks of this reader say they were read from (`counted_in_read_from`;
+#: `statement_overlaps` writes "statement")
+READ_FROM = "table"
 
 PROMPT = """\
 You read the beneficial-ownership table of a US company's proxy statement and \
@@ -370,7 +373,8 @@ def counted_in(record: dict | None, holders: dict[str, str]) -> dict[str, dict]:
                     "counted_in_basis": "stated" if all(r["basis"] == "stated" for r in path) else "inferred",
                     "counted_in_quote": " … ".join(dict.fromkeys(r["quote"] for r in path)),
                     "counted_in_via": "; ".join(r["outer"] for r in path[:-1]) or None,
-                    "counted_in_model": path[0]["model"], "counted_in_source_url": record["url"]}
+                    "counted_in_model": path[0]["model"], "counted_in_source_url": record["url"],
+                    "counted_in_read_from": READ_FROM}
                 break
             # a row the graph holds no owner for, or the same owner under another
             # name (Buffett's row and Berkshire's): look further up

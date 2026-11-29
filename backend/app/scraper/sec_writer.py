@@ -1203,7 +1203,7 @@ def mark_counted_in(owned_id: str, filing: dict, holders: dict[str, str]) -> int
 
     Never at the cost of the pass: a failure is logged and the marks stay."""
     from app.db.arcadedb import run_sql
-    from app.scraper import proxy_footnotes
+    from app.scraper import proxy_footnotes, statement_overlaps
     from app.scraper.edge_schema import COUNTED_IN
     try:
         record = proxy_footnotes.load(filing["url"]) if proxy_footnotes.objectstore.enabled() else None
@@ -1214,6 +1214,8 @@ def mark_counted_in(owned_id: str, filing: dict, holders: dict[str, str]) -> int
             new = want.get(e.get("owner")) or dict.fromkeys(COUNTED_IN)
             if record is None and e.get("counted_in_source_url") == filing["url"]:
                 continue                  # this table's mark, and nobody could read its record
+            if not new["counted_in"] and e.get("counted_in_read_from") == statement_overlaps.READ_FROM:
+                continue                  # another holder's statement says it, not a table: not this pass's to clear
             if new["counted_in"]:
                 marked += 1
             if all(e.get(k) == new[k] for k in COUNTED_IN):
