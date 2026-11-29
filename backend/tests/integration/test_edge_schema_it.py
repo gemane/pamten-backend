@@ -44,7 +44,7 @@ _SAMPLE = {
     "counted_in": "sec:0000000042", "counted_in_extent": "full", "counted_in_basis": "stated",
     "counted_in_quote": "Shares directly owned by EH are included in the number of shares beneficially owned by AIEH.",
     "counted_in_via": "AI Entertainment Holdings LLC", "counted_in_model": "claude-fable-5-2",
-    "counted_in_source_url": "https://sec.example.test/def14a",
+    "counted_in_source_url": "https://sec.example.test/def14a", "counted_in_read_from": "table",
     "validation_sources": "FULLY_CORROBORATED", "validation_documents": "ACCOUNTS_FILING",
     "role": "CEO", "relation": "group_member",
     "until_source_url": "https://sec.example.test/8k-item-502",

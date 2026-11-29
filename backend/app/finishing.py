@@ -78,6 +78,8 @@ STEPS: dict[str, Step] = {s.name: s for s in (
     # redundancy is a property of the finished graph: after everything that changes an edge
     Step("mark-shortcuts", "mark-shortcuts", ("mark-shortcuts",)),
     Step("mark-stale", "mark-stale", ("mark-stale",)),
+    # the stored answers about holders' statements, put on the edges (no model, no EDGAR; item 170)
+    Step("mark-statement-overlaps", "mark-statement-overlaps", ("mark-statement-overlaps",)),
 )}
 
 PROFILES: dict[str, tuple[Use, ...]] = {
@@ -115,6 +117,7 @@ PROFILES: dict[str, tuple[Use, ...]] = {
         Use("close-held-by-subsidiary"),
         Use("mark-shortcuts"),
         Use("mark-stale"),
+        Use("mark-statement-overlaps"),
     ),
 }
 
@@ -134,6 +137,10 @@ RULES: tuple[tuple[str, str, str], ...] = (
     ("close-ended-classes", "mark-shortcuts", "a closed edge is no path"),
     ("close-absent-from-table", "mark-shortcuts", "it closes edges and writes new ones"),
     ("close-held-by-subsidiary", "mark-shortcuts", "a closed edge is no path"),
+    ("close-absent-from-table", "mark-statement-overlaps", "a holding the table pass closed stands on no statement"),
+    ("close-held-by-subsidiary", "mark-statement-overlaps", "a closed holding is counted in nobody's"),
+    ("mark-shortcuts", "mark-statement-overlaps", "a shortcut is no holder of a case"),
+    ("mark-stale", "mark-statement-overlaps", "a stale holding is no holder of a case"),
 )
 
 

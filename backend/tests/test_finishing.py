@@ -57,6 +57,7 @@ class TestTheProfiles:
             "manage.py close-held-by-subsidiary",
             "manage.py mark-shortcuts",
             "manage.py mark-stale",
+            "manage.py mark-statement-overlaps",
         ]
 
     def test_the_import_runs_without_the_scraper_flags(self):

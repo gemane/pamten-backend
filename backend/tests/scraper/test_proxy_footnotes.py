@@ -507,7 +507,7 @@ class TestTheRelationsOnTheOwners:
         out = pf.counted_in(_answered(EH_IN_AIEH, AIEH_IN_LEN), {EH: "eh", AIEH: "aieh", LEN: "len"})
         assert out["eh"] == {"counted_in": "aieh", "counted_in_extent": "full", "counted_in_basis": "stated",
                              "counted_in_quote": QUOTE, "counted_in_via": None, "counted_in_model": "claude-fable-5-2",
-                             "counted_in_source_url": URL}
+                             "counted_in_source_url": URL, "counted_in_read_from": "table"}
         assert (out["aieh"]["counted_in"], out["aieh"]["counted_in_basis"]) == ("len", "inferred")
         assert "len" not in out
 
@@ -515,7 +515,8 @@ class TestTheRelationsOnTheOwners:
         out = pf.counted_in(_answered(EH_IN_AIEH, AIEH_IN_LEN), {EH: "eh", LEN: "len"})
         assert out == {"eh": {"counted_in": "len", "counted_in_extent": "full", "counted_in_basis": "inferred",   # the weakest link
                               "counted_in_quote": f"{QUOTE} … {CONTROL}", "counted_in_via": AIEH,
-                              "counted_in_model": "claude-fable-5-2", "counted_in_source_url": URL}}
+                              "counted_in_model": "claude-fable-5-2", "counted_in_source_url": URL,
+                              "counted_in_read_from": "table"}}
 
     def test_through_the_same_owner_under_another_name(self):
         # the statement that covers both rows: the row above is the same owner, the one above that another

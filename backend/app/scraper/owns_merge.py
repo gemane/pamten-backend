@@ -84,10 +84,11 @@ STRUCTURAL_FIELDS: tuple = (
     # GLEIF's archive refutes any start before this (gleif_rr_history): the
     # child was still the top of a tree then
     "since_not_before",
-    # the issuer's table counts this holder's shares in another's row
-    # (edge_schema.COUNTED_IN) — the table pass sets and clears it
+    # the issuer's table, or another holder's statement, counts this holder's
+    # shares in another's (edge_schema.COUNTED_IN) — the table pass and the
+    # statements pass set and clear it
     "counted_in", "counted_in_extent", "counted_in_basis", "counted_in_quote",
-    "counted_in_via", "counted_in_model", "counted_in_source_url",
+    "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from",
 )
 
 #: `since_basis` values and what they mean for time travel. Every basis is a

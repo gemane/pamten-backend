@@ -934,7 +934,6 @@ def cmd_proxy_footnotes(args):
     if not args.dry_run and not settings.ANTHROPIC_API_KEY:
         print("proxy-footnotes asks a model: set ANTHROPIC_API_KEY (or run it with --dry-run to see what would be asked)")
         sys.exit(1)
-    from app.scraper import footnote_model
     if args.token_limit is not None:
         settings.FOOTNOTE_TOKENS_PER_RUN = args.token_limit       # this run only
     res = proxy_footnotes.read_tables(company=args.company, limit=args.limit, dry_run=args.dry_run,
@@ -949,14 +948,7 @@ def cmd_proxy_footnotes(args):
         print(f"{res['over_100']} of {res['tables']} tables add up past 100 % in a class: {model} was asked "
               f"{res['asked']} time(s) ({res['kept']} answered before), {res['relations']} relation(s) stand, "
               f"{res['rejected']} dropped by the check; {res['input_tokens']:,} tokens in, {res['output_tokens']:,} out")
-    try:
-        room, month = footnote_model.left(), footnote_model.usage()
-        say = lambda n: "no limit" if n is None else f"{max(n, 0):,} left"     # noqa: E731
-        print(f"  tokens: this run {say(room['run'])} of {settings.FOOTNOTE_TOKENS_PER_RUN:,}; this month "
-              f"{month['input_tokens']:,} in + {month['output_tokens']:,} out over {month['requests']} request(s), "
-              f"{say(room['month'])} of {settings.FOOTNOTE_TOKENS_PER_MONTH:,}")
-    except footnote_model.Unavailable as exc:
-        print(f"  tokens: {exc}")
+    _say_tokens()
     if res["asked"]:
         print("  the answers reach the graph with the next table pass: a scrape of the company, "
               "`close-absent-from-table`, or a rebuild")
@@ -983,6 +975,101 @@ def _args_proxy_footnotes(subparsers):
     p_pf.add_argument('--db-url',
                        help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
     p_pf.set_defaults(func=cmd_proxy_footnotes)
+
+
+def _say_tokens():
+    """What the token budget of the footnote model still allows (both model commands end with it)."""
+    from app.config import settings
+    from app.scraper import footnote_model
+    try:
+        room, month = footnote_model.left(), footnote_model.usage()
+        say = lambda n: "no limit" if n is None else f"{max(n, 0):,} left"     # noqa: E731
+        print(f"  tokens: this run {say(room['run'])} of {settings.FOOTNOTE_TOKENS_PER_RUN:,}; this month "
+              f"{month['input_tokens']:,} in + {month['output_tokens']:,} out over {month['requests']} request(s), "
+              f"{say(room['month'])} of {settings.FOOTNOTE_TOKENS_PER_MONTH:,}")
+    except footnote_model.Unavailable as exc:
+        print(f"  tokens: {exc}")
+
+
+def cmd_statement_overlaps(args):
+    """Ask the footnote model which holders' own statements report the same shares
+    (app/scraper/statement_overlaps.py, findings item 170) — spends tokens; cases and answers are kept in the bucket."""
+    _apply_direct_db_url(args)
+    from app.config import settings
+    from app.scraper import proxy_footnotes, statement_overlaps
+    model = args.model or settings.FOOTNOTE_MODEL
+    if not proxy_footnotes.meets_minimum(model):
+        print(f"{model} is below the minimum model ({settings.FOOTNOTE_MIN_MODEL}) — its answers would not be used")
+        sys.exit(1)
+    if not args.dry_run and not settings.ANTHROPIC_API_KEY:
+        print("statement-overlaps asks a model: set ANTHROPIC_API_KEY (or run it with --dry-run to see what would be asked)")
+        sys.exit(1)
+    if args.token_limit is not None:
+        settings.FOOTNOTE_TOKENS_PER_RUN = args.token_limit       # this run only
+    res = statement_overlaps.read_statements(company=args.company, limit=args.limit, dry_run=args.dry_run,
+                                             model=model, again=args.again)
+    for line in res["lines"]:
+        print(f"  {line}")
+    if args.dry_run:
+        print(f"{res['cases']} case(s) among the holders of {res['companies']} companies (dry run: nobody was asked, nothing kept)")
+        print(f"  {res['to_ask']} request(s) to {model} are open: at most {res['worst_case']:,} tokens "
+              "(the text sent, and the longest answer allowed — a real answer is far shorter)")
+    else:
+        print(f"{res['cases']} case(s) among the holders of {res['companies']} companies: {model} was asked "
+              f"{res['asked']} time(s) ({res['kept']} answered before), {res['relations']} relation(s) stand, "
+              f"{res['rejected']} dropped by the check; {res['input_tokens']:,} tokens in, {res['output_tokens']:,} out")
+    _say_tokens()
+    if res["asked"]:
+        print("  the answers reach the graph with `manage.py mark-statement-overlaps` (a finishing step of a rebuild)")
+    if res["stopped"]:
+        print(f"  ! stopped: {res['stopped']}")
+        sys.exit(1)
+
+
+def _args_statement_overlaps(subparsers):
+    """The arguments of `manage.py statement-overlaps`."""
+    p_so = subparsers.add_parser(
+        'statement-overlaps',
+        help="Ask the footnote model which holders' own statements (13D/G, Forms 3/4/5) report the same shares — "
+             "only where one security's holders add up past 100 %% or one holder's share count stands in another's "
+             "statement, only where no answer is stored yet. Needs ANTHROPIC_API_KEY and the scraper flags (it reads "
+             "the statements from EDGAR); spends tokens. Cases and answers are kept in the bucket (footnotes/statements/)")
+    p_so.add_argument('--company', help='Only the companies whose name contains this (or the node id)')
+    p_so.add_argument('--limit', type=int, help='Only the first N cases (a trial run)')
+    p_so.add_argument('--dry-run', action='store_true', help='List what would be asked; ask nobody, keep nothing')
+    p_so.add_argument('--model', help='Ask this model instead of FOOTNOTE_MODEL (it must meet FOOTNOTE_MIN_MODEL)')
+    p_so.add_argument('--token-limit', type=int,
+                      help='The most tokens (in + out) this run may spend, instead of FOOTNOTE_TOKENS_PER_RUN; '
+                           'the monthly limit FOOTNOTE_TOKENS_PER_MONTH holds beside it')
+    p_so.add_argument('--again', action='store_true', help='Ask even where this model has answered this prompt')
+    p_so.add_argument('--db-url',
+                      help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
+    p_so.set_defaults(func=cmd_statement_overlaps)
+
+
+def cmd_mark_statement_overlaps(args):
+    """Put the stored answers about holders' statements in force on the graph's edges, and take off the marks
+    no case supports any more (app/scraper/statement_overlaps.py) — no model, no EDGAR."""
+    _apply_direct_db_url(args)
+    from app.scraper import statement_overlaps
+    res = statement_overlaps.mark_in_graph(dry_run=args.dry_run)
+    for line in res["lines"]:
+        print(f"  {line}")
+    print(f"{res['cases']} case(s) in the bucket: {res['marked']} holding(s) counted in another holder's statement "
+          f"({res['set']} marked now, {res['cleared']} mark(s) taken off){' — dry run, nothing written' if args.dry_run else ''}")
+
+
+def _args_mark_statement_overlaps(subparsers):
+    """The arguments of `manage.py mark-statement-overlaps`."""
+    p_mo = subparsers.add_parser(
+        'mark-statement-overlaps',
+        help="Mark the holdings another holder's own statement counts again (the answers `statement-overlaps` stored), "
+             "so a company's total leaves them out; takes off the marks no stored case supports any more. "
+             "No model, no EDGAR — a finishing step")
+    p_mo.add_argument('--dry-run', action='store_true', help='Say what would be marked and cleared; write nothing')
+    p_mo.add_argument('--db-url',
+                      help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
+    p_mo.set_defaults(func=cmd_mark_statement_overlaps)
 
 
 def cmd_close_reported_by_parent(args):
@@ -2107,6 +2194,8 @@ COMMANDS = (
     _args_ch_officers,
     _args_close_absent_from_table,
     _args_proxy_footnotes,
+    _args_statement_overlaps,
+    _args_mark_statement_overlaps,
     _args_close_held_by_subsidiary,
     _args_mark_stale,
     _args_quality_report,

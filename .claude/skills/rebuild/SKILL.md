@@ -65,7 +65,7 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
   merger's 25-NSE, a takeover's Form 15; reads EDGAR with the flags on, item 99), close-absent-from-table
   (those the issuer's own proxy table no longer names, item 99 — and it writes the table's 5 % holders no 13D/G covers, for every company it reads, item 113; first it reads and writes the 13D/G statements filed since each table and leaves out a holder that reported no position since, item 116 — about 4,200 statements, +25 min; and the newest statement, filed BEFORE the table, of each holder the table names, found through EDGAR's index of the issuer's 13D/G filers, item 157 — about 400 index requests and 1,000 to read the statements; the log line reads "N statement holders written — their newest 13D/G, filed before its …"), close-held-by-subsidiary (those whose
   holder the issuer's own subsidiary list names, item 99 part 3), mark-shortcuts,
-  mark-stale), 8 read-only checks (with the snapshot's over-100 % and cycle lists, item 97), the
+  mark-stale, mark-statement-overlaps — the holdings another holder's own statement counts again, from the cases in the bucket, item 170), 8 read-only checks (with the snapshot's over-100 % and cycle lists, item 97), the
   calls to each source and the bucket since step 1
   (`manage.py source-calls`, `SourceCall` rows — step 0's shell downloads are not counted; under EDGAR what was asked, by request type: the filer record, a filing document, a name search …, findings item 135) and
   `after.json` (which keeps them, so the diff shows the change from the last rebuild).
@@ -140,6 +140,11 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   another holder's row"), the snapshot lists them and the diff's section "counted in another holder's row"
   compares them. They come from the bucket, so a rebuild should repeat them: one gone without a new table
   is a finding. No model is asked in a rebuild.
+  The same mark from holders' own statements (findings item 170): the last finishing step,
+  `mark-statement-overlaps`, sets it from the cases stored in the bucket (`footnotes/statements/`; the log line
+  "N case(s) in the bucket: M holding(s) counted in another holder's statement"). It asks no model and reads no
+  filing. A holder that filed a newer statement since the case was asked loses its mark until
+  `manage.py statement-overlaps` is run again (manual, spends tokens) — say so in the verify, it is no finding.
 - **The two whole-graph checks** (findings item 97), printed by step 8's snapshot and kept
   in `after.json`: the companies whose disclosed stakes add up **over 100 %** (as the panel
   sums them — an indirect owner beside a direct one and a 13D/G holder controlling another owner

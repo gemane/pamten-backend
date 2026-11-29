@@ -360,7 +360,7 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         # a holder whose shares the issuer's table counts in another's row
         # (edge_schema.COUNTED_IN)
         "counted_in", "counted_in_extent", "counted_in_basis", "counted_in_quote",
-        "counted_in_via", "counted_in_model", "counted_in_source_url",
+        "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from",
         # the record that stated the dissolution which ended the holding
         # (`app.dissolution`); the ledger lacked it until 2026-10-29
         "until_source_url",

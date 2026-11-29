@@ -132,6 +132,11 @@ OWNS_PROPS: tuple = (
     # filing. Set and cleared together (COUNTED_IN) by the table pass
     # (`sec_writer.mark_counted_in`); the stake itself stays as filed, the sum
     # leaves it out (`routers.search._looked_through`).
+    # The same mark says that ANOTHER HOLDER'S OWN STATEMENT counts these
+    # shares (a Form 3 row "By Spouse", a 13D's shared block — findings item
+    # 170, app/scraper/statement_overlaps.py): `_read_from` tells the two
+    # apart, "table" or "statement", and each pass sets and clears only its
+    # own; where both speak, the table's stays.
     "counted_in",
     "counted_in_extent",
     "counted_in_basis",
@@ -139,11 +144,12 @@ OWNS_PROPS: tuple = (
     "counted_in_via",
     "counted_in_model",
     "counted_in_source_url",
+    "counted_in_read_from",
 )
 
 #: The mark a table's footnotes put on a holder's edge — one unit.
 COUNTED_IN: tuple = ("counted_in", "counted_in_extent", "counted_in_basis", "counted_in_quote",
-                     "counted_in_via", "counted_in_model", "counted_in_source_url")
+                     "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from")
 
 ROLE_PROPS: tuple = (
     "role",

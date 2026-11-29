@@ -2355,7 +2355,7 @@ pass — the issuer's own scrape and `close-absent-from-table`, so every rebuild
 filing's record from the bucket after it wrote the table's holders, and puts the relations in
 force on the holders' open edges: `counted_in` (the other owner's id), `counted_in_extent`,
 `counted_in_basis`, `counted_in_quote`, `counted_in_via`, `counted_in_model`,
-`counted_in_source_url`. No model is asked there, and a table nobody asked about marks nothing.
+`counted_in_source_url`, `counted_in_read_from` (`table`). No model is asked there, and a table nobody asked about marks nothing.
 
 - **Only `full` and `same_block`** relations are applied; `partial` and `unclear` stay in the
   bucket.
@@ -2368,12 +2368,84 @@ force on the holders' open edges: `counted_in` (the other owner's id), `counted_
   Warner Music's EH is inside AIEH and AIEH inside Len Blavatnik's row: without a node for
   AIEH, EH is counted in Blavatnik's.
 - **A mark no longer true comes off**: one from an older table always; one from this table when
-  its record was read and no longer says so. A bucket that did not answer changes nothing.
+  its record was read and no longer says so; never one another holder's statement put there
+  (`counted_in_read_from = "statement"`, below). A bucket that did not answer changes nothing.
 - **The stake stays as filed.** The total (`routers.search._looked_through`) leaves out a holder
   marked as counted in another *listed* holder with a stated stake of the same security that is
   not smaller (one point of tolerance: the rows can be of different days); of holders counted in
   each other in a ring, the largest stays. The rebuild kit's over-100 % check sums the same way,
   and its snapshot lists the marked holders (`counted_in`).
+
+### The same shares in several holders' own statements
+
+A holder's statement of beneficial ownership counts every share the holder can vote or sell,
+whoever else reports it too — and no table sets these holders side by side. América Móvil's
+CEO files a Form 3 whose row "By Spouse" is 29,762,794,676 Series B shares; its footnote says
+they are the Control Trust's 17,742,515,522, Control Empresarial's 10,933,355,873, GFI's
+196,009,735 and his spouse's own. Those three holders file their own statements, and the
+Series B added up to 103.3 %. At Dick's Sporting Goods three Schedules 13D each count
+Overbrook235 LLC's 12,056,390 shares (findings items 134(3), 170). The footnote reader above
+reads ONE filing; `app/scraper/statement_overlaps.py` reads the statements themselves, with the
+same model, minimum, budget and bucket.
+
+**Which companies are looked at** (`find_cases`; no model is asked about the rest). The holders
+are the open, non-stale edges with a stated percent from a Schedule 13D/G or an ownership form
+(Forms 3/4/5), 0.1 % and more, by security:
+
+- **`over_100`** — one security's holders add up past 100 %: all of them, the largest twelve.
+- **`count`** — one holder's share count (10,000 and more) stands, as a number of its own, in
+  ANOTHER holder's insider statement (a Schedule 13D or a Form 3/4/5; not the same filing): the
+  holders such findings connect. Dick's adds up to less than 100 % and is found this way. An
+  institution's 13G is not searched: it never names an insider's block.
+
+On dev (2026-11-29) that is 4 cases among 780 companies — América Móvil, Dick's, INR NewCo,
+Symbotic — after reading the insider statements of every company with two holders (two minutes
+from our copy of the filings).
+
+**What is sent**: the primary document of each holder's statement, as text (`statement_text`) —
+a structured filing one `field: value` line per field, footnotes and remarks as lines of their
+own; an older one its running text; 20,000 characters at most. **Addresses, phone numbers,
+signatures, the filer's EDGAR credentials and the notification contacts are left out**: they say
+nothing about who owns what, and a Form 3 carries a person's address.
+
+**The check** (`check`) — a relation "A's shares are counted in B's" stands only when:
+
+- both names are holders in question, standing on **different** statements (one filing gives
+  each of its filers its own count);
+- the quote is word for word in **one passage** of one statement — one line of a structured
+  filing, so no quote runs from one field into the next — and is prose, not a line of figures;
+- the share counts bear it out: for `full`, A reports no more shares than B (1 % of tolerance)
+  **and A's count stands in B's statement**; for `same_block`, the two counts are one.
+  Carlos Slim Domit's Form 3 says he "may be deemed to beneficially own the Series B Shares
+  held by" Control Empresarial; his count is a fifth of theirs, and the relation is dropped.
+
+Measured on dev's four cases (2026-11-29, Claude Fable, one answer each): América Móvil — the
+Control Trust, Control Empresarial and GFI inside the CEO's count, stated, and four relations
+about the Slim sons dropped by the counts; Dick's — Overbrook235 inside both persons' counts,
+stated, and the two persons overlapping each other `partial`; INR NewCo and Symbotic —
+independent (each statement counts the filer's own exchangeable units, Rule 13d-3(d)(1)).
+
+**The record**: `footnotes/statements/{digest}.json` — the holders (name, percent, count, form,
+statement), each statement's text and every answer; the digest is of the holders' names and the
+accessions of their statements, so it outlives a rebuild's new node ids, and a holder's newer
+statement is another case. `footnotes/statements/_index.json` names the cases kept. The model
+is asked by **`manage.py statement-overlaps`** only (`--dry-run`, `--company`, `--limit`,
+`--model`, `--again`, `--token-limit`; it needs the scraper flags, it reads EDGAR).
+
+**What the answers do**: **`manage.py mark-statement-overlaps`** — a finishing step after the
+scrapes (`app/finishing.py`, last, after `mark-stale`), no model and no EDGAR — puts the
+`counted_in*` mark on the inner holder's open edge, with `counted_in_read_from = "statement"`
+(the table reader writes `"table"`), and takes off every statement mark no stored case supports
+any more. A relation is in force only while BOTH holders still stand on the statements the case
+read (found by name and accession): a holder who files again, or sells, takes the relations
+about it out of force, and the next `statement-overlaps` run makes the new case. A holder
+inside several others is marked as counted in the largest. Each reader sets and clears only
+its own marks; where the issuer's own table already says where a holder's shares are counted,
+the table's mark stays. With the bucket off or unreadable no mark is touched.
+
+Not solved by this: two holders whose counts overlap only in part (Dick's two persons, who
+share the trusts' 12,056,390 shares and each hold a few of their own) — `partial` is stored,
+and the total still adds both.
 
 ## Industry — the filer's SIC code
 
