@@ -524,3 +524,115 @@ class TestAnUnreadCoverIsNotAnExit:
             rows = sec_holdings.fetch_filer_holdings("0000000777")
         assert len(rows) == 1 and rows[0]["stake_percent"] == 6.0 and rows[0]["until"] is None
         assert (rows[0]["since"], rows[0]["since_basis"]) == ("2025-03-31", None)
+
+
+NGP = ("(1) Represents 9,631,441 shares of Class A common stock of the Issuer issuable in exchange for of an equivalent "
+       "number of Common Units of INR Holdings held by the Reporting Persons on a one-for-one basis. (2) Calculated "
+       "assuming 24,868,941 shares of Class A common stock outstanding based upon (i) 15,237,500 shares of Class A "
+       "common stock outstanding as of February 3, 2025, as reported in the Issuer's Final Prospectus, as increased by "
+       "(ii) 9,631,441 shares of Class A common stock issuable in respect of an equivalent number of Common Units.")
+RBC = ("Row 13: Based on information about outstanding shares as of May 6, 2025 disclosed in the Issuer's Quarterly "
+       "Report on Form 10-Q. The percent of class assumes conversion of all of the Reporting Person's Class V-3 common "
+       "stock and Class V-1 common stock into Class A common stock, resulting in a total of 274,727,498 shares.")
+OVERBROOK = ("Each share of Class B common stock is convertible into a share of common stock at any time at the option "
+             "of the holder. Row 13: Based on 66,398,273 shares of common stock issued and outstanding as of November "
+             "28, 2025, as set forth in the Issuer's Quarterly Report on Form 10-Q.")
+
+
+class TestAPercentThatAssumesTheFilersOwnConversion:
+    """Findings item 169: the total behind such a percent is the class plus what
+    this filer alone may still acquire. It is no class total, and a newer class
+    total is not one to divide the filer's count by."""
+
+    @pytest.mark.parametrize("text", [
+        NGP, RBC,
+        "calculated using the outstanding shares of Class A Common Stock only (assuming full conversion of the shares "
+        "of Class B Common Stock held of record by Mr. Biswas)",
+        "owns 9.4% of the outstanding shares of Class A Common Stock (assuming exercise of all outstanding stock options)",
+        "calculated on 27,088,601 shares of Common Stock, being 27,074,586 shares reported in the Form 10-K as increased by "
+        "14,015 shares underlying the warrants",
+        "based on 105,410,089 shares of Common Stock outstanding, which is the sum of (i) 102,659,057 shares outstanding "
+        "as of May 15, 2026 and (ii) 2,751,032 shares issuable upon exercise of warrants held by the Reporting Persons",
+    ])
+    def test_said_in_words(self, text):
+        from app.scraper.sec_13dg_text import assumes_own_conversion
+        assert assumes_own_conversion(text) is True
+
+    @pytest.mark.parametrize("text", [
+        None, "",
+        "Based on 1,972,133,054 shares issued and outstanding as of March 31, 2026.",
+        "This Schedule 13G includes securities held by Vanguard funds over which Vanguard Capital Management LLC "
+        "exercises dispositive power.",
+        # what it does NOT count: nothing is assumed converted
+        "This total excludes 2,900,662 shares of Common Stock issuable upon the conversion of Series C Preferred Stock, "
+        "which are not convertible within 60 days. Based on 38,242,757 outstanding as of May 5, 2026, assuming that the "
+        "underwriters do not exercise their option.",
+        "Each share of Class B common stock is convertible into a share of common stock at any time.",
+    ])
+    def test_what_assumes_nothing(self, text):
+        from app.scraper.sec_13dg_text import assumes_own_conversion
+        assert assumes_own_conversion(text) is False
+
+    def test_shown_by_the_arithmetic_where_the_words_name_only_the_class_total(self):
+        from app.scraper.sec_13dg_text import assumes_own_conversion
+        # Overbrook235 on Dick's: 12,056,390 Class B, "15.39 %" — of 66,398,273 + its own, not of 66,398,273 (18.2 %)
+        assert assumes_own_conversion(OVERBROOK, 12056390, 15.39) is True
+        assert assumes_own_conversion(OVERBROOK, 12230377, 15.61) is True       # Colombo: a few shares of his own beside
+        assert assumes_own_conversion(OVERBROOK, 12056390, 18.16) is False      # a percent of the class as it stands
+        assert assumes_own_conversion(OVERBROOK, 12056390, 16.0) is False       # neither: not explained, not assumed
+        # a small holder is the same percent either way: the arithmetic says nothing
+        assert assumes_own_conversion(OVERBROOK, 1000000, 1.5) is False
+        assert assumes_own_conversion(OVERBROOK, None, 15.39) is False
+        assert assumes_own_conversion(OVERBROOK, 12056390, None) is False
+
+    def _filings(self):
+        common = {"form_type": "SCHEDULE 13G", "voting_power_pct": None, "share_class": "Class A Common Stock", "until": None}
+        return [
+            {**common, "investor_name": "American Century", "file_date": "2026-08-14", "stake_percent": 11.4,
+             "shares": 2138714, "shares_outstanding": 18760649},
+            {**common, "investor_name": "Ngp Xi Us Holdings, L.P.", "file_date": "2025-03-14", "stake_percent": 38.7,
+             "shares": 9631441, "shares_outstanding": 24868941, "own_conversion": True},
+            {**common, "investor_name": "Westwood", "file_date": "2025-04-07", "stake_percent": 13.46,
+             "shares": 2050941, "shares_outstanding": 15237500},
+        ]
+
+    def test_it_is_not_divided_by_the_class_total(self):
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = self._filings()
+        _restate_against_newest_denominator(fs)
+        ngp, westwood = fs[1], fs[2]
+        assert (ngp["stake_percent"], ngp["shares_outstanding"], ngp["denominator_date"]) == (38.7, 24868941, None)   # not 51.3 %
+        assert westwood["stake_percent"] == pytest.approx(10.932, abs=0.001) and westwood["denominator_date"] == "2026-08-14"
+
+    def test_its_total_is_nobody_elses_denominator(self):
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = self._filings()
+        fs[1]["file_date"] = "2026-09-01"            # the newest statement of the class is the one with its own units in
+        _restate_against_newest_denominator(fs)
+        assert fs[2]["shares_outstanding"] == 18760649 and fs[2]["denominator_date"] == "2026-08-14"
+        assert fs[0]["stake_percent"] == 11.4 and fs[0]["denominator_date"] is None
+
+
+def test_a_structured_statement_says_that_it_assumes_its_own_conversion():
+    """NGP's 13G on Infinity Natural Resources, as filed (accession 0000950170-25-039546):
+    38.7 %, and the mark the restatement reads."""
+    from unittest.mock import patch
+    from app.scraper import sec_13dg, sec_client, sec_filer
+    atom = TestStructuredScrapeEndToEnd.ATOM.replace("0002100119-26-000139", "0000950170-25-039546").replace("2026-04-29", "2025-03-14")
+    url = "https://www.sec.gov/Archives/edgar/data/2029118/000095017025039546/primary_doc.xml"
+    with patch.object(sec_client, "_get_text", side_effect=_serve(atom, {url: _fixture("13g_ngp_inr.xml")})), \
+         patch.object(sec_filer, "fetch_former_names", return_value=[]), \
+         patch.object(sec_filer, "fetch_filer_name", return_value="NGP XI US Holdings, L.P."):
+        res = sec_13dg.fetch_ownership_filings("Infinity Natural Resources, Inc.", "2029118")
+    assert len(res) == 1
+    assert (res[0]["stake_percent"], res[0]["shares"], res[0]["own_conversion"]) == (38.7, 9631441, True)
+
+
+def test_a_plain_statement_assumes_nothing():
+    from unittest.mock import patch
+    from app.scraper import sec_13dg, sec_client, sec_filer
+    pages = {TestStructuredScrapeEndToEnd.XML_URL: _fixture("13g_vanguard.xml")}
+    with patch.object(sec_client, "_get_text", side_effect=_serve(TestStructuredScrapeEndToEnd.ATOM, pages)), \
+         patch.object(sec_filer, "fetch_former_names", return_value=[]):
+        res = sec_13dg.fetch_ownership_filings("Apple Inc", "0000320193")
+    assert res[0]["own_conversion"] is False

@@ -797,6 +797,13 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       empty, the bulk writer overwrote it, so GLEIF's import stamped itself on every company
       EDGAR had created. The bulk writer now applies the rule to the field itself
       (`_BatchWriter._flush_nodes`), which covers every importer that uses it.
+- [ ] **Before re-dividing a count by another total, ask what the count's own total held.** A
+      percent "of the class" may count what the filer alone can still acquire, in the count and
+      in the total (Rule 13d-3(d)(1)): NGP's 38.7 % of Infinity Natural Resources is 9,631,441
+      exchangeable units over the Class A shares plus those units. Divided by a newer Class A
+      count it read 51.3 % (findings item 169). Read the statement's own explanation of its
+      percent — the words, or the arithmetic (count ÷ (total + count)) — and leave such a stake
+      as filed; keep its total away from other holders' counts.
 - [ ] **A sum adds only what still stands.** A total over a company's holders leaves out the
       holdings marked stale — listed, dimmed, not added: their percent is the last one stated,
       years old for some. Dick's Sporting Goods read 114.4 % with Wells Fargo's 4.87 % of 2013

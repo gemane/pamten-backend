@@ -605,6 +605,22 @@ holding, and a new total would turn that mismatch into a confidently wrong stake
 "Ordinary Shares … and American Depositary Shares, each of which represents one
 (1) Ordinary Share" as the ordinary shares it is.
 
+**A percent that assumes the filer's own conversion takes no part** (`own_conversion`,
+`sec_13dg_text.assumes_own_conversion`; findings item 169). Rule 13d-3(d)(1) counts the shares a
+filer may still acquire — units to exchange, a convertible class, notes, warrants — in its count
+and in its total, for that filer alone. NGP's 13G on Infinity Natural Resources: 9,631,441
+exchangeable units, **38.7 %** of 24,868,941 (15,237,500 Class A + its own). Divided by a newer
+Class A count of 18,761,935 — which holds none of those units — it read 51.3 %; the RBC
+Millennium trust's 60.3 % of Symbotic read 86.6 %; three statements on Dick's Sporting Goods'
+Class B, 15.4 % each, read 18.5 %. Such a stake stays as filed, and its total is never the class
+total another holder's count is divided by. It is recognised by the statement's words ("assumes
+conversion of all of the Reporting Person's …", "as increased by … issuable") or by its
+arithmetic where the words name only the class total: the filed percent is count ÷ (stated total
++ count) within 0.1 points and not count ÷ stated total (Dick's: 12,056,390, "based on
+66,398,273 shares of common stock", 15.39 %). On dev 12 of 1,324 restated statements were of
+this kind. Their percents still do not add up with other holders' — each assumes only its own
+conversion.
+
 `_shares_held` takes **dispositive** power, not voting: what a filer can sell is
 what it owns. Sole where it has any, else the shares it disposes of jointly (BRC
 can sell nothing alone, but the Stichting it co-owns holds 771,096,582 — a real
