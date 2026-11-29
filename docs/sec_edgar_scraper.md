@@ -1964,7 +1964,10 @@ the columns, and every figure is read from under its header:
 `*` is the proxies' "less than 1 %": the owner gets `below_one_percent: true`
 and no number. Section headings ("Executive Officers and Directors", "5%
 Shareholders") and the group total ("All executive officers and directors as a
-group") are not owners. A person's second row (Berkshire's Class B line, no
+group") are not owners, nor are the lines a table prints under one holder's
+own row — "Shares subject to voting proxy" and "Total" under the founder at
+Figma and Reddit (another holder's shares, named in its own row, and the sum
+of the two; findings item 168). A person's second row (Berkshire's Class B line, no
 name) continues the person above. Footnote marks, superscripts and a street
 address after the name (Amazon, Microsoft) are dropped; an owner listed twice
 (Tesla's Musk, as a 5 % holder and as an officer) is kept once.
