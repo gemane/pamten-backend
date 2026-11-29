@@ -808,6 +808,10 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       case (the text, plus the longest answer allowed) fits what is left of the run and of the
       month, counted from what the API reports, also for an answer that is thrown away (the
       SDK helper that validates the answer raised on a cut-off one and lost its token count).
+      What its answers change is put on the data as a mark with its evidence (the quote, the
+      grade, the model, the document) and taken off when no longer true — the value itself stays
+      as filed — and the names it speaks of become nodes by a strict match only, never by the
+      generous one a harmless decision uses elsewhere.
       Measure it on real documents twice before trusting it: one model
       missed a fifth of the relations and quoted table rows as evidence.
 - [ ] **Read by the id the database already holds before searching by name.** A per-company

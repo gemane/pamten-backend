@@ -135,6 +135,11 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   line's `seats +N/M` (N holdings written for M seats looked up; `seats error` when that pass
   failed) — no marker on a big filer means no seat was left to ask.
 - `schema-audit` and the dissolution dry run in step 8 should be clean.
+- **The holders counted in another's row** (the footnote reader, since 2026-11-29): step 7's table pass
+  marks them from the answers stored in the bucket (`counted_in`; the log line "N holder(s) are counted in
+  another holder's row"), the snapshot lists them and the diff's section "counted in another holder's row"
+  compares them. They come from the bucket, so a rebuild should repeat them: one gone without a new table
+  is a finding. No model is asked in a rebuild.
 - **The two whole-graph checks** (findings item 97), printed by step 8's snapshot and kept
   in `after.json`: the companies whose disclosed stakes add up **over 100 %** (as the panel
   sums them — an indirect owner beside a direct one and a 13D/G holder controlling another owner

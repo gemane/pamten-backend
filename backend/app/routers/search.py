@@ -764,7 +764,16 @@ def _looked_through(owners: list[dict], controlled: dict[str, set[str]] | None =
       stated stake (``controlled``, `_controls_among`; findings item 102):
       BRC's 13D/A on AmBev, 71.9 %, counts the shares AB InBev holds
       (61.73 %), and BRC controls AB InBev by its bloc — 133.6 % summed.
-      Two owners controlling each other look through neither."""
+      Two owners controlling each other look through neither.
+    - an owner whose shares the issuer's own ownership table counts in
+      ANOTHER owner's row (`counted_in`, wholly — `COUNTED_WHOLLY`; the
+      table's footnotes as a language model read them, checked against the
+      filing: `proxy_footnotes`), beside that owner with a stated stake of the
+      same security that is not smaller: Warner Music's Class B read
+      99.8 % (Len Blavatnik) + 99.3 % + 33.3 % (two companies he controls).
+      A stake larger than the one it is said to be part of contradicts the
+      mark and is added. Of owners counted in each other in a ring, the
+      largest stays."""
     def stated(o):
         return isinstance(o["relationship"].get("stake_percent"), (int, float))
 
@@ -785,6 +794,41 @@ def _looked_through(owners: list[dict], controlled: dict[str, set[str]] | None =
         if mine and controlled and any(mine in controlled.get(x, ()) and x not in controlled.get(mine, ())
                                        for x in held if x != mine):
             out.add(i)
+    return out | _counted_in_another(owners)
+
+
+#: The extents of a `counted_in` mark a sum may act on (proxy_footnotes.WHOLLY).
+COUNTED_WHOLLY = ("full", "same_block")
+#: How far a stake may exceed the one it is counted in and still be part of it:
+#: the two rows can come from statements of different days.
+_COUNTED_IN_TOL = 1.0
+
+
+def _counted_in_another(owners: list[dict]) -> set[int]:
+    """The positions of the owners whose stake is counted in another listed
+    owner's (`_looked_through`, third rule)."""
+    def pct(i):
+        return owners[i]["relationship"].get("stake_percent")
+    at = {(o.get("owner") or {}).get("id"): i for i, o in enumerate(owners)
+          if isinstance(o["relationship"].get("stake_percent"), (int, float)) and (o.get("owner") or {}).get("id")}
+    inside: dict[int, int] = {}
+    for i in at.values():
+        rel = owners[i]["relationship"]
+        j = at.get(rel.get("counted_in"))
+        if (j is None or rel.get("counted_in_extent") not in COUNTED_WHOLLY
+                or _class_key(rel.get("share_class")) != _class_key(owners[j]["relationship"].get("share_class"))
+                or pct(i) > pct(j) + _COUNTED_IN_TOL):
+            continue
+        inside[i] = j
+    out: set[int] = set()
+    for i in inside:
+        ring, j = [i], inside[i]
+        while j in inside and j not in ring:
+            ring.append(j)
+            j = inside[j]
+        if j == i and i == max(ring, key=lambda k: (pct(k), -k)):
+            continue                      # a ring (or a mark on itself): its largest member stays
+        out.add(i)
     return out
 
 

@@ -852,7 +852,10 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
     EDGAR does not know.
     So is the newest statement, filed BEFORE the table, of each holder it
     names (findings item 157, `write_older_statements`): counted `older`.
-    Returns {companies, tables, read, failed, closed, written, statements, older, exited, lost, lines}."""
+    The holders a table's footnotes count in another holder's row are marked
+    on the way (`mark_counted_in`; counted `counted_in`) — from the answers a
+    model gave earlier (`manage.py proxy-footnotes`); nobody is asked here.
+    Returns {companies, tables, read, failed, closed, written, statements, older, exited, lost, counted_in, lines}."""
     from app.db.arcadedb import run_sql
     from app.scraper.graph_writer import _ensure_source
     from app.scraper.maintenance import restatement_family
@@ -865,7 +868,7 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
     if limit:
         issuers = issuers[:limit]
     out: dict = {"companies": len(issuers), "tables": 0, "read": 0, "failed": 0, "closed": 0, "written": 0,
-                 "statements": 0, "older": 0, "exited": 0, "lost": 0, "lines": []}
+                 "statements": 0, "older": 0, "exited": 0, "lost": 0, "counted_in": 0, "lines": []}
     again: list[tuple] = []          # (issuer, its first result): a holder's name search was lost
     # the same holders stand at company after company: their records stay at
     # hand for the run (`filer_records_for_a_pass`, findings item 135)
@@ -896,6 +899,11 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
                 out["exited"] += left
                 out["lines"].append(f"{name}: {left} not written — in its {res['filing']['form']} of "
                                     f"{res['filing']['date']}, no position reported since")
+            inside = (res.get("written") or {}).get("counted_in") or 0
+            if inside:
+                out["counted_in"] += inside
+                out["lines"].append(f"{name}: {inside} holder(s) counted in another's row — the footnotes of its "
+                                    f"{res['filing']['form']} of {res['filing']['date']}, as a model read them")
             written = (res.get("written") or {}).get("written") or 0
             if written:
                 out["written"] += written
@@ -919,6 +927,8 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
             # re-read): only what it adds is new
             added = max(0, ((res.get("written") or {}).get("written") or 0) - (first["written"].get("written") or 0))
             out["written"] += added
+            out["counted_in"] += max(0, ((res.get("written") or {}).get("counted_in") or 0)
+                                     - (first["written"].get("counted_in") or 0))
             out["lost"] += still
             # … and the statements it could read now that the index answered (item 157)
             before = (res.get("older") or {}).get("written") or 0
@@ -1160,9 +1170,13 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
             # before it (findings item 157)
             older = write_older_statements(owned_id, statements_for, cik, filing, table, source_id)
         left = [*recent_exits(exited, day), *((since or {}).get("exited") or []), *((older or {}).get("exited") or [])]
+        holders: dict[str, str] = {}
         written = write_table_holders(owned_id, filing, table, source_id, subs,
                                       exited=list(dict.fromkeys(left)),
-                                      unasked=bool((older or {}).get("lost")))
+                                      unasked=bool((older or {}).get("lost")), holders=holders)
+        if not written["fund"]:
+            # … and what the table's footnotes say about its rows, where a model was asked
+            written["counted_in"] = mark_counted_in(owned_id, filing, holders)
     return {"filing": filing, "rows": len(rows), "written": written, "statements": since, "older": older,
             "closed": close_absent_from_table(owned_id, filing, rows)}
 
@@ -1175,6 +1189,43 @@ def _keep_footnotes(filing: dict, html: str) -> None:
         proxy_footnotes.keep(filing, html)
     except Exception as exc:  # noqa: BLE001 - keeping a copy must not fail a scrape
         log.warning("SEC: the footnotes of %s were not kept: %s", filing.get("url"), exc)
+
+
+def mark_counted_in(owned_id: str, filing: dict, holders: dict[str, str]) -> int:
+    """Put what the table's footnotes say on the holders' edges: an open OWNS
+    edge of a holder whose shares the table counts in another holder's row
+    gets the `counted_in` mark (`edge_schema.COUNTED_IN`,
+    `proxy_footnotes.counted_in`), and a mark no longer true is taken off —
+    one from an older table always; one from this table only when its record
+    was read (a bucket that did not answer says nothing). No model is asked
+    here: the answers are in the bucket (`manage.py proxy-footnotes`), and a
+    table nobody asked about marks nothing. Returns the edges marked now.
+
+    Never at the cost of the pass: a failure is logged and the marks stay."""
+    from app.db.arcadedb import run_sql
+    from app.scraper import proxy_footnotes
+    from app.scraper.edge_schema import COUNTED_IN
+    try:
+        record = proxy_footnotes.load(filing["url"]) if proxy_footnotes.objectstore.enabled() else None
+        want = proxy_footnotes.counted_in(record, holders) if record else {}
+        marked = 0
+        for e in run_sql(f"SELECT @rid AS rid, @out.id AS owner, {', '.join(COUNTED_IN)} FROM OWNS "
+                         "WHERE @in.id = :id AND until IS NULL", {"id": owned_id}) or []:
+            new = want.get(e.get("owner")) or dict.fromkeys(COUNTED_IN)
+            if record is None and e.get("counted_in_source_url") == filing["url"]:
+                continue                  # this table's mark, and nobody could read its record
+            if new["counted_in"]:
+                marked += 1
+            if all(e.get(k) == new[k] for k in COUNTED_IN):
+                continue
+            run_sql(f"UPDATE {e['rid']} SET " + ", ".join(f"{k} = :{k}" for k in COUNTED_IN), new)
+            if new["counted_in"]:
+                log.info("SEC: %s's holding of %s is counted in %s's (%s, %s — its %s of %s)", e["owner"], owned_id,
+                         new["counted_in"], new["counted_in_extent"], new["counted_in_basis"], filing["form"], filing["date"])
+        return marked
+    except Exception as exc:  # noqa: BLE001 - a mark must not fail the table pass
+        log.warning("SEC: the footnote relations of %s were not applied: %s", filing.get("url"), exc)
+        return 0
 
 
 # ── The holders the issuer's table adds (findings item 86) ──────────────────
@@ -1475,7 +1526,7 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
 
 def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str,
                         submissions: dict | None = None, exited: list[str] | None = None,
-                        unasked: bool = False) -> dict:
+                        unasked: bool = False, holders: dict[str, str] | None = None) -> dict:
     """Write the issuer's 5 % holders its own ownership table states and no
     Schedule 13D/G covers (findings item 86): an SEC OWNS edge per holder —
     `filing_type` the table's form (DEF 14A / 10-K/A), `read_from` table, the
@@ -1514,11 +1565,17 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     (``lost``, findings item 155): "no registrant of that name" is an answer,
     a read timeout is not, and the caller reads the table again.
 
+    ``holders``: filled with table row → the owner it is in the graph (written
+    here, or the holder of the statement that covers it, by its node or its
+    whole name — `_same_holder`, not the generous `named_in_table`: this map
+    decides whose stake a sum leaves out, `mark_counted_in`).
+
     Returns {"written", "covered", "unresolved", "lost", "shared", "exited", "fund"}."""
     from app.scraper import sec_client
     from app.scraper.edge_schema import READ_TABLE
     from app.scraper.mapper import derive_ownership_type
     out = {"written": 0, "covered": 0, "unresolved": 0, "lost": 0, "shared": 0, "exited": 0, "fund": False}
+    holders = {} if holders is None else holders
     if is_registered_fund(submissions):
         out["fund"] = True
         return out
@@ -1534,8 +1591,9 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     table_day = str(filing["date"])[:10]
     statements = _statements_held(owned_id, min(table_day, as_of or table_day))
     stated_owners = {e["owner"] for e in statements}
-    aliases = [a for e in {e["owner"]: e for e in statements}.values()
-               for a in _holder_aliases(e["owner"], e.get("olabel"))]
+    names_of = {e["owner"]: _holder_aliases(e["owner"], e.get("olabel"))
+                for e in {e["owner"]: e for e in statements}.values()}
+    aliases = [a for names in names_of.values() for a in names]
     persons: list[str] | None = None              # read once, only when needed
     for r in rows:
         if r["name"] in shared:
@@ -1543,6 +1601,9 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             continue
         if named_in_table(aliases, r["names"]):
             out["covered"] += 1
+            same = [o for o, names in names_of.items() if any(_same_holder(a, n) for a in names for n in r["names"])]
+            if len(same) == 1:
+                holders[r["name"]] = same[0]
             continue
         with sec_client.collect_lost_requests() as lost:
             node = next((n for n in (_table_holder_node(x, source_id, r.get("group")) for x in r["names"]) if n), None)
@@ -1565,6 +1626,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             continue
         if owner_id in stated_owners:
             out["covered"] += 1
+            holders[r["name"]] = owner_id
             continue
         if persons is None:
             # the open statements' cover pages only: one request each, and a
@@ -1595,6 +1657,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             filing_dates_the_stake=False, event_date=as_of,
             since_date=as_of, since_basis="first_reported" if as_of else None)
         out["written"] += 1
+        holders[r["name"]] = owner_id
         log.info("SEC: %r holds %s %% of %s (%s, its %s of %s)", r["name"], r["stake_pct"], owned_id,
                  r.get("share_class") or "the class", filing["form"], filing["date"])
     return out

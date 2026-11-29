@@ -41,13 +41,13 @@ def _seed(it_db):
     it_db.run_command(f"CREATE (:Person {{id: '{ELLISON}', full_name: 'David Ellison'}})")
 
 
-def _write(table, filing=FILING, registrant=None, exited=None):
+def _write(table, filing=FILING, registrant=None, exited=None, holders=None):
     from app.scraper import sec_lookup
     from app.scraper.sec_writer import write_table_holders
     with patch.object(sec_lookup, "_browse_index", return_value=[registrant] if registrant else []), \
          patch("app.scraper.sec_writer.statement_persons", return_value=[]):
         return write_table_holders(ISSUER, filing, table, SID, {"filings": {"recent": {"form": ["10-K", "10-K/A"]}}},
-                                   exited=exited)
+                                   exited=exited, holders=holders)
 
 
 def _edges(it_db):
@@ -86,7 +86,11 @@ def test_a_pair_a_statement_speaks_for_is_not_written(it_db):
     # BlackRock's ended long before it: the table is the newer word
     _upsert_owns_sec(BLK, ISSUER, SID, ownership_type="minority", file_date="2019-02-01", stake_percent=6.0,
                      filing_type="13G/A", until="2020-02-01", source_url="https://www.sec.gov/blk-index.htm")
-    out = _write({"as_of": "2026-02-20", "rows": [_row("Berkshire Hathaway Inc.", 8.0), _row("BlackRock, Inc.", 6.9)]})
+    holders: dict = {}
+    out = _write({"as_of": "2026-02-20", "rows": [_row("Berkshire Hathaway Inc.", 8.0), _row("BlackRock, Inc.", 6.9)]},
+                 holders=holders)
+    # each row's owner in the graph, for what the table's footnotes say about the rows (`mark_counted_in`)
+    assert holders == {"Berkshire Hathaway Inc.": BRK, "BlackRock, Inc.": BLK}
     edges = _edges(it_db)
     assert edges[BRK]["ft"] == "13G/A" and str(edges[BRK]["until"])[:10] == "2026-05-31"
     open_blk = [r for r in it_db.run_command(
@@ -104,9 +108,14 @@ def test_a_holder_a_statement_names_otherwise_is_covered(it_db):
     it_db.run_command(f"MATCH (e:Entity {{id: '{BRK}'}}) SET e.aliases = $a", {"a": ["Warren E. Buffett"]})
     _upsert_owns_sec(BRK, ISSUER, SID, ownership_type="minority", file_date="2026-02-17", stake_percent=9.9,
                      filing_type="13G/A", source_url="https://www.sec.gov/brk-index.htm")
+    holders: dict = {}
     out = _write({"as_of": None, "rows": [_row("Warren E. Buffett/Berkshire Hathaway Inc.", 9.96,
-                                               names=["Warren E. Buffett", "Berkshire Hathaway Inc."])]})
-    assert out["covered"] == 1 and out["written"] == 0
+                                               names=["Warren E. Buffett", "Berkshire Hathaway Inc."]),
+                                          # one shared word covers a row (generous: it only keeps a statement
+                                          # open) — it does not say WHOSE row it is
+                                          _row("Berkshire Partners LLC", 7.0)]}, holders=holders)
+    assert out["covered"] == 2 and out["written"] == 0
+    assert holders == {"Warren E. Buffett/Berkshire Hathaway Inc.": BRK}
     assert set(_edges(it_db)) == {BRK}
 
 
@@ -201,9 +210,11 @@ def test_a_holder_found_by_its_cik_whose_statement_names_it_otherwise_is_covered
                       "name_normalized: 'numbered', sec_cik: '0001317151'})")
     _upsert_owns_sec("sec:0001317151", ISSUER, SID, ownership_type="minority", file_date="2026-02-01",
                      stake_percent=9.0, filing_type="13G", source_url="https://www.sec.gov/n-index.htm")
+    holders: dict = {}
     out = _write({"as_of": None, "rows": [_row("4280661 Canada Inc.", 9.6)]},
-                 registrant=("0001317151", "4280661 Canada Inc."))
+                 registrant=("0001317151", "4280661 Canada Inc."), holders=holders)
     assert out["covered"] == 1 and _edges(it_db)["sec:0001317151"]["ft"] == "13G"
+    assert holders == {"4280661 Canada Inc.": "sec:0001317151"}       # the row is that node, whatever it is called
 
 
 def test_the_table_that_wrote_a_holding_never_ends_it(it_db):

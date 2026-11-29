@@ -461,3 +461,54 @@ class TestAControllersBeneficialStake:
 def test_what_control_is(edge, yes):
     from app.routers.search import controls
     assert controls(edge) is yes
+
+
+def _row_owner(oid, stake, cls="Class B", **mark):
+    return {"owner": {"id": oid}, "relationship": {"stake_percent": stake, "share_class": cls, **mark}}
+
+
+def _inside(other, extent="full"):
+    return {"counted_in": other, "counted_in_extent": extent}
+
+
+class TestCountedInAnotherOwnersRow:
+    """The issuer's own table says a holder's shares are counted in another
+    holder's row (`counted_in`, the footnote reader): the sum leaves it out."""
+
+    def test_warner_music_class_b_is_blavatniks_row(self):
+        owners = [_row_owner("blavatnik", 99.8), _row_owner("aieh", 99.3, **_inside("blavatnik")),
+                  _row_owner("eh", 33.3, **_inside("aieh"))]
+        s = _ownership_summary(owners)
+        assert (s["disclosed_pct"], s["exceeds_100"], s["free_float_pct"]) == (99.8, False, None)
+
+    def test_one_block_two_rows_report_is_counted_once(self):
+        s = _ownership_summary([_row_owner("a", 60.0), _row_owner("b", 60.0, **_inside("a", "same_block"))])
+        assert (s["disclosed_pct"], s["exceeds_100"]) == (60.0, False)
+
+    @pytest.mark.parametrize("owners", [
+        [_row_owner("a", 70.0), _row_owner("b", 60.0, **_inside("a", "partial"))],     # only part of it is in a's row
+        [_row_owner("a", 70.0), _row_owner("b", 60.0, **_inside("a", "unclear"))],
+        [_row_owner("a", 70.0), _row_owner("b", 60.0, **_inside("gone"))],             # the other owner is not listed
+        [_row_owner("a", None), _row_owner("b", 60.0, **_inside("a")), _row_owner("c", 70.0)],   # … or states no stake
+        [_row_owner("a", 70.0, "Class A"), _row_owner("b", 60.0, "Class B", **_inside("a"))],   # another security
+        [_row_owner("a", 40.0), _row_owner("b", 70.0, **_inside("a"))],                # larger than what it is part of
+        [_row_owner("a", 70.0), _row_owner("a", 60.0, **_inside("a"))],                # in itself
+    ])
+    def test_what_the_mark_does_not_prove_is_added(self, owners):
+        s = _ownership_summary(owners)
+        assert s["exceeds_100"] is True or s["multi_class"] is True
+        assert sum(b["owners"] for b in s["by_class"]) == sum(1 for o in owners if o["relationship"]["stake_percent"])
+
+    def test_a_row_a_day_newer_may_be_a_little_larger(self):
+        s = _ownership_summary([_row_owner("a", 60.0), _row_owner("b", 60.9, **_inside("a"))])
+        assert s["disclosed_pct"] == 60.0
+
+    def test_of_a_ring_the_largest_stays(self):
+        owners = [_row_owner("a", 60.0, **_inside("c", "same_block")), _row_owner("b", 60.5, **_inside("a", "same_block")),
+                  _row_owner("c", 60.0, **_inside("b", "same_block"))]
+        assert _ownership_summary(owners)["disclosed_pct"] == 60.5
+
+    def test_the_owner_is_still_listed_and_the_mark_adds_nothing_else(self):
+        from app.routers.search import _looked_through
+        owners = [_row_owner("blavatnik", 99.8), _row_owner("aieh", 99.3, **_inside("blavatnik")), _row_owner("x", 0.1)]
+        assert _looked_through(owners) == {1}

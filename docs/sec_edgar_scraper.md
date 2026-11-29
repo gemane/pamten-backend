@@ -2348,8 +2348,32 @@ director's biography far from the table.
 
 What is sent is public filing text, which names people: Anthropic is a processor (record of
 processing, pamten-legal). A refusal, a cut-off answer or an API error stores nothing — the
-table stays as filed. What the stored relations do to a company's total is described in
-docs/data-model.md once they are applied to the graph.
+table stays as filed.
+
+**What the answers do** (`sec_writer.mark_counted_in`, `proxy_footnotes.counted_in`). The table
+pass — the issuer's own scrape and `close-absent-from-table`, so every rebuild — reads the
+filing's record from the bucket after it wrote the table's holders, and puts the relations in
+force on the holders' open edges: `counted_in` (the other owner's id), `counted_in_extent`,
+`counted_in_basis`, `counted_in_quote`, `counted_in_via`, `counted_in_model`,
+`counted_in_source_url`. No model is asked there, and a table nobody asked about marks nothing.
+
+- **Only `full` and `same_block`** relations are applied; `partial` and `unclear` stay in the
+  bucket.
+- **A row is an owner by a strict match only**: the node the table pass wrote it on, the node of
+  the statement that covers it, or a statement holder of the same whole name (`_same_holder`).
+  The generous one-shared-word match that keeps a statement open (`named_in_table`) decides
+  nothing here — this map says whose stake a total leaves out.
+- **The nearest owner above**: with no node for a row in between, the link runs through it
+  (`counted_in_via`), on both footnotes' words; the chain is `inferred` once one link is.
+  Warner Music's EH is inside AIEH and AIEH inside Len Blavatnik's row: without a node for
+  AIEH, EH is counted in Blavatnik's.
+- **A mark no longer true comes off**: one from an older table always; one from this table when
+  its record was read and no longer says so. A bucket that did not answer changes nothing.
+- **The stake stays as filed.** The total (`routers.search._looked_through`) leaves out a holder
+  marked as counted in another *listed* holder with a stated stake of the same security that is
+  not smaller (one point of tolerance: the rows can be of different days); of holders counted in
+  each other in a ring, the largest stays. The rebuild kit's over-100 % check sums the same way,
+  and its snapshot lists the marked holders (`counted_in`).
 
 ## Industry — the filer's SIC code
 

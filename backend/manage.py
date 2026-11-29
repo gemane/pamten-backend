@@ -897,6 +897,9 @@ def cmd_close_absent_from_table(args):
           f"them by holders they name; {res['exited']} table holders reported no position "
           f"since and were not written "
           f"({res['tables']} tables of {res['read']} companies read, {res['failed']} failed)")
+    if res.get("counted_in"):
+        print(f"  {res['counted_in']} holder(s) are counted in another holder's row by their table's footnotes "
+              "(as a model read them) — their stake is left out of the company's total")
     if res.get("lost"):
         print(f"  ! {res['lost']} table holder(s) not looked up — EDGAR did not answer the name search, twice; "
               "they are not written (run the command again)")
@@ -954,6 +957,9 @@ def cmd_proxy_footnotes(args):
               f"{say(room['month'])} of {settings.FOOTNOTE_TOKENS_PER_MONTH:,}")
     except footnote_model.Unavailable as exc:
         print(f"  tokens: {exc}")
+    if res["asked"]:
+        print("  the answers reach the graph with the next table pass: a scrape of the company, "
+              "`close-absent-from-table`, or a rebuild")
     if res["stopped"]:
         print(f"  ! stopped: {res['stopped']}")
         sys.exit(1)
