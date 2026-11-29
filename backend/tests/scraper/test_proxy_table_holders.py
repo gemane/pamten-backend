@@ -768,3 +768,48 @@ def test_a_percent_under_a_header_that_names_no_percent_is_not_guessed():
         "Name of Beneficial Owner|Amount and Nature of Beneficial Ownership|Change",
         "Alpha Holdings LLC|1,000,000|12.5%", "Beta Partners LP|500,000|6.3%"))
     assert table["rows"] == []
+
+
+# ── a holder's sub-rows are no holders (findings item 168) ──────────────────
+
+def test_figma_the_rows_under_the_founder_are_not_holders():
+    """Figma's 2026 proxy prints three lines for its founder: his own shares
+    (65.8 % of Class B), "Shares subject to voting proxy" (32.3 — the
+    Wu-Wallace Family Trust's, named in its own row) and "Total" (98.1). Read
+    as holders the Class B added up to 228.5 %."""
+    table = _table("figma_def14a_2026.html")
+    class_b = {r["name"]: r["stake_pct"] for r in table["rows"] if r["share_class"] == "Class B"}
+    assert class_b == {"Dylan Field": 65.8, "Wu-Wallace Family Trust": 32.3}
+    assert _big(table)["Dylan Field"]["voting_power_pct"] == 48.5    # his own row, not the total's 72.3
+    # the rows below the sub-rows are read as before
+    assert _big(table)["Mamoon Hamid"]["stake_pct"] == 10.8
+
+
+def test_figma_the_voting_power_reader_skips_them_too():
+    from app.scraper.proxy_statement import read_ownership_tables
+    owners = read_ownership_tables((FIXTURES / "figma_def14a_2026.html").read_text())["owners"]
+    names = [o["name"] for o in owners]
+    assert "Total" not in names and "Shares subject to voting proxy" not in names
+    assert names[:2] == ["Dylan Field", "Kris Rasmussen"]
+
+
+@pytest.mark.parametrize("rows, names", [
+    (["Jane Founder (2)|54,388,280|65.8%", "Shares subject to voting proxy (3)|26,730,324|32.3%",
+      "Total|81,118,604|98.1%", "Alpha Family Trust (19)|26,730,324|32.3%"],
+     ["Jane Founder", "Alpha Family Trust"]),
+    (["Jane Founder|100|7.4%", "Subtotal|100|7.4%", "Sub-total|100|7.4%", "TOTAL (4)|100|7.4%"], ["Jane Founder"]),
+    # a holder whose name begins with the word is a holder
+    (["TotalEnergies SE|1,000,000|12.5%", "Total Return Partners, LP|500,000|6.3%", "Shares Holdings LLC|400,000|5.1%"],
+     ["TotalEnergies SE", "Total Return Partners, LP", "Shares Holdings LLC"]),
+])
+def test_a_total_and_a_proxy_line_are_no_holders(rows, names):
+    table = read_holder_table(_rows_html(HEAD, *rows))["rows"]
+    assert [r["name"] for r in table] == names
+
+
+def test_a_sub_row_without_a_name_of_its_own_does_not_add_to_the_holder_above():
+    """The sub-rows end the holder: Field's 65.8 % must not become his row's
+    plus the proxy line's."""
+    rows = read_holder_rows(_rows_html(HEAD, "Jane Founder|54,388,280|65.8%",
+                                       "Shares subject to voting proxy|26,730,324|32.3%", "Total|81,118,604|98.1%"))
+    assert rows == [{"name": "Jane Founder", "percents": [65.8]}]

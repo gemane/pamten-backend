@@ -149,6 +149,13 @@ parser. Anything that does not map is either a new property (document it) or noi
       director tables it emptied hold no 5 % row. Their record date went with them, the
       statements pass began later, and Whirlpool lost a 13D filed in between (findings
       item 142, 2026-11-22). Count all rows and every derived field, old against new.
+      And a row with a name and a figure is not always a holder: Figma's and Reddit's
+      proxies print "Shares subject to voting proxy" and "Total" under the founder's own
+      row — another holder's shares and the sum of the two — and both were read as holders
+      of 32.3 % and 98.1 % of the Class B (findings item 168, 2026-11-29). No node bore
+      such a name, so nothing was written, which is why it went unseen until the footnote
+      reader listed the tables as over 100 %: check what a reader returns before the
+      writer's name lookup filters it.
 - [ ] **A wider lookup is run against the old one on every name it will meet, and a
       rule that reads safer is checked for what it drops.** The bulk name list finds a
       company the live index misses over a dot ("Amgen Inc."), and reaches EDGAR's dormant
