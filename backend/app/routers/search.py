@@ -832,6 +832,12 @@ def _counted_in_another(owners: list[dict]) -> set[int]:
     return out
 
 
+def _stale_stake(owner: dict) -> bool:
+    """A stated stake no source confirms any more (`stale`, edge_schema.STALE_REASONS)."""
+    rel = owner["relationship"]
+    return bool(rel.get("stale")) and isinstance(rel.get("stake_percent"), (int, float))
+
+
 def _ownership_summary(owners: list[dict], controlled: dict[str, set[str]] | None = None) -> dict:
     """Derive a free-float / data-quality summary from an entity's owners.
 
@@ -855,7 +861,33 @@ def _ownership_summary(owners: list[dict], controlled: dict[str, set[str]] | Non
     An owner that controls another stated owner is looked through the same
     way (``controlled``, findings item 102, `_looked_through`).
     Edges proven redundant (`shortcut`) never reach this list.
+
+    A STALE holding with a stated stake is not added either (findings item
+    171; the user, 2026-11-29): `stale` says no source confirms it any more —
+    a last 13D/G older than the form's restatement window, a 13F that no
+    longer lists the position, a final report at 5 % or less — not that it
+    was sold, and not that it still stands. Its percent is the last one
+    stated, of a day long past: Dick's Sporting Goods added Wells Fargo's
+    4.87 % of 2013 and seven more to 89.4 % of current statements and read
+    114.4 %; Wolfspeed 98.0 % read 106.5 %. The owner stays listed, dimmed
+    (`stale_owners` counts them, `stale_pct` is what they last stated). The
+    FREE FLOAT is the other way round — what is left after every holder we
+    know of, confirmed or not: the stale ones may still be there, so it is
+    computed over all of them, as before (a lapsed LEI record's 95.7 %
+    parent does not turn into 100 % free float). A stale owner looks nobody
+    through and is not what another is counted in: the rules above run over
+    the holdings that stand.
     """
+    stale = [o["relationship"]["stake_percent"] for o in owners if _stale_stake(o)]
+    if not stale:
+        return {**_sum_owners(owners, controlled), "stale_owners": 0, "stale_pct": 0.0}
+    standing = _sum_owners([o for o in owners if not _stale_stake(o)], controlled)
+    return {**standing, "free_float_pct": _sum_owners(owners, controlled)["free_float_pct"],
+            "stale_owners": len(stale), "stale_pct": round(sum(stale), 4)}
+
+
+def _sum_owners(owners: list[dict], controlled: dict[str, set[str]] | None = None) -> dict:
+    """`_ownership_summary` over the owners given, whatever their `stale` mark."""
     through = _looked_through(owners, controlled)
     looked_through = len(through)
     owners = [o for i, o in enumerate(owners) if i not in through]

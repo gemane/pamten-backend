@@ -95,6 +95,9 @@ def test_the_two_checks_read_live_drawn_edges(it_db):
     assert snap["cycles"] == [["lei:S"], ["sec:C", "sec:T"]]              # A<->B only through the shortcut
     edge("sec:X", "lei:S", "stake_percent:30.0")
     snap = snapshot.take(run_sql, run_query)
-    assert snap["over_100"] == [["lei:S", "SIRIUS XM", 119.65, [["sec:A", "LIBERTY A", 49.5, "13D/A", True],
-                                                               ["sec:B", "LIBERTY B", 40.15, "13D/A", False],
+    assert snap["over_100"] == []                                         # 40.15 + 30: the stale 49.5 % is not added (item 171)
+    edge("sec:T", "lei:S", "stake_percent:35.0")
+    snap = snapshot.take(run_sql, run_query)
+    assert snap["over_100"] == [["lei:S", "SIRIUS XM", 105.15, [["sec:B", "LIBERTY B", 40.15, "13D/A", False],
+                                                               ["sec:T", "Texaco Inc", 35.0, "13D/A", False],
                                                                ["sec:X", "OLD HOLDER", 30.0, "13D/A", False]]]]

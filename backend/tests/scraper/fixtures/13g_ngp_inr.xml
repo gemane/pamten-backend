@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13g" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <headerData>
+    <submissionType>SCHEDULE 13G</submissionType>
+    <filerInfo>
+      <filer>
+        <filerCredentials>
+          <cik>0001691879</cik>
+          <ccc>XXXXXXXX</ccc>
+        </filerCredentials>
+      </filer>
+      <liveTestFlag>LIVE</liveTestFlag>
+
+
+
+    </filerInfo>
+  </headerData>
+  <formData>
+    <coverPageHeader>
+      <securitiesClassTitle>Class A Common Stock, par value $0.01 per share</securitiesClassTitle>
+      <eventDateRequiresFilingThisStatement>01/30/2025</eventDateRequiresFilingThisStatement>
+      <issuerInfo>
+        <issuerCik>0002029118</issuerCik>
+        <issuerName>Infinity Natural Resources, Inc.</issuerName>
+        <issuerCusip>456941103</issuerCusip>
+        <issuerPrincipalExecutiveOfficeAddress>
+          <street1 xmlns="http://www.sec.gov/edgar/common">2605 Cranberry Square</street1>
+          <city xmlns="http://www.sec.gov/edgar/common">Morgantown</city>
+          <stateOrCountry xmlns="http://www.sec.gov/edgar/common">WV</stateOrCountry>
+          <zipCode xmlns="http://www.sec.gov/edgar/common">26508</zipCode>
+        </issuerPrincipalExecutiveOfficeAddress>
+      </issuerInfo>
+      <designateRulesPursuantThisScheduleFiled>
+        <designateRulePursuantThisScheduleFiled>Rule 13d-1(d)</designateRulePursuantThisScheduleFiled>
+      </designateRulesPursuantThisScheduleFiled>
+    </coverPageHeader>
+    <coverPageHeaderReportingPersonDetails>
+
+
+      <reportingPersonName>NGP XI US Holdings, L.P.</reportingPersonName>
+      <citizenshipOrOrganization>DE</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>0</soleVotingPower>
+        <sharedVotingPower>9631441</sharedVotingPower>
+        <soleDispositivePower>0</soleDispositivePower>
+        <sharedDispositivePower>9631441</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>9631441</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>38.7</classPercent>
+      <typeOfReportingPerson>PN</typeOfReportingPerson>
+      <comments>(1)	Represents 9,631,441 shares of Class A common stock, par value $0.01 per share ("Class A common stock"), of the Issuer issuable in exchange for of an equivalent number of common units ("Common Units") of Infinity Natural Resources, LLC, a Delaware limited liability company and subsidiary of the Issuer ("INR HOldings") held by the Reporting Persons on a one-for-one basis (together with the cancellation for no consideration of an equal number of shares of Class B common stock, par value $0.01 per share ("Class B common stock"), of the Issuer held by the Reporting Persons).
+
+(2)	Calculated assuming 24,868,941 shares of Class A common stock outstanding based upon (i) 15,237,500 shares of Class A common stock outstanding as of February 3, 2025, as reported in the Issuer's Final Prospectus filed with the Securities and Exchange Commission on February 3, 2025, as increased by (ii) 9,631,441 shares of Class A common stock issuable in respect of an equivalent number of Common Units and shares of Class B common stock held by the Reporting Persons.</comments>
+    </coverPageHeaderReportingPersonDetails>
+    <coverPageHeaderReportingPersonDetails>
+
+
+      <reportingPersonName>GFW XI, L.L.C.</reportingPersonName>
+      <citizenshipOrOrganization>DE</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>0</soleVotingPower>
+        <sharedVotingPower>9631441</sharedVotingPower>
+        <soleDispositivePower>0</soleDispositivePower>
+        <sharedDispositivePower>9631441</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>9631441</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>38.7</classPercent>
+      <typeOfReportingPerson>OO</typeOfReportingPerson>
+      <comments>(1)	Represents 9,631,441 shares of Class A common stock of the Issuer issuable in exchange for of an equivalent number of Common Units of INR Holdings held by the Reporting Persons on a one-for-one basis (together with the cancellation for no consideration of an equal number of shares of Class B common stock of the Issuer held by the Reporting Persons).
+
+(2)	Calculated assuming 24,868,941 shares of Class A common stock outstanding based upon (i) 15,237,500 shares of Class A common stock outstanding as of February 3, 2025, as reported in the Issuer's Final Prospectus filed with the Securities and Exchange Commission on February 3, 2025, as increased by (ii) 9,631,441 shares of Class A common stock issuable in respect of an equivalent number of Common Units and shares of Class B common stock held by the Reporting Persons.</comments>
+    </coverPageHeaderReportingPersonDetails>
+    <coverPageHeaderReportingPersonDetails>
+
+
+      <reportingPersonName>NGP Energy Capital Management, L.L.C.</reportingPersonName>
+      <citizenshipOrOrganization>TX</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>0</soleVotingPower>
+        <sharedVotingPower>9631441</sharedVotingPower>
+        <soleDispositivePower>0</soleDispositivePower>
+        <sharedDispositivePower>9631441</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>9631441</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>38.7</classPercent>
+      <typeOfReportingPerson>OO</typeOfReportingPerson>
+      <comments>(1)	Represents 9,631,441 shares of Class A common stock of the Issuer issuable in exchange for of an equivalent number of Common Units of INR Holdings held by the Reporting Persons on a one-for-one basis (together with the cancellation for no consideration of an equal number of shares of Class B common stock of the Issuer held by the Reporting Persons).
+
+(2)	Calculated assuming 24,868,941 shares of Class A common stock outstanding based upon (i) 15,237,500 shares of Class A common stock outstanding as of February 3, 2025, as reported in the Issuer's Final Prospectus filed with the Securities and Exchange Commission on February 3, 2025, as increased by (ii) 9,631,441 shares of Class A common stock issuable in respect of an equivalent number of Common Units and shares of Class B common stock held by the Reporting Persons.</comments>
+    </coverPageHeaderReportingPersonDetails>
+    <items>
+      <item1>
+        <issuerName>Infinity Natural Resources, Inc.</issuerName>
+        <issuerPrincipalExecutiveOfficeAddress>2605 Cranberry Square, Morgantown, West Virginia 26508</issuerPrincipalExecutiveOfficeAddress>
+      </item1>
+      <item2>
+        <filingPersonName>This statement is filed by the entities and persons listed below, all of whom together are referred to herein as the "Reporting Persons" and each, a "Reporting Person":
+(i)	NGP XI US Holdings, L.P., a Delaware limited partnership ("NGP XI US Holdings");
+(ii)	GFW XI, L.L.C., a Delaware limited liability company ("GFW XI");
+(iii)	NGP Energy Capital Management, L.L.C., a Texas limited liability company ("NGP ECM").</filingPersonName>
+        <principalBusinessOfficeOrResidenceAddress>The address of the principal business office of each Reporting Person is:
+c/o NGP Energy Capital Management, L.L.C.
+2850 N. Harwood Street
+19th Floor
+Dallas, Texas 75201</principalBusinessOfficeOrResidenceAddress>
+        <citizenship>See responses to Item 4 on each of the cover pages.</citizenship>
+      </item2>
+      <item3>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item3>
+      <item4>
+        <amountBeneficiallyOwned>See responses to Item 9 on each of the cover pages.</amountBeneficiallyOwned>
+        <classPercent>See responses to Item 11 on each of the cover pages.</classPercent>
+        <numberOfSharesPersonHas>
+          <solePowerOrDirectToVote>See responses to Item 5 on each of the cover pages.</solePowerOrDirectToVote>
+          <sharedPowerOrDirectToVote>See responses to Item 6 on each of the cover pages.</sharedPowerOrDirectToVote>
+          <solePowerOrDirectToDispose>See responses to Item 7 on each of the cover pages.</solePowerOrDirectToDispose>
+          <sharedPowerOrDirectToDispose>See responses to Item 8 on each of the cover pages.
+
+The shares reported herein are directly held by NGP XI US Holdings. NGP XI Holdings GP L.L.C., a Delaware limited liability company ("NGP XI GP") is the sole general partner of NGP XI US Holdings. NGP Natural Resources XI, L.P., a Delaware limited partnership ("NGP Natural Resources XI"), is the sole member of NGP XI GP. GFW Energy XI, L.P., a Delaware limited partnership ("GFW Energy XI"), is the sole general partner of NGP Natural Resources XI. GFW XI is the sole general partner of GFW Energy XI and has delegated full power and authority to manage GFW Energy XI to NGP ECM.
+
+Information with respect to each Reporting Person is given solely by such Reporting Person, and no Reporting Person assumes responsibility for the accuracy or completeness of the information furnished by another Reporting Person. Pursuant to Rule 13d-4 of the Securities Exchange Act of 1934, as amended (the "Exchange Act"), the Reporting Persons expressly declare that the filing of this schedule shall not be construed as an admission that any such person is, for the purposes of Section 13(d) and/or Section 13(g) of the Exchange Act or otherwise, the beneficial owner of any securities covered by this schedule held by any other person, and such beneficial ownership is expressly disclaimed.</sharedPowerOrDirectToDispose>
+        </numberOfSharesPersonHas>
+      </item4>
+      <item5>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item5>
+      <item6>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item6>
+      <item7>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item7>
+      <item8>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item8>
+      <item9>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item9>
+      <item10>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item10>
+    </items>
+    <exhibitInfo>EXHIBIT LIST
+Exhibit 1	Joint Filing Agreement, dated as of March 6, 2025, by and among the Reporting Persons (filed herewith).</exhibitInfo>
+    <signatureInformation>
+      <reportingPersonName>NGP XI US Holdings, L.P.</reportingPersonName>
+      <signatureDetails>
+        <signature>/s/ Chris Carter</signature>
+        <title>By: NGP XI Holdings GP, L.L.C., its general partner</title>
+        <date>03/14/2025</date>
+      </signatureDetails>
+      <signatureDetails>
+        <signature>/s/ Chris Carter</signature>
+        <title>Chris Carter, Authorized Person</title>
+        <date>03/14/2025</date>
+      </signatureDetails>
+    </signatureInformation>
+    <signatureInformation>
+      <reportingPersonName>GFW XI, L.L.C.</reportingPersonName>
+      <signatureDetails>
+        <signature>/s/ Chris Carter</signature>
+        <title>Chris Carter, Authorized Person</title>
+        <date>03/14/2025</date>
+      </signatureDetails>
+    </signatureInformation>
+    <signatureInformation>
+      <reportingPersonName>NGP Energy Capital Management, L.L.C.</reportingPersonName>
+      <signatureDetails>
+        <signature>/s/ Chris Carter</signature>
+        <title>Chris Carter, Authorized Person</title>
+        <date>03/14/2025</date>
+      </signatureDetails>
+    </signatureInformation>
+  </formData>
+
+</edgarSubmission>

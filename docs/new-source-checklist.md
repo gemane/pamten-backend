@@ -149,6 +149,13 @@ parser. Anything that does not map is either a new property (document it) or noi
       director tables it emptied hold no 5 % row. Their record date went with them, the
       statements pass began later, and Whirlpool lost a 13D filed in between (findings
       item 142, 2026-11-22). Count all rows and every derived field, old against new.
+      And a row with a name and a figure is not always a holder: Figma's and Reddit's
+      proxies print "Shares subject to voting proxy" and "Total" under the founder's own
+      row — another holder's shares and the sum of the two — and both were read as holders
+      of 32.3 % and 98.1 % of the Class B (findings item 168, 2026-11-29). No node bore
+      such a name, so nothing was written, which is why it went unseen until the footnote
+      reader listed the tables as over 100 %: check what a reader returns before the
+      writer's name lookup filters it.
 - [ ] **A wider lookup is run against the old one on every name it will meet, and a
       rule that reads safer is checked for what it drops.** The bulk name list finds a
       company the live index misses over a dot ("Amgen Inc."), and reaches EDGAR's dormant
@@ -797,6 +804,19 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       empty, the bulk writer overwrote it, so GLEIF's import stamped itself on every company
       EDGAR had created. The bulk writer now applies the rule to the field itself
       (`_BatchWriter._flush_nodes`), which covers every importer that uses it.
+- [ ] **Before re-dividing a count by another total, ask what the count's own total held.** A
+      percent "of the class" may count what the filer alone can still acquire, in the count and
+      in the total (Rule 13d-3(d)(1)): NGP's 38.7 % of Infinity Natural Resources is 9,631,441
+      exchangeable units over the Class A shares plus those units. Divided by a newer Class A
+      count it read 51.3 % (findings item 169). Read the statement's own explanation of its
+      percent — the words, or the arithmetic (count ÷ (total + count)) — and leave such a stake
+      as filed; keep its total away from other holders' counts.
+- [ ] **A sum adds only what still stands.** A total over a company's holders leaves out the
+      holdings marked stale — listed, dimmed, not added: their percent is the last one stated,
+      years old for some. Dick's Sporting Goods read 114.4 % with Wells Fargo's 4.87 % of 2013
+      and seven more beside 89.4 % of current statements (findings item 171). What is LEFT
+      (the free float) is the other way round: computed after every holder known, confirmed or
+      not. Replay a change to a sum over every company of the dev database, old against new.
 - [ ] **A model reads only behind a check, a minimum and a store.** When a language model
       reads a source (the proxy footnotes, `proxy_footnotes.py`): it proposes and code checks —
       a verbatim quote from the right part of the document, names that exist — and it never

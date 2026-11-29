@@ -143,6 +143,8 @@ class _Statement:
     share_class: str | None = None
     shares: int | None = None
     shares_total: int | None = None
+    #: the percent counts the filer's own convertible holdings in count and total
+    own_conversion: bool = False
     voting_shares: int | None = None
     event_date: str | None = None
     final: str | bool | None = None  # the filer's last report (Item 5), findings item 35
@@ -220,6 +222,8 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
     st.shares = sec_13dg_xml._shares_held(rows, person.get("aggregate"), in_group=not alone)
     st.shares_total = (sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
                      or sec_13dg_xml._derive_total(person.get("aggregate"), person.get("percent")))
+    st.own_conversion = sec_13dg_text.assumes_own_conversion(xml.get("comment_text"), person.get("aggregate"),
+                                                             person.get("percent"))
     st.voting_shares = sec_13dg_xml._shares_voted(person.get("aggregate"), st.voting)
     st.is_individual = sec_13dg_text._individual_by_code(person.get("type_code"))
     st.group_members = [{"name": o["name"], "cik": o["cik"], "source": "xml",
@@ -269,6 +273,7 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         aggregate = sec_13dg_text._parse_aggregate_from_text(cover)
         st.shares = sec_13dg_xml._shares_held(sec_13dg_text._parse_power_rows(cover), aggregate, in_group=bloc)
         st.shares_total = sec_13dg_text._shares_outstanding(text)
+        st.own_conversion = sec_13dg_text.assumes_own_conversion(cover, aggregate, st.reported)
         st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)
         if st.voting and inv.get("accession"):
             # A bloc without an XML membership list: the SGML header
@@ -306,6 +311,7 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         # and redone: a stake is `shares / shares_outstanding`.
         "shares":           st.shares,
         "shares_outstanding": st.shares_total,
+        "own_conversion": st.own_conversion,
         # The day the count and the percentage were as stated (the
         # cover's date of event) — what they are "as of".
         "event_date":       st.event_date,
@@ -552,11 +558,21 @@ def _restate_against_newest_denominator(filings: list[dict]) -> None:
     `denominator_date` saying where the total comes from. A total that moved
     more than `_DENOMINATOR_DRIFT`-fold is a split, not the same shares, and is
     left alone.
+
+    A statement whose percent assumes the conversion of the filer's OWN
+    convertible holdings (`own_conversion`, findings item 169) takes no part:
+    its total is the class plus what this filer alone may still acquire — no
+    total to divide another holder's count by — and its count holds shares no
+    class total includes. NGP's 13G on Infinity Natural Resources, 9,631,441
+    exchangeable units, 38.7 % of 24,868,941 (15,237,500 Class A + its own):
+    divided by a newer Class A count of 18,761,935 it read 51.3 %; the RBC
+    Millennium trust's 60.3 % of Symbotic read 86.6 %. Such a stake stays as
+    filed.
     """
     newest: dict[str, tuple[str, int]] = {}
     for f in filings:
         total, date = f.get("shares_outstanding"), f.get("file_date") or ""
-        if total and date:
+        if total and date and not f.get("own_conversion"):
             k = _class_key(f.get("share_class"))
             if k not in newest or date > newest[k][0]:
                 newest[k] = (date, total)
@@ -564,6 +580,10 @@ def _restate_against_newest_denominator(filings: list[dict]) -> None:
         f.setdefault("denominator_date", None)
         k = _class_key(f.get("share_class"))
         if k not in newest or f.get("until") or f.get("stake_percent") is None or not f.get("shares"):
+            continue
+        if f.get("own_conversion"):
+            log.info("SEC EDGAR: %r's %s%% assumes its own conversion; not restating",
+                     f.get("investor_name"), f.get("stake_percent"))
             continue
         date, total = newest[k]
         old = f.get("shares_outstanding")

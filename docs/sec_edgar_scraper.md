@@ -605,6 +605,22 @@ holding, and a new total would turn that mismatch into a confidently wrong stake
 "Ordinary Shares … and American Depositary Shares, each of which represents one
 (1) Ordinary Share" as the ordinary shares it is.
 
+**A percent that assumes the filer's own conversion takes no part** (`own_conversion`,
+`sec_13dg_text.assumes_own_conversion`; findings item 169). Rule 13d-3(d)(1) counts the shares a
+filer may still acquire — units to exchange, a convertible class, notes, warrants — in its count
+and in its total, for that filer alone. NGP's 13G on Infinity Natural Resources: 9,631,441
+exchangeable units, **38.7 %** of 24,868,941 (15,237,500 Class A + its own). Divided by a newer
+Class A count of 18,761,935 — which holds none of those units — it read 51.3 %; the RBC
+Millennium trust's 60.3 % of Symbotic read 86.6 %; three statements on Dick's Sporting Goods'
+Class B, 15.4 % each, read 18.5 %. Such a stake stays as filed, and its total is never the class
+total another holder's count is divided by. It is recognised by the statement's words ("assumes
+conversion of all of the Reporting Person's …", "as increased by … issuable") or by its
+arithmetic where the words name only the class total: the filed percent is count ÷ (stated total
++ count) within 0.1 points and not count ÷ stated total (Dick's: 12,056,390, "based on
+66,398,273 shares of common stock", 15.39 %). On dev 12 of 1,324 restated statements were of
+this kind. Their percents still do not add up with other holders' — each assumes only its own
+conversion.
+
 `_shares_held` takes **dispositive** power, not voting: what a filer can sell is
 what it owns. Sole where it has any, else the shares it disposes of jointly (BRC
 can sell nothing alone, but the Stichting it co-owns holds 771,096,582 — a real
@@ -1948,7 +1964,10 @@ the columns, and every figure is read from under its header:
 `*` is the proxies' "less than 1 %": the owner gets `below_one_percent: true`
 and no number. Section headings ("Executive Officers and Directors", "5%
 Shareholders") and the group total ("All executive officers and directors as a
-group") are not owners. A person's second row (Berkshire's Class B line, no
+group") are not owners, nor are the lines a table prints under one holder's
+own row — "Shares subject to voting proxy" and "Total" under the founder at
+Figma and Reddit (another holder's shares, named in its own row, and the sum
+of the two; findings item 168). A person's second row (Berkshire's Class B line, no
 name) continues the person above. Footnote marks, superscripts and a street
 address after the name (Amazon, Microsoft) are dropped; an owner listed twice
 (Tesla's Musk, as a 5 % holder and as an officer) is kept once.

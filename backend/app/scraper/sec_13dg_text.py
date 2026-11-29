@@ -135,6 +135,55 @@ def _shares_outstanding(text: str) -> int | None:
         return None
 
 
+#: A percent "of the class" that counts shares the filer may still acquire —
+#: units to exchange, a convertible class, notes, warrants — in the count AND
+#: in the total, for this filer alone (Rule 13d-3(d)(1)(i)). The statement
+#: says so where it explains the percent.
+_OWN_CONVERSION_RE = re.compile(
+    r"assum\w+\s+(?:the\s+)?(?:full\s+)?(?:conversion|exchange|exercise|redemption)\b"
+    r"|\bas\s+increased\s+by\b"
+    r"|\boutstanding\b[^.]{0,200}?\b(?:plus|and|together\s+with)\b[^.]{0,120}?\bissuable\b"
+    r"|\bissuable\b[^.]{0,160}?\bheld\s+(?:in\s+the\s+aggregate\s+)?by\s+the\s+reporting\s+persons?\b",
+    re.IGNORECASE)
+
+
+#: how far a filed percent may be from count / (stated total + count) and still be it
+_OWN_CONVERSION_TOL = 0.1
+#: … and how far it must be from count / stated total, the plain reading
+_OWN_CONVERSION_GAP = 0.5
+
+
+def assumes_own_conversion(text: str | None, count: int | None = None, percent: float | None = None) -> bool:
+    """Whether a statement's percent assumes the conversion of the FILER'S OWN
+    convertible holdings (findings item 169). NGP's 13G on Infinity Natural
+    Resources: 9,631,441 shares "issuable in exchange for" its units, 38.7 %
+    "calculated assuming 24,868,941 shares … outstanding based upon (i)
+    15,237,500 shares … as increased by (ii) 9,631,441 shares … issuable".
+    Such a total is the filer's alone: it is no class total to divide anybody
+    else's count by, and a newer class total is not one to divide this count
+    by (`sec_13dg._restate_against_newest_denominator`).
+
+    Said in words — or shown by the arithmetic, where the statement only
+    names the class total: Overbrook235's 13D on Dick's Sporting Goods,
+    12,056,390 Class B shares, "15.39 %", "based on 66,398,273 shares of
+    common stock issued and outstanding" — 18.2 % of that total, 15.37 % of
+    that total plus its own shares (``count``, ``percent``: the aggregate and
+    the percent of class the cover states)."""
+    if not text:
+        return False
+    plain = _plain_text(text)
+    if _OWN_CONVERSION_RE.search(plain):
+        return True
+    if not count or not percent:
+        return False
+    for raw in set(re.findall(r"\b\d{1,3}(?:,\d{3}){2,}\b", plain)):
+        total = int(raw.replace(",", ""))
+        if (total > count and abs(count / (total + count) * 100 - percent) <= _OWN_CONVERSION_TOL
+                and abs(count / total * 100 - percent) > _OWN_CONVERSION_GAP):
+            return True
+    return False
+
+
 def _pct_of(part: float | None, whole: int | float | None) -> float | None:
     """`part` as a percentage of `whole`, or None when no percentage can be stated.
 

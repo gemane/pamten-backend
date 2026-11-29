@@ -199,10 +199,19 @@ _BARE_KIND = re.compile(r"^(common|preferred|ordinary)$", re.IGNORECASE)
 _MULTI_CLASS = re.compile(
     r"\bclass\s+[b-c]\b[^.]{0,40}?\b(common|stock|shares|ordinary)|\bseries\s+b\s+common",
     re.IGNORECASE)
-# Rows that are not an owner: section headings and the group total.
+# Rows that are not an owner: section headings and the group total — and the
+# sub-rows a table prints under one holder (findings item 168). Figma's and
+# Reddit's 2026 proxies split the founder's entry in three: "Dylan Field |
+# 65.8", "Shares subject to voting proxy | 32.3", "Total | 98.1". The second
+# line is another holder's shares, named in its own row further down
+# (Wu-Wallace Family Trust 32.3; Advance 83.5 + Tencent 7.4 = Reddit's 89.7),
+# the third the sum of the two: read as holders they made a Class B of 228 %
+# at Figma and 285 % at Reddit. "Total" only alone in its cell — TotalEnergies
+# SE is a holder.
 _NOT_AN_OWNER = re.compile(
     r"as a group|^all (current )?(executive|directors|named)|^(named )?executive officers"
-    r"|^directors\b|^neos?\b|\b5\s*% (share|stock|security)holders|^other\b",
+    r"|^directors\b|^neos?\b|\b5\s*% (share|stock|security)holders|^other\b"
+    r"|^(sub-?)?total$|^shares\s+subject\s+to\b",
     re.IGNORECASE)
 
 # Street address appended to a person/entity name in some filings (e.g. Amazon).
