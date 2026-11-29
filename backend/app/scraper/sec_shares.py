@@ -23,10 +23,20 @@ class SharesOutstanding:
     empty for a single unclassed count; `total` sums the classes — which is
     what a 13F holding of an unstated class is measured against, and what
     a Form 4 holding never is: a count of one class is divided only by the
-    count of that class, or not at all (`stake_for`)."""
+    count of that class, or not at all (`stake_for`). The key "" is the
+    common or ordinary share the issuer states beside other classes without a
+    letter (Vale's ordinary shares beside its twelve golden shares); a class
+    that is neither lettered nor common is keyed by its XBRL member name, which
+    no title matches.
+
+    `underlying` marks a count read from a foreign issuer's 20-F cover: it
+    counts the shares themselves, so it measures a holding stated in shares
+    and never one stated in depositary receipts or another bundle, and never a
+    13F position (`fetch_shares_outstanding`)."""
     total: float
     as_of: str | None
     by_class: dict[str, float]
+    underlying: bool = False
 
 
 #: A plain-tag series whose last value is older than this, counted back from
@@ -46,15 +56,24 @@ def _as_detail(x: "SharesOutstanding | dict | float | int | None") -> "SharesOut
     if isinstance(x, SharesOutstanding):
         return x
     if isinstance(x, dict):
-        return SharesOutstanding(float(x["total"]), x.get("as_of"), dict(x.get("by_class") or {}))
+        return SharesOutstanding(float(x["total"]), x.get("as_of"), dict(x.get("by_class") or {}),
+                                 bool(x.get("underlying")))
     return SharesOutstanding(float(x), None, {})
 
 
 def fetch_shares_outstanding(cik: str, on: str | None = None) -> float | None:
     """The issuer's total count (`fetch_shares_outstanding_detail`), for the
-    callers that measure an unclassed holding — the 13F path."""
-    d = fetch_shares_outstanding_detail(cik, on)
-    return d.total if d else None
+    callers that measure an unclassed holding — the 13F path. Never a 20-F
+    cover's count (`unbundled_total`)."""
+    return unbundled_total(fetch_shares_outstanding_detail(cik, on))
+
+
+def unbundled_total(detail: "SharesOutstanding | None") -> float | None:
+    """The total a holding of an unstated security may be divided by: none
+    when the count is of a foreign issuer's underlying shares. A 13F filer
+    reports the receipts it holds — Televisa's GDS bundles 585 shares, so that
+    division is wrong by 585x."""
+    return detail.total if detail and not detail.underlying else None
 
 
 def fetch_shares_outstanding_detail(cik: str, on: str | None = None) -> "SharesOutstanding | None":
@@ -74,9 +93,15 @@ def fetch_shares_outstanding_detail(cik: str, on: str | None = None) -> "SharesO
     news article computed them. The fallback reads the inline-XBRL cover of the
     newest 10-Q/10-K and sums the per-class facts.
 
-    Restricted to 10-Q/10-K deliberately: a foreign private issuer files 20-F,
-    and its cover counts UNDERLYING shares while 13F filers report ADRs/GDRs —
-    Televisa's GDR bundles 585 shares, so that division is wrong by 585x. No
+    A foreign private issuer files 20-F, and its cover counts UNDERLYING
+    shares while 13F filers report ADRs/GDRs — Televisa's GDS bundles 585
+    shares, so that division is wrong by 585x. Its cover is read all the same,
+    marked `underlying`: since 2026-03-18 a foreign issuer's officers file
+    Form 4, most of them for the shares themselves, and without a count
+    Vale's fifteen officers (81 to 410,827 of 4.27bn common shares) were
+    owners of unknown size that no stake filter could hide (findings item
+    172). The mark keeps the count away from a holding stated in receipts
+    (`sec_insiders.stake_for`) and from the 13F path (`unbundled_total`). No
     denominator beats a confidently wrong one.
     """
     for concept in ("dei/EntityCommonStockSharesOutstanding",
@@ -99,7 +124,7 @@ def fetch_shares_outstanding_detail(cik: str, on: str | None = None) -> "SharesO
                 return SharesOutstanding(float(val), end or None, {})
             except (TypeError, ValueError):
                 continue
-    return _shares_outstanding_from_cover(cik)
+    return _shares_outstanding_from_cover(cik, on)
 
 
 def _freshness_floor(on: str | None) -> str:
@@ -111,17 +136,26 @@ def _freshness_floor(on: str | None) -> str:
     return (ref - timedelta(days=DENOMINATOR_MAX_AGE_DAYS)).strftime("%Y-%m-%d")
 
 
-def _shares_outstanding_from_cover(cik: str) -> "SharesOutstanding | None":
-    """The per-class share counts from the newest 10-Q/10-K inline-XBRL cover,
-    each class told from its XBRL context (`us-gaap:CommonClassAMember`), dated
-    by the context's instant. One class: an unclassed count."""
+#: The reports whose cover states the share count. A 20-F's is of the
+#: underlying shares (`SharesOutstanding.underlying`).
+_COVER_FORMS = ("10-Q", "10-K", "20-F")
+
+
+def _shares_outstanding_from_cover(cik: str, on: str | None = None) -> "SharesOutstanding | None":
+    """The per-class share counts from the newest 10-Q/10-K/20-F inline-XBRL
+    cover, each class told from its XBRL context (`us-gaap:CommonClassAMember`),
+    dated by the context's instant. One class: an unclassed count.
+
+    A 20-F is annual and a foreign issuer may stop filing it without leaving
+    EDGAR: its count is taken only while it is as fresh as a plain-tag value
+    must be (`DENOMINATOR_MAX_AGE_DAYS` before `on`)."""
     try:
         subs = sec_client._submissions(cik)
     except httpx.HTTPError:
         return None
     rec = (subs.get("filings") or {}).get("recent") or {}
     forms = rec.get("form") or []
-    idx = next((i for i, f in enumerate(forms) if f in ("10-Q", "10-K")), None)
+    idx = next((i for i, f in enumerate(forms) if f in _COVER_FORMS), None)
     if idx is None:
         return None
     acc = rec["accessionNumber"][idx].replace("-", "")
@@ -132,7 +166,13 @@ def _shares_outstanding_from_cover(cik: str) -> "SharesOutstanding | None":
         html = sec_client._get_text(f"{sec_client.ARCHIVES_URL}/{sec_client._cik_int(cik)}/{acc}/{doc}")
     except httpx.HTTPError:
         return None
-    return cover_counts(cover_facts(html), html)
+    detail = cover_counts(cover_facts(html), html)
+    if detail is None or forms[idx] != "20-F":
+        return detail
+    if not detail.as_of or detail.as_of < _freshness_floor(on):
+        log.info("SEC EDGAR: the 20-F cover of CIK %s counts shares as of %s — not current", cik, detail.as_of)
+        return None
+    return SharesOutstanding(detail.total, detail.as_of, detail.by_class, underlying=True)
 
 
 def cover_facts(html: str) -> dict[str, float]:
@@ -165,6 +205,34 @@ def cover_facts(html: str) -> dict[str, float]:
     return seen
 
 
+#: A cover fact that counts receipts, not a class of shares: Sony's 20-F
+#: states 5,907,667,254 ordinary shares and, under `dei:AdrMember`, the
+#: 523,381,332 of them held as ADRs — a part of the first number, not a
+#: second class to add to it.
+_RECEIPT_MEMBER = re.compile(r"^(?:A[Dd][RrSs]|G[Dd][RrSs])s?$|Depositar")
+
+#: The member of the common or ordinary share itself, whatever else the name
+#: says (`ifrs-full:OrdinarySharesMember`, `us-gaap:CommonStockMember`,
+#: `NonvotingCommonStockMember`).
+_COMMON_MEMBER = re.compile(r"Common|Ordinary", re.I)
+
+
+def _class_key(member: str | None) -> str | None:
+    """The `by_class` key of a cover fact's class-of-stock member: the class
+    letter, "" for the common or ordinary share (or no member at all), the
+    member's own name for any other class — Vale's golden shares, Inter & Co's
+    `PreferenceSharesMember` — and None for a count of receipts, which is not
+    a class."""
+    if not member:
+        return ""
+    if letter := re.search(r"Class([A-Z])(?![a-z])", member):            # CommonClassAMember → A
+        return letter.group(1)
+    name = re.sub(r"Member$", "", member)
+    if _RECEIPT_MEMBER.search(name):
+        return None
+    return "" if _COMMON_MEMBER.search(name) else name
+
+
 def cover_counts(facts: dict[str, float], html: str) -> "SharesOutstanding | None":
     """`SharesOutstanding` from a cover's facts (contextRef → count) and the
     document the contexts are defined in. Pure, for the tests."""
@@ -175,9 +243,11 @@ def cover_counts(facts: dict[str, float], html: str) -> "SharesOutstanding | Non
     for ctx, val in facts.items():
         block = re.search(r'<(?:xbrli:)?context id="%s"[^>]*>(.*?)</(?:xbrli:)?context>' % re.escape(ctx), html, re.S)
         body = block.group(1) if block else ""
-        member = re.search(r"ClassOfStockAxis\"[^>]*>\s*[\w.-]+:(\w+)Member", body)
-        letter = re.search(r"Class([A-Z])(?![a-z])", member.group(1)) if member else None   # CommonClassAMember → A
-        key = letter.group(1) if letter else ""
+        # us-gaap's StatementClassOfStockAxis, IFRS's ClassesOfShareCapitalAxis
+        member = re.search(r"Class(?:es)?Of(?:Stock|ShareCapital)Axis\"[^>]*>\s*[\w.-]+:(\w+)", body)
+        key = _class_key(member.group(1) if member else None)
+        if key is None:
+            continue
         by_class[key] = by_class.get(key, 0.0) + val
         instant = re.search(r"<(?:xbrli:)?instant>(\d{4}-\d{2}-\d{2})", body)
         if instant and (as_of is None or instant.group(1) > as_of):
@@ -185,5 +255,5 @@ def cover_counts(facts: dict[str, float], html: str) -> "SharesOutstanding | Non
     total = sum(by_class.values())
     if not total:
         return None
-    classes = {k: v for k, v in by_class.items() if k} if len(by_class) > 1 else {}
+    classes = dict(by_class) if len(by_class) > 1 else {}
     return SharesOutstanding(total, as_of, classes)

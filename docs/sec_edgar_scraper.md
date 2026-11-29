@@ -1332,10 +1332,25 @@ The rules the implementation lives by (`fetch_13f_holders` / `run_sec_13f`):
   failed the whole company scrape.
   SpaceX's 13.18bn total (7.70bn Class A + 5.49bn Class B, stated to the share
   on its 10-Q cover) only exists via that fallback; it is where the press got
-  the number too. Restricted to 10-Q/10-K deliberately: a 20-F filer's cover
-  counts UNDERLYING shares while its 13F filers report ADRs/GDRs — Televisa's
-  GDR bundles 585 of them, so that division is wrong by 585×. An issuer with
-  neither keeps honest counts and no percentage.
+  the number too. **A 20-F cover counts UNDERLYING shares** while the
+  issuer's 13F filers report ADRs/GDRs — Televisa's GDS bundles 585 of them,
+  so that division is wrong by 585×. The 20-F cover is read all the same,
+  marked `SharesOutstanding.underlying` (findings item 172): since 2026-03-18
+  a foreign issuer's officers file Form 4, most for the shares themselves, and
+  without a count Vale's fifteen officers (81 to 410,827 of 4.27bn common
+  shares) were owners of unknown size under every stake filter. What the mark
+  does: the count divides a Form 4 holding whose title names the share
+  ("Common Shares", "Class A ordinary shares") and never one that names a
+  bundle — a depositary receipt, a CPO, a unit (`sec_insiders._BUNDLE`); the
+  13F path gets no total from it (`sec_shares.unbundled_total`); a cover
+  counted more than fifteen months ago is not current. A cover fact under a
+  receipt member is a part of the shares, not a class: Sony states 5.91bn
+  ordinary shares and, under `dei:AdrMember`, the 523m of them held as ADRs —
+  added up they were 6.43bn. A class the cover neither letters nor calls
+  common or ordinary keeps its member name as its key, which no title
+  matches: Inter & Co tags its two classes "ordinary" and "preference" while
+  its Form 4s say "Class A", so those holdings stay counts. An issuer with no
+  cover at all keeps honest counts and no percentage.
 - **Option rows are not holdings.** 20 of BNP's 21 real SpaceX rows carry
   `putCall` — shares *underlying* contracts, owned by nobody. Skipped, as are
   `PRN` (debt principal) rows.

@@ -84,6 +84,30 @@ class TestScrapeCompany:
         assert [e["name"] for e in asked.call_args.args[1]][0] == "Warren E Buffett"
         assert [e["name"] for e in data["executives"]] == ["Warren E Buffett", "Kenneth I Chenault"]
 
+    def test_a_20f_cover_sizes_the_insiders_and_gives_no_bare_total(self):
+        """Findings item 172: Vale's officers hold the common share, which the
+        20-F cover counts; the result's bare total — for a holding of an
+        unstated security — stays empty, as before the cover was read."""
+        from app.scraper import sec_shares
+        cover = sec_shares.SharesOutstanding(4_268_780_153.0, "2025-12-31",
+                                             {"": 4_268_780_141.0, "GoldenShares": 12.0}, underlying=True)
+        officers = [{"name": "Officer One", "role": "Officer", "person_cik": "0000000011", "holdings": {"Common Shares": 410_827.0}},
+                    {"name": "Officer Two", "role": "Officer", "person_cik": "0000000012", "holdings": {"American Depositary Shares": 5_000.0}}]
+        stubs = {"app.scraper.sec_filer.fetch_former_names": [], "app.scraper.sec_filer.fetch_company_lei": None, "app.scraper.sec_13dg.fetch_ownership_filings": [],
+                 "app.scraper.sec_holdings.fetch_filer_holdings": [], "app.scraper.sec_shares.fetch_shares_outstanding_detail": cover,
+                 "app.scraper.sec_f6.fetch_ads_cusips": {}, "app.scraper.sec_roster.roster_insiders": []}
+        with contextlib.ExitStack() as stack, \
+             patch.object(sec_client, "_submissions", return_value={"name": "Vale S.A."}), \
+             patch.object(sec_insiders, "fetch_executives", return_value=officers):
+            for target, value in stubs.items():
+                stack.enter_context(patch(target, return_value=value))
+            data = sec_edgar.scrape_company("Vale", cik="0000917851")
+        one, two = data["executives"]
+        assert (one["stake_percent"], one["shares_outstanding"]) == (0.0096, 4_268_780_141.0)
+        assert (two["shares_owned"], two["stake_percent"], two["shares_outstanding"]) == (5_000.0, None, None)
+        assert data["shares_outstanding"] is None
+        assert data["shares_outstanding_detail"]["underlying"] is True
+
     def test_a_stored_cik_edgar_does_not_know_falls_back_to_the_name(self, quiet_fetches):
         found = {"cik": "0001181412", "name": "SPACE EXPLORATION TECHNOLOGIES CORP"}
         with patch.object(sec_client, "_submissions", side_effect=_http_error(404)), \
