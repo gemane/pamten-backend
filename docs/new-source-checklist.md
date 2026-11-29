@@ -267,6 +267,21 @@ parser. Anything that does not map is either a new property (document it) or noi
       entirely. A fetcher that takes "the latest value" was handing out a fifteen-year-old
       count. Date every value you divide by, refuse one older than the thing it measures
       allows (15 months for a quarterly filer), and read the primary document instead.
+- [ ] **A count and its denominator must be of the same unit, and a member can be a
+      part, not a class.** A foreign issuer's 20-F cover counts shares; its holders report
+      shares, depositary receipts or other bundles, and one Televisa GDS is 585 shares.
+      Refusing the 20-F count altogether was safe until foreign issuers' officers began
+      filing Form 4 (2026-03-18): Vale's fifteen officers, 81 to 410,827 of 4.27bn common
+      shares, then had no size at all and passed every "over 1 %" filter (findings item
+      172). Take the count, mark what it counts (`SharesOutstanding.underlying`), and
+      divide only a holding whose title names the same thing — never one that names a
+      receipt, a certificate or a unit, and never a 13F position. And read the members
+      before adding them up: Sony's cover states the ordinary shares and, under
+      `dei:AdrMember`, how many of them are held as ADRs. Replay a change to a shared
+      denominator against every issuer the database holds, old against new: here it
+      showed the three issuers meant to change and a fourth that was not (Constellation
+      Brands, whose 25,733 unlettered Class 1 shares would have become "the common
+      share").
 - [ ] **An inline-XBRL figure is scaled.** `ix:nonFraction` shows the number as printed
       and states its power of ten in `scale` (`scale="6"`: millions). Toast's cover
       "514" read as 514 shares made a director 693.77 % of Class A, and the database's

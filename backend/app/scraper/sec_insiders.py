@@ -922,6 +922,14 @@ def split_shared_blocks(executives: list[dict],
     return out
 
 
+#: A security title that names a bundle of shares, not the share: a
+#: depositary receipt (ADS, ADR, GDS, GDR), Televisa's CPO (117 shares of four
+#: series), a unit. Its count over the issuer's count of shares is wrong by
+#: what one bundle holds.
+_BUNDLE = re.compile(r"depositar|\b(?:ADS|ADR|GDS|GDR|CPO)s?\b|participation\s+certificate"
+                     r"|certificados?\s+de\s+participaci|\bunits?\b", re.I)
+
+
 def stake_for(holdings: dict[str, float],
               outstanding: "sec_shares.SharesOutstanding | dict | float | None") -> dict | None:
     """The one holding an edge carries, with its stake: the class with the
@@ -931,8 +939,13 @@ def stake_for(holdings: dict[str, float],
     issuer states its classes and the title names none, or names one the
     issuer does not state, there is no percentage — a Class B count over a
     Class A total is how 1,274 % happened, and a Berkshire B share is a
-    fifteen-hundredth of an A share. An unclassed issuer total divides any
-    title, as before. The denominator and its date travel with the pick.
+    fifteen-hundredth of an A share. A title without a letter is the common
+    share where the issuer states one beside classes it does not letter
+    (`SharesOutstanding.by_class[""]`: Vale's ordinary shares beside its
+    golden shares). An unclassed issuer total divides any
+    title, as before — except a 20-F cover's (`underlying`), which counts
+    shares and so never divides a count of receipts or another bundle
+    (`_BUNDLE`). The denominator and its date travel with the pick.
     """
     detail = sec_shares._as_detail(outstanding)
     best: tuple[tuple[float, float], dict] | None = None
@@ -942,7 +955,16 @@ def stake_for(holdings: dict[str, float],
         cls = _class_of(title)
         denom: float | None = None
         if detail is not None:
-            denom = (detail.by_class.get(cls) if cls else None) if detail.by_class else detail.total
+            if not detail.by_class:
+                denom = detail.total
+            elif cls or not any(len(k) == 1 for k in detail.by_class):
+                # no letter in the title: the common share, but only where the
+                # issuer letters none of its classes — Constellation Brands
+                # states 25,733 unlettered shares (its Class 1) beside 169m
+                # Class A, and "Common Stock" there names neither
+                denom = detail.by_class.get(cls)
+            if detail.underlying and _BUNDLE.search(title or ""):
+                denom = None
         pct = sec_13dg_text._pct_of(shares, denom)
         rank = (pct if pct is not None else -1.0, shares)
         if best is None or rank > best[0]:

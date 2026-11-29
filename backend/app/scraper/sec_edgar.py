@@ -123,7 +123,8 @@ def _scrape_company(company_name: str, holdings_limit: int, cik: str | None) -> 
     # Turn each insider's Form-4 holding into a stake %, class against class,
     # when the issuer's counts are known and fresh (see SharesOutstanding).
     detail = sec_shares.fetch_shares_outstanding_detail(cik) if cik else None
-    shares_out = detail.total if detail else None
+    # the bare total is for a holding of an unstated security: never a 20-F cover's
+    shares_out = sec_shares.unbundled_total(detail)
     # a vehicle several insiders report is one owner, not a part of each (item 111)
     vehicles = sec_insiders.split_shared_blocks(executives, detail)
     for ex in executives:

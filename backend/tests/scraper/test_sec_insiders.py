@@ -290,6 +290,17 @@ class TestForm4Holdings:
             assert pick["stake_percent"] is None and pick["shares_outstanding"] is None
             assert pick["denominator_date"] is None
 
+    def test_a_title_without_a_letter_is_the_common_share_the_issuer_states(self):
+        from app.scraper.sec_insiders import stake_for
+        detail = {"total": 150.0, "as_of": "2026-05-01", "by_class": {"": 100.0, "GoldenShares": 50.0}}
+        assert stake_for({"Common Stock": 2.0}, detail)["shares_outstanding"] == 100.0
+        assert stake_for({"Class C Common Stock": 2.0}, detail)["shares_outstanding"] is None
+        # beside a LETTERED class the unlettered count is some other class, not "the common share":
+        # Constellation Brands' 25,733 Class 1 shares beside 169m Class A
+        stz = {"total": 169_224_220.0, "as_of": "2026-09-30", "by_class": {"": 25_733.0, "A": 169_198_487.0}}
+        assert stake_for({"Common Stock": 2000.0}, stz)["shares_outstanding"] is None
+        assert stake_for({"Class A Common Stock": 2000.0}, stz)["shares_outstanding"] == 169_198_487.0
+
     def test_an_unclassed_issuer_total_divides_any_title(self):
         from app.scraper.sec_insiders import stake_for
         assert stake_for({"Common Stock": 2000.0}, 100_000)["stake_percent"] == 2.0          # a bare total, as the 13F path hands over
