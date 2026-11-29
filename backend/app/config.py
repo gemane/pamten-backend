@@ -47,10 +47,14 @@ class Settings(BaseSettings):
     # only, never by a scrape or a rebuild — its answers live in the bucket
     # (footnotes/). FOOTNOTE_MODEL is the one asked; an answer is USED only
     # when its model is at least FOOTNOTE_MIN_MODEL. Key empty = nobody is
-    # asked, stored answers are still read.
+    # asked, stored answers are still read. Every request passes a token
+    # budget first (app/scraper/footnote_model.py): per run of the command and
+    # per calendar month (in + out, counted in the bucket); 0 = no limit.
     ANTHROPIC_API_KEY:                str  = ""     # secret — env only
     FOOTNOTE_MODEL:                   str  = "claude-fable-5-2"
     FOOTNOTE_MIN_MODEL:               str  = "claude-opus-5-5"
+    FOOTNOTE_TOKENS_PER_RUN:          int  = 500_000
+    FOOTNOTE_TOKENS_PER_MONTH:        int  = 2_000_000
     SCRAPER_OPENCORPORATES_ENABLED:   bool = False
     # Where the BODS importer spills its on-disk id maps (and downloads) for a
     # multi-GB import. Defaults to the system temp dir — but on boxes where /tmp

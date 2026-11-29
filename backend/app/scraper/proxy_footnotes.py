@@ -343,7 +343,12 @@ def ask(company: str, record: dict, model: str | None = None, by: str = "operato
         if have and not again:
             out["kept"] += 1
             continue
-        reply = footnote_model.ask(case_text(company, group, record), model)
+        try:
+            reply = footnote_model.ask(case_text(company, group, record), model)
+        except footnote_model.Unavailable:
+            if out["asked"]:
+                save(record)        # the classes answered before this one were paid for
+            raise
         good, bad = check(reply, group, record)
         record.setdefault("answers", []).append({
             # the model asked for ranks the answer; the id the API reports is kept beside it
@@ -395,12 +400,16 @@ def read_tables(company: str | None = None, limit: int | None = None, dry_run: b
     """Ask the model about every table in the graph one class of which adds
     up past 100 % and that has no answer yet. ``dry_run``: say what would be
     asked, ask nobody. Stops at the first `Unavailable` — a missing key or a
-    refused request will not get better at the next table.
+    refused request will not get better at the next table, and a token limit
+    (`footnote_model.OverBudget`) is there to be stopped at.
     Returns {"tables", "over_100", "asked", "kept", "relations", "rejected",
-    "input_tokens", "output_tokens", "stopped", "lines"}."""
+    "input_tokens", "output_tokens", "to_ask", "worst_case", "stopped", "lines"} —
+    ``to_ask``/``worst_case``: the requests still open when the pass looked, and
+    the most tokens they can take (what a dry run is for)."""
     from app.scraper import footnote_model
     out = {"tables": 0, "over_100": 0, "asked": 0, "kept": 0, "relations": 0, "rejected": 0,
-           "input_tokens": 0, "output_tokens": 0, "stopped": None, "lines": []}
+           "input_tokens": 0, "output_tokens": 0, "to_ask": 0, "worst_case": 0, "stopped": None, "lines": []}
+    asked_model = model or settings.FOOTNOTE_MODEL
     for t in tables_in_graph():
         if company and company.casefold() not in (t["name"] or "").casefold() and company != t["id"]:
             continue
@@ -420,6 +429,10 @@ def read_tables(company: str | None = None, limit: int | None = None, dry_run: b
             have = answer_for(record, g["share_class"])
             out["lines"].append(f"{t['name']} — {g['share_class'] or 'class not named'}: {len(g['rows'])} rows, "
                                 f"{g['sum']} % ({'answered by ' + have['model'] if have else 'no answer yet'})")
+            if again or not any(a.get("share_class") == g["share_class"] and a.get("prompt") == PROMPT_VERSION
+                                and a.get("model") == asked_model for a in record.get("answers") or []):
+                out["to_ask"] += 1
+                out["worst_case"] += footnote_model.worst_case(case_text(t["name"] or t["id"], g, record))
         if dry_run:
             continue
         try:

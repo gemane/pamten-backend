@@ -931,16 +931,29 @@ def cmd_proxy_footnotes(args):
     if not args.dry_run and not settings.ANTHROPIC_API_KEY:
         print("proxy-footnotes asks a model: set ANTHROPIC_API_KEY (or run it with --dry-run to see what would be asked)")
         sys.exit(1)
+    from app.scraper import footnote_model
+    if args.token_limit is not None:
+        settings.FOOTNOTE_TOKENS_PER_RUN = args.token_limit       # this run only
     res = proxy_footnotes.read_tables(company=args.company, limit=args.limit, dry_run=args.dry_run,
                                       model=model, again=args.again)
     for line in res["lines"]:
         print(f"  {line}")
     if args.dry_run:
         print(f"{res['over_100']} of {res['tables']} tables add up past 100 % in a class (dry run: nobody was asked)")
+        print(f"  {res['to_ask']} request(s) to {model} are open: at most {res['worst_case']:,} tokens "
+              "(the text sent, and the longest answer allowed — a real answer is far shorter)")
     else:
         print(f"{res['over_100']} of {res['tables']} tables add up past 100 % in a class: {model} was asked "
               f"{res['asked']} time(s) ({res['kept']} answered before), {res['relations']} relation(s) stand, "
               f"{res['rejected']} dropped by the check; {res['input_tokens']:,} tokens in, {res['output_tokens']:,} out")
+    try:
+        room, month = footnote_model.left(), footnote_model.usage()
+        say = lambda n: "no limit" if n is None else f"{max(n, 0):,} left"     # noqa: E731
+        print(f"  tokens: this run {say(room['run'])} of {settings.FOOTNOTE_TOKENS_PER_RUN:,}; this month "
+              f"{month['input_tokens']:,} in + {month['output_tokens']:,} out over {month['requests']} request(s), "
+              f"{say(room['month'])} of {settings.FOOTNOTE_TOKENS_PER_MONTH:,}")
+    except footnote_model.Unavailable as exc:
+        print(f"  tokens: {exc}")
     if res["stopped"]:
         print(f"  ! stopped: {res['stopped']}")
         sys.exit(1)
@@ -957,6 +970,9 @@ def _args_proxy_footnotes(subparsers):
     p_pf.add_argument('--limit', type=int, help='Only the first N tables over 100 %% (a trial run)')
     p_pf.add_argument('--dry-run', action='store_true', help='List what would be asked; ask nobody')
     p_pf.add_argument('--model', help='Ask this model instead of FOOTNOTE_MODEL (it must meet FOOTNOTE_MIN_MODEL)')
+    p_pf.add_argument('--token-limit', type=int,
+                      help='The most tokens (in + out) this run may spend, instead of FOOTNOTE_TOKENS_PER_RUN; '
+                           'the monthly limit FOOTNOTE_TOKENS_PER_MONTH holds beside it')
     p_pf.add_argument('--again', action='store_true', help='Ask even where this model has answered this prompt')
     p_pf.add_argument('--db-url',
                        help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')

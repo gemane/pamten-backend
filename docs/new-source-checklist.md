@@ -804,7 +804,11 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       is used only from a model at least the configured minimum; answers are stored outside the
       database, by document, so a rebuild repeats nothing and costs nothing; the raw text is
       stored for every document, asked about or not; the model is called by a manual command,
-      never by a scrape. Measure it on real documents twice before trusting it: one model
+      never by a scrape, and every request passes a budget first — sent only when its worst
+      case (the text, plus the longest answer allowed) fits what is left of the run and of the
+      month, counted from what the API reports, also for an answer that is thrown away (the
+      SDK helper that validates the answer raised on a cut-off one and lost its token count).
+      Measure it on real documents twice before trusting it: one model
       missed a fifth of the relations and quoted table rows as evidence.
 - [ ] **Read by the id the database already holds before searching by name.** A per-company
       reader resolves the query to its node first and, when the node carries the source's id,

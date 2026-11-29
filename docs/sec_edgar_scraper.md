@@ -2301,7 +2301,7 @@ control, a subsidiary and its parent, two co-trustees — and only its footnotes
 are one block. Warner Music's Class B reads 99.8 % + 99.3 % + 33.3 %. Two rules that tried to
 tell without reading the footnotes were measured and rejected (one dropped an independent
 holder in 8 of 28 tables; findings items 116(a), 134, 161, 163). So a language model reads
-them, behind three locks (the user, 2026-11-28):
+them, behind four locks (the user, 2026-11-28/29):
 
 1. **The model proposes, code checks** (`proxy_footnotes.check`). Each relation — "row B's
    shares are counted in row A" — carries a quote. It stands only when both names are rows of
@@ -2320,6 +2320,19 @@ them, behind three locks (the user, 2026-11-28):
    reads the bucket and spends no token. The model is asked by `manage.py proxy-footnotes`
    only, and only about a table one class of which adds up past 100 % (`over_100`, over the
    rows the writer would write) that has no answer by that model to the current prompt.
+4. **A token budget** (`footnote_model.py`). Every request is paid for, so each passes two
+   limits first: `FOOTNOTE_TOKENS_PER_RUN` (default 500,000, in + out, one run of the command;
+   `--token-limit` for one run) and `FOOTNOTE_TOKENS_PER_MONTH` (default 2,000,000, per calendar
+   month UTC, counted in the bucket: `footnotes/_usage/YYYY-MM.json`, written after every
+   request). A request is sent only when its **worst case** fits both — the text sent at three
+   characters a token, plus an answer as long as the request allows (16,000 tokens) — so a
+   limit is never passed, and the pass stops there (exit 1, "stopped: the token limit per …").
+   What the API reports is what is counted, also for an answer thrown away (a refusal, one cut
+   off: the SDK's `messages.parse` raised on a cut-off answer before the count could be read,
+   so the call is `messages.create` with the schema and the JSON is validated here). With the
+   bucket off, a ledger that is not JSON, or a ledger that could not be written, nobody is
+   asked. `--dry-run` prints the open requests and their worst case; every run ends with what
+   is left. These are a second line: the hard limit is the spend limit of the API account.
 
 A relation is graded **`stated`** (a footnote says it outright, naming both parties) or
 **`inferred`** (the model joined a footnote with a matching share count or percentage, or with a
