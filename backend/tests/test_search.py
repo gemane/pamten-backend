@@ -512,3 +512,41 @@ class TestCountedInAnotherOwnersRow:
         from app.routers.search import _looked_through
         owners = [_row_owner("blavatnik", 99.8), _row_owner("aieh", 99.3, **_inside("blavatnik")), _row_owner("x", 0.1)]
         assert _looked_through(owners) == {1}
+
+
+class TestStaleHoldingsAreNotAdded:
+    """Findings item 171: a stake no source confirms any more is listed, not summed."""
+
+    @staticmethod
+    def _o(stake, stale=False, **rel):
+        return {"owner": {"id": f"o{stake}"}, "relationship": {"stake_percent": stake, "stale": stale, **rel}}
+
+    def test_dicks_reads_its_current_statements(self):
+        s = _ownership_summary([self._o(60.0), self._o(29.4), self._o(4.87, True), self._o(20.15, True)])
+        assert (s["disclosed_pct"], s["exceeds_100"], s["stale_owners"], s["stale_pct"]) == (89.4, False, 2, 25.02)
+        assert s["free_float_pct"] is None                    # with them nothing is left: no float to state
+
+    def test_the_free_float_is_what_is_left_after_the_stale_holders_too(self):
+        # the holder may still be there: its last percent comes off the float as before
+        s = _ownership_summary([self._o(60.0), self._o(10.0, True)])
+        assert (s["disclosed_pct"], s["free_float_pct"]) == (60.0, 30.0)
+        # a lapsed LEI record's parent does not turn into 100 % free float
+        assert _ownership_summary([self._o(95.68, True)])["free_float_pct"] == 4.32
+
+    def test_a_stale_owner_without_a_stake_is_an_unknown_owner_as_before(self):
+        s = _ownership_summary([self._o(60.0), self._o(None, True)])
+        assert (s["unknown_owners"], s["stale_owners"]) == (1, 0)
+
+    def test_current_statements_over_100_are_still_flagged(self):
+        s = _ownership_summary([self._o(60.0), self._o(45.0), self._o(10.0, True)])
+        assert (s["exceeds_100"], s["exceeds_pct"]) == (True, 105.0)
+
+    def test_a_stale_owner_looks_nobody_through(self):
+        # a stale direct owner is not what makes an indirect one somebody else's shares
+        s = _ownership_summary([self._o(100.0, True, direct_or_indirect="direct"),
+                                self._o(100.0, direct_or_indirect="indirect")])
+        assert s["disclosed_pct"] == 100.0
+
+    def test_a_stale_class_adds_nothing_to_its_security(self):
+        s = _ownership_summary([self._o(60.0, share_class="Series B"), self._o(45.0, True, share_class="Series B")])
+        assert s["exceeds_100"] is False and s["by_class"] == [{"share_class": "Series B", "disclosed_pct": 60.0, "owners": 1}]

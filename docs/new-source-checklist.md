@@ -797,6 +797,12 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       empty, the bulk writer overwrote it, so GLEIF's import stamped itself on every company
       EDGAR had created. The bulk writer now applies the rule to the field itself
       (`_BatchWriter._flush_nodes`), which covers every importer that uses it.
+- [ ] **A sum adds only what still stands.** A total over a company's holders leaves out the
+      holdings marked stale — listed, dimmed, not added: their percent is the last one stated,
+      years old for some. Dick's Sporting Goods read 114.4 % with Wells Fargo's 4.87 % of 2013
+      and seven more beside 89.4 % of current statements (findings item 171). What is LEFT
+      (the free float) is the other way round: computed after every holder known, confirmed or
+      not. Replay a change to a sum over every company of the dev database, old against new.
 - [ ] **A model reads only behind a check, a minimum and a store.** When a language model
       reads a source (the proxy footnotes, `proxy_footnotes.py`): it proposes and code checks —
       a verbatim quote from the right part of the document, names that exist — and it never

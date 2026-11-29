@@ -280,8 +280,8 @@ class TestOver100:
     100 %, as the panel sums them (the app's `_ownership_summary`)."""
 
     def test_a_company_over_100_is_listed_with_its_owners_highest_first(self):
-        out = snapshot.over_100([_o("x", "sirius", 49.5, st=True), _o("y", "sirius", 40.15), _o("z", "sirius", 37.1)])
-        assert out == [["sirius", "SIRIUS", 126.75, [["x", "X", 49.5, "13D/A", True],
+        out = snapshot.over_100([_o("x", "sirius", 49.5), _o("y", "sirius", 40.15), _o("z", "sirius", 37.1)])
+        assert out == [["sirius", "SIRIUS", 126.75, [["x", "X", 49.5, "13D/A", False],
                                                       ["y", "Y", 40.15, "13D/A", False],
                                                       ["z", "Z", 37.1, "13D/A", False]]]]
 
@@ -301,6 +301,13 @@ class TestOver100:
                 {**_o("aieh", "wmg", 99.3, "Class B", f="DEF 14A"), "ci": "len", "cx": "full"}]
         assert snapshot.over_100(rows) == []
         assert snapshot.over_100([rows[0], {**rows[1], "cx": "partial"}])[0][2] == 199.1
+
+    def test_a_stale_holding_is_not_summed(self):
+        # findings item 171: Dick's read 114.4 % with Wells Fargo's 4.87 % of 2013 and seven more
+        rows = [_o("x", "dicks", 49.5), _o("y", "dicks", 40.0), _o("old", "dicks", 20.0, st=True)]
+        assert snapshot.over_100(rows) == []
+        over = snapshot.over_100(rows + [_o("z", "dicks", 15.0)])
+        assert over[0][2] == 104.5 and [r[0] for r in over[0][3]] == ["x", "y", "z"]      # … nor listed in the sum
 
     def test_an_indirect_owner_beside_a_direct_one_is_not_summed(self):
         # findings item 101: Heineken N.V. (indirect) beside 3-101-949828 S.A. (direct)
