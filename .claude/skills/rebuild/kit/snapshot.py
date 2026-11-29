@@ -166,13 +166,17 @@ def over_100(rows: list) -> list:
                                  # an owner controlling another owner (item 102) are not added
                                  "direct_or_indirect": o.get("d"), "filing_type": o.get("f"),
                                  # … and one the issuer's table counts in another owner's row
-                                 "counted_in": o.get("ci"), "counted_in_extent": o.get("cx")}}
+                                 "counted_in": o.get("ci"), "counted_in_extent": o.get("cx"),
+                                 # a stale holding is listed, not added (item 171)
+                                 "stale": o.get("st")}}
                for o in listed]
         among = {k: v & set(owners) for k, v in controlled.items() if k in owners}
         summary = _ownership_summary(rel, among)
         if summary.get("exceeds_100"):
-            through = _looked_through(rel, among)
-            added = [o for i, o in enumerate(listed) if i not in through]
+            # as the summary does: the stale holdings out first, the rules over what stands
+            standing = [i for i, o in enumerate(listed) if not (o.get("st") and isinstance(o.get("p"), (int, float)))]
+            through = _looked_through([rel[i] for i in standing], among)
+            added = [listed[i] for k, i in enumerate(standing) if k not in through]
             rows_ = sorted(([o["a"], o.get("an"), o["p"], o.get("f"), bool(o.get("st"))]
                             for o in added if isinstance(o.get("p"), (int, float))),
                            key=lambda x: (-x[2], x[0]))
