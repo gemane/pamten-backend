@@ -807,6 +807,15 @@ _COUNTED_IN_TOL = 1.0
 def _counted_in_another(owners: list[dict]) -> set[int]:
     """The positions of the owners whose stake is counted in another listed
     owner's (`_looked_through`, third rule)."""
+    return set(_counted_inside(owners))
+
+
+def _counted_inside(owners: list[dict]) -> dict[int, int]:
+    """position → the position of the owner whose stake counts it, for the
+    owners a sum leaves out on a `counted_in` mark. The summary names them
+    (`counted_in`), so a reader sees WHICH holder is not added and in whose
+    stake it is — the list shows every holder with its own percent, and a
+    total lower than their sum explained nothing."""
     def pct(i):
         return owners[i]["relationship"].get("stake_percent")
     at = {(o.get("owner") or {}).get("id"): i for i, o in enumerate(owners)
@@ -820,7 +829,7 @@ def _counted_in_another(owners: list[dict]) -> set[int]:
                 or pct(i) > pct(j) + _COUNTED_IN_TOL):
             continue
         inside[i] = j
-    out: set[int] = set()
+    out: dict[int, int] = {}
     for i in inside:
         ring, j = [i], inside[i]
         while j in inside and j not in ring:
@@ -828,7 +837,7 @@ def _counted_in_another(owners: list[dict]) -> set[int]:
             j = inside[j]
         if j == i and i == max(ring, key=lambda k: (pct(k), -k)):
             continue                      # a ring (or a mark on itself): its largest member stays
-        out.add(i)
+        out[i] = inside[i]
     return out
 
 
@@ -890,6 +899,11 @@ def _sum_owners(owners: list[dict], controlled: dict[str, set[str]] | None = Non
     """`_ownership_summary` over the owners given, whatever their `stale` mark."""
     through = _looked_through(owners, controlled)
     looked_through = len(through)
+
+    def oid(i):
+        return (owners[i].get("owner") or {}).get("id")
+    counted_in = sorted(({"owner": oid(i), "in": oid(j)} for i, j in _counted_inside(owners).items()),
+                        key=lambda c: (c["in"], c["owner"]))
     owners = [o for i, o in enumerate(owners) if i not in through]
     known = [o["relationship"].get("stake_percent") for o in owners
              if isinstance(o["relationship"].get("stake_percent"), (int, float))]
@@ -951,6 +965,10 @@ def _sum_owners(owners: list[dict], controlled: dict[str, set[str]] | None = Non
         "exceeds_pct": exceeds_pct,
         "exceeds_class": exceeds_class,
         "multi_class": multi_class,
+        # The owners left out of the sums on a `counted_in` mark, each with the
+        # owner whose stake counts its shares — so the panel can say it on
+        # the row. Ids, not positions: the list is cut and sorted on the way.
+        "counted_in": counted_in,
         # Per-security totals, largest first; the unnamed bucket last.
         "by_class": sorted(
             ({"share_class": b["title"], **{k: v for k, v in b.items() if k != "title"}}

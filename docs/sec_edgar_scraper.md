@@ -2393,7 +2393,11 @@ force on the holders' open edges: `counted_in` (the other owner's id), `counted_
   marked as counted in another *listed* holder with a stated stake of the same security that is
   not smaller (one point of tolerance: the rows can be of different days); of holders counted in
   each other in a ring, the largest stays. The rebuild kit's over-100 % check sums the same way,
-  and its snapshot lists the marked holders (`counted_in`).
+  and its snapshot lists the marked holders (`counted_in`). The holder stays in the list with its
+  own percent; the profile's `ownership.counted_in` names each one left out and the owner whose
+  stake counts it (`[{owner, in}]`, ids), so the panel says on the row why the total is lower
+  than the rows' sum. A marked holder that IS added (a partial overlap, a larger stake, the
+  other owner not listed) is not named there.
 
 ### The same shares in several holders' own statements
 
