@@ -111,7 +111,11 @@ def test_a_person_merge_carries_every_owns_property(it_db):
               "since_basis": "first_listed", "since_source_url": "https://sec.example.test/ex21-2014",
               "structure_basis": "ex21_indent", "since_not_before": "2019-01-01",
               "read_from": "table", "validation_sources": "FULLY_CORROBORATED",
-              "validation_documents": "ACCOUNTS_FILING"}
+              "validation_documents": "ACCOUNTS_FILING",
+              "counted_in": "sec:0000000042", "counted_in_extent": "full", "counted_in_basis": "stated",
+              "counted_in_quote": "Shares directly owned by EH are included in the shares beneficially owned by AIEH.",
+              "counted_in_via": "AI Entertainment Holdings LLC", "counted_in_model": "claude-fable-5-2",
+              "counted_in_source_url": "https://sec.example.test/def14a"}
     assert set(sample) == set(OWNS_PROPS), "keep the fixture in step with the schema"
 
     it_db.run_command("CREATE (:Person {id:'keep', full_name:'Warren Buffett', aliases: []})")
