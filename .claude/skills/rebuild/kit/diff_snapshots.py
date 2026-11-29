@@ -194,6 +194,16 @@ def _print_checks(P: dict, N: dict) -> None:
     for k in sorted(set(a) & set(b), key=str):
         if a[k][2] != b[k][2]:
             print(f"  ~ {a[k][2]:7.2f} -> {b[k][2]:7.2f}  {b[k][1]}  {k}")
+    if "counted_in" in N:
+        # the holders an issuer's table counts in another's row (the footnote reader):
+        # they come from the answers stored in the bucket, so a rebuild should repeat them
+        key = lambda m, r: (*(str(m.get(i, i)) for i in r[:3]), r[3], r[4])     # noqa: E731
+        ia, ib = {key(mp, r) for r in P.get("counted_in") or []}, {key(mn, r) for r in N["counted_in"]}
+        print(f"\n== counted in another holder's row: {len(ia) if 'counted_in' in P else '-'} -> {len(ib)}; "
+              f"gone {len(ia - ib)}, new {len(ib - ia)}")
+        for sign, rows in (("-", ia - ib), ("+", ib - ia)):
+            for owner, issuer, other, extent, basis in sorted(rows, key=str):
+                print(f"  {sign} {owner} in {other} at {issuer} ({extent}, {basis})")
     ca = {tuple(sorted(str(mp.get(i, i)) for i in c)) for c in P.get("cycles") or []}
     cb = {tuple(sorted(str(mn.get(i, i)) for i in c)) for c in N.get("cycles") or []}
     print(f"\n== ownership cycles: {len(ca) if had else '-'} -> {len(cb)}; gone {len(ca - cb)}, new {len(cb - ca)}")

@@ -107,8 +107,13 @@ def take(q, cy) -> dict:
     live = cy("MATCH (a)-[o:OWNS]->(b) WHERE o.until IS NULL AND COALESCE(o.shortcut, false) <> true "
               "RETURN a.id AS a, b.id AS b, coalesce(a.name, a.full_name) AS an, b.name AS bn, "
               "o.stake_percent AS p, o.share_class AS c, o.filing_type AS f, o.stale AS st, "
-              "o.direct_or_indirect AS d, o.source_id AS s, o.ownership_type AS ot, o.voting_power_pct AS v")
+              "o.direct_or_indirect AS d, o.source_id AS s, o.ownership_type AS ot, o.voting_power_pct AS v, "
+              # a holder the issuer's table counts in another's row (the footnote reader)
+              "o.counted_in AS ci, o.counted_in_extent AS cx, o.counted_in_basis AS cb")
     snap["over_100"] = over_100(live)
+    # the holders an issuer's table counts in another's row: [owner, issuer, the other
+    # owner, extent, basis] — set by the table pass from the footnote answers in the bucket
+    snap["counted_in"] = sorted([r["a"], r["b"], r["ci"], r.get("cx"), r.get("cb")] for r in live if r.get("ci"))
     snap["cycles"] = cycles(live)
     snap["users"] = [r["email"] for r in q("SELECT email FROM User")]
     snap["timings"] = timings()
@@ -159,7 +164,9 @@ def over_100(rows: list) -> list:
                 "relationship": {"stake_percent": o.get("p"), "share_class": o.get("c"),
                                  # an indirect holding beside a direct owner (item 101) and
                                  # an owner controlling another owner (item 102) are not added
-                                 "direct_or_indirect": o.get("d"), "filing_type": o.get("f")}}
+                                 "direct_or_indirect": o.get("d"), "filing_type": o.get("f"),
+                                 # … and one the issuer's table counts in another owner's row
+                                 "counted_in": o.get("ci"), "counted_in_extent": o.get("cx")}}
                for o in listed]
         among = {k: v & set(owners) for k, v in controlled.items() if k in owners}
         summary = _ownership_summary(rel, among)

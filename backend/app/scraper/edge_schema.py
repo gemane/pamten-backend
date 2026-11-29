@@ -119,7 +119,31 @@ OWNS_PROPS: tuple = (
     # weakest value (`weakest_reading`). Unset where nobody read anything: a
     # manual entry, an edge from before the grade existed.
     "read_from",
+    # The issuer's own ownership table says this holder's shares are counted
+    # in ANOTHER holder's row (a person and the vehicle they control, a
+    # subsidiary and its parent, co-trustees) — read from the table's
+    # footnotes by a language model and checked against the filing
+    # (app/scraper/proxy_footnotes.py). `counted_in` is that other owner's id;
+    # `_extent` "full" (all of these shares are in the other row) or
+    # "same_block" (both rows report one block); `_basis` "stated" (a footnote
+    # says it outright) or "inferred"; `_quote` the footnote's words; `_via`
+    # the table rows in between when the link runs through a row the graph
+    # holds no owner for; `_model` the model that read it; `_source_url` the
+    # filing. Set and cleared together (COUNTED_IN) by the table pass
+    # (`sec_writer.mark_counted_in`); the stake itself stays as filed, the sum
+    # leaves it out (`routers.search._looked_through`).
+    "counted_in",
+    "counted_in_extent",
+    "counted_in_basis",
+    "counted_in_quote",
+    "counted_in_via",
+    "counted_in_model",
+    "counted_in_source_url",
 )
+
+#: The mark a table's footnotes put on a holder's edge — one unit.
+COUNTED_IN: tuple = ("counted_in", "counted_in_extent", "counted_in_basis", "counted_in_quote",
+                     "counted_in_via", "counted_in_model", "counted_in_source_url")
 
 ROLE_PROPS: tuple = (
     "role",

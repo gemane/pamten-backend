@@ -357,6 +357,10 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         "ultimate_since", "ultimate_until", "validation_sources",
         "validation_documents", "filing_type", "since_basis", "since_source_url",
         "since_not_before", "structure_basis", "read_from",
+        # a holder whose shares the issuer's table counts in another's row
+        # (edge_schema.COUNTED_IN)
+        "counted_in", "counted_in_extent", "counted_in_basis", "counted_in_quote",
+        "counted_in_via", "counted_in_model", "counted_in_source_url",
         # the record that stated the dissolution which ended the holding
         # (`app.dissolution`); the ledger lacked it until 2026-10-29
         "until_source_url",

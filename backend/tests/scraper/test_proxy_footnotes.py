@@ -488,3 +488,61 @@ class TestTheManualPass:
         pf.read_tables(company="b corp")
         pf.read_tables(limit=2)
         assert asked == ["B Corp", "A Corp", "B Corp"]
+
+
+def _answered(*relations, model="claude-fable-5-2"):
+    return _record(answers=[{"model": model, "prompt": pf.PROMPT_VERSION, "share_class": "Class B",
+                             "asked_at": "2026-11-29T10:00:00+00:00", "relations": list(relations)}])
+
+
+AIEH, EH, LEN = "AI Entertainment Holdings LLC", "Entertainment Holdings II LLC", "Len Blavatnik"
+EH_IN_AIEH = _relation()
+AIEH_IN_LEN = _relation(inner=AIEH, outer=LEN, basis="inferred", quote=CONTROL)
+
+
+class TestTheRelationsOnTheOwners:
+    """`counted_in`: what the relations in force say about the owners the graph holds."""
+
+    def test_a_row_is_counted_in_the_owner_of_the_row_above(self):
+        out = pf.counted_in(_answered(EH_IN_AIEH, AIEH_IN_LEN), {EH: "eh", AIEH: "aieh", LEN: "len"})
+        assert out["eh"] == {"counted_in": "aieh", "counted_in_extent": "full", "counted_in_basis": "stated",
+                             "counted_in_quote": QUOTE, "counted_in_via": None, "counted_in_model": "claude-fable-5-2",
+                             "counted_in_source_url": URL}
+        assert (out["aieh"]["counted_in"], out["aieh"]["counted_in_basis"]) == ("len", "inferred")
+        assert "len" not in out
+
+    def test_through_a_row_the_graph_has_no_owner_for(self):
+        out = pf.counted_in(_answered(EH_IN_AIEH, AIEH_IN_LEN), {EH: "eh", LEN: "len"})
+        assert out == {"eh": {"counted_in": "len", "counted_in_extent": "full", "counted_in_basis": "inferred",   # the weakest link
+                              "counted_in_quote": f"{QUOTE} … {CONTROL}", "counted_in_via": AIEH,
+                              "counted_in_model": "claude-fable-5-2", "counted_in_source_url": URL}}
+
+    def test_through_the_same_owner_under_another_name(self):
+        # the statement that covers both rows: the row above is the same owner, the one above that another
+        out = pf.counted_in(_answered(EH_IN_AIEH, AIEH_IN_LEN), {EH: "access", AIEH: "access", LEN: "len"})
+        assert out["access"]["counted_in"] == "len"
+
+    def test_the_nearest_owner_wins(self):
+        direct = _relation(outer=LEN, basis="inferred", quote=CONTROL)
+        out = pf.counted_in(_answered(direct, EH_IN_AIEH, AIEH_IN_LEN), {EH: "eh", LEN: "len"})
+        assert (out["eh"]["counted_in_via"], out["eh"]["counted_in_quote"]) == (None, CONTROL)
+
+    @pytest.mark.parametrize("record, holders", [
+        (_answered(_relation(extent="partial")), {EH: "eh", AIEH: "aieh"}),          # only part of it
+        (_answered(_relation(extent="unclear")), {EH: "eh", AIEH: "aieh"}),
+        (_answered(EH_IN_AIEH), {AIEH: "aieh"}),                                      # the inner row is no owner
+        (_answered(EH_IN_AIEH), {EH: "eh"}),                                          # nor any row above it
+        (_answered(EH_IN_AIEH), {EH: "one", AIEH: "one"}),                            # one owner, two rows
+        (_answered(EH_IN_AIEH, model="claude-sonnet-5-5"), {EH: "eh", AIEH: "aieh"}),  # below the minimum
+        (_record(), {EH: "eh", AIEH: "aieh"}),                                        # nobody was asked
+        (None, {EH: "eh"}),
+    ])
+    def test_what_marks_nothing(self, record, holders):
+        assert pf.counted_in(record, holders) == {}
+
+    def test_rows_that_point_at_each_other_end(self):
+        back = _relation(inner=AIEH, outer=EH, extent="same_block")
+        assert pf.counted_in(_answered(_relation(extent="same_block"), back), {LEN: "len"}) == {}
+        assert pf.counted_in(_answered(_relation(extent="same_block"), back), {EH: "eh"}) == {}      # … and the walk up ends
+        out = pf.counted_in(_answered(_relation(extent="same_block"), back), {EH: "eh", AIEH: "aieh"})
+        assert {k: v["counted_in"] for k, v in out.items()} == {"eh": "aieh", "aieh": "eh"}     # the sum keeps the larger

@@ -26,6 +26,12 @@ A relation is ``stated`` (a footnote says it outright) or ``inferred`` (the
 model joined a footnote with a matching number or percent) — the grade is
 stored and shown. The model is asked by `manage.py proxy-footnotes` only, for
 the tables one class of which adds up past 100 % (`over_100`).
+
+What the answers DO: the table pass puts the relations in force on the
+holders' edges (`counted_in`, `sec_writer.mark_counted_in` — the `counted_in*`
+properties, `edge_schema.COUNTED_IN`), and a company's total leaves out a
+holder whose shares are wholly counted in another listed holder's row
+(`routers.search._looked_through`). The stake stays as filed.
 """
 from __future__ import annotations
 
@@ -323,6 +329,52 @@ def relations_for(record: dict | None) -> list[dict]:
         a = answer_for(record, group["share_class"])
         for r in (a or {}).get("relations") or []:
             out.append({**r, "share_class": group["share_class"], "model": a["model"], "url": record["url"]})
+    return out
+
+
+def counted_in(record: dict | None, holders: dict[str, str]) -> dict[str, dict]:
+    """What the relations in force say about the OWNERS the graph holds:
+    inner owner id → {"counted_in", "counted_in_extent", "counted_in_basis",
+    "counted_in_quote", "counted_in_via", "counted_in_model",
+    "counted_in_source_url"} (`edge_schema.COUNTED_IN`).
+
+    ``holders``: table row → the owner the table pass found for it
+    (`sec_writer.write_table_holders`). Only the relations a sum may act on
+    (`WHOLLY`). A row is counted in the NEAREST row above it that is another
+    owner in the graph: Warner Music's EH is inside AIEH, AIEH inside
+    Blavatnik's row — with no node for AIEH, EH is counted in Blavatnik's,
+    through AIEH (`counted_in_via`), on both footnotes' words. A chain is as
+    good as its weakest link: `inferred` once any link is, `same_block` only
+    when every link is."""
+    above: dict = {}
+    for r in relations_for(record):
+        if r["extent"] in WHOLLY:
+            above.setdefault((r["share_class"], r["inner"]), []).append(r)
+    out: dict[str, dict] = {}
+    for (cls, row), _ in above.items():
+        me = holders.get(row)
+        if not me or me in out:
+            continue
+        paths, seen = [[r] for r in above[(cls, row)]], {row}
+        while paths:
+            path = paths.pop(0)                       # breadth first: the nearest owner wins
+            top = path[-1]["outer"]
+            if top in seen:
+                continue
+            seen.add(top)
+            owner = holders.get(top)
+            if owner and owner != me:
+                out[me] = {
+                    "counted_in": owner,
+                    "counted_in_extent": "same_block" if all(r["extent"] == "same_block" for r in path) else "full",
+                    "counted_in_basis": "stated" if all(r["basis"] == "stated" for r in path) else "inferred",
+                    "counted_in_quote": " … ".join(dict.fromkeys(r["quote"] for r in path)),
+                    "counted_in_via": "; ".join(r["outer"] for r in path[:-1]) or None,
+                    "counted_in_model": path[0]["model"], "counted_in_source_url": record["url"]}
+                break
+            # a row the graph holds no owner for, or the same owner under another
+            # name (Buffett's row and Berkshire's): look further up
+            paths.extend(path + [r] for r in above.get((cls, top), []))
     return out
 
 

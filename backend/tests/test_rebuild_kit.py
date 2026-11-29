@@ -295,6 +295,13 @@ class TestOver100:
     def test_what_the_panel_does_not_flag_is_not_listed(self, rows):
         assert snapshot.over_100(rows) == []
 
+    def test_a_holder_the_table_counts_in_anothers_row_is_not_summed(self):
+        # Warner Music's Class B: two companies Len Blavatnik controls, inside his row
+        rows = [_o("len", "wmg", 99.8, "Class B", f="DEF 14A"),
+                {**_o("aieh", "wmg", 99.3, "Class B", f="DEF 14A"), "ci": "len", "cx": "full"}]
+        assert snapshot.over_100(rows) == []
+        assert snapshot.over_100([rows[0], {**rows[1], "cx": "partial"}])[0][2] == 199.1
+
     def test_an_indirect_owner_beside_a_direct_one_is_not_summed(self):
         # findings item 101: Heineken N.V. (indirect) beside 3-101-949828 S.A. (direct)
         rows = [{**_o("heineken", "florida", 100.0, f="RR"), "d": "indirect"},
@@ -380,6 +387,22 @@ class TestChecksDiff:
     def test_a_new_snapshot_without_the_checks_prints_nothing(self, capsys):
         diff._print_checks({}, {"entities": [], "persons": []})
         assert capsys.readouterr().out == ""
+
+    def test_the_holders_counted_in_anothers_row_are_compared_by_name(self, capsys):
+        # a uuid owner re-minted by the rebuild is the same holder; one mark is gone, one new
+        was = {**self._s([], []), "counted_in": [["u-1", "lei:S", "sec:C", "full", "stated"],
+                                                 ["sec:T", "lei:S", "sec:C", "same_block", "inferred"]]}
+        ent2 = [["u-2", "Chubb Seguros Chile", "sec-edgar", None, None, None]] + self.ENT[2:] + self.ENT[:1]
+        now = {**self._s([], [], ent2), "counted_in": [["u-2", "lei:S", "sec:C", "full", "stated"],
+                                                       ["sec:T", "lei:S", "sec:C", "full", "stated"]]}
+        diff._print_checks(was, now)
+        out = capsys.readouterr().out
+        assert "counted in another holder's row: 2 -> 2; gone 1, new 1" in out
+        assert "- sec:T in sec:C at lei:S (same_block, inferred)" in out and "+ sec:T in sec:C at lei:S (full, stated)" in out
+
+    def test_a_previous_snapshot_from_before_the_marks(self, capsys):
+        diff._print_checks(self._s([], []), {**self._s([], []), "counted_in": []})
+        assert "counted in another holder's row: - -> 0; gone 0, new 0" in capsys.readouterr().out
 
 
 class TestTimings:
