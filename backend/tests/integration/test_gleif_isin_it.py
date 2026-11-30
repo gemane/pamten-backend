@@ -134,6 +134,39 @@ def test_a_node_that_took_an_lei_meanwhile_is_not_overwritten(it_db, mapping):
     assert run_sql(f"SELECT lei_id FROM Entity WHERE id = 'sec:{CIK}'")[0]["lei_id"] == "549300OTHEROTHER0001"
 
 
+def test_two_filers_on_one_lei_are_never_folded(it_db, mapping):
+    # findings item 175: two registrants, one security's LEI — neither takes it
+    _filer(it_db)
+    _filer(it_db, cik="0000000002", name="ANOTHER FILER")
+    p = gi.plan(mapping)
+    assert p.attaches == [] and len(p.contradictions) == 2
+    done = gi.apply(p)
+    assert done["attached"] == [] and done["joined"] == []
+    assert [(n["id"], n["lei_id"]) for n in _nodes()] == [("sec:0000000002", None), (f"sec:{CIK}", None)]
+
+
+def test_a_registrant_that_took_the_lei_after_the_plan_stops_the_write(it_db, mapping):
+    _filer(it_db)
+    p = gi.plan(mapping)                                    # an attach: nobody holds the LEI yet
+    assert [a["id"] for a in p.attaches] == [f"sec:{CIK}"]
+    it_db.run_command(f"CREATE (e:Entity {{id: 'lei:{LEI}', name: 'ANOTHER FILER', sec_cik: '0000000002', "
+                      f"lei_id: '{LEI}', source_id: 'sec-edgar', name_credibility: 98}})")
+    done = gi.apply(p)
+    assert done["attached"] == [] and done["skipped"][0]["why"] == f"CIK 0000000002 holds LEI {LEI} now"
+    assert {n["id"]: n["sec_cik"] for n in _nodes()} == {f"lei:{LEI}": "0000000002", f"sec:{CIK}": CIK}
+
+
+def test_an_lei_node_that_took_another_cik_after_the_plan_stops_the_join(it_db, mapping):
+    _filer(it_db)
+    _gleif_node(it_db)
+    p = gi.plan(mapping)
+    assert len(p.joins) == 1
+    it_db.run_command(f"MATCH (e:Entity {{id: 'lei:{LEI}'}}) SET e.sec_cik = '0000000002'")
+    done = gi.apply(p)
+    assert done["joined"] == [] and done["skipped"][0]["why"] == f"CIK 0000000002 holds LEI {LEI} now"
+    assert len(_nodes()) == 2
+
+
 def test_a_pair_kept_apart_after_the_plan_is_left_alone(it_db, mapping):
     _filer(it_db)
     _gleif_node(it_db)
