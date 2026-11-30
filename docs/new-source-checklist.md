@@ -1947,6 +1947,16 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       count of "holders with a statement of their own" (item 157's 501 of 525)
       proves nothing until it says what those statements state: the rebuild found
       168 left, 145 of them with no statement on that issuer in EDGAR's index.
+- [ ] **A search by a party's id answers for every ROLE the party has — find the field that
+      states the role, and test an inferred one against the document.** EDGAR's index
+      asked for `ciks=<issuer>` returns the statements about the issuer and the issuer's
+      own statements about others. Taking every other party as "a filer about the issuer"
+      made State Street's portfolio its holders' list and spent the 300-hit cap on it
+      (findings item 166). The first fix read the role from the order of the parties —
+      "the subject comes first" held for 108 sampled hits and failed for two of Verisign's
+      first hundred; the filing's own page says who is the subject, and the hit's file
+      number is the subject's in every case checked. Try a new search on a party that plays
+      both roles (a bank, an asset manager), and let a cap count the hits that are used.
 - [ ] **A filter you send is a guess until its counts add up.** The index of an
       issuer's 13D/G filers was asked for eight form names, each schedule and its
       "/A"; EDGAR's full-text index answers a form WITH its amendments, and given

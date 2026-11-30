@@ -69,6 +69,71 @@ def test_a_long_list_is_read_page_by_page_up_to_its_cap():
     assert len(asked) == 1 and len(got) == 28
 
 
+MINE, THEIRS = "005-90000", "005-11111"
+
+
+def _numbered(day, parties, number, accession, form="SCHEDULE 13G"):
+    """A hit as the index gives it: the parties in its order, one file number."""
+    return {"_source": {"file_date": day, "form": form, "adsh": accession, "file_num": [number],
+                        "ciks": [c for c, _ in parties],
+                        "display_names": [f"{n}  (CIK {c})" for c, n in parties]}}
+
+
+ME, VANGUARD, WOLFSPEED = (NEWMARK, "NEWMARK GROUP, INC."), ("0000102909", "VANGUARD GROUP INC"), ("0000895419", "WOLFSPEED, INC.")
+
+
+def test_the_issuers_own_statement_names_no_filer_of_the_issuer():
+    # findings item 166: State Street's index is its own 13Gs — Wolfspeed is their
+    # subject, not a holder of State Street
+    got, _ = _filers(_page([
+        _numbered("2026-11-10", [WOLFSPEED, ME], THEIRS, "o-1"),
+        _numbered("2026-02-01", [ME, VANGUARD], MINE, "a-1")]))
+    assert [f["name"] for f in got] == ["VANGUARD GROUP INC"]
+
+
+def test_the_file_number_decides_where_the_index_lists_the_filer_first():
+    # Verisign's index lists Macquarie Bank before it on two 13G/As about Verisign
+    macquarie = ("0000900000", "MACQUARIE BANK LTD")
+    got, _ = _filers(_page([
+        _numbered("2026-02-01", [ME, VANGUARD], MINE, "a-1"),
+        _numbered("2025-02-01", [ME, VANGUARD], MINE, "a-2"),
+        _numbered("2013-02-14", [macquarie, ME], MINE, "a-3", form="SC 13G/A")]))
+    assert sorted(f["name"] for f in got) == ["MACQUARIE BANK LTD", "VANGUARD GROUP INC"]
+
+
+def test_an_own_statement_listed_issuer_first_is_still_its_own():
+    # the order is wrong the other way too: one of three hits of Wolfspeed's number opens with the issuer
+    got, _ = _filers(_page([
+        _numbered("2026-11-10", [ME, WOLFSPEED], THEIRS, "o-1"),
+        _numbered("2026-08-10", [WOLFSPEED, ME], THEIRS, "o-2"),
+        _numbered("2026-05-10", [WOLFSPEED, ME], THEIRS, "o-3"),
+        _numbered("2026-02-01", [ME, VANGUARD], MINE, "a-1")]))
+    assert [f["name"] for f in got] == ["VANGUARD GROUP INC"]
+
+
+def test_the_cap_counts_the_statements_about_the_issuer_not_its_own():
+    own = [_numbered("2026-11-10", [(f"{d:010d}", f"Held {d}"), ME], f"005-0{d}", f"o-{d}") for d in range(1, 4)]
+    about = [_numbered("2026-01-05", [ME, ("0000000050", "Filer 50")], MINE, "a-50")]
+    with patch.object(sec_writer, "STATEMENT_INDEX_MAX", 1), patch.object(sec_writer, "STATEMENT_INDEX_SCAN", 100):
+        # two pages of its own statements do not use the cap up; the third has one about it
+        got, asked = _filers(_page(own, total=10), _page(own, total=10), _page(about + own, total=10))
+    assert [f["name"] for f in got] == ["Filer 50"] and [p["from"] for _, p in asked] == [0, 3, 6]
+
+
+def test_the_scan_ends_and_says_what_it_did_not_reach(caplog):
+    own = [_numbered("2026-11-10", [(f"{d:010d}", f"Held {d}"), ME], f"005-0{d}", f"o-{d}") for d in range(1, 4)]
+    with patch.object(sec_writer, "STATEMENT_INDEX_SCAN", 6), caplog.at_level("WARNING"):
+        got, asked = _filers(_page(own, total=5000), _page(own, total=5000))
+    assert got == [] and len(asked) == 2
+    assert "read for 6 of its 5000 filings" in caplog.text and "0 are about the issuer" in caplog.text
+
+
+def test_a_list_read_to_its_end_warns_of_nothing(caplog):
+    with caplog.at_level("WARNING"):
+        _filers(_page([_hit("2025-10-06", "SC 13G", "0000000008", "Good", "a-8")]))
+    assert "not reached" not in caplog.text
+
+
 def test_an_issuer_nobody_filed_about_is_an_empty_list():
     got, _ = _filers(_page([]))
     assert got == []
