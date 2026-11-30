@@ -62,7 +62,25 @@ def test_added_beside_a_known_code_never_instead(it_db):
     assert _node(it_db)["cusips"] == ["641069505", "641069406"], "a second read adds nothing"
 
 
+def test_the_scrape_stores_what_one_depositary_share_represents(it_db):
+    """Findings item 173: the ratio the issuer states now, replaced when it
+    states another, kept when a scrape read none."""
+    def ratio():
+        rows = it_db.run_sql("SELECT ads_ratio FROM Entity WHERE sec_cik = '0000792990'")
+        assert len(rows) == 1
+        return rows[0].get("ads_ratio")
+    _scrape({**NESTLE, "ads_ratio": 4.0})
+    assert ratio() == 4.0
+    _scrape({**NESTLE, "ads_ratio": 1.0})
+    assert ratio() == 1.0, "Embraer went from four to one"
+    _scrape({**NESTLE, "ads_ratio": None})
+    assert ratio() == 1.0, "a scrape that read none is not a programme that ended"
+    _scrape(NESTLE)
+    assert ratio() == 1.0, "nor is a result without the key"
+
+
 def test_a_filer_without_one_is_untouched(it_db):
     _scrape({**NESTLE, "ads_cusips": [], "ads_cusip_url": None})
     node = _node(it_db)
     assert node.get("cusips") is None and node.get("cusip") is None
+    assert it_db.run_sql("SELECT ads_ratio FROM Entity WHERE sec_cik = '0000792990'")[0].get("ads_ratio") is None

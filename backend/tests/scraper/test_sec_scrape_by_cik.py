@@ -108,6 +108,38 @@ class TestScrapeCompany:
         assert data["shares_outstanding"] is None
         assert data["shares_outstanding_detail"]["underlying"] is True
 
+    def test_depositary_shares_take_the_ratio_of_the_day_they_were_reported(self):
+        """Findings item 173: Embraer's ADS stood for four shares until its F-6
+        of 2026-10-30 said one. Each holding is measured as of its own filing,
+        and the result carries the ratio the issuer states now."""
+        from app.scraper import sec_shares
+        count = sec_shares.SharesOutstanding(722_766_139.0, "2025-12-31", {}, foreign=True,
+                                             ads_ratios=(("2026-03-30", 4.0, ""), ("2026-10-30", 1.0, "")))
+        officers = [{"name": "Officer March", "role": "Officer", "person_cik": "0000000011", "source_date": "2026-03-20",
+                     "holdings": {"American Depositary Shares": 250.0}},
+                    {"name": "Officer November", "role": "Officer", "person_cik": "0000000012", "source_date": "2026-03-20",
+                     "holding_date": "2026-11-15", "holdings": {"American Depositary Shares": 250.0}}]
+        f6 = {"cusips": [], "source_url": None, "filings_read": 1}
+        stubs = {"app.scraper.sec_filer.fetch_former_names": [], "app.scraper.sec_filer.fetch_company_lei": None, "app.scraper.sec_13dg.fetch_ownership_filings": [],
+                 "app.scraper.sec_holdings.fetch_filer_holdings": [], "app.scraper.sec_f6.fetch_ads_cusips": f6,
+                 "app.scraper.sec_roster.roster_insiders": []}
+        with contextlib.ExitStack() as stack, \
+             patch.object(sec_client, "_submissions", return_value={"name": "EMBRAER S.A."}), \
+             patch.object(sec_insiders, "fetch_executives", return_value=officers), \
+             patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", return_value=count) as counted:
+            for target, value in stubs.items():
+                stack.enter_context(patch(target, return_value=value))
+            data = sec_edgar.scrape_company("Embraer", cik="0001355444")
+        march, november = data["executives"]
+        assert march["shares_outstanding"] == 722_766_139.0 / 4 and march["stake_percent"] == 0.0001
+        assert november["shares_outstanding"] == 722_766_139.0, "the holding's own filing, not the person's newest"
+        assert data["ads_ratio"] == 1.0
+        assert counted.call_args.kwargs == {"f6": f6}, "the F-6 is read once per scrape"
+
+    def test_no_ratio_in_the_result_of_a_filer_that_states_none(self, quiet_fetches):
+        with patch.object(sec_client, "_submissions", return_value={"name": "BERKSHIRE HATHAWAY INC"}):
+            assert sec_edgar.scrape_company("Berkshire Hathaway", cik="0001067983")["ads_ratio"] is None
+
     def test_a_stored_cik_edgar_does_not_know_falls_back_to_the_name(self, quiet_fetches):
         found = {"cik": "0001181412", "name": "SPACE EXPLORATION TECHNOLOGIES CORP"}
         with patch.object(sec_client, "_submissions", side_effect=_http_error(404)), \

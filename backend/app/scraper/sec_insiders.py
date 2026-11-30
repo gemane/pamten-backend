@@ -735,7 +735,7 @@ def _own_form4_holding(cik: str, issuer_int: str,
             # newest older Form 4 about the issuer does (findings item 160)
             continue
         holdings = _form4_holdings(root)
-        pick = stake_for(holdings, shares_outstanding)
+        pick = stake_for(holdings, shares_outstanding, on=dates[i] if i < len(dates) else None)
         if not pick:
             return None
         return {
@@ -837,7 +837,7 @@ def without_vehicles(holding: dict, vehicles: list[dict],
     held = {t: n for t, n in held.items() if n > 0}
     if held == (holding.get("holdings") or {}):
         return holding
-    pick = stake_for(held, shares_outstanding)
+    pick = stake_for(held, shares_outstanding, on=holding.get("source_date"))
     return {**holding, **pick, "holdings": held} if pick else None
 
 
@@ -926,12 +926,34 @@ def split_shared_blocks(executives: list[dict],
 #: depositary receipt (ADS, ADR, GDS, GDR), Televisa's CPO (117 shares of four
 #: series), a unit. Its count over the issuer's count of shares is wrong by
 #: what one bundle holds.
-_BUNDLE = re.compile(r"depositar|\b(?:ADS|ADR|GDS|GDR|CPO)s?\b|participation\s+certificate"
+_BUNDLE = re.compile(r"deposit[ao]r|\b(?:ADS|ADR|GDS|GDR|CPO)s?\b|participation\s+certificate"
                      r"|certificados?\s+de\s+participaci|\bunits?\b", re.I)
+
+#: The bundle whose size the issuer states (`SharesOutstanding.ads_ratios`): a
+#: depositary share or receipt — "Depository" as Infosys' officers spell it —
+#: and nothing else in the title (a CPO, a unit, the preferred programme).
+_RECEIPT = re.compile(r"deposit[ao]r|\b(?:ADS|ADR|GDS|GDR)s?\b", re.I)
+_NOT_THE_COMMON_RECEIPT = re.compile(r"\bCPOs?\b|certificat|\bunits?\b|prefer", re.I)
+
+
+def _receipts_outstanding(title: str, detail: "sec_shares.SharesOutstanding", on: str | None) -> float | None:
+    """How many depositary shares the issuer's share count makes, for a holding
+    titled as depositary shares: the count of the deposited class divided by
+    the ratio in force on the holding's day. None without a stated ratio, or
+    for any other bundle (findings item 173)."""
+    if not _RECEIPT.search(title) or _NOT_THE_COMMON_RECEIPT.search(title):
+        return None
+    stated = detail.ads_ratio(on)
+    if not stated:
+        return None
+    ratio, cls = stated
+    shares = detail.by_class.get(cls) if detail.by_class else detail.total
+    return shares / ratio if shares and ratio else None
 
 
 def stake_for(holdings: dict[str, float],
-              outstanding: "sec_shares.SharesOutstanding | dict | float | None") -> dict | None:
+              outstanding: "sec_shares.SharesOutstanding | dict | float | None",
+              on: str | None = None) -> dict | None:
     """The one holding an edge carries, with its stake: the class with the
     largest percentage, else the largest count.
 
@@ -943,9 +965,13 @@ def stake_for(holdings: dict[str, float],
     share where the issuer states one beside classes it does not letter
     (`SharesOutstanding.by_class[""]`: Vale's ordinary shares beside its
     golden shares). An unclassed issuer total divides any
-    title, as before — except a 20-F cover's (`underlying`), which counts
+    title, as before — except a 20-F filer's (`foreign`), which counts
     shares and so never divides a count of receipts or another bundle
-    (`_BUNDLE`). The denominator and its date travel with the pick.
+    (`_BUNDLE`). A count of depositary shares is divided by the depositary
+    shares that share count makes, where the issuer states the ratio
+    (`_receipts_outstanding`, as of `on`, the holding's day): Embraer's 250
+    ADSs over 722,766,139 ÷ 4. The denominator — then a count of depositary
+    shares, like the holding — and its date travel with the pick.
     """
     detail = sec_shares._as_detail(outstanding)
     best: tuple[tuple[float, float], dict] | None = None
@@ -963,8 +989,8 @@ def stake_for(holdings: dict[str, float],
                 # states 25,733 unlettered shares (its Class 1) beside 169m
                 # Class A, and "Common Stock" there names neither
                 denom = detail.by_class.get(cls)
-            if detail.underlying and _BUNDLE.search(title or ""):
-                denom = None
+            if (detail.foreign or detail.underlying) and _BUNDLE.search(title or ""):
+                denom = _receipts_outstanding(title, detail, on)
         pct = sec_13dg_text._pct_of(shares, denom)
         rank = (pct if pct is not None else -1.0, shares)
         if best is None or rank > best[0]:

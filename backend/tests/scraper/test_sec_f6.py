@@ -89,13 +89,47 @@ class TestFetch:
     def test_a_filer_without_f6_costs_the_submissions_read_only(self):
         with patch.object(sec_client, "_submissions", return_value=_subs(("10-K", "a", "2026-01-01"))), \
              patch.object(sec_client, "_get_text") as get:
-            assert sec_f6.fetch_ads_cusips("0000320193") == {"cusips": [], "source_url": None, "filings_read": 0}
+            assert sec_f6.fetch_ads_cusips("0000320193") == {"cusips": [], "source_url": None, "filings_read": 0,
+                                                             "ratio": None, "ratio_date": None}
         get.assert_not_called()
 
     def test_none_stated_anywhere(self):
         with patch.object(sec_client, "_submissions", return_value=NESTLE), \
              patch.object(sec_client, "_get_text", return_value=_fixture("f6_wesfarmers_2008_excerpt.txt")):
-            assert sec_f6.fetch_ads_cusips("0001436381") == {"cusips": [], "source_url": None, "filings_read": 4}
+            assert sec_f6.fetch_ads_cusips("0001436381") == {"cusips": [], "source_url": None, "filings_read": 4,
+                                                             "ratio": None, "ratio_date": None}
+
+    #: the fee table of Embraer's F-6 of 2026-10-30, and the form of receipt it
+    #: replaces, attached behind it (findings item 173)
+    EMBRAER_NEW = ("American Depositary Shares, evidenced by American Depositary Receipts, each American "
+                   "Depositary Share representing one (1) common share, without par value, of Embraer S.A. "
+                   "500,000,000 American Depositary Shares $0.05 (1) Each unit represents one American "
+                   "Depositary Share. EXHIBIT A each American Depositary Share representing four common shares")
+    EMBRAER_OLD = ("each American Depositary Share representing four common shares, without par value, of "
+                   "Embraer S.A. CUSIP No.: 641069406")
+
+    def test_the_ratio_is_the_newest_filings_that_states_one(self):
+        texts = {"0001193805-26-000160": self.EMBRAER_NEW, "0001193805-09-001403": self.EMBRAER_OLD}
+        with patch.object(sec_client, "_submissions", return_value=NESTLE), \
+             patch.object(sec_client, "_get_text", side_effect=lambda url: texts[url.rsplit("/", 1)[1][:-4]]) as get:
+            out = sec_f6.fetch_ads_cusips("0001355444")
+        assert (out["ratio"].ratio, out["ratio_date"]) == (1.0, "2026-02-20"), "its first statement, not the exhibit's"
+        assert out["cusips"] == ["641069406"] and get.call_count == 2, "the reading stops where it did"
+
+    def test_no_filing_is_read_for_the_ratio(self):
+        texts = {"0001193805-26-000160": "ADS CUSIP No.: 641069406 American Depositary Shares representing common shares"}
+        with patch.object(sec_client, "_submissions", return_value=NESTLE), \
+             patch.object(sec_client, "_get_text", side_effect=lambda url: texts[url.rsplit("/", 1)[1][:-4]]) as get:
+            out = sec_f6.fetch_ads_cusips("0001094517")
+        assert out["ratio"] is None and out["ratio_date"] is None and get.call_count == 1
+
+    def test_an_older_filings_ratio_when_the_newest_states_none(self):
+        texts = {"0001193805-26-000160": "American Depositary Shares representing common shares",
+                 "0001193805-09-001403": self.EMBRAER_OLD}
+        with patch.object(sec_client, "_submissions", return_value=NESTLE), \
+             patch.object(sec_client, "_get_text", side_effect=lambda url: texts[url.rsplit("/", 1)[1][:-4]]):
+            out = sec_f6.fetch_ads_cusips("0001355444")
+        assert (out["ratio"].ratio, out["ratio_date"]) == (4.0, "2009-07-07")
 
     def test_a_missing_filing_is_skipped(self):
         def get(url):

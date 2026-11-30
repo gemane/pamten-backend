@@ -265,6 +265,7 @@ class TestTypedProperties:
                      "CREATE PROPERTY OWNS.shares IF NOT EXISTS DOUBLE",
                      "CREATE PROPERTY Claim.stake_percent IF NOT EXISTS DOUBLE",
                      "CREATE PROPERTY Entity.founded IF NOT EXISTS INTEGER",
+                     "CREATE PROPERTY Entity.ads_ratio IF NOT EXISTS DOUBLE",
                      "CREATE PROPERTY Entity.is_nominee IF NOT EXISTS BOOLEAN",
                      "CREATE PROPERTY Entity.aliases IF NOT EXISTS LIST",
                      "CREATE PROPERTY Entity.cusips IF NOT EXISTS LIST",

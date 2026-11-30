@@ -301,6 +301,18 @@ def _keep_ads_cusips(entity_id: str | None, cusips: list[str] | None) -> None:
                     id=entity_id, cs=merged, c=cusips[0])
 
 
+def _keep_ads_ratio(entity_id: str | None, ratio: float | None) -> None:
+    """How many shares one of a foreign issuer's depositary shares represents,
+    as it states it now (`sec_ads`, findings item 173), on the node's
+    `ads_ratio`. Replaced when the issuer states another — Embraer went from
+    four to one — and left alone by a scrape that read none: a lost request is
+    not a programme that ended."""
+    if not entity_id or not ratio:
+        return
+    with runner.db.get_session() as session:
+        session.run("MATCH (e:Entity {id: $id}) SET e.ads_ratio = $r", id=entity_id, r=float(ratio))
+
+
 def _record_sec_industry(entity_id: str, cik: str | None, source_id: str) -> None:
     """EDGAR's SIC code for a filer, as the SEC's statement of its industry
     (app.industry). The submissions document is the one the name, country
@@ -503,6 +515,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     _keep_cover_cusip(target_id, next((f.get("issuer_cusip") for f in data.get("ownership_filings", [])
                                        if f.get("issuer_cusip")), None))
     _keep_ads_cusips(target_id, data.get("ads_cusips"))
+    _keep_ads_ratio(target_id, data.get("ads_ratio"))
 
     _write_ownership_filings(target_id, data["name"], data.get("ownership_filings", []), source_id, scraped)
 
