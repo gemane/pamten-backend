@@ -376,6 +376,12 @@ parser. Anything that does not map is either a new property (document it) or noi
       query goes first — but a subsidiary that bears the query's own name keeps its place, or
       "Heineken International" and "T. Rowe Price Associates" open the group they belong to
       (guard of all 214 targets, 2026-11-08; findings item 76).
+- [ ] **A coded field may be written out in words on older documents — read both before a
+      fallback guesses.** The 13D/G cover's "type of reporting person" is a code (IA, CO, IN)
+      on most filings and the code's meaning ("Investment Adviser") on some; the reader knew
+      codes only, returned "unknown", and the name heuristic typed "Creative Planning" as a
+      person (findings item 177). Replay the reader over the stored documents and count the
+      "unknown" answers: each is a guess made further down.
 - [ ] **A contradiction means "not this node" — say how the node was found before refusing.**
       A node the item's own ids found and whose register id disagrees is a refusal. A node
       found by the name alone is only one company of that name: J.P. Morgan Securities LLC

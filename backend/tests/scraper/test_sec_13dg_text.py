@@ -673,6 +673,27 @@ class TestTypeCodes:
         assert _individual_by_code("hc") is None
         assert _individual_by_code(None) is None and _individual_by_code("") is None
 
+    @pytest.mark.parametrize("box, individual", [
+        # findings item 177: Creative Planning's 13G of 2020-01-30 writes the type out
+        ("12 Type of Reporting Person (See Instructions) Investment Adviser Page 2 of 5", False),
+        ("12 TYPE OF REPORTING PERSON: Investment Advisor", False),
+        ("14 TYPE OF REPORTING PERSON (SEE INSTRUCTIONS) Individual", True),
+        ("12 TYPE OF REPORTING PERSON* Corporation", False),
+        ("12 Type of Reporting Person Limited Partnership", False),
+        ("12 Type of Reporting Person Broker-Dealer", False),
+        ("12 Type of Reporting Person Limited Liability Company", False),
+        # a holding company or control person says nothing, as the code HC does not
+        ("12 Type of Reporting Person Parent Holding Company", None),
+        # only the words that open the box: prose further on is not the type
+        ("12 Type of Reporting Person (See Instructions) Item 1. Name of the corporation", None),
+        ("the type of reporting person is stated by each individual below", None),
+        # a code wins over words that follow it
+        ("12 TYPE OF REPORTING PERSON IA Individual accounts", False),
+    ])
+    def test_the_type_written_out_is_read(self, box, individual):
+        from app.scraper import sec_13dg_text
+        assert sec_13dg_text._parse_reporter_type_from_text(box) is individual
+
     def test_a_cover_page_hc_says_nothing_either_way(self):
         from app.scraper import sec_13dg_text
         assert sec_13dg_text._parse_reporter_type_from_text("12 TYPE OF REPORTING PERSON HC ") is None
