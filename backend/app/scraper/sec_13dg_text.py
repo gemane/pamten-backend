@@ -564,6 +564,39 @@ def _parse_reporter_type_from_text(text: str) -> bool | None:
     )
     if m:
         return _individual_by_code(m.group(1))
+    return _reporter_type_in_words(plain)
+
+
+#: Item 12 written out instead of coded — the instructions' own wording for
+#: each code. "Parent holding company" and "control person" (HC) say nothing
+#: either way and are not listed, as the code is not (`_EITHER_CODES`).
+_TYPE_IN_WORDS = (
+    (re.compile(r"individual", re.IGNORECASE), "IN"),
+    (re.compile(r"investment\s+advis[eo]r", re.IGNORECASE), "IA"),
+    (re.compile(r"investment\s+company", re.IGNORECASE), "IV"),
+    (re.compile(r"insurance\s+company", re.IGNORECASE), "IC"),
+    (re.compile(r"broker(?:\s*[-/]\s*|\s+(?:or\s+)?)dealer", re.IGNORECASE), "BD"),
+    (re.compile(r"(?:savings\s+association|bank)", re.IGNORECASE), "BK"),
+    (re.compile(r"employee\s+benefit\s+plan|endowment\s+fund|church\s+plan", re.IGNORECASE), "EP"),
+    (re.compile(r"limited\s+liability\s+company", re.IGNORECASE), "OO"),
+    (re.compile(r"(?:limited\s+|general\s+)?partnership", re.IGNORECASE), "PN"),
+    (re.compile(r"corporation", re.IGNORECASE), "CO"),
+)
+_TYPE_LABEL = re.compile(r"type\s+of\s+reporting\s+person(?:\s*\(\s*see\s+instructions?\s*\))?[\s:.\-–—*]{0,12}",
+                         re.IGNORECASE)
+
+
+def _reporter_type_in_words(plain: str) -> bool | None:
+    """Item 12 where the cover writes the type out — "Type of Reporting Person
+    (See Instructions) Investment Adviser" on Creative Planning's 13G of
+    2020-01-30 (findings item 177). No code was read there, the name's shape
+    decided, and two capitalised words made the adviser a person. Only the
+    words that open the box count: the phrase must follow the label directly."""
+    for label in _TYPE_LABEL.finditer(plain):
+        rest = plain[label.end():label.end() + 40]
+        for words, code in _TYPE_IN_WORDS:
+            if words.match(rest):
+                return _individual_by_code(code)
     return None
 
 

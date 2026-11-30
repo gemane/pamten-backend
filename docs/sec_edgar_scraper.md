@@ -524,6 +524,13 @@ Two traps worth naming:
   by the CIK's existing vertex and the name), reads every code a box lists ("HC, CO"
   is a company), and IN is the only individual code. Read as an entity, HC made an
   Entity "Dondero James D" with his CIK, which his Form 4 then gave a Person node too.
+* **An older cover may write the type out instead of coding it.** Creative Planning's 13G
+  of 2020-01-30 says "Type of Reporting Person (See Instructions) Investment Adviser". With
+  no code read, the name's shape decided, and two capitalised words made the adviser a
+  Person (findings item 177). `_reporter_type_in_words` reads the instructions' wording for
+  each code (individual, investment adviser, corporation, partnership, bank, broker-dealer …)
+  — only where it follows the label directly, so prose further down is not the type; a
+  "parent holding company" says nothing, as `HC` does not. A code, where one is printed, wins.
 
 Numbers appear both as `0` and as `1598232.00` — parse through `float()`.
 
