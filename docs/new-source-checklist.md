@@ -376,6 +376,13 @@ parser. Anything that does not map is either a new property (document it) or noi
       query goes first — but a subsidiary that bears the query's own name keeps its place, or
       "Heineken International" and "T. Rowe Price Associates" open the group they belong to
       (guard of all 214 targets, 2026-11-08; findings item 76).
+- [ ] **A rule that reads the graph does not see the rows of its own batch — check the plan
+      against itself.** The securities bridge refused an LEI whose node carried another CIK,
+      but planned every node first and wrote afterwards: two filers mapping to one LEI were
+      both "an LEI no node holds", both stamped, and folded into one company whose name and
+      CIK depended on the order (findings item 175: Utah Medical Products became "Orion Group
+      Holdings" between two rebuilds). Group the plan by the id it hands out, and ask the
+      graph again at the write.
 - [ ] **A contradiction means "not this node" — say how the node was found before refusing.**
       A node the item's own ids found and whose register id disagrees is a refusal. A node
       found by the name alone is only one company of that name: J.P. Morgan Securities LLC

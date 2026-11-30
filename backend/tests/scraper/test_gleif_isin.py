@@ -159,6 +159,36 @@ class TestThePlan:
         p = _plan(mapping, [self.SIRIUS], {SIRIUS_LEI: [{"id": f"lei:{SIRIUS_LEI}", "name": "X", "sec_cik": "0000000001"}]})
         assert p.joins == [] and "holds LEI" in p.contradictions[0]["why"]
 
+    def test_two_filers_claiming_one_lei_are_both_a_contradiction(self, mapping):
+        # findings item 175: Orion Group Holdings carried Utah Medical's CUSIP; both were
+        # stamped and folded into one node, and the survivor changed between rebuilds
+        rival = {**self.SIRIUS, "id": "sec:0000000002", "name": "ANOTHER FILER", "sec_cik": "0000000002"}
+        p = _plan(mapping, [self.SIRIUS, rival], {})
+        assert p.attaches == [] and p.joins == []
+        assert sorted(c["why"] for c in p.contradictions) == [
+            f"CIK 0000000002 claims LEI {SIRIUS_LEI} too", f"CIK 0000908937 claims LEI {SIRIUS_LEI} too"]
+        assert p.counts()["contradictions"] == 2
+
+    def test_two_filers_joining_one_lei_node_are_both_a_contradiction(self, mapping):
+        rival = {**self.SIRIUS, "id": "sec:0000000002", "name": "ANOTHER FILER", "sec_cik": "0000000002"}
+        holder = {SIRIUS_LEI: [{"id": f"lei:{SIRIUS_LEI}", "name": "SIRIUS XM INC.", "sec_cik": None}]}
+        p = _plan(mapping, [self.SIRIUS, rival], holder)
+        assert p.joins == [] and len(p.contradictions) == 2
+
+    def test_one_filer_seen_as_two_nodes_is_no_rival_of_itself(self, mapping):
+        # the same CIK twice (a twin the dedupe has not folded yet) and a node without a CIK
+        twin = {**self.SIRIUS, "id": "uuid-twin"}
+        no_cik = {**self.SIRIUS, "id": "uuid-plain", "sec_cik": None}
+        p = _plan(mapping, [self.SIRIUS, twin, no_cik], {})
+        assert len(p.attaches) == 3 and p.contradictions == []
+
+    def test_a_rival_pair_leaves_the_other_leis_alone(self, mapping):
+        rival = {**self.SIRIUS, "id": "sec:0000000002", "sec_cik": "0000000002"}
+        other = {"id": "sec:0000930667", "name": "One fund", "sec_cik": "0000930667", "lei_id": None,
+                 "cusips": ["464287200"]}
+        p = _plan(mapping, [self.SIRIUS, other, rival], {})
+        assert [a["id"] for a in p.attaches] == ["sec:0000930667"] and len(p.contradictions) == 2
+
     def test_two_nodes_holding_the_lei_are_a_contradiction(self, mapping):
         two = [{"id": "a", "name": "A", "sec_cik": None}, {"id": "b", "name": "B", "sec_cik": None}]
         p = _plan(mapping, [self.SIRIUS], {SIRIUS_LEI: two})
