@@ -102,18 +102,24 @@ def submission_url(cik: str, accession: str) -> str:
 
 def fetch_ads_cusips(cik: str, max_filings: int = MAX_FILINGS) -> dict:
     """The ADS CUSIP(s) the filer's newest F-6 filing that states one gives:
-    `{"cusips": [...], "source_url": url | None, "filings_read": n}`. A filer
+    `{"cusips": [...], "source_url": url | None, "filings_read": n, "ratio":
+    AdsStatement | None, "ratio_date": date | None}`. A filer
     without F-6 filings costs the submissions read only. A request lost to the
     network is recorded as a lost section (the run goes `partial`) and the
-    reading stops — an older filing must not stand in for a newer one."""
-    empty = {"cusips": [], "source_url": None, "filings_read": 0}
+    reading stops — an older filing must not stand in for a newer one.
+
+    The ratio — how many shares one ADS represents (`sec_ads`, findings item
+    173) — is that of the newest filing READ that states one, dated by its
+    filing. No filing is read for the ratio's sake: the 20-F cover states it
+    too (`sec_shares`), and this one matters when it is the newer of the two."""
+    from app.scraper import sec_ads
+    out = {"cusips": [], "source_url": None, "filings_read": 0, "ratio": None, "ratio_date": None}
     try:
         filings = f6_filings(sec_client._submissions(cik), max_filings)
     except Exception as exc:  # noqa: BLE001 - an id is a nicety, never worth aborting a scrape
         if not sec_client._section_failed(SECTION, exc):
             log.warning("SEC EDGAR: F-6 list for CIK=%s failed: %s", cik, exc)
-        return empty
-    read = 0
+        return out
     for filing in filings:
         url = submission_url(cik, filing["accession"])
         try:
@@ -122,9 +128,11 @@ def fetch_ads_cusips(cik: str, max_filings: int = MAX_FILINGS) -> dict:
             if not sec_client._section_failed(SECTION, exc):
                 log.warning("SEC EDGAR: F-6 %s for CIK=%s failed: %s", filing["accession"], cik, exc)
                 continue            # a 404 is "not there": the next filing may state it
-            return {**empty, "filings_read": read}
-        read += 1
+            return out
+        out["filings_read"] += 1
+        if out["ratio"] is None and (ratio := sec_ads.f6_ratio(text)):
+            out["ratio"], out["ratio_date"] = ratio, filing["filing_date"]
         cusips = parse_ads_cusips(text)
         if cusips:
-            return {"cusips": cusips, "source_url": url, "filings_read": read}
-    return {**empty, "filings_read": read}
+            return {**out, "cusips": cusips, "source_url": url}
+    return out

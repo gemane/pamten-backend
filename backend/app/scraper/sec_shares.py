@@ -32,11 +32,37 @@ class SharesOutstanding:
     `underlying` marks a count read from a foreign issuer's 20-F cover: it
     counts the shares themselves, so it measures a holding stated in shares
     and never one stated in depositary receipts or another bundle, and never a
-    13F position (`fetch_shares_outstanding`)."""
+    13F position (`fetch_shares_outstanding`).
+
+    `foreign` marks the count of a 20-F filer, whichever way it was read (the
+    cover, or the concept API — which serves a 20-F's count like any other):
+    it counts shares, and a holding stated in depositary shares is measured
+    against it only through the ratio. `ads_ratios` are the issuer's
+    statements of that ratio (`sec_ads`, findings item 173), oldest first:
+    `(stated on, shares per depositary share, class letter of the deposited
+    share)`. The ratio changes — Embraer's was four until its F-6 of
+    2026-10-30 said one — so a holding takes the one in force on its own date
+    (`ads_ratio`)."""
     total: float
     as_of: str | None
     by_class: dict[str, float]
     underlying: bool = False
+    foreign: bool = False
+    ads_ratios: tuple[tuple[str, float, str], ...] = ()
+
+    def ads_ratio(self, on: str | None = None) -> tuple[float, str] | None:
+        """`(shares per depositary share, class letter)` in force on `on`: the
+        newest statement dated on or before it, the oldest one for a day before
+        them all (a ratio stated in March held in February too, a change would
+        have been registered), the newest when no day is given. None when the
+        issuer states none."""
+        if not self.ads_ratios:
+            return None
+        day = (on or "")[:10]
+        if not day:
+            return self.ads_ratios[-1][1:]
+        before = [r for r in self.ads_ratios if r[0] <= day]
+        return (before[-1] if before else self.ads_ratios[0])[1:]
 
 
 #: A plain-tag series whose last value is older than this, counted back from
@@ -57,7 +83,8 @@ def _as_detail(x: "SharesOutstanding | dict | float | int | None") -> "SharesOut
         return x
     if isinstance(x, dict):
         return SharesOutstanding(float(x["total"]), x.get("as_of"), dict(x.get("by_class") or {}),
-                                 bool(x.get("underlying")))
+                                 bool(x.get("underlying")), bool(x.get("foreign")),
+                                 tuple((str(d), float(r), str(c)) for d, r, c in x.get("ads_ratios") or ()))
     return SharesOutstanding(float(x), None, {})
 
 
@@ -76,7 +103,8 @@ def unbundled_total(detail: "SharesOutstanding | None") -> float | None:
     return detail.total if detail and not detail.underlying else None
 
 
-def fetch_shares_outstanding_detail(cik: str, on: str | None = None) -> "SharesOutstanding | None":
+def fetch_shares_outstanding_detail(cik: str, on: str | None = None,
+                                    f6: dict | None = None) -> "SharesOutstanding | None":
     """
     Latest reported common shares outstanding for an issuer (SEC XBRL facts),
     used to turn a share count into a stake percentage — dated, per class
@@ -103,6 +131,14 @@ def fetch_shares_outstanding_detail(cik: str, on: str | None = None) -> "SharesO
     172). The mark keeps the count away from a holding stated in receipts
     (`sec_insiders.stake_for`) and from the 13F path (`unbundled_total`). No
     denominator beats a confidently wrong one.
+
+    The concept API serves a 20-F's count too (TSMC, Embraer, Toyota …), with
+    the form it was reported in: that count is marked `foreign`, and either
+    way a 20-F filer's count comes with the issuer's statements of how many
+    shares one depositary share represents (`_with_ads_ratios`; `f6` is the
+    F-6 reading when the caller has it, `sec_f6.fetch_ads_cusips`). Embraer's
+    "250 American Depositary Shares" over 722,766,139 common shares was a
+    quarter of the holding (findings item 173).
     """
     for concept in ("dei/EntityCommonStockSharesOutstanding",
                     "us-gaap/CommonStockSharesOutstanding"):
@@ -112,19 +148,22 @@ def fetch_shares_outstanding_detail(cik: str, on: str | None = None) -> "SharesO
             continue
         units = data.get("units") or {}
         vals = units.get("shares") or (next(iter(units.values()), []) if units else [])
-        dated = [(v.get("end") or "", v.get("val")) for v in vals if v.get("val")]
+        dated = [(v.get("end") or "", v.get("val"), v.get("form") or "") for v in vals if v.get("val")]
         if dated:
-            dated.sort()                      # most recent reporting period last
-            end, val = dated[-1]
+            dated.sort(key=lambda d: d[:2])   # most recent reporting period last
+            end, val, form = dated[-1]
             if end < _freshness_floor(on):
                 log.info("SEC EDGAR: %s for CIK %s ends %s — stopped, not current; reading the cover",
                          concept, cik, end)
                 continue
             try:
-                return SharesOutstanding(float(val), end or None, {})
+                detail = SharesOutstanding(float(val), end or None, {})
             except (TypeError, ValueError):
                 continue
-    return _shares_outstanding_from_cover(cik, on)
+            if not form.startswith("20-F"):
+                return detail
+            return _with_ads_ratios(SharesOutstanding(detail.total, detail.as_of, {}, foreign=True), cik, f6)
+    return _shares_outstanding_from_cover(cik, on, f6)
 
 
 def _freshness_floor(on: str | None) -> str:
@@ -141,21 +180,16 @@ def _freshness_floor(on: str | None) -> str:
 _COVER_FORMS = ("10-Q", "10-K", "20-F")
 
 
-def _shares_outstanding_from_cover(cik: str, on: str | None = None) -> "SharesOutstanding | None":
-    """The per-class share counts from the newest 10-Q/10-K/20-F inline-XBRL
-    cover, each class told from its XBRL context (`us-gaap:CommonClassAMember`),
-    dated by the context's instant. One class: an unclassed count.
-
-    A 20-F is annual and a foreign issuer may stop filing it without leaving
-    EDGAR: its count is taken only while it is as fresh as a plain-tag value
-    must be (`DENOMINATOR_MAX_AGE_DAYS` before `on`)."""
+def _newest_report(cik: str, forms: tuple[str, ...]) -> tuple[str, str, str] | None:
+    """`(form, filing date, document)` of the filer's newest report of one of
+    `forms` — its primary document. None when it has none or a request fails."""
     try:
         subs = sec_client._submissions(cik)
     except httpx.HTTPError:
         return None
     rec = (subs.get("filings") or {}).get("recent") or {}
-    forms = rec.get("form") or []
-    idx = next((i for i, f in enumerate(forms) if f in _COVER_FORMS), None)
+    listed = rec.get("form") or []
+    idx = next((i for i, f in enumerate(listed) if f in forms), None)
     if idx is None:
         return None
     acc = rec["accessionNumber"][idx].replace("-", "")
@@ -166,13 +200,61 @@ def _shares_outstanding_from_cover(cik: str, on: str | None = None) -> "SharesOu
         html = sec_client._get_text(f"{sec_client.ARCHIVES_URL}/{sec_client._cik_int(cik)}/{acc}/{doc}")
     except httpx.HTTPError:
         return None
+    filed = (rec.get("filingDate") or [""] * (idx + 1))[idx]
+    return listed[idx], sec_client._iso_date(filed) or "", html
+
+
+def _shares_outstanding_from_cover(cik: str, on: str | None = None,
+                                   f6: dict | None = None) -> "SharesOutstanding | None":
+    """The per-class share counts from the newest 10-Q/10-K/20-F inline-XBRL
+    cover, each class told from its XBRL context (`us-gaap:CommonClassAMember`),
+    dated by the context's instant. One class: an unclassed count.
+
+    A 20-F is annual and a foreign issuer may stop filing it without leaving
+    EDGAR: its count is taken only while it is as fresh as a plain-tag value
+    must be (`DENOMINATOR_MAX_AGE_DAYS` before `on`)."""
+    report = _newest_report(cik, _COVER_FORMS)
+    if report is None:
+        return None
+    form, filed, html = report
     detail = cover_counts(cover_facts(html), html)
-    if detail is None or forms[idx] != "20-F":
+    if detail is None or form != "20-F":
         return detail
     if not detail.as_of or detail.as_of < _freshness_floor(on):
         log.info("SEC EDGAR: the 20-F cover of CIK %s counts shares as of %s — not current", cik, detail.as_of)
         return None
-    return SharesOutstanding(detail.total, detail.as_of, detail.by_class, underlying=True)
+    return _with_ads_ratios(SharesOutstanding(detail.total, detail.as_of, detail.by_class,
+                                              underlying=True, foreign=True), cik, f6, (filed, html))
+
+
+def _with_ads_ratios(detail: SharesOutstanding, cik: str, f6: dict | None = None,
+                     report: tuple[str, str] | None = None) -> SharesOutstanding:
+    """A 20-F filer's count with what the issuer states one depositary share
+    represents (`SharesOutstanding.ads_ratios`): its newest 20-F — `report`,
+    `(filing date, document)`, when the caller holds it, else one request —
+    and the newest F-6 that says, when it was filed after that report (`f6`,
+    else read here: the documents are cached and the filer record is the
+    scrape's own). Best-effort like the
+    count itself: a request that fails leaves a statement out, and a holding in
+    depositary shares then stays a count."""
+    from app.scraper import sec_ads, sec_f6
+    stated: list[tuple[str, float, str]] = []
+    if report is None and (newest := _newest_report(cik, ("20-F",))):
+        report = newest[1:]
+    if report and report[0] and (found := sec_ads.cover_ratio(report[1])):
+        stated.append((report[0], found.ratio, found.share_class))
+    if f6 is None:
+        f6 = sec_f6.fetch_ads_cusips(cik)
+    # The F-6 only where it is the newer word, or the only one: a registration
+    # is not restated every year as the report is — Baidu's newest F-6 that
+    # says is of 2005 (one share), its 20-F of 2026 says eight.
+    if (found := f6.get("ratio")) and f6.get("ratio_date") and all(f6["ratio_date"] > day for day, _, _ in stated):
+        stated.append((f6["ratio_date"], found.ratio, found.share_class))
+    if not stated:
+        return detail
+    stated.sort(key=lambda r: r[0])
+    return SharesOutstanding(detail.total, detail.as_of, detail.by_class, detail.underlying,
+                             detail.foreign, tuple(stated))
 
 
 def cover_facts(html: str) -> dict[str, float]:

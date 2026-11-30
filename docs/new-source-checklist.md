@@ -282,6 +282,20 @@ parser. Anything that does not map is either a new property (document it) or noi
       showed the three issuers meant to change and a fourth that was not (Constellation
       Brands, whose 25,733 unlettered Class 1 shares would have become "the common
       share").
+- [ ] **A conversion factor is a dated fact of its own: find where the issuer states it,
+      and expect it to change.** A depositary share stands for N shares, and a holding in
+      one divided by a count of the other is wrong by N (findings item 173: Embraer's
+      250 ADSs over 722,766,139 shares). The plan named the F-6 as the place to read N;
+      fourteen real issuers said otherwise before a line was built on it — the 20-F cover
+      states it for twelve, the F-6 for some, TSMC only in the report's body, and
+      Embraer's had changed from four to one a month earlier, the new F-6 quoting the
+      old ratio in an attached exhibit. So: read the factor where the issuer restates it
+      every year, take a registration only when it is the newer word, date each
+      statement, and measure a holding with the factor of ITS day. Mark the count by what
+      it is (`SharesOutstanding.foreign`) on EVERY path that can deliver it — the fix for
+      item 172 marked the cover path, and the same 20-F count arriving through the
+      concept API went unmarked. And refuse what is not the same thing in other words:
+      a receipt for certificates (Televisa), the preferred programme (Petrobras).
 - [ ] **An inline-XBRL figure is scaled.** `ix:nonFraction` shows the number as printed
       and states its power of ten in `scale` (`scale="6"`: millions). Toast's cover
       "514" read as 514 shares made a director 693.77 % of Class A, and the database's

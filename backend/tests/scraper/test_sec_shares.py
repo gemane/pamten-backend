@@ -3,6 +3,8 @@
 Part of test_sec_edgar.py until 2026-11-25, when sec_edgar.py was split into modules."""
 from unittest.mock import patch
 
+import pytest
+
 
 
 
@@ -211,4 +213,151 @@ class TestAForeignIssuersCover:
         with patch.object(sec_client, "_get", return_value={"units": {}}), \
              patch.object(sec_shares, "_shares_outstanding_from_cover", return_value=None) as fromcover:
             sec_shares.fetch_shares_outstanding_detail("0000313838", on="2027-06-01")
-        assert fromcover.call_args.args == ("0000313838", "2027-06-01")
+        assert fromcover.call_args.args == ("0000313838", "2027-06-01", None)
+
+
+class TestDepositaryShares:
+    """Findings item 173: a 20-F filer's count is of shares, and a holding
+    stated in depositary shares is measured through the ratio the issuer
+    states — the one in force on the holding's day."""
+    #: the concept API serves Embraer's 20-F count like a 10-K's, with its form
+    EMBRAER = {"units": {"shares": [{"end": "2024-12-31", "val": 734_000_000, "form": "20-F"},
+                                    {"end": "2025-12-31", "val": 722_766_139, "form": "20-F"}]}}
+    COVER = ("<body><p>Common shares, without par value (represented by, and traded only in the form of, American "
+             "Depositary Shares, with each American Depositary Share representing four common shares)</p></body>")
+
+    def _detail(self, facts=None, report=("20-F", "2026-03-30", COVER), f6=None, **kw):
+        from app.scraper import sec_client, sec_shares
+        with patch.object(sec_client, "_get", return_value=facts or self.EMBRAER), \
+             patch.object(sec_shares, "_newest_report", return_value=report) as newest:
+            d = sec_shares.fetch_shares_outstanding_detail("0001355444", on="2026-11-30", f6=f6 or {}, **kw)
+        return d, newest
+
+    def _f6(self, ratio, day):
+        from app.scraper.sec_ads import AdsStatement
+        return {"ratio": AdsStatement(float(ratio), "", False), "ratio_date": day}
+
+    def test_a_20f_count_from_the_concept_api_is_marked_and_carries_the_ratio(self):
+        d, newest = self._detail()
+        assert d.foreign and not d.underlying and d.total == 722_766_139.0
+        assert d.ads_ratios == (("2026-03-30", 4.0, ""),)
+        assert newest.call_args.args == ("0001355444", ("20-F",))
+
+    def test_a_domestic_filers_count_is_as_it_was(self):
+        from app.scraper import sec_shares
+        home = {"units": {"shares": [{"end": "2026-09-30", "val": 15_000_000_000, "form": "10-Q"}]}}
+        d, newest = self._detail(home)
+        assert d == sec_shares.SharesOutstanding(15_000_000_000.0, "2026-09-30", {}) and not newest.called
+
+    def test_the_13f_total_of_a_concept_count_is_unchanged(self):
+        # the cover path's refusal (item 172) is not widened here: a 20-F filer
+        # may list the share itself, and that needs the position's CUSIP
+        from app.scraper import sec_shares
+        d, _ = self._detail()
+        assert sec_shares.unbundled_total(d) == 722_766_139.0
+
+    def test_an_f6_filed_after_the_report_is_the_newer_word(self):
+        d, _ = self._detail(f6=self._f6(1, "2026-10-30"))
+        assert d.ads_ratios == (("2026-03-30", 4.0, ""), ("2026-10-30", 1.0, ""))
+        assert d.ads_ratio("2026-03-20") == (4.0, "")         # before both: the older statement held then too
+        assert d.ads_ratio("2026-08-01") == (4.0, "")
+        assert d.ads_ratio("2026-10-30") == (1.0, "")
+        assert d.ads_ratio("2026-11-18T00:00:00") == (1.0, "")
+        assert d.ads_ratio() == (1.0, "")                     # no day: the ratio now
+
+    def test_an_f6_older_than_the_report_is_left_out(self):
+        # Baidu: its newest F-6 that says is of 2005 (one share); the 20-F of 2026 says eight
+        d, _ = self._detail(f6=self._f6(1, "2005-07-12"))
+        assert d.ads_ratios == (("2026-03-30", 4.0, ""),)
+
+    def test_the_f6_alone_when_the_report_states_none(self):
+        d, _ = self._detail(report=("20-F", "2026-03-30", "<body>Common Shares</body>"), f6=self._f6(2, "2016-07-20"))
+        assert d.ads_ratios == (("2016-07-20", 2.0, ""),)
+
+    def test_no_statement_no_ratio(self):
+        d, _ = self._detail(report=None)
+        assert d.foreign and d.ads_ratios == () and d.ads_ratio("2026-11-01") is None
+
+    def test_the_f6_is_read_when_the_caller_has_none(self):
+        from app.scraper import sec_client, sec_f6, sec_shares
+        with patch.object(sec_client, "_get", return_value=self.EMBRAER), \
+             patch.object(sec_shares, "_newest_report", return_value=None), \
+             patch.object(sec_f6, "fetch_ads_cusips", return_value=self._f6(1, "2026-10-30")) as read:
+            d = sec_shares.fetch_shares_outstanding_detail("0001355444", on="2026-11-30")
+        assert read.call_args.args == ("0001355444",) and d.ads_ratios == (("2026-10-30", 1.0, ""),)
+
+    def test_a_20f_cover_count_carries_the_ratio_of_the_same_document(self):
+        from app.scraper import sec_client, sec_shares
+        html = TestAForeignIssuersCover.VALE + ("<p>American Depositary Shares (evidenced by American Depositary "
+                                                "Receipts), each representing one common share of Vale</p>")
+        subs = {"filings": {"recent": {"form": ["6-K", "20-F"], "accessionNumber": ["0-1", "0-2"],
+                                        "primaryDocument": ["a.htm", "b.htm"], "filingDate": ["2026-05-01", "2026-03-27"]}}}
+        with patch.object(sec_client, "_submissions", return_value=subs), \
+             patch.object(sec_client, "_get_text", return_value=html) as get:
+            d = sec_shares._shares_outstanding_from_cover("0000917851", "2026-11-29", {})
+        assert d.underlying and d.foreign and d.ads_ratios == (("2026-03-27", 1.0, ""),)
+        assert get.call_count == 1, "the report is read once"
+
+    def test_the_statements_survive_the_scrape_results_dict(self):
+        import json
+        from dataclasses import asdict
+        from app.scraper import sec_shares
+        d, _ = self._detail(f6=self._f6(1, "2026-10-30"))
+        assert sec_shares._as_detail(json.loads(json.dumps(asdict(d)))) == d
+
+    # ── the stake ────────────────────────────────────────────────────────────
+
+    def test_depositary_shares_are_measured_through_the_ratio_of_their_day(self):
+        from app.scraper.sec_insiders import stake_for
+        d, _ = self._detail(f6=self._f6(1, "2026-10-30"))
+        march = stake_for({"American Depositary Shares": 250.0}, d, on="2026-03-20")
+        assert (march["shares_outstanding"], march["stake_percent"]) == (722_766_139.0 / 4, 0.0001)
+        assert march["denominator_date"] == "2025-12-31"
+        november = stake_for({"American Depositary Shares": 250.0}, d, on="2026-11-15")
+        assert november["shares_outstanding"] == 722_766_139.0
+        assert stake_for({"American Depositary Shares": 250.0}, d)["shares_outstanding"] == 722_766_139.0
+        # the share itself is measured as before
+        assert stake_for({"Common Shares": 600.0}, d, on="2026-04-27")["shares_outstanding"] == 722_766_139.0
+
+    @pytest.mark.parametrize("title", ["American Depositary Shares (TSM)", "American Depository Receipts", "ADSs", "ADR", "GDRs"])
+    def test_every_way_a_receipt_is_titled(self, title):
+        from app.scraper.sec_insiders import stake_for
+        d, _ = self._detail()
+        assert stake_for({title: 9_445.0}, d)["shares_outstanding"] == 722_766_139.0 / 4
+
+    @pytest.mark.parametrize("title", ["CPOs", "Units", "Preferred American Depositary Shares",
+                                       "ADSs representing Ordinary Participation Certificates"])
+    def test_another_bundle_stays_a_count(self, title):
+        from app.scraper.sec_insiders import stake_for
+        d, _ = self._detail()
+        pick = stake_for({title: 9_445.0}, d)
+        assert (pick["shares_owned"], pick["stake_percent"], pick["shares_outstanding"]) == (9_445.0, None, None)
+
+    def test_without_a_stated_ratio_a_receipt_stays_a_count(self):
+        from app.scraper.sec_insiders import stake_for
+        d, _ = self._detail(report=None)
+        pick = stake_for({"American Depositary Shares": 250.0}, d)
+        assert (pick["stake_percent"], pick["shares_outstanding"]) == (None, None)
+        assert stake_for({"Common Shares": 600.0}, d)["shares_outstanding"] == 722_766_139.0
+
+    def test_a_domestic_issuers_receipt_title_is_divided_as_before(self):
+        from app.scraper import sec_shares
+        from app.scraper.sec_insiders import stake_for
+        home = sec_shares.SharesOutstanding(1_000_000.0, "2026-09-30", {})
+        assert stake_for({"Depositary Shares": 10_000.0}, home)["stake_percent"] == 1.0
+
+    def test_the_deposited_class_is_the_one_counted(self):
+        from app.scraper import sec_shares
+        from app.scraper.sec_insiders import stake_for
+        # Baidu: 1 ADS = 8 Class A shares, the cover counts A and B
+        baidu = sec_shares.SharesOutstanding(2_800.0, "2025-12-31", {"A": 2_240.0, "B": 560.0}, underlying=True,
+                                             foreign=True, ads_ratios=(("2026-03-17", 8.0, "A"),))
+        assert stake_for({"American Depositary Shares": 28.0}, baidu)["shares_outstanding"] == 280.0
+        # Vale: the common share beside the golden shares
+        vale = sec_shares.SharesOutstanding(112.0, "2025-12-31", {"": 100.0, "GoldenShares": 12.0}, underlying=True,
+                                            foreign=True, ads_ratios=(("2026-03-27", 1.0, ""),))
+        assert stake_for({"ADSs": 5.0}, vale)["shares_outstanding"] == 100.0
+        # a class the cover does not count: no denominator
+        other = sec_shares.SharesOutstanding(112.0, "2025-12-31", {"A": 100.0, "B": 12.0}, underlying=True,
+                                             foreign=True, ads_ratios=(("2026-03-27", 1.0, ""),))
+        assert stake_for({"ADSs": 5.0}, other)["shares_outstanding"] is None

@@ -122,18 +122,19 @@ def _scrape_company(company_name: str, holdings_limit: int, cik: str | None) -> 
 
     # Turn each insider's Form-4 holding into a stake %, class against class,
     # when the issuer's counts are known and fresh (see SharesOutstanding).
-    detail = sec_shares.fetch_shares_outstanding_detail(cik) if cik else None
+    detail = sec_shares.fetch_shares_outstanding_detail(cik, f6=ads) if cik else None
     # the bare total is for a holding of an unstated security: never a 20-F cover's
     shares_out = sec_shares.unbundled_total(detail)
     # a vehicle several insiders report is one owner, not a part of each (item 111)
     vehicles = sec_insiders.split_shared_blocks(executives, detail)
     for ex in executives:
         if ex.get("holdings"):
-            pick = sec_insiders.stake_for(ex["holdings"], detail)
+            # as of the holding's own day: a depositary share's ratio changes (item 173)
+            pick = sec_insiders.stake_for(ex["holdings"], detail, on=sec_insiders.holding_source(ex)[1])
             if pick:
                 ex.update(pick)
     for v in vehicles:
-        if pick := sec_insiders.stake_for({v["title"] or "": v["shares"]}, detail):
+        if pick := sec_insiders.stake_for({v["title"] or "": v["shares"]}, detail, on=v.get("source_date")):
             v.update(pick)
 
     return {
@@ -145,6 +146,8 @@ def _scrape_company(company_name: str, holdings_limit: int, cik: str | None) -> 
         "ownership_exits":    list(dict.fromkeys(ownership_exits)),
         "holdings":           holdings,
         "ads_cusips":         ads.get("cusips") or [],
+        # shares per depositary share as the issuer states it now (findings item 173)
+        "ads_ratio":          (detail.ads_ratio() or (None,))[0] if detail else None,
         "ads_cusip_url":      ads.get("source_url"),
         "executives":         executives,
         "shared_vehicles":    vehicles,

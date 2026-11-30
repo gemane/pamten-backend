@@ -39,7 +39,7 @@ change of behaviour. All of it is in `backend/app/scraper/`:
 These modules call each other's functions through the module
 (`sec_client._get_text(...)`, not `from sec_client import _get_text`), so a
 test that patches a function in its home module reaches every caller. The
-other SEC readers (`sec_ex21.py`, `sec_roster.py`, `sec_formd.py`, `sec_f6.py`,
+other SEC readers (`sec_ex21.py`, `sec_roster.py`, `sec_formd.py`, `sec_f6.py`, `sec_ads.py`,
 `sec_class_end.py`, `sec_acquisitions.py`, `sec_names.py`, `proxy_statement.py`)
 and the writer (`sec_writer.py`) were separate files before.
 
@@ -1358,6 +1358,56 @@ The rules the implementation lives by (`fetch_13f_holders` / `run_sec_13f`):
   matches: Inter & Co tags its two classes "ordinary" and "preference" while
   its Form 4s say "Class A", so those holdings stay counts. An issuer with no
   cover at all keeps honest counts and no percentage.
+- **A holding in depositary shares is measured through the issuer's stated
+  ratio** (`sec_ads.py`, findings item 173). The concept API serves a 20-F's
+  share count like a 10-K's — TSMC, Embraer, Toyota, América Móvil never
+  reached the cover fallback — so "250 American Depositary Shares" at Embraer
+  was divided by 722,766,139 common shares, a quarter of the holding. Such a
+  count is marked `SharesOutstanding.foreign` (the fact's `form` is 20-F; the
+  cover path's count is both `underlying` and `foreign`) and comes with
+  `ads_ratios`, the issuer's statements of what one depositary share
+  represents:
+  - the **20-F cover page** names the registered securities: "American
+    Depositary Shares, each representing eight Ordinary Shares" (Alibaba),
+    "each of which represents one share of common stock" (MUFG), "each
+    represented by one Equity Share" (Infosys), in a footnote "Each American
+    Depositary Share representing ten shares of the registrant's Common
+    Stock" (Toyota). The XBRL title fact is often cut short ("American
+    Depositary Shares"), so the page's text is read; the hidden XBRL header
+    is removed first, wherever it sits (after the cover in América Móvil's);
+  - a cover that names no number (TSMC: "ADS representing such Common
+    Shares") leaves the **report's body**, taken only when every statement in
+    it agrees ("each ADS represents five (5) common shares");
+  - the **newest F-6 that says**, when it was filed after that report — by
+    the first statement in it, the fee table: Embraer's F-6 of 2026-10-30
+    registers one share per ADS and attaches the old receipt, which says
+    four. An older F-6 is left out: Baidu's is of 2005 (one share), its 20-F
+    says eight;
+  - no ratio from a receipt for something that is not a share (Televisa's
+    GDS: five CPOs), from the CPO's own sentence, or from a preferred
+    programme (Petrobras registers two ADSs, each for two shares). A ratio
+    below one written the other way round ("ten ADSs represent one share")
+    is not read.
+
+  **The ratio changes**, so each statement is dated by its filing and a
+  holding takes the one in force on its own day
+  (`SharesOutstanding.ads_ratio(on)`): the newest on or before it, the oldest
+  for a day before them all. A Form 4 of March 2026 at Embraer is measured at
+  four, one of November at one. The edge's `shares_outstanding` is then a
+  count of depositary shares like the holding — the deposited class's count
+  divided by the ratio. Only a title that names a depositary share or receipt
+  ("Depository", as Infosys' officers spell it, included) and nothing else;
+  without a stated ratio, and for a CPO or a unit, the holding stays a count.
+  The ratio the issuer states now is kept on the node as `ads_ratio`
+  (`runner_sec._keep_ads_ratio`): replaced when it states another, left alone
+  by a scrape that read none. Cost: one more document per scrape of a 20-F
+  filer whose count the concept API serves (its 20-F, cached like every
+  filing). Replayed for the 89 issuers with open Form 4 holdings on dev
+  (1,317 holdings): four change — three at TSMC, one at Embraer. **Not
+  changed: the 13F path** still takes a concept-API count of a 20-F filer
+  whole (a 13F position in ADRs over shares is wrong by the ratio; a 20-F
+  filer may also list the share itself, and telling the two apart needs the
+  position's CUSIP — findings item 179).
 - **Option rows are not holdings.** 20 of BNP's 21 real SpaceX rows carry
   `putCall` — shares *underlying* contracts, owned by nobody. Skipped, as are
   `PRN` (debt principal) rows.
@@ -3473,7 +3523,10 @@ What the issuer's own SEC scrape does (findings item 72, 2026-11-07):
   (section "F-6 ADS CUSIP"), so an older filing never stands in for a newer;
 - the runner adds the code(s) to the node's `cusips` and fills `cusip` when
   empty (`runner_sec._keep_ads_cusips`) — beside a 13F table's or a 13D/G cover's
-  code, never instead.
+  code, never instead;
+- the same texts state what one ADS represents; the newest filing read that
+  says is handed to the share count (`ratio`, `ratio_date`; see *A holding in
+  depositary shares* above). No filing is read for the ratio's sake.
 
 Measured on dev's 142 scraped filers with a CIK: three state one — NESTLE SA
 (641069406; the bridge joins it with GLEIF's Nestle S.A.), Alibaba (01609W102,

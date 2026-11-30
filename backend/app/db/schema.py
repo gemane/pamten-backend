@@ -220,6 +220,7 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("Entity", "name_credibility", "INTEGER"),
     ("Entity", "scrape_depth",     "INTEGER"),
     ("Entity", "revenue",          "DOUBLE"),
+    ("Entity", "ads_ratio",        "DOUBLE"),    # shares one depositary share represents (sec_ads)
     # the pins of both places (app.addresses)
     *[("Entity", f, "DOUBLE") for f in addresses.coordinate_fields()],
     # Entity — flags
