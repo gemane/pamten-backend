@@ -2269,6 +2269,19 @@ newest statement read and written as a scrape of the issuer would; the row is
 then covered, and a co-filer's row with it. Not asked when statements the graph
 holds cover every row, and not by the issuer's own scrape, which has read its
 statements. A statement filed after the table stays `write_statements_since`'s.
+**`ciks=<issuer>` matches the issuer as subject and as filer**: an issuer that
+files statements itself gets its own statements about OTHER companies back too —
+State Street 5,091 hits, Bank of America 3,083, nearly all their own. Read as
+"filers", those were the issuer's portfolio, and the 300 newest used up the cap
+before a statement about the issuer came (findings item 166). A hit names no
+roles; it lists the subject first, but that order is wrong in a few of a hundred
+hits, either way (two 13G/As about Verisign list Macquarie Bank before it). What
+holds is the hit's **SEC file number** — one per hit, the subject's: every
+statement about Verisign carries 005-54923 since 2003. `_hits_about` takes as
+the issuer's numbers those it opens at least as many hits of as it does not, and
+keeps the hits that carry one. The cap of 300 counts those; at most 3,000 hits
+(30 requests) are looked through for them, with a warning naming the issuer when
+that did not reach the end.
 An index that does not answer is not "nobody filed": the rows are held back
 (`lost`) and the pass reads the table again at its end, as for a lost name
 search. Cost, measured: 409 index requests for the 336 companies and about two

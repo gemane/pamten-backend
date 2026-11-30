@@ -1389,8 +1389,40 @@ def _statements_held(owned_id: str, day: str) -> list[dict]:
 #: (11.7 %) not among them, and 105 of the 154 holders the 2026-11-27 rebuild
 #: wrote from a proxy table had an original 13G/13D there (findings item 164)
 _STATEMENT_FORMS = "SC 13D,SC 13G,SCHEDULE 13D,SCHEDULE 13G"
-#: filings of one issuer the index is read for, at most (100 a page)
+#: statements ABOUT one issuer the index is read for, at most (100 hits a page)
 STATEMENT_INDEX_MAX = 300
+#: hits looked through for them, at most: an issuer that files statements
+#: itself (a bank, an asset manager) has them listed between the statements
+#: about it — 30 requests at the most, and a warning when that was not enough
+STATEMENT_INDEX_SCAN = 3000
+
+
+def _hits_about(hits: list[dict], own: str) -> list[dict]:
+    """The hits that are statements ABOUT the issuer, of all the index returned
+    for its CIK. `ciks=<issuer>` matches the issuer as subject AND as filer: an
+    issuer that files statements itself gets its own statements about other
+    companies back too — State Street 5,091 hits, nearly all its portfolio,
+    which read as its "filers" and used up the cap (findings item 166).
+
+    The hit says who is who only by order — the subject first — and that order
+    is wrong in a few of a hundred hits, either way (Verisign's index lists
+    Macquarie Bank before it on two 13G/As about Verisign). What holds is the
+    SEC file number, one per hit and the SUBJECT's: every statement about
+    Verisign carries 005-54923 since 2003. So the issuer's numbers are those it
+    opens at least as many hits of as it does not, and a hit is about the
+    issuer when it carries one of them."""
+    from app.scraper import sec_client
+    opened: dict[str, int] = {}
+    other: dict[str, int] = {}
+    for hit in hits:
+        src = hit.get("_source") or {}
+        number = "/".join(src.get("file_num") or [])
+        parties = src.get("ciks") or []
+        first = sec_client._cik10(parties[0]) if parties else None
+        tally = opened if first == own else other
+        tally[number] = tally.get(number, 0) + 1
+    mine = {n for n, count in opened.items() if count >= other.get(n, 0)}
+    return [h for h in hits if "/".join((h.get("_source") or {}).get("file_num") or []) in mine]
 
 
 def _statement_filers(cik: str) -> list[dict] | None:
@@ -1399,35 +1431,45 @@ def _statement_filers(cik: str) -> list[dict] | None:
     from EDGAR's full-text index, which lists a filing with every party's CIK
     and name: one request for an issuer's whole list (a page per 100 filings),
     where the 13D/G feed names no filer and each filing would have to be
-    opened. None when the index did not answer — not "nobody filed"."""
+    opened. Only the statements about the issuer count (`_hits_about`), up to
+    `STATEMENT_INDEX_MAX` of them among `STATEMENT_INDEX_SCAN` hits. None when
+    the index did not answer — not "nobody filed"."""
     import httpx
     from app.scraper import sec_client
     own = sec_client._cik10(cik)
-    newest: dict[str, dict] = {}
-    start = 0
+    hits: list[dict] = []
+    about: list[dict] = []
+    total = 0
     try:
-        while start < STATEMENT_INDEX_MAX:
-            res = sec_client._get(sec_client.SEARCH_URL, {"ciks": own, "forms": _STATEMENT_FORMS, "from": start})
-            hits = (res.get("hits") or {}).get("hits") or []
-            for hit in hits:
-                src = hit.get("_source") or {}
-                accession, day = src.get("adsh"), str(src.get("file_date") or "")[:10]
-                if not accession or not day:
-                    continue
-                for party, shown in zip(src.get("ciks") or [], src.get("display_names") or []):
-                    party = sec_client._cik10(party)
-                    if party == own or (party in newest and newest[party]["file_date"] >= day):
-                        continue
-                    newest[party] = {"cik": party, "name": str(shown).split("  (")[0].strip(), "file_date": day,
-                                     "form_type": src.get("form") or src.get("file_type") or "",
-                                     "accession": accession,
-                                     "index_url": sec_client._filing_index_url(cik, accession)}
-            start += len(hits)
-            if not hits or start >= (((res.get("hits") or {}).get("total") or {}).get("value") or 0):
+        while len(about) < STATEMENT_INDEX_MAX and len(hits) < STATEMENT_INDEX_SCAN:
+            res = sec_client._get(sec_client.SEARCH_URL, {"ciks": own, "forms": _STATEMENT_FORMS, "from": len(hits)})
+            page = (res.get("hits") or {}).get("hits") or []
+            hits += page
+            about = _hits_about(hits, own)
+            total = ((res.get("hits") or {}).get("total") or {}).get("value") or 0
+            if not page or len(hits) >= total:
                 break
+        else:
+            if len(about) < STATEMENT_INDEX_MAX:
+                log.warning("SEC: the index of 13D/G filers of CIK %s was read for %d of its %d filings — "
+                            "%d are about the issuer, older ones were not reached", cik, len(hits), total, len(about))
     except httpx.HTTPError as exc:
         log.warning("SEC: the index of 13D/G filers of CIK %s did not answer: %s", cik, exc)
         return None
+    newest: dict[str, dict] = {}
+    for hit in about[:STATEMENT_INDEX_MAX]:
+        src = hit.get("_source") or {}
+        accession, day = src.get("adsh"), str(src.get("file_date") or "")[:10]
+        if not accession or not day:
+            continue
+        for party, shown in zip(src.get("ciks") or [], src.get("display_names") or []):
+            party = sec_client._cik10(party)
+            if party == own or (party in newest and newest[party]["file_date"] >= day):
+                continue
+            newest[party] = {"cik": party, "name": str(shown).split("  (")[0].strip(), "file_date": day,
+                             "form_type": src.get("form") or src.get("file_type") or "",
+                             "accession": accession,
+                             "index_url": sec_client._filing_index_url(cik, accession)}
     return sorted(newest.values(), key=lambda f: f["file_date"], reverse=True)
 
 
