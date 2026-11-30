@@ -376,6 +376,13 @@ parser. Anything that does not map is either a new property (document it) or noi
       query goes first — but a subsidiary that bears the query's own name keeps its place, or
       "Heineken International" and "T. Rowe Price Associates" open the group they belong to
       (guard of all 214 targets, 2026-11-08; findings item 76).
+- [ ] **A rule that reads the graph does not see the rows of its own batch — check the plan
+      against itself.** The securities bridge refused an LEI whose node carried another CIK,
+      but planned every node first and wrote afterwards: two filers mapping to one LEI were
+      both "an LEI no node holds", both stamped, and folded into one company whose name and
+      CIK depended on the order (findings item 175: Utah Medical Products became "Orion Group
+      Holdings" between two rebuilds). Group the plan by the id it hands out, and ask the
+      graph again at the write.
 - [ ] **A coded field may be written out in words on older documents — read both before a
       fallback guesses.** The 13D/G cover's "type of reporting person" is a code (IA, CO, IN)
       on most filings and the code's meaning ("Investment Adviser") on some; the reader knew

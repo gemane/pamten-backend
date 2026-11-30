@@ -24,6 +24,9 @@ no LEI:
 - several LEIs → an umbrella, never written: a fund family's CUSIPs map to each
   fund's own LEI (iShares, Inc. on dev), so the node is none of them;
 - the LEI's node carries another CIK → a contradiction, reported;
+- two filers with different CIKs map to the same LEI in one plan → a
+  contradiction for both, reported: the security says one of them is the LEI's
+  company, not which (findings item 175);
 - the LEI's node and the filer own one another (an OWNS edge between them) →
   a parent and its subsidiary, a contradiction, reported: Sirius XM's CUSIP
   829933100 is the OLD Sirius's, which GLEIF holds as SIRIUS XM INC. and the
@@ -248,7 +251,47 @@ def plan(mapping: MappingFile, kept_separate: set | None = None) -> Plan:
                 out.joins.append({**row, "lei_node": h["id"], "lei_node_name": h.get("name")})
         else:
             out.attaches.append(row)
+    _refuse_rival_registrants(out)
     return out
+
+
+def _refuse_rival_registrants(p: Plan) -> None:
+    """Two registrants claiming ONE LEI in the same plan are a contradiction, as
+    an LEI node carrying another CIK is — neither is written (findings item 175).
+    The rule above reads the graph, and the graph does not hold the LEI yet when
+    two filers are planned together: both were stamped and folded into one node,
+    and which CIK and name survived changed from run to run. Orion Group Holdings
+    and Utah Medical Products (one node carrying the other's CUSIP), SLM Corp and
+    Navient Holdings, the old and the new Biglari Holdings — the security says
+    one of each pair is the LEI's company, not which."""
+    claims: dict[str, set[str]] = {}
+    for row in (*p.joins, *p.attaches):
+        if row.get("sec_cik"):
+            claims.setdefault(row["lei"], set()).add(row["sec_cik"])
+    rivals = {lei: ciks for lei, ciks in claims.items() if len(ciks) > 1}
+    if not rivals:
+        return
+    for rows in (p.joins, p.attaches):
+        for row in [r for r in rows if r["lei"] in rivals]:
+            rows.remove(row)
+            others = sorted(rivals[row["lei"]] - {row.get("sec_cik")})
+            p.contradictions.append({**row, "why": f"CIK {', '.join(others)} claims LEI {row['lei']} too"})
+
+
+def _another_registrant_holds(node_id: str, lei: str) -> str | None:
+    """The CIK of another node that holds ``lei`` now, when the node carries a
+    different one — asked again at the write, as the keep-separate marks are: a
+    scrape or an earlier row of this plan may have given the LEI a registrant
+    since the plan."""
+    from app.db.arcadedb import run_sql
+    mine = run_sql("SELECT sec_cik FROM Entity WHERE id = :id", {"id": node_id})
+    cik = mine[0].get("sec_cik") if mine else None
+    if not cik:
+        return None
+    for h in run_sql("SELECT id, sec_cik FROM Entity WHERE lei_id = :l", {"l": lei}):
+        if h.get("sec_cik") and h["sec_cik"] != cik:
+            return h["sec_cik"]
+    return None
 
 
 # ── the writes ────────────────────────────────────────────────────────────────
@@ -304,11 +347,17 @@ def apply(p: Plan, kept_separate: set | None = None) -> dict:
         if one_owns_the_other(row["id"], row["lei_node"]):        # an edge written since the plan
             done["skipped"].append({**row, "why": f"{row['lei_node']} and the node own one another"})
             continue
+        if (other := _another_registrant_holds(row["id"], row["lei"])):
+            done["skipped"].append({**row, "why": f"CIK {other} holds LEI {row['lei']} now"})
+            continue
         if not _stamp(row["id"], row["lei"], _evidence(row, p.file)):
             done["skipped"].append({**row, "why": "the node took an LEI meanwhile"})
             continue
         done["joined"].append({**row, "merged": _merge_lei_group(row["lei"], kept_separate)})
     for row in p.attaches:
+        if (other := _another_registrant_holds(row["id"], row["lei"])):
+            done["skipped"].append({**row, "why": f"CIK {other} holds LEI {row['lei']} now"})
+            continue
         # GLEIF's record first, written on its own (no name join: the ISIN decides)
         if not write_from_gleif(row["lei"], by_name=False):
             done["skipped"].append({**row, "why": "GLEIF does not know the LEI"})

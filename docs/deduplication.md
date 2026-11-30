@@ -1228,6 +1228,13 @@ bridge asks the current issuer of a security). Per node with CUSIPs and no LEI:
 - **several LEIs → an umbrella**, never written: a fund family's CUSIPs map to each fund's own
   LEI (iShares, Inc. on dev), so the node is none of them;
 - the LEI's node carries another CIK, or two nodes hold the LEI → reported, not written;
+- **two filers with different CIKs map to the same LEI in one run** → both reported, neither
+  written, and the CIK of the LEI's holder is asked again at each write. The rule above reads
+  the graph, which holds no such LEI yet when two filers are planned together: both took it,
+  folded into one node, and the surviving CIK and name changed between rebuilds (findings
+  item 175, 2026-11-30 — Orion Group Holdings carrying Utah Medical Products' CUSIP, SLM Corp
+  and Navient Holdings, the old and the new Biglari Holdings; 6 of dev's 556 rows). The
+  security says one of the pair is the LEI's company, not which;
 - **the LEI's node and the filer own one another** — an OWNS edge, live or ended, either way
   (`maintenance.one_owns_the_other`) → a parent and its subsidiary: reported, never joined,
   and asked again at the write. A predecessor's retired security names the predecessor:
