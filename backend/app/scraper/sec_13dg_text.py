@@ -379,9 +379,14 @@ def _individual_by_code(code: str | None) -> bool | None:
     """Item 8's answer to "is this a human being": True for IN, False for an
     entity code, None when the box is empty or holds only `_EITHER_CODES` —
     the caller then decides by the name. A box may list several codes
-    ("HC, CO" on Berkshire's covers); the definite ones decide."""
+    ("HC, CO" on Berkshire's covers); the definite ones decide.
+
+    IN beside an entity code decides nothing either: such a box speaks of two
+    reporting persons at once — "IA, IN" on the one cover page Austin W. Marxe
+    and David M. Greenhouse share, whose filer record is both names (findings
+    item 185)."""
     codes = {c for c in re.split(r"[\s,;/]+", (code or "").upper()) if c} - _EITHER_CODES
-    if not codes:
+    if not codes or (codes & _INDIVIDUAL_CODES and codes - _INDIVIDUAL_CODES):
         return None
     return bool(codes & _INDIVIDUAL_CODES)
 
@@ -547,24 +552,46 @@ def _parse_class_title_from_text(text: str) -> str | None:
     return title or None
 
 
+#: Every code the instructions of Schedule 13D/13G give for "Type of Reporting
+#: Person". IV (investment company), FI (non-U.S. institution) and CP (church
+#: plan) were missing: Vanguard Specialized Funds (IV) and Carmignac Gestion
+#: (FI) were read with no type, and the shape of their names made them people
+#: (findings item 185).
+_TYPE_CODES = "IN|CO|PN|IA|IC|IV|BK|BD|SA|OO|HC|EP|CP|FI|GP|LP"
+
+#: The box and its code(s). Between the label and the code only non-letters
+#: may stand — and the form's own "(See Instructions)", which most covers
+#: print there: "TYPE OF REPORTING PERSON (SEE INSTRUCTIONS) CO" on American
+#: Express's 13G read as no type at all (findings item 185). The second and
+#: later codes count only in capitals, so the prose after the box ("CO in
+#: the …") is not read as one.
+_TYPE_CODED = re.compile(
+    r'type\s+of\s+reporting\s+persons?(?:\s*\(\s*see\s+instructions?\s*\))?[^a-z]{0,80}'
+    rf'\b((?:{_TYPE_CODES})\b(?:[\s,;/]+(?-i:{_TYPE_CODES})\b)*)',
+    re.IGNORECASE | re.DOTALL)
+
+
+def _reporter_type_code(text: str) -> str | None:
+    """Item 8/12 'Type of Reporting Person' of a cover page, as its code(s) —
+    "CO", "HC, CO" — or None when the box is absent or unreadable. A type
+    written out in words comes back as the code the instructions give it
+    (`_type_code_in_words`)."""
+    plain = _plain_text(text)
+    m = _TYPE_CODED.search(plain)
+    if m:
+        return m.group(1)
+    return _type_code_in_words(plain)
+
+
 def _parse_reporter_type_from_text(text: str) -> bool | None:
     """
     Extract Item 8 'Type of Reporting Person' from a SC 13D/13G filing.
     Returns True if the filer is an individual (code IN), False if it is
     a legal entity (CO, PN, IA, IC, BK, …), or None if the field is absent
-    or says nothing either way (HC, `_individual_by_code`). Every code the
-    box lists is read; the second and later ones only in capitals, so the
-    prose after the box ("CO in the …") is not read as one.
+    or says nothing either way (HC, IN beside an entity code —
+    `_individual_by_code`).
     """
-    plain = _plain_text(text)
-    m = re.search(
-        r'type\s+of\s+reporting\s+person[^a-z]{0,80}'
-        r'\b((?:IN|CO|PN|IA|IC|BK|BD|SA|OO|HC|EP|GP|LP)\b(?:[\s,;/]+(?-i:IN|CO|PN|IA|IC|BK|BD|SA|OO|HC|EP|GP|LP)\b)*)',
-        plain, re.IGNORECASE | re.DOTALL,
-    )
-    if m:
-        return _individual_by_code(m.group(1))
-    return _reporter_type_in_words(plain)
+    return _individual_by_code(_reporter_type_code(text))
 
 
 #: Item 12 written out instead of coded — the instructions' own wording for
@@ -582,11 +609,11 @@ _TYPE_IN_WORDS = (
     (re.compile(r"(?:limited\s+|general\s+)?partnership", re.IGNORECASE), "PN"),
     (re.compile(r"corporation", re.IGNORECASE), "CO"),
 )
-_TYPE_LABEL = re.compile(r"type\s+of\s+reporting\s+person(?:\s*\(\s*see\s+instructions?\s*\))?[\s:.\-–—*]{0,12}",
+_TYPE_LABEL = re.compile(r"type\s+of\s+reporting\s+persons?(?:\s*\(\s*see\s+instructions?\s*\))?[\s:.\-–—*]{0,12}",
                          re.IGNORECASE)
 
 
-def _reporter_type_in_words(plain: str) -> bool | None:
+def _type_code_in_words(plain: str) -> str | None:
     """Item 12 where the cover writes the type out — "Type of Reporting Person
     (See Instructions) Investment Adviser" on Creative Planning's 13G of
     2020-01-30 (findings item 177). No code was read there, the name's shape
@@ -596,8 +623,13 @@ def _reporter_type_in_words(plain: str) -> bool | None:
         rest = plain[label.end():label.end() + 40]
         for words, code in _TYPE_IN_WORDS:
             if words.match(rest):
-                return _individual_by_code(code)
+                return code
     return None
+
+
+def _reporter_type_in_words(plain: str) -> bool | None:
+    """`_type_code_in_words` as the answer to "is this a human being"."""
+    return _individual_by_code(_type_code_in_words(plain))
 
 
 #: The row that opens every reporting person's cover page ("NAME OF REPORTING
@@ -689,6 +721,47 @@ def _cover_page_for(text: str, filer_name: str | None) -> str:
         if score > best_score:
             best, best_score = page, score
     return best if best is not None else plain
+
+
+def _own_cover_page(text: str, name: str | None) -> str | None:
+    """The cover page that names exactly `name`, as plain text — None when no
+    page does. `_cover_page_for` always answers, with the nearest page or the
+    whole document: right for the filer, whose page it must be, wrong for a
+    co-filer known only from the submission header, who may have no page the
+    reader can tell apart. Here the page's name must be the same words
+    (`_significant_tokens` — capitals, punctuation and legal forms aside), so
+    "Sands Family Foundation" never takes Richard Sands's page."""
+    wanted = _significant_tokens(name or "")
+    if not wanted:
+        return None
+    plain = _plain_text(text)
+    starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
+    for start, end in zip(starts, starts[1:] + [len(plain)]):
+        page = plain[start:end]
+        shown = _REPORTING_PERSON_ROW.sub("", page[:200], count=1)
+        if _significant_tokens(_COVER_NAME_END.split(shown, maxsplit=1)[0]) == wanted:
+            return page
+    return None
+
+
+def _type_members_from_covers(members: list[dict], text: str) -> list[dict]:
+    """Give the co-filers named in the submission header their type code.
+
+    The header's GROUP MEMBERS lines carry a name and nothing else, so the
+    shape of the name decided who is a human being: 'SANDS FAMILY FOUNDATION'
+    and 'VOLKSWAGEN AKTIENGESELLSCHAFT' are two to four capitalised words and
+    were stored as people (findings item 185). The same document has a cover
+    page for each reporting person, with the type in its last row — the
+    filer's own statement, as a structured schedule's block carries it. A
+    member whose page is not found keeps no code, and the name decides as
+    before."""
+    for member in members:
+        if member.get("type_code"):
+            continue
+        page = _own_cover_page(text, member.get("name"))
+        if page:
+            member["type_code"] = _reporter_type_code(page)
+    return members
 
 
 #: What ends the reporting person's name on a cover page.

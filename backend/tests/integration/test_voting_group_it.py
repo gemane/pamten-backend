@@ -364,6 +364,24 @@ class TestTheWholeScrapeWritesTheGroup:
              patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
             return runner_sec.run_scrape_sec_edgar("Anheuser-Busch InBev")
 
+    def test_a_header_member_is_what_its_cover_page_says(self, graph):
+        """Findings item 185. A co-filer from the submission header has a name
+        and no CIK; with the type its own cover page states, a foundation of
+        three capitalised words is a company — and without one the shape of
+        the name still decides, as it did for both before."""
+        filing = dict(self.FILING, group_members=[
+            {"name": "SANDS FAMILY FOUNDATION", "cik": None, "source": "sgml", "type_code": "CO"},
+            {"name": "ABIGAIL BENNETT", "cik": None, "source": "sgml", "type_code": "IN"},
+            {"name": "YAKUTUGOL JSHC", "cik": None, "source": "sgml", "type_code": None},
+        ])
+        self._scrape(graph, filing)
+        members = graph.run_command(
+            "MATCH (m)-[:MEMBER_OF]->(g:VotingGroup) "
+            "RETURN COALESCE(m.name, m.full_name) AS n, labels(m)[0] AS label")
+        assert {m["n"]: m["label"] for m in members} == {
+            "BRC S.a R.L.": "Entity", "SANDS FAMILY FOUNDATION": "Entity",
+            "ABIGAIL BENNETT": "Person", "YAKUTUGOL JSHC": "Person"}
+
     def test_the_bloc_becomes_a_group_and_the_filer_becomes_a_member(self, graph):
         self._scrape(graph, self.FILING)
 

@@ -531,6 +531,19 @@ Two traps worth naming:
   each code (individual, investment adviser, corporation, partnership, bank, broker-dealer …)
   — only where it follows the label directly, so prose further down is not the type; a
   "parent holding company" says nothing, as `HC` does not. A code, where one is printed, wins.
+* **The code stands after "(See Instructions)", and there are sixteen of them.** Most
+  covers print the form's own "(See Instructions)" between the label and the code; the
+  reader allowed only non-letters there, so "TYPE OF REPORTING PERSON (SEE INSTRUCTIONS)
+  CO" read as no type, and it did not know IV (investment company), FI (non-U.S.
+  institution) or CP (church plan). With no type the name's shape decided: American
+  Express Co, Harris Foundation, ETF Series Solutions, Vanguard Specialized Funds and
+  Carmignac Gestion were Persons (findings item 185). `_TYPE_CODED` reads the box,
+  `_reporter_type_code` hands the code on. Of dev's 1,577 cover-read statements the type
+  of 530 more is read now (493 companies, 37 people); none read before changed.
+* **IN beside an entity code decides nothing.** "IA, IN" on the one cover page Austin W.
+  Marxe and David M. Greenhouse share speaks of two reporting persons, and the filer
+  record is both names. `_individual_by_code` returns `None` for such a box, as for `HC`
+  alone; "IN, HC" is still an individual.
 
 Numbers appear both as `0` and as `1598232.00` — parse through `float()`.
 
@@ -703,6 +716,15 @@ A filing group's members are structured, in two complementary places:
   from `{accession}-index-headers.htm` (≈4 KB) rather than the full submission (287 KB
   for AB InBev's). Parse the raw lines: flattening whitespace first makes one match
   swallow the entire header as a single "name".
+  The header gives a name and nothing else; what each member **is** comes from the same
+  document's cover page for it (`sec_13dg_text._type_members_from_covers`, findings item
+  185): the page whose name is the same words as the header's (`_own_cover_page` —
+  capitals, punctuation and the legal form aside, never the nearest page) and the type
+  in its last row. Before, the shape of the name decided, and 'SANDS FAMILY FOUNDATION'
+  and 'VOLKSWAGEN AKTIENGESELLSCHAFT' were Persons. 92 of the 105 header members behind
+  dev's groups have such a page; the others keep no code and the name decides — Mechel's
+  'JSC COALMETBANK', 'YAKUTUGOL JSHC' and 'METHOL OOO' among them, whose pages write the
+  name after the I.R.S. line (findings item 190).
 
 Both are returned as `group_members` and **not written to the graph**: membership is not
 ownership, and the SGML names carry no CIK, so persisting them would mint duplicate

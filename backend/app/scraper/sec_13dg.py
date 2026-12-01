@@ -281,7 +281,10 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
             # A bloc without an XML membership list: the SGML header
             # names the co-filers. Only fetched for the few filings that
             # actually report one — 3 of AB InBev's 40, not all 40.
-            st.group_members = sec_13dg_xml._sgml_group_members(company_cik, inv["accession"])
+            # ... and the cover pages of this document say what each of
+            # them is (findings item 185)
+            st.group_members = sec_13dg_text._type_members_from_covers(
+                sec_13dg_xml._sgml_group_members(company_cik, inv["accession"]), text)
     except httpx.HTTPError:
         pass
     return st
