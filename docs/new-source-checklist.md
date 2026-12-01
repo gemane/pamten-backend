@@ -432,6 +432,14 @@ parser. Anything that does not map is either a new property (document it) or noi
       codes only, returned "unknown", and the name heuristic typed "Creative Planning" as a
       person (findings item 177). Replay the reader over the stored documents and count the
       "unknown" answers: each is a guess made further down.
+- [ ] **A label on a form has the form's own notes beside it — read the value past them, and
+      take the code list from the instructions, not from the filings seen so far.** "Type of
+      Reporting Person (See Instructions) CO": the reader allowed no letters between label and
+      code and knew 13 of the 16 codes, so a third of dev's cover-read 13D/Gs had no type and
+      five companies of two to four capitalised words became people (findings item 185).
+      And when one part of a submission names a party without saying what it is (the header's
+      GROUP MEMBERS), look for the part that does (that party's own cover page) before the
+      name's shape decides — matched on the same words, never on the nearest.
 - [ ] **A contradiction means "not this node" — say how the node was found before refusing.**
       A node the item's own ids found and whose register id disagrees is a refusal. A node
       found by the name alone is only one company of that name: J.P. Morgan Securities LLC

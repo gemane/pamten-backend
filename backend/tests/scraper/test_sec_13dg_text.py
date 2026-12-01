@@ -702,6 +702,44 @@ class TestTypeCodes:
         assert sec_13dg_text._parse_reporter_type_from_text(
             "12 TYPE OF REPORTING PERSON CO in the aggregate") is False
 
+    @pytest.mark.parametrize("box, individual", [
+        # findings item 185: five companies read with no type and stored as
+        # people by the shape of their names. The boxes are the filings' own.
+        # American Express Co, 13G 0000004962-23-000032; Harris Foundation
+        ("12 TYPE OF REPORTING PERSON (SEE INSTRUCTIONS) CO (1) Based on 343,874,888 shares of the Issuer", False),
+        # ETF Series Solutions, 13G 0001185185-20-000599
+        ("12 TYPE OF REPORTING PERSON (see instructions) IV CUSIP No. 590479135 13G Page 3 of 6", False),
+        # Vanguard Specialized Funds, 13G/A 0000932471-19-002211: an investment company
+        ("12 TYPE OF REPORTING PERSON IV SECURITIES AND EXCHANGE COMMISSION Washington, D.C. 20549", False),
+        # Carmignac Gestion, 13G 0000945621-19-000059: a non-U.S. institution
+        ("12 Type of Reporting Person FI CUSIP No. 587733R102 Page 3 of 5 Pages Item 1.", False),
+        ("12 TYPE OF REPORTING PERSON CP ", False),                      # a church plan
+        ("14 Type of Reporting Persons (See Instructions) PN ", False),  # the 13D's plural
+        ("14 Type of Reporting Person (See Instructions) HC, CO (1) Holders of Class A", False),
+        ("14 TYPE OF REPORTING PERSON (SEE INSTRUCTIONS) IN (1) Includes", True),
+        # Marxe and Greenhouse share one cover page (0001044321-12-000130):
+        # the box speaks of both, the filer record is both names
+        ("12 Type of Reporting Person (See Instructions): IA, IN * This is a joint filing by Austin W. Marxe", None),
+    ])
+    def test_the_code_after_see_instructions_and_the_missing_codes(self, box, individual):
+        from app.scraper import sec_13dg_text
+        assert sec_13dg_text._parse_reporter_type_from_text(box) is individual
+
+    def test_in_beside_an_entity_code_decides_nothing(self):
+        from app.scraper.sec_13dg_text import _individual_by_code
+        assert _individual_by_code("IA, IN") is None
+        assert _individual_by_code("IN/CO") is None
+        assert _individual_by_code("IN, HC") is True     # HC says nothing, IN stands alone
+        assert _individual_by_code("IN, IN") is True
+        assert _individual_by_code("IA, CO") is False
+
+    def test_the_code_itself_is_handed_on(self):
+        from app.scraper.sec_13dg_text import _reporter_type_code
+        assert _reporter_type_code("14 Type of Reporting Person (See Instructions) HC, CO (1)") == "HC, CO"
+        assert _reporter_type_code("12 TYPE OF REPORTING PERSON: Investment Advisor") == "IA"
+        assert _reporter_type_code("12 Type of Reporting Persons Limited Partnership") == "PN"
+        assert _reporter_type_code("no box at all") is None
+
     def test_dondero_on_nexpoints_13d_is_left_to_the_name(self):
         from unittest.mock import patch
         from app.scraper import sec_13dg, sec_13dg_xml, sec_client, sec_filer
@@ -962,3 +1000,96 @@ class TestThePersonAsTheDocumentWritesThem:
     def test_nobody_else_is_taken_for_the_filer(self, filer, written):
         from app.scraper.sec_13dg_text import _own_spelling
         assert _own_spelling(filer, written) is None
+
+
+class TestAHeaderMembersOwnCoverPage:
+    """Findings item 185. The submission header names a group's co-filers and
+    nothing else, so the shape of the name decided who is a human being:
+    'SANDS FAMILY FOUNDATION' (Constellation Brands, 13D/A 0001193125-23-143646)
+    and 'VOLKSWAGEN AKTIENGESELLSCHAFT' (QuantumScape, 13D 0001104659-21-045192)
+    were stored as people. The same document has a cover page for each of
+    them, with the type in its last row. Text below is the real filings,
+    condensed to four and three of their pages."""
+
+    SANDS = (
+        "CONSTELLATION BRANDS, INC. (Name of Issuer) Class A Common Stock (Title of Class of Securities) "
+        "1 NAME OF REPORTING PERSONS Richard Sands 2 CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP (a) ☒ (b) ☐ "
+        "3 SEC USE ONLY 4 SOURCE OF FUNDS OO 14 TYPE OF REPORTING PERSON IN "
+        "1 NAME OF REPORTING PERSONS Abigail Bennett 2 CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP (a) ☒ (b) ☐ "
+        "3 SEC USE ONLY 4 SOURCE OF FUNDS OO 14 TYPE OF REPORTING PERSON IN "
+        "1 NAME OF REPORTING PERSONS RSS Business Holdings LP 2 CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP "
+        "(a) ☒ (b) ☐ 3 SEC USE ONLY 4 SOURCE OF FUNDS OO 14 TYPE OF REPORTING PERSON PN "
+        "1 NAME OF REPORTING PERSONS Sands Family Foundation 2 CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP "
+        "(a) ☒ (b) ☐ 3 SEC USE ONLY 4 SOURCE OF FUNDS OO 14 TYPE OF REPORTING PERSON CO "
+        "Amendment No. 13 to Schedule 13D This Amendment No. 13 is filed by Richard Sands and Robert Sands."
+    )
+    VOLKSWAGEN = (
+        "1 Name of Reporting Person Volkswagen Group of America Investments, LLC 2 Check the Appropriate Box if a "
+        "Member of a Group (a) x (b) ¨ 3 SEC Use Only 14 Type of Reporting Person (See Instructions) OO (1) Holders "
+        "1 Name of Reporting Person Volkswagen Group of America, Inc. 2 Check the Appropriate Box if a Member of a "
+        "Group (a) x (b) ¨ 3 SEC Use Only 14 Type of Reporting Person (See Instructions) HC, CO (1) Holders "
+        "1 Name of Reporting Person Volkswagen Aktiengesellschaft 2 Check the Appropriate Box if a Member of a "
+        "Group (a) x (b) ¨ 3 SEC Use Only 14 Type of Reporting Person (See Instructions) HC, CO (1) Holders of Class"
+    )
+
+    @staticmethod
+    def _members(*names):
+        return [{"name": n, "cik": None, "source": "sgml", "type_code": None} for n in names]
+
+    def test_each_member_takes_the_type_of_its_own_page(self):
+        from app.scraper.sec_13dg_text import _individual_by_code, _type_members_from_covers
+        got = _type_members_from_covers(self._members(
+            "ABIGAIL BENNETT", "RSS BUSINESS HOLDINGS LP", "SANDS FAMILY FOUNDATION"), self.SANDS)
+        assert [m["type_code"] for m in got] == ["IN", "PN", "CO"]
+        assert _individual_by_code(got[2]["type_code"]) is False
+
+    def test_volkswagen_ag_is_a_company(self):
+        from app.scraper.sec_13dg_text import _individual_by_code, _type_members_from_covers
+        got = _type_members_from_covers(self._members(
+            "VOLKSWAGEN AKTIENGESELLSCHAFT", "VOLKSWAGEN GROUP OF AMERICA, INC."), self.VOLKSWAGEN)
+        assert [m["type_code"] for m in got] == ["HC, CO", "HC, CO"]
+        assert _individual_by_code(got[0]["type_code"]) is False
+
+    def test_the_page_must_name_the_same_words(self):
+        from app.scraper.sec_13dg_text import _own_cover_page
+        # part of another's name is not that page: "Sands" alone is on two of them
+        assert _own_cover_page(self.SANDS, "SANDS") is None
+        assert _own_cover_page(self.SANDS, "RICHARD SANDS FAMILY TRUST") is None
+        assert _own_cover_page(self.SANDS, "ROBERT SANDS") is None      # signs, but has no page here
+        assert _own_cover_page(self.SANDS, None) is None and _own_cover_page(self.SANDS, "LLC") is None
+        page = _own_cover_page(self.SANDS, "RICHARD SANDS")
+        assert "TYPE OF REPORTING PERSON IN" in page and "Abigail" not in page
+        # capitals, punctuation and the legal form aside
+        assert "TYPE OF REPORTING PERSON PN" in _own_cover_page(self.SANDS, "RSS BUSINESS HOLDINGS, L.P.")
+
+    def test_a_member_without_a_page_keeps_no_code(self):
+        # Mechel's 'METHOL OOO' (13D/A 0001193125-22-122684): its page is not
+        # one the reader can tell apart, so the name decides as before
+        from app.scraper.sec_13dg_text import _type_members_from_covers
+        got = _type_members_from_covers(self._members("METHOL OOO", "ROBERT SANDS"), self.SANDS)
+        assert [m["type_code"] for m in got] == [None, None]
+
+    def test_a_code_the_member_already_has_stays(self):
+        from app.scraper.sec_13dg_text import _type_members_from_covers
+        got = _type_members_from_covers([{"name": "Sands Family Foundation", "cik": "1", "type_code": "OO"}],
+                                        self.SANDS)
+        assert got[0]["type_code"] == "OO"
+
+    def test_the_cover_read_statement_types_its_header_members(self):
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_13dg_text, sec_client
+        header = ("GROUP MEMBERS:\t\tABIGAIL BENNETT\nGROUP MEMBERS:\t\tSANDS FAMILY FOUNDATION\n"
+                  "GROUP MEMBERS:\t\tROBERT SANDS\n")
+        doc = self.SANDS.replace("TYPE OF REPORTING PERSON IN ",
+                                 "13 PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW (11) 16.2% "
+                                 "14 TYPE OF REPORTING PERSON IN ", 1)
+        inv = {"primary_url": "https://www.sec.gov/doc.htm", "investor_name": "SANDS RICHARD ET AL",
+               "form_type": "SC 13D/A", "accession": "0001193125-23-143646"}
+        pages = {inv["primary_url"]: doc}
+        with patch.object(sec_client, "_get_text",
+                          side_effect=lambda url, params=None: pages.get(url, header)), \
+             patch.object(sec_13dg_text, "_issuer_matches", return_value=True), \
+             patch.object(sec_13dg_text, "_own_stake_and_voting", return_value=(None, 16.2)):
+            st = sec_13dg._read_cover(inv, "Constellation Brands", "16918", ["Constellation Brands"])
+        assert {m["name"]: m["type_code"] for m in st.group_members} == {
+            "ABIGAIL BENNETT": "IN", "SANDS FAMILY FOUNDATION": "CO", "ROBERT SANDS": None}
