@@ -308,7 +308,9 @@ def _shown_name(inv: dict, st: "_Statement") -> str:
     turned; one such record in 77 was seen."""
     raw = inv["investor_name"]
     name = sec_lookup.holder_display_name(raw)
-    if st.is_individual is False or has_entity_suffix(name):
+    # ... and a record with one of EDGAR's tags is nobody's bare name: never
+    # turned, whatever Item 8 says (findings item 189)
+    if st.is_individual is False or has_entity_suffix(name) or sec_lookup.is_tagged_record(raw):
         return name
     words = sec_13dg_text._person_words(raw)
     # Not the filer's name over again: a structured schedule's own block is
@@ -349,7 +351,7 @@ def _member_name(block: dict) -> str:
     turned."""
     name = block["name"]
     if (not block.get("cik") or sec_13dg_text._individual_by_code(block.get("type_code")) is not True
-            or has_entity_suffix(name)):
+            or has_entity_suffix(name) or sec_lookup.is_tagged_record(name)):
         return name
     if sec_names.lists_exactly(name) is False:
         return name

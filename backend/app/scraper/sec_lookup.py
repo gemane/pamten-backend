@@ -101,6 +101,23 @@ def surname_first_to_natural(name: str) -> str:
     return " ".join(words[cut:] + surname + suffix)
 
 
+#: EDGAR's tags on a filer record that is not one person's bare name: "ET AL"
+#: after the lead filer of a group, and the slash tags ("/NY/", "CO/IL", "/ADR").
+_RECORD_TAG = re.compile(r"/|\bET\s+AL\.?\s*$", re.IGNORECASE)
+
+
+def is_tagged_record(name: str | None) -> bool:
+    """Does a filer record carry one of EDGAR's tags (`_RECORD_TAG`)? Such a
+    record is not turned into spoken order (findings item 189): the tag is not
+    part of a name, and `surname_first_to_natural` moved it with the given
+    names — 'SANDS RICHARD ET AL', the number Richard Sands files the family's
+    joint 13Ds under, came out "Richard Et Al Sands"; 'AMERICA MOVIL SAB DE
+    CV/', read with another reporting person's type, "Movil Sab De Cv/
+    America". 426 filer numbers in EDGAR's name list have an ET AL record,
+    21,913 names a slash. The record stays as EDGAR writes it."""
+    return bool(_RECORD_TAG.search(name or ""))
+
+
 def _normalize_sec_name(raw: str) -> str:
     """
     SEC Form 3/4 stores individual names as 'LAST FIRST [MIDDLE]'.

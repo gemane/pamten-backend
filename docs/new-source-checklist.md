@@ -304,6 +304,12 @@ parser. Anything that does not map is either a new property (document it) or noi
       And measure each idea before building it: for the co-filers (item 187) the
       signature gave 0 of 28 names and the name list alone was wrong once in four,
       while the record comparison was right 24 times in 25.
+- [ ] **Before a register's name is rearranged, look for what the register itself adds to
+      names.** EDGAR tags filer records — "ET AL" for the lead filer of a group, "/NY/",
+      "CO/IL", "/ADR" — and a rule that moves the first word to the end moved the tag too:
+      'SANDS RICHARD ET AL' became "Richard Et Al Sands" (findings item 189). Search the
+      register's whole name list for what is not a name part (426 ET AL records, 21,913
+      slashes) and leave a tagged record as written.
 - [ ] **When a guard is keyed on HOW a value was read, check the other ways of reading
       it.** The 13F path refused a foreign issuer's share count only when it came from
       the 20-F cover (`underlying`); the same count served by the XBRL concept API passed
