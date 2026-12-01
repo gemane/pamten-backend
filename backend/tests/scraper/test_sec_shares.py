@@ -340,6 +340,36 @@ class TestDepositaryShares:
         assert (pick["stake_percent"], pick["shares_outstanding"]) == (None, None)
         assert stake_for({"Common Shares": 600.0}, d)["shares_outstanding"] == 722_766_139.0
 
+    # ── the preferred share (findings item 180) ──────────────────────────────
+
+    @pytest.mark.parametrize("title", ["Preferred Shares", "Series A Preferred Stock", "6.5% Pfd Stock",
+                                       "Class B Preferred Stock"])
+    def test_a_preferred_holding_is_not_divided_by_the_common_shares(self, title):
+        from app.scraper import sec_shares
+        from app.scraper.sec_insiders import stake_for
+        for detail in (sec_shares.SharesOutstanding(7_442_231_382.0, "2026-09-30", {}),
+                       sec_shares.SharesOutstanding(7_442_231_382.0, "2026-09-30", {"": 7_442_231_382.0}),
+                       sec_shares.SharesOutstanding(1_000.0, "2026-09-30", {"A": 600.0, "B": 400.0})):
+            pick = stake_for({title: 3_250.0}, detail)
+            assert (pick["shares_owned"], pick["stake_percent"], pick["shares_outstanding"],
+                    pick["denominator_date"]) == (3_250.0, None, None, None)
+
+    @pytest.mark.parametrize("title", ["Common Stock", "Common Stock issuable on conversion of Preferred Stock",
+                                       "Ordinary Shares (formerly Preferred)"])
+    def test_a_title_that_names_the_common_share_is_divided(self, title):
+        from app.scraper import sec_shares
+        from app.scraper.sec_insiders import stake_for
+        home = sec_shares.SharesOutstanding(1_000_000.0, "2026-09-30", {})
+        assert stake_for({title: 10_000.0}, home)["stake_percent"] == 1.0
+
+    def test_the_common_holding_is_the_pick_beside_a_larger_preferred_one(self):
+        # divided by the common count, 500,000 preferred shares read as 50 % and won the edge
+        from app.scraper import sec_shares
+        from app.scraper.sec_insiders import stake_for
+        home = sec_shares.SharesOutstanding(1_000_000.0, "2026-09-30", {})
+        pick = stake_for({"Series A Preferred Stock": 500_000.0, "Common Stock": 1_000.0}, home)
+        assert (pick["share_class"], pick["stake_percent"]) == ("Common Stock", 0.1)
+
     def test_a_domestic_issuers_receipt_title_is_divided_as_before(self):
         from app.scraper import sec_shares
         from app.scraper.sec_insiders import stake_for

@@ -936,6 +936,18 @@ _RECEIPT = re.compile(r"deposit[ao]r|\b(?:ADS|ADR|GDS|GDR)s?\b", re.I)
 _NOT_THE_COMMON_RECEIPT = re.compile(r"\bCPOs?\b|certificat|\bunits?\b|prefer", re.I)
 
 
+#: A title that names the preferred share and no common one: Petrobras's
+#: "Preferred Shares" (3,250) was divided by its 7,442,231,382 COMMON shares —
+#: the one count the issuer's XBRL cover gives (findings item 180). No count
+#: of the preferred is read, so the holding keeps its count and gets no percent.
+_PREFERRED = re.compile(r"prefer|\bpfd\b", re.I)
+_COMMON = re.compile(r"common|ordinary", re.I)
+
+
+def _names_the_preferred(title: str | None) -> bool:
+    return bool(_PREFERRED.search(title or "")) and not _COMMON.search(title or "")
+
+
 def _receipts_outstanding(title: str, detail: "sec_shares.SharesOutstanding", on: str | None) -> float | None:
     """How many depositary shares the issuer's share count makes, for a holding
     titled as depositary shares: the count of the deposited class divided by
@@ -971,7 +983,9 @@ def stake_for(holdings: dict[str, float],
     shares that share count makes, where the issuer states the ratio
     (`_receipts_outstanding`, as of `on`, the holding's day): Embraer's 250
     ADSs over 722,766,139 ÷ 4. The denominator — then a count of depositary
-    shares, like the holding — and its date travel with the pick.
+    shares, like the holding — and its date travel with the pick. A title
+    that names the preferred share has no denominator at all: the counts read
+    are of common shares (`_names_the_preferred`).
     """
     detail = sec_shares._as_detail(outstanding)
     best: tuple[tuple[float, float], dict] | None = None
@@ -991,6 +1005,8 @@ def stake_for(holdings: dict[str, float],
                 denom = detail.by_class.get(cls)
             if (detail.foreign or detail.underlying) and _BUNDLE.search(title or ""):
                 denom = _receipts_outstanding(title, detail, on)
+            if _names_the_preferred(title):
+                denom = None
         pct = sec_13dg_text._pct_of(shares, denom)
         rank = (pct if pct is not None else -1.0, shares)
         if best is None or rank > best[0]:
