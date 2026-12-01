@@ -177,7 +177,21 @@ class TestDiffVotingGroups:
 
     def test_the_key_names_the_issuer_and_the_members(self):
         assert diff.group_key(_group(G1, ROSTER_A)) == (
-            "voting group berkshire hathaway [BNSF Master Retirement Trust, GEICO Corporation, Warren Buffett]")
+            "voting group berkshire hathaway [bnsf master retirement trust, geico corporation, warren buffett]")
+
+    def test_a_member_s_name_in_another_casing_is_the_same_group(self):
+        # findings item 182: sec:0001880239 was "NEA 18 Venture Growth Equity, L.P." in one
+        # rebuild and "Nea 18 …" in the next — the filing that wrote the node first differed
+        recased = ["Nea 18 Venture Growth Equity, L.P.", "Paul Walker"]
+        prev = _snap([ISSUER], [[G1, BRK, "sec-edgar", None, "13D"]],
+                     [_group(G1, ["NEA 18 Venture Growth Equity, L.P.", "Paul Walker"])])
+        new = _snap([ISSUER], [[G2, BRK, "sec-edgar", None, "13D"]], [_group(G2, recased)])
+        c = diff.classify(prev, new)
+        assert not c["gone"] and not c["new"]
+
+    def test_the_folded_names_are_sorted_again(self):
+        # "abc" sorts after "Zed" as written and before it once folded
+        assert diff.group_key(_group(G1, ["Zed", "abc"])) == diff.group_key(_group(G2, ["ABC", "zed"]))
 
     def test_a_snapshot_from_before_item_56_keeps_the_raw_uuid(self):
         prev = _snap([ISSUER], [[G1, BRK, "sec-edgar", None, "13D"]])            # no voting_groups list

@@ -30,8 +30,12 @@ def _is_uuid(i: str) -> bool:
 def group_key(row: list) -> str:
     """A VotingGroup's stable key: its name key (which carries the issuer) and
     its members, sorted — the roster is the group's identity, and one issuer can
-    carry several blocs (findings item 56)."""
-    return f"{row[2]} [{', '.join(row[3])}]"
+    carry several blocs (findings item 56). The members' names are folded to
+    one casing: a filer's name is written by whichever filing reaches it first
+    ("NEA 18 Venture Growth Equity, L.P." by a group's member list, "Nea 18 …"
+    by its own 13G), and that alone made Celcuity's group read as gone and new
+    (findings item 182)."""
+    return f"{row[2]} [{', '.join(sorted(m.casefold() for m in row[3]))}]"
 
 
 def names(snap: dict) -> dict:
