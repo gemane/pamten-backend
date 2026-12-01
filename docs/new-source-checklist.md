@@ -293,6 +293,14 @@ parser. Anything that does not map is either a new property (document it) or noi
       another path wrote the same node as spelt, one filer had two names and the diff of
       two rebuilds showed its group as gone and new (findings item 182). Normalise only
       what needs it, in one function every path of the source uses.
+- [ ] **A register's name for a person is an index entry, not the person's name.** EDGAR
+      files people surname first ("ICAHN CARL C"); Form 4 turned that round, the 13D/G
+      reader stored it, and 70 of 169 person holders read "Icahn Carl C" (findings item
+      184). Look for the document's own spelling first (a cover page, a signature) and
+      match it as the same person — same full words, initials that do not contradict —
+      before applying a rule; replay the rule against every real case and read the list:
+      the first replay left "Yang Jerry" as it was, because an unread cover falls
+      back to the filer's own name and looked like a confirming spelling.
 - [ ] **When a guard is keyed on HOW a value was read, check the other ways of reading
       it.** The 13F path refused a foreign issuer's share count only when it came from
       the 20-F cover (`underlying`); the same count served by the XBRL concept API passed

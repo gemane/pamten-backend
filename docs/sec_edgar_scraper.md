@@ -1370,6 +1370,30 @@ The rules the implementation lives by (`fetch_13f_holders` / `run_sec_13f`):
   the last word) and roman numerals stay: "NGP XI US HOLDINGS, L.P." → "Ngp
   XI US Holdings, L.P.". What other initials in such a name stand for (NGP)
   cannot be told from the name.
+- **A person who files a 13D/G is named as the name is spoken**
+  (`sec_13dg._shown_name`, findings item 184). EDGAR's filer record names a
+  person surname first ("ICAHN CARL C"), and both readers handed that on: the
+  index page of a filing before 2025 shows the record, and the name field of a
+  structured one is filled from it. 70 of dev's 169 13D/G persons read "Icahn
+  Carl C", while Form 4 turned the same record round. Now, in this order:
+  1. the filing's own spelling — the cover page's "Name of Reporting Person"
+     for an older filing, the signature for a structured one — when it is the
+     same person: the same full words in another order, initials that do not
+     contradict ("Carl C. Icahn", "Pavel Baudiš"). A spelling that drops an
+     initial the record has ("Craig Evans" for "Evans Craig E") only proves
+     the order: the record's words are kept and turned, since the initial
+     tells a father from his son;
+  2. else, where Item 8 says the filer is a human being, the record's order is
+     turned (`sec_lookup.surname_first_to_natural`: a suffix stays last, a
+     surname keeps its particles — "von Ahn Luis" → "Luis von Ahn"). For a
+     structured filing only when its name field is in the order of EDGAR's
+     record (one filer-record read): many filers type their name as spoken;
+  3. else the name stays. Nothing is turned on a guess about what the filer
+     is, and a company's name is never touched.
+  Known limit: a record that is itself in natural order ("Sergey Brin") with
+  no spelling beside it comes out turned — one in 77 on dev. A group MEMBER's
+  name is still written as its block spells it. The node keeps the name its
+  first writer gave it.
 - **A 13F position in depositary receipts is measured in receipts**
   (`sec_shares.total_for_13f`, findings item 179). A 20-F filer's count is of
   shares whichever way it was read, and its 13F holders mostly hold the ADS:
