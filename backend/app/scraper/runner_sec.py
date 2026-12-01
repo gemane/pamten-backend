@@ -555,6 +555,10 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             # the class the percentage is of (findings item 157) — read on the
             # filer side since then, and passed by both writers of these rows
             share_class=holding.get("share_class"),
+            # the count the percentage stands for and its total (findings item
+            # 176): both writers of these rows pass them, as the issuer side does
+            shares=holding.get("shares"),
+            shares_outstanding=holding.get("shares_outstanding"),
             source_url=holding.get("source_url"),
             event_date=holding.get("event_date"),
             since_date=holding.get("since"), since_basis=holding.get("since_basis"),

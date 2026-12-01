@@ -45,6 +45,14 @@ def test_the_scrape_grades_a_filer_side_holding(it_db):
     assert [dict(e) for e in edges] == [{"rf": "field", "ft": "13G", "pct": 7.48, "cls": "Class A common stock"}]
     claims = run_sql("SELECT read_from, share_class FROM Claim WHERE kind = 'owns' AND filing_type = '13G'")
     assert [(c["read_from"], c["share_class"]) for c in claims] == [("field", "Class A common stock")]
+    # findings item 176: the count behind the percentage and its total, which
+    # this side never returned — on the edge and on its claim
+    counts = (1099168953, round(1099168953 / 0.0748))
+    edge = run_query("MATCH (a:Entity)-[r:OWNS]->(b:Entity {name: 'West Pharmaceutical'}) "
+                     "RETURN r.shares AS n, r.shares_outstanding AS total")
+    assert [(e["n"], e["total"]) for e in edge] == [counts]
+    stored = run_sql("SELECT shares, shares_outstanding FROM Claim WHERE kind = 'owns' AND filing_type = '13G'")
+    assert [(c["shares"], c["shares_outstanding"]) for c in stored] == [counts]
 
 
 def _old_altaba_holdings():
@@ -94,6 +102,9 @@ def test_the_holdings_run_grades_an_old_cover_page_holding_form(it_db):
     # `run_sec_holdings` wrote `field` for every row whatever it was read from.
     from app.scraper import runner_sec_filings, sec_13f, sec_filer, sec_holdings
     holdings = _old_altaba_holdings()
+    # the total the cover states ("Based upon the 2,585,521,779 ordinary
+    # shares"), given here: the old-cover reader does not find this wording
+    holdings[0]["shares_outstanding"] = 2585521779
     with patch.object(sec_filer, "fetch_filer_name", return_value="ALTABA INC."), \
          patch.object(sec_holdings, "fetch_filer_holdings", return_value=holdings), \
          patch.object(sec_13f, "fetch_affiliated_managers", return_value=[]), \
@@ -104,3 +115,7 @@ def test_the_holdings_run_grades_an_old_cover_page_holding_form(it_db):
         runner_sec_filings.run_sec_holdings("0001011006")
     assert _alibaba_edges() == [{"rf": "form", "ft": "13G/A", "pct": 11.0, "cls": ORDINARY}]
     assert [r["cusip"] for r in run_sql("SELECT cusip FROM Entity WHERE sec_cik = '0001577552'")] == ["01609W102"]
+    # the other writer of these rows passes the count too (findings item 176)
+    assert [(e["n"], e["total"]) for e in run_query(
+        "MATCH (a:Entity)-[r:OWNS]->(b:Entity {sec_cik: '0001577552'}) "
+        "RETURN r.shares AS n, r.shares_outstanding AS total")] == [(283315416, 2585521779)]
