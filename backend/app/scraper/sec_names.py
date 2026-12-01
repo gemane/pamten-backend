@@ -185,6 +185,19 @@ def person_ciks(words: list[str], limit: int, path: str | None = None) -> list[s
 COMPANY_PREFIX_LINES = 5000
 
 
+def lists_exactly(name: str, path: str | None = None) -> bool | None:
+    """Does the list hold ``name`` word for word, in this order — is it a
+    spelling EDGAR files somebody under? None when there is no list to ask.
+    A person's name typed as it is spoken is not in it ("Peter A. Feld" is
+    listed as FELD PETER A), so a hit says the name may be a record's own
+    (`sec_13dg._member_name`, findings item 187)."""
+    path = path or index_path()
+    if not path:
+        return None
+    key = normalize(name)
+    return any(listed == key for listed, _ in names_starting(path, key, limit=5))
+
+
 def registrants_named(name: str, prefix: str | None = None, path: str | None = None) -> list[str] | None:
     """The CIKs the list holds under exactly ``name`` — the same name key
     (`mapper.name_key`: legal form, EDGAR's tag, case, accents and punctuation

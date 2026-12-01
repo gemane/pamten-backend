@@ -85,7 +85,8 @@ def surname_first_to_natural(name: str) -> str:
     "Icahn Carl C", "Timken Ward J Jr" — in the order it is spoken: "Carl C
     Icahn", "Ward J Timken Jr" (findings item 184). The words are moved, never
     respelt; a surname keeps the particles it begins with ("von Ahn Luis" →
-    "Luis von Ahn"). One word, or nothing but a surname, stays as it is."""
+    "Luis von Ahn"), and loses the comma some records set after it. One word,
+    or nothing but a surname, stays as it is."""
     words = re.sub(r"\s+", " ", name or "").strip().split(" ")
     suffix = []
     while len(words) > 1 and words[-1].strip(".,").lower() in _NAME_SUFFIXES:
@@ -95,7 +96,9 @@ def surname_first_to_natural(name: str) -> str:
         cut += 1
     if len(words) < 2:
         return " ".join(words + suffix)
-    return " ".join(words[cut:] + words[:cut] + suffix)
+    # "BIGLARI, SARDAR": the comma said the surname comes first, and goes with it
+    surname = words[:cut - 1] + [words[cut - 1].rstrip(",")]
+    return " ".join(words[cut:] + surname + suffix)
 
 
 def _normalize_sec_name(raw: str) -> str:

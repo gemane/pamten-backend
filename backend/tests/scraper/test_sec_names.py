@@ -299,3 +299,19 @@ class TestTheCompanyLookupAsksTheListFirst:
         from app.scraper import sec_writer
         source = inspect.getsource(sec_writer._table_holder_node)
         assert "_exact_name_registrant(name)" in source and "_browse_index" not in source
+
+
+@pytest.mark.parametrize("name, listed", [
+    ("COOK TIMOTHY D", True), ("Cook Timothy D.", True), ("O'Brien, John J. Jr", True),
+    # typed as the name is spoken: not a spelling the list holds
+    ("Timothy D. Cook", False),
+    # a longer or shorter name is another line
+    ("COOK TIMOTHY", False), ("MUSK ELON R JR", False), ("", False),
+])
+def test_lists_exactly(index, name, listed):
+    """findings item 187: is this a spelling EDGAR files somebody under?"""
+    assert sec_names.lists_exactly(name, path=index) is listed
+
+
+def test_lists_exactly_without_a_list_is_none():
+    assert sec_names.lists_exactly("COOK TIMOTHY D") is None

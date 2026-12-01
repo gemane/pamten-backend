@@ -592,6 +592,10 @@ class TestSurnameFirstToNatural:
         ("von Ahn Luis", "Luis von Ahn"),
         ("Van Der Merwe John", "John Van Der Merwe"),
         ("  Fine   W  Morris ", "W Morris Fine"),
+        # the comma some records set after the surname goes with the turn
+        ("BIGLARI, SARDAR", "SARDAR BIGLARI"),
+        ("WESCHLER, R. TED", "R. TED WESCHLER"),
+        ("de la Cruz, Ana Maria", "Ana Maria de la Cruz"),
     ])
     def test_the_surname_goes_last(self, record, spoken):
         from app.scraper.sec_lookup import surname_first_to_natural
