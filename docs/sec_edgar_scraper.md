@@ -1358,6 +1358,18 @@ The rules the implementation lives by (`fetch_13f_holders` / `run_sec_13f`):
   matches: Inter & Co tags its two classes "ordinary" and "preference" while
   its Form 4s say "Class A", so those holdings stay counts. An issuer with no
   cover at all keeps honest counts and no percentage.
+- **A 13D/G filer's name is kept as the filing writes it**
+  (`sec_lookup.holder_display_name`, findings item 182). Every holder's name
+  used to be title-cased, which gave "Sr One Capital Management, Llc" and
+  "Nea 18 Venture Growth Equity, L.P." — and one filer two spellings, since a
+  group's member list wrote the same node as spelt and the first filing read
+  chose. Of 76 real filer names sampled, 57 arrive in ordinary casing and are
+  now stored untouched ("BlackRock, Inc.", "RTW Investments, LP"). Only a
+  name wholly in capitals is brought to ordinary casing, word by word; the
+  initials of a legal form (LLC, L.P., LLP, PLC, N.A. — AG, NA, SA only as
+  the last word) and roman numerals stay: "NGP XI US HOLDINGS, L.P." → "Ngp
+  XI US Holdings, L.P.". What other initials in such a name stand for (NGP)
+  cannot be told from the name.
 - **A 13F position in depositary receipts is measured in receipts**
   (`sec_shares.total_for_13f`, findings item 179). A 20-F filer's count is of
   shares whichever way it was read, and its 13F holders mostly hold the ADS:

@@ -287,6 +287,12 @@ parser. Anything that does not map is either a new property (document it) or noi
       that names the preferred share was divided by the common shares, the only count
       read (findings item 180: Petrobras's "Preferred Shares"); where no count of that
       security exists, the row keeps its number and gets no percent.
+- [ ] **Do not re-case a name the source already writes properly.** A blanket
+      `.title()` meant for EDGAR's old ALL-CAPS names also hit the three in four that
+      arrive in ordinary casing ("LLC" → "Llc", "BlackRock" → "Blackrock"), and because
+      another path wrote the same node as spelt, one filer had two names and the diff of
+      two rebuilds showed its group as gone and new (findings item 182). Normalise only
+      what needs it, in one function every path of the source uses.
 - [ ] **When a guard is keyed on HOW a value was read, check the other ways of reading
       it.** The 13F path refused a foreign issuer's share count only when it came from
       the 20-F cover (`underlying`); the same count served by the XBRL concept API passed

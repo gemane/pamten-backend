@@ -538,3 +538,39 @@ class TestPersonCikLookup:
         client.get.side_effect = [httpx.ConnectError("down"), ok]
         with patch.object(sec_client, "_get_client", return_value=client), patch("time.sleep"):
             assert sec_lookup._lookup_person_ciks("Robyn M. Denholm") == ["0001242782"]
+
+
+class TestHolderDisplayName:
+    """findings item 182: `.title()` on every 13D/G filer's name gave "Llc" and
+    "Nea 18 …", and one filer two spellings."""
+
+    @pytest.mark.parametrize("raw", [
+        "Sr One Capital Management, LLC", "NEA 18 Venture Growth Equity, L.P.", "BlackRock, Inc.",
+        "McDonald's Corp", "de Shaw & Co., L.P.", "FMR LLC a", "OrbiMed Capital GP IX LLC"])
+    def test_a_name_in_ordinary_casing_is_kept_as_written(self, raw):
+        from app.scraper.sec_lookup import holder_display_name
+        assert holder_display_name(raw) == raw
+
+    @pytest.mark.parametrize("raw, shown", [
+        ("VANGUARD GROUP INC", "Vanguard Group Inc"),
+        ("BIGLARI, SARDAR", "Biglari, Sardar"),
+        ("T. ROWE PRICE ASSOCIATES INC /MD/", "T. Rowe Price Associates Inc /Md/"),
+        ("3M CO", "3M Co"),
+        # the initials of a legal form stay
+        ("FMR LLC", "Fmr LLC"), ("PEI INR HOLDINGS, L.P.", "Pei Inr Holdings, L.P."),
+        ("BAILLIE GIFFORD OVERSEAS LLP", "Baillie Gifford Overseas LLP"), ("BARCLAYS PLC", "Barclays PLC"),
+        ("NGP XI US HOLDINGS, L.P.", "Ngp XI US Holdings, L.P."), ("WELLS FARGO BANK, N.A.", "Wells Fargo Bank, N.A."),
+        # those that are also a word: only as the last word
+        ("UBS AG", "Ubs AG"), ("BANK OF AMERICA NA", "Bank Of America NA"), ("SA CAPITAL LLC", "Sa Capital LLC"),
+        ("AG", "Ag"), ("AS GOOD AS GOLD AS", "As Good As Gold AS"),
+        ("FMR LLC, TRUSTEE", "Fmr LLC, Trustee"), ("ABC (USA) INC", "Abc (USA) Inc"),
+        # roman numerals, not single letters or words spelt in their letters
+        ("KING LOUIS XIV FUND III", "King Louis XIV Fund III"), ("FUND I", "Fund I"), ("MIX VI", "Mix VI"),
+        ("VIVID XL", "Vivid Xl"),
+        # apostrophes
+        ("MCDONALD'S CORP", "Mcdonald's Corp"), ("O'NEIL JOHN", "O'Neil John"),
+        # spacing
+        ("  PEI  INR HOLDINGS ", "Pei Inr Holdings"), ("", ""), (None, "")])
+    def test_a_name_wholly_in_capitals_is_brought_to_ordinary_casing(self, raw, shown):
+        from app.scraper.sec_lookup import holder_display_name
+        assert holder_display_name(raw) == shown
