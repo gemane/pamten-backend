@@ -86,7 +86,7 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
   13D voting groups with their members, every OWNS edge with its source, `until` and
   filing type, every SUCCEEDED_BY edge (item 89: the 11-08b verify had the count alone), the run log. `diff_snapshots.py <previous after.json> <new after.json>` —
   the verify's diff: counts, hard-id nodes gone and new, uuid nodes by name, voting groups
-  by issuer + roster (their uuid is re-minted by every rebuild, findings item 56), OWNS
+  by issuer + roster (their uuid is re-minted by every rebuild, findings item 56; the members' names in one casing, item 182), OWNS
   edges by a stable key; a 13F edge that came or went WITH its filer node is listed apart
   as the relevance sample's churn (findings item 51); the succession links gone and new by name, a
   self-loop called out (item 88); the companies over 100 % and the ownership cycles,
