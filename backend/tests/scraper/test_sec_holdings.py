@@ -800,3 +800,84 @@ class TestTheShareClass:
         assert {r["subject_name"]: r["share_class"] for r in rows} == {
             "Mobileye Global Inc.": "Class A common stock", "Hologic Inc": None}
 
+
+
+# ── The count behind a holding's percentage (findings item 176) ───────────────
+
+class TestTheShareCount:
+    """The issuer side has always kept the count a statement's percentage
+    stands for and the total it is of; this side returned neither. Of dev's
+    663 open 13D/G holdings of 10 % or more, 159 had a percentage and no
+    count — the ones the HOLDER's scrape wrote (BlackRock's 982,261 shares of
+    MSG Rangers, Toyota's 42,453,831 of Pony AI) — so they could not be
+    counted against any other total. Read as `sec_13dg` reads the same filing."""
+
+    def test_a_lone_filers_count_is_what_it_can_sell(self):
+        with patch("app.scraper.sec_client._get_text",
+                   return_value=XML.format(cik="0001555280", name="Zoetis Inc", pct="7.49")):
+            row = _parse_holding_filing("0002100119", "a-1")
+        # sole dispositive 1,099,168,953; no total stated: the one row 11 implies
+        assert row["shares"] == 1099168953
+        assert row["shares_outstanding"] == round(1099168953 / 0.0749)
+
+    def test_a_stated_total_is_taken_before_the_implied_one(self):
+        # Altria's 13D on AB InBev: 1,965,328,900 shares stated in the text —
+        # 1,020,598,157 / 51.9 % would be 1,966,470,437
+        with patch("app.scraper.sec_client._get_text", side_effect=_xml_for("13d_altria_abinbev.xml")):
+            row = _parse_holding_filing(ALTRIA, "0000950170-25-016305")
+        assert (row["shares"], row["shares_outstanding"]) == (159121937, 1965328900)
+
+    def test_the_count_is_the_filers_own_block_not_the_first(self):
+        # Berkshire's joint 13G/A on Sirius XM: Buffett's block (124,807,117)
+        # is first, National Indemnity's own states 107,497,736
+        with patch("app.scraper.sec_client._get_text",
+                   side_effect=_xml_for("13ga_berkshire_siriusxm_2025.xml")), \
+             patch("app.scraper.sec_filer.fetch_filer_name", return_value="NATIONAL INDEMNITY CO"):
+            row = _parse_holding_filing("0000070866", "a-1")
+        assert row["shares"] == 107497736
+
+    def test_a_group_member_keeps_the_shares_it_disposes_of(self):
+        # BRC votes the bloc's 1,031,302,286 and disposes of 769,317,631
+        with patch("app.scraper.sec_client._get_text", side_effect=_xml_for("13da_brc_abinbev_2026.xml")):
+            row = _parse_holding_filing(BRC, "0001193125-26-226626")
+        assert (row["stake"], row["shares"]) == (None, 769317631)
+
+    def test_a_lone_filers_sole_and_shared_rows_are_both_its_holding(self):
+        # Altaba's real 2019 13G/A on Alibaba: 32,376,716 sole + 250,938,700
+        # shared = its row 9, 283,315,416 — a 13G is no bloc
+        [holding] = _old_holdings([("SC 13G/A", OLD_OUT, "2019-02-14")])
+        assert holding["shares"] == 283315416
+
+    def test_an_old_cover_of_a_group_member_gives_its_own_rows(self):
+        cover = _fixture("13da_old_brc_ambev.txt").replace(
+            TestFilerSideBlocOldCover.FIRST_DISP, "10 Shared Dispositive Power: 5,000,000,000", 1)
+        [holding] = TestFilerSideBlocOldCover()._rows("SC 13D/A", cover)
+        assert (holding["stake_percent"], holding["shares"]) == (None, 5000000000)
+
+    def test_a_group_member_with_both_rows_keeps_its_sole_row(self):
+        # the shared row is the bloc's: only a filer alone holds both
+        cover = _fixture("13da_old_brc_ambev.txt").replace(
+            TestFilerSideBlocOldCover.FIRST_DISP, "10 Shared Dispositive Power: 5,000,000,000", 1).replace(
+            "9 Sole Dispositive Power: 0", "9 Sole Dispositive Power: 1,000,000,000", 1)
+        [holding] = TestFilerSideBlocOldCover()._rows("SC 13D/A", cover)
+        assert holding["shares"] == 1000000000
+
+    def test_an_exit_states_no_count(self):
+        with patch("app.scraper.sec_client._get_text",
+                   return_value=XML.format(cik="0001555280", name="Zoetis Inc", pct="0")):
+            row = _parse_holding_filing("0002100119", "a-1")
+        assert (row["percent"], row["shares"], row["shares_outstanding"]) == (0.0, None, None)
+
+    def test_a_filing_about_the_filer_has_the_keys_and_no_count(self):
+        with patch("app.scraper.sec_client._get_text", side_effect=_old_docs()):
+            from app.scraper.sec_holdings import _parse_holding_filing_text
+            row = _parse_holding_filing_text(ALTABA, OLD_IN, "ALTABA INC.")
+        assert (row["shares"], row["shares_outstanding"]) == (None, None)
+
+    def test_the_holdings_list_passes_both_on(self):
+        subs = _subs([("SCHEDULE 13G", "a-1", "2026-04-30")])
+        with patch("app.scraper.sec_client._get", return_value=subs), \
+             patch("app.scraper.sec_client._get_text",
+                   return_value=XML.format(cik="0000105770", name="West Pharmaceutical", pct="7.48")):
+            [row] = fetch_filer_holdings("0002100119")
+        assert (row["shares"], row["shares_outstanding"]) == (1099168953, round(1099168953 / 0.0748))

@@ -1964,7 +1964,9 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       shows which reader wrote it (findings item 157: a quarter of the 13D/G edges
       class-less, Mobileye at 101.4 %). When a field is added to one reader, grep the
       other for it; when a field is missing on an edge, open the filing before
-      concluding the source does not state it.
+      concluding the source does not state it. (Again, findings item 176: the share
+      count behind the percentage, on 159 of 663 large holdings — compare the two
+      readers' whole output for one filing, not the one field that was noticed.)
 - [ ] **"Since the document" is not "everything the document does not say" — check the
       filing calendar.** A rule that completes one document with what was filed after
       it assumes the other documents come later. The ownership-table pass read the

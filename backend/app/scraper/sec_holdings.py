@@ -74,6 +74,12 @@ def _parse_holding_filing(filer_cik: str, accession: str,
     stake, voting = percent, None
     if person and percent and sec_13dg_xml._votes_others_shares(person):
         stake, voting = sec_13dg_xml._stake_from_person(xml, person)
+    aggregate = person.get("aggregate") if person else None
+    shares, total = _counts(
+        person or {}, aggregate, percent,
+        sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
+        or sec_13dg_xml._derive_total(aggregate, percent),
+        sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D", len(xml.get("persons") or [])))
 
     return {
         "subject_cik":  sec_client._cik_int(xml["issuer_cik"]).zfill(10),
@@ -88,11 +94,29 @@ def _parse_holding_filing(filer_cik: str, accession: str,
         "percent":      percent,          # row 13 as stated: None unread, 0 an exit
         "stake":        stake,            # the filer's own holding
         "voting":       voting,           # the bloc it votes within, None alone
+        "shares":       shares,           # the count behind the percentage …
+        "shares_outstanding": total,      # … and what it is a percentage of
         "accession":    accession,
         "event_date":   xml.get("event_date"),
         "final_report": xml.get("final_report"),
         "read_from":    READ_FIELD,
     }
+
+
+def _counts(rows: dict, aggregate: int | None, percent: float | None, total: int | None,
+            bloc: bool) -> tuple[int | None, int | None]:
+    """The filer's share count and the total its percentage is of, as the
+    issuer side reads them from the same filing (`sec_13dg._read_structured`,
+    `_read_cover`). The filer side returned neither (findings item 176): of
+    dev's 663 open 13D/G holdings of 10 % or more, 159 stated a percentage and
+    no count — BlackRock's 982,261 shares of MSG Rangers, Toyota's 42,453,831
+    of Pony AI — because the holder's own scrape wrote them, and a stake that
+    cannot be recounted against another total is a number nobody can check.
+
+    None for a statement of no position: an exit states nothing held."""
+    if not percent:
+        return None, None
+    return sec_13dg_xml._shares_held(rows, aggregate, in_group=bloc), total
 
 
 #: The subject company's block on a filing index page: "Alibaba Group Holding
@@ -135,7 +159,8 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
     subject_cik  = m.group(2).zfill(10)
     subject_name = html_lib.unescape(m.group(1).strip())
     row = {"subject_cik": subject_cik, "subject_name": subject_name, "percent": None,
-           "stake": None, "voting": None, "subject_cusip": None, "share_class": None,
+           "stake": None, "voting": None, "shares": None, "shares_outstanding": None,
+           "subject_cusip": None, "share_class": None,
            "accession": accession, "event_date": None,
            "final_report": None, "read_from": READ_FORM}
     if subject_cik == sec_client._cik_int(filer_cik).zfill(10):
@@ -162,10 +187,13 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
     # own stake and bloc, as the issuer side splits an old cover — only for a
     # party to a voting agreement (item 98, see `_votes_others_shares`)
     stake, voting = percent, None
-    if percent and sec_13dg_xml._votes_others_shares(sec_13dg_text._parse_power_rows(cover)):
-        bloc = sec_13dg_text._co_filers_form_a_bloc(form_type or "13D", sec_13dg_text._cover_page_count(text))
+    rows = sec_13dg_text._parse_power_rows(cover)
+    bloc = sec_13dg_text._co_filers_form_a_bloc(form_type or "13D", sec_13dg_text._cover_page_count(text))
+    if percent and sec_13dg_xml._votes_others_shares(rows):
         stake, voting = sec_13dg_text._own_stake_and_voting(cover, percent, document=text, in_group=bloc)
-    row.update(percent=percent, stake=stake, voting=voting,
+    shares, total = _counts(rows, sec_13dg_text._parse_aggregate_from_text(cover), percent,
+                            sec_13dg_text._shares_outstanding(text), bloc)
+    row.update(percent=percent, stake=stake, voting=voting, shares=shares, shares_outstanding=total,
                event_date=sec_13dg_text._parse_event_date_from_text(text),
                final_report=sec_13dg_text._parse_final_report_from_text(text),
                subject_cusip=sec_13dg_text._parse_cusip_from_text(text),
@@ -327,6 +355,9 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
             # (findings item 98: BRC's 52.3 % of AB InBev was written as its stake)
             "stake_percent": parsed.get("stake"),
             "voting_power_pct": parsed.get("voting"),
+            # the count behind the percentage and its total (findings item 176)
+            "shares":        parsed.get("shares"),
+            "shares_outstanding": parsed.get("shares_outstanding"),
             "file_date":     filing["date"],
             "event_date":    parsed.get("event_date"),
             "since":         sec_13dg_text._stake_start(filing["form"], parsed.get("event_date"), filing["date"])[0],

@@ -698,6 +698,22 @@ added to **101.4 %** — a class-less stake counts with the one class that is
 named. With the class read, the two are different securities and no total is
 shown.
 
+**The count too (findings item 176).** The same two paths returned no share
+count and no total either, until 2026-12-01: `shares` and `shares_outstanding`
+came from the issuer side alone, so a holding the HOLDER's scrape wrote had a
+percentage and nothing to recount it with. Of dev's 663 open 13D/G holdings of
+10 % or more, 159 were such — BlackRock's 982,261 shares of MSG Rangers,
+Toyota's 42,453,831 of Pony AI, SoftBank's of Symbotic — every one read from a
+filing that states its rows. `sec_holdings._counts` now gives what
+`sec_13dg` gives for the same filing: the shares the filer disposes of (sole
+and shared for a filer alone, its own rows for a member of a bloc,
+`_shares_held`), and the total the percentage is of (the one the text states,
+else — in the XML — the one row 9 and row 11 imply). A statement of no position
+states no count. Both writers of these rows (`run_scrape_sec_edgar`'s holdings
+loop, `run_sec_holdings`) pass them on. The edge writer keeps an older count
+where a write brings none (`COALESCE`), so before this a newer percentage from
+the filer side could stand beside an older count from the issuer side.
+
 Titles are compared by their **component set** rather than as strings — filers
 describe one security many ways (`Common Stock` vs `Common Stock, par value
 $0.0001 per share`; `Series A Shares ("A Shares"), Series B Shares` vs
