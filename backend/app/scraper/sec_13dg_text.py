@@ -812,6 +812,38 @@ def _same_filer_name(block_name: str, edgar_name: str) -> bool:
     return bool(a) and sorted(a) == sorted(b)
 
 
+def _person_words(name: str) -> list[str]:
+    """A person's name as lower-case words without accents or punctuation."""
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode()
+    return re.findall(r"[a-z]+", plain.lower())
+
+
+def _same_person(a: list[str], b: list[str]) -> bool:
+    """Two spellings of one person: the same full words in any order, and
+    initials that do not contradict — "Robotti Robert" is "Robert E. Robotti",
+    "John A Smith" is not "John B. Smith" (father and son file together)."""
+    full_a, full_b = sorted(w for w in a if len(w) > 1), sorted(w for w in b if len(w) > 1)
+    init_a, init_b = {w for w in a if len(w) == 1}, {w for w in b if len(w) == 1}
+    return len(full_a) >= 2 and full_a == full_b and (init_a <= init_b or init_b <= init_a)
+
+
+def _own_spelling(filer_name: str, written: list[str]) -> str | None:
+    """How the document itself writes the filer, a person (findings item 184).
+
+    EDGAR's record names a person surname first ("ICAHN CARL C"); the cover
+    page of the same filing says "Carl C. Icahn". The one name in `written`
+    that is this person; None when none is, or when two different ones are
+    (which of them is the filer cannot be told)."""
+    words = _person_words(filer_name)
+    found = {n.strip() for n in written if n and _same_person(words, _person_words(n))}
+    exact = {n for n in found if sorted(_person_words(n)) == sorted(words)}
+    for names in (exact, found):
+        if len({tuple(_person_words(n)) for n in names}) == 1:
+            return sorted(names)[0]
+    return None
+
+
 #: Item 5 of a pre-2024 text cover, up to Item 6: "…ceased to be the
 #: beneficial owner of more than five percent…, check the following [X]."
 _ITEM5_TEXT = re.compile(r"Item\s*5\b.{0,80}?(?:5|five)\s*(?:%|percent)\s*or\s*less(.{0,700}?)Item\s*6\b",

@@ -75,6 +75,29 @@ def holder_display_name(raw: str) -> str:
     return " ".join(out)
 
 
+#: words a surname begins with: "von Ahn Luis", "VAN DER MERWE JOHN"
+_SURNAME_PARTICLES = {"VON", "VAN", "DE", "DEL", "DELLA", "DI", "DA", "DOS", "DU",
+                      "LA", "LE", "DER", "DEN", "TER", "ST"}
+
+
+def surname_first_to_natural(name: str) -> str:
+    """A person's name as EDGAR's filer record writes it — surname first,
+    "Icahn Carl C", "Timken Ward J Jr" — in the order it is spoken: "Carl C
+    Icahn", "Ward J Timken Jr" (findings item 184). The words are moved, never
+    respelt; a surname keeps the particles it begins with ("von Ahn Luis" →
+    "Luis von Ahn"). One word, or nothing but a surname, stays as it is."""
+    words = re.sub(r"\s+", " ", name or "").strip().split(" ")
+    suffix = []
+    while len(words) > 1 and words[-1].strip(".,").lower() in _NAME_SUFFIXES:
+        suffix.insert(0, words.pop())
+    cut = 1
+    while cut < len(words) - 1 and words[cut - 1].strip(".,").upper() in _SURNAME_PARTICLES:
+        cut += 1
+    if len(words) < 2:
+        return " ".join(words + suffix)
+    return " ".join(words[cut:] + words[:cut] + suffix)
+
+
 def _normalize_sec_name(raw: str) -> str:
     """
     SEC Form 3/4 stores individual names as 'LAST FIRST [MIDDLE]'.

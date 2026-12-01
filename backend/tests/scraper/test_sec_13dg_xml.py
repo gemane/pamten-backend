@@ -495,3 +495,19 @@ class TestTheSameSharesInBothRows:
             res = sec_13dg.fetch_ownership_filings("Alibaba Group Holding Ltd", "0001577552")
         assert res and res[0]["shares"] == 630_790_344
         assert res[0]["stake_percent"] == 3.3
+
+
+class TestWhoSigned:
+    """findings item 184: the signature is where a structured schedule may
+    write a person as the name is spoken."""
+
+    def test_the_signature_is_read_without_its_mark(self):
+        from app.scraper.sec_13dg_xml import _parse_13dg_xml
+        d = _parse_13dg_xml(_fixture("13ga_vonahn_duolingo_2026.xml"))
+        assert d["persons"][0]["name"] == "Von Ahn Luis"
+        assert d["signatures"] == ["Luis von Ahn"]
+
+    def test_a_schedule_nobody_signed_by_name_has_none(self):
+        from app.scraper.sec_13dg_xml import _parse_13dg_xml
+        raw = _fixture("13ga_vonahn_duolingo_2026.xml").replace("/s/ Luis von Ahn", " /S/ ")
+        assert _parse_13dg_xml(raw)["signatures"] == []

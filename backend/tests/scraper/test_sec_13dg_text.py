@@ -925,3 +925,40 @@ class TestAVotingPactOrAJointFiling:
         from app.scraper import sec_13dg_xml
         raw = _fixture("13da_brc_abinbev_2026.xml")
         assert sec_13dg_xml._parse_13dg_xml(raw)["raw_text"] == raw
+
+
+class TestThePersonAsTheDocumentWritesThem:
+    """findings item 184: the cover page of an older 13D/G, the signature of a
+    structured one, spell the filer as the name is spoken."""
+
+    @pytest.mark.parametrize("filer, written, own", [
+        ("ICAHN CARL C", ["Carl C. Icahn", "Icahn Capital LP"], "Carl C. Icahn"),
+        ("GATES MELINDA FRENCH", ["Melinda French Gates"], "Melinda French Gates"),
+        ("Baudis Pavel", ["Pavel Baudiš"], "Pavel Baudiš"),
+        # an initial more or less is still the same person
+        ("ROBOTTI ROBERT", ["Robert E. Robotti", "Robotti & Company, LLC"], "Robert E. Robotti"),
+        ("Evans Craig E", ["Craig Evans", "Julia Song"], "Craig Evans"),
+        # the exact words win over a looser match
+        ("SMITH JOHN A", ["John Smith", "John A. Smith"], "John A. Smith"),
+    ])
+    def test_the_same_words_in_another_order(self, filer, written, own):
+        from app.scraper.sec_13dg_text import _own_spelling
+        assert _own_spelling(filer, written) == own
+
+    @pytest.mark.parametrize("filer, written", [
+        # a trust carrying his name is not him
+        ("AFFUSO ANTHONY", ["THE ANTHONY AFFUSO & LORRAINE PERKINS AFFUSO REVOCABLE TRUST"]),
+        # another full word: somebody else, or a name nobody can match
+        ("Bradley Thomas Alcott", ["Thomas Bradley"]),
+        # father and son file together — the initials contradict
+        ("SMITH JOHN A", ["John B. Smith"]),
+        # two different spellings fit: which is the filer cannot be told
+        ("SMITH JOHN", ["John A. Smith", "John B. Smith"]),
+        ("VANGUARD GROUP INC", ["The Vanguard Group"]),
+        # a surname and an initial are too little to know a person by
+        ("SMITH J", ["J. Smith"]),
+        ("ICAHN CARL C", []),
+    ])
+    def test_nobody_else_is_taken_for_the_filer(self, filer, written):
+        from app.scraper.sec_13dg_text import _own_spelling
+        assert _own_spelling(filer, written) is None

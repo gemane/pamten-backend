@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 import httpx
 from app import former_names
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
-from app.scraper.mapper import (derive_ownership_type)
+from app.scraper.mapper import derive_ownership_type, has_entity_suffix
 from app.scraper import sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup
 
 log = logging.getLogger(__name__)
@@ -157,6 +157,7 @@ class _Statement:
     read_from: str | None = None
     cover_cusip: str | None = None  # the issuer's CUSIP as the cover states it
     names: list[str] = field(default_factory=list)  # every reporting person of this statement
+    signatures: list[str] = field(default_factory=list)  # who signed a structured schedule
     passive: bool = False  # co-filers who report the same shares (no bloc)
     voting_pact: bool = False  # co-filers who vote each other's shares (item 103)
 
@@ -218,6 +219,7 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
     alone = not sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D",
                                                len(xml.get("persons") or []))
     st.names = [o["name"] for o in xml.get("persons") or [] if o.get("name")]
+    st.signatures = list(xml.get("signatures") or [])
     st.passive = alone
     st.shares = sec_13dg_xml._shares_held(rows, person.get("aggregate"), in_group=not alone)
     st.shares_total = (sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
@@ -285,10 +287,54 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
     return st
 
 
+def _shown_name(inv: dict, st: "_Statement") -> str:
+    """The holder's name as the graph shows it. A company's is the filing's
+    (`sec_lookup.holder_display_name`); a person's is brought to the order it
+    is spoken in (findings item 184): EDGAR's filer record names a person
+    surname first, and both readers hand that name on — the index page of an
+    older filing, the name field of a structured one, which EDGAR fills from
+    the record. 70 of dev's 169 13D/G persons read "Icahn Carl C".
+
+    The filing's own spelling comes first: the cover page of an older filing
+    ("Carl C. Icahn", periods and accents included), the signature of a
+    structured one — the same full words in another order. Where it gives none and Item 8 says the filer is a human
+    being, the record's order is turned (`surname_first_to_natural`) — for a
+    structured filing only when its name field is in the record's order, since
+    many filers type their name as it is spoken. A record that is itself in
+    natural order ("Sergey Brin") and has no spelling beside it comes out
+    turned; one such record in 77 was seen."""
+    raw = inv["investor_name"]
+    name = sec_lookup.holder_display_name(raw)
+    if st.is_individual is False or has_entity_suffix(name):
+        return name
+    words = sec_13dg_text._person_words(raw)
+    # Not the filer's name over again: a structured schedule's own block is
+    # `raw` itself and its signature may be the name field repeated; a cover
+    # nobody could read leaves `st.names` as the filer's name. Neither says
+    # how the person writes it.
+    written = [n for n in (st.signatures if inv.get("xml") else st.names)
+               if sec_13dg_text._person_words(n) != words]
+    own = sec_13dg_text._own_spelling(raw, written)
+    if own:
+        # the document's spelling — unless it drops an initial the record
+        # has ("Craig Evans" for "Evans Craig E"): the initial is what tells
+        # a father from his son, so the record's words stay, in its order
+        if {w for w in words if len(w) == 1} <= set(sec_13dg_text._person_words(own)):
+            return sec_lookup.holder_display_name(own)
+        return sec_lookup.surname_first_to_natural(name)
+    if not st.is_individual:
+        return name
+    if inv.get("xml"):
+        record = sec_filer.fetch_filer_name(inv["investor_cik"]) if inv.get("investor_cik") else None
+        if not record or sec_13dg_text._person_words(record) != words:
+            return name
+    return sec_lookup.surname_first_to_natural(name)
+
+
 def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | None, until: str | None) -> dict:
     """One holder of the issuer, as `fetch_ownership_filings` returns it."""
     return {
-        "investor_name":    sec_lookup.holder_display_name(inv["investor_name"]),
+        "investor_name":    _shown_name(inv, st),
         "investor_cik":     inv["investor_cik"],
         "form_type":        inv["form_type"],
         "file_date":        inv["file_date"],

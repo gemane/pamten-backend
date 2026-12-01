@@ -636,3 +636,88 @@ def test_a_plain_statement_assumes_nothing():
          patch.object(sec_filer, "fetch_former_names", return_value=[]):
         res = sec_13dg.fetch_ownership_filings("Apple Inc", "0000320193")
     assert res[0]["own_conversion"] is False
+
+
+class TestAPersonIsNamedAsTheNameIsSpoken:
+    """findings item 184: EDGAR's record names a person surname first, both
+    readers handed that on, and 70 of dev's 169 13D/G persons read "Icahn
+    Carl C"."""
+
+    @staticmethod
+    def _shown(name, *, names=(), signatures=(), individual=True, xml=False, record=None, monkeypatch=None):
+        from app.scraper import sec_13dg, sec_filer
+        asked = []
+        if monkeypatch:
+            monkeypatch.setattr(sec_filer, "fetch_filer_name", lambda cik: asked.append(cik) or record)
+        st = sec_13dg._Statement(is_individual=individual, names=list(names), signatures=list(signatures))
+        inv = {"investor_name": name, "investor_cik": "0000921669", "xml": {"persons": []} if xml else None}
+        return sec_13dg._shown_name(inv, st), asked
+
+    def test_the_cover_pages_spelling_is_taken(self):
+        shown, _ = self._shown("ICAHN CARL C", names=["Carl C. Icahn", "Icahn Capital LP"])
+        assert shown == "Carl C. Icahn"
+
+    def test_the_cover_is_evidence_even_when_item_8_was_not_read(self):
+        shown, _ = self._shown("Diller Barry", names=["Barry Diller"], individual=None)
+        assert shown == "Barry Diller"
+
+    def test_a_cover_that_drops_an_initial_does_not_cost_the_initial(self):
+        # the initial tells a father from his son
+        shown, _ = self._shown("Evans Craig E", names=["Craig Evans", "Julia Song"], individual=None)
+        assert shown == "Craig E Evans"
+
+    def test_an_unread_cover_is_the_filers_name_over_again_and_says_nothing(self):
+        # `_read_cover` leaves st.names as [the filer] — that is no spelling
+        shown, _ = self._shown("YANG JERRY", names=["YANG JERRY"])
+        assert shown == "Jerry Yang"
+
+    def test_without_a_spelling_the_records_order_is_turned(self):
+        shown, _ = self._shown("LORBERBAUM JEFFREY S")
+        assert shown == "Jeffrey S Lorberbaum"
+
+    def test_nothing_is_turned_on_a_guess_about_what_the_filer_is(self):
+        shown, _ = self._shown("FRENCH CHRISTOPHER E", individual=None)
+        assert shown == "French Christopher E"
+
+    @pytest.mark.parametrize("name, individual", [
+        ("VANGUARD GROUP INC", False), ("Carmignac Gestion", False),
+        # Item 8 misread: a legal form is a company whatever the code says
+        ("PRICE T ROWE ASSOCIATES INC", True),
+    ])
+    def test_a_company_keeps_its_name(self, name, individual):
+        from app.scraper.sec_lookup import holder_display_name
+        shown, _ = self._shown(name, names=["Somebody Else"], individual=individual)
+        assert shown == holder_display_name(name)
+
+    def test_a_filer_item_8_calls_no_individual_is_not_renamed(self):
+        # the cover's other spelling is not asked at all
+        shown, _ = self._shown("ROBOTTI ROBERT", names=["Robert Robotti"], individual=False)
+        assert shown == "Robotti Robert"
+
+    def test_a_structured_schedules_signature_is_taken(self, monkeypatch):
+        shown, asked = self._shown("Von Ahn Luis", names=["Von Ahn Luis"], signatures=["Luis von Ahn"],
+                                   xml=True, monkeypatch=monkeypatch)
+        assert shown == "Luis von Ahn" and asked == []
+
+    def test_a_name_field_in_the_records_order_is_turned(self, monkeypatch):
+        # signed by an attorney, or with the name field repeated
+        shown, asked = self._shown("Zhang Xiaofan", names=["Zhang Xiaofan"], signatures=["Zhang Xiaofan"],
+                                   xml=True, record="Zhang Xiaofan", monkeypatch=monkeypatch)
+        assert shown == "Xiaofan Zhang" and asked == ["0000921669"]
+        shown, _ = self._shown("COOPERMAN LEON G", signatures=["Edward Levy"], xml=True,
+                               record="COOPERMAN LEON G", monkeypatch=monkeypatch)
+        assert shown == "Leon G Cooperman"
+
+    @pytest.mark.parametrize("record", ["HELU CARLOS SLIM", None])
+    def test_a_name_the_filer_typed_as_it_is_spoken_stays(self, monkeypatch, record):
+        # not the record's order — or no record to compare with
+        shown, _ = self._shown("Carlos Slim Helu", names=["Carlos Slim Helu"], xml=True,
+                               record=record, monkeypatch=monkeypatch)
+        assert shown == "Carlos Slim Helu"
+
+    def test_the_holding_carries_the_shown_name(self):
+        from app.scraper import sec_13dg
+        st = sec_13dg._Statement(is_individual=True, names=["Carl C. Icahn"])
+        inv = {"investor_name": "ICAHN CARL C", "investor_cik": "0000921669", "xml": None,
+               "form_type": "SC 13D", "file_date": "2008-01-01"}
+        assert sec_13dg._holding(inv, st, None, None, None)["investor_name"] == "Carl C. Icahn"

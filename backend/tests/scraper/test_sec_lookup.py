@@ -574,3 +574,36 @@ class TestHolderDisplayName:
     def test_a_name_wholly_in_capitals_is_brought_to_ordinary_casing(self, raw, shown):
         from app.scraper.sec_lookup import holder_display_name
         assert holder_display_name(raw) == shown
+
+
+class TestSurnameFirstToNatural:
+    """findings item 184: EDGAR's record names a person surname first."""
+
+    @pytest.mark.parametrize("record, spoken", [
+        ("Icahn Carl C", "Carl C Icahn"),
+        ("Diller Barry", "Barry Diller"),
+        ("Gates Melinda French", "Melinda French Gates"),
+        ("Zyuzin Kirill I.", "Kirill I. Zyuzin"),
+        # what follows the name stays behind it
+        ("Timken Ward J Jr", "Ward J Timken Jr"),
+        ("Stafford John S III", "John S Stafford III"),
+        ("Bos Peter H. Jr.", "Peter H. Bos Jr."),
+        # a surname keeps the particles it begins with
+        ("von Ahn Luis", "Luis von Ahn"),
+        ("Van Der Merwe John", "John Van Der Merwe"),
+        ("  Fine   W  Morris ", "W Morris Fine"),
+    ])
+    def test_the_surname_goes_last(self, record, spoken):
+        from app.scraper.sec_lookup import surname_first_to_natural
+        assert surname_first_to_natural(record) == spoken
+
+    @pytest.mark.parametrize("name, kept", [
+        ("Cher", "Cher"), ("", ""),
+        # a lone surname with what follows it
+        ("Smith Jr", "Smith Jr"),
+        # a particle that IS the surname, with one given name
+        ("Le Minh", "Minh Le"),
+    ])
+    def test_a_name_with_nothing_to_move_stays(self, name, kept):
+        from app.scraper.sec_lookup import surname_first_to_natural
+        assert surname_first_to_natural(name) == kept
