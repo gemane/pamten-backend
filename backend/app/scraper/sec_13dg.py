@@ -17,7 +17,7 @@ import httpx
 from app import former_names
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
 from app.scraper.mapper import (derive_ownership_type)
-from app.scraper import sec_13dg_text, sec_13dg_xml, sec_client, sec_filer
+from app.scraper import sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup
 
 log = logging.getLogger(__name__)
 
@@ -288,7 +288,7 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
 def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | None, until: str | None) -> dict:
     """One holder of the issuer, as `fetch_ownership_filings` returns it."""
     return {
-        "investor_name":    inv["investor_name"].title(),
+        "investor_name":    sec_lookup.holder_display_name(inv["investor_name"]),
         "investor_cik":     inv["investor_cik"],
         "form_type":        inv["form_type"],
         "file_date":        inv["file_date"],

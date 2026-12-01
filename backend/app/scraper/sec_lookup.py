@@ -33,6 +33,48 @@ _tickers_cache: dict | None = None
 
 # ── Name helpers ──────────────────────────────────────────────────────────────
 
+#: Legal forms that are initials, kept in capitals when an ALL-CAPS name is
+#: brought to ordinary casing; "Inc", "Corp", "Ltd", "Co" are words and are not.
+_FORM_INITIALS = {"LLC", "L.L.C.", "LP", "L.P.", "LLP", "L.L.P.", "LLLP", "PLLC", "PLC", "GP", "N.A.", "S.A.",
+                  "N.V.", "B.V.", "P.C.", "S.P.A.", "USA", "US", "U.S.", "UK"}
+#: The same, where the letters are also a word or a syllable: only as the
+#: name's last word ("UBS AG", "BANK OF AMERICA NA", not "SA" in a name's middle).
+_FORM_INITIALS_LAST = {"NA", "SA", "AG", "NV", "BV", "SE", "PC", "KG", "AB", "AS", "OY"}
+_ROMAN = re.compile(r"^(?=[IVX])X{0,2}(?:IX|IV|V?I{0,3})$")
+_WORD = re.compile(r"[^\W\d_]+")
+_POSSESSIVE = re.compile(r"(?<=['’])S\b")
+
+
+def holder_display_name(raw: str) -> str:
+    """A 13D/G filer's name as the graph shows it (findings item 182).
+
+    A name the filing writes in ordinary casing is kept as written: `.title()`
+    on every name turned "Sr One Capital Management, LLC" into "… Llc" and
+    "NEA 18 Venture Growth Equity, L.P." into "Nea 18 …", while the same
+    filer named as a group's member kept its spelling — two names for one
+    node, and the first filing read chose. Only a name wholly in capitals
+    ("VANGUARD GROUP INC", EDGAR's older conformed names) is brought to
+    ordinary casing, word by word, and there the initials of a legal form and
+    a roman numeral stay as they are: "NGP XI US HOLDINGS, L.P." → "Ngp XI US
+    Holdings, L.P.". What an all-capitals name's other initials stand for
+    (NGP) cannot be told from the name.
+    """
+    name = re.sub(r"\s+", " ", raw or "").strip()
+    if not name or any(c.islower() for c in name):
+        return name
+    words = name.split(" ")
+    out = []
+    for i, word in enumerate(words):
+        bare = word.strip(",;()")
+        if (bare in _FORM_INITIALS or _ROMAN.match(bare)
+                or (i == len(words) - 1 and i > 0 and bare in _FORM_INITIALS_LAST)):
+            out.append(word)
+        else:
+            # each run of letters ("O'NEIL" → "O'Neil"), but not a possessive's s ("MCDONALD'S")
+            out.append(_POSSESSIVE.sub("s", _WORD.sub(lambda m: m.group(0).capitalize(), word)))
+    return " ".join(out)
+
+
 def _normalize_sec_name(raw: str) -> str:
     """
     SEC Form 3/4 stores individual names as 'LAST FIRST [MIDDLE]'.

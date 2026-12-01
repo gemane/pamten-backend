@@ -201,7 +201,7 @@ class TestIssuerVerification:
         names = [r["investor_name"] for r in results]
         assert "Embraer Aircraft Holding, Inc." not in str(names), \
             "the Eve Holding filing leaked through as an owner of Embraer"
-        assert names == ["Blackrock Inc."], \
+        assert names == ["BlackRock Inc."], \
             "the company's own agent-filed 13D leaked through as an owner of itself"
         assert results[0]["stake_percent"] == 5.7
         assert results[0]["is_individual"] is False
