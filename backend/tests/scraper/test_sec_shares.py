@@ -391,3 +391,61 @@ class TestDepositaryShares:
         other = sec_shares.SharesOutstanding(112.0, "2025-12-31", {"A": 100.0, "B": 12.0}, underlying=True,
                                              foreign=True, ads_ratios=(("2026-03-27", 1.0, ""),))
         assert stake_for({"ADSs": 5.0}, other)["shares_outstanding"] is None
+
+
+class Test13FPositions:
+    """findings item 179: TSMC's 13F holders of ADSs stood over its count of
+    shares — five to an ADS — because only a 20-F COVER's count was refused."""
+
+    TSMC = dict(total=25_932_524_521.0, as_of="2025-12-31", by_class={})
+
+    def _detail(self, ratios=(("2026-04-16", 5.0, ""),), **kw):
+        from app.scraper import sec_shares
+        return sec_shares.SharesOutstanding(**{**self.TSMC, "foreign": True, "ads_ratios": tuple(ratios), **kw})
+
+    def _pos(self, receipt, title="SPONSORED ADS", period="2026-09-30"):
+        return {"shares": 1_000_000, "share_class": title, "period": period, "receipt": receipt}
+
+    def test_a_receipt_position_is_divided_by_the_receipts(self):
+        from app.scraper import sec_shares
+        assert sec_shares.total_for_13f(self._detail(), self._pos(True)) == 25_932_524_521.0 / 5
+
+    def test_a_position_in_the_share_itself_keeps_the_total(self):
+        from app.scraper import sec_shares
+        assert sec_shares.total_for_13f(self._detail(), self._pos(False, "COM")) == 25_932_524_521.0
+
+    def test_the_ratio_is_the_one_of_the_positions_quarter(self):
+        from app.scraper import sec_shares
+        d = self._detail(ratios=(("2026-03-30", 4.0, ""), ("2026-10-30", 1.0, "")))
+        assert sec_shares.total_for_13f(d, self._pos(True, period="2026-06-30")) == 25_932_524_521.0 / 4
+        assert sec_shares.total_for_13f(d, self._pos(True, period="2026-12-31")) == 25_932_524_521.0
+
+    def test_without_a_stated_ratio_a_receipt_has_no_denominator(self):
+        from app.scraper import sec_shares
+        assert sec_shares.total_for_13f(self._detail(ratios=()), self._pos(True)) is None
+        # the share itself is measured: Spotify lists its shares, no receipt
+        assert sec_shares.total_for_13f(self._detail(ratios=()), self._pos(False, "SHS")) == 25_932_524_521.0
+
+    @pytest.mark.parametrize("title", ["SPON ADR PFD", "SP ADR REP PREF", "ADR Preferred"])
+    def test_a_receipt_on_the_preferred_share_has_none(self, title):
+        from app.scraper import sec_shares
+        assert sec_shares.total_for_13f(self._detail(), self._pos(True, title)) is None
+
+    def test_a_covers_count_divides_receipts_only(self):
+        from app.scraper import sec_shares
+        cover = self._detail(underlying=True)
+        assert sec_shares.total_for_13f(cover, self._pos(True)) == 25_932_524_521.0 / 5
+        assert sec_shares.total_for_13f(cover, self._pos(False, "COM")) is None
+
+    def test_the_deposited_class_is_the_one_divided(self):
+        from app.scraper import sec_shares
+        d = self._detail(ratios=(("2026-04-16", 20.0, "B"),), by_class={"B": 60_000.0, "A": 400.0}, total=60_400.0)
+        assert sec_shares.total_for_13f(d, self._pos(True)) == 3_000.0
+
+    def test_a_domestic_issuer_is_divided_as_before(self):
+        from app.scraper import sec_shares
+        home = sec_shares.SharesOutstanding(1_000_000.0, "2026-09-30", {})
+        assert sec_shares.total_for_13f(home, self._pos(True, "DEP SHS")) == 1_000_000.0
+        assert sec_shares.total_for_13f(home, self._pos(False, "COM")) == 1_000_000.0
+        assert sec_shares.total_for_13f(None, self._pos(True)) is None
+

@@ -103,6 +103,44 @@ def unbundled_total(detail: "SharesOutstanding | None") -> float | None:
     return detail.total if detail and not detail.underlying else None
 
 
+def receipts_outstanding(detail: "SharesOutstanding", on: str | None = None) -> float | None:
+    """How many depositary shares the issuer's share count makes: the count of
+    the deposited class divided by the ratio in force on `on`. None without a
+    stated ratio (findings items 173, 179)."""
+    stated = detail.ads_ratio(on)
+    if not stated:
+        return None
+    ratio, cls = stated
+    shares = detail.by_class.get(cls) if detail.by_class else detail.total
+    return shares / ratio if shares and ratio else None
+
+
+#: A receipt on the preferred share (Petrobras's "SPON ADR PFD") is not a part
+#: of the common shares counted.
+_PREFERRED_TITLE = re.compile(r"prefer|\bpfd\b|\bpref\b", re.I)
+
+
+def total_for_13f(detail: "SharesOutstanding | None", holding: dict) -> float | None:
+    """What one 13F position (`sec_13f.fetch_13f_holders`) is divided by.
+
+    A 13F row names no class the issuer's counts could be matched to, so it
+    gets the issuer's total — except at a 20-F filer, whose count is of shares
+    while the position is usually in depositary receipts (`holding["receipt"]`):
+    that one is divided by the receipts the shares make, at the ratio of the
+    position's quarter, and by nothing when the issuer states no ratio or the
+    receipt is on its preferred share. TSMC's 13F holders of ADSs stood over
+    25,932,524,521 shares, a fifth of their stake (findings item 179). A
+    position in the share itself keeps the total, as a domestic issuer's does;
+    never a 20-F cover's count (`unbundled_total`)."""
+    if detail is None:
+        return None
+    if (detail.foreign or detail.underlying) and holding.get("receipt"):
+        if _PREFERRED_TITLE.search(holding.get("share_class") or ""):
+            return None
+        return receipts_outstanding(detail, holding.get("period"))
+    return unbundled_total(detail)
+
+
 def fetch_shares_outstanding_detail(cik: str, on: str | None = None,
                                     f6: dict | None = None) -> "SharesOutstanding | None":
     """

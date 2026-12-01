@@ -692,3 +692,62 @@ class TestShortForm:
         assert _short_form("4") == "4"
         assert _short_form(None) is None
         assert _short_form("") is None
+
+
+def _table(*rows):
+    body = "".join(
+        f"<infoTable><nameOfIssuer>{issuer}</nameOfIssuer><titleOfClass>{title}</titleOfClass>"
+        f"<cusip>{cusip}</cusip><value>1</value><shrsOrPrnAmt><sshPrnamt>{n}</sshPrnamt>"
+        f"<sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt></infoTable>" for issuer, title, cusip, n in rows)
+    return f'<informationTable xmlns="http://www.sec.gov/edgar/document/thirteenf/informationtable">{body}</informationTable>'
+
+
+class TestReceiptPositions:
+    """findings item 179: which 13F positions are in depositary receipts. The
+    rows are the ones TSMC's and Toyota's filers really write."""
+
+    TSM = "TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD"
+
+    def _holders(self, tables: dict):
+        hits, docs = [], {}
+        for i, (cik, rows) in enumerate(tables.items()):
+            acc = f"000{cik}-26-00000{i}"
+            d = f"{cik}/{acc.replace('-', '')}"
+            hits.append(_fts_hit(acc, cik, f"Filer {cik}", "2026-11-10"))
+            docs[f"{d}/index"] = ["infotable.xml"]
+            docs[f"{d}/infotable.xml"] = _table(*rows)
+        g, t = _serve_13f(hits, docs)
+        with g, t:
+            out = fetch_13f_holders(self.TSM, known_names=[self.TSM], cusips=["874039100"])
+        return {(h["filer_cik"], h["share_class"]): h["receipt"] for h in out["holders"]}
+
+    def test_the_title_names_a_receipt(self):
+        got = self._holders({"1111111": [(self.TSM, "SPONSORED ADS", "874039100", 10)]})
+        assert got == {("1111111", "SPONSORED ADS"): True}
+
+    def test_a_cusip_another_filer_titles_as_a_receipt_marks_a_row_titled_com(self):
+        # two of ten Toyota rows: "Com" over the ADR's CUSIP
+        got = self._holders({"1111111": [(self.TSM, "ADS", "874039100", 10)],
+                             "2222222": [(self.TSM, "COM", "874039100", 20)]})
+        assert got == {("1111111", "ADS"): True, ("2222222", "COM"): True}
+
+    def test_the_share_itself_is_no_receipt(self):
+        # one TSMC filer holds the Taiwan share: 'COM', Y84629107
+        got = self._holders({"1111111": [(self.TSM, "SPONSORED ADS", "874039100", 10)],
+                             "2222222": [("TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD", "COM", "Y84629107", 20)]})
+        assert got == {("1111111", "SPONSORED ADS"): True, ("2222222", "COM"): False}
+
+    def test_a_row_without_a_usable_cusip_goes_by_its_own_title(self):
+        got = self._holders({"1111111": [(self.TSM, "SPONSORED ADR", "N/A", 10)],
+                             "2222222": [(self.TSM, "ORD", "N/A", 20)]})
+        assert got == {("1111111", "SPONSORED ADR"): True, ("2222222", "ORD"): False}
+
+    @pytest.mark.parametrize("title, receipt", [
+        ("SPONSORED ADR", True), ("SPON ADR", True), ("ADR", True), ("AMERICAN DEP SHS", True),
+        ("DEPOSITARY RECEIPTS", True), ("GDR", True), ("Depository Receipt", True),
+        ("COM", False), ("SHS", False), ("CL A", False), ("ORD", False), ("CLASS A COM STK", False),
+        ("ADSK COM", False), ("SPONS ADR", True), ("SPONSORED", True)])
+    def test_titles(self, title, receipt):
+        from app.scraper.sec_13f import _RECEIPT_TITLE
+        assert bool(_RECEIPT_TITLE.search(title)) is receipt
+

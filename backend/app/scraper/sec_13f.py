@@ -330,6 +330,13 @@ def _valid_cusip(raw: str | None) -> str | None:
     return c if len(c) == 9 and c.isalnum() else None
 
 
+#: A 13F row's `titleOfClass` that names a depositary receipt: "SPONSORED ADS",
+#: "ADR", "SPON ADR", "AMERICAN DEP SHS", "DEPOSITARY RECEIPTS". Filing agents
+#: type it freely — two of ten Toyota rows say "Com" over the ADR's CUSIP — so
+#: the title marks the CUSIP, and the CUSIP marks every row (`fetch_13f_holders`).
+_RECEIPT_TITLE = re.compile(r"\b(?:ADS|ADR|GDS|GDR)S?\b|\bSPON|DEPOSIT[AO]R|\bDEP\.?\s+(?:SH|RC|REC)", re.I)
+
+
 def _13f_rows(info_xml: str) -> list[dict]:
     """The information table as dicts; share rows only (PRN = debt principal)."""
     try:
@@ -450,6 +457,7 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
     # name; the most-reported CUSIP is returned for stamping.
     cusip_counts: dict[str, int] = {}
     cusip_filers: dict[str, set] = {}
+    receipt_cusips: set[str] = set()
     for f in filings:
         info, primary = _13f_documents(f["filer_cik"], f["accession"])
         if not info:
@@ -477,9 +485,13 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
             if row["cusip"]:
                 cusip_counts[row["cusip"]] = cusip_counts.get(row["cusip"], 0) + 1
                 cusip_filers.setdefault(row["cusip"], set()).add(f["filer_cik"])
-            agg = by_class.setdefault(row["class"] or "", {"shares": 0, "value": 0})
+                if _RECEIPT_TITLE.search(row["class"] or ""):
+                    receipt_cusips.add(row["cusip"])
+            agg = by_class.setdefault(row["class"] or "", {"shares": 0, "value": 0, "cusips": set()})
             agg["shares"] += row["shares"] or 0
             agg["value"] += row["value"] or 0
+            if row["cusip"]:
+                agg["cusips"].add(row["cusip"])
         for share_class, agg in by_class.items():
             if not agg["shares"]:
                 continue
@@ -489,10 +501,18 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
                 "shares":      agg["shares"],
                 "value_usd":   agg["value"] or None,
                 "share_class": share_class or None,
+                "_cusips":     agg["cusips"],
                 "period":      period or f["file_date"],
                 "source_url":  sec_client._filing_index_url(f["filer_cik"], f["accession"]),
             })
             period_seen = period_seen or period
+    # Which positions are in depositary receipts, not shares (findings item
+    # 179): the caller divides those by a count of receipts. TSMC's filers hold
+    # the ADS (874039100, five shares each) and, one of them, the Taiwan share
+    # itself (Y84629107, "COM") — so it is told per position, by the CUSIP any
+    # filer titles as a receipt, else by the position's own title.
+    for h in holders:
+        h["receipt"] = bool(h.pop("_cusips") & receipt_cusips) or bool(_RECEIPT_TITLE.search(h["share_class"] or ""))
     # A cusip is believed only when INDEPENDENT filers corroborate it: three
     # distinct managers labelling the same security with the company's name.
     # One filer's typo (a mislabelled Zebra row) must not join the union —

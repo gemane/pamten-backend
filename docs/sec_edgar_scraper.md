@@ -1358,6 +1358,20 @@ The rules the implementation lives by (`fetch_13f_holders` / `run_sec_13f`):
   matches: Inter & Co tags its two classes "ordinary" and "preference" while
   its Form 4s say "Class A", so those holdings stay counts. An issuer with no
   cover at all keeps honest counts and no percentage.
+- **A 13F position in depositary receipts is measured in receipts**
+  (`sec_shares.total_for_13f`, findings item 179). A 20-F filer's count is of
+  shares whichever way it was read, and its 13F holders mostly hold the ADS:
+  TSMC's stood over 25,932,524,521 shares, five to an ADS, a fifth of their
+  stake. Which positions are receipts is told per position
+  (`fetch_13f_holders` → `receipt`): by the CUSIP any filer's row titles as a
+  receipt ("SPONSORED ADS", "ADR", "AMERICAN DEP SHS" — two of ten Toyota rows
+  say "Com" over the ADR's CUSIP), else by the position's own title. One TSMC
+  filer holds the Taiwan share itself (Y84629107), and that one keeps the
+  share count. A receipt position is divided by the deposited class's count ÷
+  the ratio of its quarter; by nothing when the issuer states no ratio or the
+  receipt is on the preferred share ("SPON ADR PFD"). A domestic issuer's
+  positions are divided by its total as before, and a 20-F **cover's** count
+  still divides nothing but receipts.
 - **A holding in depositary shares is measured through the issuer's stated
   ratio** (`sec_ads.py`, findings item 173). The concept API serves a 20-F's
   share count like a 10-K's — TSMC, Embraer, Toyota, América Móvil never
