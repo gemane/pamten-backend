@@ -723,6 +723,53 @@ class TestAPersonIsNamedAsTheNameIsSpoken:
         assert sec_13dg._holding(inv, st, None, None, None)["investor_name"] == "Carl C. Icahn"
 
 
+class TestATaggedRecordIsNotTurned:
+    """findings item 189: 'SANDS RICHARD ET AL' is the number Richard Sands
+    files his family's joint 13Ds under (Constellation Brands, 13D/A
+    0001193125-23-143646); its cover page is his, Item 8 says IN, and the
+    record was turned with the tag inside it. 'AMERICA MOVIL SAB DE CV/'
+    (13D/A 0000903423-07-000149) was read with the Slim family's IN."""
+
+    _shown = staticmethod(TestAPersonIsNamedAsTheNameIsSpoken._shown)
+
+    @pytest.mark.parametrize("record, names, shown", [
+        ("SANDS RICHARD ET AL", ["Richard Sands", "Robert Sands", "Abigail Bennett"], "Sands Richard Et Al"),
+        ("AMERICA MOVIL SAB DE CV/", [], "America Movil Sab De Cv/"),
+        ("Smith John Et Al.", [], "Smith John Et Al."),
+        ("SMITH JOHN /FA/", ["John Smith"], "Smith John /Fa/"),
+    ])
+    def test_the_record_stays_as_edgar_writes_it(self, record, names, shown):
+        assert self._shown(record, names=names or [record])[0] == shown
+
+    def test_a_structured_filer_is_not_even_asked_about(self, monkeypatch):
+        shown, asked = self._shown("Sands Richard Et Al", xml=True, record="SANDS RICHARD ET AL",
+                                   monkeypatch=monkeypatch)
+        assert shown == "Sands Richard Et Al" and asked == []
+
+    @pytest.mark.parametrize("record, shown", [
+        ("TIMKEN WARD J JR", "Ward J Timken Jr"),          # a suffix is part of the name
+        ("Sandal Peter", "Peter Sandal"),                  # "al" inside a word
+        ("ALVAREZ ET", "Et Alvarez"),                      # not the tag: no "AL" after it
+        ("BARNET AL", "Al Barnet"),                        # a surname ending in "et"
+    ])
+    def test_a_name_without_a_tag_is_turned_as_before(self, record, shown):
+        assert self._shown(record, names=[record])[0] == shown
+
+    def test_a_co_filers_block_with_a_tag_stays(self, monkeypatch):
+        named = TestACoFilerIsNamedAsTheNameIsSpoken._named
+        assert named(monkeypatch, "Sands Richard Et Al", record="SANDS RICHARD ET AL") == ("Sands Richard Et Al", [])
+        assert named(monkeypatch, "Smith John /FA/", record="SMITH JOHN /FA/") == ("Smith John /FA/", [])
+
+    @pytest.mark.parametrize("name, tagged", [
+        ("SANDS RICHARD ET AL", True), ("Tudor Investment Corp Et Al", True), ("X ET  AL.", True),
+        ("BAMCO INC /NY/", True), ("YACKTMAN ASSET MANAGEMENT CO/IL", True),
+        ("ET AL HOLDINGS", False), ("Icahn Carl C", False), ("sands richard et al", True), ("Metal Al", False), ("", False), (None, False),
+    ])
+    def test_the_tags(self, name, tagged):
+        from app.scraper.sec_lookup import is_tagged_record
+        assert is_tagged_record(name) is tagged
+
+
 class TestACoFilerIsNamedAsTheNameIsSpoken:
     """findings item 187: a co-filer's block of a structured schedule is often
     filled with EDGAR's record name, surname first — 25 of the 103 blocks with

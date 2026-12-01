@@ -1415,6 +1415,17 @@ The rules the implementation lives by (`fetch_13f_holders` / `run_sec_13f`):
   Known limit: a record that is itself in natural order ("Sergey Brin") with
   no spelling beside it comes out turned — one in 77 on dev. The node keeps
   the name its first writer gave it.
+  A record carrying one of EDGAR's tags is never turned
+  (`sec_lookup.is_tagged_record`, findings item 189): "ET AL" after the lead
+  filer of a group, and the slash tags ("/NY/", "CO/IL", "/ADR"). The tag is
+  not part of a name and was moved with the given names: 'SANDS RICHARD ET
+  AL' — the number Richard Sands files his family's joint 13Ds under, beside
+  the one of his Form 4s — came out "Richard Et Al Sands", and 'AMERICA MOVIL
+  SAB DE CV/', read with another reporting person's type code, "Movil Sab De
+  Cv/ America". Such a record stays as EDGAR writes it, for filers and
+  co-filers alike; what the node is (person or company) is not decided here.
+  "ET AL" marks the lead filer's own number, not a separate group: 426
+  numbers in EDGAR's name list have such a record, Carl Icahn's once did.
 - **A co-filer who is a person is named the same way, where EDGAR knows them**
   (`sec_13dg._member_name`, findings item 187). In the 112 structured group
   filings behind dev's groups, 159 co-filer blocks are coded as individuals:
