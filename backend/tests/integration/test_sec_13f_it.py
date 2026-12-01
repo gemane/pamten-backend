@@ -44,7 +44,7 @@ def _company(it_db, cusip=None):
 def _run(it_db, holders=None, outstanding=13_100_000_000, force=False):
     with patch("app.scraper.sec_13f.fetch_13f_holders",
                return_value=holders if holders is not None else HOLDERS) as fetched, \
-         patch("app.scraper.sec_shares.fetch_shares_outstanding",
+         patch("app.scraper.sec_shares.fetch_shares_outstanding_detail",
                return_value=outstanding) as outs, \
          patch.object(runner.settings, "SCRAPER_ENABLED", True), \
          patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
@@ -120,7 +120,7 @@ def test_first_run_does_a_cusip_second_pass_and_merges_new_filers(it_db):
     ]}
     with patch("app.scraper.sec_13f.fetch_13f_holders",
                side_effect=[HOLDERS, second]) as fetched, \
-         patch("app.scraper.sec_shares.fetch_shares_outstanding",
+         patch("app.scraper.sec_shares.fetch_shares_outstanding_detail",
                return_value=13_100_000_000), \
          patch.object(runner.settings, "SCRAPER_ENABLED", True), \
          patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
@@ -147,7 +147,7 @@ def test_a_second_cusip_joins_the_union_and_future_searches(it_db):
     both = dict(HOLDERS, cusips_seen=["69608A108", "84615Q103"])
     with patch("app.scraper.sec_13f.fetch_13f_holders",
                side_effect=[both, HOLDERS]) as fetched, \
-         patch("app.scraper.sec_shares.fetch_shares_outstanding",
+         patch("app.scraper.sec_shares.fetch_shares_outstanding_detail",
                return_value=13_100_000_000), \
          patch.object(runner.settings, "SCRAPER_ENABLED", True), \
          patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
@@ -335,7 +335,7 @@ def test_an_explicit_window_wins_over_the_refresh_shrink(it_db):
     _run(it_db)                                            # stamps last-run = now
     with patch("app.scraper.sec_13f.fetch_13f_holders",
                return_value=HOLDERS) as fetched, \
-         patch("app.scraper.sec_shares.fetch_shares_outstanding",
+         patch("app.scraper.sec_shares.fetch_shares_outstanding_detail",
                return_value=13_100_000_000), \
          patch.object(runner.settings, "SCRAPER_ENABLED", True), \
          patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
@@ -369,7 +369,7 @@ def test_a_graph_known_filer_outside_the_relevance_sweep_lands(it_db):
     giga = _fts_hit(GIGA_ACC, "1713833", "Gigafund Management Company, LLC", "2026-08-12")
     g, t, searches = _serve_by_cik(small, [giga], {**docs, **_giga_docs()})
     with g, t, \
-         patch("app.scraper.sec_shares.fetch_shares_outstanding", return_value=13_100_000_000), \
+         patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", return_value=13_100_000_000), \
          patch.object(runner.settings, "SCRAPER_ENABLED", True), \
          patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
         res = runner_sec_filings.run_sec_13f("SpaceX", limit=2)
@@ -378,3 +378,24 @@ def test_a_graph_known_filer_outside_the_relevance_sweep_lands(it_db):
         "MATCH (a:Entity)-[:OWNS]->(:Entity {id:'sx'}) RETURN a.id AS id")}
     assert "giga" in owners
     assert res["priority_found"] == 1 and res["filings_fetched"] == 3
+
+
+def test_a_foreign_issuers_receipt_position_is_divided_by_the_receipts(it_db):
+    """findings item 179: TSMC's count is of shares, five to an ADS. A position
+    in ADSs is measured in ADSs; one in the share itself in shares."""
+    from app.scraper.sec_shares import SharesOutstanding
+    _company(it_db)
+    tsmc = SharesOutstanding(25_932_524_521.0, "2025-12-31", {}, foreign=True,
+                             ads_ratios=(("2026-04-16", 5.0, ""),))
+    holders = {**HOLDERS, "holders": [
+        {**HOLDERS["holders"][0], "shares": 51_865_049, "share_class": "SPONSORED ADS", "receipt": True},
+        {**HOLDERS["holders"][1], "shares": 259_325_245, "share_class": "COM", "receipt": False}]}
+    res, _, _ = _run(it_db, holders=holders, outstanding=tsmc)
+    assert res["status"] == "ok"
+    got = {r["cls"]: r for r in it_db.run_command(
+        "MATCH (f:Entity)-[r:OWNS]->(c:Entity {id:'sx'}) "
+        "RETURN r.share_class AS cls, r.stake_percent AS pct, r.shares_outstanding AS so")}
+    assert got["SPONSORED ADS"]["so"] == pytest.approx(25_932_524_521.0 / 5)
+    assert got["SPONSORED ADS"]["pct"] == pytest.approx(1.0, abs=0.001)      # not 0.2
+    assert got["COM"]["so"] == 25_932_524_521.0
+    assert got["COM"]["pct"] == pytest.approx(1.0, abs=0.001)

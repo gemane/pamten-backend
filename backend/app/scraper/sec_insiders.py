@@ -955,12 +955,7 @@ def _receipts_outstanding(title: str, detail: "sec_shares.SharesOutstanding", on
     for any other bundle (findings item 173)."""
     if not _RECEIPT.search(title) or _NOT_THE_COMMON_RECEIPT.search(title):
         return None
-    stated = detail.ads_ratio(on)
-    if not stated:
-        return None
-    ratio, cls = stated
-    shares = detail.by_class.get(cls) if detail.by_class else detail.total
-    return shares / ratio if shares and ratio else None
+    return sec_shares.receipts_outstanding(detail, on)
 
 
 def stake_for(holdings: dict[str, float],

@@ -287,6 +287,13 @@ parser. Anything that does not map is either a new property (document it) or noi
       that names the preferred share was divided by the common shares, the only count
       read (findings item 180: Petrobras's "Preferred Shares"); where no count of that
       security exists, the row keeps its number and gets no percent.
+- [ ] **When a guard is keyed on HOW a value was read, check the other ways of reading
+      it.** The 13F path refused a foreign issuer's share count only when it came from
+      the 20-F cover (`underlying`); the same count served by the XBRL concept API passed
+      whole, and TSMC's ADS holders were understated five times (findings item 179).
+      And sample the real rows before choosing the rule: "every 13F row of an ADR issuer
+      is the ADR" was the plan until one of TSMC's eight sampled filers turned out to
+      hold the Taiwan share itself — so the rule goes by each row's CUSIP and title.
 - [ ] **A conversion factor is a dated fact of its own: find where the issuer states it,
       and expect it to change.** A depositary share stands for N shares, and a holding in
       one divided by a count of the other is wrong by N (findings item 173: Embraer's

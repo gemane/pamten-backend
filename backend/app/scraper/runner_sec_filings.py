@@ -785,7 +785,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
     from app.scraper.sec_13f import (_13F_WINDOW_DAYS, fetch_13f_holders, latest_13f_deadline,
                                      next_13f_deadline)
     from app.scraper.sec_client import _cik10
-    from app.scraper.sec_shares import fetch_shares_outstanding
+    from app.scraper import sec_shares
     from app.scraper.sec_writer import mark_13f_stale
 
     entity = resolve_best_entity(company, None)
@@ -857,9 +857,13 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         # 404s an unpadded CIK. A company with no XBRL (SpaceX is private)
         # yields None and every stake stays a share count without a percentage
         # — which is honest, and the UI shows the counts.
-        outstanding = None
+        # A 20-F filer's count is of shares; a position in its depositary
+        # receipts is divided by the receipts they make (`total_for_13f`,
+        # findings item 179), so the denominator is per position.
+        detail = None
         if entity.get("sec_cik"):
-            outstanding = fetch_shares_outstanding(_cik10(entity["sec_cik"]))
+            detail = sec_shares._as_detail(sec_shares.fetch_shares_outstanding_detail(_cik10(entity["sec_cik"])))
+        outstanding = sec_shares.unbundled_total(detail)
 
         # Union-stamp every CUSIP seen: one issuer legitimately circulates
         # under several (SpaceX: 84615Q103 beside 69608A108 — private-company
@@ -909,7 +913,8 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                 cik=h["filer_cik"], source_id=source_id)
             if not filer_id:
                 continue
-            pct = _pct_of(h["shares"], outstanding)
+            held_of = sec_shares.total_for_13f(detail, h)
+            pct = _pct_of(h["shares"], held_of)
             runner._upsert_owns_sec(
                 owner_id=filer_id, owned_id=company_id, source_id=source_id,
                 read_from=runner.READ_FIELD,  # the 13F information table's XML
@@ -917,7 +922,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                                 else "minority"),
                 file_date=h.get("period"),
                 stake_percent=pct,
-                shares=h["shares"], shares_outstanding=outstanding,
+                shares=h["shares"], shares_outstanding=held_of,
                 share_class=h.get("share_class"), value_usd=h.get("value_usd"),
                 filing_type="13F",
                 # A quarter-end snapshot: held at the period end, not bought then.
