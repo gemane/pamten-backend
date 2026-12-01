@@ -721,3 +721,60 @@ class TestAPersonIsNamedAsTheNameIsSpoken:
         inv = {"investor_name": "ICAHN CARL C", "investor_cik": "0000921669", "xml": None,
                "form_type": "SC 13D", "file_date": "2008-01-01"}
         assert sec_13dg._holding(inv, st, None, None, None)["investor_name"] == "Carl C. Icahn"
+
+
+class TestACoFilerIsNamedAsTheNameIsSpoken:
+    """findings item 187: a co-filer's block of a structured schedule is often
+    filled with EDGAR's record name, surname first — 25 of the 103 blocks with
+    a CIK behind dev's groups."""
+
+    @staticmethod
+    def _named(monkeypatch, name, *, cik="0001234567", code="IN", record=None, listed=True):
+        from app.scraper import sec_13dg, sec_filer, sec_names
+        asked = []
+        monkeypatch.setattr(sec_names, "lists_exactly", lambda n: listed)
+        monkeypatch.setattr(sec_filer, "fetch_filer_name", lambda c: asked.append(c) or record)
+        return sec_13dg._member_name({"name": name, "cik": cik, "type_code": code}), asked
+
+    def test_a_block_in_the_records_order_is_turned(self, monkeypatch):
+        named, asked = self._named(monkeypatch, "Feld Peter A", cik="1234567", record="FELD PETER A")
+        assert named == "Peter A Feld" and asked == ["0001234567"]
+
+    def test_without_a_name_list_the_record_is_still_asked(self, monkeypatch):
+        named, _ = self._named(monkeypatch, "BIGLARI, SARDAR", record="BIGLARI, SARDAR", listed=None)
+        assert named == "SARDAR BIGLARI"
+
+    def test_a_name_typed_as_spoken_is_not_in_the_list_and_costs_no_request(self, monkeypatch):
+        named, asked = self._named(monkeypatch, "Peter A. Feld", record="FELD PETER A", listed=False)
+        assert named == "Peter A. Feld" and asked == []
+
+    @pytest.mark.parametrize("record", ["FELD PETER A", "SMITH JEFFREY C", None])
+    def test_a_name_not_in_its_records_order_stays(self, monkeypatch, record):
+        # typed as spoken though somebody else is listed so; another filer's
+        # CIK on the block; a record that could not be read
+        named, _ = self._named(monkeypatch, "Peter A Feld", record=record)
+        assert named == "Peter A Feld"
+
+    @pytest.mark.parametrize("name, cik, code", [
+        ("Feld Peter A", None, "IN"),                  # no CIK: nothing to compare with
+        ("Starboard Value LP", "0001234567", "PN"),    # not an individual
+        ("Feld Peter A", "0001234567", None),          # Item 8 not stated
+        ("Feld Peter A Trust", "0001234567", "IN"),    # a legal form, whatever the code says
+    ])
+    def test_nobody_else_is_asked_about(self, monkeypatch, name, cik, code):
+        named, asked = self._named(monkeypatch, name, cik=cik, code=code, record=name)
+        assert named == name and asked == []
+
+    def test_the_statements_members_carry_the_name(self, monkeypatch):
+        from app.scraper import sec_13dg, sec_13dg_xml, sec_filer, sec_names
+        xml = sec_13dg_xml._parse_13dg_xml(_fixture("13d_tactical.xml"))
+        filer, member = xml["persons"]
+        member["cik"] = "0001999999"
+        monkeypatch.setattr(sec_names, "lists_exactly", lambda n: True)
+        monkeypatch.setattr(sec_filer, "fetch_filer_name", lambda c: "PARMAR JUSTUS")
+        member["name"] = "Parmar Justus"
+        st = sec_13dg._read_structured({"xml": xml, "person": filer, "investor_name": filer["name"]},
+                                       "Tactical", "0002041208", ["Tactical"])
+        assert [m["name"] for m in st.group_members] == ["Justus Parmar"]
+        # the statement's own list of reporting persons is the filing's spelling
+        assert "Parmar Justus" in st.names

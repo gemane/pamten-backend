@@ -301,6 +301,9 @@ parser. Anything that does not map is either a new property (document it) or noi
       before applying a rule; replay the rule against every real case and read the list:
       the first replay left "Yang Jerry" as it was, because an unread cover falls
       back to the filer's own name and looked like a confirming spelling.
+      And measure each idea before building it: for the co-filers (item 187) the
+      signature gave 0 of 28 names and the name list alone was wrong once in four,
+      while the record comparison was right 24 times in 25.
 - [ ] **When a guard is keyed on HOW a value was read, check the other ways of reading
       it.** The 13F path refused a foreign issuer's share count only when it came from
       the 20-F cover (`underlying`); the same count served by the XBRL concept API passed

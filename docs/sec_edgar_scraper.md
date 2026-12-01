@@ -1391,9 +1391,21 @@ The rules the implementation lives by (`fetch_13f_holders` / `run_sec_13f`):
   3. else the name stays. Nothing is turned on a guess about what the filer
      is, and a company's name is never touched.
   Known limit: a record that is itself in natural order ("Sergey Brin") with
-  no spelling beside it comes out turned — one in 77 on dev. A group MEMBER's
-  name is still written as its block spells it. The node keeps the name its
-  first writer gave it.
+  no spelling beside it comes out turned — one in 77 on dev. The node keeps
+  the name its first writer gave it.
+- **A co-filer who is a person is named the same way, where EDGAR knows them**
+  (`sec_13dg._member_name`, findings item 187). In the 112 structured group
+  filings behind dev's groups, 159 co-filer blocks are coded as individuals:
+  103 carry a CIK, and 25 of those are typed in the order of EDGAR's record
+  ("Feld Peter A"); the rest are typed as spoken. A block coded IN with a CIK
+  whose words are in the order of that filer's record is turned. The record is
+  read only when the local name list holds the name as typed
+  (`sec_names.lists_exactly`; 26 of the 103), since a name typed as spoken is
+  not listed. A group schedule is signed once or by an attorney, so there is
+  no spelling of the co-filer to take instead: a block without a CIK stays as
+  typed (three surname-first ones on dev), and a record itself in natural
+  order ("Mat Ishbia") comes out turned — one in 25. Co-filers of filings
+  before 2025 come from the header's GROUP MEMBERS lines, typed by the filer.
 - **A 13F position in depositary receipts is measured in receipts**
   (`sec_shares.total_for_13f`, findings item 179). A 20-F filer's count is of
   shares whichever way it was read, and its 13F holders mostly hold the ADS:

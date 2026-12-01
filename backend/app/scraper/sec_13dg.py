@@ -17,7 +17,7 @@ import httpx
 from app import former_names
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix
-from app.scraper import sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup
+from app.scraper import sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup, sec_names
 
 log = logging.getLogger(__name__)
 
@@ -228,7 +228,7 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
                                                              person.get("percent"))
     st.voting_shares = sec_13dg_xml._shares_voted(person.get("aggregate"), st.voting)
     st.is_individual = sec_13dg_text._individual_by_code(person.get("type_code"))
-    st.group_members = [{"name": o["name"], "cik": o["cik"], "source": "xml",
+    st.group_members = [{"name": _member_name(o), "cik": o["cik"], "source": "xml",
                       # Item 8's code: IN means a human being. Stated by
                       # the filer, so the writer need not guess from the
                       # shape of the name.
@@ -328,6 +328,31 @@ def _shown_name(inv: dict, st: "_Statement") -> str:
         record = sec_filer.fetch_filer_name(inv["investor_cik"]) if inv.get("investor_cik") else None
         if not record or sec_13dg_text._person_words(record) != words:
             return name
+    return sec_lookup.surname_first_to_natural(name)
+
+
+def _member_name(block: dict) -> str:
+    """A co-filer's name as the graph shows it (findings item 187). A person's
+    block of a structured schedule is often filled with EDGAR's record name,
+    surname first ("Feld Peter A"): 25 of the 103 co-filer blocks with a CIK
+    behind dev's groups, the other 78 typed as the name is spoken. Such a
+    name is turned (`surname_first_to_natural`) when Item 8 calls the block an
+    individual, it carries a CIK, and its words are in the order of that
+    filer's record. The record is read only when the local name list holds
+    the name as typed (or there is no list): a name typed as spoken is not in
+    it. Nothing else says how a co-filer writes their name — a group schedule
+    is signed once, or by an attorney — so a block without a CIK stays as it
+    is, and a record that is itself in natural order ("Mat Ishbia") comes out
+    turned."""
+    name = block["name"]
+    if (not block.get("cik") or sec_13dg_text._individual_by_code(block.get("type_code")) is not True
+            or has_entity_suffix(name)):
+        return name
+    if sec_names.lists_exactly(name) is False:
+        return name
+    record = sec_filer.fetch_filer_name(sec_client._cik_int(block["cik"]).zfill(10))
+    if not record or sec_13dg_text._person_words(record) != sec_13dg_text._person_words(name):
+        return name
     return sec_lookup.surname_first_to_natural(name)
 
 
