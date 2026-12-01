@@ -1398,6 +1398,13 @@ The rules the implementation lives by (`fetch_13f_holders` / `run_sec_13f`):
   divided by the ratio. Only a title that names a depositary share or receipt
   ("Depository", as Infosys' officers spell it, included) and nothing else;
   without a stated ratio, and for a CPO or a unit, the holding stays a count.
+  A Form 4 title that names the **preferred** share and no common one
+  ("Preferred Shares", "Series A Preferred Stock") gets no denominator either
+  (`sec_insiders._names_the_preferred`): the counts read are of common shares —
+  Petrobras's 3,250 preferred shares stood over its 7,442,231,382 common ones,
+  and a large preferred position could win the edge from the common one beside
+  it (findings item 180). A title that is only a ticker (Petrobras's "PETR4")
+  is not told apart: that needs a ticker-to-class map nobody publishes for us.
   The ratio the issuer states now is kept on the node as `ads_ratio`
   (`runner_sec._keep_ads_ratio`): replaced when it states another, left alone
   by a scrape that read none. Cost: one more document per scrape of a 20-F

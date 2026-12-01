@@ -282,6 +282,11 @@ parser. Anything that does not map is either a new property (document it) or noi
       showed the three issuers meant to change and a fourth that was not (Constellation
       Brands, whose 25,733 unlettered Class 1 shares would have become "the common
       share").
+- [ ] **A count is divided only by a count of the same security — check the title for
+      the securities you do NOT count.** The filer's own title says what the row is. One
+      that names the preferred share was divided by the common shares, the only count
+      read (findings item 180: Petrobras's "Preferred Shares"); where no count of that
+      security exists, the row keeps its number and gets no percent.
 - [ ] **A conversion factor is a dated fact of its own: find where the issuer states it,
       and expect it to change.** A depositary share stands for N shares, and a holding in
       one divided by a count of the other is wrong by N (findings item 173: Embraer's
