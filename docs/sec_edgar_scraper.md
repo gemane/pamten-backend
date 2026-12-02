@@ -1018,6 +1018,60 @@ the claims that remain instead of keeping SEC's withdrawn one as stated.
 names is flagged `stale` (dimmed), never closed — an exhibit may omit
 insignificant subsidiaries, and silence is not an end date.
 
+### The share of the whole company
+
+The percentages above are each a percentage of ONE class, and at a company
+with two classes they do not add up (findings item 176). A founder or sponsor
+holds the second class and states "X % of Class A, assuming the conversion"
+of that holder's own shares alone (Rule 13d-3(d)(1)); the ordinary holders
+state theirs of the Class A actually outstanding. Smith Douglas Homes: Thomas
+Bradbury 81.2 % and Gregory Bennett 32.4 % of Class A on their 13Gs — 113.6 %
+between two people — beside Conifer's 15.0 %. Four companies on dev stood
+over 100 % for this reason alone (Infinity Natural Resources 162.9, Smith
+Douglas 154.2, Symbotic 138.8, NET Power 108.2), and the filed number
+misstates the small holders too: Conifer's 15.0 % of Class A is 2.7 % of the
+company.
+
+What adds up is the count. `app/scraper/company_share.py` divides a holding's
+`shares` by every ordinary share the issuer states on the cover of its newest
+10-Q/10-K (`sec_shares`, per class) and stores the result beside the filed
+percentage: **`company_percent`**, **`company_shares`** (the denominator) and
+**`company_as_of`** (the cover's date). `stake_percent` is the source's
+statement and is not touched. Bradbury: 38,192,307 of 50,808,158 = 75.2 %;
+Bennett 8.4 %; Conifer 2.7 %.
+
+It is derived, so it is written only where it can be trusted:
+
+| Condition | Why | The case |
+|---|---|---|
+| the issuer states two or more classes of ordinary shares | with one class the filed percentage already is the share of the company | — |
+| preferred and other classes are not in the denominator | they are not shares of the same company in the same sense | Pagaya's Series A preferred; Inter & Co's preference shares leave one ordinary class, nothing is written |
+| not a 20-F filer | its holders count depositary shares, the cover counts shares | — |
+| the holding has a count | nothing to divide | a table row that states only a percentage |
+| the holding's base lies between its class's count and all classes' (× 2 either way) | a count from before a split is not today's shares | Pagaya's founders, filed 2022 and 2023 on a base of about 680 million shares against 84 million today: 152–179 % without it; Carvana's holders of early 2026, on a base a fifth of today's |
+| the holding is not stale | an old statement is where a split hides that the base does not show | SB Management's 2,700,000 shares of the shell Better Home merged into (2021) read 14.2 % |
+| the classes trade at about the same price | one share of each must be the same share of the company | Berkshire Hathaway: Class A is 1,500 Class B — its 13F holders' positions price them at $747,005 and $498, and no holding of it gets a value |
+
+The base is the holding's own `shares_outstanding`, or what its count and
+percentage imply. The price test uses the holdings that state a count and a
+market value (13F positions); an issuer without such positions in the graph is
+taken to have equal classes — a class that converts at another ratio than one
+for one and has no priced position in the graph is not seen, and there the
+error is that class's share of the whole.
+
+**`manage.py mark-company-shares`** is the pass, the last step of the
+`after-scrapes` finishing profile. It asks EDGAR for the share counts of every
+issuer one of whose open holdings names a lettered class ("Class A", a 13F
+table's "CL A") — the concept API first and, since that names no class, the
+cover — sets the three properties and clears them where the conditions stopped
+holding. The SEC edge writer clears them with every rewrite of a holding, so a
+value never outlives the count it was computed from; until the pass runs again
+such a holding has none. On dev (2026-12-02, dry run): 222 issuers asked, 103
+with several ordinary classes, 1 of unequal weight, 556 holdings set.
+
+Nothing reads the value yet: the totals and the panel still add the filed
+percentages (the next step of item 176).
+
 ### Parsing stake percentages
 
 The primary filing document (linked from the index page's document table) contains

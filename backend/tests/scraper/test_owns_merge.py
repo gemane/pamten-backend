@@ -107,6 +107,17 @@ class TestFold:
         assert out["last_scraped_at"] == "2026-09-20"
         assert "direct_or_indirect" not in out          # the survivor's marker stays
 
+    def test_the_share_of_the_whole_company_goes_where_its_answer_goes(self):
+        # computed from the SEC answer's count (findings item 176): on the
+        # survivor it stands beside that count, or it is not there at all
+        gleif = dict(GLEIF, last_scraped_at="2026-09-01")
+        sec = dict(SEC_EX21, shares=38192307, company_percent=75.17, company_shares=50808158,
+                   company_as_of="2026-10-30", last_scraped_at="2026-09-20")
+        out = fold([gleif, sec], gleif)
+        assert (out["company_percent"], out["company_shares"], out["company_as_of"]) == (75.17, 50808158, "2026-10-30")
+        # ... and a value on the edge whose answer loses does not stay behind
+        assert fold([dict(gleif, company_percent=1.0), sec], dict(gleif, company_percent=1.0))["company_percent"] == 75.17
+
     def test_a_survivor_that_already_holds_the_answer_only_gains_what_it_lacks(self):
         psc = dict(PSC, since="2016-04-06")
         sec = dict(SEC_EX21, direct_or_indirect="direct", since=None)

@@ -387,6 +387,9 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             r.voting_power_pct = $vote,
             r.share_class      = $sclass,
             r.shares           = COALESCE($shares, r.shares),
+            // derived from the count just replaced: the finishing step sets
+            // it again (company_share.mark_all, findings item 176)
+            r.company_percent = null, r.company_shares = null, r.company_as_of = null,
             r.shares_outstanding = COALESCE($shtotal, r.shares_outstanding),
             r.denominator_date   = $ddate,
             r.event_date         = $edate,

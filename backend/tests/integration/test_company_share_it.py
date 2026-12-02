@@ -1,0 +1,160 @@
+"""A holding as a share of the whole company, on the edges of a real ArcadeDB
+(`app/scraper/company_share.py`, findings item 176). Smith Douglas Homes: two
+founders whose 13Gs state 81.2 % and 32.4 % of the Class A stock, each assuming
+his own conversion, beside ordinary Class A holders. Only EDGAR is mocked —
+the issuer's share counts."""
+from unittest.mock import patch
+
+import pytest
+
+from app.scraper.sec_shares import SharesOutstanding
+
+pytestmark = pytest.mark.integration
+
+SID = "sec-edgar"
+SDH = "sec:0001982518"
+OTHER = "sec:0000000077"
+CLASSES = {"A": 8372261.0, "B": 42435897.0}
+CLASS_A = "Class A Common Stock, $0.0001 par value per share"
+#: owner id → (label, shares, filed percent, the total it was of, class title, until)
+HOLDERS = {
+    "sec:bradbury": ("Person", 38192307, 81.2, None, CLASS_A, None),
+    "sec:bennett": ("Person", 4243590, 32.4, None, CLASS_A, None),
+    "sec:conifer": ("Entity", 1349600, 15.0, 8997333, "Class A common Stock", None),
+    "sec:nocount": ("Entity", None, 6.1, None, "Class A", None),
+    "sec:left": ("Entity", 500000, 5.6, 8997333, CLASS_A, "2026-03-31"),
+}
+
+
+def _seed(it_db, issuer=SDH, cik="0001982518", holders=HOLDERS):
+    it_db.run_command(f"CREATE (:Source {{id: '{SID}', name: 'SEC EDGAR'}})")
+    it_db.run_command(f"CREATE (:Entity {{id: '{issuer}', name: 'Smith Douglas Homes Corp', type: 'company', sec_cik: '{cik}'}})")
+    for oid, (label, shares, pct, total, title, until) in holders.items():
+        name = "full_name" if label == "Person" else "name"
+        it_db.run_command(f"CREATE (:{label} {{id: '{oid}', {name}: '{oid}'}})")
+        it_db.run_command(
+            f"MATCH (o:{label} {{id: '{oid}'}}), (e:Entity {{id: '{issuer}'}}) CREATE (o)-[:OWNS {{source_id: '{SID}', "
+            "filing_type: '13G', stake_percent: $pct, shares: $shares, shares_outstanding: $total, "
+            "share_class: $title, until: $until}]->(e)",
+            {"pct": pct, "shares": shares, "total": total, "title": title, "until": until})
+
+
+def _edges(it_db, issuer=SDH):
+    return {r["o"]: (r["pct"], r["cp"], r["total"], r["day"]) for r in it_db.run_command(
+        f"MATCH (o)-[r:OWNS]->(e:Entity {{id: '{issuer}'}}) RETURN o.id AS o, r.stake_percent AS pct, "
+        "r.company_percent AS cp, r.company_shares AS total, r.company_as_of AS day")}
+
+
+def test_the_holders_with_a_count_get_their_share_of_the_whole_company(it_db):
+    from app.scraper.company_share import mark_issuer
+    _seed(it_db)
+    assert mark_issuer(SDH, CLASSES, "2026-10-30") == {"set": 3, "cleared": 0, "kept": 0, "unequal": False}
+    e = _edges(it_db)
+    assert e["sec:bradbury"] == (81.2, pytest.approx(75.17, abs=0.01), 50808158.0, "2026-10-30")
+    assert e["sec:bennett"][:2] == (32.4, pytest.approx(8.35, abs=0.01))
+    assert e["sec:conifer"][:2] == (15.0, pytest.approx(2.66, abs=0.01))     # the filed percentages stay
+    assert e["sec:nocount"] == (6.1, None, None, None)                        # no count, nothing to divide
+    assert e["sec:left"] == (5.6, None, None, None)                           # a closed holding has no share
+    # the three add up to what they hold of it — the filed ones to 128.6 %
+    assert sum(e[o][1] for o in ("sec:bradbury", "sec:bennett", "sec:conifer")) == pytest.approx(86.18, abs=0.05)
+
+
+def test_a_second_run_writes_nothing_and_a_dry_run_never_does(it_db):
+    from app.scraper.company_share import mark_issuer
+    _seed(it_db)
+    assert mark_issuer(SDH, CLASSES, "2026-10-30", dry_run=True) == {"set": 3, "cleared": 0, "kept": 0, "unequal": False}
+    assert all(v[1] is None for v in _edges(it_db).values())
+    mark_issuer(SDH, CLASSES, "2026-10-30")
+    assert mark_issuer(SDH, CLASSES, "2026-10-30") == {"set": 0, "cleared": 0, "kept": 3, "unequal": False}
+
+
+def test_the_value_goes_when_the_issuer_has_one_class_left(it_db):
+    from app.scraper.company_share import mark_issuer
+    _seed(it_db)
+    mark_issuer(SDH, CLASSES, "2026-10-30")
+    assert mark_issuer(SDH, {}, "2027-01-30") == {"set": 0, "cleared": 3, "kept": 0, "unequal": False}
+    assert all(v[1:] == (None, None, None) for v in _edges(it_db).values())
+
+
+def test_a_newer_count_of_the_issuer_replaces_the_value(it_db):
+    from app.scraper.company_share import mark_issuer
+    _seed(it_db)
+    mark_issuer(SDH, CLASSES, "2026-10-30")
+    assert mark_issuer(SDH, {"A": 9000000.0, "B": 42435897.0}, "2027-01-30")["set"] == 3
+    assert _edges(it_db)["sec:bradbury"][1:] == (pytest.approx(74.25, abs=0.01), 51435897.0, "2027-01-30")
+
+
+def test_a_stale_holding_gets_none_and_loses_the_one_it_had(it_db):
+    # nobody restated it in its window: the count may predate a split the base does not show
+    from app.scraper.company_share import mark_issuer
+    _seed(it_db)
+    mark_issuer(SDH, CLASSES, "2026-10-30")
+    it_db.run_command(f"MATCH (o {{id: 'sec:conifer'}})-[r:OWNS]->(e:Entity {{id: '{SDH}'}}) SET r.stale = true")
+    assert mark_issuer(SDH, CLASSES, "2026-10-30") == {"set": 0, "cleared": 1, "kept": 2, "unequal": False}
+    assert _edges(it_db)["sec:conifer"] == (15.0, None, None, None)
+
+
+def test_classes_at_different_prices_get_no_share_of_the_whole_company(it_db):
+    # Berkshire's shape: 13F positions price Class A 1,500 times Class B
+    from app.scraper.company_share import mark_issuer
+    _seed(it_db)
+    mark_issuer(SDH, CLASSES, "2026-10-30")
+    for oid, title, shares, usd in (("sec:f1", "CL A", 101, 75447505.0), ("sec:f2", "CL B NEW", 599, 298302.0)):
+        it_db.run_command(f"CREATE (:Entity {{id: '{oid}', name: '{oid}'}})")
+        it_db.run_command(
+            f"MATCH (o:Entity {{id: '{oid}'}}), (e:Entity {{id: '{SDH}'}}) CREATE (o)-[:OWNS {{source_id: '{SID}', "
+            "filing_type: '13F', shares: $shares, value_usd: $usd, share_class: $title}]->(e)",
+            {"shares": shares, "usd": usd, "title": title})
+    assert mark_issuer(SDH, CLASSES, "2026-10-30") == {"set": 0, "cleared": 3, "kept": 0, "unequal": True}
+    assert all(v[1] is None for v in _edges(it_db).values())
+
+
+def test_the_sec_writer_clears_it_with_every_rewrite_of_the_holding(it_db):
+    # the value is computed from the count the rewrite replaces
+    from app.scraper.company_share import mark_issuer
+    from app.scraper.sec_writer import _upsert_owns_sec
+    _seed(it_db)
+    mark_issuer(SDH, CLASSES, "2026-10-30")
+    _upsert_owns_sec(owner_id="sec:conifer", owned_id=SDH, source_id=SID, ownership_type="minority",
+                     file_date="2026-11-20", stake_percent=12.0, shares=1004671, shares_outstanding=8372261,
+                     share_class="Class A common Stock", filing_type="13G/A",
+                     source_url="https://www.sec.gov/Archives/edgar/data/1/2/x-index.htm")
+    e = _edges(it_db)
+    assert e["sec:conifer"] == (12.0, None, None, None)
+    assert e["sec:bradbury"][1] == pytest.approx(75.17, abs=0.01)             # the others keep theirs
+    assert mark_issuer(SDH, CLASSES, "2026-10-30") == {"set": 1, "cleared": 0, "kept": 2, "unequal": False}
+    assert _edges(it_db)["sec:conifer"][1] == pytest.approx(1.98, abs=0.01)
+
+
+def test_the_pass_asks_edgar_only_about_issuers_whose_holders_name_a_class(it_db):
+    from app.scraper import company_share
+    _seed(it_db)
+    # a second issuer: one class, its holders say "Common Stock" — and a value left from an earlier run
+    it_db.run_command(f"CREATE (:Entity {{id: '{OTHER}', name: 'One Class Inc', type: 'company', sec_cik: '0000000077'}})")
+    it_db.run_command("CREATE (:Entity {id: 'sec:holder', name: 'Holder LLC'})")
+    it_db.run_command(
+        f"MATCH (o:Entity {{id: 'sec:holder'}}), (e:Entity {{id: '{OTHER}'}}) CREATE (o)-[:OWNS {{source_id: '{SID}', "
+        "filing_type: '13G', stake_percent: 9.0, shares: 900000, shares_outstanding: 10000000, share_class: 'Common Stock', "
+        "company_percent: 4.5, company_shares: 20000000, company_as_of: '2025-12-31'}]->(e)")
+    asked = []
+
+    def detail(cik, *a, **k):
+        asked.append(cik)
+        return SharesOutstanding(sum(CLASSES.values()), "2026-10-30", dict(CLASSES))
+    with patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", side_effect=detail):
+        res = company_share.mark_all()
+    assert asked == ["0001982518"]
+    assert (res["issuers"], res["multi_class"], res["set"], res["cleared"], res["failed"]) == (2, 1, 3, 1, 0)
+    assert _edges(it_db, OTHER)["sec:holder"] == (9.0, None, None, None)
+    assert _edges(it_db)["sec:bradbury"][1] == pytest.approx(75.17, abs=0.01)
+    assert any(line.startswith("Smith Douglas Homes Corp: 3 set, 0 cleared (A 8,372,261 + B 42,435,897)") for line in res["lines"])
+
+
+def test_an_issuer_edgar_does_not_answer_for_keeps_what_it_has_and_the_pass_goes_on(it_db):
+    from app.scraper import company_share
+    _seed(it_db)
+    company_share.mark_issuer(SDH, CLASSES, "2026-10-30")
+    with patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", side_effect=RuntimeError("503")):
+        res = company_share.mark_all()
+    assert (res["failed"], res["set"], res["cleared"]) == (1, 0, 0)
+    assert _edges(it_db)["sec:bradbury"][1] == pytest.approx(75.17, abs=0.01)

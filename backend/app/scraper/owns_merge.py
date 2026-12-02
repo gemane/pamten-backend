@@ -64,6 +64,9 @@ from app.scraper.edge_schema import STALE_CLEAR, read_rank
 ANSWER_FIELDS: tuple = (
     "stake_percent", "voting_power_pct", "ownership_type",
     "share_class", "shares", "shares_outstanding", "denominator_date", "event_date", "voting_shares", "value_usd",
+    # that count over every ordinary share of the issuer (edge_schema.COMPANY_SHARE):
+    # computed from this answer's `shares`, so it goes where the answer goes
+    "company_percent", "company_shares", "company_as_of",
     "until", "until_reason",
     "source_id", "credibility_score", "source_url", "source_date",
     "filing_type",

@@ -145,11 +145,28 @@ OWNS_PROPS: tuple = (
     "counted_in_model",
     "counted_in_source_url",
     "counted_in_read_from",
+    # The holding as a share of the WHOLE company, where the issuer has more
+    # than one class of ordinary shares (findings item 176,
+    # app/scraper/company_share.py): `shares` over every ordinary share the
+    # issuer states on its cover — `company_shares`, counted on
+    # `company_as_of`. Beside `stake_percent`, which stays the filed
+    # percentage of ONE class ("81.2 % of Class A, assuming my own
+    # conversion"): those do not add up, these do. Derived, never a source's
+    # statement — set and cleared together (COMPANY_SHARE) by the finishing
+    # step `mark-company-shares`, cleared by the SEC writer with every rewrite
+    # of the holding. Unset for a one-class issuer, a holding without a count,
+    # a statement older than a split.
+    "company_percent",
+    "company_shares",
+    "company_as_of",
 )
 
 #: The mark a table's footnotes put on a holder's edge — one unit.
 COUNTED_IN: tuple = ("counted_in", "counted_in_extent", "counted_in_basis", "counted_in_quote",
                      "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from")
+
+#: The holding as a share of the whole company — one unit (company_share.PROPS).
+COMPANY_SHARE: tuple = ("company_percent", "company_shares", "company_as_of")
 
 ROLE_PROPS: tuple = (
     "role",
