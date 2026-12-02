@@ -1072,6 +1072,39 @@ def _args_mark_statement_overlaps(subparsers):
     p_mo.set_defaults(func=cmd_mark_statement_overlaps)
 
 
+def cmd_mark_company_shares(args):
+    """Store each holding of a multi-class issuer as a share of the whole company, beside the filed percentage
+    (app/scraper/company_share.py, findings item 176). Reads EDGAR for the issuers' share counts."""
+    _apply_direct_db_url(args)
+    from app.config import settings
+    if not (settings.SCRAPER_ENABLED and settings.SCRAPER_SEC_EDGAR_ENABLED):
+        print("The SEC EDGAR scraper is disabled (SCRAPER_ENABLED, SCRAPER_SEC_EDGAR_ENABLED): nothing read, nothing changed")
+        return
+    from app.scraper import company_share
+    res = company_share.mark_all(dry_run=args.dry_run, only=args.only)
+    for line in res["lines"]:
+        print(f"  {line}")
+    print(f"{res['issuers']} issuer(s) whose holdings name a class, {res['multi_class']} with several classes of "
+          f"ordinary shares ({res['unequal']} of unequal weight, left out): "
+          f"{res['set']} holding(s) set as a share of the whole company, {res['kept']} unchanged, "
+          f"{res['cleared']} cleared; {res['failed']} issuer(s) not read"
+          f"{' — dry run, nothing written' if args.dry_run else ''}")
+
+
+def _args_mark_company_shares(subparsers):
+    """The arguments of `manage.py mark-company-shares`."""
+    p_cs = subparsers.add_parser(
+        'mark-company-shares',
+        help="For a company with several classes of ordinary shares, store each SEC holding's share count as a "
+             "percentage of ALL of them (company_percent) beside the filed percentage of one class; clears it where "
+             "it no longer holds. Reads the issuers' share counts from EDGAR — a finishing step")
+    p_cs.add_argument('--dry-run', action='store_true', help='Say what would be set and cleared; write nothing')
+    p_cs.add_argument('--only', help='One issuer id (e.g. sec:0001982518)')
+    p_cs.add_argument('--db-url',
+                      help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
+    p_cs.set_defaults(func=cmd_mark_company_shares)
+
+
 def cmd_close_reported_by_parent(args):
     """End every subsidiary 13D/G holding its parent's newer statement replaces
     (findings item 34) — the whole graph, for a rebuild where a parent link
@@ -2198,6 +2231,7 @@ COMMANDS = (
     _args_mark_statement_overlaps,
     _args_close_held_by_subsidiary,
     _args_mark_stale,
+    _args_mark_company_shares,
     _args_quality_report,
     _args_weekly_report,
     _args_source_calls,

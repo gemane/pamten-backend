@@ -1967,6 +1967,16 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       concluding the source does not state it. (Again, findings item 176: the share
       count behind the percentage, on 159 of 663 large holdings — compare the two
       readers' whole output for one filing, not the one field that was noticed.)
+- [ ] **A number derived from two documents is stored beside the source's, with its own
+      conditions — and the guard is the whole database, read by hand where it surprises.**
+      The share of the whole company (findings item 176) divides a holder's count by the
+      issuer's cover counts. The first rule passed its tests and the three companies it was
+      built for; the dry run over dev then showed what no fixture had: Berkshire's Class A
+      is 1,500 Class B (adding share counts is only right for equal classes), a 2021
+      statement about a shell company slipped through the split test by coincidence
+      (stale holdings are left out now), and three companies whose cover "looked wrong"
+      against old statements had a share count that had moved five-fold or more since. List every value above the filed one and every holding
+      left without a value, and explain each before the PR.
 - [ ] **"Since the document" is not "everything the document does not say" — check the
       filing calendar.** A rule that completes one document with what was filed after
       it assumes the other documents come later. The ownership-table pass read the

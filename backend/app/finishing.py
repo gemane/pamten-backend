@@ -80,6 +80,8 @@ STEPS: dict[str, Step] = {s.name: s for s in (
     Step("mark-stale", "mark-stale", ("mark-stale",)),
     # the stored answers about holders' statements, put on the edges (no model, no EDGAR; item 170)
     Step("mark-statement-overlaps", "mark-statement-overlaps", ("mark-statement-overlaps",)),
+    # a holding as a share of the whole company where the issuer has several classes (item 176)
+    Step("mark-company-shares", "mark-company-shares", ("mark-company-shares",)),
 )}
 
 PROFILES: dict[str, tuple[Use, ...]] = {
@@ -118,6 +120,7 @@ PROFILES: dict[str, tuple[Use, ...]] = {
         Use("mark-shortcuts"),
         Use("mark-stale"),
         Use("mark-statement-overlaps"),
+        Use("mark-company-shares", flags=SEC),
     ),
 }
 
@@ -141,6 +144,12 @@ RULES: tuple[tuple[str, str, str], ...] = (
     ("close-held-by-subsidiary", "mark-statement-overlaps", "a closed holding is counted in nobody's"),
     ("mark-shortcuts", "mark-statement-overlaps", "a shortcut is no holder of a case"),
     ("mark-stale", "mark-statement-overlaps", "a stale holding is no holder of a case"),
+    ("entity-dedup", "mark-company-shares", "a merge moves holdings onto the issuer that stays"),
+    ("close-reported-by-parent", "mark-company-shares", "a closed holding has no share of the company"),
+    ("close-ended-classes", "mark-company-shares", "a closed holding has no share of the company"),
+    ("close-absent-from-table", "mark-company-shares", "it writes holdings, and every write clears the value"),
+    ("close-held-by-subsidiary", "mark-company-shares", "a closed holding has no share of the company"),
+    ("mark-stale", "mark-company-shares", "a stale holding gets none: an old count may predate a split"),
 )
 
 

@@ -58,6 +58,7 @@ class TestTheProfiles:
             "manage.py mark-shortcuts",
             "manage.py mark-stale",
             "manage.py mark-statement-overlaps",
+            sec + "manage.py mark-company-shares",
         ]
 
     def test_the_import_runs_without_the_scraper_flags(self):
@@ -172,7 +173,8 @@ class TestARun:
         flagged = {args[0]: sorted(env) for args, env in calls if env}
         assert flagged == {"dedupe-entities": sorted(finishing.SEC),
                            "close-ended-classes": sorted(finishing.SEC),
-                           "close-absent-from-table": sorted(finishing.SEC)}
+                           "close-absent-from-table": sorted(finishing.SEC),
+                           "mark-company-shares": sorted(finishing.SEC)}
         assert os.environ["SCRAPER_ENABLED"] == "false"            # the caller's own environment is untouched
 
     def test_only_runs_one_step_and_returns_its_exit_code(self):

@@ -255,6 +255,9 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("OWNS", "shares_outstanding", "DOUBLE"),
     ("OWNS", "voting_shares",      "DOUBLE"),
     ("OWNS", "value_usd",          "DOUBLE"),
+    # the holding over every ordinary share of a multi-class issuer (item 176)
+    ("OWNS", "company_percent",    "DOUBLE"),
+    ("OWNS", "company_shares",     "DOUBLE"),
     ("OWNS", "credibility_score",  "INTEGER"),
     ("OWNS", "stale",              "BOOLEAN"),
     ("OWNS", "shortcut",           "BOOLEAN"),
@@ -362,6 +365,9 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         # (edge_schema.COUNTED_IN)
         "counted_in", "counted_in_extent", "counted_in_basis", "counted_in_quote",
         "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from",
+        # the day the issuer counted the shares `company_percent` is of
+        # (edge_schema.COMPANY_SHARE; the two numbers are typed above)
+        "company_as_of",
         # the record that stated the dissolution which ended the holding
         # (`app.dissolution`); the ledger lacked it until 2026-10-29
         "until_source_url",
