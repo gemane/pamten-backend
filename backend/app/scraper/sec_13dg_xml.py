@@ -121,7 +121,8 @@ def _shares_voted(aggregate: int | None, voting_pct: float | None) -> int | None
     return aggregate if voting_pct is not None else None
 
 
-def _shares_held(rows: dict, aggregate: int | None, in_group: bool = True) -> int | None:
+def _shares_held(rows: dict, aggregate: int | None, in_group: bool = True,
+                 percent: float | None = None) -> int | None:
     """How many shares this filer actually holds, as a count.
 
     The count is the fact the filing states; the percentage is a division we
@@ -135,7 +136,13 @@ def _shares_held(rows: dict, aggregate: int | None, in_group: bool = True) -> in
     reported aggregate only when neither row is given. That is the rule for a
     member of a bloc (`in_group`), whose shared rows are the group's; a filer
     alone holds both rows — sole and shared together.
+
+    ``percent``: the statement's own percentage. A power row that holds it
+    instead of a count is no count (`_is_the_percent`) and is read as not
+    given: MUFG typed "24.12" into its sole rows on Morgan Stanley, beside an
+    aggregate of 380,511,118 — 24 shares were stored (findings item 192).
     """
+    rows = {k: (None if _is_the_percent(v, percent, aggregate) else v) for k, v in rows.items()}
     sole = rows.get("sole_dispositive")
     shared = rows.get("shared_dispositive")
     if not in_group and (sole or shared):
@@ -157,6 +164,17 @@ def _shares_held(rows: dict, aggregate: int | None, in_group: bool = True) -> in
     if shared:
         return shared
     return aggregate
+
+
+def _is_the_percent(value: int | None, percent: float | None, aggregate: int | None) -> bool:
+    """Is a power row the statement's percentage typed where its count belongs?
+    The row's whole number is the percentage's, and the aggregate is more than
+    a hundred times the row — a real row of 24 shares beside 380 million
+    aggregate shares would be the filer's mistake either way, and the aggregate
+    is the figure the percentage stands for."""
+    if not value or percent is None or not aggregate:
+        return False
+    return value in (int(percent), round(percent)) and aggregate > 100 * value
 
 
 def _derive_total(aggregate: int | None, percent: float | None) -> int | None:

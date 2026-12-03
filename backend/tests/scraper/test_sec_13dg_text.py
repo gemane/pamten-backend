@@ -1200,3 +1200,21 @@ class TestAHeaderMembersOwnCoverPage:
             st = sec_13dg._read_cover(inv, "Constellation Brands", "16918", ["Constellation Brands"])
         assert {m["name"]: m["type_code"] for m in st.group_members} == {
             "ABIGAIL BENNETT": "IN", "SANDS FAMILY FOUNDATION": "CO", "ROBERT SANDS": None}
+
+
+def test_a_cover_with_the_percent_in_its_power_rows_counts_the_aggregate():
+    """MUFG's figures on an old-style cover (findings item 192): the percent in
+    the sole rows, the count in row 11 — `_read_cover` keeps the count."""
+    from unittest.mock import patch
+    from app.scraper import sec_13dg, sec_13dg_text, sec_client
+    doc = ("MORGAN STANLEY (Name of Issuer) Common Stock (Title of Class of Securities) 617446448 (CUSIP Number) "
+           "1 NAME OF REPORTING PERSON Mitsubishi UFJ Financial Group, Inc. 2 CHECK THE APPROPRIATE BOX "
+           "7 SOLE VOTING POWER 24.12 8 SHARED VOTING POWER 0 9 SOLE DISPOSITIVE POWER 24.12 "
+           "10 SHARED DISPOSITIVE POWER 0 11 AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON 380,511,118 "
+           "13 PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW (11) 24.12% 14 TYPE OF REPORTING PERSON CO")
+    inv = {"primary_url": "https://www.sec.gov/doc.htm", "investor_name": "MITSUBISHI UFJ FINANCIAL GROUP INC",
+           "form_type": "SC 13D/A", "accession": None}
+    with patch.object(sec_client, "_get_text", return_value=doc), \
+         patch.object(sec_13dg_text, "_issuer_matches", return_value=True):
+        st = sec_13dg._read_cover(inv, "Morgan Stanley", "895421", ["Morgan Stanley"])
+    assert (st.reported, st.shares) == (24.12, 380511118)

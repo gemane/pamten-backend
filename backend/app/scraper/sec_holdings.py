@@ -117,7 +117,7 @@ def _counts(rows: dict, aggregate: int | None, percent: float | None, total: int
     None for a statement of no position: an exit states nothing held."""
     if not percent:
         return None, None
-    return sec_13dg_xml._shares_held(rows, aggregate, in_group=bloc), total
+    return sec_13dg_xml._shares_held(rows, aggregate, in_group=bloc, percent=percent), total
 
 
 #: The subject company's block on a filing index page: "Alibaba Group Holding

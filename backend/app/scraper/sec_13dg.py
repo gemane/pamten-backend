@@ -221,7 +221,8 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
     st.names = [o["name"] for o in xml.get("persons") or [] if o.get("name")]
     st.signatures = list(xml.get("signatures") or [])
     st.passive = alone
-    st.shares = sec_13dg_xml._shares_held(rows, person.get("aggregate"), in_group=not alone)
+    st.shares = sec_13dg_xml._shares_held(rows, person.get("aggregate"), in_group=not alone,
+                                          percent=person.get("percent"))
     st.shares_total = (sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
                      or sec_13dg_xml._derive_total(person.get("aggregate"), person.get("percent")))
     st.own_conversion = sec_13dg_text.assumes_own_conversion(xml.get("comment_text"), person.get("aggregate"),
@@ -273,7 +274,8 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         st.final = sec_13dg_text._parse_final_report_from_text(text)
         st.cover_cusip = sec_13dg_text._parse_cusip_from_text(text)
         aggregate = sec_13dg_text._parse_aggregate_from_text(cover)
-        st.shares = sec_13dg_xml._shares_held(sec_13dg_text._parse_power_rows(cover), aggregate, in_group=bloc)
+        st.shares = sec_13dg_xml._shares_held(sec_13dg_text._parse_power_rows(cover), aggregate, in_group=bloc,
+                                              percent=st.reported)
         st.shares_total = sec_13dg_text._shares_outstanding(text)
         st.own_conversion = sec_13dg_text.assumes_own_conversion(cover, aggregate, st.reported)
         st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)

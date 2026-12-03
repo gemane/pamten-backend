@@ -879,6 +879,17 @@ class TestTheShareCount:
         [holding] = TestFilerSideBlocOldCover()._rows("SC 13D/A", cover)
         assert holding["shares"] == 1000000000
 
+    def test_a_percent_typed_into_the_rows_is_no_count(self):
+        # MUFG on Morgan Stanley: "24.12" in the sole rows, 380,511,118 in row 11
+        # (findings item 192) — the holder's side reads the same filing
+        doc = XML.format(cik="0000895421", name="Morgan Stanley", pct="24.12").replace(
+            "<soleDispositivePower>1099168953</soleDispositivePower>", "<soleDispositivePower>24.12</soleDispositivePower>"
+        ).replace("1099168953</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>",
+                  "380511118</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>")
+        with patch("app.scraper.sec_client._get_text", return_value=doc):
+            row = _parse_holding_filing("0000067088", "a-1")
+        assert row["shares"] == 380511118
+
     def test_an_exit_states_no_count(self):
         with patch("app.scraper.sec_client._get_text",
                    return_value=XML.format(cik="0001555280", name="Zoetis Inc", pct="0")):
