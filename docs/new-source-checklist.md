@@ -1983,6 +1983,12 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       (stale holdings are left out now), and three companies whose cover "looked wrong"
       against old statements had a share count that had moved five-fold or more since. List every value above the filed one and every holding
       left without a value, and explain each before the PR.
+- [ ] **A constant handed to a writer is a value the writer keeps.** The holder side's
+      two writers passed `ownership_type="minority"` as a placeholder, but the edge
+      writer overrides only `unknown`, so every rewrite from the holder's side turned
+      the issuer side's 'majority' or 'full' back into 'minority' — 71 holdings of
+      20 % or more, Nestlé's 100 % of Dreyer's among them (findings item 191). Pass
+      `unknown`, or what the row itself says; never a guess that looks like a fact.
 - [ ] **"Covered by a better source" is said per FIELD, not per row.** The ownership table's row
       of a holder with a 13D/G of its own was dropped whole: the statement is the better
       source for the stake. It is no source at all for the voting power, which only the
