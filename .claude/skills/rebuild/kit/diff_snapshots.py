@@ -259,6 +259,31 @@ def _print_calls_by_step(P: dict, N: dict) -> None:
                 print(f"      {k.split('/', 1)[1]:<60} {(old or {}).get(k, '-'):>6} -> {(new or {}).get(k, '-'):>6}")
 
 
+def _print_stake_history(P: dict, N: dict) -> None:
+    """The StakeHistory rows, previous against new (findings item 202), keyed as
+    edge ends are — a uuid holder re-minted by the rebuild is the same holder —
+    with the date and both percentages. Gone and new are listed per holding
+    (holder → issuer), so a holding that left the graph with its rows reads as
+    one line, not a row count."""
+    if "stake_history" not in N:
+        return
+    had = "stake_history" in P
+    mp, mn = names(P) if had else {}, names(N)
+    key = lambda m, r: (str(m.get(r[0], r[0])), str(m.get(r[1], r[1])), r[2], r[3], r[4], r[5])  # noqa: E731
+    a, b = {key(mp, r) for r in P.get("stake_history") or []}, {key(mn, r) for r in N["stake_history"]}
+    print(f"\n== stake history rows: {len(a) if had else '-'} -> {len(b)}; gone {len(a - b)}, new {len(b - a)}"
+          + ("" if had else " (no rows in the previous snapshot, before item 202)"))
+    label = {r[0]: r[1] for snap in (P, N) for r in snap.get("entities", []) + snap.get("persons", [])}
+    say = lambda k: f"{label[k]} ({k})" if k in label else k      # noqa: E731
+    for sign, rows in (("-", a - b), ("+", b - a)):
+        per: dict = {}
+        for r in rows:
+            per.setdefault(r[:2], []).append(r[2:])
+        for (owner, issuer), got in sorted(per.items()):
+            days = ", ".join(f"{d} {p}" + ("" if q is None else f" (was {q})") for d, p, q, _f in sorted(got, key=str))
+            print(f"  {sign} {say(owner)} -> {say(issuer)}: {len(got)} row(s) — {days}")
+
+
 def main() -> None:
     P, N = load(sys.argv[1]), load(sys.argv[2])
     _print_counts({k: v for k, v in P.items() if k not in ("source_calls", "source_call_types", "calls_by_step")}, N)
@@ -270,6 +295,7 @@ def main() -> None:
     _print_edges(P, N)
     _print_succession(P, N)
     _print_checks(P, N)
+    _print_stake_history(P, N)
     _print_timings(P, N)
     _print_calls_by_step(P, N)
 
