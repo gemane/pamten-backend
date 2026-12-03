@@ -1721,12 +1721,16 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     for r in rows:
         if r["name"] in shared:
             out["shared"] += 1
+            # not written — but a row whose holder has a statement of its own is
+            # still that holder's row, so the voting power the table states for
+            # it reaches the holding (findings item 199: Thomas Bradbury's 88 %
+            # of Smith Douglas Homes beside Founder Fund's row, David Duffield's
+            # 69 % of Workday beside Aneel Bhusri's)
+            _pin_to_statement(r, names_of, holders)
             continue
         if named_in_table(aliases, r["names"]):
             out["covered"] += 1
-            same = [o for o, names in names_of.items() if any(_same_holder(a, n) for a in names for n in r["names"])]
-            if len(same) == 1:
-                holders[r["name"]] = same[0]
+            _pin_to_statement(r, names_of, holders)
             continue
         with sec_client.collect_lost_requests() as lost:
             node = next((n for n in (_table_holder_node(x, source_id, r.get("group")) for x in r["names"]) if n), None)
@@ -1784,6 +1788,16 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
         log.info("SEC: %r holds %s %% of %s (%s, its %s of %s)", r["name"], r["stake_pct"], owned_id,
                  r.get("share_class") or "the class", filing["form"], filing["date"])
     return out
+
+
+def _pin_to_statement(row: dict, names_of: dict[str, list[str]], holders: dict[str, str]) -> None:
+    """Put a table row on the ONE statement holder whose name it is
+    (`_same_holder`, strictly) into ``holders`` — the map the voting power
+    (`write_table_voting_power`) and the footnote marks (`mark_counted_in`)
+    read. Two holders of that name, or none: the row stays unpinned."""
+    same = [o for o, names in names_of.items() if any(_same_holder(a, n) for a in names for n in row["names"])]
+    if len(same) == 1:
+        holders[row["name"]] = same[0]
 
 
 def _share_owns_edge(session, owner_label: str, owner_id: str, owned_id: str,

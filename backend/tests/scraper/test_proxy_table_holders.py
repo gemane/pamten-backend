@@ -813,3 +813,27 @@ def test_a_sub_row_without_a_name_of_its_own_does_not_add_to_the_holder_above():
     rows = read_holder_rows(_rows_html(HEAD, "Jane Founder|54,388,280|65.8%",
                                        "Shares subject to voting proxy|26,730,324|32.3%", "Total|81,118,604|98.1%"))
     assert rows == [{"name": "Jane Founder", "percents": [65.8]}]
+
+
+# ── a row pinned to its statement holder (findings item 199) ─────────────────
+
+@pytest.mark.parametrize("names, pinned", [
+    (["Thomas L. Bradbury"], "sec:bradbury"),
+    (["BRADBURY THOMAS L"], "sec:bradbury"),                      # any word order
+    (["Founder Fund"], None),                                      # nobody's statement
+    (["Bradbury Family Trust"], None),                             # one shared word is not the holder
+])
+def test_a_row_is_pinned_to_the_one_statement_holder_of_its_name(names, pinned):
+    from app.scraper.sec_writer import _pin_to_statement
+    holders: dict = {}
+    _pin_to_statement({"name": names[0], "names": names},
+                      {"sec:bradbury": ["Thomas L. Bradbury"], "sec:bennett": ["Gregory S. Bennett"]}, holders)
+    assert holders == ({names[0]: pinned} if pinned else {})
+
+
+def test_a_row_two_statement_holders_answer_to_is_not_pinned():
+    from app.scraper.sec_writer import _pin_to_statement
+    holders: dict = {}
+    _pin_to_statement({"name": "Thomas L. Bradbury", "names": ["Thomas L. Bradbury"]},
+                      {"sec:a": ["Thomas L. Bradbury"], "sec:b": ["THOMAS L BRADBURY"]}, holders)
+    assert holders == {}

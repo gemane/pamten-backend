@@ -1983,6 +1983,11 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       issuer states — and the row took it along (findings item 176: 9 of 380 large holders
       of multi-class companies had a voting power, the tables state one for about 115).
       When a row loses to another source, list what the other source does not say.
+      And check every early `continue` before the step that keeps it: a row of a block
+      shared with another row was skipped before it was pinned to its holder, so the
+      voting power of exactly the founders the change was for (Bradbury 88 %, Duffield
+      69 %) never arrived (findings item 199). Test a change with the real table of its
+      headline case, not a hand-made map of rows to holders.
 - [ ] **"Since the document" is not "everything the document does not say" — check the
       filing calendar.** A rule that completes one document with what was filed after
       it assumes the other documents come later. The ownership-table pass read the
