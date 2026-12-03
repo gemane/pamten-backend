@@ -256,6 +256,7 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("OWNS", "voting_shares",      "DOUBLE"),
     ("OWNS", "value_usd",          "DOUBLE"),
     # the holding over every ordinary share of a multi-class issuer (item 176)
+    ("Entity", "share_classes",      "INTEGER"),
     ("OWNS", "company_percent",    "DOUBLE"),
     ("OWNS", "company_shares",     "DOUBLE"),
     ("OWNS", "credibility_score",  "INTEGER"),
@@ -329,6 +330,9 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         "legal_form", "legal_form_code", "registration_authority", "registration_authority_code",
         "registration_number", "register_id", "country_registered", "jurisdiction_code",
         "cusip", "lei_id", "sec_cik", "companies_house_id", "wikidata_id", "nace_code",
+        # how many classes of ordinary shares the issuer's cover states, when
+        # more than one (company_share.mark_all, findings item 176)
+        "share_classes",
         # the filer's own filing that states the node's LEI, where that joined
         # the LEI to an EDGAR CIK (app.scraper.sec_lei); or what joined it
         # without one (app.scraper.legal_identity: "name+place", ...)

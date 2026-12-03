@@ -184,6 +184,19 @@ def mark_issuer(owned_id: str, classes: dict[str, float], as_of: str | None, dry
     return out
 
 
+def _note_classes(owned_id: str, known, count: int | None, dry_run: bool) -> None:
+    """How many classes of ordinary shares the issuer states, on its node
+    (`share_classes`; unset for one class or none stated). The switch between
+    ownership and voting power reads it (`app.stake_views`): with one class a
+    holder's share of the company is its share of the vote, with several it is
+    not — whether or not this holder's count could be divided (Berkshire's
+    two classes are counted here although no holding of it gets a value)."""
+    if known == count or dry_run:
+        return
+    from app.db.arcadedb import run_sql
+    run_sql("UPDATE Entity SET share_classes = :n WHERE id = :id", {"n": count, "id": owned_id})
+
+
 def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
     """The finishing step: every issuer with an SEC number one of whose open
     holdings names a lettered class — and every issuer that carries a value
@@ -194,7 +207,8 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
     rows = [dict(r) for r in run_query(
         "MATCH ()-[r:OWNS]->(e:Entity) WHERE r.source_id = 'sec-edgar' AND e.sec_cik IS NOT NULL "
         "AND (r.company_percent IS NOT NULL OR (r.until IS NULL AND r.shares IS NOT NULL)) "
-        "RETURN e.id AS id, e.name AS name, e.sec_cik AS cik, collect(DISTINCT r.share_class) AS titles, "
+        "RETURN e.id AS id, e.name AS name, e.sec_cik AS cik, e.share_classes AS known, "
+        "collect(DISTINCT r.share_class) AS titles, "
         "sum(CASE WHEN r.company_percent IS NOT NULL THEN 1 ELSE 0 END) AS marked", {})]
     res = {"issuers": 0, "multi_class": 0, "unequal": 0, "set": 0, "cleared": 0, "kept": 0, "failed": 0, "lines": []}
     for row in sorted(rows, key=lambda r: r["id"]):
@@ -210,6 +224,7 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
             log.warning("company share: %s (%s) not read: %s", row.get("name"), row["id"], exc)
             res["failed"] += 1
             continue
+        _note_classes(row["id"], row.get("known"), len(classes) or None, dry_run)
         done = mark_issuer(row["id"], classes, as_of, dry_run=dry_run)
         res["multi_class"] += bool(classes)
         res["unequal"] += done["unequal"]

@@ -17,7 +17,7 @@ from app.suppressions import load_keys, is_suppressed, load_suppressed_nodes
 from app.pins import load_pins, apply_pin
 from app.claims import ACQUISITION_FILING_TYPES, KIND_OWNS, record_claim
 from app.former_names import of_node, rename_events
-from app import legal_events
+from app import legal_events, stake_views
 from app.routers.search import _NOT_A_SHORTCUT
 from app.scraper.owns_merge import started_by_clause
 
@@ -421,6 +421,10 @@ def subsidiary_tree_of(entity_id: str, max_nodes: int = SUBTREE_DEFAULT_NODES,
     for e in edges:
         if e["to_id"] in below:
             e["relationship"]["descendants"] = below[e["to_id"]]
+    # … and the two readings of the holding (app.stake_views, item 176)
+    issuers = {n["entity"].get("id"): n["entity"] for n in nodes}
+    for e in edges:
+        stake_views.attach(e["relationship"], stake_views.is_multi_class(issuers.get(e["to_id"]), [e["relationship"]]))
     # The whole tree's size, even where the nodes were capped: a heading that
     # says "2,000" over a tree of 2,734 is the cap, not the count.
     total = (_count_subtree(root[0]["rid"], entity_id, as_of, sup, hidden)

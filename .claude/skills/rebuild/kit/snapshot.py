@@ -110,6 +110,8 @@ def take(q, cy) -> dict:
               "RETURN a.id AS a, b.id AS b, coalesce(a.name, a.full_name) AS an, b.name AS bn, "
               "o.stake_percent AS p, o.share_class AS c, o.filing_type AS f, o.stale AS st, "
               "o.direct_or_indirect AS d, o.source_id AS s, o.ownership_type AS ot, o.voting_power_pct AS v, "
+              # the holding as a share of the whole company, where the issuer has several classes (item 176)
+              "o.company_percent AS cp, "
               # a holder the issuer's table counts in another's row (the footnote reader)
               "o.counted_in AS ci, o.counted_in_extent AS cx, o.counted_in_basis AS cb")
     snap["over_100"] = over_100(live)
@@ -146,7 +148,13 @@ def over_100(rows: list) -> list:
     """[issuer id, name, disclosed %, [[owner id, name, %, filing type, stale]…]]
     for every company the panel flags `exceeds_100`: the app's own summary over
     the owners the profile lists — self-loops dropped, one row per owner (its
-    highest stake). Pins and suppressions are not applied (a manual layer)."""
+    highest stake). Pins and suppressions are not applied (a manual layer).
+
+    As the panel's OWNERSHIP reading adds them up (`app.stake_views`, findings
+    item 176): a holding with a share of the whole company counts with that,
+    not with its filed percentage of one class — until 2026-12-03 the filed
+    ones were added, and four companies stood here for that alone."""
+    from app import stake_views
     from app.routers.search import _looked_through, _ownership_summary, controls
     by: dict = {}
     controlled: dict = {}            # controlled id → its controllers (findings item 102)
@@ -170,8 +178,10 @@ def over_100(rows: list) -> list:
                                  # … and one the issuer's table counts in another owner's row
                                  "counted_in": o.get("ci"), "counted_in_extent": o.get("cx"),
                                  # a stale holding is listed, not added (item 171)
-                                 "stale": o.get("st")}}
+                                 "stale": o.get("st"), "company_percent": o.get("cp")}}
                for o in listed]
+        rel = stake_views.as_read(rel, stake_views.OWNERSHIP, stake_views.is_multi_class(None, [r["relationship"] for r in rel]))
+        listed = [{**o, "p": r["relationship"]["stake_percent"]} for o, r in zip(listed, rel)]
         among = {k: v & set(owners) for k, v in controlled.items() if k in owners}
         summary = _ownership_summary(rel, among)
         if summary.get("exceeds_100"):

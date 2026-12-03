@@ -1069,8 +1069,44 @@ value never outlives the count it was computed from; until the pass runs again
 such a holding has none. On dev (2026-12-02, dry run): 222 issuers asked, 103
 with several ordinary classes, 1 of unequal weight, 556 holdings set.
 
-Nothing reads the value yet: the totals and the panel still add the filed
-percentages (the next step of item 176).
+**Who reads it.** `app/stake_views.py` — the two readings behind the app's
+"Ownership / Voting power" switch (findings item 176). Every holding the
+profile, a person's profile and the subsidiary tree serve carries
+`relationship.views`:
+
+| Reading | Its percentage | `basis` |
+|---|---|---|
+| `ownership` | `company_percent`; else the filed `stake_percent` | `company` / `filed` |
+| `voting` | the stated `voting_power_pct`; for an issuer with ONE class the ownership percentage (one share, one vote); for an issuer with several classes and nothing stated: none | `stated` / `ownership` / none |
+
+each with the ownership `type` that percentage makes — the edge's own where
+the number is the filed one, the thresholds' otherwise (Gregory Bennett is
+"controlling" on his filed 32.4 % and a minority holder on the 8.4 % he owns
+and the 10 % he votes). Whether the issuer has several classes is on its node
+(`share_classes`, written by `mark-company-shares` for every issuer it asks,
+Berkshire included), so a holder's own page knows it for a holding that got no
+company-wide share.
+
+The profile's `ownership` summary keeps its top level — what the filings add
+up to, read by every client before the switch — and carries the same summary
+per reading under `views`, computed by the same rules (stale holdings, an
+owner looked through, shares counted in another's row):
+
+* **ownership**: company-wide shares are one denominator whatever class each
+  holder holds, and add up. A holder with only a filed class percentage beside
+  them is another denominator: the reading then has no total (`multi_class`),
+  as the filed sum never had one for such a company.
+* **voting**: stated voting powers add up; a holder without a number makes the
+  reading partial (`unknown_owners`, no free float). A bloc's figure on a
+  member's stake-less holding is shown and never added — the group's own
+  holding carries it into the sum.
+
+On a past date (`as_of`) the ownership reading is the filed percentage of that
+day: `company_percent` is today's count over today's shares.
+
+The rebuild kit's over-100 list follows the ownership reading since
+2026-12-03: Smith Douglas Homes, Infinity Natural Resources, Symbotic and NET
+Power stood on it for their filed class percentages alone.
 
 **The voting power beside it.** The share of the company says what a holder
 owns; how much of the vote the holder controls is another number, and at

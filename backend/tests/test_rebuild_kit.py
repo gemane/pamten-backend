@@ -293,6 +293,20 @@ class TestOver100:
     """Findings item 97: the companies whose disclosed stakes add up over
     100 %, as the panel sums them (the app's `_ownership_summary`)."""
 
+    def test_shares_of_the_whole_company_are_added_not_the_filed_class_percentages(self):
+        # findings item 176: Smith Douglas Homes' founders file 81.2 % and 32.4 % of Class A,
+        # each assuming his own conversion; they own 75.17 % and 8.35 % of the company
+        rows = [{**_o("bradbury", "sdh", 81.2, "Class A", "13G"), "cp": 75.17},
+                {**_o("bennett", "sdh", 32.4, "Class A", "13G"), "cp": 8.35},
+                {**_o("conifer", "sdh", 15.0, "Class A", "13G/A"), "cp": 2.66}]
+        assert snapshot.over_100(rows) == []
+        assert snapshot.over_100([{k: v for k, v in r.items() if k != "cp"} for r in rows])[0][2] == 128.6
+
+    def test_company_wide_shares_over_100_are_listed_with_those_numbers(self):
+        rows = [{**_o("x", "co", 90.0, "Class A"), "cp": 70.0}, {**_o("y", "co", 80.0, "Class A"), "cp": 45.0}]
+        assert snapshot.over_100(rows) == [["co", "CO", 115.0, [["x", "X", 70.0, "13D/A", False],
+                                                                 ["y", "Y", 45.0, "13D/A", False]]]]
+
     def test_a_company_over_100_is_listed_with_its_owners_highest_first(self):
         out = snapshot.over_100([_o("x", "sirius", 49.5), _o("y", "sirius", 40.15), _o("z", "sirius", 37.1)])
         assert out == [["sirius", "SIRIUS", 126.75, [["x", "X", 49.5, "13D/A", False],

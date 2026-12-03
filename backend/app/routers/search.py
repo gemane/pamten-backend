@@ -14,7 +14,7 @@ from app.scraper.mapper import legal_form_of, normalize_entity_name, states_lega
 from app.suppressions import load_keys, is_suppressed, load_suppressed_nodes
 from app.pins import load_pins, apply_pin
 from app.merged_ids import resolve_current_id
-from app import former_names, industry, registered_address
+from app import former_names, industry, registered_address, stake_views
 
 logger = logging.getLogger(__name__)
 
@@ -895,6 +895,15 @@ def _ownership_summary(owners: list[dict], controlled: dict[str, set[str]] | Non
             "stale_owners": len(stale), "stale_pct": round(sum(stale), 4)}
 
 
+def _summary_with_views(owners: list[dict], controlled: dict[str, set[str]] | None, multi_class: bool) -> dict:
+    """The filed summary, and under `views` the same summary of each reading
+    the switch offers — ownership and voting power (`app.stake_views`). The
+    top level stays what the filings add up to: every client before the
+    switch reads it, and the readings say where they differ."""
+    return {**_ownership_summary(owners, controlled),
+            "views": stake_views.summaries(owners, controlled, multi_class, _ownership_summary)}
+
+
 def _sum_owners(owners: list[dict], controlled: dict[str, set[str]] | None = None) -> dict:
     """`_ownership_summary` over the owners given, whatever their `stale` mark."""
     through = _looked_through(owners, controlled)
@@ -1269,6 +1278,15 @@ def get_full_profile(
         # date — the stake the source stated that day (app.stake_history).
         # Before the summary below, which must add up the numbers the rows show.
         _attach_stake_history(entity_id, owners, subsidiaries, as_of)
+        # … and the two readings of every holding — what it owns of the
+        # company, what it controls of the vote (app.stake_views, item 176).
+        # After the history: on a past date the filed number is that day's.
+        multi_class = stake_views.is_multi_class(dict(record["e"]), [o["relationship"] for o in owners])
+        for o in owners:
+            stake_views.attach(o["relationship"], multi_class)
+        for sub in subsidiaries:
+            stake_views.attach(sub["relationship"],
+                               stake_views.is_multi_class(sub["entity"], [sub["relationship"]]))
         descendants_truncated = _attach_descendants(entity_id, subsidiaries, as_of)
 
         execs_by: dict[tuple, dict] = {}
@@ -1320,8 +1338,8 @@ def get_full_profile(
             # True totals, independent of the per-section row limit above.
             "counts": counts,
             "owners": owners,
-            "ownership": _ownership_summary(
-                owners, _controls_among([(o.get("owner") or {}).get("id") for o in owners])),
+            "ownership": _summary_with_views(
+                owners, _controls_among([(o.get("owner") or {}).get("id") for o in owners]), multi_class),
             "cross_holdings": cross_holdings,
             "subsidiaries": subsidiaries,
             # True when the walk behind each subsidiary's `descendants` hit its
@@ -1527,6 +1545,8 @@ def get_person_profile(person_id: str):
         for h in holdings_out:
             _attach_corroboration(h["relationship"], claims,
                                   person_id, h["entity"].get("id"), "owns")
+            # the two readings of the holding (app.stake_views, item 176)
+            stake_views.attach(h["relationship"], stake_views.is_multi_class(h["entity"], [h["relationship"]]))
 
         from app import person_identity, suppressions
         return {
