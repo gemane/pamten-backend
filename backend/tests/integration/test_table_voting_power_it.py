@@ -91,9 +91,48 @@ def test_the_blocs_figure_of_a_group_member_is_not_the_tables_to_replace(it_db):
     assert _voting_claims(GROUPED) == []
 
 
+def test_a_holding_without_a_stake_gets_none_even_with_no_voting_figure(it_db):
+    # a group's edge before its bloc figure is read, a subsidiary list's edge: no stake of its
+    # own to set a voting power beside
+    _seed(it_db)
+    _statement(GROUPED, None, form="13D/A")
+    table = {"as_of": "2025-12-31", "rows": [_row("Founder Fund LLC", 90.0, 88.0)]}
+    assert _write(table, {"Founder Fund LLC": GROUPED}) == 0
+    assert _edges(it_db)[GROUPED] == (None, None, "13D/A")
+    assert _voting_claims(GROUPED) == []
+
+
+def test_a_table_holding_without_the_figure_is_not_given_a_voting_only_claim(it_db):
+    # the table claim holds the stake under the same key: a voting-only claim would erase it
+    from app.claims import record_claim
+    _seed(it_db)
+    it_db.run_command(
+        f"MATCH (o:Entity {{id: '{FUND}'}}), (e:Entity {{id: '{SDH}'}}) CREATE (o)-[:OWNS {{source_id: '{SID}', "
+        "filing_type: 'DEF 14A', stake_percent: 12.0, share_class: 'Class A'}]->(e)")
+    record_claim(kind="owns", from_id=FUND, to_id=SDH, source_id=SID, stake_percent=12.0, filing_type="DEF 14A",
+                 source_url=FILING["url"], read_from="table", credibility_score=98)
+    table = {"as_of": "2025-12-31", "rows": [_row("Table Only Fund LP", 12.0, 3.0, "Class A")]}
+    assert _write(table, {"Table Only Fund LP": FUND}) == 0
+    assert _edges(it_db)[FUND] == (12.0, None, "DEF 14A")
+    assert [(c[1], c[2]) for c in _voting_claims(FUND)] == [(None, 12.0)]
+
+
 def test_a_voting_figure_the_holders_own_statement_gave_stays(it_db):
     # a lone party to a voting agreement: its own 8.1 %, the bloc's 51.9 % (Altria's shape)
     _seed(it_db)
+    _statement(GROUPED, 8.1, votes=51.9, form="13D")
+    table = {"as_of": "2025-12-31", "rows": [_row("Founder Fund LLC", 9.0, 30.0)]}
+    assert _write(table, {"Founder Fund LLC": GROUPED}) == 0
+    assert _edges(it_db)[GROUPED] == (8.1, 51.9, "13D")
+
+
+def test_an_old_table_holding_of_the_pair_does_not_make_the_statements_figure_the_tables(it_db):
+    # the holder was first written from a table (a claim WITH a stake), then filed a 13D
+    # that gives the bloc's figure: that figure is the statement's, whatever the old claim says
+    from app.claims import record_claim
+    _seed(it_db)
+    record_claim(kind="owns", from_id=GROUPED, to_id=SDH, source_id=SID, stake_percent=9.0, voting_power_pct=30.0,
+                 filing_type="DEF 14A", source_url=FILING["url"], read_from="table", credibility_score=98)
     _statement(GROUPED, 8.1, votes=51.9, form="13D")
     table = {"as_of": "2025-12-31", "rows": [_row("Founder Fund LLC", 9.0, 30.0)]}
     assert _write(table, {"Founder Fund LLC": GROUPED}) == 0
