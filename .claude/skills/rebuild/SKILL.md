@@ -145,6 +145,11 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   "N case(s) in the bucket: M holding(s) counted in another holder's statement"). It asks no model and reads no
   filing. A holder that filed a newer statement since the case was asked loses its mark until
   `manage.py statement-overlaps` is run again (manual, spends tokens) — say so in the verify, it is no finding.
+- **The table's voting power** (findings item 176, since 2026-12-02): step 7's table pass keeps the voting power
+  an issuer's table states for a holder with a 13D/G of its own — per issuer "N holder(s) of a 13D/G carry the
+  voting power its DEF 14A … states", and in the summary "N holder(s) with a 13D/G of their own carry the voting
+  power their issuer's table states" (about 115 expected at the multi-class companies, more with the others);
+  the snapshot's claims of filing DEF 14A grow by as many. No stake changes.
 - **The share of the whole company** (findings item 176, since 2026-12-02): the last finishing step,
   `mark-company-shares`, prints one line per issuer it set or cleared and a summary ("N issuer(s) whose holdings
   name a class, M with several classes … K holding(s) set"); the snapshot counts the holdings that carry the

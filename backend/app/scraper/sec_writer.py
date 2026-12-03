@@ -858,7 +858,7 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
     The holders a table's footnotes count in another holder's row are marked
     on the way (`mark_counted_in`; counted `counted_in`) — from the answers a
     model gave earlier (`manage.py proxy-footnotes`); nobody is asked here.
-    Returns {companies, tables, read, failed, closed, written, statements, older, exited, lost, counted_in, lines}."""
+    Returns {companies, tables, read, failed, closed, written, statements, older, exited, lost, counted_in, voting, lines}."""
     from app.db.arcadedb import run_sql
     from app.scraper.graph_writer import _ensure_source
     from app.scraper.maintenance import restatement_family
@@ -871,7 +871,7 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
     if limit:
         issuers = issuers[:limit]
     out: dict = {"companies": len(issuers), "tables": 0, "read": 0, "failed": 0, "closed": 0, "written": 0,
-                 "statements": 0, "older": 0, "exited": 0, "lost": 0, "counted_in": 0, "lines": []}
+                 "statements": 0, "older": 0, "exited": 0, "lost": 0, "counted_in": 0, "voting": 0, "lines": []}
     again: list[tuple] = []          # (issuer, its first result): a holder's name search was lost
     # the same holders stand at company after company: their records stay at
     # hand for the run (`filer_records_for_a_pass`, findings item 135)
@@ -907,6 +907,11 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
                 out["counted_in"] += inside
                 out["lines"].append(f"{name}: {inside} holder(s) counted in another's row — the footnotes of its "
                                     f"{res['filing']['form']} of {res['filing']['date']}, as a model read them")
+            voting = (res.get("written") or {}).get("voting") or 0
+            if voting:
+                out["voting"] += voting
+                out["lines"].append(f"{name}: {voting} holder(s) of a 13D/G carry the voting power its "
+                                    f"{res['filing']['form']} of {res['filing']['date']} states")
             written = (res.get("written") or {}).get("written") or 0
             if written:
                 out["written"] += written
@@ -932,6 +937,8 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
             out["written"] += added
             out["counted_in"] += max(0, ((res.get("written") or {}).get("counted_in") or 0)
                                      - (first["written"].get("counted_in") or 0))
+            out["voting"] += max(0, ((res.get("written") or {}).get("voting") or 0)
+                                 - (first["written"].get("voting") or 0))
             out["lost"] += still
             # … and the statements it could read now that the index answered (item 157)
             before = (res.get("older") or {}).get("written") or 0
@@ -1180,6 +1187,9 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
         if not written["fund"]:
             # … and what the table's footnotes say about its rows, where a model was asked
             written["counted_in"] = mark_counted_in(owned_id, filing, holders)
+            # … and the voting power it states for the holders a statement of
+            # their own covers (findings item 176)
+            written["voting"] = write_table_voting_power(owned_id, filing, table, holders, source_id)
     return {"filing": filing, "rows": len(rows), "written": written, "statements": since, "older": older,
             "closed": close_absent_from_table(owned_id, filing, rows)}
 
@@ -1192,6 +1202,72 @@ def _keep_footnotes(filing: dict, html: str) -> None:
         proxy_footnotes.keep(filing, html)
     except Exception as exc:  # noqa: BLE001 - keeping a copy must not fail a scrape
         log.warning("SEC: the footnotes of %s were not kept: %s", filing.get("url"), exc)
+
+
+def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: dict[str, str],
+                             source_id: str) -> int:
+    """The voting power the issuer's table states for a holder whose holding a
+    statement of the holder's own covers (findings item 176): a table claim of
+    the voting power alone, and the figure on the open holding. Returns the
+    holdings that carry it now.
+
+    Until then such a row was counted `covered` and thrown away whole — right
+    for the stake, which the holder's own 13D/G states with its count and
+    date, and a loss for the one number only the issuer states. A founder's
+    13G gives a percentage of one class and no voting power at all: Thomas
+    Bradbury's says 81.2 % of Smith Douglas Homes' Class A, the proxy's
+    "Combined Voting Power" column 88 %. On dev 9 of the 380 large holders of
+    the 95 companies with several share classes had a voting power; the tables
+    state one for about 115.
+
+    Only a row the pass could pin to ONE owner (``holders``, as
+    `mark_counted_in` uses it), only its open SEC holding, and only a holding
+    with a stake of its own: a member of a bloc carries the bloc's figure
+    there (`voting_power_pct` with no stake), and so does a lone party to a
+    voting agreement — a figure the holder's own statement gave is the
+    holder's, and stays. A holding written FROM the table has the column
+    already (`write_table_holders`).
+
+    The claim is `proxy_write`'s (item 46): the table's form as its filing
+    type, so it shares no key with the pair's 13D/G claim, and no stake, so no
+    reader takes it for a table holding (`stated_by_13dg`). The SEC writer
+    resets the figure with the statement's own on every rewrite; this pass
+    runs after the scrapes and puts it back.
+
+    Never at the cost of the pass: a failure is logged and nothing is set."""
+    from app.db.arcadedb import run_sql
+    from app.scraper.edge_schema import READ_TABLE
+    from app.scraper.runner import SEC_EDGAR_CREDIBILITY
+    try:
+        stated = {holders[r["name"]]: r["voting_power_pct"] for r in table.get("rows") or []
+                  if r.get("voting_power_pct") is not None and holders.get(r.get("name"))}
+        if not stated:
+            return 0
+        carry = 0
+        day = str(filing["date"])[:10]
+        for e in run_sql("SELECT @rid AS rid, @out.id AS owner, stake_percent, voting_power_pct, filing_type FROM OWNS "
+                         "WHERE @in.id = :id AND until IS NULL AND source_id = :sid", {"id": owned_id, "sid": source_id}) or []:
+            pct = stated.get(e.get("owner"))
+            if pct is None or e.get("stake_percent") is None or is_table_filing(e.get("filing_type")):
+                continue
+            ours = any(is_table_filing(c.get("filing_type")) and c.get("stake_percent") is None
+                       and c.get("voting_power_pct") is not None
+                       for c in claims_for(from_id=e["owner"], to_id=owned_id, kind=KIND_OWNS))
+            if e.get("voting_power_pct") is not None and not ours:
+                continue                  # the holder's own statement gave one: a bloc's, not the table's to replace
+            record_claim(kind=KIND_OWNS, from_id=e["owner"], to_id=owned_id, source_id=source_id,
+                         voting_power_pct=pct, source_url=filing["url"], source_date=day,
+                         filing_type=filing["form"], read_from=READ_TABLE,
+                         credibility_score=SEC_EDGAR_CREDIBILITY)
+            carry += 1
+            if e.get("voting_power_pct") != pct:
+                run_sql(f"UPDATE {e['rid']} SET voting_power_pct = :pct", {"pct": pct})
+                log.info("SEC: %s votes %s %% of %s (its %s of %s; the stake stays the holder's own statement's)",
+                         e["owner"], pct, owned_id, filing["form"], filing["date"])
+        return carry
+    except Exception as exc:  # noqa: BLE001 — the voting figure must not fail the table pass
+        log.warning("SEC: the voting power in %s's table was not written: %s", owned_id, exc)
+        return 0
 
 
 def mark_counted_in(owned_id: str, filing: dict, holders: dict[str, str]) -> int:

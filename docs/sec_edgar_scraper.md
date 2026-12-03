@@ -1072,6 +1072,38 @@ with several ordinary classes, 1 of unequal weight, 556 holdings set.
 Nothing reads the value yet: the totals and the panel still add the filed
 percentages (the next step of item 176).
 
+**The voting power beside it.** The share of the company says what a holder
+owns; how much of the vote the holder controls is another number, and at
+these companies a very different one — the founders' class usually carries
+ten votes a share. No 13D/G of a lone holder states it. The issuer's own
+ownership table does, in its "voting power" column: Thomas Bradbury 88 %,
+Gregory Bennett 10 % of Smith Douglas Homes; Dylan Field 48.5 % of Figma, of
+which he owns about a tenth.
+
+The table pass used to throw that figure away for exactly these holders: a
+row whose holder has a 13D/G of its own is `covered` — rightly for the stake,
+which the holder's statement gives with its count and date — and nothing of
+the row was kept. Since 2026-12-02 `sec_writer.write_table_voting_power`
+keeps the one number only the issuer states: a table claim of the voting
+power alone (the table's form as filing type, no stake — `proxy_write`'s
+claim, findings item 46) and `voting_power_pct` on the holder's open holding.
+The stake, its class and its form stay the statement's.
+
+Only where it is unambiguous: a row the pass pinned to one owner (the map
+`mark_counted_in` uses), an open SEC holding with a stake of its own, and no
+voting figure from the holder's own statement — a member of a bloc and a lone
+party to a voting agreement carry the bloc's percentage there, and keep it. A
+holding written from the table has the column already. The SEC writer sets
+the statement's own figure (none) with every rewrite; the table pass runs
+after the scrapes and puts the table's back.
+
+Measured on dev before the change: of the 380 large holders (5 % or more, not
+stale) of the 95 companies with several share classes, 9 had a voting power;
+56 of their 91 proxy tables have the column, and it gives about 115 of the
+380 a figure. The other two thirds — mostly fund managers the table does not
+name or names without a voting percentage — have none, and nothing is
+estimated for them: the votes per share of each class are not read.
+
 ### Parsing stake percentages
 
 The primary filing document (linked from the index page's document table) contains

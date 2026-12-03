@@ -1977,6 +1977,12 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       (stale holdings are left out now), and three companies whose cover "looked wrong"
       against old statements had a share count that had moved five-fold or more since. List every value above the filed one and every holding
       left without a value, and explain each before the PR.
+- [ ] **"Covered by a better source" is said per FIELD, not per row.** The ownership table's row
+      of a holder with a 13D/G of its own was dropped whole: the statement is the better
+      source for the stake. It is no source at all for the voting power, which only the
+      issuer states — and the row took it along (findings item 176: 9 of 380 large holders
+      of multi-class companies had a voting power, the tables state one for about 115).
+      When a row loses to another source, list what the other source does not say.
 - [ ] **"Since the document" is not "everything the document does not say" — check the
       filing calendar.** A rule that completes one document with what was filed after
       it assumes the other documents come later. The ownership-table pass read the
