@@ -97,6 +97,13 @@ def take(q, cy) -> dict:
                                                 "RETURN g.id AS id, g.name AS name, g.name_normalized AS nn, "
                                                 "collect(coalesce(m.name, m.full_name)) AS members")),
                                    key=lambda x: x[0])
+    # Every StakeHistory row (findings item 202): the 12-03 verify had only the
+    # count (222 -> 207) and could not say whose rows went. [holder, issuer,
+    # as_of, percent, previous percent, filing type], ids as the edges carry them.
+    snap["stake_history"] = sorted(([r["from_id"], r["to_id"], str(r.get("as_of") or "")[:10], r.get("stake_percent"),
+                                     r.get("previous_percent"), r.get("filing_type")] for r in q(
+        "SELECT from_id, to_id, as_of, stake_percent, previous_percent, filing_type FROM StakeHistory")),
+        key=lambda x: [str(v) for v in x])
     # Every SUCCEEDED_BY edge (findings item 89): the 11-08b verify had only the
     # count (43 of an expected 86) and had to read dev for the list.
     snap["succeeded_by"] = sorted(([r["a"], r["b"], r.get("s")] for r in cy(

@@ -564,3 +564,52 @@ class TestCallsByStep:
         assert "    timing(label, took)\n    calls(label)\n" in script
         assert 'calls("F industry fill")' in script
         assert script.index("source_calls.flush()") < script.index("calls_by_step.record(")
+
+
+class TestStakeHistory:
+    """Findings item 202: the 12-03 verify saw StakeHistory 222 -> 207 and could
+    not say whose rows went; the snapshot lists them and the diff names them."""
+    ENT = [["lei:B", "BlackRock, Inc.", "gleif", None, "B", None], ["sec:S", "STAAR SURGICAL CO", "sec-edgar", "S", None, None],
+           ["u-1", "Some Holder", "sec-edgar", None, None, None]]
+
+    def _s(self, rows, ent=None):
+        return {"entities": ent or self.ENT, "persons": [], "stake_history": rows}
+
+    def test_the_snapshot_lists_the_rows(self):
+        def sql(q):
+            if "FROM StakeHistory" in q:
+                return [{"from_id": "lei:B", "to_id": "sec:S", "as_of": "2026-02-01T00:00:00", "stake_percent": 9.1,
+                         "previous_percent": 14.2, "filing_type": "13G/A"}]
+            return _fake_sql(q)
+        snap = snapshot.take(sql, _fake_cypher)
+        assert snap["stake_history"] == [["lei:B", "sec:S", "2026-02-01", 9.1, 14.2, "13G/A"]]
+
+    def test_gone_and_new_are_named_per_holding(self, capsys):
+        was = self._s([["lei:B", "sec:S", "2025-01-01", 14.2, None, "13G"], ["lei:B", "sec:S", "2026-02-01", 9.1, 14.2, "13G/A"],
+                       ["u-1", "sec:S", "2026-01-01", 6.0, None, "13G"]])
+        ent2 = self.ENT[:2] + [["u-2", "Some Holder", "sec-edgar", None, None, None]]
+        now = self._s([["u-2", "sec:S", "2026-01-01", 6.0, None, "13G"], ["u-2", "sec:S", "2026-06-01", 4.0, 6.0, "13G/A"]], ent2)
+        diff._print_stake_history(was, now)
+        out = capsys.readouterr().out
+        assert "stake history rows: 3 -> 2; gone 2, new 1" in out
+        assert "- BlackRock, Inc. (lei:B) -> STAAR SURGICAL CO (sec:S): 2 row(s) — 2025-01-01 14.2, 2026-02-01 9.1 (was 14.2)" in out
+        assert "+ Some Holder -> STAAR SURGICAL CO (sec:S): 1 row(s) — 2026-06-01 4.0 (was 6.0)" in out
+
+    def test_a_previous_snapshot_without_the_rows(self, capsys):
+        diff._print_stake_history({"entities": [], "persons": []}, self._s([]))
+        assert "stake history rows: - -> 0; gone 0, new 0 (no rows in the previous snapshot" in capsys.readouterr().out
+
+    def test_a_new_snapshot_without_the_rows_prints_nothing(self, capsys):
+        diff._print_stake_history({}, {"entities": [], "persons": []})
+        assert capsys.readouterr().out == ""
+
+
+def test_the_diff_prints_the_stake_history_section(tmp_path, monkeypatch, capsys):
+    import json
+    base = {"counts": {}, "entities": [], "persons": [], "owns_edges": [], "lei_and_cik": [],
+            "wikidata_entities": [], "users": []}
+    for name, rows in (("p.json", []), ("n.json", [["sec:A", "sec:B", "2026-01-01", 6.0, None, "13G"]])):
+        (tmp_path / name).write_text(json.dumps({**base, "stake_history": rows}))
+    monkeypatch.setattr(diff.sys, "argv", ["diff", str(tmp_path / "p.json"), str(tmp_path / "n.json")])
+    diff.main()
+    assert "stake history rows: 0 -> 1; gone 0, new 1" in capsys.readouterr().out
