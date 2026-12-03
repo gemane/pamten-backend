@@ -379,6 +379,55 @@ class TestShareCountsAreKept:
         assert _shares_held({"sole_dispositive": 0, "shared_dispositive": 0}, None) is None
 
 
+class TestAPercentTypedIntoThePowerRows:
+    """MUFG's 13D/A on Morgan Stanley (0001193125-26-304251) has "24.12" in its
+    sole voting and dispositive rows — the percentage, typed where the count
+    belongs — beside an aggregate of 380,511,118. The row parser read 24, and
+    24 shares were stored (findings item 192). A power row that is the
+    statement's own percentage, far below its aggregate, is not given."""
+
+    def test_the_aggregate_stands_in_for_the_percent_in_the_rows(self):
+        from app.scraper.sec_13dg_xml import _shares_held
+        rows = {"sole_voting": 24, "shared_voting": 0, "sole_dispositive": 24, "shared_dispositive": 0}
+        assert _shares_held(rows, 380511118, in_group=False, percent=24.12) == 380511118
+        assert _shares_held(rows, 380511118, percent=24.12) == 380511118
+        assert _shares_held(rows, 380511118, in_group=False) == 24             # nobody said the percent
+
+    @pytest.mark.parametrize("value, percent, aggregate, typed", [
+        (24, 24.12, 380511118, True),
+        (25, 24.6, 380511118, True),            # rounded rather than cut
+        (100, 100.0, 100, False),               # Microsoft's 100 shares of Greenfield: all there are
+        (5, 5.0, None, False),                  # no aggregate to tell (UBS on Baidu, 2009)
+        (2400, 24.12, 380511118, False),        # another number
+        (0, 0.4, 380511118, False),             # a nil row is a nil row
+        (24, None, 380511118, False),
+        (24, 24.12, 2400, False),               # not a hundred times the row
+        (24, 24.12, 2401, True),
+    ])
+    def test_what_counts_as_the_percent(self, value, percent, aggregate, typed):
+        from app.scraper.sec_13dg_xml import _is_the_percent
+        assert _is_the_percent(value, percent, aggregate) is typed
+
+    def test_the_issuer_side_reads_the_aggregate(self):
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client, sec_filer
+        atom = """<?xml version="1.0"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry><category term="SCHEDULE 13G"/><content type="text/xml">
+            <filing-href>https://x.test/i.htm</filing-href>
+            <filing-date>2026-04-29</filing-date>
+            <accession-number>0002100119-26-000139</accession-number>
+          </content></entry>
+        </feed>"""
+        url = "https://www.sec.gov/Archives/edgar/data/320193/000210011926000139/primary_doc.xml"
+        doc = _fixture("13g_vanguard.xml").replace(
+            "<soleDispositivePower>1099168953</soleDispositivePower>", "<soleDispositivePower>7.48</soleDispositivePower>")
+        with patch.object(sec_client, "_get_text", side_effect=_serve(atom, {url: doc})), \
+             patch.object(sec_filer, "fetch_former_names", return_value=[]):
+            res = sec_13dg.fetch_ownership_filings("Apple Inc", "0000320193")
+        assert (res[0]["shares"], res[0]["stake_percent"]) == (1099168953, 7.48)
+
+
 class TestTheBlocsOwnCount:
     """`voting_power_pct` has a numerator too — row 11. Like the percentage it
     belongs to the GROUP and is repeated verbatim by every member, so it may

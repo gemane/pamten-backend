@@ -1214,6 +1214,17 @@ Three complications:
    6. `_parse_power_rows` now reads the zero words as 0, treats digits that are
    immediately followed by a row label as an empty cell, and resolves "See Row N"
    by the label that follows N on that cover (13D and 13G number rows differently).
+6. **The percentage typed into the power rows** — MUFG's 13D/A on Morgan Stanley
+   (0001193125-26-304251, structured XML) has `24.12` in its sole voting and
+   dispositive rows beside an aggregate of 380,511,118 and a percent of 24.12;
+   the rows were read as 24 shares and the holding stored 24 (findings item 192).
+   `_shares_held` takes the statement's percent and reads a row that is that
+   percent's whole number, more than a hundred times below the aggregate, as not
+   given (`_is_the_percent`) — the aggregate counts then. All three readers pass
+   it: the XML and the cover text on the issuer side, `_counts` on the filer side.
+   A row equal to the percent with no aggregate to compare (UBS's "5" on Baidu,
+   2009) or with an aggregate as small (Microsoft's 100 shares of Greenfield
+   Online after the merger) is kept.
 
 Winning pattern that handles the first three:
 

@@ -1983,6 +1983,12 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       (stale holdings are left out now), and three companies whose cover "looked wrong"
       against old statements had a share count that had moved five-fold or more since. List every value above the filed one and every holding
       left without a value, and explain each before the PR.
+- [ ] **Cross-check a filer-typed number against its neighbours on the same form.**
+      A filer can type one field's value into another: MUFG put its 24.12 % into the
+      sole power rows, and the reader stored 24 shares of Morgan Stanley beside an
+      aggregate of 380 million on the same cover (findings item 192). When a form
+      states the same fact twice (rows and aggregate, count and percent), a value
+      that equals ANOTHER field and contradicts its twin is the typo, not the fact.
 - [ ] **A constant handed to a writer is a value the writer keeps.** The holder side's
       two writers passed `ownership_type="minority"` as a placeholder, but the edge
       writer overrides only `unknown`, so every rewrite from the holder's side turned
