@@ -110,3 +110,26 @@ def test_a_failed_read_is_counted_and_closes_nothing(it_db):
         res = close_ended_classes()
     assert (res["read"], res["failed"], res["closed"]) == (0, 1, 0)
     assert _owners(it_db)[SOFTBANK]["until"] is None
+
+
+
+def test_a_holding_from_the_issuers_own_table_ends_with_its_class(it_db):
+    # the table pass runs first since findings item 194 and writes the table's
+    # holders of a company whose class has just ended: they end with it
+    from app.scraper.sec_writer import close_at_class_end, close_ended_classes
+    _companies(it_db)
+    _statement(ROCHE, "2019-06-01", 100.0)
+    _statement(VANGUARD, "2019-04-01", 8.2, form="DEF 14A")
+    assert close_at_class_end(SPRINT, [END]) == 1
+    o = _owners(it_db)
+    assert (o[VANGUARD]["until"], o[VANGUARD]["why"]) == ("2020-04-01", "class_ended")
+    assert o[ROCHE]["until"] is None
+
+
+def test_the_whole_graph_pass_reads_a_company_held_only_through_its_table(it_db):
+    from app.scraper.sec_writer import close_ended_classes
+    _companies(it_db)
+    _statement(VANGUARD, "2019-04-01", 8.2, form="DEF 14A")
+    with patch("app.scraper.sec_class_end.class_ends", return_value=[END]):
+        res = close_ended_classes()
+    assert (res["companies"], res["closed"]) == (1, 1)

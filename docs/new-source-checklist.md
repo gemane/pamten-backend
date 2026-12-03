@@ -1983,6 +1983,12 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       (stale holdings are left out now), and three companies whose cover "looked wrong"
       against old statements had a share count that had moved five-fold or more since. List every value above the filed one and every holding
       left without a value, and explain each before the PR.
+- [ ] **A pass that selects its work by "what is still open" must run before the pass
+      that closes it.** The ownership-table pass reads only companies with an open
+      holding; the class-end pass ran first, closed Personalis's last holding the day its
+      25-NSE came, and the table pass never wrote the eight holders a rebuild had written
+      the day before — they vanished instead of closing (findings item 194). Write the
+      order as a rule (`app/finishing.py` RULES), not as a list that happens to be right.
 - [ ] **Cross-check a filer-typed number against its neighbours on the same form.**
       A filer can type one field's value into another: MUFG put its 24.12 % into the
       sole power rows, and the reader stored 24 shares of Morgan Stanley beside an

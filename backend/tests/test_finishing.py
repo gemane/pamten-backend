@@ -52,8 +52,8 @@ class TestTheProfiles:
             "manage.py dedupe-persons",
             "manage.py geocode",
             "manage.py close-reported-by-parent",
-            sec + "manage.py close-ended-classes",
             sec + "manage.py close-absent-from-table",
+            sec + "manage.py close-ended-classes",
             "manage.py close-held-by-subsidiary",
             "manage.py mark-shortcuts",
             "manage.py mark-stale",
@@ -261,3 +261,14 @@ class TestTheCommand:
     def test_a_wrong_step_name_exits_2_and_says_which_steps_there_are(self, monkeypatch, capsys):
         code, io = self._main(["--profile", "import", "--only", "geocod"], monkeypatch, capsys)
         assert code == 2 and "is no step of the import profile" in io.err and "search-index" in io.err
+
+
+def test_the_table_pass_runs_before_the_class_ends():
+    """Personalis filed its 25-NSE on 2026-12-01; the class-end pass closed the
+    one holding left, the table pass — which reads only companies with an open
+    holding — then skipped Personalis, and the eight statement holders it had
+    written the day before were never written at all (findings item 194)."""
+    order = [u.step for u in finishing.PROFILES["after-scrapes"]]
+    assert order.index("close-absent-from-table") < order.index("close-ended-classes")
+    broken = finishing.broken_rules({"x": (finishing.Use("close-ended-classes"), finishing.Use("close-absent-from-table"))})
+    assert any("close-absent-from-table" in b and "close-ended-classes" in b for b in broken)

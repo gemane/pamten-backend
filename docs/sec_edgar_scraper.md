@@ -1338,6 +1338,16 @@ nobody scrapes. The command reads EDGAR, so it needs the scraper flags; the rebu
 step 7 runs it with them on. A re-read of an old filing updates the closed spell
 (`_RULE_CLOSED`), and the rule closes it again.
 
+**After the table pass, and its holdings too (findings item 194).** The whole-graph
+pass ran BEFORE the ownership-table pass, and the table pass reads only companies with
+an open holding. Personalis filed its 25-NSE on 2026-12-01: the class-end pass closed
+the one holding left, the table pass skipped Personalis, and the eight holders it had
+written from the statements the day before (BlackRock, Merck, Lightspeed's group …)
+were never written — gone, not closed; Ensco's five the same. The table pass runs first
+now (`app/finishing.py`, with a rule that keeps the order), and a class end closes a
+holding read from the issuer's ownership table as it closes a 13D/G's
+(`_ends_with_its_class`): the shares the table counted ceased with the class.
+
 Guard on dev (read-only, 2026-11-10, every write intercepted): of the open 13D/G
 holdings on 1,083 issuers, **161 on 125 issuers end** — Sprint (SoftBank), LinkedIn
 (12 holders), NV Energy (14), PayPal (eBay), Schawk (Matthews) … Three drafts were
