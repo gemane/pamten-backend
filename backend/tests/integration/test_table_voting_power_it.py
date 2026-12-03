@@ -224,3 +224,76 @@ def test_the_whole_graph_pass_keeps_it_and_says_so(it_db):
             in res["lines"])
     e = _edges(it_db)
     assert (e[BRADBURY], e[BENNETT], e[CONIFER]) == ((81.2, 88.0, "13G"), (32.4, 10.0, "13G"), (15.0, None, "13G"))
+
+
+# ── a row that shares its block with another row (findings item 199) ─────────
+#
+# The real table of 2026-04-22 lists Founder Fund AND Thomas L. Bradbury at
+# 90 % of Class B / 88 % of the votes — one block on two rows. The block is
+# written on neither person's row (`_shared_blocks`), and until item 199 the
+# row was dropped before the pass pinned it to Bradbury's own 13G, so his
+# 88 % never reached the holding.
+
+SHARED = {"as_of": "2025-12-31", "rows": [_row("Founder Fund", 90.0, 88.0), _row("Gregory S. Bennett", 10.0, 10.0),
+                                          _row("Thomas L. Bradbury", 90.0, 88.0)]}
+
+
+def _holders_of(table):
+    from app.scraper import sec_lookup
+    from app.scraper.sec_writer import write_table_holders
+    holders: dict = {}
+    with patch.object(sec_lookup, "_browse_index", return_value=[]), \
+         patch("app.scraper.sec_writer.statement_persons", return_value=[]), \
+         patch("app.scraper.sec_writer._table_holder_node", return_value=None):
+        out = write_table_holders(SDH, FILING, table, SID, {}, holders=holders)
+    return out, holders
+
+
+def test_a_shared_row_is_pinned_to_the_holders_own_statement_and_not_written(it_db):
+    _seed(it_db)
+    out, holders = _holders_of(SHARED)
+    assert (out["shared"], out["written"], out["covered"]) == (1, 0, 1)      # Bradbury's row: shared, not written
+    assert holders == {"Thomas L. Bradbury": BRADBURY, "Gregory S. Bennett": BENNETT}
+    assert _write(SHARED, holders) == 2
+    assert _edges(it_db)[BRADBURY] == (81.2, 88.0, "13G")
+    assert len(_edges(it_db)) == 3                                           # no second holding from the table
+
+
+def test_every_shared_row_with_a_statement_of_its_own_is_pinned(it_db):
+    # Workday's founders: Aneel Bhusri and David A. Duffield, 99 % of Class B each, 69 % of the votes
+    _seed(it_db)
+    table = {"as_of": "2025-12-31", "rows": [_row("Thomas L. Bradbury", 99.0, 69.0), _row("Gregory S. Bennett", 99.0, 69.0),
+                                             _row("Nobody With A Statement", 99.0, 69.0)]}
+    out, holders = _holders_of(table)
+    assert (out["shared"], out["written"]) == (3, 0)
+    assert holders == {"Thomas L. Bradbury": BRADBURY, "Gregory S. Bennett": BENNETT}
+    assert _write(table, holders) == 2
+    assert (_edges(it_db)[BRADBURY][1], _edges(it_db)[BENNETT][1]) == (69.0, 69.0)
+
+
+def test_a_shared_row_two_statement_holders_answer_to_is_not_pinned(it_db):
+    _seed(it_db)
+    twin = "sec:bradbury-2"
+    it_db.run_command(f"CREATE (:Person {{id: '{twin}', full_name: 'Thomas L. Bradbury'}})")
+    _statement(twin, 6.0, label="Person")
+    out, holders = _holders_of(SHARED)
+    assert out["shared"] == 1 and "Thomas L. Bradbury" not in holders
+
+
+def test_the_whole_graph_pass_keeps_the_shared_rows_voting_power(it_db):
+    from app.scraper.sec_writer import close_absent_from_tables
+    _seed(it_db)
+    subs = {"cik": "1982518", "filings": {"recent": {"form": ["10-K", "DEF 14A"]}}}
+    with patch("app.scraper.sec_client._submissions", return_value=subs), \
+         patch("app.scraper.proxy_statement.latest_table_filing", return_value=FILING), \
+         patch("app.scraper.sec_client._get_text", return_value="<html></html>"), \
+         patch("app.scraper.sec_lookup._browse_index", return_value=[]), \
+         patch("app.scraper.sec_writer._statement_filers", return_value=[]), \
+         patch("app.scraper.sec_writer._table_holder_node", return_value=None), \
+         patch("app.scraper.proxy_statement.read_holder_rows",
+               return_value=[{"name": r["name"], "percents": [r["stake_pct"]]} for r in SHARED["rows"]]), \
+         patch("app.scraper.proxy_statement.read_holder_table", return_value=SHARED), \
+         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+        res = close_absent_from_tables()
+    assert (res["voting"], res["written"], res["closed"]) == (2, 0, 0)
+    assert _edges(it_db)[BRADBURY] == (81.2, 88.0, "13G")

@@ -1129,7 +1129,15 @@ Only where it is unambiguous: a row the pass pinned to one owner (the map
 `mark_counted_in` uses), an open SEC holding with a stake of its own, and no
 voting figure from the holder's own statement — a member of a bloc and a lone
 party to a voting agreement carry the bloc's percentage there, and keep it. A
-holding written from the table has the column already. The SEC writer sets
+holding written from the table has the column already. A row that shares
+its block with another row (`_shared_blocks`: the same percent of the same
+class on rows adding up past 100 %) is still not written, but it is pinned
+like a covered row when its name is that of exactly one statement holder
+(`_pin_to_statement`, findings item 199): Smith Douglas Homes' table lists
+Founder Fund and Thomas Bradbury at 90 % of Class B and 88 % of the votes,
+Workday's Aneel Bhusri and David Duffield at 99 % and 69 % each — until then
+those rows were dropped before the pin, and Bradbury's and Duffield's
+holdings got no voting power. The SEC writer sets
 the statement's own figure (none) with every rewrite; the table pass runs
 after the scrapes and puts the table's back.
 
