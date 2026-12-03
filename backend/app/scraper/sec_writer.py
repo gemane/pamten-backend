@@ -750,6 +750,13 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
     return closed
 
 
+def _ends_with_its_class(filing_type: str | None) -> bool:
+    """A holding a class end closes: a 13D/G statement's, or one read from the
+    issuer's ownership table (findings item 194). Not a 13F's."""
+    from app.scraper.maintenance import restatement_family
+    return restatement_family(filing_type) or is_table_filing(filing_type)
+
+
 def close_at_class_end(owned_id: str, ends: list[dict]) -> int:
     """End the 13D/G holdings of `owned_id` whose shares ceased to exist
     (findings item 99): every open SEC statement filed before a class end of
@@ -764,9 +771,13 @@ def close_at_class_end(owned_id: str, ends: list[dict]) -> int:
     PayPal, 2002): the figure it stated ended with the class, and the whole
     holding is the acquirer's Exhibit 21's or GLEIF's to state. A 13F is
     another rulebook and is not touched. The claim stays: the filer did say
-    it. Returns how many holdings it closed. Dates compared in Python."""
+    it. Returns how many holdings it closed. Dates compared in Python.
+
+    A holding read from the issuer's own ownership table ends the same way
+    (findings item 194): the table pass runs first since then and writes the
+    holders of a company whose class has just ended, and the shares the table
+    counted ceased with the class as the 13D/G's did."""
     from app.db.arcadedb import run_sql
-    from app.scraper.maintenance import restatement_family
     if not ends:
         return 0
     ends = sorted(ends, key=lambda e: e["date"])
@@ -774,7 +785,7 @@ def close_at_class_end(owned_id: str, ends: list[dict]) -> int:
     for e in run_sql("SELECT @rid AS rid, filing_type, source_date, since, stake_percent FROM OWNS "
                      "WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.id = :id",
                      {"id": owned_id}) or []:
-        if not restatement_family(e.get("filing_type")):
+        if not _ends_with_its_class(e.get("filing_type")):
             continue
         if isinstance(e.get("stake_percent"), (int, float)) and e["stake_percent"] >= WHOLE_CLASS_PCT:
             continue
@@ -785,7 +796,8 @@ def close_at_class_end(owned_id: str, ends: list[dict]) -> int:
         run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
                 + STALE_CLEAR_SQL,
                 {"d": end["date"], "why": CLASS_ENDED, "u": end["url"]})
-        log.info("SEC: a 13D/G holding of %s ends %s — its class ended (%s)", owned_id, end["date"], end["form"])
+        log.info("SEC: a %s holding of %s ends %s — its class ended (%s)", e.get("filing_type"), owned_id,
+                 end["date"], end["form"])
         closed += 1
     return closed
 
@@ -961,8 +973,7 @@ def close_ended_classes(limit: int | None = None) -> dict:
     from app.scraper.sec_class_end import class_ends
     rows = run_sql("SELECT @in.id AS id, @in.sec_cik AS cik, @in.name AS name, filing_type FROM OWNS "
                    "WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.sec_cik IS NOT NULL") or []
-    from app.scraper.maintenance import restatement_family
-    issuers = sorted({(r["id"], r["cik"], r.get("name")) for r in rows if restatement_family(r.get("filing_type"))})
+    issuers = sorted({(r["id"], r["cik"], r.get("name")) for r in rows if _ends_with_its_class(r.get("filing_type"))})
     if limit:
         issuers = issuers[:limit]
     out: dict = {"companies": len(issuers), "read": 0, "failed": 0, "closed": 0, "lines": []}
