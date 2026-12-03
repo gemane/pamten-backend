@@ -37,6 +37,8 @@ USAGE_EVENTS = frozenset({
     "export.png", "export.csv", "export.ods", "share.link",
     "map.basis.jurisdiction", "map.basis.hq", "map.drill",
     "panel.timeline", "graph.expand", "graph.filter.stake", "graph.address",
+    # the Ownership / Voting power switch (findings item 176): which reading people turn to
+    "graph.view.ownership", "graph.view.voting",
     "scrape.requested",
 })
 

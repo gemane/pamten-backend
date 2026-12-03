@@ -1,0 +1,175 @@
+"""The two readings of a holding — ownership and voting power — and their
+sums (`app/stake_views.py`, findings item 176). Smith Douglas Homes: the two
+founders' 13Gs say 81.2 % and 32.4 % of the Class A stock, each assuming his
+own conversion; they own 75.17 % and 8.35 % of the company and control 88 %
+and 10 % of the vote. Conifer: 15.0 % of Class A, 2.66 % of the company."""
+import pytest
+
+from app import stake_views as sv
+from app.routers.search import _ownership_summary, _summary_with_views
+
+
+def _rel(filed=None, company=None, votes=None, cls="Class A Common Stock", otype="minority", **kw):
+    return {"stake_percent": filed, "company_percent": company, "voting_power_pct": votes, "share_class": cls,
+            "ownership_type": otype, "filing_type": "13G", **kw}
+
+
+def _owner(oid, rel, kind="company"):
+    return {"owner": {"id": oid, "type": kind}, "relationship": rel}
+
+
+BRADBURY = _rel(81.2, 75.17, 88.0, otype="majority")
+BENNETT = _rel(32.4, 8.35, 10.0, otype="controlling")
+CONIFER = _rel(15.0, 2.66)
+
+
+class TestOneHolding:
+    def test_ownership_is_the_share_of_the_whole_company_where_there_is_one(self):
+        v = sv.views(BENNETT, True)[sv.OWNERSHIP]
+        assert v == {"pct": 8.35, "basis": "company", "type": "minority"}       # "controlling" on the filed 32.4
+
+    def test_ownership_is_the_filed_percentage_where_there_is_none(self):
+        assert sv.views(_rel(7.3), False)[sv.OWNERSHIP] == {"pct": 7.3, "basis": "filed", "type": "minority"}
+
+    def test_the_type_stays_the_sources_where_the_number_is_the_filed_one(self):
+        # a 13D holder at 4 % is "controlling" by its form, not by a threshold
+        assert sv.views(_rel(4.0, otype="controlling"), False)[sv.OWNERSHIP]["type"] == "controlling"
+
+    def test_voting_is_the_stated_voting_power(self):
+        assert sv.views(BRADBURY, True)[sv.VOTING] == {"pct": 88.0, "basis": "stated", "type": "majority"}
+        assert sv.views(BENNETT, True)[sv.VOTING] == {"pct": 10.0, "basis": "stated", "type": "minority"}
+
+    def test_with_one_class_a_share_of_the_company_is_a_share_of_the_vote(self):
+        assert sv.views(_rel(7.3), False)[sv.VOTING] == {"pct": 7.3, "basis": "ownership", "type": "minority"}
+
+    def test_with_several_classes_and_nothing_stated_there_is_no_voting_number(self):
+        # the votes per share of each class are not read: nothing is estimated
+        assert sv.views(CONIFER, True)[sv.VOTING] == {"pct": None, "basis": None, "type": "minority"}
+        assert sv.views(_rel(15.0), True)[sv.VOTING]["pct"] is None
+
+    def test_a_stated_voting_power_beats_the_one_class_rule(self):
+        assert sv.views(_rel(8.1, votes=51.9), False)[sv.VOTING] == {"pct": 51.9, "basis": "stated", "type": "majority"}
+
+    def test_a_bloc_members_holding_has_no_ownership_number_and_the_blocs_vote(self):
+        v = sv.views(_rel(None, votes=52.3, otype="controlling"), False)
+        assert v[sv.OWNERSHIP] == {"pct": None, "basis": None, "type": "controlling"}
+        assert v[sv.VOTING] == {"pct": 52.3, "basis": "stated", "type": "majority"}
+
+    def test_nothing_stated_at_all(self):
+        v = sv.views(_rel(None, otype="unknown"), False)
+        assert v[sv.OWNERSHIP]["pct"] is None and v[sv.VOTING]["pct"] is None
+        assert v[sv.VOTING]["type"] == "unknown"
+
+    def test_on_a_past_date_the_filed_number_is_that_days_and_todays_count_says_nothing(self):
+        v = sv.views(_rel(79.0, 75.17, stake_as_of="2025-01-31"), True)
+        assert v[sv.OWNERSHIP] == {"pct": 79.0, "basis": "filed", "type": "minority"}
+
+    @pytest.mark.parametrize("pct, kind", [(99.0, "full"), (50.01, "majority"), (20.0, "controlling"), (19.99, "minority")])
+    def test_the_thresholds_of_a_reading_that_is_not_the_filed_number(self, pct, kind):
+        assert sv.views(_rel(60.0, pct, otype="majority"), True)[sv.OWNERSHIP]["type"] == kind
+
+    def test_true_is_no_percentage(self):
+        assert sv.views(_rel(True), False)[sv.OWNERSHIP]["pct"] is None
+
+    def test_attach_puts_both_on_the_relationship(self):
+        rel = dict(BRADBURY)
+        assert sv.attach(rel, True) is rel and set(rel["views"]) == {"ownership", "voting"}
+
+
+class TestSeveralClasses:
+    def test_the_node_says_so(self):
+        assert sv.is_multi_class({"share_classes": 2}) is True
+        assert sv.is_multi_class({"share_classes": 1}) is False
+        assert sv.is_multi_class({}) is False and sv.is_multi_class(None) is False
+
+    def test_a_holding_with_a_company_wide_share_says_so_for_an_unmarked_node(self):
+        assert sv.is_multi_class({}, [_rel(7.3), CONIFER]) is True
+        assert sv.is_multi_class({}, [_rel(7.3)]) is False
+
+
+class TestTheSums:
+    def _views(self, owners, multi=True):
+        return _summary_with_views(owners, None, multi)
+
+    def test_the_filed_sum_stays_what_the_filings_add_up_to(self):
+        s = self._views([_owner("b", dict(BRADBURY)), _owner("g", dict(BENNETT)), _owner("c", dict(CONIFER))])
+        assert (s["disclosed_pct"], s["exceeds_100"]) == (128.6, True)
+        assert s == {**_ownership_summary([_owner("b", dict(BRADBURY)), _owner("g", dict(BENNETT)),
+                                           _owner("c", dict(CONIFER))], None), "views": s["views"]}
+
+    def test_the_ownership_reading_adds_the_shares_of_the_whole_company(self):
+        v = self._views([_owner("b", dict(BRADBURY)), _owner("g", dict(BENNETT)), _owner("c", dict(CONIFER))])["views"]
+        o = v[sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["exceeds_100"], o["multi_class"], o["unknown_owners"]) == (86.18, False, False, 0)
+        assert o["free_float_pct"] == pytest.approx(13.82)
+        assert "by_class" not in o
+
+    def test_a_holder_with_only_a_filed_class_percentage_leaves_no_ownership_total(self):
+        # Warner Music's table rows: a percentage of Class B and no count
+        owners = [_owner("b", dict(BRADBURY)), _owner("t", _rel(33.3, cls="Class B"))]
+        o = self._views(owners)["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["multi_class"], o["free_float_pct"], o["exceeds_100"]) == (None, True, None, False)
+
+    def test_an_unnamed_filed_percentage_beside_company_wide_shares_is_another_denominator_too(self):
+        owners = [_owner("b", dict(BRADBURY)), _owner("t", _rel(33.3, cls=None))]
+        assert self._views(owners)["views"][sv.OWNERSHIP]["disclosed_pct"] is None
+
+    def test_filed_percentages_alone_add_up_as_they_always_did(self):
+        owners = [_owner("x", _rel(40.0, cls="Common Stock")), _owner("y", _rel(30.0, cls="Common Stock"))]
+        v = self._views(owners, multi=False)["views"]
+        assert v[sv.OWNERSHIP]["disclosed_pct"] == 70.0 and v[sv.OWNERSHIP]["free_float_pct"] == 30.0
+        # one class: the vote is the same reading
+        assert v[sv.VOTING]["disclosed_pct"] == 70.0 and v[sv.VOTING]["unknown_owners"] == 0
+
+    def test_company_wide_shares_over_100_are_still_a_conflict_and_are_the_companys_total(self):
+        owners = [_owner("x", _rel(90.0, 70.0)), _owner("y", _rel(80.0, 45.0))]
+        o = self._views(owners)["views"][sv.OWNERSHIP]
+        assert (o["exceeds_100"], o["exceeds_pct"], o["exceeds_class"]) == (True, 115.0, None)
+
+    def test_company_wide_shares_of_different_classes_are_one_denominator(self):
+        # a Class A holder and a Class B holder, each over every share of the company
+        owners = [_owner("a", _rel(15.0, 2.66, cls="Class A Common Stock")), _owner("b", _rel(90.0, 75.17, cls="Class B"))]
+        o = self._views(owners)["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["multi_class"]) == (77.83, False)
+
+    def test_stated_votes_of_holders_of_different_classes_are_one_denominator(self):
+        owners = [_owner("a", _rel(15.0, 2.66, 3.0, cls="Class A Common Stock")), _owner("b", _rel(90.0, 75.17, 88.0, cls="Class B"))]
+        v = self._views(owners)["views"][sv.VOTING]
+        assert (v["disclosed_pct"], v["multi_class"], v["free_float_pct"]) == (91.0, False, 9.0)
+
+    def test_company_wide_shares_over_100_beside_a_filed_class_percentage_name_no_security(self):
+        # no total (two denominators) — and the conflict is the company-wide shares', not "a class's"
+        owners = [_owner("x", _rel(90.0, 70.0)), _owner("y", _rel(80.0, 45.0)), _owner("t", _rel(33.3, cls="Class B"))]
+        o = self._views(owners)["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["exceeds_100"], o["exceeds_pct"], o["exceeds_class"]) == (None, True, 115.0, None)
+
+    def test_the_voting_reading_adds_the_stated_voting_power(self):
+        v = self._views([_owner("b", dict(BRADBURY)), _owner("g", dict(BENNETT))])["views"][sv.VOTING]
+        assert (v["disclosed_pct"], v["unknown_owners"], v["free_float_pct"], v["exceeds_100"]) == (98.0, 0, 2.0, False)
+
+    def test_a_holder_without_a_voting_number_makes_the_voting_reading_partial(self):
+        v = self._views([_owner("b", dict(BRADBURY)), _owner("g", dict(BENNETT)),
+                         _owner("c", dict(CONIFER))])["views"][sv.VOTING]
+        assert (v["disclosed_pct"], v["unknown_owners"], v["free_float_pct"]) == (98.0, 1, None)
+
+    def test_a_blocs_figure_is_added_once_on_the_group_not_on_its_members(self):
+        bloc = _rel(None, votes=52.3, otype="controlling")
+        owners = [_owner("grp", dict(bloc), kind="voting_group"), _owner("m1", dict(bloc)), _owner("m2", dict(bloc)),
+                  _owner("f", _rel(6.0))]
+        v = self._views(owners, multi=False)["views"][sv.VOTING]
+        assert (v["disclosed_pct"], v["exceeds_100"], v["unknown_owners"]) == (58.3, False, 2)
+
+    def test_a_stale_holding_is_left_out_of_a_reading_as_of_the_filed_sum(self):
+        owners = [_owner("b", dict(BRADBURY)), _owner("old", {**_rel(9.0, 4.0), "stale": True})]
+        o = self._views(owners)["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["stale_owners"], o["stale_pct"]) == (75.17, 1, 4.0)
+
+    def test_shares_counted_in_anothers_row_are_left_out_by_their_company_wide_share(self):
+        inner = {**_rel(33.3, 20.0, cls="Class B"), "counted_in": "outer", "counted_in_extent": "full"}
+        owners = [_owner("outer", _rel(99.3, 60.0, cls="Class B")), _owner("inner", inner)]
+        o = self._views(owners)["views"][sv.OWNERSHIP]
+        assert o["disclosed_pct"] == 60.0 and o["counted_in"] == [{"owner": "inner", "in": "outer"}]
+
+    def test_the_readings_carry_no_class_buckets(self):
+        v = self._views([_owner("b", dict(BRADBURY))])["views"]
+        assert all("by_class" not in v[k] for k in sv.VIEWS)

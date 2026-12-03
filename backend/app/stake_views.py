@@ -1,0 +1,154 @@
+"""
+The two readings of a holding — what the holder OWNS of the company and what
+it controls of the VOTE — for the "Ownership / Voting power" switch (findings
+item 176).
+
+An edge states several numbers and none of them is "the" stake everywhere:
+
+* `stake_percent` is what the source filed. For a 13D/G that is a percentage
+  of ONE share class, a founder's "81.2 % of Class A assuming my own
+  conversion" beside a fund's "15.0 % of Class A";
+* `company_percent` is the holder's shares over every ordinary share of the
+  company (`app/scraper/company_share.py`), where the issuer has several
+  classes and the count can be trusted;
+* `voting_power_pct` is the share of the vote — the issuer's ownership table
+  states it (`sec_writer.write_table_voting_power`), a register states it (UK
+  PSC's voting-rights band), and for a member of a 13D bloc it is the bloc's.
+
+`views(rel, multi_class)` gives one percentage per reading, with what it
+stands on and the ownership type that percentage makes:
+
+    ownership  company_percent, else the filed percentage        basis company | filed
+    voting     the stated voting power; for an issuer with ONE   basis stated | ownership
+               class the ownership percentage (one share, one
+               vote); for an issuer with several classes and
+               nothing stated: no number — the votes per share
+               of each class are not read, and nothing is
+               estimated
+
+`summaries(owners, …)` adds up each reading with the rules the filed sum has
+always had (`routers.search._ownership_summary`: stale holdings, an owner
+looked through, shares counted in another's row, no free float beside an
+unknown), and says when a reading has no total:
+
+* ownership, an issuer with several classes: holders with a company-wide
+  share add up; one that has only its filed class percentage is another
+  denominator, and with one such holder among them there is no total
+  (`multi_class`, as the filed sum says it);
+* voting: a holder without a number makes the rest partial (`unknown_owners`).
+  A bloc's figure on a member's stake-less holding is the bloc's, repeated by
+  every member: shown, never added — only the group's own holding carries it
+  into the sum.
+
+On a past date (`stake_as_of`, time travel) the edge's filed percentage is the
+one that source stated that day, and `company_percent` — today's count over
+today's shares — says nothing about it: the ownership reading is the filed one.
+"""
+from __future__ import annotations
+
+from app.scraper.mapper import derive_ownership_type
+
+OWNERSHIP, VOTING = "ownership", "voting"
+VIEWS = (OWNERSHIP, VOTING)
+
+#: The denominators the two readings are percentages of — titles for the
+#: summary's class buckets, never shown as a security's name.
+WHOLE_COMPANY = "the whole company"
+ALL_VOTES = "all votes"
+AS_FILED = "as filed"
+
+
+def _num(v) -> float | None:
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _type_for(rel: dict, pct: float | None) -> str | None:
+    """The ownership type a reading's percentage makes: the edge's own where
+    the percentage is the filed one, the thresholds' (`derive_ownership_type`)
+    where it is another number, and the edge's own again where the reading
+    has no number — nothing new is known then."""
+    if pct is None or pct == _num(rel.get("stake_percent")):
+        return rel.get("ownership_type")
+    return derive_ownership_type(pct)
+
+
+def views(rel: dict, multi_class: bool) -> dict:
+    """{"ownership": {"pct", "basis", "type"}, "voting": {…}} for one holding.
+    ``multi_class``: does the ISSUER have several classes of shares?"""
+    filed = _num(rel.get("stake_percent"))
+    company = None if rel.get("stake_as_of") else _num(rel.get("company_percent"))
+    own = company if company is not None else filed
+    own_basis = "company" if company is not None else ("filed" if filed is not None else None)
+    stated = _num(rel.get("voting_power_pct"))
+    if stated is not None:
+        vote, vote_basis = stated, "stated"
+    elif own is not None and not multi_class:
+        vote, vote_basis = own, "ownership"
+    else:
+        vote, vote_basis = None, None
+    return {OWNERSHIP: {"pct": own, "basis": own_basis, "type": _type_for(rel, own)},
+            VOTING: {"pct": vote, "basis": vote_basis, "type": _type_for(rel, vote)}}
+
+
+def is_multi_class(entity: dict | None, relationships: list[dict] = ()) -> bool:
+    """Does this issuer have several classes of shares? The finishing step
+    says so on the node (`share_classes`, `company_share.mark_all`); a holding
+    with a company-wide share says it too, for a node the step has not marked."""
+    return ((_num((entity or {}).get("share_classes")) or 0) >= 2
+            or any(_num(r.get("company_percent")) is not None for r in relationships))
+
+
+def attach(rel: dict, multi_class: bool) -> dict:
+    """Put the two readings on a relationship, in place (`views`)."""
+    rel["views"] = views(rel, multi_class)
+    return rel
+
+
+def _for_sum(owner: dict, view: str, multi_class: bool, mixed: bool) -> dict:
+    """One owner as the filed summary reads an owner, with the reading's
+    percentage as its stake and the reading's denominator as its class."""
+    rel = owner["relationship"]
+    v = (rel.get("views") or views(rel, multi_class))[view]
+    pct, title = v["pct"], rel.get("share_class")
+    if view == OWNERSHIP:
+        if v["basis"] == "company":
+            title = WHOLE_COMPANY
+        elif mixed and pct is not None:
+            # a filed class percentage beside company-wide shares: another
+            # denominator, named or not
+            title = title or AS_FILED
+    else:
+        if pct is not None and _num(rel.get("stake_percent")) is None and not _is_group(owner):
+            pct = None                    # a bloc's figure on a member's holding: the group carries it
+        title = ALL_VOTES if pct is not None else title
+    return {**owner, "relationship": {**rel, "stake_percent": pct, "share_class": title}}
+
+
+def _is_group(owner: dict) -> bool:
+    """A 13D filing group's own node (`VotingGroup`, served with `type`
+    "voting_group")."""
+    return (owner.get("owner") or {}).get("type") == "voting_group"
+
+
+def as_read(owners: list[dict], view: str, multi_class: bool) -> list[dict]:
+    """The owners as one reading sees them: copies whose `stake_percent` is
+    the reading's percentage and whose `share_class` names its denominator —
+    what the filed sum (`_ownership_summary`) and the rebuild kit's over-100
+    check add up."""
+    mixed = (view == OWNERSHIP
+             and any((o["relationship"].get("views") or views(o["relationship"], multi_class))[OWNERSHIP]["basis"] == "company"
+                     for o in owners))
+    return [_for_sum(o, view, multi_class, mixed) for o in owners]
+
+
+def summaries(owners: list[dict], controlled: dict | None, multi_class: bool, summarise) -> dict:
+    """The summary of each reading — `summarise` is the filed sum
+    (`_ownership_summary`), run over the owners as that reading sees them."""
+    out = {}
+    for view in VIEWS:
+        s = summarise(as_read(owners, view, multi_class), controlled)
+        if s.get("exceeds_class") in (WHOLE_COMPANY, ALL_VOTES):
+            s["exceeds_class"] = None     # the reading's own total, not one security's
+        s.pop("by_class", None)
+        out[view] = s
+    return out
