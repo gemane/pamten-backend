@@ -546,7 +546,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             owned_id=subject_id,
             source_id=source_id,
             read_from=holding.get("read_from"),
-            ownership_type=holding.get("ownership_type", "minority"),
+            ownership_type=holding.get("ownership_type", "unknown"),   # the row's own (findings item 191)
             file_date=holding.get("file_date"),
             stake_percent=holding.get("stake_percent"),
             # the bloc a group member votes within (item 98) — run_sec_holdings,

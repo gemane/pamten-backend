@@ -714,6 +714,15 @@ loop, `run_sec_holdings`) pass them on. The edge writer keeps an older count
 where a write brings none (`COALESCE`), so before this a newer percentage from
 the filer side could stand beside an older count from the issuer side.
 
+**The kind of holding too (findings item 191).** Both writers passed
+`ownership_type="minority"` whatever the stake, and the edge writer keeps a
+real type it is given (`coherent_ownership_type` overrides only `unknown`), so
+the holder's scrape turned the issuer side's word back to "minority": Nestlé's
+100 % of Dreyer's, Baidu's 50.57 % of iQIYI, SoftBank's 31.3 % of Symbotic —
+71 open 13D/G holdings of 20 % or more on dev. The row now carries
+`derive_ownership_type(stake, form)`, what `sec_13dg` puts on the issuer side's
+row for the same filing, and both writers pass it.
+
 Titles are compared by their **component set** rather than as strings — filers
 describe one security many ways (`Common Stock` vs `Common Stock, par value
 $0.0001 per share`; `Series A Shares ("A Shares"), Series B Shares` vs

@@ -130,6 +130,23 @@ class TestFetchFilerHoldings:
         assert {r["subject_name"] for r in rows} == {"West Pharmaceutical", "Hologic Inc"}
         assert all(r["until"] is None for r in rows)
 
+    @pytest.mark.parametrize("form, pct, kind", [
+        ("SCHEDULE 13G", "7.48", "minority"),
+        ("SCHEDULE 13G", "50.57", "majority"),        # Baidu's iQIYI
+        ("SCHEDULE 13D", "31.3", "controlling"),      # SoftBank's Symbotic
+        ("SCHEDULE 13D/A", "100", "full"),            # Nestlé's Dreyer's
+    ])
+    def test_a_holding_says_what_kind_it_is_from_its_own_stake(self, form, pct, kind):
+        """Both writers of these rows wrote 'minority' whatever the stake, over
+        the issuer side's word: 118 open 13D/G holdings of 20 % or more on dev
+        (findings item 191). The row says it, as the issuer side's does."""
+        subs = _subs([(form, "a-1", "2026-04-30")])
+        docs = {"a-1": XML.format(cik="0000105770", name="West Pharmaceutical", pct=pct)}
+        with patch("app.scraper.sec_client._get", return_value=subs), \
+             patch("app.scraper.sec_client._get_text", side_effect=_doc_for(docs)):
+            [row] = fetch_filer_holdings("0002100119")
+        assert row["ownership_type"] == kind
+
     def test_every_holding_says_it_was_read_from_the_xml(self):
         """The scrape's holdings loop writes `holding["read_from"]` as it comes;
         a row without it left the edge ungraded (681 after the 2026-10-27 rebuild)."""

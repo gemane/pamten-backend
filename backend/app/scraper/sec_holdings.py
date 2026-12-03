@@ -11,6 +11,7 @@ import logging
 import httpx
 from app import former_names
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
+from app.scraper.mapper import derive_ownership_type
 from app.scraper import sec_13dg_text, sec_13dg_xml, sec_client, sec_filer
 
 log = logging.getLogger(__name__)
@@ -355,6 +356,12 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
             # (findings item 98: BRC's 52.3 % of AB InBev was written as its stake)
             "stake_percent": parsed.get("stake"),
             "voting_power_pct": parsed.get("voting"),
+            # the kind of holding, from the filer's own percentage and form, as
+            # the issuer side's rows say it (`sec_13dg`): both writers of these
+            # rows wrote 'minority' whatever the stake, and overwrote the issuer
+            # side's word — Nestlé's 100 % of Dreyer's, Baidu's 50.57 % of iQIYI
+            # (findings item 191)
+            "ownership_type": derive_ownership_type(parsed.get("stake"), filing["form"]),
             # the count behind the percentage and its total (findings item 176)
             "shares":        parsed.get("shares"),
             "shares_outstanding": parsed.get("shares_outstanding"),

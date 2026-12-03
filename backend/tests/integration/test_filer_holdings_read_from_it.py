@@ -53,6 +53,30 @@ def test_the_scrape_grades_a_filer_side_holding(it_db):
     assert [(e["n"], e["total"]) for e in edge] == [counts]
     stored = run_sql("SELECT shares, shares_outstanding FROM Claim WHERE kind = 'owns' AND filing_type = '13G'")
     assert [(c["shares"], c["shares_outstanding"]) for c in stored] == [counts]
+    # findings item 191: the kind of holding is the row's, not a fixed 'minority'
+    kind = run_query("MATCH (a:Entity)-[r:OWNS]->(b:Entity {name: 'West Pharmaceutical'}) RETURN r.ownership_type AS t")
+    assert [e["t"] for e in kind] == ["minority"]
+
+
+def test_the_scrape_writes_a_majority_holding_as_majority(it_db):
+    from app.scraper import runner_sec, sec_edgar, sec_filer, sec_holdings, sec_insiders
+    subs = _subs([("SCHEDULE 13D/A", "a-1", "2026-04-30")])
+    docs = {"a-1": XML.format(cik="0001722608", name="IQIYI, INC.", pct="50.57")}
+    with patch("app.scraper.sec_client._get", return_value=subs), \
+         patch("app.scraper.sec_client._get_text", side_effect=_doc_for(docs)):
+        holdings = sec_holdings.fetch_filer_holdings("0001329099")
+    payload = {"name": "Baidu, Inc.", "cik": "0001329099", "lei": None,
+               "former_names": [], "ownership_filings": [], "holdings": holdings, "executives": []}
+    with patch.object(sec_edgar, "scrape_company", return_value=payload), \
+         patch.object(sec_filer, "fetch_filer_country", return_value="CN"), \
+         patch.object(sec_filer, "fetch_filer_headquarters", return_value=None), \
+         patch.object(sec_filer, "fetch_filer_website", return_value=None), \
+         patch.object(sec_filer, "fetch_filer_sic", return_value=None), \
+         patch.object(sec_insiders, "fetch_departures", return_value=[]), \
+         patch("app.scraper.sec_lei.confirm_filer_lei", return_value=None):
+        runner_sec.run_scrape_sec_edgar("Baidu")
+    kind = run_query("MATCH (a:Entity)-[r:OWNS]->(b:Entity {name: 'IQIYI, INC.'}) RETURN r.ownership_type AS t")
+    assert [e["t"] for e in kind] == ["majority"]
 
 
 def _old_altaba_holdings():

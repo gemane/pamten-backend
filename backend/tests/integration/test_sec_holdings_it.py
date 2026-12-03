@@ -396,3 +396,31 @@ def test_a_parent_filing_with_its_own_subsidiaries_is_a_joint_filing(it_db):
     assert g["kind"] == "joint_filing" and g["name"] == "Joint filing · BERKSHIRE HATHAWAY INC and 2 affiliates"
     assert "no agreement over the votes" in g["d"]
     assert (g["stake"], g["votes"]) == (None, 45.0)
+
+
+# ── the kind of holding (findings item 191) ────────────────────────────────────
+
+def _kind(subject):
+    from app.db.arcadedb import run_query
+    return [r["t"] for r in run_query(
+        "MATCH (a)-[r:OWNS]->(b:Entity {name: $n}) RETURN r.ownership_type AS t", {"n": subject})]
+
+
+def test_a_holding_is_written_as_the_kind_its_stake_says(it_db):
+    from app.scraper.mapper import derive_ownership_type
+    rows = [{**HOLDINGS[0], "subject_name": "Dreyers Grand Ice Cream", "subject_cik": "0000890929",
+             "stake_percent": 100.0, "filing_type": "13D/A",
+             "ownership_type": derive_ownership_type(100.0, "SCHEDULE 13D/A")}]
+    _run(it_db, holdings=rows, cik="0000071252", name="NESTLE SA")
+    assert _kind("Dreyers Grand Ice Cream") == ["full"]
+
+
+def test_a_majority_stake_stays_majority_when_the_holder_is_read_again(it_db):
+    # Baidu's 50.57 % of iQIYI: the holder's scrape wrote 'minority' every time
+    from app.scraper.mapper import derive_ownership_type
+    row = {**HOLDINGS[0], "subject_name": "IQIYI, INC.", "subject_cik": "0001722608", "stake_percent": 50.57,
+           "filing_type": "13D/A", "ownership_type": derive_ownership_type(50.57, "SCHEDULE 13D/A")}
+    _run(it_db, holdings=[row], cik="0001329099", name="Baidu, Inc.")
+    assert _kind("IQIYI, INC.") == ["majority"]
+    _run(it_db, holdings=[row], cik="0001329099", name="Baidu, Inc.")
+    assert _kind("IQIYI, INC.") == ["majority"]
