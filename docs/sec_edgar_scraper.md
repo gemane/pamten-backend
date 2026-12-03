@@ -1181,6 +1181,20 @@ Three complications:
    the page whose header names the filer; the shared header (issuer, class title)
    and the outstanding-shares footnote are still read from the whole document.
    A lone filer's document is returned whole, so the common case is unchanged.
+   The page's name is read by `_page_name`, also for `_cover_page_names` and
+   `_own_cover_page`. Most cover pages before about 2015 put the I.R.S. line
+   *between* the label and the name ("NAME OF REPORTING PERSON S.S. OR I.R.S.
+   IDENTIFICATION NO. OF ABOVE PERSON Donald A. Yacktman"). Cut at that line,
+   every name read empty, no page was recognised and the filer was read with
+   page one's numbers (findings item 190): Yacktman Asset Management Co. got
+   Donald Yacktman's 8.3 % and IN instead of its own 7.3 % and IA, and GAMCO
+   Investors got a subsidiary's 3.68 % of Lennar where its own page says 0.00 %.
+   The line is now skipped when it comes first, and the name ends at what the
+   filer writes after it: a rule of dashes or underscores, a tax number ("EIN
+   #84-0765359", "I.D. No. 13-4044523", "(13-3669571)", "161241537"), a defined
+   short name ("(“PIP V”)") or row 2 under any number. In 1,577 of dev's
+   cover-read filings this changed the numbers or type of 49 filers and
+   recognised 562 more reporting persons.
    Co-filers without their own EDGAR filer CIK (Júlio has none — only Cia. Bozano
    is in the SGML `FILED BY` block) are still not written to the graph.
 

@@ -649,13 +649,13 @@ def _cover_page_names(text: str) -> list[str]:
 
     The text path's counterpart of the XML's person blocks: the name is what
     follows the "Name of Reporting Person" row up to the S.S./I.R.S. line,
-    "(see instructions)" or row 2 — the same cut `_cover_page_for` makes.
+    "(see instructions)" or row 2 (`_page_name`) — the same cut
+    `_cover_page_for` makes.
     """
     plain = _plain_text(text)
     names = []
     for m in _REPORTING_PERSON_ROW.finditer(plain):
-        name = _COVER_NAME_END.split(plain[m.end():m.start() + 200], maxsplit=1)[0]
-        name = name.strip(" \t:.-()")
+        name = _page_name(plain[m.end():m.start() + _NAME_WINDOW])
         if name:
             names.append(name)
     return names
@@ -711,9 +711,7 @@ def _cover_page_for(text: str, filer_name: str | None) -> str:
         # may count: a shorter name lets more boilerplate into a fixed window,
         # which is how "Berkshire Hathaway International Insurance Ltd." outscored
         # "Berkshire Hathaway Inc." for the filer Berkshire Hathaway Inc.
-        name = _REPORTING_PERSON_ROW.sub("", page[:200], count=1)
-        name = _COVER_NAME_END.split(name, maxsplit=1)[0]
-        header = _significant_tokens(name)
+        header = _significant_tokens(_page_name(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1)))
         overlap = len(wanted & header)
         # Most shared tokens wins; the share of the name they cover breaks
         # ties — "Bozano" alone matches both Bozano pages, "Cia. Bozano" only one.
@@ -738,8 +736,7 @@ def _own_cover_page(text: str, name: str | None) -> str | None:
     starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
     for start, end in zip(starts, starts[1:] + [len(plain)]):
         page = plain[start:end]
-        shown = _REPORTING_PERSON_ROW.sub("", page[:200], count=1)
-        if _significant_tokens(_COVER_NAME_END.split(shown, maxsplit=1)[0]) == wanted:
+        if _significant_tokens(_page_name(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1))) == wanted:
             return page
     return None
 
@@ -764,11 +761,44 @@ def _type_members_from_covers(members: list[dict], text: str) -> list[dict]:
     return members
 
 
-#: What ends the reporting person's name on a cover page.
+#: What ends the reporting person's name on a cover page: the S.S./I.R.S.
+#: line, "(see instructions)", row 2 — and, where the name comes after the
+#: I.R.S. line, what the filer writes behind it: a rule of dashes or
+#: underscores, its tax number ("EIN #84-0765359", "I.D. No. 13-4044523",
+#: "(13-3669571)", "161241537", "IRS No") or a defined short name ("(“PIP V”)").
+#: A table in the body that heads a column "Name of Reporting Person" ("Date
+#: of Transaction …", "Sole Voting Power …") is no cover page: its "name"
+#: ends before it starts.
 _COVER_NAME_END = re.compile(
-    r'\(?\s*see\s+instructions|s\.?\s*s\.?\s+or\s+i\.?\s*r\.?\s*s|i\.?\s*r\.?\s*s\.?\s+identification'
-    r'|\b2\s*[.)]?\s*\(?\s*check\b',
+    r'\(?\s*see\s+instructions|s\.?\s*s\.?\s+or\s+i\.?\s*r\.?\s*s'
+    r'|i\.?\s*r\.?\s*s\.?\s+(?:employer\s+)?identificat|\bi\.?\s*r\.?\s*s\.?\s+no\b'
+    r'|\b\d{1,2}\s*[.)]?\s*\(?\s*(?:check\b|the\s+appropriate\s+box)'
+    r'|-{3,}|_{3,}|(?-i:\bEIN\b)|\bI\.?\s*D\.?\s*No\b|\(?\b\d{2}-\d{7}\b|\b\d{9}\b|\(\s*[“"]'
+    r'|\bdate\s+of\s+transaction|\bsole\s+voting\s+power',
     re.IGNORECASE)
+
+#: The I.R.S. line when it stands BETWEEN the row label and the name — "Names
+#: of Reporting Persons. I.R.S. Identification Nos. of above persons (entities
+#: only). MetHol OOO" (Mechel's 13D/As), the layout of most cover pages before
+#: about 2015. Cut at the line, the name read empty, no page was recognised and
+#: every filer was read with page one's type and numbers (findings item 190).
+_ID_LINE_FIRST = re.compile(
+    r'^[\s\W]*(?:s\.?\s*s\.?\s*)?(?:or\s+)?i\.?\s*r\.?\s*s\.?\s+identification'
+    r'(?:\s+nos?\.?(?:\(s\))?)?(?:\s*\.)?\s+of\s+(?:the\s+)?above\s+persons?(?:\(s\))?\.?'
+    r'(?:\s*\(\s*entities\s+only\s*\)\.?)?',
+    re.IGNORECASE)
+
+#: How much of a page after its row label may hold the name: the I.R.S. line
+#: before a long partnership name takes 150 characters.
+_NAME_WINDOW = 300
+
+
+def _page_name(shown: str) -> str:
+    """The reporting person's name from the text after a cover page's "Name of
+    Reporting Person" label: the I.R.S. line skipped when it comes first, then
+    up to what ends the name (`_COVER_NAME_END`)."""
+    shown = _ID_LINE_FIRST.sub("", shown, count=1).lstrip(" \t:.-_()")
+    return _COVER_NAME_END.split(shown, maxsplit=1)[0].strip(" \t:.-_()")
 
 
 def _fetch_filing_index(index_url: str) -> tuple[str | None, str | None, str | None]:

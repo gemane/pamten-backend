@@ -1259,6 +1259,12 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       document to the filer's own section before reading per-person fields
       (`_cover_page_for`), and keep the veto list's legal forms international —
       `Cia.`/`Companhia`/`Ltda`/`S/A` were missing.
+      Then check what the cut returns over a few hundred real documents, not only the
+      one that taught you: a cut that finds nothing falls back to the whole document,
+      quietly, the very case it was written for. The name cut stopped at the I.R.S.
+      line that most pre-2015 covers put BEFORE the name, so 102 of dev's joint
+      filings had no page recognised and were read with page one's numbers (findings
+      item 190).
 - [ ] **Booleans come in more than one spelling.** EDGAR's Form 3/4 relationship flags
       are `1` in older filings and `true` in newer ones; reading only `1` silently dropped
       Apple's new CEO. Accept every spelling the source has ever used, and test with a

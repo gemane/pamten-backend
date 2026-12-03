@@ -5,6 +5,7 @@ Part of test_sec_edgar.py until 2026-11-25, when sec_edgar.py was split into mod
 
 import pytest
 
+from app.scraper import sec_13dg_text
 from app.scraper.sec_lookup import _ticker_normalize
 from tests.scraper.sec_statement_fakes import _fixture, _serve
 # the module, not the classes: a test class imported by name would be collected here a second time
@@ -610,6 +611,112 @@ class TestJointFilingCoverPages:
         assert row["shares"] == 66_236_689
         assert row["shares_outstanding"] == 722_766_139
         assert row["share_class"] == "Common Shares"
+
+
+class TestTheNameAfterTheIRSLine:
+    """Most cover pages before about 2015 put the I.R.S. line between the row
+    label and the name: "NAME OF REPORTING PERSON S.S. OR I.R.S.
+    IDENTIFICATION NO. OF ABOVE PERSON Donald A. Yacktman". Cut at the I.R.S.
+    line, every name read empty, no page was recognised, and the filer of
+    record — Yacktman Asset Management Co., on page three — was read with page
+    one's numbers and type: Donald Yacktman's 8.3 %, IN (findings item 190).
+    Text below is the real filing (0000897069-02-000068), condensed."""
+
+    YACKTMAN = (
+        "DEPARTMENT 56, INC. (Name of Issuer) Common Stock (Title of Class of Securities) 249509100 (CUSIP Number) "
+        "1 NAME OF REPORTING PERSON S.S. OR I.R.S. IDENTIFICATION NO. OF ABOVE PERSON Donald A. Yacktman "
+        "-------------------------------------------------------------------------------- "
+        "2 CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP (SEE INSTRUCTIONS) (a)[ ] (b)[X] 3 SEC USE ONLY "
+        "4 CITIZENSHIP OR PLACE OF ORGANIZATION United States 5 SOLE VOTING POWER 130,000 "
+        "6 SHARED VOTING POWER 56,400(1) 7 SOLE DISPOSITIVE POWER 130,000 8 SHARED DISPOSITIVE POWER 936,850(1) "
+        "9 AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON 1,066,850 "
+        "11 PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW (9) 8.3%(2) "
+        "12 TYPE OF REPORTING PERSON (SEE INSTRUCTIONS) IN "
+        "1 NAME OF REPORTING PERSON S.S. OR I.R.S. IDENTIFICATION NO. OF ABOVE PERSON The Yacktman Funds, Inc.-36-3831621 "
+        "-------------------------------------------------------------------------------- "
+        "2 CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP (SEE INSTRUCTIONS) (a)[ ] (b)[X] 3 SEC USE ONLY "
+        "4 CITIZENSHIP OR PLACE OF ORGANIZATION Maryland 5 SOLE VOTING POWER 700,000 "
+        "6 SHARED VOTING POWER -0- 7 SOLE DISPOSITIVE POWER -0- 8 SHARED DISPOSITIVE POWER -0- "
+        "9 AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON 700,000 "
+        "11 PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW (9) 5.4% "
+        "12 TYPE OF REPORTING PERSON (SEE INSTRUCTIONS) IV "
+        "1 NAME OF REPORTING PERSON S.S. OR I.R.S. IDENTIFICATION NO. OF ABOVE PERSON Yacktman Asset Management Co. "
+        "-------------------------------------------------------------------------------- "
+        "2 CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP (SEE INSTRUCTIONS) (a)[ ] (b)[X] 3 SEC USE ONLY "
+        "4 CITIZENSHIP OR PLACE OF ORGANIZATION Illinois 5 SOLE VOTING POWER 56,400 "
+        "6 SHARED VOTING POWER -0- 7 SOLE DISPOSITIVE POWER 936,850 8 SHARED DISPOSITIVE POWER -0- "
+        "9 AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON 936,850 "
+        "11 PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW (9) 7.3% "
+        "12 TYPE OF REPORTING PERSON (SEE INSTRUCTIONS) IA "
+        "Item 1(a). Name of Issuer: Department 56, Inc."
+    )
+
+    def test_every_page_names_its_person(self):
+        assert sec_13dg_text._cover_page_names(self.YACKTMAN) == [
+            "Donald A. Yacktman", "The Yacktman Funds, Inc", "Yacktman Asset Management Co"]
+
+    def test_the_filer_of_record_is_read_from_its_own_page(self):
+        page = sec_13dg_text._cover_page_for(self.YACKTMAN, "YACKTMAN ASSET MANAGEMENT CO/IL")
+        assert sec_13dg_text._parse_percent_from_text(page) == 7.3
+        assert sec_13dg_text._parse_aggregate_from_text(page) == 936850
+        assert sec_13dg_text._parse_reporter_type_from_text(page) is False
+
+    def test_a_long_name_after_the_irs_line_is_read_whole(self):
+        name = ("MARITAL TRUST I CREATED UNDER LEONARD MILLER AMENDED AND RESTATED REVOCABLE TRUST AGREEMENT "
+                "DATED JUNE 8, 2001")
+        text = ("1 NAMES OF REPORTING PERSONS I.R.S. IDENTIFICATION NOS. OF ABOVE PERSONS (ENTITIES ONLY) "
+                + name + " 2 CHECK THE APPROPRIATE BOX 12 TYPE OF REPORTING PERSON OO "
+                "1 NAMES OF REPORTING PERSONS I.R.S. IDENTIFICATION NOS. OF ABOVE PERSONS (ENTITIES ONLY) "
+                "Stuart A. Miller 2 CHECK THE APPROPRIATE BOX 12 TYPE OF REPORTING PERSON IN")
+        assert sec_13dg_text._cover_page_names(text) == [name, "Stuart A. Miller"]
+
+    def test_a_header_member_finds_its_page(self):
+        assert "IV" in sec_13dg_text._own_cover_page(self.YACKTMAN, "The Yacktman Funds, Inc.")
+        assert sec_13dg_text._own_cover_page(self.YACKTMAN, "Yacktman Funds Trust") is None
+
+    @pytest.mark.parametrize("shown, name", [
+        # the I.R.S. line first, in the spellings EDGAR's filers used
+        ("I.R.S. IDENTIFICATION NOS. OF ABOVE PERSONS (ENTITIES ONLY) MetHol OOO 2 CHECK THE", "MetHol OOO"),
+        (". I.R.S. Identification Nos. of above persons (entities only). International Value Advisers, LLC 2. Check",
+         "International Value Advisers, LLC"),
+        ("I.R.S. Identification No(s). of above person(s) (entities only) Scale Venture Partners III, LP 26-3770726 2.",
+         "Scale Venture Partners III, LP"),
+        ("S.S. OR IRS IDENTIFICATION NO. OF ABOVE PERSON Jeffrey S. Lorberbaum 2. CHECK", "Jeffrey S. Lorberbaum"),
+        ("OR I.R.S. IDENTIFICATION NO. OF ABOVE PERSON PointState Capital LP 2 CHECK", "PointState Capital LP"),
+        ("S.S. OR I.R.S. IDENTIFICATION OF ABOVE PERSON Cruden Financial Services LLC 2 CHECK",
+         "Cruden Financial Services LLC"),
+        # what the filer writes behind the name
+        ("S.S. OR I.R.S. IDENTIFICATION NO. OF ABOVE PERSON Janus Capital Corporation EIN #84-0765359 2. CHECK",
+         "Janus Capital Corporation"),
+        ("I.R.S. identification nos. of above persons (entities only) Gabelli Funds, LLC I.D. No . 13-4044523 2 Check",
+         "Gabelli Funds, LLC"),
+        ("I.R.S. Identification Nos. of Above Persons (Entities Only) Select Equity Group, Inc. (13-3669571) ----",
+         "Select Equity Group, Inc"),
+        ("I.R.S. IDENTIFICATION NOS. OF ABOVE PERSONS (ENTITIES ONLY) BAMCO INC /NY/ 161241537 2 CHECK", "BAMCO INC /NY/"),
+        ('I.R.S. IDENTIFICATION NO. OF ABOVE PERSON (Entities Only). Tiger Global Private Investment Partners V, L.P. '
+         '(" PIP V ") 2 CHECK', "Tiger Global Private Investment Partners V, L.P"),
+        ("S.S. or I.R.S. IDENTIFICATION NO. OF ABOVE PERSON ------------- SAMUEL R. SHAPIRO -- 2. CHECK",
+         "SAMUEL R. SHAPIRO"),
+        ("I.R.S. IDENTIFICATION NOS. OF ABOVE PERSONS (ENTITIES ONLY) BERTELSMANN ASIA INVESTMENTS AG 16 CHECK THE",
+         "BERTELSMANN ASIA INVESTMENTS AG"),
+        ("I.R.S. Identification Nos. of above persons (entities only) Zto Hxl Holding Limited 2 the Appropriate Box if a Member",
+         "Zto Hxl Holding Limited"),
+        ("Texaco Inc. I.R.S. Employer Identification No. 74-1383447 2 CHECK", "Texaco Inc"),
+        ("Sony Electronics Inc. IRS No. 94-1234567 2 CHECK", "Sony Electronics Inc"),
+        # a rule of dashes or underscores, then row 2 without its number
+        ("S.S. OR I.R.S. IDENTIFICATION NO. OF ABOVE PERSON Blackstone CCC Capital Partners L.P. --------- "
+         "CHECK THE APPROPRIATE BOX", "Blackstone CCC Capital Partners L.P"),
+        ("S.S. OR I.R.S. IDENTIFICATION NO. OF ABOVE PERSON Viking Global Performance LLC ________ CHECK THE APPROPRIATE BOX",
+         "Viking Global Performance LLC"),
+        # the name first, as before
+        (": Berkshire Hathaway Inc. S.S. or I.R.S. Identification No. 2 Check", "Berkshire Hathaway Inc"),
+        ("Warren E. Buffett 2 Check the appropriate box", "Warren E. Buffett"),
+        # a table in the body that heads a column with the label is no page
+        ("Date of Transaction Amount of Securities Price Per Share ($) Icahn Partners LP 02/28/2022", ""),
+        ("Sole Voting Power Shared Voting Power Highland Capital Management, L.P. (1) 841,762.93", ""),
+    ])
+    def test_the_name_on_a_page(self, shown, name):
+        assert sec_13dg_text._page_name(shown) == name
 
 
 class TestOldCoverPagesWriteZeroInWords:
