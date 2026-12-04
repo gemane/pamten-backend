@@ -595,6 +595,16 @@ class TestStakeHistory:
         assert "- BlackRock, Inc. (lei:B) -> STAAR SURGICAL CO (sec:S): 2 row(s) — 2025-01-01 14.2, 2026-02-01 9.1 (was 14.2)" in out
         assert "+ Some Holder -> STAAR SURGICAL CO (sec:S): 1 row(s) — 2026-06-01 4.0 (was 6.0)" in out
 
+    def test_identical_rows_are_counted_and_called_out(self, capsys):
+        # findings item 208: Berkshire -> Lennar's 12.3709 was written twice;
+        # a set showed 209 rows of 211 and hid it
+        row = ["lei:B", "sec:S", "2026-11-16", 12.3709, 12.5, "13G/A"]
+        diff._print_stake_history(self._s([row]), self._s([row, list(row)]))
+        out = capsys.readouterr().out
+        assert "stake history rows: 1 -> 2; gone 0, new 1" in out
+        assert "! BlackRock, Inc. (lei:B) -> STAAR SURGICAL CO (sec:S): the row 2026-11-16 12.3709 (was 12.5) is there 2 times" in out
+        assert "+ BlackRock, Inc. (lei:B) -> STAAR SURGICAL CO (sec:S): 1 row(s) — 2026-11-16 12.3709 (was 12.5)" in out
+
     def test_a_previous_snapshot_without_the_rows(self, capsys):
         diff._print_stake_history({"entities": [], "persons": []}, self._s([]))
         assert "stake history rows: - -> 0; gone 0, new 0 (no rows in the previous snapshot" in capsys.readouterr().out
