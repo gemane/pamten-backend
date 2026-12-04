@@ -424,3 +424,21 @@ def test_a_majority_stake_stays_majority_when_the_holder_is_read_again(it_db):
     assert _kind("IQIYI, INC.") == ["majority"]
     _run(it_db, holdings=[row], cik="0001329099", name="Baidu, Inc.")
     assert _kind("IQIYI, INC.") == ["majority"]
+
+
+def test_the_filer_side_keeps_the_issuers_restatement_of_the_same_statement(it_db):
+    """Findings item 208: Lennar's scrape restated Berkshire's 13G/A 12.5 % to
+    12.3709 % of the newest total; Berkshire's own holdings read must not
+    write 12.5 % back (each turn was a StakeHistory row)."""
+    acc = "000119312526417254/0001193125-26-417254-index.htm"
+    holding = {"subject_cik": "0000920760", "subject_name": "Lennar Corp", "stake_percent": 12.5,
+               "shares": 26034436, "shares_outstanding": 208275000, "file_date": "2026-11-14",
+               "form_type": "SCHEDULE 13G/A", "filing_type": "13G/A", "until": None,
+               "source_url": f"https://www.sec.gov/Archives/edgar/data/1067983/{acc}"}
+    _run(it_db, holdings=[holding], cik="0001067983", name="BERKSHIRE HATHAWAY INC")
+    it_db.run_sql("UPDATE OWNS SET stake_percent = 12.3709, shares_outstanding = 210448940, "
+                  "denominator_date = '2026-11-16', "
+                  f"source_url = 'https://www.sec.gov/Archives/edgar/data/920760/{acc}'")
+    _run(it_db, holdings=[holding], cik="0001067983", name="BERKSHIRE HATHAWAY INC")
+    [e] = [e for e in _edges(it_db) if e.get("until") is None]
+    assert (e["stake_percent"], e["denominator_date"]) == (12.3709, "2026-11-16")

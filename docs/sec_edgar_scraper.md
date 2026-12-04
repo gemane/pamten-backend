@@ -636,6 +636,19 @@ holding, and a new total would turn that mismatch into a confidently wrong stake
 "Ordinary Shares … and American Depositary Shares, each of which represents one
 (1) Ordinary Share" as the ordinary shares it is.
 
+**The filer side keeps a restatement of the same statement** (findings item 208). Only the issuer
+side sees every statement about a company, and so the newest total; the filer side
+(`run_sec_holdings`, the company scrape's own `holdings`) reads one statement and has only its
+filed percent. Both wrote the one claim, in turns: Berkshire's 13G/A on Lennar
+(0001193125-26-417254, 26,034,436 shares) read 12.5 % from Berkshire's scrape and 12.3709 % from
+Lennar's, and each turn was a stake change in the history — 12.5 → 12.3709 → 12.5 → 12.3709 in
+one rebuild, two rows identical; Berkshire's five holdings, Unilever's of Magnum, Barclays' of
+Shentel and three more flapped so. A filer-side write passes `filed_figure_only`, and
+`_kept_restatement` keeps the open edge's restated stake, total and `denominator_date` when the
+edge holds the SAME statement (the accession, whichever CIK's folder the URL goes through) with
+the SAME count. A newer statement, or another count, is written as it is filed; the issuer side
+never sets the flag — its verdict to restate or not is the one that knows every total.
+
 **A percent that assumes the filer's own conversion takes no part** (`own_conversion`,
 `sec_13dg_text.assumes_own_conversion`; findings item 169). Rule 13d-3(d)(1) counts the shares a
 filer may still acquire — units to exchange, a convertible class, notes, warrants — in its count
