@@ -573,6 +573,9 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             # 176): both writers of these rows pass them, as the issuer side does
             shares=holding.get("shares"),
             shares_outstanding=holding.get("shares_outstanding"),
+            # one statement read on the filer side: an issuer-side restatement of
+            # the same count stays (findings item 208)
+            filed_figure_only=True,
             source_url=holding.get("source_url"),
             event_date=holding.get("event_date"),
             since_date=holding.get("since"), since_basis=holding.get("since_basis"),

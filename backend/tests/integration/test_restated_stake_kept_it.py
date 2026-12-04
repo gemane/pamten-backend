@@ -1,0 +1,92 @@
+"""Real-ArcadeDB tests for findings item 208: a filer-side write of the SAME
+statement keeps the stake the issuer side restated against a newer total.
+
+Berkshire's 13G/A on Lennar (0001193125-26-417254): 26,034,436 shares, filed
+12.5 %, restated by Lennar's scrape to 12.3709 % of the 2026-11-16 total.
+Berkshire's own scrape wrote 12.5 % back, the next table pass 12.3709 % again,
+and every turn was a StakeHistory row — two of them identical in one rebuild.
+"""
+import pytest
+
+from app.db.arcadedb import run_sql
+from app.scraper.sec_writer import _upsert_owns_sec
+
+pytestmark = pytest.mark.integration
+
+ISSUER_URL = "https://www.sec.gov/Archives/edgar/data/920760/000119312526417254/0001193125-26-417254-index.htm"
+FILER_URL = "https://www.sec.gov/Archives/edgar/data/1067983/000119312526417254/0001193125-26-417254-index.htm"
+NEWER_URL = "https://www.sec.gov/Archives/edgar/data/1067983/000119312527000001/0001193125-27-000001-index.htm"
+SHARES = 26034436
+
+
+def _entity(it_db, eid: str, name: str) -> None:
+    it_db.run_command("CREATE (e:Entity {id: $id, name: $name, name_normalized: $n, type: 'company', "
+                      "search_text: $name})", {"id": eid, "name": name, "n": name.lower()})
+
+
+@pytest.fixture
+def pair(it_db):
+    _entity(it_db, "brk", "Berkshire Hathaway Inc")
+    _entity(it_db, "len", "Lennar Corp")
+    # the issuer side: the statement re-divided by Lennar's newest total
+    _upsert_owns_sec(owner_id="brk", owned_id="len", source_id="sec-edgar", ownership_type="minority",
+                     file_date="2026-11-14", stake_percent=12.3709, source_url=ISSUER_URL,
+                     shares=SHARES, shares_outstanding=210448940, denominator_date="2026-11-16",
+                     filing_type="13G/A", event_date="2026-09-30")
+    return "brk", "len"
+
+
+def _edge() -> dict:
+    rows = run_sql("SELECT stake_percent, shares_outstanding, denominator_date, source_url FROM OWNS "
+                   "WHERE @out.id = 'brk' AND @in.id = 'len' AND until IS NULL")
+    assert len(rows) == 1
+    return rows[0]
+
+
+def _filer_side(**over) -> None:
+    kw = dict(owner_id="brk", owned_id="len", source_id="sec-edgar", ownership_type="minority",
+              file_date="2026-11-14", stake_percent=12.5, source_url=FILER_URL, shares=SHARES,
+              shares_outstanding=208275000, filing_type="13G/A", event_date="2026-09-30",
+              filed_figure_only=True)
+    kw.update(over)
+    _upsert_owns_sec(**kw)
+
+
+def test_the_filer_side_keeps_the_restatement_of_the_same_statement(pair):
+    _filer_side()
+    e = _edge()
+    assert (e["stake_percent"], e["shares_outstanding"], e["denominator_date"]) == (12.3709, 210448940, "2026-11-16")
+    claim = run_sql("SELECT stake_percent, denominator_date FROM Claim WHERE from_id = 'brk' AND to_id = 'len'")
+    assert [(c["stake_percent"], c["denominator_date"]) for c in claim] == [(12.3709, "2026-11-16")]
+    # the issuer side writes it again: no turn, no history row
+    _upsert_owns_sec(owner_id="brk", owned_id="len", source_id="sec-edgar", ownership_type="minority",
+                     file_date="2026-11-14", stake_percent=12.3709, source_url=ISSUER_URL,
+                     shares=SHARES, shares_outstanding=210448940, denominator_date="2026-11-16",
+                     filing_type="13G/A", event_date="2026-09-30")
+    assert run_sql("SELECT FROM StakeHistory") == []
+
+
+def test_a_newer_statement_is_written(pair):
+    _filer_side(stake_percent=13.1, source_url=NEWER_URL, shares=27500000, file_date="2027-01-05")
+    e = _edge()
+    assert e["stake_percent"] == 13.1 and e["denominator_date"] is None
+
+
+def test_another_count_of_the_same_statement_is_written(pair):
+    _filer_side(shares=SHARES + 1000)
+    assert _edge()["stake_percent"] == 12.5
+
+
+def test_the_issuer_sides_own_verdict_is_written(pair):
+    # the issuer side decides the statement needs no restating any more (it is
+    # the newest of its class now, or the rule changed): its figure stands
+    _filer_side(filed_figure_only=False)
+    e = _edge()
+    assert e["stake_percent"] == 12.5 and e["denominator_date"] is None
+
+
+def test_a_newer_statement_of_the_same_count_is_written(pair):
+    # an amendment that holds the same shares is still a new statement: its own figure
+    _filer_side(stake_percent=12.4, source_url=NEWER_URL, file_date="2027-01-05")
+    e = _edge()
+    assert e["stake_percent"] == 12.4 and e["denominator_date"] is None

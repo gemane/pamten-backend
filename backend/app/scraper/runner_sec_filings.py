@@ -1042,6 +1042,9 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
             share_class=h.get("share_class"),     # the class the percentage is of (item 157)
             # the count behind the percentage and its total (item 176)
             shares=h.get("shares"), shares_outstanding=h.get("shares_outstanding"),
+            # one statement read on the filer side: an issuer-side restatement of
+            # the same count stays (findings item 208)
+            filed_figure_only=True,
             filing_type=h.get("filing_type"), event_date=h.get("event_date"),
             since_date=h.get("since"), since_basis=h.get("since_basis"),
             final_report=h.get("final_report"),     # the filer's last report (item 35)

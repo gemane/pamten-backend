@@ -2007,6 +2007,12 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       disagreed with their own figure, the Schwartz family's 97.2 % of Bio-Rad typed
       'minority' (findings item 204). When an edge drops or replaces a number, derive
       everything that depends on it again from what the edge keeps.
+- [ ] **Two writers of one claim must agree on what they know, or the one that knows
+      less must defer.** The issuer side restates a 13D/G against the class's newest
+      total; the filer side reads the same statement alone and wrote its filed
+      percent back. Each turn was a StakeHistory row — Berkshire → Lennar 12.5 →
+      12.3709 → 12.5 → 12.3709 in one rebuild (findings item 208). A writer with less
+      context keeps what the better-informed one wrote about the same statement.
 - [ ] **"Covered by a better source" is said per FIELD, not per row.** The ownership table's row
       of a holder with a 13D/G of its own was dropped whole: the statement is the better
       source for the stake. It is no source at all for the voting power, which only the

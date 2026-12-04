@@ -9,6 +9,7 @@ runner re-exports these names so existing imports and test patch targets keep
 working.
 """
 import logging
+import re
 import unicodedata
 import uuid
 from datetime import datetime, timezone
@@ -422,6 +423,57 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
     )
 
 
+_ACCESSION = re.compile(r"(\d{10}-\d{2}-\d{6})")
+
+
+def statement_accession(url: str | None) -> str | None:
+    """The accession number in a filing's URL — the statement itself, whoever's
+    folder the URL goes through (the issuer side reads Berkshire's 13G/A on
+    Lennar under Lennar's CIK, the filer side under Berkshire's)."""
+    m = _ACCESSION.search(url or "")
+    return m.group(1) if m else None
+
+
+def _kept_restatement(owner_label: str, owner_id: str, owned_id: str, source_id: str,
+                      source_url: str | None, shares) -> dict | None:
+    """The restated stake to keep when a write states the SAME statement the
+    open edge already carries re-divided by a newer total (findings item 208).
+
+    Only the issuer side sees every statement about a company and so the
+    newest total of the class (`sec_13dg._restate_against_newest_denominator`);
+    the filer side reads one statement and writes its filed percent. The two
+    took turns on one claim — Berkshire's 13G/A on Lennar read 12.5 % from
+    Berkshire's scrape and 12.3709 % from Lennar's — and every turn was a
+    stake change in the history: 12.5 → 12.3709 → 12.5 → 12.3709 in one
+    rebuild, two rows identical. The restatement is the later knowledge about
+    the same count: a write of that count from that statement keeps it. A
+    different statement, or another count, is a new figure and is written."""
+    acc = statement_accession(source_url)
+    if not acc:
+        return None
+    fields = ("stake_percent", "shares", "shares_outstanding", "denominator_date", "source_url")
+    try:
+        with db.get_session() as session:
+            rec = session.run(
+                f"""MATCH (a:{owner_label} {{id: $oid}})-[r:OWNS]->(b:Entity {{id: $nid}})
+                    WHERE r.source_id = $sid AND r.until IS NULL AND r.denominator_date IS NOT NULL
+                    RETURN r.stake_percent AS stake_percent, r.shares AS shares,
+                           r.shares_outstanding AS shares_outstanding,
+                           r.denominator_date AS denominator_date, r.source_url AS source_url
+                    LIMIT 1""", oid=owner_id, nid=owned_id, sid=source_id).single()
+        row = {f: rec.get(f) for f in fields} if rec else None
+        if (not row or not isinstance(row["stake_percent"], (int, float)) or not row["shares_outstanding"]
+                or not isinstance(row["source_url"], str) or statement_accession(row["source_url"]) != acc
+                or not isinstance(row["shares"], (int, float)) or abs(row["shares"] - float(shares)) > 0.5):
+            return None
+    except Exception as exc:  # noqa: BLE001 - the write goes on with what it read
+        log.warning("SEC: the restated stake of %s -> %s was not read: %s", owner_id, owned_id, exc)
+        return None
+    log.info("SEC: %s -> %s keeps its restated %s %% (against the %s total) over the filed figure",
+             owner_id, owned_id, row["stake_percent"], row["denominator_date"])
+    return row
+
+
 def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                      ownership_type: str, file_date: str | None,
                      stake_percent: float | None, source_url: str | None = None,
@@ -441,8 +493,15 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                      since_date: str | None = None,
                      since_basis: str | None = None,
                      read_from: str | None = None,
-                     since_source_url: str | None = None):
+                     since_source_url: str | None = None,
+                     filed_figure_only: bool = False):
     """Create or update an OWNS edge with SEC EDGAR attribution.
+
+    ``filed_figure_only``: the caller read ONE statement on the filer's side
+    and so knows only its filed percent, not the newest total of the class —
+    a restatement the issuer side made of the same statement and count is
+    kept (`_kept_restatement`, findings item 208). The issuer side never sets
+    it: its verdict to restate or not is the one that knows every total.
 
     ``read_from``: how reliably this filing's values were read
     (`edge_schema.READ_GRADES`) — a 13F's XML field, an Exhibit 21 table cell,
@@ -502,6 +561,16 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         log.warning("SEC: refusing a self-owning edge on %s (stake %s) — the filer "
                     "and the issuer resolved to the same node", owner_id, stake_percent)
         return
+    if filed_figure_only and denominator_date is None and stake_percent is not None and shares:
+        kept = _kept_restatement(label_or_entity(owner_label), owner_id, owned_id, source_id,
+                                 source_url, shares)
+        if kept:
+            from app.scraper.mapper import derive_ownership_type
+            if ownership_type == derive_ownership_type(stake_percent):
+                ownership_type = derive_ownership_type(kept["stake_percent"])
+            stake_percent = kept["stake_percent"]
+            shares_outstanding = kept["shares_outstanding"]
+            denominator_date = kept["denominator_date"]
     ownership_type = coherent_ownership_type(stake_percent, ownership_type)
     if since_date:
         since, basis = since_date, since_basis

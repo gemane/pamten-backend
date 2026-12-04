@@ -2519,6 +2519,49 @@ class TestTheGroupsEdgeIsTypedByItsBloc:
         assert edge["ownership_type"] == "controlling"
 
 
+class TestOnlyTheFilerSideDefersToARestatement:
+    """Findings item 208: the company scrape's own holdings (filer side) pass
+    `filed_figure_only`; its 13D/G holders (issuer side, which restates) do not."""
+
+    def test_the_flag_per_side(self):
+        from app.scraper.runner_sec import run_scrape_sec_edgar
+        ids = {"Berkshire Hathaway Inc": "brk", "Lennar Corp": "len", "Some Fund": "fund"}
+        ctx, _ = _make_session_mock()
+        owns: list[dict] = []
+        data = {"cik": "0001067983", "name": "Berkshire Hathaway Inc", "executives": [],
+                "ownership_filings": [
+                    {"investor_name": "Some Fund", "investor_cik": "0000000009", "form_type": "SCHEDULE 13G",
+                     "filing_type": "13G", "stake_percent": 6.0, "file_date": "2026-02-01",
+                     "is_individual": False}],
+                "holdings": [{"subject_name": "Lennar Corp", "subject_cik": "0000920760", "stake_percent": 12.5,
+                              "shares": 26034436, "file_date": "2026-11-14", "filing_type": "13G/A"}]}
+        with patch("app.scraper.runner.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner._ensure_source", return_value="sec"), \
+             patch("app.scraper.runner.db.get_session", ctx), \
+             patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
+             patch("app.scraper.runner._upsert_entity_by_name", side_effect=lambda **kw: ids.get(kw["name"], "x")), \
+             patch("app.scraper.runner._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
+             patch("app.scraper.runner.set_scrape_target"), \
+             patch("app.scraper.graph_writer.settings.SCRAPER_GEOCODE_ENABLED", False), \
+             patch("app.scraper.sec_writer.close_reported_by_parent", return_value=0):
+            run_scrape_sec_edgar("Berkshire")
+        flag = {(kw["owner_id"], kw["owned_id"]): kw.get("filed_figure_only", False) for kw in owns}
+        assert flag[("brk", "len")] is True
+        assert flag[("fund", "brk")] is False
+
+    @pytest.mark.parametrize("url, want", [
+        ("https://www.sec.gov/Archives/edgar/data/920760/000119312526417254/0001193125-26-417254-index.htm",
+         "0001193125-26-417254"),
+        ("https://www.sec.gov/Archives/edgar/data/1067983/000119312526417254/0001193125-26-417254.txt",
+         "0001193125-26-417254"),
+        ("https://example.com/no-accession", None),
+        (None, None),
+    ])
+    def test_the_statement_behind_a_url(self, url, want):
+        from app.scraper.sec_writer import statement_accession
+        assert statement_accession(url) == want
+
+
 class TestTheQuerysNodeAnchorsTheItem:
     """findings item 60: the item found for the company a query names enriches
     that company's node when it states no register id and bears one of the
