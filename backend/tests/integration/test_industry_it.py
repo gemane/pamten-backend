@@ -116,6 +116,34 @@ def test_the_backfill_fetches_sec_filers_without_a_statement(it_db):
     assert res["sec_filled"] == 1 and _nace("e5") == "29.10"
 
 
+
+def test_a_cik_without_a_filing_list_is_marked_rested_and_asked_again(it_db):
+    """Findings item 210: Alibaba ZT Investment Limited, a reporting person of
+    Alibaba's 13D on ZTO Express, has a CIK EDGAR keeps no filing list for."""
+    from datetime import date, timedelta
+    from app.scraper.sec_filer import NoFilerRecord
+    _source(it_db, "s-ch", "Companies House Register")
+    _entity(it_db, "zt", "Alibaba ZT Investment Limited", sec_cik="0002043143")
+    asked = []
+
+    def missing(cik):
+        asked.append(cik)
+        raise NoFilerRecord(cik)
+
+    res = industry.backfill(fetch=missing)
+    assert asked == ["0002043143"] and res["sec_no_filer_record"] == 1
+    today = date.today().isoformat()
+    assert run_sql("SELECT sec_no_filer_record_at AS d FROM Entity WHERE id = 'zt'")[0]["d"] == today
+
+    res = industry.backfill(fetch=missing)                    # rests: not asked again
+    assert asked == ["0002043143"] and res["sec_no_filer_record_resting"] == 1 and res["sec_candidates"] == 0
+
+    old = (date.today() - timedelta(days=industry.NO_FILER_RECORD_RECHECK_DAYS)).isoformat()
+    run_sql("UPDATE Entity SET sec_no_filer_record_at = :d WHERE id = 'zt'", {"d": old})
+    res = industry.backfill(fetch=lambda cik: asked.append(cik) or ("6719", "Offices of Holding Companies"))
+    assert asked == ["0002043143", "0002043143"] and res["sec_filled"] == 1   # expired: asked, it files now
+    assert run_sql("SELECT sec_no_filer_record_at AS d FROM Entity WHERE id = 'zt'")[0]["d"] is None
+
 # ── A merge ───────────────────────────────────────────────────────────────────
 
 def test_a_merge_rekeys_the_statements_and_keeps_the_survivors_own(it_db):

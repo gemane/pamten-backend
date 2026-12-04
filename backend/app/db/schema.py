@@ -344,6 +344,10 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         "created_at", "last_scraped_at", "sec_13f_scraped_at", "scrape_incomplete_at",
         "sec_ex21_ingested", "sec_acquisitions_ingested", "sec_formd_ingested",
         "no_direct_parent_reason", "no_ultimate_parent_reason",
+        # the day EDGAR had no filing list for the node's CIK (a co-reporting
+        # vehicle that never filed itself); the industry fill rests it for
+        # app.industry.NO_FILER_RECORD_RECHECK_DAYS (findings item 210)
+        "sec_no_filer_record_at",
     ),
     "Person": (
         "id", "full_name", "first_name", "last_name", "birth_date", "death_date", "birth_place",

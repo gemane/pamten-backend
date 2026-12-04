@@ -205,3 +205,42 @@ class TestProfile:
             p = profile_for("e", None)
         assert p["nace_code"] is None and p["tree"] == [] and p["statements"][0]["code"] == "99999"
         assert p["statements"][0]["tree"] == []
+
+
+# ── A CIK without a filing list (findings item 210) ─────────────────────────
+
+@pytest.mark.parametrize("marked, rests", [
+    (None, False),
+    ("", False),
+    ("2026-12-04", True),                        # today
+    ("2026-09-06", True),                        # 89 days
+    ("2026-09-05", False),                       # 90 days: asked again
+    ("2026-12-04T09:00:00+00:00", True),         # a timestamp reads as its day
+    ("not a date", False),
+])
+def test_a_cik_without_a_filing_list_rests_ninety_days(marked, rests):
+    from datetime import date
+    assert industry.no_filer_record_rests(marked, date(2026, 12, 4)) is rests
+
+
+def _http_error(status):
+    import httpx
+    req = httpx.Request("GET", "https://data.sec.gov/submissions/CIK0002043143.json")
+    return httpx.HTTPStatusError("x", request=req, response=httpx.Response(status, request=req))
+
+
+def test_a_404_is_no_filer_record_only_when_asked():
+    from unittest.mock import patch
+    from app.scraper import sec_filer
+    with patch.object(sec_filer.sec_client, "_submissions", side_effect=_http_error(404)):
+        with pytest.raises(sec_filer.NoFilerRecord):
+            sec_filer.fetch_filer_sic("0002043143", raise_missing=True)
+        assert sec_filer.fetch_filer_sic("0002043143") is None          # a scrape's lookup stays quiet
+
+
+def test_any_other_failure_is_no_mark():
+    from unittest.mock import patch
+    from app.scraper import sec_filer
+    for exc in (_http_error(500), _http_error(429), TimeoutError("read")):
+        with patch.object(sec_filer.sec_client, "_submissions", side_effect=exc):
+            assert sec_filer.fetch_filer_sic("0001318605", raise_missing=True) is None

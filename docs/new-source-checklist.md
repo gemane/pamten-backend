@@ -2001,6 +2001,11 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       the issuer side's 'majority' or 'full' back into 'minority' — 71 holdings of
       20 % or more, Nestlé's 100 % of Dreyer's among them (findings item 191). Pass
       `unknown`, or what the row itself says; never a guess that looks like a fact.
+- [ ] **A "not found" from the source can be a state, not a failure.** EDGAR keeps no
+      filing list for a co-reporting vehicle's CIK; the industry fill warned "SIC
+      lookup failed … 404" for the same ten CIKs every rebuild (findings item 210).
+      Tell a 404 from a failed request, remember it with the day it was seen, and let
+      the mark expire — the vehicle can start filing.
 - [ ] **A form's printed captions are typed by people.** The Form 15 class was cut
       after "executive offices)"; PartnerRe's cover says "officers)", and its class
       read as the whole address caption (findings item 206). Match a caption in the
