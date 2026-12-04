@@ -3,7 +3,8 @@
 Fixtures are the real EDGAR documents: Sprint's 25-NSE (2020-04-01, Common
 Stock, 12d2-2(a)(3)) and its Form 15 (2020-04-13, common stock + notes, "one"
 holder); Foundation Medicine's Form 15 ("Two"); Texaco's ("Fewer than 300");
-WesBanco's (a preferred series only); a 12d2-2(b) delisting; Airspan's
+WesBanco's (a preferred series only); PartnerRe's (2016, its caption
+says "executive officers)"); a 12d2-2(b) delisting; Airspan's
 warrants; a SPAC's units."""
 import pathlib
 from unittest.mock import patch
@@ -42,6 +43,13 @@ class TestFields:
     def test_sprints_form15_names_the_common_stock_beside_its_notes(self):
         cls, holders = ce.form15_fields(_read("sprint_15_12b_notes_2020.htm"))
         assert cls.startswith("Sprint Corporation: Common Stock")
+        assert ce.is_equity_class(cls) and ce.few_holders(holders)
+
+    def test_partnerre_types_officers_for_offices(self):
+        # findings item 206: "(Address … of registrant's principal executive
+        # officers)" — the class kept the caption before the fix
+        cls, holders = ce.form15_fields(_read("partnerre_15_12b_2016.htm"))
+        assert cls == "Common Shares, $ 1.00 par value"
         assert ce.is_equity_class(cls) and ce.few_holders(holders)
 
     def test_texaco_fewer_than_300_is_going_dark_not_an_end(self):

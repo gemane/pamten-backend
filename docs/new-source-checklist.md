@@ -2001,6 +2001,10 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       the issuer side's 'majority' or 'full' back into 'minority' — 71 holdings of
       20 % or more, Nestlé's 100 % of Dreyer's among them (findings item 191). Pass
       `unknown`, or what the row itself says; never a guess that looks like a fact.
+- [ ] **A form's printed captions are typed by people.** The Form 15 class was cut
+      after "executive offices)"; PartnerRe's cover says "officers)", and its class
+      read as the whole address caption (findings item 206). Match a caption in the
+      spellings filers use, and check the fallback's output on a real document.
 - [ ] **A derived field follows the figure the edge states, not the one it was read
       beside.** A voting group's edge states the bloc's voting power and no stake, but
       its `ownership_type` came from the filer's own percentage: 106 of 180 group edges

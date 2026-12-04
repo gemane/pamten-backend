@@ -1322,6 +1322,12 @@ The form must name the voting equity: common or ordinary shares, ADSs, LP units.
 form for notes, preferred stock, warrants, plan interests or a SPAC's units (a share
 and a warrant, split into their parts) says nothing about the common stock — Sprint's
 2013 Form 15 covered one note issue, WesBanco's of 2025 a preferred series.
+The class is the text between the cover's address caption — "(Address … of
+registrant's principal executive offices)" — and "(Title of each class …"
+(`form15_fields`). Some filers type "officers)" or "office)": PartnerRe's 2016
+Form 15 read "0888 (Address, including zip code, … executive officers) Common
+Shares, $ 1.00 par value" as its class until the caption's end was matched in all
+three spellings (findings item 206).
 
 Two guards keep a class end that is no end of the holdings:
 

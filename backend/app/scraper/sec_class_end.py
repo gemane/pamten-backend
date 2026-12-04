@@ -90,6 +90,8 @@ _EQUITY = re.compile(
     r"|shares of beneficial interest|\bshares\b|all securities",
     re.I)
 _WARRANT_FIRST = re.compile(r"\s*(redeemable |public )?(warrants?|rights?)\b", re.I)
+#: the end of the address block's caption on a Form 15 cover, the class follows it
+_ADDRESS_CAPTION_END = re.compile(r"executive\s+offic(?:es|ers|e)\s*\)", re.I)
 _HOLDER_WORDS = {"zero": 0, "none": 0, "nil": 0, "one": 1, "two": 2}
 
 
@@ -136,8 +138,11 @@ def form15_fields(text: str) -> tuple[str | None, str | None]:
     i = low.find("(title of each class")
     if i > 0:
         head = t[:i]
-        j = head.lower().rfind("offices)")
-        cls = (head[j + 8:] if j >= 0 else head[-160:]).strip(" -\xa0") or None
+        # after the address block's caption, "(Address … of registrant's principal
+        # executive offices)" — or "officers)", "office)" as some filers type it:
+        # PartnerRe's 2016 Form 15 kept the caption in its class (findings item 206)
+        caption = list(_ADDRESS_CAPTION_END.finditer(head))
+        cls = (head[caption[-1].end():] if caption else head[-160:]).strip(" -\xa0") or None
     holders = None
     k = low.find("number of holders of record")
     if k > 0:
