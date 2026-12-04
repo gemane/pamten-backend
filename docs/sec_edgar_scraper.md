@@ -2907,6 +2907,20 @@ scripts after their passes) fetches the code for every filer that has a CIK and
 no statement — a filer scraped before this existed, or one whose CIK arrived
 other than through its own scrape.
 
+A CIK can have no filing list at all. EDGAR gives one to every reporting person
+of a joint 13D/G, and a holding vehicle that never files as the primary filer
+has nothing under it: data.sec.gov answers 404 for its submissions document and
+the company search says "No matching CIK". Alibaba ZT Investment Limited, a
+reporting person of Alibaba's 13D on ZTO Express, is one; a rebuild has about
+ten (ValueAct Strategic Global Master Fund, The Goose Pond Trust, SB Energy
+Global Holdings …). The fill writes the day on the node
+(`Entity.sec_no_filer_record_at`) and leaves it alone for
+`industry.NO_FILER_RECORD_RECHECK_DAYS` (90) days, then asks again — such a
+vehicle can start filing, and a CIK that has a filing list again loses the mark.
+Only a 404 marks; a 429, a 5xx or a timeout is a failed request and is asked
+again at the next fill (findings item 210). The summary counts both: "N CIK(s)
+newly without a filing list of their own, M left alone until their recheck".
+
 ## Request Budget per Company
 
 | Step | Requests |

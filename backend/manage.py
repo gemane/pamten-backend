@@ -2128,6 +2128,9 @@ def cmd_backfill_industry(args):
         print(f"  {c['name'][:40]:42} SIC {c['code']}  → NACE {c['nace'] or '—'}")
     print(f"SEC: {res['sec_filled']} of {res['sec_candidates']} filers given a code; "
           f"UK: {res['uk_statements']} statements for {res['uk_companies']} companies")
+    if res.get("sec_no_filer_record") or res.get("sec_no_filer_record_resting"):
+        print(f"SEC: {res['sec_no_filer_record']} CIK(s) newly without a filing list of their own, "
+              f"{res['sec_no_filer_record_resting']} left alone until their recheck (findings item 210)")
 
 
 def _args_backfill_industry(subparsers):

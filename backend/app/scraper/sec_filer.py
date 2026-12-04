@@ -144,15 +144,33 @@ def fetch_filer_website(cik: str) -> str | None:
         return None
 
 
-def fetch_filer_sic(cik: str) -> tuple[str, str] | None:
+class NoFilerRecord(LookupError):
+    """EDGAR keeps no filing list for the CIK: data.sec.gov answers 404 for its
+    submissions document, and the company search says "No matching CIK". EDGAR
+    gives a CIK to every reporting person of a joint 13D/G; a holding vehicle
+    that never files as the primary filer has nothing under it — Alibaba ZT
+    Investment Limited, a reporting person of Alibaba's 13D on ZTO Express
+    (findings item 210). A state of the CIK, not a failure of the request."""
+
+
+def _not_found(exc: Exception) -> bool:
+    return getattr(getattr(exc, "response", None), "status_code", None) == 404
+
+
+def fetch_filer_sic(cik: str, *, raise_missing: bool = False) -> tuple[str, str] | None:
     """The filer's SIC code and title from EDGAR — the SEC's own statement of
     what the company does (`sic` / `sicDescription` in the submissions
     document; "3711", "Motor Vehicles & Passenger Car Bodies"). None when
-    the filer has none. See app.industry."""
+    the filer has none. With `raise_missing`, a CIK EDGAR keeps no filing list
+    for raises NoFilerRecord instead (the industry fill remembers it). See
+    app.industry."""
     from app.industry import us_sic_from_submissions
     try:
         return us_sic_from_submissions(sec_client._submissions(cik))
     except Exception as exc:  # noqa: BLE001 - a sector is a nicety, not worth aborting a scrape
+        if raise_missing and _not_found(exc):
+            log.info("SEC EDGAR: CIK=%s has no filing list of its own", cik)
+            raise NoFilerRecord(cik) from exc
         log.warning("SEC EDGAR: SIC lookup failed for CIK=%s: %s", cik, exc)
         return None
 

@@ -37,7 +37,7 @@ import hashlib
 import json
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -315,20 +315,35 @@ def backfill(limit: int | None = None, fetch=None) -> dict:
     whose `uk_sic_codes` were stored but never turned into statements get
     those. Fill-only: a statement already recorded is not re-fetched."""
     from app.db.arcadedb import run_sql
-    from app.scraper.sec_filer import fetch_filer_sic
+    from app.scraper.sec_filer import NoFilerRecord, fetch_filer_sic
     from app.scraper.graph_writer import _ensure_source
     from app.scraper.sources import KNOWN_SOURCES
 
     sec = KNOWN_SOURCES["sec_edgar"]
     sec_source = _ensure_source(sec["label"], sec["url"], sec["credibility"])
     stated = {r["entity_id"] for r in run_sql(f"SELECT entity_id FROM {TYPE} WHERE scheme = 'us-sic'")}
-    rows = [r for r in run_sql("SELECT id, name, sec_cik FROM Entity WHERE sec_cik IS NOT NULL")
-            if r["id"] not in stated]
+    today = datetime.now(timezone.utc).date()
+    rows, resting = [], 0
+    for r in run_sql("SELECT id, name, sec_cik, sec_no_filer_record_at FROM Entity WHERE sec_cik IS NOT NULL"):
+        if r["id"] in stated:
+            continue
+        if no_filer_record_rests(r.get("sec_no_filer_record_at"), today):
+            resting += 1
+            continue
+        rows.append(r)
     if limit:
         rows = rows[:limit]
     filled: list[dict] = []
+    no_record: list[str] = []
     for r in rows:
-        sic = (fetch or fetch_filer_sic)(r["sec_cik"])
+        try:
+            sic = (fetch or (lambda cik: fetch_filer_sic(cik, raise_missing=True)))(r["sec_cik"])
+        except NoFilerRecord:
+            _mark_no_filer_record(r["id"], today.isoformat())
+            no_record.append(r["name"])
+            continue
+        if r.get("sec_no_filer_record_at"):
+            _mark_no_filer_record(r["id"], None)    # it files now: the mark is gone
         if not sic:
             continue
         props = record(r["id"], "us-sic", sic[0], sic[1], source_id=sec_source,
@@ -343,7 +358,31 @@ def backfill(limit: int | None = None, fetch=None) -> dict:
                if r["id"] not in uk_stated]
     uk_written = sync_uk_sic(entity_ids=uk_rows) if uk_rows else 0
     return {"sec_candidates": len(rows), "sec_filled": len(filled), "sec_changes": filled,
+            "sec_no_filer_record": len(no_record), "sec_no_filer_record_resting": resting,
             "uk_companies": len(uk_rows), "uk_statements": uk_written}
+
+
+#: how long a CIK EDGAR keeps no filing list for is left alone by the fill
+#: (findings item 210): such a vehicle can start filing — ValueAct's two 2025
+#: CIKs had none either — so the mark expires and the CIK is asked again
+NO_FILER_RECORD_RECHECK_DAYS = 90
+
+
+def no_filer_record_rests(marked: str | None, today) -> bool:
+    """True while a `sec_no_filer_record_at` mark is younger than the recheck
+    interval. An unreadable mark rests nothing."""
+    if not marked:
+        return False
+    try:
+        day = date.fromisoformat(str(marked)[:10])
+    except ValueError:
+        return False
+    return (today - day).days < NO_FILER_RECORD_RECHECK_DAYS
+
+
+def _mark_no_filer_record(entity_id: str, day: str | None) -> None:
+    from app.db.arcadedb import run_sql
+    run_sql("UPDATE Entity SET sec_no_filer_record_at = :d WHERE id = :id", {"d": day, "id": entity_id})
 
 
 # ── Readers ─────────────────────────────────────────────────────────────────
