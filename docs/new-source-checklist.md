@@ -2001,6 +2001,12 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       the issuer side's 'majority' or 'full' back into 'minority' — 71 holdings of
       20 % or more, Nestlé's 100 % of Dreyer's among them (findings item 191). Pass
       `unknown`, or what the row itself says; never a guess that looks like a fact.
+- [ ] **A derived field follows the figure the edge states, not the one it was read
+      beside.** A voting group's edge states the bloc's voting power and no stake, but
+      its `ownership_type` came from the filer's own percentage: 106 of 180 group edges
+      disagreed with their own figure, the Schwartz family's 97.2 % of Bio-Rad typed
+      'minority' (findings item 204). When an edge drops or replaces a number, derive
+      everything that depends on it again from what the edge keeps.
 - [ ] **"Covered by a better source" is said per FIELD, not per row.** The ownership table's row
       of a holder with a 13D/G of its own was dropped whole: the statement is the better
       source for the stake. It is no source at all for the voting power, which only the

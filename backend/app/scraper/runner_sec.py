@@ -17,6 +17,19 @@ from app.scraper import runner
 from app.scraper.sec_insiders import holding_source
 
 
+def group_ownership_type(bloc_pct: float | None, filed_type: str | None) -> str:
+    """The kind of holding a voting group's or joint filing's edge is
+    (findings item 204, option A of 2026-12-04): the bloc's voting power on
+    the thresholds every holding uses — the edge states that figure and no
+    stake. The filing's own type is the FILER's percentage (or, with none,
+    the form's): the Schwartz family's 97.2 % of Bio-Rad read 'minority',
+    Embraer's 81.9 % of Eve 'controlling', Fairmount's 19.99 % of Jade
+    'controlling'. With no bloc figure the filing's type stays."""
+    if bloc_pct is not None:
+        return runner.derive_ownership_type(bloc_pct)
+    return filed_type or "unknown"
+
+
 def _vertex_holding_cik(cik: str | None) -> str | None:
     """"Person" or "Entity": which vertex type already carries this SEC CIK,
     None when neither does. A CIK is one filer, a human being or a company,
@@ -401,11 +414,12 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             # the roster is this filing's now: who it no longer names has left
             runner._prune_group_membership(group_id, joined)
 
+            bloc = filing.get("voting_power_pct") or filing.get("stake_percent")
             runner._upsert_owns_sec(
                 owner_id=group_id, owned_id=target_id, source_id=source_id,
                 owner_label="VotingGroup",
                 read_from=filing.get("read_from"),
-                ownership_type=filing.get("ownership_type", "unknown"),
+                ownership_type=group_ownership_type(bloc, filing.get("ownership_type")),
                 file_date=filing.get("file_date"),
                 # No stake: the group's members hold the shares individually, and
                 # a bloc percentage summed with theirs would exceed the company.
@@ -414,7 +428,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 # Miller 60.4 % beside MP Alpha's 58.6 %) — counting it waits for
                 # those to be merged (findings item 107); the label is item 103's.
                 stake_percent=None,
-                voting_power_pct=filing.get("voting_power_pct") or filing.get("stake_percent"),
+                voting_power_pct=bloc,
                 # The bloc's count belongs on the group's edge above all: this
                 # is the one place it is not a number repeated by nine parties.
                 voting_shares=filing.get("voting_shares"),

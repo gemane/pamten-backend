@@ -486,6 +486,17 @@ node's edge carries votes only, stay as they were: counting a joint filing's fig
 as a holding would add a controller's own statement and its vehicle's (Lennar: Stuart
 Miller 60.4 % beside MP Alpha Holdings' 58.6 %) — findings item 107.
 
+**The group's edge is typed by the bloc** (findings item 204, the user's option A of
+2026-12-04). The edge carries the bloc's voting power and no stake, so its kind of holding
+(`ownership_type`) comes from that figure on the thresholds every holding uses — full from
+99 %, majority over 50 %, controlling from 20 %, minority below (`runner_sec.group_ownership_type`).
+Until then it took the filing's own type, which is the FILER's percentage or, with none,
+the form's (a 13D reads "controlling"): of 180 open group edges on dev, 106 disagreed with
+their voting power — the Schwartz family's 97.2 % of Bio-Rad and Charles Ergen's 50.9 % of
+EchoStar read "minority", Embraer's 81.9 % of Eve "controlling", Fairmount's 19.99 % of Jade
+"controlling". A 13D group under 20 % is "minority" like any holder: the form says why it
+was filed, not how much it votes. With no bloc figure at all the filing's type stays.
+
 **There are two schemas, one per schedule**, and they spell the same facts differently:
 
 | | Schedule 13D | Schedule 13G |

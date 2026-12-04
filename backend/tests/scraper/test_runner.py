@@ -2459,6 +2459,66 @@ class TestTheFinalReportReachesTheWriter:
         assert got["tsla"] == "2026-06-30"
 
 
+class TestTheGroupsEdgeIsTypedByItsBloc:
+    """Findings item 204 (option A, 2026-12-04): a voting group's or joint
+    filing's edge is typed by the bloc's voting power, not by the filer's own
+    percentage — the Schwartz family's 97.2 % of Bio-Rad read 'minority'."""
+
+    @pytest.mark.parametrize("bloc, filed, want", [
+        (97.2, "minority", "majority"),        # Bio-Rad: the filer's own row said minority
+        (50.9, "minority", "majority"),        # EchoStar
+        (26.7, "minority", "controlling"),     # America Movil
+        (81.9, "controlling", "majority"),     # Eve: a 13D's form fallback
+        (19.99, "controlling", "minority"),    # Jade: under 20 % is minority, 13D or not
+        (100.0, "majority", "full"),
+        (None, "controlling", "controlling"),  # no bloc figure: the filing's type stays
+        (None, None, "unknown"),
+    ])
+    def test_the_rule(self, bloc, filed, want):
+        from app.scraper.runner_sec import group_ownership_type
+        assert group_ownership_type(bloc, filed) == want
+
+    def _group_edge(self, filing):
+        from app.scraper.runner_sec import run_scrape_sec_edgar
+        ids = {"Bio-Rad Laboratories Inc": "bio", "Norman D. Schwartz": "nds"}
+        ctx, _ = _make_session_mock()
+        owns: list[dict] = []
+        data = {"cik": "0000012208", "name": "Bio-Rad Laboratories Inc", "executives": [],
+                "ownership_filings": [filing], "holdings": []}
+        with patch("app.scraper.runner.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner._ensure_source", return_value="sec"), \
+             patch("app.scraper.runner.db.get_session", ctx), \
+             patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
+             patch("app.scraper.runner._upsert_entity_by_name", side_effect=lambda **kw: ids.get(kw["name"], "x")), \
+             patch("app.scraper.runner._upsert_person_by_name", return_value="nds"), \
+             patch("app.scraper.runner._upsert_voting_group", return_value="grp"), \
+             patch("app.scraper.runner._upsert_group_membership"), \
+             patch("app.scraper.runner._prune_group_membership"), \
+             patch("app.scraper.runner._retire_superseded_bloc_edge"), \
+             patch("app.scraper.runner._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
+             patch("app.scraper.runner.set_scrape_target"), \
+             patch("app.scraper.graph_writer.settings.SCRAPER_GEOCODE_ENABLED", False), \
+             patch("app.scraper.sec_writer.close_reported_by_parent", return_value=0):
+            run_scrape_sec_edgar("Bio-Rad")
+        return next(kw for kw in owns if kw["owner_id"] == "grp")
+
+    FILING = {"investor_name": "Norman D. Schwartz", "investor_cik": "0001234567", "form_type": "SCHEDULE 13D/A",
+              "filing_type": "13D/A", "stake_percent": 5.0, "voting_power_pct": 97.2, "ownership_type": "minority",
+              "file_date": "2026-02-10", "is_individual": True,
+              "group_members": [{"name": "Schwartz Family Trust", "cik": None, "type_code": "OO"}]}
+
+    def test_the_bloc_types_the_group_edge(self):
+        edge = self._group_edge(dict(self.FILING))
+        assert edge["voting_power_pct"] == 97.2
+        assert edge["ownership_type"] == "majority"
+        assert edge["stake_percent"] is None
+
+    def test_the_filers_stake_stands_in_for_a_missing_voting_power(self):
+        edge = self._group_edge(dict(self.FILING, voting_power_pct=None, stake_percent=26.7))
+        assert edge["voting_power_pct"] == 26.7
+        assert edge["ownership_type"] == "controlling"
+
+
 class TestTheQuerysNodeAnchorsTheItem:
     """findings item 60: the item found for the company a query names enriches
     that company's node when it states no register id and bears one of the
