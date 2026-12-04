@@ -2011,6 +2011,12 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       disagreed with their own figure, the Schwartz family's 97.2 % of Bio-Rad typed
       'minority' (findings item 204). When an edge drops or replaces a number, derive
       everything that depends on it again from what the edge keeps.
+- [ ] **A holder's name in someone else's document carries words about its scope.**
+      A proxy table writes "BlackRock, Inc. and affiliates"; the holder's own 13D/G
+      says "BlackRock, Inc." and already counts its subsidiaries. A strict name match
+      missed it and Workday's voting power for BlackRock and Vanguard was lost
+      (findings item 203). Strip the scope tail before comparing, never the words of
+      the name itself ("Capital Research and Management Company").
 - [ ] **Two writers of one claim must agree on what they know, or the one that knows
       less must defer.** The issuer side restates a 13D/G against the class's newest
       total; the filer side reads the same statement alone and wrote its filed

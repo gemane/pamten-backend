@@ -1174,6 +1174,16 @@ holdings got no voting power. The SEC writer sets
 the statement's own figure (none) with every rewrite; the table pass runs
 after the scrapes and puts the table's back.
 
+A row named for a holder "and affiliates" ("and its affiliates", "together with
+its subsidiaries", "and certain of its affiliates") is that holder's own: its
+13D/G already reports the holding with its subsidiaries. `_same_holder` compares
+the names without that tail (`_without_affiliates`, findings item 203): Workday's
+2026 proxy lists "BlackRock, Inc. and affiliates" at 9 % of Class A and 3 % of the
+votes, and "The Vanguard Group, Inc. and affiliates" at 12 % and 4 %; neither row
+was pinned, so neither holding got its voting power. A name that has "and" or "&"
+in it (Capital Research and Management, Johnson & Johnson, Dodge & Cox) keeps it —
+only the tail naming affiliates, subsidiaries or related entities goes.
+
 Measured on dev before the change: of the 380 large holders (5 % or more, not
 stale) of the 95 companies with several share classes, 9 had a voting power;
 56 of their 91 proxy tables have the column, and it gives about 115 of the

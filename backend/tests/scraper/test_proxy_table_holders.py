@@ -330,6 +330,13 @@ def test_no_submissions_means_the_feed():
     ("The Vanguard Group", "Vanguard Capital Management", False),         # the filer its exit made way for
     ("Capital World Investors", "Capital Research Global Investors", False),
     ("", "", False),
+    # a table row "and affiliates" is the holder's own (findings item 203: Workday)
+    ("BlackRock, Inc. and affiliates", "BlackRock, Inc.", True),
+    ("The Vanguard Group, Inc. and its affiliates", "VANGUARD GROUP INC", True),
+    ("FMR LLC, together with its subsidiaries", "FMR LLC", True),
+    ("T. Rowe Price Associates, Inc. (and affiliates)", "T. ROWE PRICE ASSOCIATES, INC.", True),
+    ("BlackRock, Inc. and affiliates", "BlackRock Portfolio Management LLC", False),
+    ("and affiliates", "", False),
 ])
 def test_an_exit_is_matched_to_a_row_by_the_whole_name(a, b, same):
     from app.scraper.sec_writer import _same_holder
@@ -837,3 +844,33 @@ def test_a_row_two_statement_holders_answer_to_is_not_pinned():
     _pin_to_statement({"name": "Thomas L. Bradbury", "names": ["Thomas L. Bradbury"]},
                       {"sec:a": ["Thomas L. Bradbury"], "sec:b": ["THOMAS L BRADBURY"]}, holders)
     assert holders == {}
+
+
+@pytest.mark.parametrize("name, bare", [
+    ("BlackRock, Inc. and affiliates", "BlackRock, Inc."),
+    ("The Vanguard Group, Inc. and its affiliates", "The Vanguard Group, Inc."),
+    ("FMR LLC, together with its subsidiaries", "FMR LLC"),
+    ("Wellington Management Group LLP and certain of its affiliates", "Wellington Management Group LLP"),
+    ("Price T Rowe Associates Inc & affiliated entities", "Price T Rowe Associates Inc"),
+    ("T. Rowe Price Associates, Inc. (and affiliates)", "T. Rowe Price Associates, Inc."),
+    # a name with "and" or "&" in it keeps it
+    ("Capital Research and Management Company", "Capital Research and Management Company"),
+    ("Johnson & Johnson", "Johnson & Johnson"),
+    ("Dodge & Cox", "Dodge & Cox"),
+    ("Affiliated Managers Group, Inc.", "Affiliated Managers Group, Inc."),
+    ("Jones and Affiliates Capital LLC", "Jones and Affiliates Capital LLC"),   # only a tail goes
+])
+def test_the_affiliates_tail_of_a_table_row(name, bare):
+    from app.scraper.sec_writer import _without_affiliates
+    assert _without_affiliates(name) == bare
+
+
+def test_a_row_and_affiliates_is_pinned_to_its_holders_statement():
+    """Findings item 203: Workday's 2026 proxy lists 'BlackRock, Inc. and
+    affiliates' (9 % of Class A, 3 % of the votes) beside BlackRock's 13G/A;
+    the row reached no holding and its voting power was lost."""
+    from app.scraper.sec_writer import _pin_to_statement
+    holders: dict = {}
+    _pin_to_statement({"name": "BlackRock, Inc. and affiliates", "names": ["BlackRock, Inc. and affiliates"]},
+                      {"lei:blk": ["BlackRock, Inc."], "sec:vcm": ["VANGUARD CAPITAL MANAGEMENT LLC"]}, holders)
+    assert holders == {"BlackRock, Inc. and affiliates": "lei:blk"}
