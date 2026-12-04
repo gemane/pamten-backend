@@ -270,14 +270,22 @@ def _print_stake_history(P: dict, N: dict) -> None:
     had = "stake_history" in P
     mp, mn = names(P) if had else {}, names(N)
     key = lambda m, r: (str(m.get(r[0], r[0])), str(m.get(r[1], r[1])), r[2], r[3], r[4], r[5])  # noqa: E731
-    a, b = {key(mp, r) for r in P.get("stake_history") or []}, {key(mn, r) for r in N["stake_history"]}
-    print(f"\n== stake history rows: {len(a) if had else '-'} -> {len(b)}; gone {len(a - b)}, new {len(b - a)}"
+    # counted, not a set: two identical rows are a finding of their own (item 208 —
+    # Berkshire -> Lennar's 12.3709 written twice), and a set showed 209 of 211
+    a = collections.Counter(key(mp, r) for r in P.get("stake_history") or [])
+    b = collections.Counter(key(mn, r) for r in N["stake_history"])
+    gone, new = a - b, b - a
+    print(f"\n== stake history rows: {sum(a.values()) if had else '-'} -> {sum(b.values())}; "
+          f"gone {sum(gone.values())}, new {sum(new.values())}"
           + ("" if had else " (no rows in the previous snapshot, before item 202)"))
     label = {r[0]: r[1] for snap in (P, N) for r in snap.get("entities", []) + snap.get("persons", [])}
     say = lambda k: f"{label[k]} ({k})" if k in label else k      # noqa: E731
-    for sign, rows in (("-", a - b), ("+", b - a)):
+    for r, n in sorted((r, n) for r, n in b.items() if n > 1):
+        print(f"  ! {say(r[0])} -> {say(r[1])}: the row {r[2]} {r[3]}"
+              + ("" if r[4] is None else f" (was {r[4]})") + f" is there {n} times")
+    for sign, rows in (("-", gone), ("+", new)):
         per: dict = {}
-        for r in rows:
+        for r in rows.elements():
             per.setdefault(r[:2], []).append(r[2:])
         for (owner, issuer), got in sorted(per.items()):
             days = ", ".join(f"{d} {p}" + ("" if q is None else f" (was {q})") for d, p, q, _f in sorted(got, key=str))
