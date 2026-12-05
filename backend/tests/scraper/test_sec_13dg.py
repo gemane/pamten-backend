@@ -354,6 +354,8 @@ class TestNewestDenominator:
         assert bevco["shares_outstanding"] == 1972133054
         assert bevco["denominator_date"] == "2026-05-15"
         assert bevco["ownership_type"] == "minority"
+        assert bevco["filed_stake_percent"] == 5.9                          # what it filed stays known (item 213)
+        assert "filed_stake_percent" not in brc
         assert altria["stake_percent"] == pytest.approx(8.0685, abs=0.001)
         assert altria["voting_power_pct"] == 51.9                           # the bloc is the bloc
         # the newest filing is its own denominator; a bloc-only row has no stake to restate

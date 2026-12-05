@@ -318,7 +318,8 @@ overwritten ([`app/stake_history.py`](../backend/app/stake_history.py)):
 
 ```
 (:StakeHistory {from_id, to_id, source_id, stake_percent: 6.1, previous_percent: 4.8,
-                as_of: '2025-06-30', filing_type: '13F', source_url, recorded_at})
+                as_of: '2025-06-30', filing_type: '13F', source_url, recorded_at,
+                restated: false, shares_outstanding: null, share_class: null})
 ```
 
 - **Written on a material change only.** Every claim write — `record_claim`, the
@@ -352,12 +353,35 @@ overwritten ([`app/stake_history.py`](../backend/app/stake_history.py)):
   its filing date; a 13D/G stake re-divided by a newer total of the class
   (`denominator_date` after the statement) is as of that total. `recorded_at`
   is when we saw it. `previous_percent` null marks the first kept statement.
+- **A recalculation is a row of its own, marked `restated`** (findings item 213).
+  A 13D/G stake is the holder's count over the class's total, and the issuer
+  side re-divides the count by the newest total (sec_edgar_scraper, *The filer
+  side keeps a restatement*). That is two dated numbers of one statement: the
+  filed percent on the statement's day, the recalculated one on the day of the
+  total, the latter with `restated: true` and the total and class it was
+  divided by. Both are written **whichever side wrote first**: a recalculated
+  write tells `record_claim` what the statement filed (`filed_stake_percent`,
+  not stored on the claim), so a claim whose first statement arrives
+  recalculated still starts its series at the filed figure; a stored claim of
+  the same statement (its accession) is the one step from what it holds. Until
+  2026-12 the pair existed only when the filer's side had written before the
+  issuer's — JPMorgan → HubSpot had 7.3 → 7.447 in one rebuild and nothing in
+  the next, by the order two scrapes happened to run in; 93 of 95 series on dev
+  were such pairs, of 973 recalculated holdings at 5 % or more — and for the
+  rest time travel showed the recalculated figure on days before that total
+  existed. A recalculated row is **no statement by the holder**: it is not a
+  crossing of 5 %, and the next statement's crossing is measured from the last
+  one filed (State Street "dropped below 5 %" of United States Antimony on the
+  day of a share issue, having filed nothing — 9 of the 10 crossings on dev).
+  The company's timeline tells the new total once (`share_total`:
+  `stake_history.share_totals`, one entry per day and class, however many
+  holders it moved).
 - **Read** by time travel (`full-profile?as_of=` shows the stake the source
   stated on that day — the latest row on or before it, else the earliest, which
   is what the edge showed before the table existed; `stake_as_of` says which),
   by the timeline (**only the two crossings** — `stake_reached`, `stake_dropped`
   — never the drift between, so a company with six quarterly filers does not
-  drown its real transitions), by `/relationships/stake-history` (the whole
+  drown its real transitions; and a company's new share total, `share_total`), by `/relationships/stake-history` (the whole
   series behind a holding's row) and by the spreadsheet export (its own sheet).
 - Rows carry the pair's ids and the source, not the claim key: a merge
   re-points them with the claims (`migrate_claims` → `stake_history.migrate`).

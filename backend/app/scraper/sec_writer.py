@@ -494,8 +494,16 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                      since_basis: str | None = None,
                      read_from: str | None = None,
                      since_source_url: str | None = None,
-                     filed_figure_only: bool = False):
+                     filed_figure_only: bool = False,
+                     filed_stake_percent: float | None = None):
     """Create or update an OWNS edge with SEC EDGAR attribution.
+
+    ``filed_stake_percent``: the percent the statement filed, when
+    ``stake_percent`` is its count re-divided by a newer total
+    (``denominator_date``) — passed to the claim for the stake history, which
+    keeps the filed number on the statement's day and the recalculated one on
+    the total's, whichever side of the statement wrote first (findings item
+    213).
 
     ``filed_figure_only``: the caller read ONE statement on the filer's side
     and so knows only its filed percent, not the newest total of the class —
@@ -585,7 +593,8 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                  since=since, since_basis=basis, until=until, source_url=source_url,
                  source_date=file_date, credibility_score=credibility_score,
                  filing_type=filing_type, structure_basis=structure_basis,
-                 read_from=read_from, since_source_url=since_source_url)
+                 read_from=read_from, since_source_url=since_source_url,
+                 filed_stake_percent=filed_stake_percent if denominator_date else None)
     # Claims-only sources assert but do not draw (see sources.edge_writes_suppressed).
     from app.scraper.sources import edge_writes_suppressed
     if edge_writes_suppressed(source_id):

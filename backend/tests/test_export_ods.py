@@ -362,7 +362,26 @@ class TestTheWorkbook:
             [("string", "Owned by"), ("string", "BlackRock"), ("string", "MICROSOFT CORPORATION"),
              ("date", "2025-02-13"), ("percentage", "7.3 %"), ("percentage", "4.8 %")]]
         assert column(s["Stake history"], "Source") == [("string", "SEC EDGAR"), ("string", "SEC EDGAR")]
+        # a filed statement has no basis to name (findings item 213)
+        assert column(s["Stake history"], "Basis") == [(None, ""), (None, "")]
         assert column(s["Stake history"], "Filing") == [("string", "13G"), ("string", "13G/A")]
+
+    def test_a_recalculated_stake_says_so_with_its_total(self, readers, monkeypatch):
+        rows = [*STAKE_ROWS, {**STAKE_ROWS[1], "stake_percent": 7.45, "previous_percent": 7.3, "as_of": "2025-05-01",
+                              "restated": True, "shares_outstanding": 7.4e9}]
+        monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: rows)
+        _, data = build_workbook("ms", ExportOptions())
+        s = sheets_of(data)
+        assert column(s["Stake history"], "Basis")[2] == ("string", "recalculated")
+        assert column(s["Stake history"], "Share total")[2][0] == "float"
+
+    def test_a_share_total_on_the_timeline_names_the_total(self, readers, monkeypatch):
+        total = {"kind": "share_total", "party": None, "since": "2026-11-16", "until": None, "active": None,
+                 "shares_outstanding": 52_000_000.0, "share_class": "Common Stock", "holders": 5}
+        monkeypatch.setattr("app.routers.relationships.ownership_history_of", lambda eid, limit=None: ([total], False))
+        _, data = build_workbook("ms", ExportOptions())
+        row = sheets_of(data)["Timeline"][1]
+        assert row[:2] == [("string", "Share total"), ("string", "52,000,000 shares · Common Stock")]
 
     def test_the_filename_is_safe_and_names_the_year(self, readers):
         PROFILE["entity"]["name"] = 'A/B "Co" <x>'

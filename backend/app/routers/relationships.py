@@ -700,17 +700,34 @@ def _stake_crossing_events(entity_id: str) -> list[dict]:
     """Timeline entries for every 5 % crossing about this entity: a holder
     reaching the line (`stake_reached`) or dropping below it (`stake_dropped`),
     inbound and outbound, dated by the statement (`since` = the row's `as_of`
-    so the timeline sorts it with everything else)."""
-    from app.stake_history import crossings, history_for_entity
+    so the timeline sorts it with everything else) — between the holders' own
+    statements. And the company's own entry for each new total of its shares
+    its holders' stakes were recalculated against (`share_total`, findings
+    item 213): one row for the total, none for the percentages that follow
+    from it."""
+    from app.stake_history import crossings, history_for_entity, share_totals
     try:
-        rows = crossings(history_for_entity(entity_id))
+        history = history_for_entity(entity_id)
     except Exception as exc:  # noqa: BLE001 - the timeline must not fall with its garnish
         log.warning("stake history unreadable for %s, crossings left out: %s", entity_id, exc)
         return []
+    events = [{
+        "kind": "share_total",
+        "direction": None,
+        "party": None,
+        "since": t["as_of"],
+        "since_basis": None,
+        "until": None,
+        "active": None,
+        "shares_outstanding": t["shares_outstanding"],
+        "share_class": t.get("share_class"),
+        "holders": t["holders"],
+        "source_id": t.get("source_id"),
+    } for t in share_totals(history, entity_id)]
+    rows = crossings(history)
     if not rows:
-        return []
+        return events
     nodes = _nodes_by_id({r["from_id"] for r in rows} | {r["to_id"] for r in rows})
-    events = []
     for r in rows:
         inbound = r["to_id"] == entity_id
         party_id = r["from_id"] if inbound else r["to_id"]

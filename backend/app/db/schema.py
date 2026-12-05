@@ -275,6 +275,10 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("Claim", "credibility_score",  "INTEGER"),
     ("StakeHistory", "stake_percent",    "DOUBLE"),
     ("StakeHistory", "previous_percent", "DOUBLE"),
+    # a recalculated row (findings item 213): the mark, and the total of the
+    # class the holder's count was divided by
+    ("StakeHistory", "restated",           "BOOLEAN"),
+    ("StakeHistory", "shares_outstanding", "DOUBLE"),
     ("IndustryCode", "position", "INTEGER"),
     ("Source", "credibility_score", "INTEGER"),
     ("Source", "enabled",           "BOOLEAN"),
@@ -400,7 +404,8 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
     "SUCCEEDED_BY": ("since", "source_id", "source_url", "source_date", "last_scraped_at"),
     "DUAL_LISTED_WITH": ("source_id", "source_url", "source_date", "last_scraped_at"),
     "NOT_DUPLICATE": ("at",),
-    "StakeHistory": ("from_id", "to_id", "source_id", "as_of", "filing_type", "source_url", "recorded_at"),
+    "StakeHistory": ("from_id", "to_id", "source_id", "as_of", "filing_type", "source_url", "recorded_at",
+                     "share_class"),
     "IndustryCode": ("key", "entity_id", "scheme", "code", "label", "nace_code", "source_id",
                      "source_url", "source_date", "first_seen_at", "last_seen_at"),
     "MergedId": ("old_id", "new_id", "id", "kind", "at"),

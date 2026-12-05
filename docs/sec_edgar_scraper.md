@@ -649,6 +649,17 @@ edge holds the SAME statement (the accession, whichever CIK's folder the URL goe
 the SAME count. A newer statement, or another count, is written as it is filed; the issuer side
 never sets the flag — its verdict to restate or not is the one that knows every total.
 
+**Both numbers of a restated statement are kept, in either order** (findings item 213). The
+restatement leaves what was filed on the filing (`filed_stake_percent`), the writer hands it to
+the claim, and the stake history writes the filed percent on the statement's day and the
+recalculated one on the day of the total — marked `restated`, with the total and its class. Before,
+the pair was written only when the filer side had written first (the claim's first statement
+writes no row, and an issuer-side first statement is already recalculated): rebuild 2026-12-04 had
+JPMorgan → HubSpot 7.3 → 7.447 because HubSpot's 13D/G section was lost to the network and read
+again after JPMorgan's scrape; rebuild 12-04b, where it was not lost, had no row. A recalculated
+row is not a crossing of 5 % on the timeline; the company's timeline shows the new total once.
+See data-model, *Stake history*.
+
 **A percent that assumes the filer's own conversion takes no part** (`own_conversion`,
 `sec_13dg_text.assumes_own_conversion`; findings item 169). Rule 13d-3(d)(1) counts the shares a
 filer may still acquire — units to exchange, a convertible class, notes, warrants — in its count
