@@ -154,7 +154,13 @@ def test_the_whole_graph_pass(it_db):
          patch("app.scraper.sec_writer.statement_persons", side_effect=_persons):
         res = close_absent_from_tables()
     assert (res["companies"], res["tables"], res["read"], res["failed"], res["closed"]) == (1, 1, 1, 0, 2)
-    assert res["lines"] == ["SIRIUS XM HOLDINGS INC.: 2 closed — not in its DEF 14A of 2026-04-10 (5 holders listed)"]
+    # … and the pass runs the parent rule (findings item 211): National Indemnity's
+    # 13G of 2024 is replaced by its parent Berkshire's 13G/A of 2025-09-30
+    assert res["by_parent"] == 1
+    owners = _owners(it_db)
+    assert owners[NICO]["why"] == "reported_by_parent" and owners[BRK]["until"] is None
+    assert res["lines"] == ["SIRIUS XM HOLDINGS INC.: 1 closed — reported by the holder's parent in a newer 13D/G",
+                            "SIRIUS XM HOLDINGS INC.: 2 closed — not in its DEF 14A of 2026-04-10 (5 holders listed)"]
 
 
 def test_a_table_of_the_companys_own_directors_is_no_evidence(it_db):
