@@ -2532,7 +2532,7 @@ class TestOnlyTheFilerSideDefersToARestatement:
                 "ownership_filings": [
                     {"investor_name": "Some Fund", "investor_cik": "0000000009", "form_type": "SCHEDULE 13G",
                      "filing_type": "13G", "stake_percent": 6.0, "file_date": "2026-02-01",
-                     "is_individual": False}],
+                     "denominator_date": "2026-11-16", "filed_stake_percent": 6.2, "is_individual": False}],
                 "holdings": [{"subject_name": "Lennar Corp", "subject_cik": "0000920760", "stake_percent": 12.5,
                               "shares": 26034436, "file_date": "2026-11-14", "filing_type": "13G/A"}]}
         with patch("app.scraper.runner.get_source_enabled", return_value=True), \
@@ -2548,6 +2548,9 @@ class TestOnlyTheFilerSideDefersToARestatement:
         flag = {(kw["owner_id"], kw["owned_id"]): kw.get("filed_figure_only", False) for kw in owns}
         assert flag[("brk", "len")] is True
         assert flag[("fund", "brk")] is False
+        # … and the issuer side says what the statement it recalculated had filed (item 213)
+        said = {(kw["owner_id"], kw["owned_id"]): kw.get("filed_stake_percent") for kw in owns}
+        assert said[("fund", "brk")] == 6.2 and said[("brk", "len")] is None
 
     @pytest.mark.parametrize("url, want", [
         ("https://www.sec.gov/Archives/edgar/data/920760/000119312526417254/0001193125-26-417254-index.htm",

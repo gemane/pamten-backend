@@ -53,10 +53,32 @@ against that pre-run claim and the key's last write.
 
 **A statement dated before the one it replaces** writes no replaced-statement
 row: the series must not carry a later-dated number the claim no longer states.
+
+**A recalculation is a row, and says so** (`restated`, findings item 213). A
+13D/G stake is the holder's count over the class's total, and the total moves
+without the holder: the issuer side re-divides the count by the newest total
+(`sec_13dg._restate_against_newest_denominator`). That is two dated numbers of
+ONE statement — the filed percent on the statement's day, the recalculated one
+on the day of the total — and both are kept, whichever side wrote first: the
+write of a recalculated stake carries the filed percent
+(`filed_stake_percent`), so a claim whose FIRST statement arrives recalculated
+still starts its series at the filed figure. Until then the pair existed only
+when the filer's side had written before the issuer's (93 of the 95 series on
+dev after the rebuild of 2026-12-04b, of 973 recalculated holdings at 5 % or
+more), and time travel showed the other holdings' recalculated figure on days
+before that total existed. The recalculated row carries the total it was
+divided by and its class (`shares_outstanding`, `share_class`).
+
+A recalculated row is no statement by the holder: it is not a crossing of 5 %
+(`crossings` — State Street "dropped below 5 %" of United States Antimony on
+the day of a share issue, having filed nothing), it is in time travel and in
+the holding's own series, and the company's timeline tells the new total once
+(`share_totals`).
 """
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -70,10 +92,19 @@ TYPE = "StakeHistory"
 
 #: What the pre-read needs of a stored claim to decide whether a write changes it.
 _CLAIM_COLUMNS = ("claim_key, from_id, to_id, source_id, stake_percent, event_date, "
-                  "source_date, denominator_date, filing_type, source_url, first_seen_at")
+                  "source_date, denominator_date, filing_type, source_url, first_seen_at, "
+                  "shares_outstanding, share_class")
 
 _ROW_FIELDS = ("from_id", "to_id", "source_id", "stake_percent", "previous_percent",
-               "as_of", "filing_type", "source_url", "recorded_at")
+               "as_of", "filing_type", "source_url", "recorded_at",
+               "restated", "shares_outstanding", "share_class")
+
+#: The accession number in an SEC filing's URL: the statement itself, whichever
+#: party's folder the URL goes through.
+_ACCESSION = re.compile(r"(\d{10}-\d{2}-\d{6})")
+#: Schedule 13D/G under each of its spellings — the one filing whose stake is
+#: recalculated against a newer total (a Form 4's total is its own).
+_STATEMENT_FORM = re.compile(r"^\s*(?:SC(?:HEDULE)?\s+)?13[DG]\b", re.IGNORECASE)
 
 _PRE_READ_CHUNK = 500
 
@@ -118,11 +149,37 @@ def statement_date(claim: dict) -> str | None:
     return base
 
 
+def is_restated(claim: dict) -> bool:
+    """A 13D/G stake re-divided by a total newer than the statement — the
+    holder's count against a total the holder did not state."""
+    if not _STATEMENT_FORM.match(str(claim.get("filing_type") or "")):
+        return False
+    base = _day(claim.get("event_date")) or _day(claim.get("source_date"))
+    total = _day(claim.get("denominator_date"))
+    return bool(base and total and total > base)
+
+
+def _accession(claim: dict | None) -> str | None:
+    m = _ACCESSION.search(str((claim or {}).get("source_url") or ""))
+    return m.group(1) if m else None
+
+
+def _as_filed(claim: dict) -> dict | None:
+    """The statement a recalculated write stands for, as its holder filed it —
+    None when the write is not recalculated or does not say what was filed."""
+    filed = _pct(claim.get("filed_stake_percent"))
+    if filed is None or not is_restated(claim):
+        return None
+    return {**claim, "stake_percent": filed, "denominator_date": None, "shares_outstanding": None,
+            "filed_stake_percent": None}
+
+
 def _today() -> str:
     return datetime.now(timezone.utc).date().isoformat()
 
 
 def _row(claim: dict, stake, previous, as_of: str, recorded_at: str) -> dict:
+    restated = is_restated(claim)
     return {
         "from_id": claim.get("from_id"),
         "to_id": claim.get("to_id"),
@@ -133,6 +190,9 @@ def _row(claim: dict, stake, previous, as_of: str, recorded_at: str) -> dict:
         "filing_type": claim.get("filing_type"),
         "source_url": claim.get("source_url"),
         "recorded_at": recorded_at,
+        "restated": restated,
+        "shares_outstanding": _pct(claim.get("shares_outstanding")) if restated else None,
+        "share_class": claim.get("share_class") if restated else None,
     }
 
 
@@ -144,8 +204,33 @@ def rows_for(old: dict | None, new: dict, had_history: bool,
     is written — the claim holds it). `had_history` says whether the pair +
     source already has rows; when it has none, the old statement is written
     first so the series starts where the claim stood.
+
+    A recalculated stake that says what its statement filed
+    (`filed_stake_percent`) is two statements in a row — as filed, then
+    recalculated (findings item 213) — unless the stored claim is that very
+    statement already: then it holds the filed figure, or an earlier
+    recalculation, and the write is the one step from there.
     """
-    if new.get("kind", "owns") != "owns" or old is None:
+    if new.get("kind", "owns") != "owns":
+        return []
+    rows: list[dict] = []
+    for before, after in _steps(old, new):
+        rows += _rows_step(before, after, had_history or bool(rows), now)
+    return rows
+
+
+def _steps(old: dict | None, new: dict) -> list[tuple[dict | None, dict]]:
+    """The statements a write is, each with the one it follows: itself after
+    the stored claim — or, recalculated and saying what was filed, the filed
+    statement after the stored claim and the recalculation after that."""
+    filed = _as_filed(new)
+    if filed is None or (old is not None and _accession(old) and _accession(old) == _accession(new)):
+        return [(old, new)]
+    return [(old, filed), (filed, new)]
+
+
+def _rows_step(old: dict | None, new: dict, had_history: bool, now: str | None) -> list[dict]:
+    if old is None:
         return []
     o, n = old.get("stake_percent"), new.get("stake_percent")
     if not changed(o, n) or not material(o, n):
@@ -168,17 +253,43 @@ def rows_for(old: dict | None, new: dict, had_history: bool,
 def crossings(rows: list[dict]) -> list[dict]:
     """The rows where a holding crossed the 5 % line — reached it, or dropped
     below it. A statement with no previous number is not a crossing: before it
-    the stake was unknown, not below."""
+    the stake was unknown, not below. Between the holder's own statements only:
+    a recalculated row (`restated`) is neither a crossing nor the number the
+    next statement is measured from (findings item 213)."""
     out = []
-    for r in rows:
-        p, n = _pct(r.get("previous_percent")), _pct(r.get("stake_percent"))
+    filed: dict[tuple, float | None] = {}        # series → the last number its holder stated
+    for r in _ordered(rows):
+        if r.get("restated"):
+            continue
+        key, n = _series_key(r), _pct(r.get("stake_percent"))
+        p = filed[key] if key in filed else _pct(r.get("previous_percent"))
+        filed[key] = n
         if p is None or n is None:
             continue
         if p < MATERIAL_PCT <= n:
-            out.append({**r, "crossing": "reached"})
+            out.append({**r, "previous_percent": p, "crossing": "reached"})
         elif n < MATERIAL_PCT <= p:
-            out.append({**r, "crossing": "dropped"})
+            out.append({**r, "previous_percent": p, "crossing": "dropped"})
     return out
+
+
+def share_totals(rows: list[dict], issuer_id: str) -> list[dict]:
+    """The totals of a company's share classes its holders' stakes were
+    recalculated against, one per day and class: [{as_of, share_class,
+    shares_outstanding, source_id, holders}] — what the company's timeline tells once,
+    where every holder's recalculated percent would be a row about nothing the
+    holder did (findings item 213)."""
+    totals: dict[tuple, dict] = {}
+    for r in rows:
+        if not r.get("restated") or r.get("to_id") != issuer_id or not r.get("shares_outstanding") or not r.get("as_of"):
+            continue
+        key = (r["as_of"], r.get("share_class") or "", r["shares_outstanding"])
+        t = totals.setdefault(key, {"as_of": r["as_of"], "share_class": r.get("share_class"),
+                                    "shares_outstanding": r["shares_outstanding"],
+                                    "source_id": r.get("source_id"), "_holders": set()})
+        t["_holders"].add(r.get("from_id"))
+    return [{**{k: v for k, v in t.items() if k != "_holders"}, "holders": len(t["_holders"])}
+            for _, t in sorted(totals.items(), key=lambda kv: kv[0][:2])]
 
 
 def _series_key(r: dict) -> tuple:
@@ -249,24 +360,26 @@ def _owns_with_keys(claims: list[dict]) -> list[dict]:
     return [c for c in claims if c.get("kind", "owns") == "owns" and c.get("claim_key")]
 
 
+def _differs(old: dict, new: dict) -> bool:
+    return changed(old.get("stake_percent"), new.get("stake_percent")) \
+        and material(old.get("stake_percent"), new.get("stake_percent"))
+
+
 def _rows_against(stored: dict[str, dict], owns: list[dict]) -> list[dict]:
     """The rows these writes produce against the claims in `stored` (by key)."""
     rows: list[dict] = []
     seen_history: set[tuple] = set()
     for c in owns:
         old = stored.get(c["claim_key"])
-        if old is None:
-            stored[c["claim_key"]] = c        # a twin later in the batch compares to this
-            continue
-        if not changed(old.get("stake_percent"), c.get("stake_percent")) \
-                or not material(old.get("stake_percent"), c.get("stake_percent")):
-            stored[c["claim_key"]] = {**old, **c}
+        merged = c if old is None else {**old, **c}
+        if not any(before is not None and _differs(before, after) for before, after in _steps(old, c)):
+            stored[c["claim_key"]] = merged       # a twin later in the batch compares to this
             continue
         key = _series_key(c)
         had = key in seen_history or has_history(*key)
         rows.extend(rows_for(old, c, had))
         seen_history.add(key)
-        stored[c["claim_key"]] = {**old, **c}
+        stored[c["claim_key"]] = merged
     return rows
 
 

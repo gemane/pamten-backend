@@ -420,10 +420,21 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
 
     events, _ = ownership_history_of(entity_id, HISTORY_MAX_LIMIT)
     kind_label = {"ownership_in": "Owned by", "ownership_out": "Owns", "role": "Role",
-                  "renamed": "Renamed"}
-    # A rename has no party: its "who" is the old name and the one that followed.
+                  "renamed": "Renamed", "share_total": "Share total"}
+
+    def who(e: dict) -> str:
+        # A rename has no party: its "who" is the old name and the one that
+        # followed; a new share total's is the total (findings item 213).
+        if e.get("party"):
+            return _name(e["party"])
+        if e["kind"] == "share_total":
+            total = e.get("shares_outstanding")
+            count = f"{total:,.0f} shares" if isinstance(total, (int, float)) else "shares"
+            return f"{count} · {e['share_class']}" if e.get("share_class") else count
+        return f"{e.get('former_name')} → {e.get('new_name')}"
+
     timeline_rows = [[kind_label.get(e["kind"], e["kind"]),
-                      _name(e["party"]) if e.get("party") else f"{e.get('former_name')} → {e.get('new_name')}",
+                      who(e),
                       e.get("role"),
                       e.get("ownership_type"), _pct(e.get("stake_percent")), e.get("since"),
                       e.get("since_basis"), e.get("until"), bool(e.get("active"))]
@@ -466,7 +477,11 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
                    names.get(h.get("from_id"), h.get("from_id")), names.get(h.get("to_id"), h.get("to_id")),
                    h.get("as_of"), _pct(h.get("stake_percent")), _pct(h.get("previous_percent")),
                    _source(h.get("source_id"), sources), h.get("filing_type"),
-                   Link(h["source_url"]) if h.get("source_url") else None, h.get("recorded_at")]
+                   Link(h["source_url"]) if h.get("source_url") else None, h.get("recorded_at"),
+                   # a 13D/G stake recalculated against a newer total of the class
+                   # says so, with the total (findings item 213)
+                   "recalculated" if h.get("restated") else None,
+                   h.get("shares_outstanding") if h.get("restated") else None]
                   for h in history_for_entity(entity_id)
                   if not shown.edge("owns", h.get("from_id"), h.get("to_id"))]
 
@@ -512,7 +527,7 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
                          "Since basis", "Until", "Source", "Filing", "Source URL", "Source date", "Credibility",
                          "First seen", "Last seen"], claim_rows),
         Sheet("Stake history", ["Kind", "Owner", "Company", "As of", "Stake", "Previous", "Source", "Filing",
-                                "Source URL", "Recorded"], stake_rows),
+                                "Source URL", "Recorded", "Basis", "Share total"], stake_rows),
     ]
     suffix = f" as of {opt.as_of[:4]}" if opt.as_of and _ISO_DATE.match(opt.as_of) else ""
     filename = re.sub(r"[^\w .()&-]+", "_", name).strip() or "company"

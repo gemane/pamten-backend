@@ -90,3 +90,60 @@ def test_a_newer_statement_of_the_same_count_is_written(pair):
     _filer_side(stake_percent=12.4, source_url=NEWER_URL, file_date="2027-01-05")
     e = _edge()
     assert e["stake_percent"] == 12.4 and e["denominator_date"] is None
+
+
+# ── The filed and the recalculated number, in either order (findings item 213) ──
+
+def _issuer_side() -> None:
+    _upsert_owns_sec(owner_id="brk", owned_id="len", source_id="sec-edgar", ownership_type="minority",
+                     file_date="2026-11-14", stake_percent=12.3709, source_url=ISSUER_URL,
+                     shares=SHARES, shares_outstanding=210448940, denominator_date="2026-11-16",
+                     filing_type="13G/A", event_date="2026-09-30", share_class="Class A Common Stock",
+                     filed_stake_percent=12.5)
+
+
+def _history() -> list[tuple]:
+    rows = run_sql("SELECT stake_percent, previous_percent, as_of, restated, shares_outstanding, share_class "
+                   "FROM StakeHistory WHERE from_id = 'brk' AND to_id = 'len'")
+    return sorted((r["as_of"], r["stake_percent"], r["previous_percent"], bool(r.get("restated")),
+                   r.get("shares_outstanding"), r.get("share_class")) for r in rows)
+
+
+BOTH = [("2026-09-30", 12.5, None, False, None, None),
+        ("2026-11-16", 12.3709, 12.5, True, 210448940.0, "Class A Common Stock")]
+
+
+@pytest.fixture
+def bare_pair(it_db):
+    _entity(it_db, "brk", "Berkshire Hathaway Inc")
+    _entity(it_db, "len", "Lennar Corp")
+
+
+def test_the_issuer_side_first_keeps_the_filed_and_the_recalculated_number(bare_pair):
+    """Rebuild 2026-12-04b: JPMorgan → HubSpot had no history row because
+    HubSpot's scrape wrote before JPMorgan's; rebuild 12-04, where HubSpot's
+    13D/G section was lost to the network and read again later, had the pair."""
+    _issuer_side()
+    assert _history() == BOTH
+    _filer_side()                       # keeps the recalculated figure (item 208)
+    _issuer_side()                      # the table pass states it again
+    assert _history() == BOTH
+
+
+def test_the_filer_side_first_keeps_the_same_two(bare_pair):
+    _filer_side()
+    assert _history() == []
+    _issuer_side()
+    assert _history() == BOTH
+    _filer_side()
+    assert _history() == BOTH
+
+
+def test_a_newer_total_adds_one_recalculated_row(bare_pair):
+    _issuer_side()
+    _upsert_owns_sec(owner_id="brk", owned_id="len", source_id="sec-edgar", ownership_type="minority",
+                     file_date="2026-11-14", stake_percent=12.31, source_url=ISSUER_URL,
+                     shares=SHARES, shares_outstanding=211490000, denominator_date="2026-12-18",
+                     filing_type="13G/A", event_date="2026-09-30", share_class="Class A Common Stock",
+                     filed_stake_percent=12.5)
+    assert _history() == BOTH + [("2026-12-18", 12.31, 12.3709, True, 211490000.0, "Class A Common Stock")]

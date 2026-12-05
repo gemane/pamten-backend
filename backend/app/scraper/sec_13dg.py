@@ -683,6 +683,9 @@ def _restate_against_newest_denominator(filings: list[dict]) -> None:
         pct = sec_13dg_text._pct_of(f["shares"], total)
         log.info("SEC EDGAR: restated %r %s%% → %s%% against the %s total",
                  f.get("investor_name"), f.get("stake_percent"), pct, date)
+        # what the statement filed stays known: the stake history keeps both
+        # numbers, each on its own day (findings item 213)
+        f["filed_stake_percent"] = f["stake_percent"]
         f["stake_percent"] = pct
         f["shares_outstanding"] = total
         f["denominator_date"] = date

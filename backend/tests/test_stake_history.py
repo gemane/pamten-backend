@@ -553,3 +553,152 @@ class TestStatementDatedBeforeTheOneItReplaces:
     def test_the_later_statement_still_keeps_the_earlier_one(self):
         rows = rows_for(claim(**self.NEW), claim(**self.OLD), had_history=False, now=NOW)
         assert [(r["stake_percent"], r["as_of"]) for r in rows] == [(19.9, "2026-06-16"), (28.4188, "2026-10-15")]
+
+
+# ── A recalculated stake (findings item 213) ─────────────────────────────────
+
+ACC = "https://www.sec.gov/Archives/edgar/data/19617/000001961726000358/0000019617-26-000358-index.htm"
+
+
+def filed(stake=7.3, **kw):
+    """JPMorgan's 13G on HubSpot as its filer's side writes it: the filed percent."""
+    return claim(stake, event_date="2026-09-30", source_date="2026-10-13", filing_type="13G", source_url=ACC, **kw)
+
+
+def restated(stake=7.447, total_day="2026-11-16", total=52_000_000.0, said=7.3, **kw):
+    """… and as the issuer's side does: the count over the newest total, saying what was filed."""
+    return filed(stake, denominator_date=total_day, shares_outstanding=total, share_class="Common Stock",
+                 filed_stake_percent=said, **kw)
+
+
+def brief(rows):
+    return [(r["stake_percent"], r["previous_percent"], r["as_of"], r["restated"]) for r in rows]
+
+
+PAIR = [(7.3, None, "2026-09-30", False), (7.447, 7.3, "2026-11-16", True)]
+
+
+class TestARecalculatedStake:
+    def test_the_issuers_side_first_writes_the_filed_and_the_recalculated_number(self):
+        # rebuild 2026-12-04b: HubSpot's scrape wrote first and the claim's first
+        # statement was the recalculated one — no row, where 12-04 had the pair
+        rows = rows_for(None, restated(), had_history=False, now=NOW)
+        assert brief(rows) == PAIR
+        assert (rows[1]["shares_outstanding"], rows[1]["share_class"]) == (52_000_000.0, "Common Stock")
+        assert (rows[0]["shares_outstanding"], rows[0]["share_class"]) == (None, None)
+
+    def test_the_filers_side_first_writes_the_same_two(self):
+        assert brief(rows_for(filed(), restated(), had_history=False, now=NOW)) == PAIR
+
+    def test_the_statement_stored_as_recalculated_writes_nothing_again(self):
+        assert rows_for(restated(), restated(), had_history=True, now=NOW) == []
+        # … nor when its filer's side states the kept figure (item 208)
+        assert rows_for(restated(), filed(7.447, denominator_date="2026-11-16"), had_history=True, now=NOW) == []
+
+    def test_a_newer_total_is_one_more_recalculated_row(self):
+        rows = rows_for(restated(), restated(7.40, total_day="2026-12-04", total=52_300_000.0), had_history=True, now=NOW)
+        assert brief(rows) == [(7.40, 7.447, "2026-12-04", True)]
+        assert rows[0]["shares_outstanding"] == 52_300_000.0
+
+    def test_a_new_statement_that_arrives_recalculated_follows_the_one_before(self):
+        before = claim(6.0, source_date="2026-02-10", source_url=ACC.replace("000358", "000101"))
+        assert brief(rows_for(before, restated(), had_history=False, now=NOW)) == \
+            [(6.0, None, "2026-02-10", False), (7.3, 6.0, "2026-09-30", False), (7.447, 7.3, "2026-11-16", True)]
+        assert brief(rows_for(before, restated(), had_history=True, now=NOW)) == \
+            [(7.3, 6.0, "2026-09-30", False), (7.447, 7.3, "2026-11-16", True)]
+
+    def test_under_the_line_on_both_sides_nothing_is_kept(self):
+        assert rows_for(None, restated(3.1, said=3.0), had_history=False, now=NOW) == []
+
+    def test_what_was_filed_counts_only_for_a_recalculated_13dg(self):
+        # no newer total: the number IS the filed one
+        assert rows_for(None, filed(filed_stake_percent=7.0), had_history=False, now=NOW) == []
+        # a Form 4's total is its own (the 15-month denominator), not a recalculation
+        form4 = claim(6.0, filing_type="Form 4", source_date="2026-05-01", denominator_date="2026-06-30",
+                      filed_stake_percent=5.0)
+        assert rows_for(None, form4, had_history=False, now=NOW) == []
+        rows = rows_for(claim(7.0, filing_type="Form 4"), form4, had_history=True, now=NOW)
+        assert [r["restated"] for r in rows] == [False]
+
+    def test_a_new_claim_asks_for_history_only_when_it_arrives_recalculated(self):
+        fake, calls = sql_recorder()
+        with patch("app.db.arcadedb.run_sql", fake):
+            assert rows_for_batch([filed()]) == []
+        assert not any("StakeHistory" in c[0] for c in calls)
+        fake, calls = sql_recorder()
+        with patch("app.db.arcadedb.run_sql", fake):
+            assert brief(rows_for_batch([restated()])) == PAIR
+        assert sum("count(*) AS n FROM StakeHistory" in c[0] for c in calls) == 1
+
+    def test_the_claim_does_not_store_what_was_filed(self):
+        from app.claims import KIND_OWNS, record_claim
+        fake, calls = sql_recorder()
+        with patch("app.db.arcadedb.run_sql", fake):
+            record_claim(kind=KIND_OWNS, from_id="br", to_id="ms", source_id="sec", stake_percent=7.447,
+                         event_date="2026-09-30", source_date="2026-10-13", filing_type="13G", source_url=ACC,
+                         denominator_date="2026-11-16", shares_outstanding=52_000_000, share_class="Common Stock",
+                         filed_stake_percent=7.3)
+        update = next(c for c in calls if c[0].startswith("UPDATE Claim"))
+        assert "filed_stake_percent" not in update[0] and "filed_stake_percent" not in update[1]
+        creates = [c[1] for c in calls if c[0].startswith("CREATE VERTEX StakeHistory")]
+        assert [(p["sh_stake_percent__0"], p["sh_restated__0"]) for p in creates] == [(7.3, False), (7.447, True)]
+
+    def test_inside_a_run_the_pair_is_written_at_its_end(self):
+        from app.claims import KIND_OWNS, record_claim
+        from app.stake_history import one_statement_per_run
+        fake, calls = sql_recorder()
+        with patch("app.db.arcadedb.run_sql", fake):
+            with one_statement_per_run():
+                record_claim(kind=KIND_OWNS, from_id="br", to_id="ms", source_id="sec", stake_percent=7.447,
+                             event_date="2026-09-30", source_date="2026-10-13", filing_type="13G", source_url=ACC,
+                             denominator_date="2026-11-16", shares_outstanding=52_000_000, filed_stake_percent=7.3)
+        creates = [c[1] for c in calls if c[0].startswith("CREATE VERTEX StakeHistory")]
+        assert [(p["sh_stake_percent__0"], p["sh_restated__0"]) for p in creates] == [(7.3, False), (7.447, True)]
+
+
+def rrow(stake, previous, as_of, total=None, cls=None, **kw):
+    return {**row(stake, previous, as_of, **kw), "restated": total is not None, "shares_outstanding": total,
+            "share_class": cls}
+
+
+class TestARecalculationIsNoCrossing:
+    def test_a_recalculated_row_crosses_nothing(self):
+        # State Street → United States Antimony: 5.5 % filed, 3.93 % after a share issue
+        assert crossings([rrow(5.5, None, "2026-09-30"), rrow(3.93, 5.5, "2026-11-16", total=1.4e8)]) == []
+
+    def test_the_next_statement_is_measured_from_the_last_one_filed(self):
+        series = [rrow(5.5, None, "2026-09-30"), rrow(4.9, 5.5, "2026-11-16", total=1.4e8)]
+        # back over the line by the holder's own word: it never said it was under
+        assert crossings(series + [rrow(5.2, 4.9, "2027-02-10")]) == []
+        out = crossings(series + [rrow(4.0, 4.9, "2027-02-10")])
+        assert [(c["crossing"], c["previous_percent"], c["stake_percent"]) for c in out] == [("dropped", 5.5, 4.0)]
+
+    def test_each_holders_series_is_its_own(self):
+        out = crossings([rrow(4.0, None, "2026-01-01"), rrow(9.0, None, "2026-01-02", frm="other"),
+                         rrow(6.0, 4.0, "2026-06-01")])
+        assert [(c["from_id"], c["crossing"]) for c in out] == [("br", "reached")]
+
+
+class TestShareTotals:
+    def test_one_entry_per_day_and_class_however_many_holders(self):
+        from app.stake_history import share_totals
+        rows = [rrow(7.3, None, "2026-09-30"), rrow(7.447, 7.3, "2026-11-16", total=5.2e7, cls="Common Stock"),
+                rrow(6.1, 6.0, "2026-11-16", total=5.2e7, cls="Common Stock", frm="other"),
+                rrow(40.0, 41.0, "2026-11-16", total=9.0e6, cls="Class B", frm="founder"),
+                # what this company holds of another is that company's total
+                rrow(8.0, 8.1, "2026-10-01", total=1.0e8, frm="ms", to="li")]
+        assert share_totals(rows, "ms") == [
+            {"as_of": "2026-11-16", "share_class": "Class B", "shares_outstanding": 9.0e6, "source_id": "sec", "holders": 1},
+            {"as_of": "2026-11-16", "share_class": "Common Stock", "shares_outstanding": 5.2e7, "source_id": "sec",
+             "holders": 2}]
+
+    def test_the_timeline_tells_the_total_once_and_no_holders_percent(self, client, fake_db, monkeypatch):
+        fake_db.queue([], [], [])
+        monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [
+            rrow(5.5, None, "2026-09-30"), rrow(3.93, 5.5, "2026-11-16", total=1.4e8, cls="Common Stock"),
+            rrow(6.0, None, "2026-09-30", frm="other"), rrow(4.3, 6.0, "2026-11-16", total=1.4e8, cls="Common Stock", frm="other")])
+        events = client.get("/relationships/history/ms").json()
+        assert not [e for e in events if e["kind"].startswith("stake_")]
+        totals = [e for e in events if e["kind"] == "share_total"]
+        assert [(e["since"], e["shares_outstanding"], e["share_class"], e["holders"], e["party"]) for e in totals] == \
+            [("2026-11-16", 1.4e8, "Common Stock", 2, None)]

@@ -2144,6 +2144,18 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       starts writing a kind of edge, grep the rules that close that kind and call
       them there; when a finishing step writes, add the `RULES` pair that puts the
       closing step after it.
+- [ ] **What a history keeps must not depend on which of two writers came first.** One
+      13D/G statement is written from two sides — the filer's (the filed percent) and
+      the issuer's (the count re-divided by the newest total). The stake history
+      writes nothing for a claim's first statement and a pair on its first change, so
+      "filed → recalculated" was kept when the filer's side ran first and lost when
+      the issuer's did; which came first was the target order and the network
+      (JPMorgan → HubSpot: a pair in the rebuild where HubSpot's 13D/G section was
+      lost and re-read, none in the next — findings item 213). When two paths write
+      one fact in two forms, the later form carries the earlier one with it
+      (`filed_stake_percent`), and a test writes both orders and compares the rows.
+      And a number we derived is marked as such (`restated`): the timeline told 9
+      "reached / dropped below 5 %" events no holder had filed.
 - [ ] **A writer is restructured against the database it leaves behind.** The edge
       writer `_write_owns_sec` (three outcomes: refresh this source's edge, take over
       another source's, create) was split on 2026-11-26. Its guard wrote real 13D/G

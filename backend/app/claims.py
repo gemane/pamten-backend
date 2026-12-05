@@ -257,8 +257,13 @@ _LISTING_DATE_KEPT = {
 }
 
 
-def record_claim(**kwargs) -> None:
+def record_claim(filed_stake_percent: float | None = None, **kwargs) -> None:
     """Write one claim, for the incremental scrapers (bulk imports batch instead).
+
+    ``filed_stake_percent``: what the statement filed, when ``stake_percent``
+    is that statement's count re-divided by a newer total of the class — for
+    the stake history alone, which keeps both numbers (`app.stake_history`,
+    findings item 213); the claim stores the one it states.
 
     Best-effort: a scrape that succeeded must not be reported as failed because
     the evidence row could not be written. The edge is still there, and the next
@@ -283,7 +288,8 @@ def record_claim(**kwargs) -> None:
         # Read the stored stake BEFORE the upsert replaces it: a material change
         # keeps the overwritten statement (app.stake_history). Inside a runner's
         # `one_statement_per_run()` the rows wait for the run's last write.
-        history = [] if props["kind"] != KIND_OWNS or deferred(props) else rows_for_batch([props])
+        stated = props if filed_stake_percent is None else {**props, "filed_stake_percent": filed_stake_percent}
+        history = [] if props["kind"] != KIND_OWNS or deferred(stated) else rows_for_batch([stated])
         run_sql(
             f"UPDATE Claim SET {sets}, first_seen_at = COALESCE(first_seen_at, :last_seen_at) "
             f"UPSERT WHERE claim_key = :claim_key",
