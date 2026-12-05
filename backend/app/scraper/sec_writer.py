@@ -939,7 +939,10 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
     The holders a table's footnotes count in another holder's row are marked
     on the way (`mark_counted_in`; counted `counted_in`) — from the answers a
     model gave earlier (`manage.py proxy-footnotes`); nobody is asked here.
-    Returns {companies, tables, read, failed, closed, written, statements, older, exited, lost, counted_in, voting, lines}."""
+    A subsidiary's statement its parent's newer one replaces is closed on the
+    way (`close_reported_by_parent`, findings item 211): counted `by_parent`.
+    Returns {companies, tables, read, failed, closed, written, statements, older, by_parent, exited, lost,
+    counted_in, voting, lines}."""
     from app.db.arcadedb import run_sql
     from app.scraper.graph_writer import _ensure_source
     from app.scraper.maintenance import restatement_family
@@ -952,7 +955,8 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
     if limit:
         issuers = issuers[:limit]
     out: dict = {"companies": len(issuers), "tables": 0, "read": 0, "failed": 0, "closed": 0, "written": 0,
-                 "statements": 0, "older": 0, "exited": 0, "lost": 0, "counted_in": 0, "voting": 0, "lines": []}
+                 "statements": 0, "older": 0, "by_parent": 0, "exited": 0, "lost": 0, "counted_in": 0, "voting": 0,
+                 "lines": []}
     again: list[tuple] = []          # (issuer, its first result): a holder's name search was lost
     # the same holders stand at company after company: their records stay at
     # hand for the run (`filer_records_for_a_pass`, findings item 135)
@@ -978,6 +982,10 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
                 out["older"] += before
                 out["lines"].append(f"{name}: {before} statement holders written — their newest 13D/G, filed before "
                                     f"its {res['filing']['form']} of {res['filing']['date']}, which names them")
+            replaced = res.get("by_parent") or 0
+            if replaced:
+                out["by_parent"] += replaced
+                out["lines"].append(f"{name}: {replaced} closed — reported by the holder's parent in a newer 13D/G")
             left = (res.get("written") or {}).get("exited") or 0
             if left:
                 out["exited"] += left
@@ -1231,7 +1239,9 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     statements filed since the table (`write_statements_since`, findings item
     116), and keep a holder that reported no position since out of the
     table's rows; then the newest statement, filed before the table, of each
-    holder it names (`write_older_statements`, findings item 157). The whole-graph pass asks for it: it reads the tables of
+    holder it names (`write_older_statements`, findings item 157); then the
+    parent rule for the issuer (`close_reported_by_parent`, counted
+    ``by_parent``, findings item 211). The whole-graph pass asks for it: it reads the tables of
     companies nobody scraped, whose statements the graph does not hold. The
     issuer's own scrape has just read them all. Not for a registered fund,
     whose table is not written either.
@@ -1245,10 +1255,12 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     subs = submissions if submissions is not None else sec_client._submissions(cik)
     filing = latest_table_filing(subs)
     if not filing:
-        return {"filing": None, "rows": 0, "closed": 0, "written": None, "statements": None, "older": None}
+        return {"filing": None, "rows": 0, "closed": 0, "written": None, "statements": None, "older": None,
+                "by_parent": 0}
     html = sec_client._get_text(filing["url"])
     rows = read_holder_rows(html)
     written = since = older = None
+    by_parent = 0
     _keep_footnotes(filing, html)
     if write and source_id:
         table = read_holder_table(html)
@@ -1259,6 +1271,14 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
             # … and the newest statement of each holder the table names, filed
             # before it (findings item 157)
             older = write_older_statements(owned_id, statements_for, cik, filing, table, source_id)
+            # … and a subsidiary's statement its parent's newer one replaces
+            # ends, as after the issuer's own scrape (findings item 211): the
+            # index names the old BlackRock (CIK 1364742, "BlackRock Inc." in
+            # it, since renamed BlackRock Finance) beside the new parent, so
+            # both statements were written here — after the finishing step of
+            # the parent rule had run — and BlackRock counted twice at 146
+            # companies. Before the table's rows are pinned to their holders.
+            by_parent = close_reported_by_parent(owned_id=owned_id)
         left = [*recent_exits(exited, day), *((since or {}).get("exited") or []), *((older or {}).get("exited") or [])]
         holders: dict[str, str] = {}
         written = write_table_holders(owned_id, filing, table, source_id, subs,
@@ -1271,7 +1291,7 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
             # their own covers (findings item 176)
             written["voting"] = write_table_voting_power(owned_id, filing, table, holders, source_id)
     return {"filing": filing, "rows": len(rows), "written": written, "statements": since, "older": older,
-            "closed": close_absent_from_table(owned_id, filing, rows)}
+            "by_parent": by_parent, "closed": close_absent_from_table(owned_id, filing, rows)}
 
 
 def _keep_footnotes(filing: dict, html: str) -> None:

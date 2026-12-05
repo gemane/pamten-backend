@@ -1299,7 +1299,14 @@ stays — it did say it. Left open:
 It runs after every scrape that writes either side — a company's owners and the
 companies it reports (`_write_sec_edgar`), a filer's holdings (`run_sec_holdings`),
 and an Exhibit 21 run for every parent it wrote (the list can be read after both
-statements) — and over the whole graph with `manage.py close-reported-by-parent`. A
+statements), and the table pass for each issuer it writes statements for
+(`read_table_and_close`, before the table's rows are pinned to their holders; counted
+`by_parent` and said per issuer — findings item 211: EDGAR's index of an issuer's
+13D/G filers still names the old BlackRock "BlackRock Inc.", which matches the
+table's "BlackRock, Inc.", so the pass wrote the old parent's statement beside the
+new one's at 146 companies, after the rule had run) — and over the whole graph with
+`manage.py close-reported-by-parent`, which a rebuild's step 7 runs after the table
+pass. A
 re-read of the subsidiary's old filing updates the closed spell rather than drawing
 an open twin (`_RULE_CLOSED`, as for the dissolution rule), and the rule closes it
 again. The 16 dev companies only the old filer reports on (Apple, Microsoft,

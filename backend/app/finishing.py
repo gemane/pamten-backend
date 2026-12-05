@@ -113,8 +113,8 @@ PROFILES: dict[str, tuple[Use, ...]] = {
         Use("uk-officers"),
         Use("person-dedup"),
         Use("geocode"),
-        Use("close-reported-by-parent"),
         Use("close-absent-from-table", flags=SEC),
+        Use("close-reported-by-parent"),
         Use("close-ended-classes", flags=SEC),
         Use("close-held-by-subsidiary"),
         Use("mark-shortcuts"),
@@ -137,6 +137,9 @@ RULES: tuple[tuple[str, str, str], ...] = (
     ("entity-dedup", "mark-shortcuts", "a merge moves edges"),
     ("dissolution-heal", "mark-shortcuts", "a closed edge is no path"),
     ("close-reported-by-parent", "mark-shortcuts", "a closed edge is no path"),
+    ("close-absent-from-table", "close-reported-by-parent",
+     "the table pass writes holders' statements, a subsidiary's among them: the old BlackRock's beside the new "
+     "parent's at 146 companies, after the parent rule had run (item 211)"),
     ("close-absent-from-table", "close-ended-classes",
      "the table pass writes the holders a class end closes: after Personalis's 25-NSE of 2026-12-01 they "
      "were never written, as the table pass reads only companies with an open holding (item 194)"),

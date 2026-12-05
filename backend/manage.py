@@ -900,6 +900,9 @@ def cmd_close_absent_from_table(args):
     if res.get("counted_in"):
         print(f"  {res['counted_in']} holder(s) are counted in another holder's row by their table's footnotes "
               "(as a model read them) — their stake is left out of the company's total")
+    if res.get("by_parent"):
+        print(f"  {res['by_parent']} 13D/G holding(s) closed — the holder's parent reported the company in a "
+              "newer statement of its own")
     if res.get("voting"):
         print(f"  {res['voting']} holder(s) with a 13D/G of their own carry the voting power their issuer's table states")
     if res.get("lost"):

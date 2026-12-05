@@ -51,8 +51,8 @@ class TestTheProfiles:
             "manage.py ch-officers",
             "manage.py dedupe-persons",
             "manage.py geocode",
-            "manage.py close-reported-by-parent",
             sec + "manage.py close-absent-from-table",
+            "manage.py close-reported-by-parent",
             sec + "manage.py close-ended-classes",
             "manage.py close-held-by-subsidiary",
             "manage.py mark-shortcuts",
@@ -272,3 +272,15 @@ def test_the_table_pass_runs_before_the_class_ends():
     assert order.index("close-absent-from-table") < order.index("close-ended-classes")
     broken = finishing.broken_rules({"x": (finishing.Use("close-ended-classes"), finishing.Use("close-absent-from-table"))})
     assert any("close-absent-from-table" in b and "close-ended-classes" in b for b in broken)
+
+
+def test_the_parent_rule_runs_after_the_table_pass():
+    """The table pass writes holders' statements, a subsidiary's among them: in
+    the rebuild of 2026-12-04b it wrote the old BlackRock's (CIK 1364742) beside
+    the new parent's at 146 companies, an hour after the parent rule had run
+    and closed nothing (findings item 211)."""
+    order = [u.step for u in finishing.PROFILES["after-scrapes"]]
+    assert order.index("close-absent-from-table") < order.index("close-reported-by-parent")
+    broken = finishing.broken_rules({"x": (finishing.Use("close-reported-by-parent"),
+                                           finishing.Use("close-absent-from-table"))})
+    assert any("close-absent-from-table" in b and "close-reported-by-parent" in b for b in broken)

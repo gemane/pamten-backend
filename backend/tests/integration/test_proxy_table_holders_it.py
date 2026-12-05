@@ -619,14 +619,14 @@ def _index_entry(day="2025-10-06", name="CANTOR FITZGERALD, L. P.", cik="0001024
 
 
 def _read_newmark(table, subs, persons=("CF Group Management, Inc.", "Brandon G. Lutnick"), statements_for="Newmark Group Inc",
-                  statement=None):
+                  statement=None, statements=None):
     from app.scraper import sec_13dg_xml, sec_client, sec_filer, sec_lookup
     from app.scraper.sec_writer import read_table_and_close
     opened = []
 
     def xml(cik, accession):
         opened.append(accession)
-        return statement or _cantor_statement()
+        return (statements or {}).get(accession) or statement or _cantor_statement()
     with patch.object(sec_client, "_submissions", return_value=subs), \
          patch.object(sec_client, "_get_text", return_value="<html></html>"), \
          patch.object(sec_13dg_xml, "_fetch_13dg_xml", side_effect=xml), \
@@ -791,3 +791,49 @@ def test_a_holder_whose_newest_statement_before_the_table_is_an_exit_is_not_writ
     assert res["older"]["written"] == 0 and "The Vanguard Group" in res["older"]["exited"]
     assert _newmark_edges(it_db) == [("BlackRock, Inc.", "DEF 14A", "Class A")]
     assert (res["written"]["written"], res["written"]["exited"]) == (1, 1)
+
+
+OLD_BLK, NEW_BLK = "sec:0001364742", "sec:0002012383"
+
+
+def _blackrock_statement(filer_cik, name, pct, day):
+    person = {"name": name, "cik": filer_cik, "percent": pct, "aggregate": 1.0e7, "sole_voting": 1.0e7,
+              "shared_voting": 0.0, "sole_dispositive": 1.0e7, "shared_dispositive": 0.0, "type_code": "HC"}
+    return {"schedule": "13G", "issuer_cik": NEWMARK, "issuer_name": "Newmark Group, Inc.", "issuer_cusip": "65158N102",
+            "class_title": "Class A Common Stock", "event_date": day, "final_report": None, "filer_cik": filer_cik,
+            "comment_text": "", "raw_text": "", "persons": [person]}
+
+
+def test_the_table_pass_ends_a_subsidiarys_statement_its_parent_replaced(it_db, filer_index):
+    """The rebuild of 2026-12-04b: EDGAR's index of an issuer's 13D/G filers
+    still lists the old BlackRock (CIK 1364742) under its old name "BlackRock
+    Inc.", which matches the table's "BlackRock, Inc." as well as the new parent
+    (CIK 2012383) does — so the pass wrote both statements, after the finishing
+    step of the parent rule had run, and BlackRock counted twice at 146
+    companies (findings item 211). The pass runs the parent rule itself now."""
+    from app.scraper.mapper import normalize_entity_name
+    from app.scraper.sec_writer import REPORTED_BY_PARENT, _upsert_owns_sec
+    table, subs = _newmark(it_db)
+    it_db.run_command("MATCH (e:Entity {id: $id}) DETACH DELETE e", {"id": BLK})
+    for eid, name in ((NEW_BLK, "BlackRock, Inc."), (OLD_BLK, "BlackRock Finance, Inc.")):
+        it_db.run_command("CREATE (:Entity {id: $id, name: $n, type: 'company', name_normalized: $k, sec_cik: $c})",
+                          {"id": eid, "n": name, "k": normalize_entity_name(name), "c": eid[4:]})
+    # the new parent's Exhibit 21 lists the old one
+    _upsert_owns_sec(NEW_BLK, OLD_BLK, SID, ownership_type="controlling", file_date="2026-02-25",
+                     stake_percent=None, filing_type="EX-21", filing_dates_the_stake=False,
+                     source_url="https://www.sec.gov/blk-ex21_1.htm")
+    table["rows"] = [_row("BlackRock, Inc.", 6.6, "Class A")]
+    old_acc, new_acc = "0001364742-24-000101", "0002012383-26-000202"
+    filer_index.return_value = [_index_entry(day="2024-02-01", name="BlackRock Inc.", cik="0001364742", accession=old_acc),
+                                _index_entry(day="2026-02-01", name="BlackRock, Inc.", cik="0002012383", accession=new_acc)]
+    by_accession = {old_acc: _blackrock_statement("0001364742", "BlackRock Inc.", 7.1, "2023-12-31"),
+                    new_acc: _blackrock_statement("0002012383", "BlackRock, Inc.", 6.6, "2025-12-31")}
+    res, opened = _read_newmark(table, subs, persons=(), statements=by_accession)
+    assert sorted(opened) == [old_acc, new_acc]
+    edges = {r["a"]: r for r in it_db.run_command(
+        "MATCH (a:Entity)-[r:OWNS]->(b:Entity {id: 'sec:0001690680'}) "
+        "RETURN a.id AS a, r.until AS until, r.until_reason AS why, r.filing_type AS ft")}
+    assert res["older"]["written"] == 2, res["older"]
+    assert edges[OLD_BLK]["until"] and edges[OLD_BLK]["why"] == REPORTED_BY_PARENT, edges
+    assert edges[NEW_BLK]["until"] is None, edges
+    assert res["by_parent"] == 1
