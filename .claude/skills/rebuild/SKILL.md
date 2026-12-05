@@ -89,7 +89,7 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
   by issuer + roster (their uuid is re-minted by every rebuild, findings item 56; the members' names in one casing, item 182), OWNS
   edges by a stable key; a 13F edge that came or went WITH its filer node is listed apart
   as the relevance sample's churn (findings item 51); the succession links gone and new by name, a
-  self-loop called out (item 88); the StakeHistory rows gone and new per holding, with their dates and percentages (item 202), counted — a row there twice is called out with "!" (item 208: a set hid Berkshire → Lennar's duplicate); the companies over 100 % and the ownership cycles,
+  self-loop called out (item 88); the StakeHistory rows gone and new per holding, with their dates and percentages (item 202), counted — a recalculated row is marked, and the holdings whose new rows are one statement's two numbers (as filed, then recalculated against a newer share total — about a thousand a rebuild since item 213) are counted in one line, not listed; a row there twice is called out with "!" (item 208: a set hid Berkshire → Lennar's duplicate); the companies over 100 % and the ownership cycles,
   keyed as edge ends are (item 97). `save_accounts.py` / `restore_accounts.py` — `User` and
   `RefreshToken` rows by key, so nobody has to log in again (file 0600, never in memory).
 

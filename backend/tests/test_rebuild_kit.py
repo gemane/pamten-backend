@@ -582,7 +582,39 @@ class TestStakeHistory:
                          "previous_percent": 14.2, "filing_type": "13G/A"}]
             return _fake_sql(q)
         snap = snapshot.take(sql, _fake_cypher)
-        assert snap["stake_history"] == [["lei:B", "sec:S", "2026-02-01", 9.1, 14.2, "13G/A"]]
+        assert snap["stake_history"] == [["lei:B", "sec:S", "2026-02-01", 9.1, 14.2, "13G/A", False]]
+
+    def test_the_snapshot_says_which_rows_are_recalculated(self):
+        def sql(q):
+            if "FROM StakeHistory" in q:
+                assert "restated" in q
+                return [{"from_id": "lei:B", "to_id": "sec:S", "as_of": "2026-11-16", "stake_percent": 7.447,
+                         "previous_percent": 7.3, "filing_type": "13G", "restated": True}]
+            return _fake_sql(q)
+        assert snapshot.take(sql, _fake_cypher)["stake_history"][0][6] is True
+
+    def test_a_statements_two_numbers_are_counted_not_listed(self, capsys):
+        # findings item 213: every recalculated holding of 5 % has the pair
+        was = self._s([["lei:B", "sec:S", "2025-01-01", 14.2, None, "13G"]])
+        now = self._s([["lei:B", "sec:S", "2025-01-01", 14.2, None, "13G", False],
+                       ["u-1", "sec:S", "2026-09-30", 7.3, None, "13G", False],
+                       ["u-1", "sec:S", "2026-11-16", 7.447, 7.3, "13G", True]])
+        diff._print_stake_history(was, now)
+        out = capsys.readouterr().out
+        assert "stake history rows: 1 -> 3; gone 0, new 2" in out
+        assert "recalculated against a newer share total: 0 -> 1" in out
+        assert "+ 1 holding(s) with one statement's two numbers, as filed and recalculated (item 213) — not listed" in out
+        assert "Some Holder" not in out
+
+    def test_a_recalculated_row_beside_a_real_change_is_listed_and_marked(self, capsys):
+        now = self._s([["lei:B", "sec:S", "2025-01-01", 14.2, None, "13G", False],
+                       ["lei:B", "sec:S", "2026-09-30", 9.1, 14.2, "13G/A", False],
+                       ["lei:B", "sec:S", "2026-11-16", 9.3, 9.1, "13G/A", True]])
+        diff._print_stake_history(self._s([]), now)
+        out = capsys.readouterr().out
+        assert ("+ BlackRock, Inc. (lei:B) -> STAAR SURGICAL CO (sec:S): 3 row(s) — 2025-01-01 14.2, "
+                "2026-09-30 9.1 (was 14.2), 2026-11-16 9.3 (was 9.1, recalculated)") in out
+        assert "not listed" not in out
 
     def test_gone_and_new_are_named_per_holding(self, capsys):
         was = self._s([["lei:B", "sec:S", "2025-01-01", 14.2, None, "13G"], ["lei:B", "sec:S", "2026-02-01", 9.1, 14.2, "13G/A"],

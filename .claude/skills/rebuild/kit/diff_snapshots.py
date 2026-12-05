@@ -264,7 +264,13 @@ def _print_stake_history(P: dict, N: dict) -> None:
     edge ends are — a uuid holder re-minted by the rebuild is the same holder —
     with the date and both percentages. Gone and new are listed per holding
     (holder → issuer), so a holding that left the graph with its rows reads as
-    one line, not a row count."""
+    one line, not a row count.
+
+    A recalculated row (findings item 213; the snapshot's seventh field) is
+    marked "recalculated", and the holdings whose new rows are just one
+    statement's two numbers — as filed, then recalculated — are counted in one
+    line: every recalculated holding of 5 % has that pair, about a thousand,
+    and listed they would bury the rows that are a real change."""
     if "stake_history" not in N:
         return
     had = "stake_history" in P
@@ -275,9 +281,14 @@ def _print_stake_history(P: dict, N: dict) -> None:
     a = collections.Counter(key(mp, r) for r in P.get("stake_history") or [])
     b = collections.Counter(key(mn, r) for r in N["stake_history"])
     gone, new = a - b, b - a
+    # which rows are recalculated, by the same key (a snapshot before item 213 has six fields: none)
+    recalc = {key(m, r) for m, snap in ((mp, P), (mn, N)) for r in snap.get("stake_history") or [] if len(r) > 6 and r[6]}
+    count = lambda snap: sum(1 for r in snap.get("stake_history") or [] if len(r) > 6 and r[6])   # noqa: E731
     print(f"\n== stake history rows: {sum(a.values()) if had else '-'} -> {sum(b.values())}; "
           f"gone {sum(gone.values())}, new {sum(new.values())}"
           + ("" if had else " (no rows in the previous snapshot, before item 202)"))
+    if count(P) or count(N):
+        print(f"   recalculated against a newer share total: {count(P) if had else '-'} -> {count(N)}")
     label = {r[0]: r[1] for snap in (P, N) for r in snap.get("entities", []) + snap.get("persons", [])}
     say = lambda k: f"{label[k]} ({k})" if k in label else k      # noqa: E731
     for r, n in sorted((r, n) for r, n in b.items() if n > 1):
@@ -287,9 +298,20 @@ def _print_stake_history(P: dict, N: dict) -> None:
         per: dict = {}
         for r in rows.elements():
             per.setdefault(r[:2], []).append(r[2:])
+        pairs = 0
         for (owner, issuer), got in sorted(per.items()):
-            days = ", ".join(f"{d} {p}" + ("" if q is None else f" (was {q})") for d, p, q, _f in sorted(got, key=str))
+            got = sorted(got, key=str)
+            flags = [(owner, issuer, *g) in recalc for g in got]
+            if len(got) == 2 and flags == [False, True] and got[0][2] is None and got[1][2] == got[0][1]:
+                pairs += 1                      # one statement: as filed, then recalculated
+                continue
+            days = ", ".join(f"{d} {p}" + ("" if q is None and not f else
+                                            " (" + ", ".join(x for x in ("" if q is None else f"was {q}",
+                                                                         "recalculated" if f else "") if x) + ")")
+                             for (d, p, q, _f), f in zip(got, flags))
             print(f"  {sign} {say(owner)} -> {say(issuer)}: {len(got)} row(s) — {days}")
+        if pairs:
+            print(f"  {sign} {pairs} holding(s) with one statement's two numbers, as filed and recalculated (item 213) — not listed")
 
 
 def main() -> None:
