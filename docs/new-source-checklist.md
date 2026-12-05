@@ -2133,6 +2133,17 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       (`SCRAPER_BODS_GLEIF_ENABLED`) that no setting reads: a list in code can be
       tested against the settings and the commands, a list in a shell script cannot.
       `backend/tests/test_finishing.py` pins the three profiles in full.
+- [ ] **A rule that closes what a write leaves runs after EVERY path that writes it —
+      and a whole-graph pass of it after every pass that writes.** The parent rule
+      (`close_reported_by_parent`, item 34) ran after the issuer's scrape, the filer's
+      holdings and the Exhibit 21 run, but not after the table pass, which since item
+      157 writes holders' statements too; and step 7 ran the rule before that pass.
+      The rebuild of 2026-12-04b wrote the old BlackRock's statement (EDGAR's index
+      still names it "BlackRock Inc.") beside the new parent's at 146 companies, and
+      the rule, an hour earlier, had closed none (findings item 211). When a path
+      starts writing a kind of edge, grep the rules that close that kind and call
+      them there; when a finishing step writes, add the `RULES` pair that puts the
+      closing step after it.
 - [ ] **A writer is restructured against the database it leaves behind.** The edge
       writer `_write_owns_sec` (three outcomes: refresh this source's edge, take over
       another source's, create) was split on 2026-11-26. Its guard wrote real 13D/G
