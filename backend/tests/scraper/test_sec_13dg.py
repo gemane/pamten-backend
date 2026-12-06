@@ -812,7 +812,6 @@ class TestACoFilerIsNamedAsTheNameIsSpoken:
         assert named == "Peter A Feld"
 
     @pytest.mark.parametrize("name, cik, code", [
-        ("Feld Peter A", None, "IN"),                  # no CIK: nothing to compare with
         ("Starboard Value LP", "0001234567", "PN"),    # not an individual
         ("Feld Peter A", "0001234567", None),          # Item 8 not stated
         ("Feld Peter A Trust", "0001234567", "IN"),    # a legal form, whatever the code says
@@ -820,6 +819,48 @@ class TestACoFilerIsNamedAsTheNameIsSpoken:
     def test_nobody_else_is_asked_about(self, monkeypatch, name, cik, code):
         named, asked = self._named(monkeypatch, name, cik=cik, code=code, record=name)
         assert named == name and asked == []
+
+    # ── a block without a CIK: the name list alone decides (findings item 226) ──
+
+    #: EDGAR's list, as far as these names go
+    LISTED = {"DONDERO NANCY MARIE", "ELLIS THOMAS B", "NELSON PELTZ", "PELTZ NELSON", "BIGLARI, SARDAR",
+              "SMITH JOHN TRUST", "CHER"}
+
+    def _without_cik(self, monkeypatch, name, *, code="IN", listed=LISTED):
+        from app.scraper import sec_13dg, sec_filer, sec_names
+        asked = []
+        monkeypatch.setattr(sec_names, "lists_exactly",
+                            lambda n: None if listed is None else n.upper() in listed)
+        monkeypatch.setattr(sec_filer, "fetch_filer_name", lambda c: asked.append(c) or "X")
+        named = sec_13dg._member_name({"name": name, "cik": None, "type_code": code})
+        assert asked == []                                   # there is no record to read
+        return named
+
+    @pytest.mark.parametrize("typed, named", [
+        # listed word for word, and not with its last word first: a record's order
+        ("DONDERO NANCY MARIE", "NANCY MARIE DONDERO"),      # the casing is `shown_member_name`'s
+        ("Ellis Thomas B", "Thomas B Ellis"),
+        ("BIGLARI, SARDAR", "SARDAR BIGLARI"),
+        # not in the list: typed as spoken
+        ("Jorge Paulo Lemann", "Jorge Paulo Lemann"),
+        ("NANCY MARIE DONDERO", "NANCY MARIE DONDERO"),
+        # EDGAR lists both orders: nothing says which this is
+        ("Nelson Peltz", "Nelson Peltz"),
+        ("Peltz Nelson", "Peltz Nelson"),
+        # one word has no order
+        ("Cher", "Cher"),
+        ("", ""),
+    ])
+    def test_a_block_without_a_cik_is_turned_on_the_name_lists_word(self, monkeypatch, typed, named):
+        assert self._without_cik(monkeypatch, typed) == named
+
+    def test_without_a_cik_and_without_a_list_the_name_stays(self, monkeypatch):
+        assert self._without_cik(monkeypatch, "DONDERO NANCY MARIE", listed=None) == "DONDERO NANCY MARIE"
+
+    @pytest.mark.parametrize("name, code", [("DONDERO NANCY MARIE", "CO"), ("DONDERO NANCY MARIE", None),
+                                            ("SMITH JOHN TRUST", "IN")])
+    def test_without_a_cik_only_a_person_is_turned(self, monkeypatch, name, code):
+        assert self._without_cik(monkeypatch, name, code=code) == name
 
     def test_the_statements_members_carry_the_name(self, monkeypatch):
         from app.scraper import sec_13dg, sec_13dg_xml, sec_filer, sec_names

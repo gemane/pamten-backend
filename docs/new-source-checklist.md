@@ -449,6 +449,14 @@ parser. Anything that does not map is either a new property (document it) or noi
       CIK depended on the order (findings item 175: Utah Medical Products became "Orion Group
       Holdings" between two rebuilds). Group the plan by the id it hands out, and ask the
       graph again at the write.
+- [ ] **A replay of a fix calls the function the writer calls, from the writer's own
+      entry point.** Item 188's guard cased group members by calling the casing helper on
+      the raw block and reported ten names left surname first; the reader turns the order
+      in a step before it (`_member_name`), and seven of the ten were right all along
+      (findings item 226: three, the blocks without a CIK). And where a rule lacks its
+      usual evidence, test the substitute on the cases that HAVE the evidence first: the
+      name-list rule for blocks without a CIK was run on the 151 blocks whose record is
+      known before it was trusted on the 58 without.
 - [ ] **A checksum says a value is well formed, not that it is a value.** The placeholder
       a filer types for "none" can pass it: nine zeros are a CUSIP with a right check digit,
       nine of 4,871 covers state them, and four unrelated companies shared that "security"
