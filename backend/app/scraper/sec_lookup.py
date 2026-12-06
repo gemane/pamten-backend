@@ -98,7 +98,30 @@ def surname_first_to_natural(name: str) -> str:
         return " ".join(words + suffix)
     # "BIGLARI, SARDAR": the comma said the surname comes first, and goes with it
     surname = words[:cut - 1] + [words[cut - 1].rstrip(",")]
-    return " ".join(words[cut:] + surname + suffix)
+    given = words[cut:]
+    # a suffix set right after the surname — "Umpleby III Donald J", "Parker,
+    # Jr. Elton C." — belongs to the surname's end as well (findings item 186:
+    # "Iii Donald J Umpleby")
+    if len(given) > 1 and given[0].strip(".,").lower() in _NAME_SUFFIXES:
+        suffix.insert(0, given.pop(0).rstrip(","))
+    return " ".join(given + surname + suffix)
+
+
+def person_record_name(record: str) -> str:
+    """A person as the graph shows them, from EDGAR's record of the filer —
+    the owner name of a Form 3/4, a row of the issuer's owner list — where no
+    document spells the person (`sec_13dg_text.spelled_by_document`).
+
+    EDGAR's own words, moved and never respelt (findings item 186): the record
+    is in ordinary casing more often than not ("McAllister Kevin Gregory",
+    "O'Toole Amie Thuener", "Lee Irene Yun-Lien", "Hunt James W III"), and
+    capitalising word by word made "Kevin Gregory Mcallister", "Amie Thuener
+    O'toole", "Irene Yun-lien Lee", "James W Iii Hunt" — 122 of dev's 1,760
+    SEC persons. Only a record wholly in capitals is brought to ordinary
+    casing (`holder_display_name`: "O'BRIEN" → "O'Brien", "III" kept). The
+    state tag some records carry ("KEOUGH DONALD R /NY") is no part of a name."""
+    name = re.sub(r"\s*/[A-Za-z]+/?(?=\s|$)", " ", record or "")
+    return surname_first_to_natural(holder_display_name(name))
 
 
 #: EDGAR's tags on a filer record that is not one person's bare name: "ET AL"
@@ -116,21 +139,6 @@ def is_tagged_record(name: str | None) -> bool:
     America". 426 filer numbers in EDGAR's name list have an ET AL record,
     21,913 names a slash. The record stays as EDGAR writes it."""
     return bool(_RECORD_TAG.search(name or ""))
-
-
-def _normalize_sec_name(raw: str) -> str:
-    """
-    SEC Form 3/4 stores individual names as 'LAST FIRST [MIDDLE]'.
-    Converts to 'First [Middle] Last' with Title Case.
-    e.g. 'COOK TIMOTHY D' → 'Timothy D Cook'
-         'NADELLA SATYA'  → 'Satya Nadella'
-    """
-    words = [w.strip(".,") for w in raw.strip().split() if w.strip(".,")]
-    if len(words) >= 2:
-        last  = words[0].capitalize()
-        first = " ".join(w.capitalize() for w in words[1:])
-        return f"{first} {last}"
-    return raw.title()
 
 
 # ── Ticker-file company lookup ────────────────────────────────────────────────

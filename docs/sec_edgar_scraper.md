@@ -2043,8 +2043,31 @@ Televisa" — an officer of Televisa, the CEO of its subsidiary (`_officer_role`
 `_looks_like_title`). Until 2026-10-25 the
 pointer itself reached the graph as a role on five dev seats, in two spellings.
 
-Names are stored as `LAST FIRST [MIDDLE]` in all caps. The scraper converts
-them to `First [Middle] Last` in title case — **a person's only**: a name with a
+EDGAR's record names a person surname first ("Cook Timothy D", "Umpleby III Donald J").
+The reader shows the owner as the form and the record write them (`sec_insiders._owner_name`,
+findings items 186 and 195), by the functions the 13D/G reader uses:
+
+1. **The form's own signature, where it names the owner**
+   (`sec_13dg_text.signed_names` + `spelled_by_document`): "/s/ Rose Z. Pierson,
+   Attorney-in-Fact for Donald J. Umpleby III" gives "Donald J. Umpleby III" — the same
+   full words as the record, initials that do not contradict. An attorney's own name is
+   nobody's spelling but the attorney's. A signature that repeats the record word for
+   word says the record is in spoken order already ("Sandeep Reddy" — turned, it was
+   "Reddy Sandeep"); one with a comma after its first word ("Sharps, Robert W.") is
+   surname first and is turned.
+2. **Else EDGAR's record, its words moved and never respelt**
+   (`sec_lookup.person_record_name`): the surname goes last, a suffix after it wherever the
+   record set it, a state tag ("/NY") is dropped. Only a record wholly in capitals is
+   brought to ordinary casing, per run of letters ("O'BRIEN" → "O'Brien", "III" kept).
+   Capitalising every word made "Kevin Gregory Mcallister", "Amie Thuener O'toole", "Irene
+   Yun-lien Lee" and "James W Iii Hunt" — 122 of dev's 1,760 SEC persons.
+
+Left as they are: a record in spoken order whose form only the attorney signs ("Daniel K
+Weiss" → "K Weiss Daniel", item 195), a double surname nobody signs ("de Oliveira Maia
+Rachel"), and "MCCARTHY" in a capitals-only record ("Mccarthy"). The issuer's owner list
+(`sec_roster`) has no signature and uses step 2 alone.
+
+This is **a person's only**: a name with a
 legal-entity suffix is kept as filed. Embraer files Form 4s as a director of Eve
 Holding; turned around, "EMBRAER S.A." became "S.a Embraer", lost the suffix that
 tells the runner it is a company, and was minted a Person with Embraer's CIK and a

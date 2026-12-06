@@ -6,27 +6,44 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
-from app.scraper.sec_lookup import _normalize_sec_name, _ticker_normalize, _lookup_in_tickers, search_company
+from app.scraper.sec_lookup import person_record_name, _ticker_normalize, _lookup_in_tickers, search_company
 
 
 # ── Pure helpers ───────────────────────────────────────────────────────────────
 
-class TestNormalizeSecName:
-    """SEC stores individual names as 'LAST FIRST [MIDDLE]' — we flip them."""
+class TestPersonRecordName:
+    """EDGAR's record of a person → the name the graph shows: the record's own
+    words, moved, never respelt (findings item 186)."""
 
-    def test_two_word_name(self):
-        assert _normalize_sec_name("MUSK ELON") == "Elon Musk"
-
-    def test_three_word_name(self):
-        assert _normalize_sec_name("COOK TIMOTHY D") == "Timothy D Cook"
-
-    def test_already_one_word(self):
-        # Graceful fallback: title-case it
-        assert _normalize_sec_name("SATYA") == "Satya"
-
-    def test_strips_trailing_punctuation(self):
-        # Names sometimes have trailing periods or commas from SEC data
-        assert _normalize_sec_name("MUSK, ELON.") == "Elon Musk"
+    @pytest.mark.parametrize("record, shown", [
+        ("MUSK ELON", "Elon Musk"),
+        ("COOK TIMOTHY D", "Timothy D Cook"),
+        ("SATYA", "Satya"),
+        # the record's own casing is the person's: capitalising word by word
+        # made "Mcallister", "O'toole", "Yun-lien", "Iii"
+        ("McAllister Kevin Gregory", "Kevin Gregory McAllister"),
+        ("O'Toole Amie Thuener", "Amie Thuener O'Toole"),
+        ("Lee Irene Yun-Lien", "Irene Yun-Lien Lee"),
+        ("Johnson Claire D'Oyly-Hughes", "Claire D'Oyly-Hughes Johnson"),
+        ("Ferguson Roger W. Jr.", "Roger W. Ferguson Jr."),
+        # a record in capitals: each run of letters, a roman numeral kept
+        ("O'BRIEN DEIRDRE", "Deirdre O'Brien"),
+        ("CHODAK PAUL III", "Paul Chodak III"),
+        ("NOLAN JOSEPH R JR", "Joseph R Nolan Jr"),
+        # the suffix goes last wherever the record set it
+        ("Hunt James W III", "James W Hunt III"),
+        ("Umpleby III Donald J", "Donald J Umpleby III"),
+        ("Parker, Jr. Elton C.", "Elton C. Parker Jr."),
+        # a double surname cannot be told from the record alone — the form's
+        # signature spells her "Rachel de Oliveira Maia" (`spelled_by_document`)
+        ("de Oliveira Maia Rachel", "Maia Rachel de Oliveira"),
+        # EDGAR's state tag is no part of the name
+        ("KEOUGH DONALD R /NY", "Donald R Keough"),
+        ("KEOUGH DONALD R /NY/", "Donald R Keough"),
+        ("", ""),
+    ])
+    def test_the_records_words_in_spoken_order(self, record, shown):
+        assert person_record_name(record) == shown
 
 
 class TestTickerNormalize:
@@ -596,6 +613,9 @@ class TestSurnameFirstToNatural:
         ("BIGLARI, SARDAR", "SARDAR BIGLARI"),
         ("WESCHLER, R. TED", "R. TED WESCHLER"),
         ("de la Cruz, Ana Maria", "Ana Maria de la Cruz"),
+        # a suffix set right after the surname goes to the end with it (item 186)
+        ("Umpleby III Donald J", "Donald J Umpleby III"),
+        ("Parker, Jr. Elton C.", "Elton C. Parker Jr."),
     ])
     def test_the_surname_goes_last(self, record, spoken):
         from app.scraper.sec_lookup import surname_first_to_natural
