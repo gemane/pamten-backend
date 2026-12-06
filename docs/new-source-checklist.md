@@ -464,6 +464,14 @@ parser. Anything that does not map is either a new property (document it) or noi
       (`{**row, "name": full_name}`) and the other had not: the wrapper hid the defect where
       it was tested. Put the type's difference inside the shared function, and test a new
       node type through every caller — searched by its own name, it must come first.
+- [ ] **A new register of people brings namesakes no existing fact can join — say where
+      they wait.** Companies House officers (2026-11-24) carry a birth month and no SEC
+      number, EDGAR insiders the reverse: the same director at a listed company and at the
+      group's UK subsidiary became two persons with nothing but the name between them
+      (findings item 231: four pairs on dev). Before the source ships, scan for the pairs
+      it creates against each existing source, and decide what they are: merged on a fact
+      both sources state, or — as here — raised on the review list by a hint
+      (`person_evidence.SAME_GROUP`) that merges nobody.
 - [ ] **A checksum says a value is well formed, not that it is a value.** The placeholder
       a filer types for "none" can pass it: nine zeros are a CUSIP with a right check digit,
       nine of 4,871 covers state them, and four unrelated companies shared that "security"

@@ -377,7 +377,9 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
       - sharing a connected company (corroboration for common names)
 
     Confidence: high = share birth date+place OR a company on a same-name match;
-    medium = distinctive name match (3+ tokens) OR a surname+company name variant;
+    medium = distinctive name match (3+ tokens) OR a surname+company name variant
+    OR namesakes whose companies belong to one group (`person_evidence.SAME_GROUP`,
+    findings item 231 — a reviewer's hint, never a merge);
     low = common 2-token name match with no corroboration.
     Feed a group's members into POST /persons/merge to resolve it.
 
@@ -437,7 +439,7 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
         groups: list[dict] = []
         seen: set[frozenset] = set()
         _ent_cache: dict[str, set] = {}
-        from app.person_evidence import CompanySide
+        from app.person_evidence import SAME_GROUP, CompanySide
         side = CompanySide(session)
 
         if seed_ids is None:
@@ -632,6 +634,14 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
                     confidence = "high"
             else:
                 confidence = "medium" if distinctive else "low"
+                # Nothing is about these two but the name — unless their
+                # companies are one group's: worth a reviewer's look before the
+                # bare namesakes, and never a merge (findings item 231; of dev's
+                # 12 such pairs four were an SEC insider and a Companies House
+                # officer of one group — SoftBank, BlackRock twice, Sony).
+                if all(side.one_group(ent[i], ent[j]) for i, j in combinations(range(len(members)), 2)):
+                    confidence = "medium"
+                    reasons.append(SAME_GROUP + " — rule out a relative")
             # A mark on one name and none on the other is a doubt, not a
             # verdict — the father is rarely written "Sr." — so the group
             # waits for a human unless a birth date settles it.

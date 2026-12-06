@@ -89,11 +89,28 @@ incompatible), while variants of one person are.
 | Confidence | When |
 |---|---|
 | `high` | name/alias-token match **and** (a shared company **or** a shared birth date — see *The birth date* below) |
-| `medium` | distinctive (3+ token) name match, **or** a surname+company variant |
+| `medium` | distinctive (3+ token) name match, **or** a surname+company variant, **or** namesakes whose companies belong to one group (below) |
 | `low` | common 2-token name match, no corroboration |
 | + `likely_distinct` | conflicting birth dates on an otherwise-matching group ⇒ probably different people (Keith vs Rupert Murdoch) — never auto-merged; the members inside it whose dates agree are still judged as a group of their own |
 | + `likely_distinct`, definitive | two different **SEC CIKs**, two different **Wikidata items**, or two different **generational marks** ("…, Sr." against "…, Jr.", II against III; "Junior" / "Senior" and the UK register's "Jnr" / "Snr" count as Jr. / Sr., findings item 147 — read across a member's name *and* aliases, `app.generations`) ⇒ two people however alike the names — never auto-merged. The marks rule came from Berkshire's 2022 director "Thomas S. Murphy, Jr.", folded into his father (dead since 2022) when the son's "Thomas Murphy" alias matched and the shared company corroborated it (2026-10-25) |
 | capped at `medium` | a mark on one name and none on the other ("Thomas S Murphy Jr" / "Thomas Murphy"): a doubt, not a verdict — a father is rarely written "Sr." — so it waits for a human unless a birth date settles it. The same mark on both sides (SEC's "Gates William H Iii" / the alias "William H. Gates III") merges as before |
+
+**Namesakes at two companies of one group** (`person_evidence.SAME_GROUP`, findings
+item 231) are a hint for the reviewer and nothing more. EDGAR gives an insider no birth
+date and Companies House gives an officer no SEC number, so the director of a listed
+company and the director of the group's UK subsidiary share only their name: Yoshimitsu
+Goto at PayPay Corp (SEC) and at SB Global Advisers Limited (Companies House, born
+1963-02), both SoftBank's. Where every two members have a company each of which one
+controls the other, or which one company controls (`CompanySide.one_group`, one step up;
+control as `routers.search.controls` defines it — GLEIF's parent, a subsidiary list, a
+majority; never an investor's 13G stake; open edges only), the group is `medium` with the
+reason "their companies belong to one group — rule out a relative". It is **never
+merged on it**: a father and a son sit on two boards of a family group as easily, and
+name + group is weaker than name + company, which already waits for a human when the
+names are identical. It has no grade in `merge_quality` for that reason. On dev four of
+the twelve bare-namesake pairs were such (SoftBank, BlackRock twice, Sony). What would
+merge them is a second fact about the person — an age the issuer's own filing states,
+against the birth month — which no reader collects yet.
 
 #### The birth date
 
