@@ -2156,6 +2156,10 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       (`filed_stake_percent`), and a test writes both orders and compares the rows.
       And a number we derived is marked as such (`restated`): the timeline told 9
       "reached / dropped below 5 %" events no holder had filed.
+      Group what is shown by the key the calculation used, not by the source's
+      wording: the recalculation compared classes by `_class_key`, the timeline
+      row by each cover's text, and one total stood two or three times (690
+      entries for 541 totals — findings item 216).
 - [ ] **A writer is restructured against the database it leaves behind.** The edge
       writer `_write_owns_sec` (three outcomes: refresh this source's edge, take over
       another source's, create) was split on 2026-11-26. Its guard wrote real 13D/G

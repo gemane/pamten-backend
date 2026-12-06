@@ -692,6 +692,28 @@ class TestShareTotals:
             {"as_of": "2026-11-16", "share_class": "Common Stock", "shares_outstanding": 5.2e7, "source_id": "sec",
              "holders": 2}]
 
+    def test_one_class_in_several_wordings_is_one_entry(self):
+        # findings item 216: HubSpot's total stood twice, once per cover's wording
+        from app.stake_history import share_totals
+        rows = [rrow(7.4, 7.3, "2026-11-16", total=5.2e7, cls="Common Stock, par value $0.001 per share"),
+                rrow(6.1, 6.0, "2026-11-16", total=5.2e7, cls="COMMON STOCK", frm="b"),
+                rrow(5.1, 5.0, "2026-11-16", total=5.2e7, cls="Common Stock", frm="c"),
+                rrow(5.6, 5.5, "2026-11-16", total=5.2e7, cls="Common Stock", frm="d"),
+                # another class stays its own entry, and so does the class on another day
+                rrow(40.0, 41.0, "2026-11-16", total=9.0e6, cls="Class B Common Stock", frm="founder"),
+                rrow(7.5, 7.4, "2026-12-01", total=5.3e7, cls="common stock")]
+        assert [(t["as_of"], t["share_class"], t["shares_outstanding"], t["holders"]) for t in share_totals(rows, "ms")] == [
+            ("2026-11-16", "Class B Common Stock", 9.0e6, 1),
+            ("2026-11-16", "Common Stock", 5.2e7, 4),
+            ("2026-12-01", "common stock", 5.3e7, 1)]
+
+    def test_among_equally_used_wordings_the_shortest_is_shown(self):
+        from app.stake_history import share_totals
+        rows = [rrow(7.4, 7.3, "2026-11-16", total=5.2e7, cls="Common Stock, par value $0.001 per share"),
+                rrow(6.1, 6.0, "2026-11-16", total=5.2e7, cls="Common Stock", frm="b")]
+        assert [t["share_class"] for t in share_totals(rows, "ms")] == ["Common Stock"]
+        assert [t["share_class"] for t in share_totals(list(reversed(rows)), "ms")] == ["Common Stock"]
+
     def test_the_timeline_tells_the_total_once_and_no_holders_percent(self, client, fake_db, monkeypatch):
         fake_db.queue([], [], [])
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [
