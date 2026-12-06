@@ -2168,6 +2168,14 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       matcher, ask what a false match costs at the new place, and simulate the candidate
       rules over the whole graph — the whole-name rule looked safest and would have
       written 212 holders twice.
+- [ ] **A person's name is written three ways by three documents; measure before loosening.**
+      A proxy table says "Jeff T. Green", "Chris Comparato", "Omid Farokhzad, M.D."; the
+      statements "Jeffrey T. Green", "Christopher P. Comparato", "Omid Farokhzad". The
+      whole-name match left 11 such rows unpinned on dev and the table's voting power
+      never reached the holding (findings item 215). The wider rule was written against
+      every measured row, with the pairs it must NOT join as tests first: two founders'
+      relatives of one surname, a father and his son ("Jr.", "II"), a company that bears
+      a person's alias.
 - [ ] **A writer is restructured against the database it leaves behind.** The edge
       writer `_write_owns_sec` (three outcomes: refresh this source's edge, take over
       another source's, create) was split on 2026-11-26. Its guard wrote real 13D/G
