@@ -278,18 +278,30 @@ def share_totals(rows: list[dict], issuer_id: str) -> list[dict]:
     recalculated against, one per day and class: [{as_of, share_class,
     shares_outstanding, source_id, holders}] — what the company's timeline tells once,
     where every holder's recalculated percent would be a row about nothing the
-    holder did (findings item 213)."""
+    holder did (findings item 213).
+
+    The class is the one the recalculation itself compares (`sec_13dg._class_key`),
+    not each cover's wording: "Common Stock", "COMMON STOCK" and "Common Stock,
+    par value $0.001 per share" are one total told once (findings item 216 —
+    690 entries on dev where 541 totals were). Shown is the wording most
+    holders use, the shortest among equals."""
+    from app.scraper.sec_13dg import _class_key
     totals: dict[tuple, dict] = {}
     for r in rows:
         if not r.get("restated") or r.get("to_id") != issuer_id or not r.get("shares_outstanding") or not r.get("as_of"):
             continue
-        key = (r["as_of"], r.get("share_class") or "", r["shares_outstanding"])
-        t = totals.setdefault(key, {"as_of": r["as_of"], "share_class": r.get("share_class"),
-                                    "shares_outstanding": r["shares_outstanding"],
-                                    "source_id": r.get("source_id"), "_holders": set()})
+        key = (r["as_of"], _class_key(r.get("share_class")), r["shares_outstanding"])
+        t = totals.setdefault(key, {"as_of": r["as_of"], "shares_outstanding": r["shares_outstanding"],
+                                    "source_id": r.get("source_id"), "_holders": set(), "_wordings": {}})
         t["_holders"].add(r.get("from_id"))
-    return [{**{k: v for k, v in t.items() if k != "_holders"}, "holders": len(t["_holders"])}
-            for _, t in sorted(totals.items(), key=lambda kv: kv[0][:2])]
+        if r.get("share_class"):
+            t["_wordings"][r["share_class"]] = t["_wordings"].get(r["share_class"], 0) + 1
+    out = []
+    for _, t in sorted(totals.items(), key=lambda kv: kv[0][:2]):
+        wording = min(t["_wordings"], key=lambda w: (-t["_wordings"][w], len(w), w)) if t["_wordings"] else None
+        out.append({"as_of": t["as_of"], "share_class": wording, "shares_outstanding": t["shares_outstanding"],
+                    "source_id": t["source_id"], "holders": len(t["_holders"])})
+    return out
 
 
 def _series_key(r: dict) -> tuple:

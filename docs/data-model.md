@@ -375,7 +375,10 @@ overwritten ([`app/stake_history.py`](../backend/app/stake_history.py)):
   day of a share issue, having filed nothing — 9 of the 10 crossings on dev).
   The company's timeline tells the new total once (`share_total`:
   `stake_history.share_totals`, one entry per day and class, however many
-  holders it moved).
+  holders it moved — the class as the recalculation compares it
+  (`sec_13dg._class_key`), so "Common Stock" and "COMMON STOCK, par value
+  $0.001 per share" are one entry, shown in the wording most holders use;
+  findings item 216).
 - **Read** by time travel (`full-profile?as_of=` shows the stake the source
   stated on that day — the latest row on or before it, else the earliest, which
   is what the edge showed before the table existed; `stake_as_of` says which),
