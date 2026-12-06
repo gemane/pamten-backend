@@ -347,19 +347,42 @@ def _member_name(block: dict) -> str:
     filer's record. The record is read only when the local name list holds
     the name as typed (or there is no list): a name typed as spoken is not in
     it. Nothing else says how a co-filer writes their name — a group schedule
-    is signed once, or by an attorney — so a block without a CIK stays as it
-    is, and a record that is itself in natural order ("Mat Ishbia") comes out
-    turned."""
+    is signed once, or by an attorney. A block without a CIK has no record to
+    compare with: the name list alone decides it (`_listed_surname_first_only`,
+    findings item 226), and without a list it stays as it is. A record that is
+    itself in natural order ("Mat Ishbia") comes out turned."""
     name = block["name"]
-    if (not block.get("cik") or sec_13dg_text._individual_by_code(block.get("type_code")) is not True
+    if (sec_13dg_text._individual_by_code(block.get("type_code")) is not True
             or has_entity_suffix(name) or sec_lookup.is_tagged_record(name)):
         return name
+    if not block.get("cik"):
+        return sec_lookup.surname_first_to_natural(name) if _listed_surname_first_only(name) else name
     if sec_names.lists_exactly(name) is False:
         return name
     record = sec_filer.fetch_filer_name(sec_client._cik_int(block["cik"]).zfill(10))
     if not record or sec_13dg_text._person_words(record) != sec_13dg_text._person_words(name):
         return name
     return sec_lookup.surname_first_to_natural(name)
+
+
+def _listed_surname_first_only(name: str) -> bool:
+    """Whether EDGAR's name list says a name typed WITHOUT a CIK is in a
+    record's order — surname first (findings item 226). The list holds it word
+    for word, and does not hold its counterpart: the last word put first, as a
+    record would write the name were it typed as spoken.
+
+    "DONDERO NANCY MARIE" is listed and "MARIE DONDERO NANCY" is not: a
+    record's order. "Jorge Paulo Lemann" is not listed: typed as spoken.
+    "Nelson Peltz" is listed, and so is "PELTZ NELSON": either, so it stays.
+    Of the 58 individual blocks without a CIK behind dev's groups this turns
+    exactly the three typed surname first; on the 151 blocks WITH a CIK, whose
+    record says which order is right, it agrees 150 times and is right the
+    151st ("Shcherbakov Eugene A", record SCHERBAKOV). No list, no answer."""
+    words = name.replace(",", " ").split()
+    if not words or sec_names.lists_exactly(name) is not True:
+        return False
+    # (a single word is its own counterpart: listed, so it stays)
+    return sec_names.lists_exactly(" ".join([words[-1], *words[:-1]])) is False
 
 
 def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | None, until: str | None) -> dict:

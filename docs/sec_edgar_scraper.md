@@ -1710,9 +1710,15 @@ The rules the implementation lives by (`fetch_13f_holders` / `run_sec_13f`):
   read only when the local name list holds the name as typed
   (`sec_names.lists_exactly`; 26 of the 103), since a name typed as spoken is
   not listed. A group schedule is signed once or by an attorney, so there is
-  no spelling of the co-filer to take instead: a block without a CIK stays as
-  typed (three surname-first ones on dev), and a record itself in natural
-  order ("Mat Ishbia") comes out turned — one in 25. Co-filers of filings
+  no spelling of the co-filer to take instead. A block without a CIK has no record to
+  compare with, so the name list alone decides it (`_listed_surname_first_only`, findings
+  item 226): turned when the list holds the name word for word and does NOT hold it with
+  its last word first — the way a record would write a name typed as spoken. Of the 58
+  such blocks on dev 53 are not listed (typed as spoken), "Nelson Peltz" and "Bradley S.
+  Jacobs" are listed in both orders and stay, and the three typed surname first are turned
+  ("DONDERO NANCY MARIE" → "Nancy Marie Dondero"); checked on the 151 blocks whose record
+  is known, the list agrees with the record 150 times. Without a list the name stays as
+  typed. A record itself in natural order ("Mat Ishbia") comes out turned — one in 25. Co-filers of filings
   before 2025 come from the header's GROUP MEMBERS lines, typed by the filer.
 - **A 13F position in depositary receipts is measured in receipts**
   (`sec_shares.total_for_13f`, findings item 179). A 20-F filer's count is of
