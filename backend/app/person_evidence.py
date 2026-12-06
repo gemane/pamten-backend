@@ -46,6 +46,13 @@ _OFFICE_POSTCODE = addresses.field(addresses.REGISTERED, "postcode")
 CO_OWNER = "their companies share an owner or officer"
 OWNS_OTHER = "one of their companies owns the other"
 SAME_OFFICE = "their companies share a registered office"
+#: NOT evidence for a merge — a hint for the reviewer (findings item 231): two
+#: namesakes at two companies of one group, with no date both state. An SEC
+#: insider (no birth date) and a Companies House officer of the group's UK
+#: subsidiary look so: Yoshimitsu Goto at PayPay and at SB Global Advisers,
+#: both SoftBank's. A father and a son sit on the boards of one family group
+#: as easily, so it never merges anybody and has no code in `merge_quality`.
+SAME_GROUP = "their companies belong to one group"
 
 
 @functools.lru_cache(maxsize=1)
@@ -70,6 +77,7 @@ class CompanySide:
         self._people: dict[str, dict] = {}
         self._ties: dict[str, int] = {}
         self._at_office: dict[str, int] = {}
+        self._parents: dict[str, set] = {}
 
     # ── what is read ─────────────────────────────────────────────────────────
 
@@ -128,6 +136,38 @@ class CompanySide:
                 f"LIMIT {CO_OWNER_MAX_COMPANIES + 1}", id=oid)
             self._ties[oid] = len(list(rows))
         return self._ties[oid]
+
+    def parents(self, company: str) -> set:
+        """The companies that control one (`routers.search.controls`: GLEIF's
+        consolidation parent, a filer's own subsidiary list, a stated or
+        counted majority — never a 13F/13G minority stake), open edges only."""
+        if company not in self._parents:
+            from app.routers.search import controls
+            self._parents[company] = {
+                r.get("id") for r in self.session.run(
+                    "MATCH (o:Entity)-[r:OWNS]->(e:Entity {id: $id}) WHERE r.until IS NULL "
+                    "RETURN o.id AS id, r.source_id AS source_id, r.filing_type AS filing_type, "
+                    "r.ownership_type AS ownership_type, r.stake_percent AS stake_percent, "
+                    f"r.voting_power_pct AS voting_power_pct LIMIT {COMPANY_MAX_TIES}", id=company)
+                if r.get("id") and r.get("id") != company and controls(
+                    {k: r.get(k) for k in ("source_id", "filing_type", "ownership_type", "stake_percent",
+                                           "voting_power_pct")})}
+        return self._parents[company]
+
+    def one_group(self, companies_a: set, companies_b: set) -> bool:
+        """Whether two persons' companies belong to one group: a company of
+        each of which one controls the other, or which one company controls
+        (one step up — GLEIF states the direct and the ultimate parent both).
+        `SAME_GROUP`: a hint, no evidence. (One company both are tied to is
+        the scan's own "share a company", judged before this is asked.) A
+        person tied to more than `PERSON_MAX_COMPANIES` is not read (a nominee)."""
+        if max(len(companies_a), len(companies_b)) > PERSON_MAX_COMPANIES:
+            return False
+        for x in companies_a:
+            for y in companies_b:
+                if ({x} | self.parents(x)) & ({y} | self.parents(y)):
+                    return True
+        return False
 
     # ── the answer ───────────────────────────────────────────────────────────
 
