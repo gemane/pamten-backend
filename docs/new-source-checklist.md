@@ -2176,6 +2176,10 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       every measured row, with the pairs it must NOT join as tests first: two founders'
       relatives of one surname, a father and his son ("Jr.", "II"), a company that bears
       a person's alias.
+      And look for the matcher that exists before writing one: the first fix added a
+      second person-name rule beside `sec_roster.match_owner`, which already did the job
+      and found three rows more (findings item 220) — grep the helpers for "nickname",
+      "surname", "same_" first.
 - [ ] **A writer is restructured against the database it leaves behind.** The edge
       writer `_write_owns_sec` (three outcomes: refresh this source's edge, take over
       another source's, create) was split on 2026-11-26. Its guard wrote real 13D/G
