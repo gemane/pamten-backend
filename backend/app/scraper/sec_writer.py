@@ -1108,6 +1108,52 @@ def named_in_table(aliases: list[str], table_names: list[str]) -> bool:
     return any(_name_tokens(alias) & held for alias in aliases)
 
 
+def _name_words(name: str | None) -> list[str]:
+    """A name's distinctive words, in the order written."""
+    from app.scraper.mapper import normalize_entity_name
+    return [t for t in normalize_entity_name(name or "").split() if len(t) > 1 and t not in _NAME_STOP]
+
+
+def _same_lead(a: str, b: str) -> bool:
+    """True when two names agree in the word that says who the holder is: a
+    company's leading word, a person's surname (the last word; EDGAR writes it
+    first — "BUFFETT WARREN E" — so either name's may sit anywhere in the
+    other). A person and a company meet in the surname or the leading word:
+    "Stuart Miller" ~ "THE MILLER CHARITABLE FUND"."""
+    from app.scraper.mapper import is_person_name
+    wa, wb = _name_words(a), _name_words(b)
+    if not wa or not wb:
+        return False
+    pa, pb = is_person_name(a), is_person_name(b)
+    if pa and pb:
+        return wa[-1] in wb or wb[-1] in wa
+    if pa:
+        return wa[-1] in wb or wb[0] in wa
+    if pb:
+        return wb[-1] in wa or wa[0] in wb
+    return wa[0] in wb or wb[0] in wa
+
+
+def covers_row(aliases: list[str], table_names: list[str]) -> bool:
+    """True when a statement's holder — one of its names or reporting persons —
+    is the holder a table row names, for the WRITING side (findings item 214):
+    a row a statement covers is not written from the table.
+
+    Narrower than `named_in_table`, which keeps a statement open on any shared
+    word and is generous on purpose. Here the generous match loses a holder: 26
+    rows on dev were "covered" by a word that says nothing about who holds —
+    "ML Acquisition Company, LLC" (82.6 % of Camping World's Class B) by
+    Crestview's reporting person "CVRV Acquisition LLC", River Road Asset
+    Management (5.6 % of Embecta) by another "Asset" manager, Migdal Insurance
+    (5.3 % of Teva) by "insurance". The word that names the holder decides
+    (`_same_lead`): "Vanguard Group" stays covered by "Vanguard Capital
+    Management", which a whole-name match would have written a second time at
+    180 companies. A row left uncovered is written only when a node or an EDGAR
+    registrant bears exactly its name (`_table_holder_node`), so a wrong
+    spelling ends unresolved, not as a new holder."""
+    return any(_same_lead(a, n) for a in aliases for n in table_names)
+
+
 def _role_holders(owned_id: str) -> list[str]:
     """The names of the people holding a role at the issuer."""
     from app.db.arcadedb import run_query
@@ -1747,7 +1793,9 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     day = min(table_day, table.get("as_of") or table_day)
     held = _statements_held(owned_id, day)
     aliases = [a for e in {e["owner"]: e for e in held}.values() for a in _holder_aliases(e["owner"], e.get("olabel"))]
-    open_rows = [r for r in rows if not named_in_table(aliases, r["names"])]
+    # the rows the table writer will find uncovered (`covers_row`, item 214) —
+    # the same rule, or a row it writes "in no 13D/G" was never looked up here
+    open_rows = [r for r in rows if not covers_row(aliases, r["names"])]
     if not open_rows:
         return out
     out["asked"] = True
@@ -1854,7 +1902,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             # 69 % of Workday beside Aneel Bhusri's)
             _pin_to_statement(r, names_of, holders)
             continue
-        if named_in_table(aliases, r["names"]):
+        if covers_row(aliases, r["names"]):
             out["covered"] += 1
             _pin_to_statement(r, names_of, holders)
             continue
@@ -1885,7 +1933,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             # the open statements' cover pages only: one request each, and a
             # closed statement's holder is matched by its node and names above
             persons = [p for e in statements if not e.get("until") for p in statement_persons(e.get("source_url"))]
-        if named_in_table(persons, r["names"]):
+        if covers_row(persons, r["names"]):
             out["covered"] += 1
             continue
         if any(_same_holder(x, n) for x in exited or [] for n in r["names"]):
