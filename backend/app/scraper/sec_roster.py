@@ -58,7 +58,7 @@ import re
 import httpx
 from bs4 import BeautifulSoup
 
-from app.scraper.names import _NICKNAMES
+from app.scraper.names import same_given_name
 
 log = logging.getLogger(__name__)
 
@@ -149,13 +149,13 @@ def _owner_bag(name: str) -> tuple[list[str], str | None]:
 
 def _first_name_matches(person: dict, rest: list[str]) -> bool:
     """The proxy's first name against an owner's given words: the same name, a
-    nickname of it ("Joe" ~ "Joseph"), or initials for the given names in
+    nickname of it ("Joe" ~ "Joseph", by the one table in `names`), or initials for the given names in
     their order ("JB" ~ "Jeffrey B"). Never a shared first letter alone:
     "John" is not "James"."""
     first = person["given"][0]
     if person["initials"]:
         return len(rest) >= 2 and rest[0][0] == first[0] and rest[1][0] == first[1]
-    return any(w == first or _NICKNAMES.get(first) == w or _NICKNAMES.get(w) == first for w in rest)
+    return any(same_given_name(first, w) for w in rest)
 
 
 def match_owner(name: str, owners: list[dict]) -> dict | None:

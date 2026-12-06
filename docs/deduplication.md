@@ -73,8 +73,10 @@ Catches nickname/legal-name variants that share **no** token set or birth date �
 2. have **compatible given names** (`_first_compatible`), **and**
 3. share a connected company (checked in `_emit`).
 
-`_first_compatible(a, b)` is deliberately lenient — exact match, a small
-nickname map (`_NICKNAMES`: Bob↔Robert, Larry↔Lawrence, …), a prefix
+`_first_compatible(a, b)` is deliberately lenient — exact match, the shared
+nickname table (`app/scraper/names.py`, `same_given_name`: Bob↔Robert,
+Larry↔Lawrence, Steve↔Stephen or Steven — the one table the scrapers' seat and
+table-row matcher uses too; findings item 224), a prefix
 (Dave↔David), or a shared two-letter stem (Larry↔Laurence). The **shared-company
 requirement is the gate**: without it, everyone named "Smith" would match. With
 it, siblings like **Elon/Kimbal Musk** are *not* flagged (different given names,
