@@ -60,3 +60,66 @@ import pytest  # noqa: E402
 def test_a_mc_surname_gets_its_capital_back(cased, shown):
     from app.scraper.names import restore_mc
     assert restore_mc(cased) == shown
+
+
+# ── the one nickname table (findings item 224) ───────────────────────────────
+
+from app.scraper.names import NICKNAMES, formal_names, same_given_name  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("a, b", [
+    ("Greg", "Gregory"),        # the scan knew it, the scrapers did not
+    ("gregory", "GREG"),        # either way round, any casing
+    ("Ken", "Kenneth"),         # the scrapers knew it, the scan did not
+    ("Steve", "Stephen"),       # the two tables disagreed: it is either
+    ("Steve", "Steven"),
+    ("Ted", "Theodore"),
+    ("Ted", "Edward"),
+    ("Pat", "Patricia"),
+    ("Pat", "Patrick"),
+    ("Bob", "Rob"),             # two short names of one formal name
+    ("Susan", "Susan"),
+])
+def test_a_short_name_is_its_formal_name(a, b):
+    assert same_given_name(a, b) and same_given_name(b, a)
+
+
+@pytest.mark.parametrize("a, b", [
+    ("Stephen", "Steven"),      # two formal names sharing a short one are two names
+    ("Theodore", "Edward"),
+    ("Patricia", "Patrick"),
+    ("John", "James"),          # a shared first letter is nothing
+    ("Greg", "George"),
+    ("Bob", "William"),
+    ("", "Greg"),
+    ("Greg", None),
+    ("", ""),                   # no name is not the same name
+])
+def test_two_names_stay_two(a, b):
+    assert not same_given_name(a, b)
+
+
+def test_formal_names_lists_each_one():
+    assert formal_names("Steve") == ("stephen", "steven")
+    assert formal_names("Stephen") == ()
+    assert formal_names("") == () and formal_names(None) == ()
+
+
+def test_the_table_is_lower_case_and_points_at_no_short_name():
+    for short, formal in NICKNAMES.items():
+        assert short == short.lower() and formal and all(f == f.lower() for f in formal)
+        assert not set(formal) & set(NICKNAMES), short      # a chain would make "a ~ c" depend on the order asked
+
+
+def test_person_variants_take_every_formal_name():
+    variants = _person_name_variants("Steve Jurvetson")
+    assert {"Stephen Jurvetson", "Jurvetson Stephen", "Steven Jurvetson", "Jurvetson Steven"} <= set(variants)
+
+
+def test_there_is_one_table_only():
+    # a second table drifts: 51 names in the duplicate scan beside the scrapers' 30
+    from app.routers import persons
+    from app.scraper import sec_roster
+    assert not hasattr(persons, "_NICKNAMES") and not hasattr(sec_roster, "_NICKNAMES")
+    assert persons.same_given_name is same_given_name and sec_roster.same_given_name is same_given_name

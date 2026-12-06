@@ -751,14 +751,51 @@ def _type_members_from_covers(members: list[dict], text: str) -> list[dict]:
     page for each reporting person, with the type in its last row — the
     filer's own statement, as a structured schedule's block carries it. A
     member whose page is not found keeps no code, and the name decides as
-    before."""
+    before.
+
+    The same page spells the member (findings item 188): the header writes
+    every name in capitals ("ABIGAIL BENNETT", "RSS BUSINESS HOLDINGS LP",
+    "WILDSTAR PARTNERS LLC"), the page as the filer does ("Abigail Bennett",
+    "RSS Business Holdings LP", "WildStar Partners LLC") — 78 of dev's 105
+    header members. Taken only when the words are the same, every one of
+    them; no casing rule is applied to a company, which would write "Rss"
+    and "Wildstar". A person no page spells (`shown_member_name`) gets a
+    name's ordinary casing."""
     for member in members:
-        if member.get("type_code"):
-            continue
         page = _own_cover_page(text, member.get("name"))
         if page:
-            member["type_code"] = _reporter_type_code(page)
+            if not member.get("type_code"):
+                member["type_code"] = _reporter_type_code(page)
+            written = re.sub(r"\s+", " ", _page_name(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1)))
+            if _is_capitals(member["name"]) and _all_words(written) == _all_words(member["name"]):
+                # the page's name is cut at its last period ("Beckton Corp", "… L.P")
+                member["name"] = written + ("." if member["name"].endswith(".") and not written.endswith(".") else "")
+        member["name"] = shown_member_name(member["name"], member.get("type_code"))
     return members
+
+
+def _is_capitals(name: str | None) -> bool:
+    return bool(name) and any(c.isalpha() for c in name) and not any(c.islower() for c in name)
+
+
+def _all_words(name: str) -> list[str]:
+    """Every word and number of a name, legal form included, without case,
+    accents or punctuation — "the same words" for a spelling to be taken."""
+    plain = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode()
+    return re.findall(r"[a-z0-9]+", plain.lower())
+
+
+def shown_member_name(name: str, type_code: str | None) -> str:
+    """A group member's name where no document spells it: a human being
+    (Item 8 / row 14 says IN) written wholly in capitals gets a name's
+    ordinary casing, as a filer does (`sec_lookup.holder_display_name`,
+    findings item 188) — "ARTHUR G. SULZBERGER" → "Arthur G. Sulzberger". A
+    company stays as its filer typed it: what its capitals stand for cannot
+    be told (item 183), and neither can it for a member whose type nobody
+    stated."""
+    if _individual_by_code(type_code) is True and _is_capitals(name):
+        return sec_lookup.holder_display_name(name)
+    return name
 
 
 #: What ends the reporting person's name on a cover page: the S.S./I.R.S.
@@ -963,7 +1000,7 @@ def spelled_by_document(record: str, written: list[str]) -> str | None:
     if not own:
         return None
     if {w for w in _person_words(record) if len(w) == 1} <= set(_person_words(own)):
-        return sec_lookup.holder_display_name(own)
+        return sec_lookup.person_display_name(own)
     return sec_lookup.person_record_name(record)
 
 

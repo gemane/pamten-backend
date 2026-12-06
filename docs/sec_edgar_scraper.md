@@ -551,6 +551,18 @@ Two traps worth naming:
   Carmignac Gestion were Persons (findings item 185). `_TYPE_CODED` reads the box,
   `_reporter_type_code` hands the code on. Of dev's 1,577 cover-read statements the type
   of 530 more is read now (493 companies, 37 people); none read before changed.
+* **A group member is spelt as its own cover page spells it.** The submission header
+  writes every co-filer in capitals ("ABIGAIL BENNETT", "RSS BUSINESS HOLDINGS LP",
+  "WILDSTAR PARTNERS LLC"); the member's own cover page writes "Abigail Bennett", "RSS
+  Business Holdings LP", "WildStar Partners LLC". `_type_members_from_covers` takes the
+  page's spelling when every word is the same (findings item 188) — 85 of the 108 header
+  members behind dev's groups. No casing rule is applied to a company: it would write
+  "Rss" and "Wildstar", and a company no page spells stays as the header has it ("IPH GP
+  LLC", "JSC COALMETBANK"). A **person** still in capitals — the filer said IN — gets a
+  name's ordinary casing (`shown_member_name`, the filer's own rule
+  `holder_display_name`): a header person without a page, and a structured schedule's
+  block typed in capitals ("DAMIAN BEAUCHAMP" → "Damian Beauchamp"). The casing only: the
+  order of a member's words is `_member_name`'s (item 187).
 * **IN beside an entity code decides nothing.** "IA, IN" on the one cover page Austin W.
   Marxe and David M. Greenhouse share speaks of two reporting persons, and the filer
   record is both names. `_individual_by_code` returns `None` for such a box, as for `HC`
@@ -2058,7 +2070,11 @@ findings items 186 and 195), by the functions the 13D/G reader uses:
 2. **Else EDGAR's record, its words moved and never respelt**
    (`sec_lookup.person_record_name`): the surname goes last, a suffix after it wherever the
    record set it, a state tag ("/NY") is dropped. Only a record wholly in capitals is
-   brought to ordinary casing, per run of letters ("O'BRIEN" → "O'Brien", "III" kept).
+   brought to ordinary casing, per run of letters ("O'BRIEN" → "O'Brien", "III" kept) —
+   by a person's rule (`sec_lookup.person_display_name`), not the company's
+   `holder_display_name`, which keeps a legal form's initials and every roman numeral
+   and made "Jinping XI", "NA Li" and "VI Nguyen" (findings item 223). Form D's related
+   persons, typed in capitals as most are, use the same rule (item 221).
    Capitalising every word made "Kevin Gregory Mcallister", "Amie Thuener O'toole", "Irene
    Yun-lien Lee" and "James W Iii Hunt" — 122 of dev's 1,760 SEC persons.
 
@@ -2066,7 +2082,9 @@ Left as they are: a record in spoken order whose form only the attorney signs ("
 Weiss" → "K Weiss Daniel", item 195), a double surname nobody signs ("de Oliveira Maia
 Rachel"). A capitals-only record gets its "Mc" capital back ("MCCARTHY" → "McCarthy",
 `names.restore_mc`, findings item 222): every source that writes names properly writes
-"McX"; "Mac" is left alone ("Mackenzie" and "MacGregor" both exist). The issuer's owner list
+"McX"; "Mac" is left alone ("Mackenzie" and "MacGregor" both exist). The rule sits in the
+person casing itself (`sec_lookup.person_display_name`), so a Form D person and a 13D/G
+person typed in capitals get it too. The issuer's owner list
 (`sec_roster`) has no signature and uses step 2 alone.
 
 This is **a person's only**: a name with a
@@ -2135,7 +2153,9 @@ window's shape, so the seat writer, the claims and the departures pass take
 them as they are.
 
 **The name match is strict** (`match_owner`): the surname and the first name —
-or a nickname of it ("Joe Gebbia" ~ Gebbia Joseph), or initials for the given
+or a nickname of it ("Joe Gebbia" ~ Gebbia Joseph; the table is `names.NICKNAMES`,
+shared with the duplicate-person scan, and a short name of two formal names — "Steve" —
+meets either, so two such owners leave it undecided; findings item 224), or initials for the given
 names ("JB Straubel" ~ Straubel Jeffrey B) — never a surname alone and never a
 shared first letter. Where father and son are both owners (MURPHY THOMAS S and
 MURPHY THOMAS S JR) only a suffix the proxy states decides; a middle initial

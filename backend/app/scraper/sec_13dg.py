@@ -229,7 +229,8 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
                                                              person.get("percent"))
     st.voting_shares = sec_13dg_xml._shares_voted(person.get("aggregate"), st.voting)
     st.is_individual = sec_13dg_text._individual_by_code(person.get("type_code"))
-    st.group_members = [{"name": _member_name(o), "cik": o["cik"], "source": "xml",
+    st.group_members = [{"name": sec_13dg_text.shown_member_name(_member_name(o), o.get("type_code")),
+                         "cik": o["cik"], "source": "xml",
                       # Item 8's code: IN means a human being. Stated by
                       # the filer, so the writer need not guess from the
                       # shape of the name.
@@ -332,7 +333,8 @@ def _shown_name(inv: dict, st: "_Statement") -> str:
         record = sec_filer.fetch_filer_name(inv["investor_cik"]) if inv.get("investor_cik") else None
         if not record or sec_13dg_text._person_words(record) != words:
             return name
-    return sec_lookup.surname_first_to_natural(name)
+    # a human being by now: a name's casing, not a company's (findings item 223)
+    return sec_lookup.surname_first_to_natural(sec_lookup.person_display_name(raw))
 
 
 def _member_name(block: dict) -> str:

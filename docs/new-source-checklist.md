@@ -301,7 +301,10 @@ parser. Anything that does not map is either a new property (document it) or noi
       before applying a rule. And give every reader of the source the same function: the
       13D/G reader got this one, the Form 3/4 reader kept its own that capitalised every
       word, and 122 people read "Mcallister", "O'toole", "Iii Donald J Umpleby" until the
-      two shared it (findings item 186). Move a record's words, never respell them — the
+      two shared it (findings item 186). A shared function still has to fit what it is
+      given: the company's casing rule, reused for people, kept "XI" as a numeral and
+      "NA" as a legal form — "Jinping XI", "NA Li" (item 223). Feed a reused rule the
+      other kind's edge cases before trusting it. Move a record's words, never respell them — the
       record is in ordinary casing more often than not. Replay the rule against every real case and read the list:
       the first replay left "Yang Jerry" as it was, because an unread cover falls
       back to the filer's own name and looked like a confirming spelling.
@@ -312,6 +315,10 @@ parser. Anything that does not map is either a new property (document it) or noi
       sources never contradict, and count them first: "Mc" + capital held in 26 of 26
       names (EDGAR's mixed-case records, Wikidata, signatures) and went in; "Mac" was 13
       "Mackenzie"/"Machado" against one "MacGregor" and stayed out (findings item 222).
+      And when a name arrives in capitals, look in the same document for the place that
+      writes it properly before reaching for a casing rule: the header's "WILDSTAR
+      PARTNERS LLC" stands as "WildStar Partners LLC" on the member's own cover page
+      (85 of 108 group members, findings item 188); a rule would have written "Wildstar".
 - [ ] **Before a register's name is rearranged, look for what the register itself adds to
       names.** EDGAR tags filer records — "ET AL" for the lead filer of a group, "/NY/",
       "CO/IL", "/ADR" — and a rule that moves the first word to the end moved the tag too:
@@ -2188,6 +2195,15 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       second person-name rule beside `sec_roster.match_owner`, which already did the job
       and found three rows more (findings item 220) — grep the helpers for "nickname",
       "surname", "same_" first.
+- [ ] **A lookup table of the world (nicknames, legal forms, country names) exists once.**
+      The duplicate-person scan and the scrapers each kept a nickname table: 51 short names
+      against 30, 27 only in the first ("Greg", "Rob", "Ed"), 6 only in the second, and
+      "Steve" and "Ted" pointing at different formal names. So a proxy's "Greg Abel" met no
+      reporting owner "ABEL GREGORY E" while the scan paired the two (findings item 224).
+      One table (`names.NICKNAMES`), one comparison (`same_given_name`); a short name of
+      several formal names lists each, and a caller that must name one person keeps its
+      own exactly-one rule. Before adding a table, grep for the first three entries you
+      would write.
 - [ ] **A writer is restructured against the database it leaves behind.** The edge
       writer `_write_owns_sec` (three outcomes: refresh this source's edge, take over
       another source's, create) was split on 2026-11-26. Its guard wrote real 13D/G

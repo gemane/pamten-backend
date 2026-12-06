@@ -63,6 +63,23 @@ def test_a_seat_is_not_given_on_a_guess(name, owners):
     assert match_owner(name, owners) is None
 
 
+def test_a_short_name_meets_its_owner_by_the_shared_table():
+    # findings item 224: "Greg" was in the duplicate scan's table only, so the
+    # proxy's "Greg Abel" met no owner "ABEL GREGORY E"
+    owners = [{"name": "ABEL GREGORY E", "cik": "1"}, {"name": "JURVETSON STEPHEN T", "cik": "2"}]
+    assert match_owner("Greg Abel", owners)["cik"] == "1"
+    assert match_owner("Steve Jurvetson", owners)["cik"] == "2"
+    assert match_owner("Gregory E. Abel", [{"name": "Abel Greg", "cik": "3"}])["cik"] == "3"
+
+
+def test_a_short_name_of_two_formal_names_names_neither_of_two_owners():
+    owners = [{"name": "SMITH STEPHEN", "cik": "1"}, {"name": "SMITH STEVEN", "cik": "2"}]
+    assert match_owner("Steve Smith", owners) is None
+    assert match_owner("Steven Smith", owners)["cik"] == "2"         # a formal name is itself only
+    assert match_owner("Steve R. Smith", [{"name": "SMITH STEPHEN A", "cik": "1"},
+                                          {"name": "SMITH STEVEN R", "cik": "2"}])["cik"] == "2"
+
+
 def test_father_and_son_are_told_apart_by_a_stated_suffix_only():
     assert match_owner("Thomas S. Murphy, Sr.", BERKSHIRE) is None        # EDGAR's row of the father carries none
     owners = [{"name": "MURPHY THOMAS S SR", "cik": "1", "type": "director"},
