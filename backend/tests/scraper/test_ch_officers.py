@@ -41,6 +41,10 @@ def test_nationalities_are_stored_as_the_other_sources_store_them(raw, nats):
     ("SMITH, Jane Mary", ("Jane Mary", "Smith", "Jane Mary Smith")),
     ("O'NEILL-SMITH, Dr John", ("John", "O'Neill-Smith", "John O'Neill-Smith")),
     ("VAN DER BERG, Anna", ("Anna", "Van Der Berg", "Anna Van Der Berg")),
+    ("MCKENNA, Judith", ("Judith", "McKenna", "Judith McKenna")),        # findings item 222
+    ("MCCARTHY-MCINERNEY, Stephen David", ("Stephen David", "McCarthy-McInerney", "Stephen David McCarthy-McInerney")),
+    ("MACKENZIE, Mark", ("Mark", "Mackenzie", "Mark Mackenzie")),        # "Mac" is not decided by capitals
+    ("Mckenna, Judith", ("Judith", "Mckenna", "Judith Mckenna")),        # the register's own mixed case stays
     ("de Souza, Maria", ("Maria", "de Souza", "Maria de Souza")),       # the register's own mixed case stays
     ("  KHAN,   Mr Imran  ", ("Imran", "Khan", "Imran Khan")),
     ("Jane Smith", ("Jane", "Smith", "Jane Smith")),                    # no comma: already in order

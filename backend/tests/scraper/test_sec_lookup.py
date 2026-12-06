@@ -40,6 +40,11 @@ class TestPersonRecordName:
         # EDGAR's state tag is no part of the name
         ("KEOUGH DONALD R /NY", "Donald R Keough"),
         ("KEOUGH DONALD R /NY/", "Donald R Keough"),
+        # a record in capitals gets its "Mc" capital back (item 222) …
+        ("MCCARTHY DANIEL J", "Daniel J McCarthy"),
+        ("MCANDREWS BRIAN P", "Brian P McAndrews"),
+        # … one in ordinary writing is EDGAR's spelling
+        ("Mckenna Judith J", "Judith J Mckenna"),
         ("", ""),
     ])
     def test_the_records_words_in_spoken_order(self, record, shown):

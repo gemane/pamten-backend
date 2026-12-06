@@ -308,6 +308,10 @@ parser. Anything that does not map is either a new property (document it) or noi
       And measure each idea before building it: for the co-filers (item 187) the
       signature gave 0 of 28 names and the name list alone was wrong once in four,
       while the record comparison was right 24 times in 25.
+      A casing rule for capitals is a guess; make only the guesses the properly written
+      sources never contradict, and count them first: "Mc" + capital held in 26 of 26
+      names (EDGAR's mixed-case records, Wikidata, signatures) and went in; "Mac" was 13
+      "Mackenzie"/"Machado" against one "MacGregor" and stayed out (findings item 222).
 - [ ] **Before a register's name is rearranged, look for what the register itself adds to
       names.** EDGAR tags filer records — "ET AL" for the lead filer of a group, "/NY/",
       "CO/IL", "/ADR" — and a rule that moves the first word to the end moved the tag too:

@@ -40,6 +40,23 @@ _NICKNAMES: dict[str, str] = {
 }
 
 
+_MC = _re.compile(r"\bMc([a-z])(?=[a-z]{2})")
+
+
+def restore_mc(cased: str) -> str:
+    """The capital a "Mc" surname lost when a name written wholly in capitals
+    was brought to ordinary casing: "Mckenna" → "McKenna", "Mccarthy" →
+    "McCarthy" (findings item 222). For such a name only — one a source
+    writes in ordinary casing is the source's spelling and is not touched.
+
+    Every source that writes names properly does so: all 20 "Mc" surnames in
+    EDGAR's mixed-case records sampled, the 3 on Wikidata, the 3 SEC persons a
+    signature spelt — none writes "Mcx". "Mac" is left alone: "Mackenzie",
+    "Machado", "Maciel" are the rule there (13 of dev's 14), "MacGregor" the
+    exception, and capitals do not say which."""
+    return _MC.sub(lambda m: "Mc" + m.group(1).upper(), cased)
+
+
 def _name_words(name: str) -> list[str]:
     """Strip punctuation and split into words."""
     return name.replace(".", "").replace(",", "").strip().split()

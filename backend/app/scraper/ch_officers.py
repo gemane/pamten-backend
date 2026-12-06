@@ -73,6 +73,8 @@ import time
 
 import httpx
 
+from app.scraper.names import restore_mc
+
 log = logging.getLogger(__name__)
 
 API = "https://api.company-information.service.gov.uk"
@@ -139,11 +141,12 @@ def officer_id(item: dict) -> str | None:
 
 
 def _name_case(part: str) -> str:
-    """An upper-case surname in name case: "O'NEILL-SMITH" → "O'Neill-Smith".
+    """An upper-case surname in name case: "O'NEILL-SMITH" → "O'Neill-Smith",
+    "MCKENNA" → "McKenna" (`names.restore_mc`, findings item 222).
     A part already in mixed case is the register's own spelling and is kept."""
     if part != part.upper():
         return part
-    return re.sub(r"[^\W\d_]+", lambda m: m.group(0).capitalize(), part)
+    return restore_mc(re.sub(r"[^\W\d_]+", lambda m: m.group(0).capitalize(), part))
 
 
 def has_title_part(raw: str | None) -> bool:

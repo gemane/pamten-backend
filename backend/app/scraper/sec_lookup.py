@@ -18,6 +18,7 @@ import httpx
 from app.scraper.mapper import (fold_apostrophes, name_key, strip_edgar_tag,
                                 strip_partnership_form, strip_trailing_forms, trailing_form)
 from app.scraper import sec_client
+from app.scraper.names import restore_mc
 
 log = logging.getLogger(__name__)
 MAX_PERSON_CANDIDATES = 5   # filers a person's name search returns, tried in turn
@@ -121,7 +122,9 @@ def person_record_name(record: str) -> str:
     casing (`holder_display_name`: "O'BRIEN" → "O'Brien", "III" kept). The
     state tag some records carry ("KEOUGH DONALD R /NY") is no part of a name."""
     name = re.sub(r"\s*/[A-Za-z]+/?(?=\s|$)", " ", record or "")
-    return surname_first_to_natural(holder_display_name(name))
+    shown = surname_first_to_natural(holder_display_name(name))
+    # a record in capitals lost its "Mc" capital on the way: "MCCARTHY" (item 222)
+    return shown if any(c.islower() for c in name) else restore_mc(shown)
 
 
 #: EDGAR's tags on a filer record that is not one person's bare name: "ET AL"
