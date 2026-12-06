@@ -947,6 +947,68 @@ def _own_spelling(filer_name: str, written: list[str]) -> str | None:
     return None
 
 
+def spelled_by_document(record: str, written: list[str]) -> str | None:
+    """A person's name as a document of their own spells it, or None when
+    none does — for every reader that has EDGAR's record of a filer and a
+    place where the filer wrote their name: the cover or signature of a
+    13D/G (`sec_13dg._shown_name`, findings item 184), the signature of a
+    Form 3/4 (`sec_insiders`, item 186).
+
+    The one name in ``written`` that is this person (`_own_spelling`), with
+    its periods, accents and inner capitals ("Brian P. McAndrews" for
+    MCANDREWS BRIAN P). Unless it drops an initial the record has ("Craig
+    Evans" for "Evans Craig E"): the initial is what tells a father from his
+    son, so the record's words stay, in the order they are spoken."""
+    own = _own_spelling(record, written)
+    if not own:
+        return None
+    if {w for w in _person_words(record) if len(w) == 1} <= set(_person_words(own)):
+        return sec_lookup.holder_display_name(own)
+    return sec_lookup.person_record_name(record)
+
+
+#: what stands around the owner's name in a Form 3/4 signature: "/s/ Rose Z.
+#: Pierson, Attorney-in-Fact for Donald J. Umpleby III", "Timothy Rodgers by
+#: POA from Elton C. Parker, Jr.", "/s/ By: Jennifer Neil For: Kenneth G St
+#: Romain", "Maria T. Zuber / Michael P. Lapp POA"
+_SIGNATURE_CUT = re.compile(
+    r"/\s*s\s*/|/|;|\bby\b:?|\bfor\b:?|\bfrom\b|\bas\b|\bunder\b|\bpursuant\s+to\b|\bon\s+behalf\s+of\b"
+    r"|\b(?:his|her|their|an?|the)\b|\battorney(?:[-\s]+in[-\s]+fact)?\b|\bpower\s+of\s+attorney\b|\bP\.?O\.?A\.?(?=\W|$)"
+    r"|\b(?:mr|mrs|ms|dr)\b\.?",
+    re.IGNORECASE)
+
+
+#: a period that ends the line, not a name: after a whole word ("… for Sandeep
+#: Reddy."), never after an initial or a suffix ("Sharps, Robert W.", "Jr.")
+_NOT_NAME_END = re.compile(r"(?<=[^\W\d_]{4})[.\s]+$")
+
+
+def signed_names(signature: str | None) -> list[str]:
+    """The names a Form 3/4 signature line holds, the signer's and the one
+    signed for — each as written, a ", Jr." kept, and also without what
+    follows a comma (", Attorney-in-Fact", ", By: …"). Which of them is the
+    reporting owner is not decided here: `spelled_by_document` takes the one
+    that is the record's person, and an attorney's name is nobody's spelling
+    but the attorney's."""
+    out: list[str] = []
+    for part in _SIGNATURE_CUT.split(signature or ""):
+        part = _NOT_NAME_END.sub("", part.strip(" ,:-").lstrip("."))
+        words = part.split()
+        if len(words) > 1 and words[0].endswith(",") and not _is_suffix(words[1]):
+            # "POA for Johnson, Kimberly H.": the comma says the surname comes
+            # first — the signature in the record's order is no spoken order
+            out.append(sec_lookup.surname_first_to_natural(part))
+            continue
+        for name in (part, _NOT_NAME_END.sub("", part.split(",")[0].strip(" :-"))):
+            if len(name.split()) >= 2 and name not in out:
+                out.append(name)
+    return out
+
+
+def _is_suffix(word: str) -> bool:
+    return word.strip(".,").lower() in sec_lookup._NAME_SUFFIXES
+
+
 #: Item 5 of a pre-2024 text cover, up to Item 6: "…ceased to be the
 #: beneficial owner of more than five percent…, check the following [X]."
 _ITEM5_TEXT = re.compile(r"Item\s*5\b.{0,80}?(?:5|five)\s*(?:%|percent)\s*or\s*less(.{0,700}?)Item\s*6\b",

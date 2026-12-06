@@ -61,6 +61,22 @@ def _looks_like_title(text: str) -> bool:
     return 0 < len(text) <= _TITLE_MAX and not _SENTENCE.search(text)
 
 
+def _owner_name(record: str, root) -> str:
+    """The reporting owner as the graph shows them (findings items 186, 195).
+
+    The form's own signature first, where it names the owner — "/s/ Rose Z.
+    Pierson, Attorney-in-Fact for Donald J. Umpleby III" for the record
+    "Umpleby III Donald J": the person's own spelling and order, by the test
+    the 13D/G reader uses (`sec_13dg_text.spelled_by_document`). A signature
+    that repeats the record word for word says the record is already in the
+    order it is spoken ("Sandeep Reddy", signed "… attorney in fact for
+    Sandeep Reddy" — turned, it was "Reddy Sandeep"). Else EDGAR's record,
+    its words moved and not respelt (`sec_lookup.person_record_name`)."""
+    written = [n for sig in root.findall(".//ownerSignature")
+               for n in sec_13dg_text.signed_names(sig.findtext("signatureName"))]
+    return sec_13dg_text.spelled_by_document(record, written) or sec_lookup.person_record_name(record)
+
+
 def _officer_role(title: str, remarks: str = "") -> str:
     """An officer's role from the title box — or, when the box says "See
     Remarks", from the remarks when they READ AS A TITLE and name a role we
@@ -172,7 +188,7 @@ def _parse_form34_xml(xml_text: str) -> dict | None:
     # around, "EMBRAER S.A." became "S.a Embraer", lost its legal form, and the
     # runner minted a Person with Embraer's CIK and a seat (findings item 21).
     raw_name = name_elem.text.strip()
-    name = raw_name if has_entity_suffix(raw_name) else sec_lookup._normalize_sec_name(raw_name)
+    name = raw_name if has_entity_suffix(raw_name) else _owner_name(raw_name, root)
     role = former_role or (_officer_role(officer_title, remarks) if is_officer else "Director")
     if is_officer and _SEE_REMARKS.match(officer_title) and _looks_like_title(remarks):
         officer_title = remarks                           # the title as the filer actually wrote it

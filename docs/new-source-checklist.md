@@ -298,7 +298,11 @@ parser. Anything that does not map is either a new property (document it) or noi
       reader stored it, and 70 of 169 person holders read "Icahn Carl C" (findings item
       184). Look for the document's own spelling first (a cover page, a signature) and
       match it as the same person — same full words, initials that do not contradict —
-      before applying a rule; replay the rule against every real case and read the list:
+      before applying a rule. And give every reader of the source the same function: the
+      13D/G reader got this one, the Form 3/4 reader kept its own that capitalised every
+      word, and 122 people read "Mcallister", "O'toole", "Iii Donald J Umpleby" until the
+      two shared it (findings item 186). Move a record's words, never respell them — the
+      record is in ordinary casing more often than not. Replay the rule against every real case and read the list:
       the first replay left "Yang Jerry" as it was, because an unread cover falls
       back to the filer's own name and looked like a confirming spelling.
       And measure each idea before building it: for the co-filers (item 187) the

@@ -357,7 +357,7 @@ def roster_insiders(cik: str, executives: list[dict], submissions: dict | None =
             continue                      # an officer then, or gone: not a seat the proxy's row proves
         if not own and not is_outside_director(owner["type"]):
             continue                      # a 5 % holder or an officer
-        record = {"name": sec_lookup._normalize_sec_name(" ".join(_owner_bag(owner["name"])[0])),
+        record = {"name": sec_lookup.person_record_name(owner["name"]),
                   "role": "Director", "title": "", "person_cik": owner["cik"], "former": False,
                   "issuer_cik": sec_client._cik10(cik), "document_type": None, "period_of_report": None,
                   "source_url": filing["url"], "source_date": filing["date"], "since": None}

@@ -1109,6 +1109,55 @@ class TestThePersonAsTheDocumentWritesThem:
         assert _own_spelling(filer, written) is None
 
 
+class TestANameAsItsDocumentSpellsIt:
+    """The record of a filer beside the names a document of theirs holds —
+    shared by the 13D/G and the Form 3/4 reader (findings items 184, 186, 195)."""
+
+    @pytest.mark.parametrize("signature, names", [
+        ("/s/ Rose Z. Pierson, Attorney-in-Fact for Donald J. Umpleby III",
+         ["Rose Z. Pierson", "Donald J. Umpleby III"]),
+        ("Timothy Rodgers by POA from Elton C. Parker, Jr.",
+         ["Timothy Rodgers", "Elton C. Parker, Jr.", "Elton C. Parker"]),
+        ("/s/ By: Jennifer Neil For: Kenneth G St Romain", ["Jennifer Neil", "Kenneth G St Romain"]),
+        ("Maria T. Zuber / Michael P. Lapp POA", ["Maria T. Zuber", "Michael P. Lapp"]),
+        ("Wayne M. Hewett, by Meghan Daly, as Attorney-in-Fact", ["Wayne M. Hewett", "Meghan Daly"]),
+        ("/s/ Florence J. Iacono, attorney-in-fact for Mr. Hunt", ["Florence J. Iacono"]),
+        ("/s/ Joseph W. Clementz, as attorney in fact for Sandeep Reddy.", ["Joseph W. Clementz", "Sandeep Reddy"]),
+        # a comma after the first word: the surname comes first
+        ("Cheryl L. Emory, Assistant Corporate Secretary, POA for Sharps, Robert W.",
+         ["Cheryl L. Emory, Assistant Corporate Secretary", "Cheryl L. Emory", "Robert W. Sharps"]),
+        ("/S/ ERNESTO CARLOS LEYVA PEDROSA, ATTORNEY-IN-FACT", ["ERNESTO CARLOS LEYVA PEDROSA"]),
+        ("", []), (None, []),
+    ])
+    def test_the_names_of_a_signature_line(self, signature, names):
+        from app.scraper.sec_13dg_text import signed_names
+        assert signed_names(signature) == names
+
+    @pytest.mark.parametrize("record, written, shown", [
+        ("MCANDREWS BRIAN P", ["Amanda Schwarzenbart", "Brian P. McAndrews"], "Brian P. McAndrews"),
+        ("Umpleby III Donald J", ["Rose Z. Pierson", "Donald J. Umpleby III"], "Donald J. Umpleby III"),
+        ("Parker, Jr. Elton C.", ["Timothy Rodgers", "Elton C. Parker, Jr.", "Elton C. Parker"], "Elton C. Parker, Jr."),
+        ("de Oliveira Maia Rachel", ["Rachel de Oliveira Maia"], "Rachel de Oliveira Maia"),
+        # the record repeated word for word: it is in spoken order already
+        ("Sandeep Reddy", ["Joseph W. Clementz", "Sandeep Reddy"], "Sandeep Reddy"),
+        # the document drops the record's initial: the record's words, turned
+        ("Evans Craig E", ["Craig Evans"], "Craig E Evans"),
+    ])
+    def test_the_document_spells_the_person(self, record, written, shown):
+        from app.scraper.sec_13dg_text import spelled_by_document
+        assert spelled_by_document(record, written) == shown
+
+    @pytest.mark.parametrize("record, written", [
+        ("Daniel K Weiss", ["Jeffrey H. Jackson"]),            # the attorney's name is nobody's spelling but his
+        ("McGraner Matt", ["Paul Richards", "Matthew R. McGraner"]),
+        ("SMITH JOHN A", ["John B. Smith"]),
+        ("COOK TIMOTHY D", []),
+    ])
+    def test_no_spelling_where_the_document_names_somebody_else(self, record, written):
+        from app.scraper.sec_13dg_text import spelled_by_document
+        assert spelled_by_document(record, written) is None
+
+
 class TestAHeaderMembersOwnCoverPage:
     """Findings item 185. The submission header names a group's co-filers and
     nothing else, so the shape of the name decided who is a human being:

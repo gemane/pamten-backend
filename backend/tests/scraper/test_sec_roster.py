@@ -176,7 +176,7 @@ def test_a_joint_form_3_dates_the_seat_and_the_owner_list_names_the_person():
          patch.object(sec_roster, "issuer_owners", return_value=owners):
         out = roster_insiders("0001042893", [], {"cik": "1042893"})
     assert [(r["name"], r["person_cik"], r["role"], r["since"], r["source_url"]) for r in out] == \
-        [("William P Donnell", "0002026040", "Director", "2024-09-06", "https://www.sec.gov/joint-index.htm")]
+        [("William P. Donnell", "0002026040", "Director", "2024-09-06", "https://www.sec.gov/joint-index.htm")]
 
 
 @pytest.mark.parametrize("change", [{"role": "CFO"}, {"former": True}])

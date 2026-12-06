@@ -2,6 +2,7 @@
 window, an insider's holding, departures from 8-K Item 5.02.
 
 Part of test_sec_edgar.py until 2026-11-25, when sec_edgar.py was split into modules."""
+import pytest
 import textwrap
 from unittest.mock import patch
 
@@ -526,6 +527,29 @@ class TestRoleDatesFromForm3:
                                           period="2026-03-31"))
         assert out and out["former"] is True and out["role"] == "CFO"
         assert out["period_of_report"] == "2026-03-31"
+
+    @pytest.mark.parametrize("record, signature, shown", [
+        # findings item 186: EDGAR's words, moved and not respelt …
+        ("McAllister Kevin Gregory", "", "Kevin Gregory McAllister"),
+        ("Hunt James W III", "/s/ Florence J. Iacono, attorney-in-fact for Mr. Hunt", "James W Hunt III"),
+        ("Lee Irene Yun-Lien", "/s/ Jen-Chau Huang, as attorney-in-fact", "Irene Yun-Lien Lee"),
+        # … and the signature's spelling where it names the owner
+        ("MCANDREWS BRIAN P", "/s/ Amanda Schwarzenbart, Attorney-in-fact for Brian P. McAndrews", "Brian P. McAndrews"),
+        ("Umpleby III Donald J", "/s/ Rose Z. Pierson, Attorney-in-Fact for Donald J. Umpleby III", "Donald J. Umpleby III"),
+        ("PHILLIPS MARGAIN Guadalupe", "/s/ Guadalupe Phillips Margain", "Guadalupe Phillips Margain"),
+        # findings item 195: a record in spoken order, where the signature says so
+        ("Sandeep Reddy", "/s/ Joseph W. Clementz, as attorney in fact for Sandeep Reddy", "Sandeep Reddy"),
+        ("Robert W. Sharps", "Cheryl L. Emory, Assistant Corporate Secretary, POA for Sharps, Robert W.", "Robert W. Sharps"),
+        # a surname-first signature leaves a surname-first record to be turned
+        ("JOHNSON KIMBERLY H", "Cheryl L. Emory, Assistant Corporate Secretary, POA for Johnson, Kimberly H.", "Kimberly H. Johnson"),
+        # only the attorney signs: the order is not known and the record is turned (item 195, open)
+        ("Daniel K Weiss", "/s/ Jeffrey H. Jackson, Attorney-in-Fact", "K Weiss Daniel"),
+    ])
+    def test_the_owner_is_named_as_the_form_and_the_record_write_them(self, record, signature, shown):
+        xml = self._xml(record).replace("</ownershipDocument>",
+                                        f"<ownerSignature><signatureName>{signature}</signatureName>"
+                                        f"</ownerSignature></ownershipDocument>")
+        assert _parse_form34_xml(xml)["name"] == shown
 
     def test_a_company_keeps_its_name_as_filed(self):
         # Embraer files Form 4s as a director of Eve Holding. Turned around as

@@ -321,14 +321,11 @@ def _shown_name(inv: dict, st: "_Statement") -> str:
     # how the person writes it.
     written = [n for n in (st.signatures if inv.get("xml") else st.names)
                if sec_13dg_text._person_words(n) != words]
-    own = sec_13dg_text._own_spelling(raw, written)
-    if own:
-        # the document's spelling — unless it drops an initial the record
-        # has ("Craig Evans" for "Evans Craig E"): the initial is what tells
-        # a father from his son, so the record's words stay, in its order
-        if {w for w in words if len(w) == 1} <= set(sec_13dg_text._person_words(own)):
-            return sec_lookup.holder_display_name(own)
-        return sec_lookup.surname_first_to_natural(name)
+    # the document's spelling, where it has one (shared with the Form 3/4
+    # reader: `sec_13dg_text.spelled_by_document`)
+    spelled = sec_13dg_text.spelled_by_document(raw, written)
+    if spelled:
+        return spelled
     if not st.is_individual:
         return name
     if inv.get("xml"):
