@@ -327,7 +327,10 @@ def _valid_cusip(raw: str | None) -> str | None:
     it; the real nine-character one appears in 10,000) — malformed values are
     dropped at the row, like normalize_lei does for LEIs."""
     c = (raw or "").strip().upper()
-    return c if len(c) == 9 and c.isalnum() else None
+    # ... and nine zeros stand for "no CUSIP" (findings item 227): a node that
+    # knew them would be given every filer's placeholder rows
+    from app.scraper.gleif_isin import PLACEHOLDER_CUSIP
+    return c if len(c) == 9 and c.isalnum() and c != PLACEHOLDER_CUSIP else None
 
 
 #: A 13F row's `titleOfClass` that names a depositary receipt: "SPONSORED ADS",

@@ -449,6 +449,12 @@ parser. Anything that does not map is either a new property (document it) or noi
       CIK depended on the order (findings item 175: Utah Medical Products became "Orion Group
       Holdings" between two rebuilds). Group the plan by the id it hands out, and ask the
       graph again at the write.
+- [ ] **A checksum says a value is well formed, not that it is a value.** The placeholder
+      a filer types for "none" can pass it: nine zeros are a CUSIP with a right check digit,
+      nine of 4,871 covers state them, and four unrelated companies shared that "security"
+      (findings item 227). Look at the most frequent values a new field takes before
+      trusting its validator — and refuse exactly what was seen: real CUSIPs begin with
+      zeros, so only the code of zeros alone went out.
 - [ ] **A value typed by a third party is kept with who typed it, and "first read wins" is
       named as what it is: the order of reading.** A 13D/G cover's CUSIP is typed by the
       holder; the issuer's node took the first one read, and one filer's typo gave Orion

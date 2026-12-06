@@ -1611,7 +1611,10 @@ The rules the implementation lives by (`fetch_13f_holders` / `run_sec_13f`):
   the last was never read, so no 13D gave its issuer a CUSIP) and older
   text/HTML covers ("CUSIP No. 46435G508", "00507V109 (CUSIP Number)", spaced
   "82968B 10 3"). Only nine characters with a right check digit count: a typo
-  would hand the securities bridge another issuer's ISIN. Before, only the
+  would hand the securities bridge another issuer's ISIN. Nine zeros are refused too, by
+  this check and by the 13F reader's own: filers type them where an issuer has no CUSIP,
+  their check digit is right, and four unrelated dev nodes carried them as their security
+  (`gleif_isin.PLACEHOLDER_CUSIP`, findings item 227). Before, only the
   issuer's own XML schedules did — 75 of dev's 1,117 13D/G subjects carried
   one. Guard (80 of BlackRock's 2024 .txt covers, whose file names are the
   issuer's ISIN): 78 agree, the other two are what the cover itself states. One company legitimately

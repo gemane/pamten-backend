@@ -45,6 +45,16 @@ class TestIdentifiers:
         # a wrong check digit or length is no security: an ISIN from it could name another issuer
         assert gi.cusip_valid(bad) is False and gi.us_isin(bad) is None
 
+    def test_nine_zeros_are_no_security(self):
+        # findings item 227: typed where an issuer has no CUSIP; its check digit is right
+        assert gi.cusip_valid("000000000") is False and gi.us_isin("000000000") is None
+        assert gi.cusip_valid(" 000000000 ") is False
+
+    @pytest.mark.parametrize("real", ["000360206", "00081T108", "000375204", "02005N100", "000000018"])
+    def test_zeros_inside_a_cusip_are_not_the_placeholder(self, real):
+        # only the code that consists of zeros alone (the user, 2026-12-06)
+        assert gi.cusip_valid(real) is True
+
     def test_lower_case_is_read(self):
         assert gi.us_isin("92204q103") == "US92204Q1031"
 
