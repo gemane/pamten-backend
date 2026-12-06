@@ -827,3 +827,19 @@ class TestACoFilerIsNamedAsTheNameIsSpoken:
         assert [m["name"] for m in st.group_members] == ["Justus Parmar"]
         # the statement's own list of reporting persons is the filing's spelling
         assert "Parmar Justus" in st.names
+
+    @pytest.mark.parametrize("typed, code, shown", [
+        ("PARMAR JUSTUS", "IN", "Justus Parmar"),        # turned by the record, then a name's casing (item 188)
+        ("JUSTUS PARMAR", "IN", "Justus Parmar"),
+        ("PARMAR HOLDINGS", "CO", "PARMAR HOLDINGS"),     # a company stays as its filer typed it
+    ])
+    def test_a_person_typed_in_capitals_gets_a_names_casing(self, monkeypatch, typed, code, shown):
+        from app.scraper import sec_13dg, sec_13dg_xml, sec_filer, sec_names
+        xml = sec_13dg_xml._parse_13dg_xml(_fixture("13d_tactical.xml"))
+        filer, member = xml["persons"]
+        member.update({"cik": "0001999999", "name": typed, "type_code": code})
+        monkeypatch.setattr(sec_names, "lists_exactly", lambda n: True)
+        monkeypatch.setattr(sec_filer, "fetch_filer_name", lambda c: "PARMAR JUSTUS")
+        st = sec_13dg._read_structured({"xml": xml, "person": filer, "investor_name": filer["name"]},
+                                       "Tactical", "0002041208", ["Tactical"])
+        assert [m["name"] for m in st.group_members] == [shown]

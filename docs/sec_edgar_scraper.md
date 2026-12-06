@@ -551,6 +551,18 @@ Two traps worth naming:
   Carmignac Gestion were Persons (findings item 185). `_TYPE_CODED` reads the box,
   `_reporter_type_code` hands the code on. Of dev's 1,577 cover-read statements the type
   of 530 more is read now (493 companies, 37 people); none read before changed.
+* **A group member is spelt as its own cover page spells it.** The submission header
+  writes every co-filer in capitals ("ABIGAIL BENNETT", "RSS BUSINESS HOLDINGS LP",
+  "WILDSTAR PARTNERS LLC"); the member's own cover page writes "Abigail Bennett", "RSS
+  Business Holdings LP", "WildStar Partners LLC". `_type_members_from_covers` takes the
+  page's spelling when every word is the same (findings item 188) — 85 of the 108 header
+  members behind dev's groups. No casing rule is applied to a company: it would write
+  "Rss" and "Wildstar", and a company no page spells stays as the header has it ("IPH GP
+  LLC", "JSC COALMETBANK"). A **person** still in capitals — the filer said IN — gets a
+  name's ordinary casing (`shown_member_name`, the filer's own rule
+  `holder_display_name`): a header person without a page, and a structured schedule's
+  block typed in capitals ("DAMIAN BEAUCHAMP" → "Damian Beauchamp"). The casing only: the
+  order of a member's words is `_member_name`'s (item 187).
 * **IN beside an entity code decides nothing.** "IA, IN" on the one cover page Austin W.
   Marxe and David M. Greenhouse share speaks of two reporting persons, and the filer
   record is both names. `_individual_by_code` returns `None` for such a box, as for `HC`
