@@ -178,6 +178,9 @@ def test_claim_props_knows_every_fact_a_claim_should_record():
         # our division of the holder's count by the ISSUER's cover counts, not
         # the holder's statement (edge_schema.COMPANY_SHARE)
         "company_percent", "company_shares", "company_as_of",
+        # the cover's word about the ISSUER's security, kept as evidence for
+        # the issuer node's `cusip` — not a fact of this holding (findings item 178)
+        "cover_cusip",
     }
     missing = factual - claim_fields
     assert not missing, (f"claim_props lacks {sorted(missing)} — a claim that "

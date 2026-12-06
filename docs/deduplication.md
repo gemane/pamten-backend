@@ -1236,7 +1236,10 @@ bridge asks the current issuer of a security). Per node with CUSIPs and no LEI:
   folded into one node, and the surviving CIK and name changed between rebuilds (findings
   item 175, 2026-11-30 — Orion Group Holdings carrying Utah Medical Products' CUSIP, SLM Corp
   and Navient Holdings, the old and the new Biglari Holdings; 6 of dev's 556 rows). The
-  security says one of the pair is the LEI's company, not which;
+  security says one of the pair is the LEI's company, not which — unless the 13D/G covers
+  do: the registrant for whom more holders' statements name that security (`cover_cusip` on
+  the OWNS edges, `_holders_stating`) keeps the claim, and only the other is reported
+  (findings item 178: a company whose one statement carries another company's CUSIP);
 - **the LEI's node and the filer own one another** — an OWNS edge, live or ended, either way
   (`maintenance.one_owns_the_other`) → a parent and its subsidiary: reported, never joined,
   and asked again at the write. A predecessor's retired security names the predecessor:

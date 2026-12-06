@@ -31,6 +31,7 @@ _SAMPLE = {
     "direct_or_indirect": "direct", "psc_self_link": "/company/1/psc/2",
     "share_class": "Ordinary Shares", "shares": 159121937,
     "shares_outstanding": 1975847422, "denominator_date": "2026-05-15", "event_date": "2025-02-05",
+    "cover_cusip": "037833100",
     "voting_shares": 1020598157,
     "stale": True, "stale_since": "2026-06-30", "stale_reason": "13f_not_confirmed",
     "stale_source_url": "https://www.sec.gov/Archives/edgar/data/1/0002/ex21.htm",

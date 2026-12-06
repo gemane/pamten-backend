@@ -52,6 +52,12 @@ OWNS_PROPS: tuple = (
     # event". The count and the percentage are true AS OF this day; the filing
     # date (source_date) is when it was said, often weeks later.
     "event_date",
+    # The issuer's CUSIP as THIS statement's cover states it (13D/G). The
+    # evidence behind the issuer node's `cusip`: one filer's cover can name
+    # another company's security (findings item 178), so the node takes what
+    # its statements state together (`runner_sec.settle_cover_cusip`) and the
+    # securities bridge counts them when two registrants claim one security.
+    "cover_cusip",
     "voting_shares",
     "stale",
     # WHY the edge is dimmed and SINCE WHEN — the evidence behind `stale`, so

@@ -449,6 +449,15 @@ parser. Anything that does not map is either a new property (document it) or noi
       CIK depended on the order (findings item 175: Utah Medical Products became "Orion Group
       Holdings" between two rebuilds). Group the plan by the id it hands out, and ask the
       graph again at the write.
+- [ ] **A value typed by a third party is kept with who typed it, and "first read wins" is
+      named as what it is: the order of reading.** A 13D/G cover's CUSIP is typed by the
+      holder; the issuer's node took the first one read, and one filer's typo gave Orion
+      Group Holdings another company's security (findings item 178). Keep the value on the
+      statement's own edge, so the node can be judged against all of them. And measure a
+      replacement rule against what consumes the value before choosing it: against GLEIF's
+      mapping file "most holders" gained 18 links and lost 7, "the newest statement" kept
+      the typo, and the rule that went in changes a node only on evidence that its code is
+      another company's — one node of 1,213.
 - [ ] **A coded field may be written out in words on older documents — read both before a
       fallback guesses.** The 13D/G cover's "type of reporting person" is a code (IA, CO, IN)
       on most filings and the code's meaning ("Investment Adviser") on some; the reader knew

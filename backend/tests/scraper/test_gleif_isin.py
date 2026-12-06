@@ -104,13 +104,15 @@ class TestTheFile:
         assert dl.call_count == 0
 
 
-def _plan(mapping, nodes, holders, kept=frozenset(), owners=()):
+def _plan(mapping, nodes, holders, kept=frozenset(), owners=(), stating=None):
     """`plan` over fake nodes; ``holders``: LEI → the rows `SELECT … WHERE lei_id` answers;
-    ``owners``: the pairs an OWNS edge joins."""
+    ``owners``: the pairs an OWNS edge joins; ``stating``: node id → how many holders'
+    13D/G covers state the node's security."""
     def sql(q, params=None):
         assert "lei_id = :l" in q
         return holders.get(params["l"], [])
     with patch.object(gi, "_nodes_with_cusips", return_value=nodes), \
+         patch.object(gi, "_holders_stating", side_effect=lambda node, cusip: (stating or {}).get(node, 0)), \
          patch("app.db.arcadedb.run_sql", side_effect=sql), \
          patch("app.scraper.maintenance.one_owns_the_other",
                side_effect=lambda a, b: frozenset((a, b)) in {frozenset(o) for o in owners}):
@@ -168,6 +170,26 @@ class TestThePlan:
         assert sorted(c["why"] for c in p.contradictions) == [
             f"CIK 0000000002 claims LEI {SIRIUS_LEI} too", f"CIK 0000908937 claims LEI {SIRIUS_LEI} too"]
         assert p.counts()["contradictions"] == 2
+
+    def test_the_registrant_more_holders_covers_name_keeps_the_claim(self, mapping):
+        # findings item 178: Utah Medical's CUSIP stands on five holders' covers, and on
+        # Orion's node through one filer's typo
+        rival = {**self.SIRIUS, "id": "sec:0000000002", "name": "ANOTHER FILER", "sec_cik": "0000000002"}
+        p = _plan(mapping, [self.SIRIUS, rival], {}, stating={"sec:0000908937": 5, "sec:0000000002": 1})
+        assert [a["id"] for a in p.attaches] == ["sec:0000908937"]
+        [c] = p.contradictions
+        assert c["id"] == "sec:0000000002" and c["why"].endswith("name its security (5 against 1)")
+
+    def test_rivals_whose_covers_say_the_same_are_both_refused(self, mapping):
+        rival = {**self.SIRIUS, "id": "sec:0000000002", "name": "ANOTHER FILER", "sec_cik": "0000000002"}
+        p = _plan(mapping, [self.SIRIUS, rival], {}, stating={"sec:0000908937": 2, "sec:0000000002": 2})
+        assert p.attaches == [] and len(p.contradictions) == 2
+
+    def test_of_three_rivals_only_the_one_ahead_of_every_other_keeps_it(self, mapping):
+        b = {**self.SIRIUS, "id": "sec:0000000002", "sec_cik": "0000000002"}
+        c = {**self.SIRIUS, "id": "sec:0000000003", "sec_cik": "0000000003"}
+        p = _plan(mapping, [self.SIRIUS, b, c], {}, stating={"sec:0000908937": 1, "sec:0000000002": 3, "sec:0000000003": 2})
+        assert [a["id"] for a in p.attaches] == ["sec:0000000002"] and len(p.contradictions) == 2
 
     def test_two_filers_joining_one_lei_node_are_both_a_contradiction(self, mapping):
         rival = {**self.SIRIUS, "id": "sec:0000000002", "name": "ANOTHER FILER", "sec_cik": "0000000002"}

@@ -1032,7 +1032,6 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
             headquarters=fetch_filer_headquarters(h["subject_cik"]) if h.get("subject_cik") else None,
             website=fetch_filer_website(h["subject_cik"]) if h.get("subject_cik") else None)
         runner_sec._record_sec_industry(subject_id, h.get("subject_cik"), source_id)
-        runner_sec._keep_cover_cusip(subject_id, h.get("subject_cusip"))
         runner._upsert_owns_sec(
             owner_id=filer_id, owned_id=subject_id, source_id=source_id,
             read_from=h.get("read_from"),  # XML `field` or old cover `form` (item 44)
@@ -1049,6 +1048,9 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
             since_date=h.get("since"), since_basis=h.get("since_basis"),
             final_report=h.get("final_report"),     # the filer's last report (item 35)
         )
+        # after the edge: the statement's CUSIP is kept on it (findings item 178)
+        runner_sec._keep_cover_cusip(subject_id, h.get("subject_cusip"), owner_id=filer_id,
+                                     source_url=h.get("source_url"))
         written += 1
         if h.get("until"):
             closed += 1
