@@ -36,6 +36,9 @@ class TestCoverCusip:
         ("46435G50", None),                  # eight characters
         ("0846707021", None),                # ten
         ("See Item 3", None),
+        ("000000000", None),                 # "no CUSIP", typed for an unlisted fund (item 227)
+        ("000 000 000", None),
+        ("000360206", "000360206"),          # a real CUSIP begins with zeros
         ("", None),
         (None, None),
     ])

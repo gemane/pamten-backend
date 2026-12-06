@@ -71,12 +71,22 @@ def _char_value(c: str) -> int:
     return {"*": 36, "@": 37, "#": 38}[c]
 
 
+#: What a filer types where an issuer has no CUSIP — an unlisted fund's shares
+#: mostly. Its check digit is right, so the check alone let it through: nine of
+#: dev's 4,871 13D/G covers state it, and four unrelated companies carried it as
+#: their security (findings item 227). Only this code: real CUSIPs begin with
+#: zeros ("000360206"), and no other code of one repeated character passes the
+#: check digit.
+PLACEHOLDER_CUSIP = "000000000"
+
+
 def cusip_valid(cusip: str | None) -> bool:
     """A nine-character CUSIP whose check digit is right — a 13F table's
     typo or a truncated value is no security, and an ISIN derived from it
-    could name another issuer."""
+    could name another issuer. Nine zeros are no security either
+    (`PLACEHOLDER_CUSIP`)."""
     c = (cusip or "").strip().upper()
-    if not _CUSIP.match(c):
+    if not _CUSIP.match(c) or c == PLACEHOLDER_CUSIP:
         return False
     total = 0
     for i, ch in enumerate(c[:8]):

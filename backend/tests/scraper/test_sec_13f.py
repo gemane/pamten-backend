@@ -72,6 +72,8 @@ class TestCusipValidation:
         assert _valid_cusip("58733R10") is None      # eight
         assert _valid_cusip("58733R1-2") is None     # punctuation
         assert _valid_cusip(None) is None
+        assert _valid_cusip("000000000") is None     # "no CUSIP" (findings item 227)
+        assert _valid_cusip("000360206") == "000360206"
 
 
 class TestPriorityFilers:
