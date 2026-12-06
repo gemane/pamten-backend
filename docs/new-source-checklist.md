@@ -304,7 +304,9 @@ parser. Anything that does not map is either a new property (document it) or noi
       two shared it (findings item 186). A shared function still has to fit what it is
       given: the company's casing rule, reused for people, kept "XI" as a numeral and
       "NA" as a legal form — "Jinping XI", "NA Li" (item 223). Feed a reused rule the
-      other kind's edge cases before trusting it. Move a record's words, never respell them — the
+      other kind's edge cases before trusting it. And when the fitting function arrives, grep
+      for every caller of the old one: two PRs open side by side left a group member marked
+      as an individual on the company rule (item 225). Move a record's words, never respell them — the
       record is in ordinary casing more often than not. Replay the rule against every real case and read the list:
       the first replay left "Yang Jerry" as it was, because an unread cover falls
       back to the filer's own name and looked like a confirming spelling.

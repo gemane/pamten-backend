@@ -559,8 +559,9 @@ Two traps worth naming:
   members behind dev's groups. No casing rule is applied to a company: it would write
   "Rss" and "Wildstar", and a company no page spells stays as the header has it ("IPH GP
   LLC", "JSC COALMETBANK"). A **person** still in capitals — the filer said IN — gets a
-  name's ordinary casing (`shown_member_name`, the filer's own rule
-  `holder_display_name`): a header person without a page, and a structured schedule's
+  name's ordinary casing (`shown_member_name`, by the person rule
+  `person_display_name` — the company rule would keep "XI" and "SA" in capitals, findings
+  item 225): a header person without a page, and a structured schedule's
   block typed in capitals ("DAMIAN BEAUCHAMP" → "Damian Beauchamp"). The casing only: the
   order of a member's words is `_member_name`'s (item 187).
 * **IN beside an entity code decides nothing.** "IA, IN" on the one cover page Austin W.
