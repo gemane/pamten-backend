@@ -2184,6 +2184,15 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       second person-name rule beside `sec_roster.match_owner`, which already did the job
       and found three rows more (findings item 220) — grep the helpers for "nickname",
       "surname", "same_" first.
+- [ ] **A lookup table of the world (nicknames, legal forms, country names) exists once.**
+      The duplicate-person scan and the scrapers each kept a nickname table: 51 short names
+      against 30, 27 only in the first ("Greg", "Rob", "Ed"), 6 only in the second, and
+      "Steve" and "Ted" pointing at different formal names. So a proxy's "Greg Abel" met no
+      reporting owner "ABEL GREGORY E" while the scan paired the two (findings item 224).
+      One table (`names.NICKNAMES`), one comparison (`same_given_name`); a short name of
+      several formal names lists each, and a caller that must name one person keeps its
+      own exactly-one rule. Before adding a table, grep for the first three entries you
+      would write.
 - [ ] **A writer is restructured against the database it leaves behind.** The edge
       writer `_write_owns_sec` (three outcomes: refresh this source's edge, take over
       another source's, create) was split on 2026-11-26. Its guard wrote real 13D/G

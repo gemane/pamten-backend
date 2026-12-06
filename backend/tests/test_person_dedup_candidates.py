@@ -69,3 +69,11 @@ def test_the_pattern_carries_only_letters_and_digits(sql):
     # the LIKE wildcards cannot come from a name: punctuation splits words
     persons._fulltext_name_candidates("Shaquille O'Neal_%")
     assert (sql[0]["q"], sql[0]["pat"]) == ("neal", "%shaquille%")
+
+
+def test_given_names_compare_by_the_shared_nickname_table():
+    # findings item 224: the scan had a table of its own; "Ken" was only in the scrapers'
+    from app.routers.persons import _first_compatible
+    assert _first_compatible("Peggy", "Margaret") and _first_compatible("Hank", "Henry")
+    assert _first_compatible("Sue", "Susan") and _first_compatible("Ted", "Edward")
+    assert not _first_compatible("Hank", "Margaret")

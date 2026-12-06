@@ -2133,7 +2133,9 @@ window's shape, so the seat writer, the claims and the departures pass take
 them as they are.
 
 **The name match is strict** (`match_owner`): the surname and the first name —
-or a nickname of it ("Joe Gebbia" ~ Gebbia Joseph), or initials for the given
+or a nickname of it ("Joe Gebbia" ~ Gebbia Joseph; the table is `names.NICKNAMES`,
+shared with the duplicate-person scan, and a short name of two formal names — "Steve" —
+meets either, so two such owners leave it undecided; findings item 224), or initials for the given
 names ("JB Straubel" ~ Straubel Jeffrey B) — never a surname alone and never a
 shared first letter. Where father and son are both owners (MURPHY THOMAS S and
 MURPHY THOMAS S JR) only a suffix the proxy states decides; a middle initial

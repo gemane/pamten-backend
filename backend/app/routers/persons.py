@@ -8,6 +8,7 @@ from app.db.arcadedb import run_sql
 from app.merged_ids import record_merge, resolve_current_id
 from app.claims import migrate_claims
 from app.scraper.edge_schema import OWNS_PROPS, RELATED_TO_PROPS, ROLE_PROPS
+from app.scraper.names import same_given_name
 from collections import defaultdict
 from datetime import datetime, timezone
 from itertools import combinations
@@ -17,26 +18,6 @@ import uuid
 router = APIRouter(prefix="/persons", tags=["Persons"])
 
 _HONORIFICS = {"mr", "mrs", "ms", "miss", "dr", "sir", "prof", "mx", "madam", "hon", "rev"}
-
-# Common given-name ↔ legal-name pairs, so "Bob Smith" links to "Robert Smith".
-# Deliberately small; the same-initial + fuzzy check below catches spelling
-# variants (Larry/Laurence) that a static map can't enumerate.
-_NICKNAMES = {
-    "bob": "robert", "bobby": "robert", "rob": "robert", "bill": "william",
-    "billy": "william", "will": "william", "dick": "richard", "rick": "richard",
-    "rich": "richard", "jim": "james", "jimmy": "james", "joe": "joseph",
-    "joey": "joseph", "larry": "lawrence", "tom": "thomas", "tommy": "thomas",
-    "tony": "anthony", "mike": "michael", "mickey": "michael", "dave": "david",
-    "steve": "stephen", "chris": "christopher", "ed": "edward", "eddie": "edward",
-    "ted": "theodore", "fred": "frederick", "gene": "eugene", "hank": "henry",
-    "jack": "john", "johnny": "john", "sam": "samuel", "ben": "benjamin",
-    "dan": "daniel", "danny": "daniel", "matt": "matthew", "nick": "nicholas",
-    "greg": "gregory", "jeff": "jeffrey", "ron": "ronald", "don": "donald",
-    "andy": "andrew", "charlie": "charles", "chuck": "charles", "al": "albert",
-    "betty": "elizabeth", "liz": "elizabeth", "beth": "elizabeth", "kate": "katherine",
-    "katie": "katherine", "peggy": "margaret", "meg": "margaret",
-}
-
 
 def _name_key(full_name: str | None) -> tuple:
     """Order/case/honorific-insensitive token set — 'Page Lawrence' == 'Lawrence Page'.
@@ -119,7 +100,7 @@ def _first_compatible(a: str | None, b: str | None) -> bool:
         return False
     if a == b:
         return True
-    if _NICKNAMES.get(a, a) == _NICKNAMES.get(b, b):     # Bob ↔ Robert (cross-initial)
+    if same_given_name(a, b):                            # Bob ↔ Robert (cross-initial)
         return True
     if a.startswith(b) or b.startswith(a):               # Dave ↔ David, Ed ↔ Edward
         return True
