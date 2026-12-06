@@ -369,7 +369,7 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
     "OWNS": (
         "ownership_type", "since", "until", "until_reason", "source_id", "source_url",
         "source_date", "last_scraped_at", "direct_or_indirect", "psc_self_link", "share_class",
-        "denominator_date", "event_date", "stale_since", "stale_reason", "stale_source_url",
+        "denominator_date", "event_date", "cover_cusip", "stale_since", "stale_reason", "stale_source_url",
         "ultimate_since", "ultimate_until", "validation_sources",
         "validation_documents", "filing_type", "since_basis", "since_source_url",
         "since_not_before", "structure_basis", "read_from",

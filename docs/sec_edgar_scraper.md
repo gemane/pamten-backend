@@ -1592,7 +1592,18 @@ The rules the implementation lives by (`fetch_13f_holders` / `run_sec_13f`):
   identify issuers only by CUSIP plus a free-text name typed by each filing
   agent ("APPLE INC" / "Apple Inc"). The CUSIP comes from the 13D/G covers
   we already read and from the first name-verified 13F rows, and is stamped on
-  the entity fill-if-missing (`runner_sec._keep_cover_cusip`). Every cover read
+  the entity fill-if-missing (`runner_sec._keep_cover_cusip`). Each statement's CUSIP is also
+  kept on its own OWNS edge (`cover_cusip`), because a cover is typed by the holder and can
+  name another company's security: Brandes' 13G/A about Orion Group Holdings states Utah
+  Medical Products' CUSIP, was read first, and cost both companies their LEI (findings item
+  178; 3 of 4,871 covers on dev state another company's code, two landed nowhere by the
+  order of reading alone). The node therefore gives up its code on evidence only — another
+  company's statements name it more often than its own do AND its own statements name a
+  different one — and then takes the one most of its own holders state
+  (`stated_cover_cusip`). Which of a company's own codes is current (a second class, a new
+  code after a split, a foreign share's) is NOT decided from the covers: "most holders"
+  changed 45 of dev's 1,213 nodes and lost seven LEI links, "the newest statement" kept
+  Orion's typo. Every cover read
   keeps it (findings item 71, 2026-11-07): the issuer's own scrape and a
   filer's scrape for each company it holds (`run_sec_holdings` and the company
   scrape's holdings loop), XML schedules in all three spellings

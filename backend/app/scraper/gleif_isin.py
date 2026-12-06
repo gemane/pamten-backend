@@ -26,7 +26,8 @@ no LEI:
 - the LEI's node carries another CIK → a contradiction, reported;
 - two filers with different CIKs map to the same LEI in one plan → a
   contradiction for both, reported: the security says one of them is the LEI's
-  company, not which (findings item 175);
+  company, not which (findings item 175) — unless more holders' 13D/G covers
+  name the security for one of them, which then keeps the claim (item 178);
 - the LEI's node and the filer own one another (an OWNS edge between them) →
   a parent and its subsidiary, a contradiction, reported: Sirius XM's CUSIP
   829933100 is the OLD Sirius's, which GLEIF holds as SIRIUS XM INC. and the
@@ -271,11 +272,35 @@ def _refuse_rival_registrants(p: Plan) -> None:
     rivals = {lei: ciks for lei, ciks in claims.items() if len(ciks) > 1}
     if not rivals:
         return
+    # ... unless the 13D/G covers say which: the registrant whose security more
+    # holders' statements name keeps the claim (findings item 178 — Utah Medical's
+    # CUSIP stands on five holders' covers, on Orion's node through one filer's typo)
+    said: dict[str, dict[str, int]] = {}
+    for row in (*p.joins, *p.attaches):
+        if row["lei"] in rivals and row.get("sec_cik"):
+            said.setdefault(row["lei"], {})[row["sec_cik"]] = _holders_stating(row["id"], row["isin"][2:11])
     for rows in (p.joins, p.attaches):
         for row in [r for r in rows if r["lei"] in rivals]:
-            rows.remove(row)
+            counts = said.get(row["lei"], {})
+            mine = counts.get(row.get("sec_cik"), 0)
             others = sorted(rivals[row["lei"]] - {row.get("sec_cik")})
-            p.contradictions.append({**row, "why": f"CIK {', '.join(others)} claims LEI {row['lei']} too"})
+            most = max((counts.get(c, 0) for c in others), default=0)
+            if row.get("sec_cik") and mine > most:
+                continue
+            rows.remove(row)
+            why = (f"CIK {', '.join(others)} claims LEI {row['lei']} too" if mine == most else
+                   f"CIK {', '.join(others)} claims LEI {row['lei']} too, and more holders' statements "
+                   f"name its security ({most} against {mine})")
+            p.contradictions.append({**row, "why": why})
+
+
+def _holders_stating(node_id: str, cusip: str) -> int:
+    """How many holders' 13D/G statements about the node state ``cusip`` on
+    their cover (`cover_cusip` on the OWNS edge, `runner_sec._keep_cover_cusip`)."""
+    from app.db.arcadedb import run_query
+    rows = run_query("MATCH (e:Entity {id: $id})<-[r:OWNS]-(a) WHERE r.cover_cusip = $c "
+                     "RETURN count(DISTINCT a.id) AS n", {"id": node_id, "c": cusip})
+    return int(rows[0].get("n") or 0) if rows else 0
 
 
 def _another_registrant_holds(node_id: str, lei: str) -> str | None:

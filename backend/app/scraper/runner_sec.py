@@ -279,19 +279,104 @@ def _scrape_sec_edgar(company_name: str, country: str | None) -> dict:
         return _write_sec_edgar(company_name, data, filer_country)
 
 
-def _keep_cover_cusip(entity_id: str | None, cusip: str | None) -> None:
-    """The issuer's CUSIP as a 13D/G cover states it, on the issuer's node —
-    fill-if-missing, so a hand-set or 13F-adopted value is never clobbered.
-    `sec-13f` then matches info-table rows exactly, and the securities bridge
-    (findings item 71) reads it as the issuer's US ISIN. Every path that reads
-    a cover keeps it: the issuer's own scrape, and a filer's scrape for each
-    company it holds (before 2026-11-07 only the first did, so 75 dev nodes
-    carried one)."""
-    if not entity_id or not cusip:
+def _keep_cover_cusip(entity_id: str | None, cusip: str | None, *, owner_id: str | None = None,
+                      source_url: str | None = None) -> None:
+    """The issuer's CUSIP as a 13D/G cover states it: kept on the holder's edge
+    as the statement's own word (`cover_cusip`), and on the issuer's node —
+    fill-if-missing, as ever, unless the statements show the node's code to be
+    another company's (`settle_cover_cusip`). `sec-13f` then matches info-table
+    rows exactly, and the securities bridge (findings item 71) reads it as the
+    issuer's US ISIN. Every path that reads a cover keeps it: the issuer's own
+    scrape, a filer's scrape for each company it holds, and the table pass's
+    statements.
+
+    Called AFTER the edge is written, with the holder and the statement's link:
+    the edge takes the CUSIP only while it still cites that statement — a
+    statement the writer let an older or stronger answer stand against leaves
+    no word on it — and a statement without a CUSIP clears the one a
+    predecessor left.
+
+    Until 2026-12-06 nothing but the order of reading decided (findings item
+    178): Brandes' 13G/A about Orion Group Holdings states Utah Medical
+    Products' CUSIP, Brandes was read first, and both companies lost their LEI
+    to the contradiction. Two more covers on dev state another company's CUSIP
+    (Tempus AI ← Personalis', Achieve Life Sciences ← Yarrow's); a right cover
+    happened to be read before them."""
+    if not entity_id:
         return
     with runner.db.get_session() as session:
-        session.run("MATCH (e:Entity {id: $id}) SET e.cusip = COALESCE(e.cusip, $c)",
-                    id=entity_id, c=cusip)
+        if owner_id and source_url:
+            session.run("MATCH (e:Entity {id: $id})<-[r:OWNS]-(a) WHERE a.id = $oid AND r.source_url = $u "
+                        "SET r.cover_cusip = $c", id=entity_id, oid=owner_id, u=source_url, c=cusip)
+        elif cusip:
+            # no statement to hang it on (a caller with the bare code): fill-if-missing
+            session.run("MATCH (e:Entity {id: $id}) SET e.cusip = COALESCE(e.cusip, $c)", id=entity_id, c=cusip)
+    settle_cover_cusip(entity_id)
+
+
+def stated_cover_cusip(current: str | None, own: dict[str, tuple[int, str]],
+                       elsewhere: dict[str, int]) -> str | None:
+    """The CUSIP an issuer's node carries, from what it carries now and what
+    the 13D/G statements say (findings item 178).
+
+    ``own``: each CUSIP the statements about THIS issuer state → how many
+    holders state it and the newest such statement's date. ``elsewhere``: a
+    CUSIP → the most holders stating it for one OTHER company that carries it.
+
+    The node keeps what it has — the first cover read, a 13F table's code —
+    unless there is evidence against it: another company's statements name
+    that CUSIP more often than this company's do, AND this company's own
+    statements name another. Then it takes the one most of its own holders
+    state (the newest between equals), another company's left out. Orion's
+    917488108: one holder for Orion, five for Utah Medical, and two of Orion's
+    holders state 68628V308.
+
+    Nothing more is decided here on purpose. Which of a company's OWN codes is
+    the current one (a new CUSIP after a split, a second class, a foreign
+    share's code) the covers do not say: "most holders" changed 45 of dev's
+    1,213 nodes and lost seven LEI links the bridge had, "the newest
+    statement" kept Orion's typo — it IS the newest. Holders are counted, not
+    statements: a joint filing is one cover, and one filer's amendments repeat
+    its own typing."""
+    def foreign(c: str) -> bool:
+        return elsewhere.get(c, 0) > own.get(c, (0, ""))[0]
+    mine = [c for c in own if not foreign(c)]
+    if current and not (foreign(current) and any(c != current for c in mine)):
+        return current
+    if not own:
+        return current
+    return max(mine or own, key=lambda c: (own[c][0], own[c][1], c))
+
+
+def settle_cover_cusip(entity_id: str) -> None:
+    """Set the issuer's `cusip` from the statements on its incoming edges
+    (`stated_cover_cusip`). Other companies are asked only when this one's
+    statements name a CUSIP the node does not carry — one issuer in ten."""
+    with runner.db.get_session() as session:
+        node = session.run("MATCH (e:Entity {id: $id}) RETURN e.cusip AS c", id=entity_id).single()
+        if node is None:
+            return
+        current = node["c"]
+        own: dict[str, tuple[int, str]] = {}
+        holders: dict[str, set[str]] = {}
+        for r in session.run("MATCH (e:Entity {id: $id})<-[r:OWNS]-(a) WHERE r.cover_cusip IS NOT NULL "
+                             "RETURN a.id AS a, r.cover_cusip AS c, r.source_date AS d", id=entity_id):
+            holders.setdefault(r["c"], set()).add(r["a"])
+            own[r["c"]] = (len(holders[r["c"]]), max(own.get(r["c"], (0, ""))[1], str(r["d"] or "")[:10]))
+        if not own or (current and set(own) <= {current}):
+            return
+        elsewhere: dict[str, int] = {}
+        for cusip in {*own, *([current] if current else [])}:
+            for r in session.run("MATCH (o:Entity {cusip: $c})<-[r:OWNS]-(a) WHERE r.cover_cusip = $c "
+                                 "RETURN o.id AS o, count(DISTINCT a.id) AS n", c=cusip):
+                # (this node's own count is among them: never more than itself)
+                elsewhere[cusip] = max(elsewhere.get(cusip, 0), int(r["n"] or 0))
+        best = stated_cover_cusip(current, own, elsewhere)
+        if best and best != current:
+            runner.log.info("SEC EDGAR: %s takes CUSIP %s for %s — %s", entity_id, best, current,
+                            "another company's statements name the old one more often" if current
+                            else "its first statement")
+            session.run("MATCH (e:Entity {id: $id}) SET e.cusip = $c", id=entity_id, c=best)
 
 
 def _keep_ads_cusips(entity_id: str | None, cusips: list[str] | None) -> None:
@@ -445,6 +530,8 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             # so leaving it would show the company both its group and BRC each
             # voting 52.3%. Scoped hard: same source, same filer, no stake of its
             # own, so a member's genuine holding is untouched.
+            _keep_cover_cusip(target_id, filing.get("issuer_cusip"), owner_id=group_id,
+                              source_url=filing.get("source_url"))
             runner._retire_superseded_bloc_edge(investor_node_id, target_id, source_id,
                                          "Person" if is_individual else "Entity")
             runner.log.info("SEC EDGAR: wrote voting group of %d over %r (filed by %r)",
@@ -477,6 +564,8 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             final_report=filing.get("final_report"),
             owner_label="Person" if is_individual else "Entity",
         )
+        _keep_cover_cusip(target_id, filing.get("issuer_cusip"), owner_id=investor_node_id,
+                          source_url=filing.get("source_url"))
         runner.log.info(
             "SEC EDGAR: wrote OWNS %r → %r (%s)",
             investor_name, target_name, filing.get("form_type"),
@@ -523,12 +612,10 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
                         id=target_id, u=data["lei_source_url"])
     _record_sec_industry(target_id, data.get("cik"), source_id)
 
-    # Ownership filings → investor nodes + OWNS edges
-    # CUSIP from the first schedule that states one — fill-if-missing, so a
-    # hand-set or 13F-adopted value is never clobbered. This is what lets
+    # Ownership filings → investor nodes + OWNS edges. Each statement's CUSIP
+    # goes on its edge and the node takes what they state together
+    # (`_keep_cover_cusip`, in `_write_ownership_filings`) — this is what lets
     # `sec-13f` match info-table rows exactly instead of by name.
-    _keep_cover_cusip(target_id, next((f.get("issuer_cusip") for f in data.get("ownership_filings", [])
-                                       if f.get("issuer_cusip")), None))
     _keep_ads_cusips(target_id, data.get("ads_cusips"))
     _keep_ads_ratio(target_id, data.get("ads_ratio"))
 
@@ -553,7 +640,6 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             source_id=source_id,
         )
         scraped.append({"type": "entity", "name": subject_name, "role": "holding"})
-        _keep_cover_cusip(subject_id, holding.get("subject_cusip"))
         if subject_id:
             held_subjects.append(subject_id)
         runner._upsert_owns_sec(
@@ -588,6 +674,9 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             until=holding.get("until"),
             final_report=holding.get("final_report"),    # the filer's last report (item 35)
         )
+        # after the edge: the statement's CUSIP is kept on it (findings item 178)
+        _keep_cover_cusip(subject_id, holding.get("subject_cusip"), owner_id=target_id,
+                          source_url=holding.get("source_url"))
         runner.log.info("SEC EDGAR: wrote OWNS %r → %r (%s%%%s)",
                  data["name"], subject_name, holding.get("stake_percent"),
                  f", ended {holding['until']}" if holding.get("until") else "")

@@ -335,17 +335,104 @@ def test_a_scraped_company_s_own_holdings_and_a_voting_group_carry_the_date(it_d
     assert group_edge.get("event_date") == "2026-05-13"
 
 
-def test_a_holding_gives_its_subject_the_covers_cusip_and_never_overwrites_one(it_db):
+def _cusip(it_db, cik="0000859737") -> str | None:
+    [row] = it_db.run_sql(f"SELECT cusip FROM Entity WHERE sec_cik = '{cik}'")
+    return row.get("cusip")
+
+
+def _stated(it_db) -> dict:
+    """filer CIK → the cover CUSIP on its edge to Hologic."""
+    rows = it_db.run_query("MATCH (a)-[r:OWNS]->(e:Entity {sec_cik: '0000859737'}) "
+                           "RETURN a.sec_cik AS a, r.cover_cusip AS c")
+    return {r.get("a"): r.get("c") for r in rows}
+
+
+HOLOGIC, EOG = HOLDINGS[0], dict(HOLDINGS[1], until=None)
+FILERS = {"brandes": ("0001015079", "BRANDES INVESTMENT PARTNERS, LP"), "blackrock": ("0001364742", "BlackRock Inc."),
+          "wasatch": ("0000814133", "Wasatch Advisors LP")}
+
+
+def _files(it_db, who, *holdings):
+    cik, name = FILERS[who]
+    _run(it_db, holdings=[dict(h, source_url=f"{h['source_url']}/{who}") for h in holdings], cik=cik, name=name)
+
+
+def test_a_holding_gives_its_subject_the_covers_cusip_and_keeps_it_on_the_edge(it_db):
     # findings item 71: the cover's CUSIP is the securities bridge's input; before
     # 2026-11-07 a filer's scrape dropped it, so only the issuer's own scrape kept one
-    first = [dict(HOLDINGS[0], subject_cusip="436440101")]
-    _run(it_db, holdings=first)
-    [row] = it_db.run_sql("SELECT cusip FROM Entity WHERE sec_cik = '0000859737'")
-    assert row["cusip"] == "436440101"
-    # fill-if-missing: a later cover (another class) or a 13F-adopted value stays
-    _run(it_db, holdings=[dict(HOLDINGS[0], subject_cusip="037833100")])
-    [row] = it_db.run_sql("SELECT cusip FROM Entity WHERE sec_cik = '0000859737'")
-    assert row["cusip"] == "436440101"
+    _run(it_db, holdings=[dict(HOLOGIC, subject_cusip="436440101")])
+    assert _cusip(it_db) == "436440101"
+    assert _stated(it_db) == {"0002100119": "436440101"}       # the statement's own word (item 178)
+
+
+def test_another_companys_cusip_leaves_the_node_once_its_own_holders_state_theirs(it_db):
+    # findings item 178: Brandes' 13G/A about Orion Group Holdings states Utah Medical's
+    # CUSIP and was read first; BlackRock's and Wasatch's state Orion's own. Here Hologic
+    # plays Orion and EOG Utah Medical.
+    theirs, own = "917488108", "436440101"
+    _files(it_db, "blackrock", dict(EOG, subject_cusip=theirs))
+    _files(it_db, "wasatch", dict(EOG, subject_cusip=theirs))
+    _files(it_db, "brandes", dict(HOLOGIC, subject_cusip=theirs))
+    assert _cusip(it_db) == theirs                       # the only statement about it: its word stands
+    _files(it_db, "blackrock", dict(EOG, subject_cusip=theirs), dict(HOLOGIC, subject_cusip=own))
+    assert _cusip(it_db) == own                          # two holders name it for EOG, one for Hologic
+    assert _cusip(it_db, "0000821189") == theirs         # ... and EOG keeps its own
+    _files(it_db, "brandes", dict(HOLOGIC, subject_cusip=theirs))
+    assert _cusip(it_db) == own                          # read again: the order of reading no longer decides
+    assert _stated(it_db) == {"0001015079": theirs, "0001364742": own}
+
+
+def test_a_companys_own_other_cusip_does_not_replace_the_first(it_db):
+    # a second class, a new code after a split, a foreign share's code: which of a
+    # company's own CUSIPs is the current one the covers do not say — "most holders"
+    # changed 45 of dev's 1,213 nodes and lost seven LEI links
+    _run(it_db, holdings=[dict(HOLOGIC, subject_cusip="436440101")])
+    _files(it_db, "blackrock", dict(HOLOGIC, subject_cusip="436440200"))
+    _files(it_db, "wasatch", dict(HOLOGIC, subject_cusip="436440200"))
+    assert _cusip(it_db) == "436440101"
+
+
+def test_another_companys_cusip_stays_while_no_statement_names_the_nodes_own(it_db):
+    # nothing to put in its place: the securities bridge decides between the two
+    # registrants (`gleif_isin._refuse_rival_registrants`)
+    _files(it_db, "blackrock", dict(EOG, subject_cusip="917488108"))
+    _files(it_db, "wasatch", dict(EOG, subject_cusip="917488108"))
+    _files(it_db, "brandes", dict(HOLOGIC, subject_cusip="917488108"))
+    assert _cusip(it_db) == "917488108"
+
+
+def test_a_statement_without_a_cusip_takes_its_predecessors_off_the_edge(it_db):
+    _run(it_db, holdings=[dict(HOLOGIC, subject_cusip="436440101")])
+    _run(it_db, holdings=[dict(HOLOGIC, file_date="2026-09-30", source_url="https://sec.gov/x/1b")])
+    assert _stated(it_db) == {"0002100119": None} and _cusip(it_db) == "436440101"
+
+
+def test_an_edge_carries_the_cusip_of_the_statement_it_cites(it_db):
+    _run(it_db, holdings=[dict(HOLOGIC, subject_cusip="436440101")])
+    [node] = it_db.run_sql("SELECT id FROM Entity WHERE sec_cik = '0000859737'")
+    [filer] = it_db.run_sql("SELECT id FROM Entity WHERE sec_cik = '0002100119'")
+    # a statement the writer let the edge's own stand against leaves no word on it
+    runner_sec._keep_cover_cusip(node["id"], "436440200", owner_id=filer["id"], source_url="https://sec.gov/x/other")
+    assert _stated(it_db) == {"0002100119": "436440101"}
+    runner_sec._keep_cover_cusip(node["id"], "436440200", owner_id=filer["id"], source_url=HOLOGIC["source_url"])
+    assert _stated(it_db) == {"0002100119": "436440200"}
+    # ... and only the holder's own edge takes it
+    _files(it_db, "blackrock", dict(HOLOGIC, subject_cusip="436440101"))
+    assert _stated(it_db) == {"0002100119": "436440200", "0001364742": "436440101"}
+    runner_sec._keep_cover_cusip(node["id"], "436440309", owner_id=filer["id"],
+                                 source_url=HOLOGIC["source_url"] + "/blackrock")
+    assert _stated(it_db) == {"0002100119": "436440200", "0001364742": "436440101"}
+
+
+def test_the_issuers_own_scrape_keeps_each_statements_cusip(it_db):
+    first = _filing(issuer_cusip="037833100", source_url="https://sec.gov/x/t")
+    others = [_filing(investor_name=n, investor_cik=c, issuer_cusip="037833209", source_url=f"https://sec.gov/x/{c}")
+              for n, c in (("BlackRock Inc.", "0001364742"), ("Wasatch Advisors LP", "0000814133"))]
+    _write_issuer_side(it_db, [first, *others])
+    assert _cusip(it_db, "0000320193") == "037833100"
+    from app.scraper.gleif_isin import _holders_stating
+    [node] = it_db.run_sql("SELECT id FROM Entity WHERE sec_cik = '0000320193'")
+    assert (_holders_stating(node["id"], "037833209"), _holders_stating(node["id"], "037833100")) == (2, 1)
 
 
 def test_a_holding_without_a_cusip_writes_none(it_db):

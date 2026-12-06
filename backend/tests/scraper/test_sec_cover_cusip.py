@@ -165,3 +165,38 @@ class TestTheIssuerSide:
              patch.object(sec_filer, "fetch_former_names", return_value=[]):
             results = sec_13dg.fetch_ownership_filings("Apple Inc", "0000320193")
         assert [r["issuer_cusip"] for r in results] == ["037833100"]
+
+
+class TestWhatTheStatementsSayAboutTheNodesCusip:
+    """`runner_sec.stated_cover_cusip` (findings item 178)."""
+
+    @pytest.mark.parametrize("current, own, elsewhere, want", [
+        # Orion's node took Brandes' typo: Utah Medical's CUSIP, five holders there
+        ("917488108", {"917488108": (1, "2026-11-16"), "68628V308": (2, "2026-02-01")}, {"917488108": 5}, "68628V308"),
+        # ... as often there as here proves nothing
+        ("917488108", {"917488108": (1, "2026-11-16"), "68628V308": (2, "2026-02-01")}, {"917488108": 1}, "917488108"),
+        # another company's, but no statement names the node's own: the bridge decides
+        ("917488108", {"917488108": (1, "2026-11-16")}, {"917488108": 5}, "917488108"),
+        ("917488108", {}, {"917488108": 5}, "917488108"),
+        # the node's own other codes never replace the first read, however many state them
+        ("G06242104", {"G06242104": (2, "2021-02-01"), "049468101": (9, "2026-02-01")}, {}, "G06242104"),
+        ("037833100", {"68628V308": (3, "2026-02-01")}, {}, "037833100"),            # a 13F table's code
+        # of the node's own, the one most holders state — the newest between equals
+        ("917488108", {"917488108": (1, "2026-11-16"), "68628V308": (2, "2020-01-01"), "68628V100": (1, "2026-01-01")},
+         {"917488108": 5}, "68628V308"),
+        ("917488108", {"917488108": (1, "2026-11-16"), "68628V308": (1, "2020-01-01"), "68628V100": (1, "2026-01-01")},
+         {"917488108": 5}, "68628V100"),
+        # a second typo is no replacement for the first
+        ("917488108", {"917488108": (1, "2026-11-16"), "71535D106": (1, "2026-12-01"), "68628V308": (1, "2020-01-01")},
+         {"917488108": 5, "71535D106": 8}, "68628V308"),
+        ("917488108", {"917488108": (1, "2026-11-16"), "71535D106": (1, "2026-12-01")}, {"917488108": 5, "71535D106": 8},
+         "917488108"),
+        # an empty node takes what is stated — its own before another company's
+        (None, {"68628V308": (1, "2026-02-01")}, {}, "68628V308"),
+        (None, {"917488108": (1, "2026-11-16"), "68628V308": (1, "2020-01-01")}, {"917488108": 5}, "68628V308"),
+        (None, {"917488108": (1, "2026-11-16")}, {"917488108": 5}, "917488108"),
+        (None, {}, {}, None),
+    ])
+    def test_the_node_keeps_its_cusip_unless_it_is_another_companys(self, current, own, elsewhere, want):
+        from app.scraper.runner_sec import stated_cover_cusip
+        assert stated_cover_cusip(current, own, elsewhere) == want
