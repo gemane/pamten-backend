@@ -874,3 +874,67 @@ def test_a_row_and_affiliates_is_pinned_to_its_holders_statement():
     _pin_to_statement({"name": "BlackRock, Inc. and affiliates", "names": ["BlackRock, Inc. and affiliates"]},
                       {"lei:blk": ["BlackRock, Inc."], "sec:vcm": ["VANGUARD CAPITAL MANAGEMENT LLC"]}, holders)
     assert holders == {"BlackRock, Inc. and affiliates": "lei:blk"}
+
+
+# ── A person's row under another spelling of the name (findings item 215) ─────
+
+@pytest.mark.parametrize("row, holder, same", [
+    ("Jeff T. Green", "Jeffrey T. Green", True),                    # The Trade Desk, 50.2 % of the votes
+    ("Chris Comparato", "Christopher P. Comparato", True),          # Toast
+    ("Steven Huffman", "Steve Ladd Huffman", True),                 # Reddit
+    ("Michael J. Sacks", "Michael Jay Sacks", True),                # GCM Grosvenor
+    ("Henry L. Schuck", "Henry Schuck", True),
+    ("Omid Farokhzad, M.D.", "Omid Farokhzad", True),
+    ("Todd C. Brady, M.D., Ph.D.", "Todd C. Brady", True),
+    ("Mihael H. Polymeropoulos, M.D.", "Mihael Hristos Polymeropoulos", True),
+    ("Jeff T. Green", "GREEN JEFFREY T", True),                     # EDGAR's order
+    ("Sarah Conine", "Steven Conine", False),                       # Wayfair: two people of one family
+    ("Nikunj Shah", "Niraj Shah", False),
+    ("Norman Schwartz", "David Schwartz", False),
+    ("Michael Smith", "Michelle Smith", False),                     # neither given name begins the other
+    ("Jeff T. Green", "Jeffrey R. Green", False),                   # another middle initial
+    ("Al Green", "Alan Green", False),                              # two letters say too little
+    ("Peter E. Haas", "Peter E. Haas, Jr.", False),                 # father and son
+    ("Dr. Timothy Crain", "Timothy Price Crain, II", False),        # the price of that guard
+    ("Peter E. Haas, Jr.", "Peter Haas Jr", True),
+    ("Green Capital", "Green Capital Management LLC", False),       # no person
+    ("Jeffrey Green", "Jeffrey Green Family Trust", False),
+    ("Green", "Jeffrey Green", False), ("", "Jeffrey Green", False), (None, None, False),
+])
+def test_same_person(row, holder, same):
+    from app.scraper.sec_writer import _same_person
+    assert _same_person(row, holder) is same
+    assert _same_person(holder, row) is same
+
+
+def test_a_persons_row_is_pinned_to_the_one_holder_of_another_spelling():
+    from app.scraper.sec_writer import _pin_to_statement
+    statements = {"sec:green": ["Jeffrey T. Green", "GREEN JEFFREY T"], "sec:blk": ["BlackRock, Inc."]}
+    holders: dict = {}
+    _pin_to_statement({"name": "Jeff T. Green", "names": ["Jeff T. Green"]}, statements, holders, {"sec:green"})
+    assert holders == {"Jeff T. Green": "sec:green"}
+
+
+def test_a_company_bearing_a_persons_alias_does_not_take_the_persons_row():
+    # Berkshire Hathaway's aliases name Warren Buffett; "Warren E. Buffett"'s row is his
+    from app.scraper.sec_writer import _pin_to_statement
+    holders: dict = {}
+    _pin_to_statement({"name": "Warren E. Buffett", "names": ["Warren E. Buffett"]},
+                      {"lei:brk": ["BERKSHIRE HATHAWAY INC", "Warren Buffett"]}, holders, set())
+    assert holders == {}
+
+
+def test_two_holders_of_another_spelling_leave_the_row_unpinned():
+    from app.scraper.sec_writer import _pin_to_statement
+    holders: dict = {}
+    _pin_to_statement({"name": "Jeff Green", "names": ["Jeff Green"]},
+                      {"sec:a": ["Jeffrey T. Green"], "sec:b": ["Jeffrey R. Green"]}, holders, {"sec:a", "sec:b"})
+    assert holders == {}
+
+
+def test_the_holder_of_exactly_the_name_wins_over_another_spelling():
+    from app.scraper.sec_writer import _pin_to_statement
+    holders: dict = {}
+    _pin_to_statement({"name": "Jeff Green", "names": ["Jeff Green"]},
+                      {"sec:a": ["Jeff Green"], "sec:b": ["Jeffrey Green"]}, holders, {"sec:a", "sec:b"})
+    assert holders == {"Jeff Green": "sec:a"}

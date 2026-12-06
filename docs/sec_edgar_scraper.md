@@ -2823,6 +2823,12 @@ force on the holders' open edges: `counted_in` (the other owner's id), `counted_
   bucket.
 - **A row is an owner by a strict match only**: the node the table pass wrote it on, the node of
   the statement that covers it, or a statement holder of the same whole name (`_same_holder`).
+  For a person the same whole name includes another spelling of it (`_same_person`, findings
+  item 215): one given name the beginning of the other ("Jeff T. Green" ~ "Jeffrey T. Green",
+  whose 50.2 % of The Trade Desk's votes the table states), middle names agreeing in the
+  initial, titles and degrees left out — among the holders that are persons, and only where
+  exactly one answers. Another given name is another person (Sarah and Steven Conine), and so
+  is a "Jr." or "II" on one side only.
   The generous one-shared-word match that keeps a statement open (`named_in_table`) decides
   nothing here — this map says whose stake a total leaves out.
 - **The nearest owner above**: with no node for a row in between, the link runs through it
