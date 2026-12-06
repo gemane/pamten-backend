@@ -300,21 +300,21 @@ def test_the_whole_graph_pass_keeps_the_shared_rows_voting_power(it_db):
 
 
 def test_a_persons_row_under_a_shorter_first_name_carries_its_voting_power(it_db):
-    """Findings item 215: the table writes "Tom Bradbury" and "Greg S. Bennett, M.B.A.",
+    """Findings items 215 and 220: the table writes "Tom Bradbury" and "Gregory Bennett, M.B.A.",
     the statements are Thomas L. Bradbury's and Gregory S. Bennett's — the same
     people, and the voting power the table states reaches their holdings. A
     relative of the same surname gets nobody's."""
     from app.scraper import sec_lookup
     from app.scraper.sec_writer import write_table_holders
     _seed(it_db)
-    table = {"as_of": "2025-12-31", "rows": [_row("Tom Bradbury", 90.0, 88.0), _row("Greg S. Bennett, M.B.A.", 10.0, 10.0),
+    table = {"as_of": "2025-12-31", "rows": [_row("Tom Bradbury", 90.0, 88.0), _row("Gregory Bennett, M.B.A.", 10.0, 10.0),
                                              _row("Sarah Bradbury", 6.0, 5.0)]}
     holders: dict = {}
     with patch.object(sec_lookup, "_browse_index", return_value=[]), \
          patch("app.scraper.sec_writer.statement_persons", return_value=[]), \
          patch("app.scraper.sec_writer._table_holder_node", return_value=None):
         write_table_holders(SDH, FILING, table, SID, {}, holders=holders)
-    assert holders == {"Greg S. Bennett, M.B.A.": BENNETT}                   # "Tom" does not begin "Thomas"
-    assert _write(table, holders) == 1
+    assert holders == {"Tom Bradbury": BRADBURY, "Gregory Bennett, M.B.A.": BENNETT}
+    assert _write(table, holders) == 2
+    assert _edges(it_db)[BRADBURY] == (81.2, 88.0, "13G")
     assert _edges(it_db)[BENNETT] == (32.4, 10.0, "13G")
-    assert _edges(it_db)[BRADBURY] == (81.2, None, "13G")

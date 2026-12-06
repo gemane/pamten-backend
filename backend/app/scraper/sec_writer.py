@@ -1965,56 +1965,6 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     return out
 
 
-#: What stands around a person's name in a proxy table or on a cover and is not
-#: the name: titles and degrees. Generational suffixes are kept apart — they
-#: tell a father from his son.
-_PERSON_TITLE = re.compile(r"\b(?:dr|mr|mrs|ms|prof|m\.?\s?d|ph\.?\s?d|r\.?\s?ph|m\.?b\.?a|c\.?p\.?a|esq)\b\.?", re.IGNORECASE)
-_GENERATION = re.compile(r"\b(jr|sr|ii|iii|iv)\b\.?", re.IGNORECASE)
-
-
-def _person_parts(name: str | None) -> tuple[list[str], str]:
-    """A person's name as (words, generation): titles, degrees and brackets
-    dropped, the generational suffix taken out and returned ("jr", "ii", "")."""
-    text = _PERSON_TITLE.sub(" ", re.sub(r"\([^)]*\)", " ", name or ""))
-    generation = "".join(m.group(1).lower() for m in _GENERATION.finditer(text))[:3]
-    words = [w.lower() for w in re.sub(r"[^A-Za-z' -]", " ", _GENERATION.sub(" ", text)).split()]
-    return words, generation
-
-
-def _same_person(a: str | None, b: str | None) -> bool:
-    """Two spellings of one person's name, where `_same_holder` (the same words)
-    says no (findings item 215): a proxy table writes "Jeff T. Green", "Chris
-    Comparato", "Michael J. Sacks", "Omid Farokhzad, M.D."; their statements
-    "Jeffrey T. Green", "Christopher P. Comparato", "Michael Jay Sacks", "Omid
-    Farokhzad". The same surname; one given name the beginning of the other
-    (three letters at least); middle names agreeing in the initial where both
-    have one; titles and degrees left out. EDGAR's order — surname first — is
-    read too.
-
-    Not the same: another given name — Sarah and Steven Conine, Nikunj and
-    Niraj Shah (Wayfair's two founder families) — and a generational suffix on
-    one side only: "Peter E. Haas" is not "Peter E. Haas, Jr.". That leaves
-    "Dr. Timothy Crain" apart from "Timothy Price Crain, II"; a father and his
-    son under one name is the worse mistake."""
-    from app.scraper.mapper import is_person_name
-    (wa, ga), (wb, gb) = _person_parts(a), _person_parts(b)
-    if len(wa) < 2 or len(wb) < 2 or ga != gb:
-        return False
-    if not is_person_name(" ".join(w.capitalize() for w in wa)) or not is_person_name(" ".join(w.capitalize() for w in wb)):
-        return False
-    if wa[-1] != wb[-1]:                        # "GREEN JEFFREY T": the surname first
-        if wa[0] == wb[-1]:
-            wa = wa[1:] + wa[:1]
-        elif wb[0] == wa[-1]:
-            wb = wb[1:] + wb[:1]
-        else:
-            return False
-    short, long = sorted((wa[0], wb[0]), key=len)
-    if len(short) < 3 or not long.startswith(short):
-        return False
-    return all(x[0] == y[0] for x, y in zip(wa[1:-1], wb[1:-1]))
-
-
 def _pin_to_statement(row: dict, names_of: dict[str, list[str]], holders: dict[str, str],
                       people: set[str] | frozenset = frozenset()) -> None:
     """Put a table row on the ONE statement holder whose name it is
@@ -2023,15 +1973,29 @@ def _pin_to_statement(row: dict, names_of: dict[str, list[str]], holders: dict[s
     read. Two holders of that name, or none: the row stays unpinned.
 
     Where the strict match finds nobody, a person's row goes to the one holder
-    who bears another spelling of that person's name (`_same_person`, findings
-    item 215): Jeff T. Green's 50.2 % of The Trade Desk's votes never reached
-    Jeffrey T. Green's holding. Among ``people`` only, the holders that are
-    persons: Berkshire Hathaway bears the alias "Warren Buffett", and "Warren
-    E. Buffett"'s row is not the company's."""
+    it stands for under another spelling (findings item 215): a proxy table
+    writes "Jeff T. Green", "Chris Comparato", "Dr. Timothy Crain"; their
+    statements "Jeffrey T. Green", "Christopher P. Comparato", "Timothy Price
+    Crain, II" — Jeff T. Green's 50.2 % of The Trade Desk's votes never reached
+    the holding. By the matcher the proxy's seats already use
+    (`sec_roster.match_owner`: the surname and the first name or its nickname,
+    degrees and a title tail left out, father and son told apart where both
+    are there) — not a second one (findings item 220). Among ``people`` only,
+    the holders that are persons: Berkshire Hathaway bears the alias "Warren
+    Buffett", and "Warren E. Buffett"'s row is not the company's."""
     same = [o for o, names in names_of.items() if any(_same_holder(a, n) for a in names for n in row["names"])]
-    if not same:
+    if not same and people:
+        from app.scraper.sec_roster import match_owner
+        # a holder under any of its names — each asked on its own, or two
+        # spellings of one holder would read as two owners
         same = [o for o, names in names_of.items() if o in people
-                and any(_same_person(a.split("|")[0], n) for a in names for n in row["names"])]
+                and any(match_owner(n, [{"name": a.split("|")[0]}]) for a in names for n in row["names"])]
+        if len(same) > 1:
+            # several people answer (a father and his son, two of one first
+            # name): the matcher's own tie-breaks, over their names side by side
+            owners = [{"name": names_of[o][0].split("|")[0], "id": o} for o in same if names_of[o]]
+            picked = {m["id"] for n in row["names"] for m in [match_owner(n, owners)] if m}
+            same = list(picked) if len(picked) == 1 else same
     if len(same) == 1:
         holders[row["name"]] = same[0]
 
