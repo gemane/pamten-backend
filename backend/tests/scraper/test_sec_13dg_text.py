@@ -1231,6 +1231,50 @@ class TestAHeaderMembersOwnCoverPage:
                                         self.SANDS)
         assert got[0]["type_code"] == "OO"
 
+    def test_each_member_takes_the_spelling_of_its_own_page(self):
+        # findings item 188: the header writes capitals, the page as the filer does
+        from app.scraper.sec_13dg_text import _type_members_from_covers
+        got = _type_members_from_covers(self._members(
+            "ABIGAIL BENNETT", "RSS BUSINESS HOLDINGS LP", "SANDS FAMILY FOUNDATION"), self.SANDS)
+        assert [m["name"] for m in got] == ["Abigail Bennett", "RSS Business Holdings LP", "Sands Family Foundation"]
+        got = _type_members_from_covers(self._members(
+            "VOLKSWAGEN AKTIENGESELLSCHAFT", "VOLKSWAGEN GROUP OF AMERICA, INC."), self.VOLKSWAGEN)
+        # the page's name is cut at its last period; the header's is kept
+        assert [m["name"] for m in got] == ["Volkswagen Aktiengesellschaft", "Volkswagen Group of America, Inc."]
+
+    def test_a_page_of_other_words_spells_nobody(self):
+        from app.scraper.sec_13dg_text import _type_members_from_covers
+        # the page is found with the legal form aside — but its words are not the member's
+        got = _type_members_from_covers(self._members("RSS BUSINESS HOLDINGS, L.P."), self.SANDS)
+        assert got[0]["name"] == "RSS BUSINESS HOLDINGS, L.P." and got[0]["type_code"] == "PN"
+        # a company without a page keeps its capitals: no casing rule ("Methol Ooo")
+        got = _type_members_from_covers(self._members("METHOL OOO", "ROBERT SANDS"), self.SANDS)
+        assert [m["name"] for m in got] == ["METHOL OOO", "ROBERT SANDS"]
+        # a name already in ordinary writing is nobody's to respell
+        got = _type_members_from_covers(self._members("Rss Business Holdings LP"), self.SANDS)
+        assert got[0]["name"] == "Rss Business Holdings LP"
+
+    def test_a_page_in_capitals_leaves_a_person_a_names_casing(self):
+        from app.scraper.sec_13dg_text import _type_members_from_covers
+        page = self.SANDS.replace("Abigail Bennett", "ABIGAIL BENNETT").replace("RSS Business Holdings LP",
+                                                                                "RSS BUSINESS HOLDINGS LP")
+        got = _type_members_from_covers(self._members("ABIGAIL BENNETT", "RSS BUSINESS HOLDINGS LP"), page)
+        assert [m["name"] for m in got] == ["Abigail Bennett", "RSS BUSINESS HOLDINGS LP"]
+
+    @pytest.mark.parametrize("name, code, shown", [
+        ("ARTHUR G. SULZBERGER", "IN", "Arthur G. Sulzberger"),
+        ("O'BRIEN DEIRDRE", "IN", "O'Brien Deirdre"),              # the casing only: the order is `_member_name`'s
+        ("Jean-Marc Germain", "IN", "Jean-Marc Germain"),
+        ("GGCP, INC.", "CO", "GGCP, INC."),                        # a company's capitals are not ours to read
+        ("NEA 18 VGE GP, LLC", "OO", "NEA 18 VGE GP, LLC"),
+        ("JOHN FICHTHORN", "EP", "JOHN FICHTHORN"),                # not stated to be a human being
+        ("ROBERT SANDS", None, "ROBERT SANDS"),
+        ("AUSTIN W. MARXE", "IA, IN", "AUSTIN W. MARXE"),          # a box for two reporting persons
+    ])
+    def test_a_person_in_capitals_gets_a_names_casing(self, name, code, shown):
+        from app.scraper.sec_13dg_text import shown_member_name
+        assert shown_member_name(name, code) == shown
+
     def test_the_cover_read_statement_types_its_header_members(self):
         from unittest.mock import patch
         from app.scraper import sec_13dg, sec_13dg_text, sec_client
@@ -1248,7 +1292,7 @@ class TestAHeaderMembersOwnCoverPage:
              patch.object(sec_13dg_text, "_own_stake_and_voting", return_value=(None, 16.2)):
             st = sec_13dg._read_cover(inv, "Constellation Brands", "16918", ["Constellation Brands"])
         assert {m["name"]: m["type_code"] for m in st.group_members} == {
-            "ABIGAIL BENNETT": "IN", "SANDS FAMILY FOUNDATION": "CO", "ROBERT SANDS": None}
+            "Abigail Bennett": "IN", "Sands Family Foundation": "CO", "ROBERT SANDS": None}
 
 
 def test_a_cover_with_the_percent_in_its_power_rows_counts_the_aggregate():

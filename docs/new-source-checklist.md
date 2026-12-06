@@ -308,6 +308,10 @@ parser. Anything that does not map is either a new property (document it) or noi
       And measure each idea before building it: for the co-filers (item 187) the
       signature gave 0 of 28 names and the name list alone was wrong once in four,
       while the record comparison was right 24 times in 25.
+      And when a name arrives in capitals, look in the same document for the place that
+      writes it properly before reaching for a casing rule: the header's "WILDSTAR
+      PARTNERS LLC" stands as "WildStar Partners LLC" on the member's own cover page
+      (85 of 108 group members, findings item 188); a rule would have written "Wildstar".
 - [ ] **Before a register's name is rearranged, look for what the register itself adds to
       names.** EDGAR tags filer records — "ET AL" for the lead filer of a group, "/NY/",
       "CO/IL", "/ADR" — and a rule that moves the first word to the end moved the tag too:
