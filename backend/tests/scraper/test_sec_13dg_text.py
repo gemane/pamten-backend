@@ -1265,6 +1265,12 @@ class TestAHeaderMembersOwnCoverPage:
         ("ARTHUR G. SULZBERGER", "IN", "Arthur G. Sulzberger"),
         ("O'BRIEN DEIRDRE", "IN", "O'Brien Deirdre"),              # the casing only: the order is `_member_name`'s
         ("Jean-Marc Germain", "IN", "Jean-Marc Germain"),
+        # a person's casing, not a company's (findings item 225): no numeral but a
+        # generation's, no legal form's initials, and the "Mc" capital
+        ("XI JINPING", "IN", "Xi Jinping"),
+        ("MARY SA", "IN", "Mary Sa"),
+        ("KEVIN MCKENNA", "IN", "Kevin McKenna"),
+        ("JOHN SMITH III", "IN", "John Smith III"),
         ("GGCP, INC.", "CO", "GGCP, INC."),                        # a company's capitals are not ours to read
         ("NEA 18 VGE GP, LLC", "OO", "NEA 18 VGE GP, LLC"),
         ("JOHN FICHTHORN", "EP", "JOHN FICHTHORN"),                # not stated to be a human being

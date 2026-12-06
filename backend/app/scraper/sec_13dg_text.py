@@ -788,13 +788,15 @@ def _all_words(name: str) -> list[str]:
 def shown_member_name(name: str, type_code: str | None) -> str:
     """A group member's name where no document spells it: a human being
     (Item 8 / row 14 says IN) written wholly in capitals gets a name's
-    ordinary casing, as a filer does (`sec_lookup.holder_display_name`,
-    findings item 188) — "ARTHUR G. SULZBERGER" → "Arthur G. Sulzberger". A
+    ordinary casing (`sec_lookup.person_display_name`, findings item 188) —
+    "ARTHUR G. SULZBERGER" → "Arthur G. Sulzberger". A person's rule, not a
+    company's (item 225): that one keeps a legal form's initials and every
+    roman numeral, and made "XI JINPING" "XI Jinping" and "MARY SA" "Mary SA". A
     company stays as its filer typed it: what its capitals stand for cannot
     be told (item 183), and neither can it for a member whose type nobody
     stated."""
     if _individual_by_code(type_code) is True and _is_capitals(name):
-        return sec_lookup.holder_display_name(name)
+        return sec_lookup.person_display_name(name)
     return name
 
 
