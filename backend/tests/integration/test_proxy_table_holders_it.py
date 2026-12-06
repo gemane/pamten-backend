@@ -837,3 +837,50 @@ def test_the_table_pass_ends_a_subsidiarys_statement_its_parent_replaced(it_db, 
     assert edges[OLD_BLK]["until"] and edges[OLD_BLK]["why"] == REPORTED_BY_PARENT, edges
     assert edges[NEW_BLK]["until"] is None, edges
     assert res["by_parent"] == 1
+
+
+@pytest.mark.parametrize("named_by", ["reporting person", "holder"])
+def test_a_row_is_not_covered_by_a_word_that_names_nobody(it_db, named_by):
+    """Findings item 214: Camping World's row "ML Acquisition Company, LLC"
+    (82.6 % of Class B) was left out because Crestview's statement names "CVRV
+    Acquisition LLC" — one shared word. The leading word decides: the row is
+    written, and the holder's own other name still covers its row."""
+    from app.scraper import sec_lookup
+    from app.scraper.sec_writer import _upsert_owns_sec, write_table_holders
+    _seed(it_db)
+    _upsert_owns_sec(BLK, ISSUER, SID, owner_label="Entity", ownership_type="minority", file_date="2026-02-01",
+                     stake_percent=6.0, filing_type="13G", source_url="https://www.sec.gov/blk-13g-index.htm")
+    if named_by == "holder":            # the other holder's own name bears the word, not a reporting person
+        it_db.run_command("CREATE (:Entity {id: 'sec:skyline', name: 'Skyline Entertainment LLC', type: 'company', "
+                          "name_normalized: 'skyline entertainment'})")
+        _upsert_owns_sec("sec:skyline", ISSUER, SID, owner_label="Entity", ownership_type="minority",
+                         file_date="2026-02-01", stake_percent=5.5, filing_type="13G",
+                         source_url="https://www.sec.gov/sky-13g-index.htm")
+    table = {"as_of": "2026-02-20", "rows": [_row("Harbor Lights Entertainment, Inc.", 82.6, "Class B"),
+                                             _row("BlackRock Fund Advisors", 6.0, "Class A")]}
+    persons = ["Skyline Entertainment LLC"] if named_by == "reporting person" else []
+    with patch.object(sec_lookup, "_browse_index", return_value=[]), \
+         patch("app.scraper.sec_writer.statement_persons", return_value=persons):
+        out = write_table_holders(ISSUER, FILING, table, SID, {"filings": {"recent": {"form": ["10-K", "10-K/A"]}}})
+    assert (out["written"], out["covered"]) == (1, 1)
+    edges = _edges(it_db)
+    assert (edges[HARBOR]["pct"], edges[HARBOR]["cls"], edges[HARBOR]["ft"]) == (82.6, "Class B", "10-K/A")
+    assert edges[BLK]["ft"] == "13G"
+
+
+def test_the_index_is_asked_for_a_row_only_a_shared_word_covered(it_db, filer_index):
+    """The pass that looks a row's holder up in EDGAR's index of the issuer's
+    13D/G filers judges "covered" as the writer does (item 214): a row the
+    writer finds uncovered was looked up first."""
+    from app.scraper.sec_writer import _upsert_owns_sec, write_older_statements
+    _seed(it_db)
+    it_db.run_command("CREATE (:Entity {id: 'sec:skyline', name: 'Skyline Entertainment LLC', type: 'company', "
+                      "name_normalized: 'skyline entertainment'})")
+    _upsert_owns_sec("sec:skyline", ISSUER, SID, owner_label="Entity", ownership_type="minority", file_date="2026-02-01",
+                     stake_percent=6.0, filing_type="13G", source_url="https://www.sec.gov/sky-13g-index.htm")
+    covered = {"as_of": "2026-02-20", "rows": [_row("Skyline Entertainment", 6.0, "Class A")]}
+    assert write_older_statements(ISSUER, "Skydance Corp", "0002041610", FILING, covered, SID)["asked"] is False
+    filer_index.assert_not_called()
+    table = {"as_of": "2026-02-20", "rows": [*covered["rows"], _row("Harbor Lights Entertainment, Inc.", 82.6, "Class B")]}
+    assert write_older_statements(ISSUER, "Skydance Corp", "0002041610", FILING, table, SID)["asked"] is True
+    filer_index.assert_called_once()

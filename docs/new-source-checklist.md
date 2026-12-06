@@ -2160,6 +2160,14 @@ undo than a missing one. See [`deduplication.md`](deduplication.md) for the mode
       wording: the recalculation compared classes by `_class_key`, the timeline
       row by each cover's text, and one total stood two or three times (690
       entries for 541 totals — findings item 216).
+- [ ] **A name match is as generous as its mistake is cheap — per use, not per function.**
+      One shared word between a statement's holder and a table row was chosen to keep a
+      statement OPEN (a wrong match keeps a true holding); the same function then decided
+      that a table row is COVERED, where a wrong match loses a holder: 26 rows on dev,
+      among them 82.6 % of Camping World's Class B (findings item 214). Before reusing a
+      matcher, ask what a false match costs at the new place, and simulate the candidate
+      rules over the whole graph — the whole-name rule looked safest and would have
+      written 212 holders twice.
 - [ ] **A writer is restructured against the database it leaves behind.** The edge
       writer `_write_owns_sec` (three outcomes: refresh this source's edge, take over
       another source's, create) was split on 2026-11-26. Its guard wrote real 13D/G

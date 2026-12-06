@@ -8,7 +8,7 @@ from datetime import date
 import pytest
 
 from app.scraper import proxy_statement as ps
-from app.scraper.sec_writer import named_in_table
+from app.scraper.sec_writer import covers_row, named_in_table
 
 FIX = pathlib.Path(__file__).parent / "fixtures" / "proxy_table"
 
@@ -124,3 +124,35 @@ def test_a_family_group_matches_the_familys_listed_member():
     # and the table's "Stuart Miller" (70.2 % of the votes)
     persons = ["MP ALPHA HOLDINGS LLLP", "THE MILLER CHARITABLE FUND, LLLP", "LMM FAMILY CORP"]
     assert named_in_table(persons, ["Stuart Miller", "The Vanguard Group", "BlackRock, Inc."])
+
+
+# ── A row a statement covers, for the writing side (findings item 214) ────────
+
+@pytest.mark.parametrize("alias, row, expected", [
+    # the word that names the holder
+    ("Vanguard Capital Management LLC", "The Vanguard Group", True),     # the successor unit covers the old row
+    ("BlackRock Finance, Inc.", "BlackRock, Inc.", True),
+    ("Crestview Partners II GP, L.P.", "Entities affiliated with Crestview", True),   # the leading word, anywhere in the other
+    ("BUFFETT WARREN E", "Warren E. Buffett", True),                     # EDGAR's reversed spelling
+    ("Stuart Miller", "THE MILLER CHARITABLE FUND, LLLP", True),         # a person and the family's vehicle
+    ("MP ALPHA HOLDINGS LLLP", "Stuart Miller", False),
+    ("Jeffrey T. Green", "Jeff T. Green", True),                         # the surname, not the first name
+    ("Robert Green", "Robert Pera", False),
+    # a word that says nothing about who holds: the 26 lost rows
+    ("CVRV Acquisition LLC", "ML Acquisition Company, LLC", False),      # Camping World, 82.6 % of Class B
+    ("Wellington Asset Trust", "River Road Asset Management, LLC", False),
+    ("Harel Insurance Investments", "Migdal Insurance & Financial Holdings Ltd.", False),
+    ("NET Power Energy Holdings", "Baker Hughes Energy Services LLC", False),
+    ("", "BlackRock, Inc.", False), ("BlackRock, Inc.", "", False), ("LLC", "The Co", False),
+])
+def test_covers_row(alias, row, expected):
+    assert covers_row([alias], [row]) is expected
+    assert covers_row([row], [alias]) is expected          # no side is the "table" side
+
+
+def test_covers_row_is_narrower_than_the_rule_that_keeps_a_statement_open():
+    pair = (["CVRV Acquisition LLC"], ["ML Acquisition Company, LLC"])
+    assert named_in_table(*pair) and not covers_row(*pair)
+    assert covers_row(["Crestview Partners II GP, L.P.", "CVRV Acquisition LLC"],
+                      ["Somebody Else", "Crestview Advisors, L.L.C."])   # any alias, any name of the cell
+    assert not covers_row([], ["BlackRock, Inc."]) and not covers_row(["BlackRock, Inc."], [])

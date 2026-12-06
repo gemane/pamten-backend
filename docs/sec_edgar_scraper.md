@@ -2580,7 +2580,15 @@ resolver the measurement first used put MUFG's 24 % of Morgan Stanley on
   ended before the table says nothing about it (Vanguard on Sirius XM);
 - a holder those statements name otherwise — their holders' names, aliases and
   controlling parents, and the open statements' reporting persons
-  (`named_in_table`, generous on purpose: a wrong match only leaves a row out);
+  (`covers_row`, findings item 214: the names agree in the word that says who
+  the holder is — a company's leading word, a person's surname. Not the one
+  shared word that keeps a statement open, `named_in_table`: by it 26 rows on
+  dev were left out for a word like "acquisition", "asset" or "insurance" —
+  "ML Acquisition Company, LLC", 82.6 % of Camping World's Class B, for
+  Crestview's reporting person "CVRV Acquisition LLC". Nor the whole name: that
+  would write "Vanguard Group" beside the Vanguard units that file in its place
+  at 180 companies. The pass that looks a row up in EDGAR's index first
+  (`write_older_statements`) judges by the same rule);
 - a holder that **left after the table** (findings item 116): the reporting
   persons of a 13D/G statement filed since the table that reports no position
   (`exited`, from `write_statements_since`, below). MiniMed's proxy of
