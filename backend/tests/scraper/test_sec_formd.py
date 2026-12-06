@@ -32,6 +32,24 @@ class TestParseFormD:
         names = [p["name"] for p in d["persons"]]
         assert "Musk" in names and not any(n.startswith("N/a") for n in names)
 
+    @pytest.mark.parametrize("first, last, shown", [
+        # findings item 221: typed in capitals, as most are — a name's casing
+        ("KEVIN", "MCALLISTER-SMITH", "Kevin Mcallister-Smith"),
+        ("DEIRDRE", "O'BRIEN", "Deirdre O'Brien"),
+        ("IRENE YUN-LIEN", "LEE", "Irene Yun-Lien Lee"),
+        ("PAUL", "CHODAK III", "Paul Chodak III"),
+        ("JINPING", "XI", "Jinping Xi"),                  # no company's numerals or initials (item 223)
+        # typed in ordinary writing: the filer's own spelling
+        ("Kevin", "McAllister", "Kevin McAllister"),
+        ("Jean-Marc", "de la Cruz", "Jean-Marc de la Cruz"),
+        # a company among the related persons keeps its legal form's initials
+        ("N/A", "137 HOLDINGS ALPHA, LLC", "137 Holdings Alpha, LLC"),
+    ])
+    def test_a_related_person_is_named_as_typed(self, first, last, shown):
+        xml = FIXTURE.replace("<firstName>ELON</firstName>", f"<firstName>{first}</firstName>", 1) \
+                     .replace("<lastName>MUSK</lastName>", f"<lastName>{last}</lastName>", 1)
+        assert shown in [p["name"] for p in parse_form_d(xml)["persons"]]
+
     def test_unparseable_xml_is_none(self):
         assert parse_form_d("not xml at all") is None
 

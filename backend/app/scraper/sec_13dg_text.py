@@ -1000,7 +1000,7 @@ def spelled_by_document(record: str, written: list[str]) -> str | None:
     if not own:
         return None
     if {w for w in _person_words(record) if len(w) == 1} <= set(_person_words(own)):
-        return sec_lookup.holder_display_name(own)
+        return sec_lookup.person_display_name(own)
     return sec_lookup.person_record_name(record)
 
 

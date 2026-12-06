@@ -30,6 +30,8 @@ import re
 import httpx
 import xml.etree.ElementTree as ET
 
+from app.scraper import sec_lookup
+from app.scraper.mapper import has_entity_suffix
 from app.scraper.sec_client import _filer_record, _get, _get_text, _iso_date
 
 log = logging.getLogger(__name__)
@@ -91,7 +93,13 @@ def parse_form_d(xml_text: str) -> dict | None:
         # "N/A" first name ("N/A" + "137 Holdings Alpha, LLC") — the N/A is
         # filler, not a name part.
         parts = [w for w in f"{first} {last}".split() if w.upper().rstrip(".") != "N/A"]
-        name = " ".join(w.capitalize() for w in parts)
+        # as the filer typed it, or — typed in capitals, as most are — in a
+        # name's casing; capitalising word by word wrote "Mcallister" and
+        # "Yun-lien" (findings item 221). A company among the related persons
+        # keeps its legal form's initials.
+        typed = " ".join(parts)
+        name = (sec_lookup.holder_display_name(typed) if has_entity_suffix(typed)
+                else sec_lookup.person_display_name(typed))
         roles = [r.text.strip() for r in rp.findall(".//{*}relationship")
                  if r.text and r.text.strip()]
         if not name or not roles:
