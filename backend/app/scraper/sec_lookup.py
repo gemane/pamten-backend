@@ -18,6 +18,7 @@ import httpx
 from app.scraper.mapper import (fold_apostrophes, name_key, strip_edgar_tag,
                                 strip_partnership_form, strip_trailing_forms, trailing_form)
 from app.scraper import sec_client
+from app.scraper.names import restore_mc
 
 log = logging.getLogger(__name__)
 MAX_PERSON_CANDIDATES = 5   # filers a person's name search returns, tried in turn
@@ -89,10 +90,11 @@ def person_display_name(raw: str) -> str:
     if not name or any(c.islower() for c in name):
         return name
     words = name.split(" ")
-    return " ".join(
+    # capitals do not carry a "Mc" surname's second capital: "MCCARTHY" (item 222)
+    return restore_mc(" ".join(
         word if i and word.strip(".,").lower() in _GENERATION_NUMERALS
         else _WORD.sub(lambda m: m.group(0).capitalize(), word)
-        for i, word in enumerate(words))
+        for i, word in enumerate(words)))
 
 
 #: a generation written as a numeral — kept in capitals, and never a name's first word

@@ -40,6 +40,11 @@ class TestPersonRecordName:
         # EDGAR's state tag is no part of the name
         ("KEOUGH DONALD R /NY", "Donald R Keough"),
         ("KEOUGH DONALD R /NY/", "Donald R Keough"),
+        # a record in capitals gets its "Mc" capital back (item 222) …
+        ("MCCARTHY DANIEL J", "Daniel J McCarthy"),
+        ("MCANDREWS BRIAN P", "Brian P McAndrews"),
+        # … one in ordinary writing is EDGAR's spelling
+        ("Mckenna Judith J", "Judith J Mckenna"),
         # a person's casing, not a company's: no numeral but a generation's,
         # no legal form's initials (findings item 223: "Jinping XI", "NA Li")
         ("XI JINPING", "Jinping Xi"),

@@ -2080,7 +2080,11 @@ findings items 186 and 195), by the functions the 13D/G reader uses:
 
 Left as they are: a record in spoken order whose form only the attorney signs ("Daniel K
 Weiss" → "K Weiss Daniel", item 195), a double surname nobody signs ("de Oliveira Maia
-Rachel"), and "MCCARTHY" in a capitals-only record ("Mccarthy"). The issuer's owner list
+Rachel"). A capitals-only record gets its "Mc" capital back ("MCCARTHY" → "McCarthy",
+`names.restore_mc`, findings item 222): every source that writes names properly writes
+"McX"; "Mac" is left alone ("Mackenzie" and "MacGregor" both exist). The rule sits in the
+person casing itself (`sec_lookup.person_display_name`), so a Form D person and a 13D/G
+person typed in capitals get it too. The issuer's owner list
 (`sec_roster`) has no signature and uses step 2 alone.
 
 This is **a person's only**: a name with a

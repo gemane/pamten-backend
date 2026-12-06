@@ -34,7 +34,7 @@ class TestParseFormD:
 
     @pytest.mark.parametrize("first, last, shown", [
         # findings item 221: typed in capitals, as most are — a name's casing
-        ("KEVIN", "MCALLISTER-SMITH", "Kevin Mcallister-Smith"),
+        ("KEVIN", "MCALLISTER-SMITH", "Kevin McAllister-Smith"),     # "Mc" + capital, item 222
         ("DEIRDRE", "O'BRIEN", "Deirdre O'Brien"),
         ("IRENE YUN-LIEN", "LEE", "Irene Yun-Lien Lee"),
         ("PAUL", "CHODAK III", "Paul Chodak III"),

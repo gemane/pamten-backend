@@ -227,7 +227,8 @@ request per 100 appointments: dev's 280 UK companies took 292.
   (item 146, measured, not built). The run counts them (`secretaries`) beside the
   corporate officers and reads nothing of them — a resigned one included.
 - **Per person:** the name ("SURNAME, Forename" turned into first and last name; see
-  *The name's title part* below), the month and year of birth (the register publishes no day), and the id
+  *The name's title part* below; a surname in capitals gets a name's casing, "MCKENNA" →
+  "McKenna" included — `names.restore_mc`, findings item 222), the month and year of birth (the register publishes no day), and the id
   `choff:{officer id}` — Companies House's own key for one person across companies,
   taken from `links.officer.appointments`, and the nationality as the other sources
   store it: `nationalities`, each demonym as an ISO-2 code where it is recognised

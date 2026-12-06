@@ -44,6 +44,24 @@ def test_entity_variants_strip_leading_the_and_punctuation():
 
 
 
+# ── A "Mc" surname brought back from capitals (findings item 222) ─────────────
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("cased, shown", [
+    ("Mckenna", "McKenna"), ("Judith J Mckenna", "Judith J McKenna"),
+    ("Daniel J Mccarthy", "Daniel J McCarthy"), ("Mckay", "McKay"),
+    ("Anne Mcneil-Mcgee", "Anne McNeil-McGee"),
+    # too short to be the prefix of a surname; not at a word's start; "Mac" undecided
+    ("Mcc", "Mcc"), ("Mc Hammer", "Mc Hammer"), ("FitzMcneil", "FitzMcneil"), ("Mackenzie", "Mackenzie"),
+    ("McKenna", "McKenna"), ("", ""),
+])
+def test_a_mc_surname_gets_its_capital_back(cased, shown):
+    from app.scraper.names import restore_mc
+    assert restore_mc(cased) == shown
+
+
 # ── the one nickname table (findings item 224) ───────────────────────────────
 
 from app.scraper.names import NICKNAMES, formal_names, same_given_name  # noqa: E402
