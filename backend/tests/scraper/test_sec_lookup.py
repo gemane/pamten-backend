@@ -40,10 +40,30 @@ class TestPersonRecordName:
         # EDGAR's state tag is no part of the name
         ("KEOUGH DONALD R /NY", "Donald R Keough"),
         ("KEOUGH DONALD R /NY/", "Donald R Keough"),
+        # a person's casing, not a company's: no numeral but a generation's,
+        # no legal form's initials (findings item 223: "Jinping XI", "NA Li")
+        ("XI JINPING", "Jinping Xi"),
+        ("LI NA", "Na Li"),
+        ("NGUYEN VI", "Vi Nguyen"),
+        ("KIM SE", "Se Kim"),
+        ("SMITH JOHN V", "John V Smith"),
         ("", ""),
     ])
     def test_the_records_words_in_spoken_order(self, record, shown):
         assert person_record_name(record) == shown
+
+    @pytest.mark.parametrize("raw, shown", [
+        ("O'NEILL-SMITH ANNE", "O'Neill-Smith Anne"),
+        ("PAUL CHODAK III", "Paul Chodak III"),
+        ("IV SMITH", "Iv Smith"),                 # a generation is never a name's first word
+        ("Kevin McAllister", "Kevin McAllister"),  # written properly: kept
+        ("JOHN SMITH, JR.", "John Smith, Jr."),
+        ("  ELON   MUSK ", "Elon Musk"),
+        ("", ""), (None, ""),
+    ])
+    def test_a_person_in_capitals_gets_a_names_casing(self, raw, shown):
+        from app.scraper.sec_lookup import person_display_name
+        assert person_display_name(raw) == shown
 
 
 class TestTickerNormalize:

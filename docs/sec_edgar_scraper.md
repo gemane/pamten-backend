@@ -2058,7 +2058,11 @@ findings items 186 and 195), by the functions the 13D/G reader uses:
 2. **Else EDGAR's record, its words moved and never respelt**
    (`sec_lookup.person_record_name`): the surname goes last, a suffix after it wherever the
    record set it, a state tag ("/NY") is dropped. Only a record wholly in capitals is
-   brought to ordinary casing, per run of letters ("O'BRIEN" → "O'Brien", "III" kept).
+   brought to ordinary casing, per run of letters ("O'BRIEN" → "O'Brien", "III" kept) —
+   by a person's rule (`sec_lookup.person_display_name`), not the company's
+   `holder_display_name`, which keeps a legal form's initials and every roman numeral
+   and made "Jinping XI", "NA Li" and "VI Nguyen" (findings item 223). Form D's related
+   persons, typed in capitals as most are, use the same rule (item 221).
    Capitalising every word made "Kevin Gregory Mcallister", "Amie Thuener O'toole", "Irene
    Yun-lien Lee" and "James W Iii Hunt" — 122 of dev's 1,760 SEC persons.
 

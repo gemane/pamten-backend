@@ -301,7 +301,10 @@ parser. Anything that does not map is either a new property (document it) or noi
       before applying a rule. And give every reader of the source the same function: the
       13D/G reader got this one, the Form 3/4 reader kept its own that capitalised every
       word, and 122 people read "Mcallister", "O'toole", "Iii Donald J Umpleby" until the
-      two shared it (findings item 186). Move a record's words, never respell them — the
+      two shared it (findings item 186). A shared function still has to fit what it is
+      given: the company's casing rule, reused for people, kept "XI" as a numeral and
+      "NA" as a legal form — "Jinping XI", "NA Li" (item 223). Feed a reused rule the
+      other kind's edge cases before trusting it. Move a record's words, never respell them — the
       record is in ordinary casing more often than not. Replay the rule against every real case and read the list:
       the first replay left "Yang Jerry" as it was, because an unread cover falls
       back to the filer's own name and looked like a confirming spelling.

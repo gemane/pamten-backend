@@ -75,6 +75,29 @@ def holder_display_name(raw: str) -> str:
     return " ".join(out)
 
 
+def person_display_name(raw: str) -> str:
+    """A human being's name in a name's casing. Written in ordinary casing it
+    is kept as written; wholly in capitals — EDGAR's older records, a Form D's
+    typed fields — each run of letters gets its capital ("O'BRIEN" → "O'Brien",
+    "YUN-LIEN" → "Yun-Lien") and a generation's numeral stays ("CHODAK PAUL
+    III").
+
+    Not `holder_display_name`, which is a company's: it keeps the initials of
+    a legal form and every roman numeral, so "XI JINPING" read "XI Jinping",
+    "LI NA" "Li NA" and "NGUYEN VI" "Nguyen VI" (findings item 223)."""
+    name = re.sub(r"\s+", " ", raw or "").strip()
+    if not name or any(c.islower() for c in name):
+        return name
+    words = name.split(" ")
+    return " ".join(
+        word if i and word.strip(".,").lower() in _GENERATION_NUMERALS
+        else _WORD.sub(lambda m: m.group(0).capitalize(), word)
+        for i, word in enumerate(words))
+
+
+#: a generation written as a numeral — kept in capitals, and never a name's first word
+_GENERATION_NUMERALS = {"ii", "iii", "iv"}
+
 #: words a surname begins with: "von Ahn Luis", "VAN DER MERWE JOHN"
 _SURNAME_PARTICLES = {"VON", "VAN", "DE", "DEL", "DELLA", "DI", "DA", "DOS", "DU",
                       "LA", "LE", "DER", "DEN", "TER", "ST"}
@@ -118,10 +141,10 @@ def person_record_name(record: str) -> str:
     capitalising word by word made "Kevin Gregory Mcallister", "Amie Thuener
     O'toole", "Irene Yun-lien Lee", "James W Iii Hunt" — 122 of dev's 1,760
     SEC persons. Only a record wholly in capitals is brought to ordinary
-    casing (`holder_display_name`: "O'BRIEN" → "O'Brien", "III" kept). The
+    casing (`person_display_name`: "O'BRIEN" → "O'Brien", "III" kept). The
     state tag some records carry ("KEOUGH DONALD R /NY") is no part of a name."""
     name = re.sub(r"\s*/[A-Za-z]+/?(?=\s|$)", " ", record or "")
-    return surname_first_to_natural(holder_display_name(name))
+    return surname_first_to_natural(person_display_name(name))
 
 
 #: EDGAR's tags on a filer record that is not one person's bare name: "ET AL"

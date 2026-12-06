@@ -659,6 +659,13 @@ class TestAPersonIsNamedAsTheNameIsSpoken:
         shown, _ = self._shown("ICAHN CARL C", names=["Carl C. Icahn", "Icahn Capital LP"])
         assert shown == "Carl C. Icahn"
 
+    def test_a_person_in_capitals_is_cased_as_a_person(self):
+        # findings item 223: a company's rule kept "XI" as a numeral
+        shown, _ = self._shown("XI JINPING")
+        assert shown == "Jinping Xi"
+        shown, _ = self._shown("XI JINPING", names=["JINPING XI"])      # the cover's spelling, in capitals too
+        assert shown == "Jinping Xi"
+
     def test_the_cover_is_evidence_even_when_item_8_was_not_read(self):
         shown, _ = self._shown("Diller Barry", names=["Barry Diller"], individual=None)
         assert shown == "Barry Diller"
