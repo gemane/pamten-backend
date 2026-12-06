@@ -79,6 +79,34 @@ class TestAPersonIsFindable:
         assert ("Person", "Larry Page") in _find("Lawrence")
 
 
+class TestAPersonLeadsForTheirOwnName:
+    """findings item 230: the ranking read `name`, which a Person does not
+    have — somebody without aliases lost their own name to every namesake of
+    one word whose aliases held it."""
+
+    @pytest.fixture
+    def people(self, runner):
+        # the namesakes first, so the index has them ahead
+        runner._upsert_person(full_name="John Doerr", nationality="US", description="",
+                              wikidata_id="Q1380459", aliases=["L. John Doerr", "Louis John Doerr"])
+        runner._upsert_person(full_name="Paul Walker", nationality="US", description="",
+                              wikidata_id="Q213864", aliases=["Paul William Walker"])
+        runner._upsert_person_by_name("John Kent Walker", source_id=None)
+
+    @pytest.mark.parametrize("query", ["John Kent Walker", "Walker John Kent", "Kent Walker", "john walker"])
+    def test_first_for_the_name_and_its_parts(self, people, query):
+        assert _find(query)[0] == ("Person", "John Kent Walker")
+
+    def test_the_namesake_leads_for_their_own(self, people):
+        assert _find("John Doerr")[0] == ("Person", "John Doerr")
+        assert _find("Paul Walker")[0] == ("Person", "Paul Walker")
+
+    def test_the_resolver_names_the_same_person(self, people):
+        from app.routers.search import resolve_best_person
+        assert resolve_best_person("John Kent Walker")["full_name"] == "John Kent Walker"
+        assert resolve_best_person("john walker")["full_name"] == "John Kent Walker"
+
+
 class TestAHumanIsNotACompany:
     def _wikidata_says(self, runner, monkeypatch, instances, name="Larry Page"):
         monkeypatch.setattr(runner, "fetch_company_data",
