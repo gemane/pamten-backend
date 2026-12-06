@@ -57,6 +57,8 @@ def _rank(node: dict, q: str, tokens: list[str] | None = None, idx: int = 0,
     Sort key (all ascending): (exact_norm, -name_token_matches, match_tier,
     notable, -credibility, name_len, db_index).
 
+    The node's name is an Entity's `name` or a Person's `full_name`.
+
     - exact_norm: 0 when the node's OWN name — its name_normalized (also in
       another word order), one of the register's other current names
       (`other_names`, GLEIF's trading names), or a former legal name still in
@@ -104,7 +106,12 @@ def _rank(node: dict, q: str, tokens: list[str] | None = None, idx: int = 0,
     community wiki) breaks it, AFTER notable so curated-vs-raw keeps its
     existing meaning.
     """
-    name = (node.get("name") or "").lower()
+    # a Person's name is `full_name`, and it stores no normalised form: read
+    # as an Entity's, a person matched no word of any query by name and was
+    # ranked on aliases alone — "John Kent Walker", who has none, came 16th
+    # for his own name, behind every John with an alias (findings item 230)
+    shown = node.get("name") or node.get("full_name") or ""
+    name = shown.lower()
     toks = tokens if tokens is not None else q.split()
     alias_raw = _other_spellings(node)
     names = [name] + [(a or "").lower() for a in alias_raw if a]
@@ -120,7 +127,7 @@ def _rank(node: dict, q: str, tokens: list[str] | None = None, idx: int = 0,
 
     matches = max(sum(1 for t in toks if t and t in n) for n in names)
     exact_norm = 3
-    own = node.get("name_normalized") or ""
+    own = node.get("name_normalized") or (normalize_entity_name(shown) if nn and shown else "")
     if nn and (own == nn
                # the register's other current names are the node's own
                or any(normalize_entity_name(a) == nn for a in _register_names(node) if a)
@@ -445,10 +452,7 @@ def resolve_best_person(q: str) -> dict | None:
     rows = [r for r in rows if r.get("id") not in hidden]
     if not rows:
         return None
-    # `_rank` keys off `name`; a Person's is `full_name`.
-    ranked = sorted(enumerate(rows),
-                    key=lambda ir: _rank({**ir[1], "name": ir[1].get("full_name", "")},
-                                         q_lower, tokens, ir[0], None))
+    ranked = sorted(enumerate(rows), key=lambda ir: _rank(ir[1], q_lower, tokens, ir[0], None))
     return ranked[0][1]
 
 

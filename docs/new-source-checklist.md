@@ -457,6 +457,13 @@ parser. Anything that does not map is either a new property (document it) or noi
       usual evidence, test the substitute on the cases that HAVE the evidence first: the
       name-list rule for blocks without a CIK was run on the 151 blocks whose record is
       known before it was trusted on the 58 without.
+- [ ] **A function shared by two node types reads each type's own property.** `/search`'s
+      ranking read `name` and `name_normalized`; a Person has `full_name` and no normalised
+      form, so every person scored zero on the name and was ordered by aliases — "John Kent
+      Walker" came 16th for his own name (findings item 230). One caller had wrapped the node
+      (`{**row, "name": full_name}`) and the other had not: the wrapper hid the defect where
+      it was tested. Put the type's difference inside the shared function, and test a new
+      node type through every caller — searched by its own name, it must come first.
 - [ ] **A checksum says a value is well formed, not that it is a value.** The placeholder
       a filer types for "none" can pass it: nine zeros are a CUSIP with a right check digit,
       nine of 4,871 covers state them, and four unrelated companies shared that "security"

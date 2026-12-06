@@ -414,6 +414,60 @@ class TestAliasAwareRank:
         assert self._key(in_force, "acme")[0] == 1 and self._key(ended, "acme")[0] == 2
 
 
+class TestAPersonIsRankedByTheirName:
+    """findings item 230: `_rank` read `name`, a Person carries `full_name` —
+    "John Kent Walker" came 16th for his own name on dev, behind every John
+    whose ALIASES held the word."""
+
+    WALKER = {"id": "sec:0001238734", "full_name": "John Kent Walker", "aliases": []}
+    DOERR = {"id": "sec:0001032455", "full_name": "John Doerr", "wikidata_id": "Q1380459",
+             "aliases": ["L. John Doerr", "Louis John Doerr", "L John Doerr"]}
+
+    @staticmethod
+    def _key(node, q, idx=0):
+        from app.routers.search import _rank
+        from app.scraper.mapper import normalize_entity_name
+        q = q.lower()
+        return _rank(node, q, q.split(), idx, normalize_entity_name(q))
+
+    @pytest.mark.parametrize("query", [
+        "John Kent Walker",     # the name
+        "Walker John Kent",     # as a register files it
+        "Kent Walker",          # as he is known
+        "john walker",          # two of the words, apart
+    ])
+    def test_the_person_named_leads_whatever_the_index_returned_first(self, query):
+        assert self._key(self.WALKER, query, idx=9) < self._key(self.DOERR, query, idx=0)
+
+    def test_the_full_name_is_an_exact_match(self):
+        assert self._key(self.WALKER, "John Kent Walker")[0] == 0
+        assert self._key(self.WALKER, "walker john kent")[0] == 0      # another word order
+        assert self._key(self.WALKER, "Kent Walker")[0] == 3           # a part is not the name
+
+    def test_every_word_of_the_name_counts(self):
+        assert self._key(self.WALKER, "John Kent Walker")[1] == -3
+        assert self._key(self.WALKER, "john walker")[1:3] == (-2, 3)
+        assert self._key(self.WALKER, "john kent")[1:3] == (-2, 1)     # the name starts with it
+
+    def test_an_alias_still_ranks_a_person(self):
+        assert self._key(self.DOERR, "Louis John Doerr")[0] == 1       # another source's spelling
+        assert self._key(self.DOERR, "John Doerr")[0] == 0
+
+    def test_an_entity_is_ranked_as_before(self):
+        # its own `name` and stored normalised form, never a `full_name`
+        node = {"name": "Walker Dialysis, LLC", "name_normalized": "walker dialysis",
+                "full_name": "John Kent Walker"}
+        assert self._key(node, "John Kent Walker")[:2] == (3, -1)
+        assert self._key(node, "walker dialysis")[0] == 0
+
+    def test_without_a_normalised_query_nothing_is_exact(self):
+        from app.routers.search import _rank
+        assert _rank(self.WALKER, "john kent walker", ["john", "kent", "walker"], 0, None)[:3] == (3, -3, 0)
+
+    def test_a_node_without_any_name_ranks_last(self):
+        assert self._key({"id": "x"}, "john walker")[:3] == (3, 0, 3)
+
+
 class TestAControllersBeneficialStake:
     """Findings item 102 (the user's choice of 2026-11-11: controlled only):
     BRC's 13D/A on AmBev, 71.9 %, counts the shares AB InBev holds, 61.73 %,
