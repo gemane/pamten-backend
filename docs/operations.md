@@ -299,7 +299,7 @@ still to set up on the production box):
    BREAKING in the subject, on the wikidata-tech and mediawiki-api-announce
    mailing lists), Companies House (the "API Changes" category of its
    developer forum). EDGAR's search page has no such channel. A new source
-   gets a probe with its scraper (`docs/new-source-checklist.md`).
+   gets a probe with its scraper (`docs/new-source-checklist.md`, section 8).
 
    It exits 0 whenever the checks ran — an alert is an answer, not a failure;
    the checks crashing is what the dead man's switch on the wrapper reports.

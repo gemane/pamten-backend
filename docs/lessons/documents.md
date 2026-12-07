@@ -1,0 +1,377 @@
+# Lessons: Reading documents, forms and tables
+
+Part of [the new-source checklist](../new-source-checklist.md): the rules of this topic in full, each with
+the case that taught it. A box is ticked like the checklist's own — with a command, a test or
+a file to point at.
+
+- [Whose document, and which one](#whose-document-and-which-one) — 9
+- [Tables and layout](#tables-and-layout) — 8
+- [Fields, codes and captions](#fields-codes-and-captions) — 11
+- [Statements by several parties](#statements-by-several-parties) — 4
+- [Unreadable and empty](#unreadable-and-empty) — 1
+- [Reading with a model](#reading-with-a-model) — 1
+
+## Whose document, and which one
+
+- [ ] **Ask a document what it is before guessing from its name.** Every EDGAR
+      document opens with the type its filer declared (`<TYPE>EX-2.1`); a 20-F's
+      Exhibit 2.1, the description of securities, is named
+      `exhibit21descriptionofsecu.htm` and matched the Exhibit 21 filename pattern
+      for 28 of 86 filers. When a source states what a file is, read that first and
+      keep the filename as the fallback. **And find the file by what it is, too**: the
+      reader still FOUND its candidates by filename, and 281 of 3,638 10-Ks with an
+      Exhibit 21 (7.7 %) named it `ex_864720.htm` or `…x10kxexh21.htm` — read as "no
+      exhibit" (findings item 81). The filing index page declares every document's
+      type; discovery reads that, and the names decide only when it cannot be read.
+      Count the misses by the source's own label (documents declared EX-21 that no
+      pattern finds), not by the files the patterns happen to find.
+
+- [ ] **Ask whose document it is.** One filing can belong to several
+      registrants (a utility group's combined 10-K, a REIT and its operating
+      partnership): the document is reachable from each of their ids, and it
+      describes one of them. EDGAR's SGML header names them all; a document that
+      lists the filer among its own rows is not the filer's own, and the filer
+      keeps only the branch the document draws under its row (NSTAR Electric:
+      40 → 1, Entergy Texas: 66 → 0). Know what the rule costs before shipping
+      it: a REIT's operating partnership is one flat row of the 388-row list it
+      really holds (Vornado), so it reads nothing — 544 entries over three
+      partnerships, accepted knowingly. The sentence above Vornado's table
+      ("subsidiaries of both the Trust and the L.P.") is the signal a later rule
+      could read.
+
+- [ ] **A filing can carry one document per registrant — each says whose it is.**
+      Exelon's 10-K has eight subsidiary lists, Kilroy's two ("Subsidiaries of
+      Kilroy Realty Corporation" / "… Kilroy Realty, L.P."): taking the first that
+      parsed gave every co-registrant the parent's (findings item 78; 43 of 6,360
+      10-Ks of 2026). Read each document's own heading before taking one, match the
+      name whole with its legal form, and let a document that names the subject
+      count as its own even when it also lists the subject as a row.
+
+- [ ] **A document can list its own subject.** A subsidiary list may open
+      with the filer itself (NYT's root line) or carry it among the rows
+      (Occidental). Tell it apart by every name the subject goes by, not only
+      the one on the node — a leading "The" or EDGAR's "/DE/" broke a single
+      name lookup — but keep the legal form ("PBF Energy Limited" is PBF's
+      subsidiary) and the place (Perfect Corp.'s Japanese namesake is too).
+
+- [ ] **Prefer what a filing states over a register's metadata about it.** EDGAR's
+      `stateOfIncorporation` is the filer's own database entry, checked against nothing:
+      New York for HubSpot, Hong Kong for Alibaba, whose 10-K and 20-F covers say Delaware
+      and the Cayman Islands (2026-10-30). Read the document's own tagged statement
+      (`dei:EntityIncorporationStateCountryCode`) first, the metadata only when it is silent.
+
+- [ ] **"The newest filing" is the newest one that answers the question.** The
+      insider reader took each person's newest Form 3/4/5 as their position; a Form 4
+      that only grants units (Table II, no share) answers "what was granted", not
+      "what is held", and seven Valvoline officers lost their holdings the day after
+      their grants (findings item 160). When a reader keeps one document per key,
+      check that the document it keeps can answer every field it is kept for — and
+      tell "no rows" from "a row of zero".
+
+- [ ] **A filing one reader learned to open belongs to every reader that walks the same
+      filings.** The IPO's registration statement was taught to the latest-list reader for a
+      company with no annual report yet (item 77) — and the history reader, which dates
+      every subsidiary by the oldest list in its run, kept walking annual reports only, so
+      the lower bound stopped a year short of the S-1 for 24 of dev's 59 Exhibit 21 filers
+      (findings item 79, 2026-11-09). When a reader gains a filing type, list the other
+      readers of that document (latest list, registration statement, earlier filing,
+      history) and give each the same reach, or say why not.
+
+- [ ] **List every form that carries the fact, not the two you met first.** The insider
+      window read Forms 3 and 4; Form 5, the annual statement in the same XML, is the only
+      filing some directors ever make about an issuer, and they had no seat (WesBanco,
+      findings item 119). When a source has a family of forms for one fact (3/4/5, 13D/13G,
+      10-K/20-F/40-F), read the form list from the source's own documentation and name the
+      set once, in one constant — the form tuple stood in three places here.
+
+- [ ] **A document filed by several parties is listed under one of them — ask who the
+      others are before concluding that somebody did not file.** The insider window keys a
+      Form 4 by its first reporting owner; a director who reports jointly with the fund
+      they sit for is a later owner, so the roster rule "a director the window lacks, on a
+      board that files yearly, has left" refused Innovex's Jason Turowsky a seat he holds
+      (findings item 118). And do not swing the other way: the relationship flags of a
+      joint filing are copied to every filer, so "every later owner flagged director" would
+      have seated 31 fund entities. Keep the independent evidence (the proxy names the
+      person) as the condition and use the joint filing only to answer the one question it
+      can — did this person file.
+
+## Tables and layout
+
+- [ ] **A header cell says what a column is only together with the cells around it — and a
+      table can say it per row.** The ownership-table reader lent a percent column the
+      class of the column to its left when its own header named none (right for "Class A
+      Shares | Percent of class"). Under a heading of its own — "LLC Units Beneficially
+      Owned", "Issued CPS" — that made Malibu Boats' 98.6 % of the LLC units 98.6 % of the
+      Class A stock; and a "Title of Class" column, which names the class on every row or
+      once above a group of rows, was not read at all, so Liberty Global's three rows per
+      holder became three holders named "c/o Liberty Global Ltd." and "Clarendon House"
+      (findings item 117, 2026-11-21). Replay a reader change over every document of the
+      kind you hold (663 cached tables here), old against new, and read every changed row:
+      the first version of this fix merged Vanguard into GAMCO at Lennar and undid a
+      verified fix at LENSAR, and only the replay showed it.
+      The same replay is where a rule's blind spots show: the fix for a holder named above
+      its address row (findings item 150) first took "Significant Shareholders" for The
+      Vanguard Group and a fund's ticker for its holder — a cell that begins with a name and
+      ends with an address is not an address line. Search the replay's OUTPUT for values of
+      the wrong kind too (a name that starts with a digit, a place, a heading): 26 holders
+      named "50 Hudson Yards" or "Malvern, PA 19355" had sat in it since the reader was built.
+      One pattern doing two jobs is a third blind spot: "c/o …" sat in the pattern that cuts
+      "and affiliated entities" from a name, and the same pattern set the row's group flag —
+      so a person named with a postal address was a "group" and never written (findings
+      item 152, eight holders). When a pattern is reused for a decision, read what else it
+      matches.
+      And the replay compares EVERYTHING the reader returns, not only what the writer
+      uses today: that replay looked at the rows of 5 % and more, so a rule that refused
+      every percent header stating a figure ("Percentage (* Less than 1%)") passed — the
+      director tables it emptied hold no 5 % row. Their record date went with them, the
+      statements pass began later, and Whirlpool lost a 13D filed in between (findings
+      item 142, 2026-11-22). Count all rows and every derived field, old against new.
+      And a row with a name and a figure is not always a holder: Figma's and Reddit's
+      proxies print "Shares subject to voting proxy" and "Total" under the founder's own
+      row — another holder's shares and the sum of the two — and both were read as holders
+      of 32.3 % and 98.1 % of the Class B (findings item 168, 2026-11-29). No node bore
+      such a name, so nothing was written, which is why it went unseen until the footnote
+      reader listed the tables as over 100 %: check what a reader returns before the
+      writer's name lookup filters it.
+
+- [ ] **Read a table by its headers, never by position, and never fill a blank.** The DEF
+      14A reader took "the last non-empty cell" as voting power and read `*` ("less than
+      1 %") as 0.4: a director with no shares got the group row's 92.2 %, and four
+      officers a made-up 0.4 % (findings item 47). Expand colspan and rowspan into columns,
+      name each column from the header rows, read every value from under its header, and
+      keep "less than 1 %" as a flag, not a number. A percent of one class is not a share
+      of the votes when the company has another class.
+
+- [ ] **A printed page is not a table.** A filing tool splits one list into one
+      HTML table per page, and only the first carries the header row — Chubb's
+      ownership column was silently lost on ten of eleven pages. Carry a header
+      over to the header-less tables that follow it, and keep a content check so
+      a different table does not inherit it. A header word inside a value
+      ("United States" contains "state", "ERICO Global Company" contains
+      "Company") is not a header: a cell that maps to a place is data.
+
+- [ ] **A continued page can shift its columns.** The header-less tables that
+      follow the first page need not keep its cell positions: Western Union's
+      second page dropped the spacer columns, so the carried header read the name
+      cell as the jurisdiction and 58 of 102 rows were lost. Read a continued
+      table both ways — by cell index and by the header's column grid — keep
+      whichever reads more places, and let a tie keep the index.
+
+- [ ] **A header cell may cover more than the value it names.** Quaker Houghton's
+      "Name" spans a cell of footnote marks ("*", "+*") and the name cell; the first
+      filled cell under the span was the mark, and the list read as empty (findings
+      item 106). Under a spanning header, skip the cells that only number, bullet or
+      footnote a row, and check a parse that returns nothing against the rows the
+      document plainly holds.
+
+- [ ] **Layout is data only when it is unambiguous.** Exhibit 21 filers draw the
+      group tree by indentation or "Subsidiaries of X" headings — and the same
+      signals appear where there is no tree (a uniform hanging indent, a page
+      heading repeated on every page, a heading naming the filer). Read a tree
+      only under strict acceptance rules with a flat fallback, stamp the basis on
+      what you inferred (`structure_basis`), and test on a real sample: 62 exhibits
+      found every shape above.
+
+- [ ] **A table that summarises other filings is older than they are.** An issuer's
+      ownership table speaks as of a record date weeks before it is filed; a holder's own
+      statement can end after it (Berkshire's 13G/A on Pool closed 2026-03-31, the proxy of
+      2026-03-26 still lists 8 %). Before writing a row from the summary, ask whether the
+      primary statement for the pair is open or ended after the summary's date — then the
+      statement speaks, and the summary must not reopen it. Name its holders strictly
+      (exact name, exact EDGAR registrant, never a person minted from the summary's
+      spelling): a fuzzy match put "MUFG" on "Morgan Stanley MUFG Securities" (item 86).
+
+- [ ] **A list that names every holder above a threshold is evidence of who is not one —
+      match generously, and through the statement's own group.** A proxy's 5 % table
+      ends a 13D/G whose holder it no longer lists, but it names a group by its
+      controlling person ("Warren E. Buffett and affiliated entities" for Berkshire's
+      13G on Occidental): look for the holder under every reporting person its
+      statement names, and its parents. A role is not a group — Malone chairs Qurate,
+      and his own row would have kept Qurate's old Liberty 13D on Sirius XM open. A
+      wrong match keeps a statement open; a missed one ends a true holding (findings
+      item 99).
+
+## Fields, codes and captions
+
+- [ ] **When a guard is keyed on HOW a value was read, check the other ways of reading
+      it.** The 13F path refused a foreign issuer's share count only when it came from
+      the 20-F cover (`underlying`); the same count served by the XBRL concept API passed
+      whole, and TSMC's ADS holders were understated five times (findings item 179).
+      And sample the real rows before choosing the rule: "every 13F row of an ADR issuer
+      is the ADR" was the plan until one of TSMC's eight sampled filers turned out to
+      hold the Taiwan share itself — so the rule goes by each row's CUSIP and title.
+
+- [ ] **A coded field may be written out in words on older documents — read both before a
+      fallback guesses.** The 13D/G cover's "type of reporting person" is a code (IA, CO, IN)
+      on most filings and the code's meaning ("Investment Adviser") on some; the reader knew
+      codes only, returned "unknown", and the name heuristic typed "Creative Planning" as a
+      person (findings item 177). Replay the reader over the stored documents and count the
+      "unknown" answers: each is a guess made further down.
+
+- [ ] **A label on a form has the form's own notes beside it — read the value past them, and
+      take the code list from the instructions, not from the filings seen so far.** "Type of
+      Reporting Person (See Instructions) CO": the reader allowed no letters between label and
+      code and knew 13 of the 16 codes, so a third of dev's cover-read 13D/Gs had no type and
+      five companies of two to four capitalised words became people (findings item 185).
+      And when one part of a submission names a party without saying what it is (the header's
+      GROUP MEMBERS), look for the part that does (that party's own cover page) before the
+      name's shape decides — matched on the same words, never on the nearest.
+
+- [ ] **A placeholder in a field is not a value.** Form 4's title box says "See Remarks"
+      when the title is in the remarks box; five dev seats carried the placeholder as
+      their role until 2026-10-25 (`sec_insiders._officer_role` now reads the remarks — only
+      when they read as a title, since a sentence there can describe a post at another
+      company — and falls back to "Officer" rather than ever storing the pointer). Look for the
+      source's own "see elsewhere" / "not applicable" / "other" tokens before storing
+      a free-text field as a fact.
+
+- [ ] **A field one schema names, grep every schema's spelling of it — and keep it on every
+      path that reads the document.** The issuer's CUSIP is on every 13D/G cover; the
+      reader asked `issuerCusipNumber` and `issuerCusip` (13G), never 13D's `issuerCUSIP`
+      (Berkshire Hathaway's 13D/A of 2025), never the older text covers, and only the issuer's
+      own scrape kept it — a filer's scrape of the companies it holds dropped it. 75 of dev's
+      1,117 13D/G subjects carried one, and the securities bridge reads nothing else
+      (findings item 71, 2026-11-07). An identifier with a check digit is taken only when
+      the digit is right. And look for the identifier in the filings ABOUT the company that
+      someone else files: a foreign issuer files no 13D/G cover about itself, but its ADR
+      depositary's Form F-6 states the ADS CUSIP — in an exhibit, under the issuer's CIK,
+      beside a blank "CUSIP NUMBER: ____" template in the same document (Nestlé, findings
+      item 72, 2026-11-07). Read the full submission text, take only a check-digit-valid code
+      after the label, and read newest first: the newest statement is the programme in force.
+
+- [ ] **A list field in the graph may be one joined text in the source — count the values
+      before mapping them.** Companies House states an officer's two nationalities as one
+      text, "British,American" (33 of dev's 1,105 serving officers), and the demonym table
+      knows neither half of it joined: the PSC mapping would have stored the text whole,
+      beside `GB` and `US`. Split on the source's separator, map each part as the other
+      sources do, drop a repeat ("British,English" is `GB` once), and write no field —
+      never an empty list — for a person without one.
+
+- [ ] **Read the real spellings of a text field before writing its parser — all of them,
+      counted.** The officer-name reader cut a title in FRONT of the forenames ("SMITH, Dr
+      John"), a form that occurs once in 8,746 names; the register writes it BEHIND, after
+      a second comma ("MERRICK, Julie, Dr"), 524 times, and 56 people were stored as
+      "Julie, Dr Merrick" (findings item 120, 2026-11-14). Dump the field for the whole
+      import, count its shapes (here: by the number of commas, then by the last part), and
+      test with the commonest of each. Where the source also offers the field in parts,
+      ask for the parts where the text is ambiguous, and keep the text's reading as the
+      fallback — tried once more before falling back. And let a re-run correct what an
+      earlier run of the same source wrote: a name set only on creation stays wrong.
+
+- [ ] **Booleans come in more than one spelling.** EDGAR's Form 3/4 relationship flags
+      are `1` in older filings and `true` in newer ones; reading only `1` silently dropped
+      Apple's new CEO. Accept every spelling the source has ever used, and test with a
+      real recent document, not one written from the schema.
+
+- [ ] **A form's printed captions are typed by people.** The Form 15 class was cut
+      after "executive offices)"; PartnerRe's cover says "officers)", and its class
+      read as the whole address caption (findings item 206). Match a caption in the
+      spellings filers use, and check the fallback's output on a real document.
+
+- [ ] **A register's status vocabulary says what a link means — read it before drawing the
+      link.** GLEIF puts a `SuccessorLEI` on a RETIRED record (the entity ended, another
+      followed) and on a DUPLICATE or ANNULLED one (this registration is not the entity's
+      record, that one is): 6,518 + 93 of 35,346 such records on 2026-11-08. Read alike, the
+      duplicates became predecessor nodes of their own live record, the register_id merge
+      folded them, and self-loop claims stayed behind (findings item 88). The same statuses
+      `legal_identity` already treats as "not the entity" for joins; one vocabulary, every
+      reader. And a merge that makes a claim's two ends one node drops the claim.
+
+- [ ] **A document read on two paths yields the same fields on both.** A 13D/G is read
+      from the issuer's list (who owns it) and from the filer's list (what it owns):
+      the same document, two readers, two sets of writers. The issuer side stored the
+      class a percentage is of; the filer side did not, for years — the question
+      "does this filing state its class?" was answered "no" from an edge that only
+      shows which reader wrote it (findings item 157: a quarter of the 13D/G edges
+      class-less, Mobileye at 101.4 %). When a field is added to one reader, grep the
+      other for it; when a field is missing on an edge, open the filing before
+      concluding the source does not state it. (Again, findings item 176: the share
+      count behind the percentage, on 159 of 663 large holdings — compare the two
+      readers' whole output for one filing, not the one field that was noticed.)
+
+## Statements by several parties
+
+- [ ] **One document can describe several people.** A joint SC 13D/G has one cover
+      page per reporting person, back to back; a parser that takes the first match
+      reads the first person's type and stake for whoever the filer of record is
+      (Cia. Bozano, a company, became a Person owning Júlio Bozano's 10.4%). Cut the
+      document to the filer's own section before reading per-person fields
+      (`_cover_page_for`), and keep the veto list's legal forms international —
+      `Cia.`/`Companhia`/`Ltda`/`S/A` were missing.
+      Then check what the cut returns over a few hundred real documents, not only the
+      one that taught you: a cut that finds nothing falls back to the whole document,
+      quietly, the very case it was written for. The name cut stopped at the I.R.S.
+      line that most pre-2015 covers put BEFORE the name, so 102 of dev's joint
+      filings had no page recognised and were read with page one's numbers (findings
+      item 190).
+
+- [ ] **A newer statement can come from another filer of the same group.** Supersede by
+      corporate group, not only by filer id: a parent holding company reports its
+      subsidiaries' shares, and after BlackRock's 2024 reorganisation the new parent's
+      13G stood beside the old parent's on 32 companies — read as one stake twice
+      (findings item 34, 2026-11-01). Tie the two through a stated control link
+      (Exhibit 21, GLEIF), never a name, and keep a subsidiary's own later filing.
+
+- [ ] **A joint statement is one statement, whichever co-filer's id it is filed under.**
+      Deduplicate a holder by the co-filers the newer document names, not only by the
+      id the source filed it under — never by the newer filer's own name, which under
+      another id is another entity (BlackRock's old and new parent, 33 issuers in the
+      guard): Berkshire's 13G/As on Sirius XM name the same
+      eleven reporting persons, EDGAR filed one under Buffett's CIK and the next under
+      Berkshire's, and the older one read as a second holder of the same shares
+      (Berkshire 37.1 % and Buffett 34.6 %, findings item 93, 2026-11-10). Here the
+      name IS the source's statement (the newer document lists the older filer) and
+      the 13G's person blocks carry no id; only passive co-filers count — a 13D
+      group's members each report shares of their own.
+
+- [ ] **Read the form's own "last report" box, not a threshold on the number.** A 13G
+      below 5 % ticks Item 5 and stops filing: a statement that ends the reporting,
+      not the holding. Only a 0 % was read as an end, so 578 dev holdings under 5 %
+      stood as current (findings item 35). Keep such a holding, dimmed with its own
+      reason; decide by the box (XML field, the cover's mark, the sentence), never by
+      the stored percentage — re-divided by a newer share count, it is not the filing's.
+
+## Unreadable and empty
+
+- [ ] **"None." is a fact; a layout that was unreadable yesterday may be readable once its
+      guards exist.** Two of dev's seven zero-row Exhibit 21s said "None." — the filer's
+      statement, reported as a missing exhibit for a month; and names-only lists were
+      removed in October because combined filings fooled them, then read again in November
+      once the filing index's declared type and the own-row rule stood (findings item 82,
+      2026-11-09). When a reader reports "nothing found", ask whether the document says so
+      itself (a status of its own), and when a layout is dropped, write down which guard
+      would let it back in. And a loosened reader is judged on the whole population, not
+      its test cases: the first names-only reader passed its six documents and then read
+      HCA's state headings, Kroger's d/b/a trade names, a date caption and a street
+      address as subsidiaries across the 4,384 cached exhibits — five passes of the
+      population guard shaped the guards that the fixtures never asked for.
+
+## Reading with a model
+
+- [ ] **A model reads only behind a check, a minimum and a store.** When a language model
+      reads a source (the proxy footnotes, `proxy_footnotes.py`): it proposes and code checks —
+      a verbatim quote from the right part of the document, names that exist — and it never
+      writes a node, a number or an edge; every answer records its model and prompt version and
+      is used only from a model at least the configured minimum; answers are stored outside the
+      database, by document, so a rebuild repeats nothing and costs nothing; the raw text is
+      stored for every document, asked about or not; the model is called by a manual command,
+      never by a scrape, and every request passes a budget first — sent only when its worst
+      case (the text, plus the longest answer allowed) fits what is left of the run and of the
+      month, counted from what the API reports, also for an answer that is thrown away (the
+      SDK helper that validates the answer raised on a cut-off one and lost its token count).
+      What its answers change is put on the data as a mark with its evidence (the quote, the
+      grade, the model, the document) and taken off when no longer true — the value itself stays
+      as filed — and the names it speaks of become nodes by a strict match only, never by the
+      generous one a harmless decision uses elsewhere.
+      Measure it on real documents twice before trusting it: one model
+      missed a fifth of the relations and quoted table rows as evidence.
+      And give the check a NUMBER to hold the words against wherever the source has one. Read
+      over several holders' own statements (findings item 170, `statement_overlaps.py`), a
+      model called the Control Trust's 17.7 bn América Móvil shares wholly counted in a son's
+      2.3 bn — on a true sentence ("may be deemed to share beneficial ownership of all Series B
+      Shares held by the Control Trust"), quoted word for word. The share counts dropped it:
+      "wholly inside" needs the outer holder to report at least as many shares and to name the
+      inner holder's count. A second reader that writes the same mark says so on the mark
+      (`counted_in_read_from`), and each clears only its own: the table pass took every mark
+      off an issuer's edges that its table did not want. Send no more of a document than the
+      question needs — a Form 3 carries a home address.

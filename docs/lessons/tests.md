@@ -1,0 +1,102 @@
+# Lessons: Tests
+
+Part of [the new-source checklist](../new-source-checklist.md): the rules of this topic in full, each with
+the case that taught it. A box is ticked like the checklist's own — with a command, a test or
+a file to point at.
+
+- [What a test must drive](#what-a-test-must-drive) — 6
+- [Fixtures and test state](#fixtures-and-test-state) — 4
+- [Silent passes](#silent-passes) — 2
+
+## What a test must drive
+
+- [ ] **Unit tests mock the network** — fixtures captured from real payloads, not invented
+      ones. Cover: not-found, auth failure, the happy path, and the person/entity split.
+
+- [ ] **Anything that writes gets an integration test against a real ArcadeDB.** The
+      mocked suite has passed while the Cypher was broken more than once; dialect and
+      result-shape bugs only surface against the real engine.
+
+- [ ] **Drive the WRITE path, not just the mapper.** A pure mapper computing a field
+      proves nothing about storage: the PSC mapper carried `register_id` for weeks while
+      the writer's parameter list silently dropped it, and every mapper unit test stayed
+      green. At least one integration test must run record → writer → real database →
+      read the fields back.
+
+- [ ] **A new step that feeds a shared output is tested through every consumer of it.**
+      #505 added PSC rows to the dedupe bridge's result. Their shape (`psc_id`,
+      `evidence`) differed from the EDGAR rows' (`cik_id`, `source_url`), so the
+      `manage.py dedupe-entities` report raised `KeyError`: the merge had already run,
+      but finish-import stopped before geocoding, the search rebuild and the replay, and
+      rebuild 10-31b had to be run again (#508). Every unit test was green — they mocked
+      the printer. Test the command and the report that print the rows, not only the
+      function that makes them, and count an end-to-end run of the import chain as part
+      of verifying a new step.
+
+- [ ] **A fixture must pass the reader's own gates, like a real document.** The
+      combined-filing tests were written with four rows and the indent-tree
+      acceptance gate rejected them. The fix is a fixture with enough realistic
+      rows (a padding branch), never a loosened gate or a test-only flag. And when
+      several fixes leave one base at once, give each its tests in a new file and
+      its doc bullets in different places, so the PRs merge in any order (two
+      edits to one "Open" bullet conflicted).
+
+- [ ] **Preview with real identifiers.** A seeded preview with a made-up company number
+      sent the register link to a 404 and the first review round was spent proving the
+      link format right (Wienerberger Ltd is 05299520, not 01010101). Seed the real
+      number of anything the panel links to, and restart the preview backend after a
+      backend change — the frontend's fallbacks hid a field the old process did not
+      serve, and the reviewer saw "still showing the name".
+
+## Fixtures and test state
+
+- [ ] **Fixtures that enumerate edge properties assert against the schema.** The
+      edge-parity tests enforce `set(sample) == set(OWNS_PROPS)`, so adding a property
+      updates the fixtures — that friction is the feature.
+
+- [ ] **Placeholder values use reserved domains** — `example.com`, `.test`. A made-up
+      "real-looking" address has bounced actual email.
+
+- [ ] **Mocked suites must not reach a database.** When code under a mocked test grows a
+      query, stub `app.db.arcadedb.run_sql` — a suite that quietly hits a real server is
+      no longer testing what it claims, and repeated failed auth locks ArcadeDB out.
+      A shared helper called from a mocked module must use that module's
+      `run_command` (pass it in), not import its own. **Enforced since findings item
+      52:** a unit test (anything outside `tests/integration/`) that sends a request
+      to the database is refused and FAILS at teardown, naming the code that sent it
+      — 72 tests had been sending 162 requests, nearly all swallowed by best-effort
+      helpers (claims, stake history, seat rules, freshness stamp, stored-entity
+      lookup), so they passed while reading nothing. Use the `fake_arcadedb` fixture
+      (records every statement, answers `[]` or what `respond()` scripts), or mark a
+      deliberate request `@pytest.mark.allow_db`.
+
+- [ ] **A module cache is test state — fix its start in `tests/conftest.py`.** A
+      writer that reads a cached lookup through `db.get_session` (the source data-mode
+      cache behind `edge_writes_suppressed`, 60 s) reads it through the test's mock when
+      the cache is cold, and a test counting `session.run` calls then passes only after
+      an earlier test warmed it (findings item 43: three writer tests failed alone). Give
+      every new module cache an autouse fixture beside `legal_identity_caches` /
+      `source_mode_cache`, and run a call-counting test alone once
+      (`pytest <nodeid> -p no:xdist`) before trusting its count.
+
+## Silent passes
+
+- [ ] **Mutation-check the silent failures.** Break the country filter, the dedup key, the
+      credibility comparison: if the suite still passes, the test is decorative. The
+      failures worth this treatment are the ones that look like success. When judging a
+      mutant, compare pass/fail **counts**, never whole summary lines (they embed the
+      runtime and match nothing, marking every mutant "killed") — and a mutant nothing
+      kills sometimes means the code has a redundant guard to delete, not a missing test.
+      Run mutants with `PYTHONDONTWRITEBYTECODE=1` and `__pycache__` cleared: a
+      mutant of the same length (`if since:` → `if False:`), written and restored
+      within one second, survives in the bytecode cache and fakes every later
+      result. Run the unmutated suite again at the end. A mutant that loops
+      forever needs a per-run `timeout`, and stopping a hung run means killing
+      its exact PID, never a `pkill -f` pattern (it matched the shell itself).
+
+- [ ] **The no-network guard turns a fail-open check into a silent pass.** A check that
+      asks a source and lets the write stand when the source cannot answer (the SEC
+      name-match guard, 2026-10-29) is never exercised by a test that forgot to mock the
+      call: the guard raises, the check catches it, and the old behaviour passes. Mock
+      the call explicitly in every test of the check, assert it was (or was not) made,
+      and write one test for the fail-open answer on purpose.
