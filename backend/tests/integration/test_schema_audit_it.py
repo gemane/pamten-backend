@@ -5,6 +5,7 @@ property nobody declared, so the audit is how a typo'd writer is caught.
 Skipped unless ARCADEDB_IT_URL is set — see conftest.py.
 """
 import pytest
+from app.scraper import graph_writer
 
 pytestmark = pytest.mark.integration
 
@@ -12,8 +13,8 @@ pytestmark = pytest.mark.integration
 def test_a_fresh_database_written_by_the_writers_has_no_undeclared_property(it_db):
     from app.db.schema import undeclared_properties
     from app.scraper import runner
-    person = runner._upsert_person_by_name("Tim Cook", source_id="sec-edgar")
-    entity = runner._upsert_entity_by_name(name="Apple Inc.", entity_type="company", source_id="sec-edgar")
+    person = graph_writer._upsert_person_by_name("Tim Cook", source_id="sec-edgar")
+    entity = graph_writer._upsert_entity_by_name(name="Apple Inc.", entity_type="company", source_id="sec-edgar")
     runner._upsert_role(person, entity, "CEO", "sec-edgar", since="2011-08-24")
     assert undeclared_properties() == {}
 

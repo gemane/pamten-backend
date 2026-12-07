@@ -95,7 +95,7 @@ def test_the_list_read_after_both_statements_still_ends_it(it_db):
             "form": "10-K", "filing_date": "2026-02-25", "url": "https://www.sec.gov/blk-ex21_1.htm"}
     with patch("app.routers.search.resolve_best_entity", return_value={"id": NEW, "name": "BlackRock, Inc.",
                                                                        "sec_cik": "0002012383"}), \
-         patch("app.scraper.runner._upsert_entity_by_name", return_value=OLD), \
+         patch("app.scraper.graph_writer._upsert_entity_by_name", return_value=OLD), \
          patch("app.scraper.sec_ex21.fetch_subsidiaries", return_value=data), \
          patch("app.scraper.sec_filer.fetch_filer_identity", return_value=(None, None)):
         assert runner_sec_filings.run_sec_ex21("BlackRock", force=True)["status"] == "ok"
@@ -125,7 +125,7 @@ def test_a_holdings_run_ends_it(it_db):
          patch("app.scraper.sec_filer.fetch_filer_headquarters", return_value=None), \
          patch("app.scraper.sec_filer.fetch_filer_website", return_value=None), \
          patch("app.scraper.runner_sec._record_sec_industry"), \
-         patch("app.scraper.runner._upsert_entity_by_name",
+         patch("app.scraper.graph_writer._upsert_entity_by_name",
                side_effect=lambda **kw: NEW if kw.get("cik") == "0002012383" else DAVITA):
         runner_sec_filings.run_sec_holdings("0002012383")
     assert _owners(it_db)[(OLD, "2025-03-31")]["why"] == "reported_by_parent"

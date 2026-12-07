@@ -16,6 +16,7 @@ however the two sources date its start (2026-10-25): a Form 3 filed three
 days after Wikidata's appointment day used to open a second "Director" seat.
 """
 import pytest
+from app.scraper import graph_writer
 
 pytestmark = pytest.mark.integration
 
@@ -23,8 +24,8 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def graph(it_db):
     from app.scraper import runner
-    person = runner._upsert_person_by_name("Larry Page", source_id=None)
-    entity = runner._upsert_entity_by_name(name="Alphabet Inc.", entity_type="company")
+    person = graph_writer._upsert_person_by_name("Larry Page", source_id=None)
+    entity = graph_writer._upsert_entity_by_name(name="Alphabet Inc.", entity_type="company")
     return runner, person, entity
 
 

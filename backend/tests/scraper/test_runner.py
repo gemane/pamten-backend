@@ -15,14 +15,13 @@ from unittest.mock import patch, MagicMock
 from contextlib import contextmanager
 
 # Import runner at module level (env vars are set in conftest.py before collection)
-from app.scraper.runner import (run_scrape, run_scrape_all, _upsert_entity, _upsert_entity_by_name,
-                                _upsert_person, _upsert_owns, _upsert_succession, _merge_aliases,
-                                _scrape_node, _upsert_role, _upsert_role_sec, _wikidata_url,
-                                _opencorporates_url, WIKIDATA_CREDIBILITY, SEC_EDGAR_CREDIBILITY,
-                                OPENCORPORATES_CREDIBILITY)
+from app.scraper.runner import run_scrape, run_scrape_all, _upsert_entity, _upsert_person, _upsert_owns, _upsert_succession, _scrape_node, _upsert_role, _wikidata_url, _opencorporates_url, WIKIDATA_CREDIBILITY, SEC_EDGAR_CREDIBILITY, OPENCORPORATES_CREDIBILITY
+from app.scraper.graph_writer import _upsert_entity_by_name, _merge_aliases
+from app.scraper.sec_writer import _upsert_role_sec
 from app.scraper.runner_oc import run_scrape_open_corporates
 from app.scraper.runner_sec import run_scrape_sec_edgar
 from app.config import settings
+from app.scraper import graph_writer
 
 
 # ── Provenance URL helpers (pure) ──────────────────────────────────────────────
@@ -112,7 +111,7 @@ class TestPermissionGuards:
              patch("app.scraper.scraper_registry.get_source_enabled", return_value=True), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
              patch("app.scraper.sec_filer.fetch_filer_country", return_value="US"), \
-             patch("app.scraper.runner.one_statement_per_run", fake_run), \
+             patch("app.stake_history.one_statement_per_run", fake_run), \
              patch("app.scraper.runner_sec._write_sec_edgar",
                    side_effect=lambda *a: (events.append("write"), {"status": "ok"})[1]) as write, \
              patch("app.scraper.graph_writer._run_scoped_autodedup",
@@ -250,7 +249,7 @@ class TestRunScrapeSecEdgar:
              patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
              patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
-             patch("app.scraper.runner._upsert_role_sec",
+             patch("app.scraper.sec_writer._upsert_role_sec",
                    side_effect=lambda *a, **kw: role_calls.append((a, kw))):
             run_scrape_sec_edgar("Tesla")
         assert len(role_calls) == 1 and role_calls[0][1]["since"] == "2026-09-01"
@@ -266,11 +265,11 @@ class TestRunScrapeSecEdgar:
              patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
              patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
              patch("app.scraper.runner_sec._find_person", return_value="p-jane"), \
-             patch("app.scraper.runner._upsert_person_by_name",
+             patch("app.scraper.graph_writer._upsert_person_by_name",
                    side_effect=lambda name, **kw: minted.append(name) or "p-x"), \
-             patch("app.scraper.runner._upsert_role_sec",
+             patch("app.scraper.sec_writer._upsert_role_sec",
                    side_effect=lambda *a, **kw: roles.append(a)), \
-             patch("app.scraper.runner._close_role_sec",
+             patch("app.scraper.sec_writer._close_role_sec",
                    side_effect=lambda *a, **kw: closed.append((a, kw)) or 1):
             result = run_scrape_sec_edgar("Tesla")
         assert closed and closed[0][0][0] == "p-jane" and closed[0][0][2] == "2026-03-31"
@@ -292,11 +291,11 @@ class TestRunScrapeSecEdgar:
              patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
              patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
              patch("app.scraper.runner_sec._find_person", return_value=None), \
-             patch("app.scraper.runner._upsert_person_by_name",
+             patch("app.scraper.graph_writer._upsert_person_by_name",
                    side_effect=lambda name, **kw: minted.append((name, kw.get("sec_cik"))) or "p-jane"), \
-             patch("app.scraper.runner._upsert_role_sec",
+             patch("app.scraper.sec_writer._upsert_role_sec",
                    side_effect=lambda *a, **kw: roles.append((a, kw))), \
-             patch("app.scraper.runner._close_role_sec",
+             patch("app.scraper.sec_writer._close_role_sec",
                    side_effect=lambda *a, **kw: closed.append(a) or 1):
             result = run_scrape_sec_edgar("Tesla")
         assert closed == [] and minted == [("Jane Doe", "0002")]
@@ -314,11 +313,11 @@ class TestRunScrapeSecEdgar:
              patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
              patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
              patch("app.scraper.runner_sec._find_person", return_value="p-jane"), \
-             patch("app.scraper.runner._upsert_person_by_name",
+             patch("app.scraper.graph_writer._upsert_person_by_name",
                    side_effect=lambda name, **kw: minted.append(name) or "p-x"), \
-             patch("app.scraper.runner._upsert_role_sec",
+             patch("app.scraper.sec_writer._upsert_role_sec",
                    side_effect=lambda *a, **kw: roles.append((a, kw))), \
-             patch("app.scraper.runner._close_role_sec", return_value=0):
+             patch("app.scraper.sec_writer._close_role_sec", return_value=0):
             run_scrape_sec_edgar("Tesla")
         assert minted == [] and roles[0][0][0] == "p-jane" and roles[0][1]["until"] == "2026-03-31"
 
@@ -331,7 +330,7 @@ class TestRunScrapeSecEdgar:
              patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
              patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
              patch("app.scraper.runner_sec._find_person", return_value=None), \
-             patch("app.scraper.runner._upsert_role_sec", side_effect=lambda *a, **kw: roles.append(a)):
+             patch("app.scraper.sec_writer._upsert_role_sec", side_effect=lambda *a, **kw: roles.append(a)):
             run_scrape_sec_edgar("Tesla")
         assert roles == []
 
@@ -346,10 +345,10 @@ class TestRunScrapeSecEdgar:
              patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=self.SEC_DATA), \
              patch("app.scraper.sec_insiders.fetch_departures", side_effect=fake_departures), \
-             patch("app.scraper.runner._upsert_person_by_name",
+             patch("app.scraper.graph_writer._upsert_person_by_name",
                    side_effect=lambda name, **kw: "p-" + name.split()[-1].lower()), \
-             patch("app.scraper.runner._upsert_role_sec", return_value=None), \
-             patch("app.scraper.runner._close_role_sec",
+             patch("app.scraper.sec_writer._upsert_role_sec", return_value=None), \
+             patch("app.scraper.sec_writer._close_role_sec",
                    side_effect=lambda *a, **kw: closed.append((a, kw)) or 1):
             result = run_scrape_sec_edgar("Tesla")
         assert asked == [("0001318605", ["Elon Musk", "Zachary Kirkhorn"])], \
@@ -1127,8 +1126,8 @@ def test_sec_insider_with_shares_gets_owns_edge():
     with patch("app.scraper.runner.get_source_enabled", return_value=True), \
          patch("app.scraper.runner.db.get_session", ctx), \
          patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
-         patch("app.scraper.runner.stated_by_13dg", return_value=False), \
-         patch("app.scraper.runner._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)):
+         patch("app.scraper.sec_writer.stated_by_13dg", return_value=False), \
+         patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)):
         result = run_scrape_sec_edgar("BlackRock")
 
     fink = [c for c in owns if c.get("stake_percent") == 0.34]
@@ -1156,15 +1155,15 @@ def test_sec_person_centric_insider_owns():
     owns = []
     with patch("app.scraper.runner.get_source_enabled", return_value=True), \
          patch("app.scraper.runner._ensure_source", return_value="src"), \
-         patch("app.scraper.runner._upsert_entity_by_name", return_value="blk"), \
+         patch("app.scraper.graph_writer._upsert_entity_by_name", return_value="blk"), \
          patch("app.scraper.runner.db.get_session", fake_ctx), \
          patch("app.scraper.sec_writer.close_reported_by_parent", return_value=0), \
          patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
          patch("app.scraper.sec_insiders.fetch_insider_holding",
                return_value={"shares_owned": 2000, "stake_percent": 2.0,
                              "source_url": "https://sec.gov/f4", "source_date": "2024-02-01"}), \
-         patch("app.scraper.runner.stated_by_13dg", return_value=False), \
-         patch("app.scraper.runner._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)):
+         patch("app.scraper.sec_writer.stated_by_13dg", return_value=False), \
+         patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)):
         run_scrape_sec_edgar("BlackRock")
 
     assert len(owns) == 1
@@ -1200,15 +1199,15 @@ class TestPersonCentricCik:
             return stamped_to or pid
         with patch("app.scraper.runner.get_source_enabled", return_value=True), \
              patch("app.scraper.runner._ensure_source", return_value="src"), \
-             patch("app.scraper.runner._upsert_entity_by_name", return_value="tsla"), \
+             patch("app.scraper.graph_writer._upsert_entity_by_name", return_value="tsla"), \
              patch("app.scraper.runner.db.get_session", fake_ctx), \
              patch("app.scraper.sec_writer.close_reported_by_parent", return_value=0), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
              patch("app.scraper.sec_insiders.fetch_insider_holding", side_effect=fake_holding), \
              patch("app.scraper.runner_sec._vertex_holding_cik", return_value=held_by), \
-             patch("app.scraper.runner._stamp_person_cik", side_effect=fake_stamp), \
-             patch("app.scraper.runner.stated_by_13dg", return_value=False), \
-             patch("app.scraper.runner._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
+             patch("app.scraper.graph_writer._stamp_person_cik", side_effect=fake_stamp), \
+             patch("app.scraper.sec_writer.stated_by_13dg", return_value=False), \
+             patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
              patch("app.scraper.runner.set_scrape_target"), \
              patch("app.scraper.graph_writer.settings.SCRAPER_GEOCODE_ENABLED", False):
             self.result = run_scrape_sec_edgar("Tesla")
@@ -1270,8 +1269,8 @@ class TestForm4YieldsTo13dg:
             # the parent rule reads the db the fake answers with person rows
             patch("app.scraper.sec_writer.close_reported_by_parent", return_value=0),
             patch("app.scraper.sec_edgar.scrape_company", return_value=data),
-            patch("app.scraper.runner.stated_by_13dg", side_effect=fake_stated),
-            patch("app.scraper.runner._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)),
+            patch("app.scraper.sec_writer.stated_by_13dg", side_effect=fake_stated),
+            patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)),
         ] + [patch(k, **v) for k, v in extra.items()]
         for p in patches:
             p.start()
@@ -1291,9 +1290,9 @@ class TestForm4YieldsTo13dg:
                     {"name": "Taneja Vaibhav", "role": "CFO", "shares_owned": 100000,
                      "stake_percent": 0.003, "source_url": "https://sec.gov/f4b", "source_date": "2026-06-17"},
                 ]}
-        with patch("app.scraper.runner._upsert_person_by_name", side_effect=lambda name, **kw: name.split()[0].lower()), \
-             patch("app.scraper.runner._upsert_entity_by_name", return_value="tsla"), \
-             patch("app.scraper.runner._upsert_role_sec"):
+        with patch("app.scraper.graph_writer._upsert_person_by_name", side_effect=lambda name, **kw: name.split()[0].lower()), \
+             patch("app.scraper.graph_writer._upsert_entity_by_name", return_value="tsla"), \
+             patch("app.scraper.sec_writer._upsert_role_sec"):
             owns, asked, result = self._run(data, stated={"musk"})
         assert asked == ["musk", "taneja"]
         assert [(o["owner_id"], o["stake_percent"], o["filing_type"]) for o in owns] == [("taneja", 0.003, "Form 4")]
@@ -1307,7 +1306,7 @@ class TestForm4YieldsTo13dg:
                     {"name": "Berkshire Hathaway Inc", "role": "Director", "shares_owned": 600000000,
                      "stake_percent": 8.1, "source_url": "https://sec.gov/f4", "source_date": "2026-06-17"},
                 ]}
-        with patch("app.scraper.runner._upsert_entity_by_name",
+        with patch("app.scraper.graph_writer._upsert_entity_by_name",
                    side_effect=lambda name, **kw: "brk" if name.startswith("Berkshire") else "bac"):
             owns, asked, result = self._run(data, stated={"brk"})
         assert asked == ["brk"] and owns == []
@@ -1325,7 +1324,7 @@ class TestForm4YieldsTo13dg:
             yield sess
         owns, asked, result = self._run(
             data, stated={"musk"}, ctx=fake_ctx,
-            **{"app.scraper.runner._upsert_entity_by_name": {"return_value": "tsla"},
+            **{"app.scraper.graph_writer._upsert_entity_by_name": {"return_value": "tsla"},
                "app.scraper.sec_insiders.fetch_insider_holding": {"return_value": {
                    "shares_owned": 1123324786, "stake_percent": 28.4188,
                    "source_url": "https://sec.gov/f4", "source_date": "2026-06-17"}}})
@@ -1337,9 +1336,9 @@ class TestForm4YieldsTo13dg:
                 "executives": [{"name": "Musk Elon", "role": "CEO", "shares_owned": 1123324786,
                                 "stake_percent": 28.4188, "source_url": "https://sec.gov/f4",
                                 "source_date": "2026-06-17"}]}
-        with patch("app.scraper.runner._upsert_person_by_name", return_value="musk"), \
-             patch("app.scraper.runner._upsert_entity_by_name", return_value="tsla"), \
-             patch("app.scraper.runner._upsert_role_sec"):
+        with patch("app.scraper.graph_writer._upsert_person_by_name", return_value="musk"), \
+             patch("app.scraper.graph_writer._upsert_entity_by_name", return_value="tsla"), \
+             patch("app.scraper.sec_writer._upsert_role_sec"):
             owns, asked, result = self._run(data, stated=set())
         assert asked == ["musk"]
         assert [(o["owner_id"], o["stake_percent"], o["filing_type"]) for o in owns] == [("musk", 28.4188, "Form 4")]
@@ -1965,7 +1964,7 @@ class TestSecIndustry:
     def test_the_filers_sic_is_recorded_with_its_provenance(self):
         from app.scraper.runner_sec import _record_sec_industry
         with patch("app.scraper.sec_filer.fetch_filer_sic", return_value=("3711", "Motor Vehicles & Passenger Car Bodies")), \
-             patch("app.scraper.runner.industry.record") as rec:
+             patch("app.industry.record") as rec:
             _record_sec_industry("e1", "0001318605", "src")
         rec.assert_called_once()
         args, kw = rec.call_args
@@ -1976,7 +1975,7 @@ class TestSecIndustry:
     def test_no_cik_or_no_code_writes_nothing(self):
         from app.scraper.runner_sec import _record_sec_industry
         with patch("app.scraper.sec_filer.fetch_filer_sic", return_value=None) as fetch, \
-             patch("app.scraper.runner.industry.record") as rec:
+             patch("app.industry.record") as rec:
             _record_sec_industry("e1", None, "src")
             fetch.assert_not_called()
             _record_sec_industry("e1", "0000000001", "src")
@@ -1992,7 +1991,7 @@ class TestSecIndustry:
              patch("app.scraper.sec_filer.fetch_filer_website", return_value=None), \
              patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
              patch.object(runner, "_ensure_source", return_value="src"), \
-             patch.object(runner, "_upsert_entity_by_name", return_value="tesla-id"), \
+             patch.object(graph_writer, "_upsert_entity_by_name", return_value="tesla-id"), \
              patch.object(runner_sec, "_record_sec_industry", side_effect=lambda *a: recorded.append(a)), \
              patch.object(runner, "db") as fake_db:
             fake_db.get_session.return_value.__enter__.return_value.run.return_value = []
@@ -2015,7 +2014,7 @@ class TestClassEndInTheScrape:
              patch("app.scraper.sec_filer.fetch_filer_website", return_value=None), \
              patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
              patch.object(runner, "_ensure_source", return_value="src"), \
-             patch.object(runner, "_upsert_entity_by_name", return_value="sprint-id"), \
+             patch.object(graph_writer, "_upsert_entity_by_name", return_value="sprint-id"), \
              patch.object(runner_sec, "_record_sec_industry"), \
              patch("app.scraper.sec_writer.close_reported_by_parent"), \
              patch("app.scraper.sec_client._submissions", return_value={"subs": 1}) as subs, \
@@ -2120,13 +2119,13 @@ class TestOneCikOneVertexType:
              patch("app.scraper.runner._ensure_source", return_value="sec"), \
              patch("app.scraper.runner.db.get_session", ctx), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
-             patch("app.scraper.runner.stated_by_13dg", return_value=False), \
+             patch("app.scraper.sec_writer.stated_by_13dg", return_value=False), \
              patch("app.scraper.runner_sec._vertex_holding_cik", side_effect=lambda cik: held.get(cik)), \
-             patch("app.scraper.runner._upsert_owns_sec"), \
-             patch("app.scraper.runner._upsert_role_sec", side_effect=lambda *a, **kw: roles.append(a)), \
-             patch("app.scraper.runner._upsert_person_by_name",
+             patch("app.scraper.sec_writer._upsert_owns_sec"), \
+             patch("app.scraper.sec_writer._upsert_role_sec", side_effect=lambda *a, **kw: roles.append(a)), \
+             patch("app.scraper.graph_writer._upsert_person_by_name",
                    side_effect=lambda name, **kw: people.append((name, kw.get("sec_cik"))) or "p"), \
-             patch("app.scraper.runner._upsert_entity_by_name",
+             patch("app.scraper.graph_writer._upsert_entity_by_name",
                    side_effect=lambda **kw: entities.append((kw["name"], kw.get("cik"))) or "e"):
             run_scrape_sec_edgar(data["name"])
         return people, entities, roles
@@ -2401,8 +2400,8 @@ class TestTheParentRuleRunsAfterACompanyScrape:
              patch("app.scraper.runner._ensure_source", return_value="sec"), \
              patch("app.scraper.runner.db.get_session", ctx), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
-             patch("app.scraper.runner._upsert_entity_by_name", side_effect=lambda **kw: ids[kw["name"]]), \
-             patch("app.scraper.runner._upsert_owns_sec"), \
+             patch("app.scraper.graph_writer._upsert_entity_by_name", side_effect=lambda **kw: ids[kw["name"]]), \
+             patch("app.scraper.sec_writer._upsert_owns_sec"), \
              patch("app.scraper.runner.set_scrape_target"), \
              patch("app.scraper.graph_writer.settings.SCRAPER_GEOCODE_ENABLED", False), \
              patch("app.scraper.sec_writer.close_reported_by_parent", return_value=0) as rule:
@@ -2428,12 +2427,12 @@ class TestTheFinalReportReachesTheWriter:
              patch("app.scraper.runner._ensure_source", return_value="sec"), \
              patch("app.scraper.runner.db.get_session", ctx), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
-             patch("app.scraper.runner._upsert_entity_by_name", side_effect=lambda **kw: ids.get(kw["name"], "x")), \
-             patch("app.scraper.runner._upsert_voting_group", return_value="grp"), \
-             patch("app.scraper.runner._upsert_group_membership"), \
-             patch("app.scraper.runner._prune_group_membership"), \
-             patch("app.scraper.runner._retire_superseded_bloc_edge"), \
-             patch("app.scraper.runner._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
+             patch("app.scraper.graph_writer._upsert_entity_by_name", side_effect=lambda **kw: ids.get(kw["name"], "x")), \
+             patch("app.scraper.sec_writer._upsert_voting_group", return_value="grp"), \
+             patch("app.scraper.sec_writer._upsert_group_membership"), \
+             patch("app.scraper.sec_writer._prune_group_membership"), \
+             patch("app.scraper.sec_writer._retire_superseded_bloc_edge"), \
+             patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
              patch("app.scraper.runner.set_scrape_target"), \
              patch("app.scraper.graph_writer.settings.SCRAPER_GEOCODE_ENABLED", False), \
              patch("app.scraper.sec_writer.close_reported_by_parent", return_value=0):
@@ -2489,13 +2488,13 @@ class TestTheGroupsEdgeIsTypedByItsBloc:
              patch("app.scraper.runner._ensure_source", return_value="sec"), \
              patch("app.scraper.runner.db.get_session", ctx), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
-             patch("app.scraper.runner._upsert_entity_by_name", side_effect=lambda **kw: ids.get(kw["name"], "x")), \
-             patch("app.scraper.runner._upsert_person_by_name", return_value="nds"), \
-             patch("app.scraper.runner._upsert_voting_group", return_value="grp"), \
-             patch("app.scraper.runner._upsert_group_membership"), \
-             patch("app.scraper.runner._prune_group_membership"), \
-             patch("app.scraper.runner._retire_superseded_bloc_edge"), \
-             patch("app.scraper.runner._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
+             patch("app.scraper.graph_writer._upsert_entity_by_name", side_effect=lambda **kw: ids.get(kw["name"], "x")), \
+             patch("app.scraper.graph_writer._upsert_person_by_name", return_value="nds"), \
+             patch("app.scraper.sec_writer._upsert_voting_group", return_value="grp"), \
+             patch("app.scraper.sec_writer._upsert_group_membership"), \
+             patch("app.scraper.sec_writer._prune_group_membership"), \
+             patch("app.scraper.sec_writer._retire_superseded_bloc_edge"), \
+             patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
              patch("app.scraper.runner.set_scrape_target"), \
              patch("app.scraper.graph_writer.settings.SCRAPER_GEOCODE_ENABLED", False), \
              patch("app.scraper.sec_writer.close_reported_by_parent", return_value=0):
@@ -2539,8 +2538,8 @@ class TestOnlyTheFilerSideDefersToARestatement:
              patch("app.scraper.runner._ensure_source", return_value="sec"), \
              patch("app.scraper.runner.db.get_session", ctx), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
-             patch("app.scraper.runner._upsert_entity_by_name", side_effect=lambda **kw: ids.get(kw["name"], "x")), \
-             patch("app.scraper.runner._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
+             patch("app.scraper.graph_writer._upsert_entity_by_name", side_effect=lambda **kw: ids.get(kw["name"], "x")), \
+             patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
              patch("app.scraper.runner.set_scrape_target"), \
              patch("app.scraper.graph_writer.settings.SCRAPER_GEOCODE_ENABLED", False), \
              patch("app.scraper.sec_writer.close_reported_by_parent", return_value=0):

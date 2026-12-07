@@ -100,3 +100,15 @@ a file to point at.
       call: the guard raises, the check catches it, and the old behaviour passes. Mock
       the call explicitly in every test of the check, assert it was (or was not) made,
       and write one test for the fail-open answer on purpose.
+
+- [ ] **Patch a name in the module that defines it, and call it through that module.**
+      `runner.py` once passed on some forty names it did not use itself (the write layer
+      from `graph_writer`, the SEC writers from `sec_writer`), so the split runner modules
+      called `runner._upsert_owns_sec(...)` and the tests patched
+      `app.scraper.runner._upsert_owns_sec`. It worked, and it hid where a function lives:
+      a name bound by `from x import f` in a second module is not touched by a patch on
+      the first, and such a test passes while testing nothing. The rule since 2026-12:
+      code calls `sec_writer._upsert_owns_sec(...)` and a test patches
+      `app.scraper.sec_writer._upsert_owns_sec`. When moving patch targets, prove they
+      still bite — disable the call on the old and the new tree and compare the number
+      of failing tests (11 and 11, 8 and 8 for the two write calls checked).

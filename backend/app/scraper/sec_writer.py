@@ -4,9 +4,8 @@ model (a filing group as its own node, roster-matched across amendments).
 
 Moved out of runner.py in the module split the multi-scraper refactor deferred:
 runner keeps orchestration, graph_writer the shared write layer, and this module
-everything whose semantics come from the SEC's forms. Behaviour is unchanged;
-runner re-exports these names so existing imports and test patch targets keep
-working.
+everything whose semantics come from the SEC's forms. A caller imports a name
+from here, where it is defined — runner passes none of them on.
 """
 import logging
 import re
@@ -33,9 +32,6 @@ log = logging.getLogger(__name__)
 #: and labels by — and reads `voting_group` on every VotingGroup.
 VOTING_GROUP_TYPE = "voting_group"
 
-#: Item 8's answer for a group member, so the writer classifies it from what
-#: the filer stated rather than from its name (None: the name decides).
-from app.scraper.sec_13dg_text import _individual_by_code  # noqa: E402,F401
 
 
 def _is_control_filing(form_type: str | None) -> bool:

@@ -15,6 +15,7 @@ regardless — the first is a column that silently stayed null, the second a que
 that wrote the wrong node type perfectly successfully.
 """
 import pytest
+from app.scraper import graph_writer
 
 pytestmark = pytest.mark.integration
 
@@ -47,7 +48,7 @@ def _find(query):
 
 class TestAPersonIsFindable:
     def test_a_person_written_by_name_gets_search_text(self, runner):
-        runner._upsert_person_by_name("Ada Lovelace", source_id=None)
+        graph_writer._upsert_person_by_name("Ada Lovelace", source_id=None)
         assert _person("Ada Lovelace")["search_text"] == "Ada Lovelace"
 
     def test_a_person_written_with_detail_gets_search_text(self, runner):
@@ -70,7 +71,7 @@ class TestAPersonIsFindable:
         # First seen as a bare name from one source, enriched by the next: the
         # derived column has to be recomputed, not blank-filled, or the alias is
         # never searchable.
-        runner._upsert_person_by_name("Larry Page", source_id=None)
+        graph_writer._upsert_person_by_name("Larry Page", source_id=None)
         assert _person("Larry Page")["search_text"] == "Larry Page"
 
         runner._upsert_person(full_name="Larry Page", nationality="US", description="",
@@ -91,7 +92,7 @@ class TestAPersonLeadsForTheirOwnName:
                               wikidata_id="Q1380459", aliases=["L. John Doerr", "Louis John Doerr"])
         runner._upsert_person(full_name="Paul Walker", nationality="US", description="",
                               wikidata_id="Q213864", aliases=["Paul William Walker"])
-        runner._upsert_person_by_name("John Kent Walker", source_id=None)
+        graph_writer._upsert_person_by_name("John Kent Walker", source_id=None)
 
     @pytest.mark.parametrize("query", ["John Kent Walker", "Walker John Kent", "Kent Walker", "john walker"])
     def test_first_for_the_name_and_its_parts(self, people, query):
@@ -149,8 +150,8 @@ class TestTheProfileCarriesAHistory:
     and his run as its CEO — and no timeline could show what was never sent."""
 
     def _jobs(self, runner):
-        person = runner._upsert_person_by_name("Steve Jobs", source_id=None)
-        apple = runner._upsert_entity_by_name(name="Apple Inc.", entity_type="company")
+        person = graph_writer._upsert_person_by_name("Steve Jobs", source_id=None)
+        apple = graph_writer._upsert_entity_by_name(name="Apple Inc.", entity_type="company")
         runner._upsert_role(person, apple, "Board Member", "s1",
                             since="1977-03-01", until="1985-09-01")
         runner._upsert_role(person, apple, "Board Member", "s1",
@@ -182,7 +183,7 @@ class TestTheProfileCarriesAHistory:
     def test_an_accidental_duplicate_is_still_collapsed(self, runner):
         # Deduping still has a job: the same assertion twice is one position.
         person = self._jobs(runner)
-        apple = runner._upsert_entity_by_name(name="Apple Inc.", entity_type="company")
+        apple = graph_writer._upsert_entity_by_name(name="Apple Inc.", entity_type="company")
         runner._upsert_role(person, apple, "Board Member", "s2", since="1977-03-01")
         boards = [p for p in self._positions(person) if p[1] == "Board Member"]
         assert len(boards) == 2

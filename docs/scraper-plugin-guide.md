@@ -246,6 +246,12 @@ every pipeline. A new pipeline module does the same; a module that imported
 imports the pipeline modules at its end, just above the registry, because they
 reach back into it.
 
+That covers what the runner uses itself — the database, the settings, the source
+switches, the few writers it calls. Everything else a pipeline needs comes from the
+module that defines it (`sec_writer._upsert_owns_sec`, `graph_writer._upsert_entity_by_name`,
+`mapper.derive_ownership_type`), and a test patches it there. `runner.py` passes no
+name on that it does not use.
+
 Add constants at the top:
 
 ```python
