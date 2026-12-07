@@ -3,588 +3,936 @@
 Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — voting power, the ownership table's holders, and its footnotes.
 
 - [Voting power — the proxy statement (DEF 14A)](#voting-power--the-proxy-statement-def-14a)
+  - [What `/write` records](#what-write-records)
+  - [Finding the company and its filing](#finding-the-company-and-its-filing)
+  - [The table is read as a grid](#the-table-is-read-as-a-grid)
+    - [What is an owner row, and what is not](#what-is-an-owner-row-and-what-is-not)
+    - [Why a grid](#why-a-grid)
 - [The table's 5 % holders — owners no statement names (findings item 86)](#the-tables-5--holders--owners-no-statement-names-findings-item-86)
+  - [Where it runs](#where-it-runs)
+  - [What is read](#what-is-read)
+    - [The stake is the largest stated class percent, with its class](#the-stake-is-the-largest-stated-class-percent-with-its-class)
+    - [A preferred class beside common stock is not the stake](#a-preferred-class-beside-common-stock-is-not-the-stake)
+    - [A total over every class is a security of its own](#a-total-over-every-class-is-a-security-of-its-own)
+    - [A column per security names every row's class](#a-column-per-security-names-every-rows-class)
+    - [What a percent column is a percent OF](#what-a-percent-column-is-a-percent-of)
+    - [A class named per row](#a-class-named-per-row)
+    - [A percent that is no stake](#a-percent-that-is-no-stake)
+    - [Where the header does not say it, the cells do](#where-the-header-does-not-say-it-the-cells-do)
+    - [The row's name ends where its address begins](#the-rows-name-ends-where-its-address-begins)
+    - [What goes on the edge](#what-goes-on-the-edge)
+  - [Which rows are written](#which-rows-are-written)
+  - [Which rows are not written](#which-rows-are-not-written)
+    - [A row under 5 %](#a-row-under-5-)
+    - [A registered fund's table](#a-registered-funds-table)
+    - [A block several rows share](#a-block-several-rows-share)
+    - [A pair a 13D/G statement speaks for](#a-pair-a-13dg-statement-speaks-for)
+    - [A holder those statements name otherwise](#a-holder-those-statements-name-otherwise)
+    - [A holder that left after the table](#a-holder-that-left-after-the-table)
+    - [A holder whose newest statement is an exit](#a-holder-whose-newest-statement-is-an-exit)
+  - [The statements the table pass reads first](#the-statements-the-table-pass-reads-first)
+    - [The statements filed since the table](#the-statements-filed-since-the-table)
+    - [A table holder's own statement comes first](#a-table-holders-own-statement-comes-first)
+  - [Precedence, and the end](#precedence-and-the-end)
+  - [When a request was lost](#when-a-request-was-lost)
+    - [Not after a scrape that lost its owners](#not-after-a-scrape-that-lost-its-owners)
+    - [A holder nobody looked up is not a holder EDGAR does not know](#a-holder-nobody-looked-up-is-not-a-holder-edgar-does-not-know)
+  - [Measured on the scrape targets](#measured-on-the-scrape-targets)
 - [The table's footnotes — kept, and read by a model (`proxy_footnotes.py`)](#the-tables-footnotes--kept-and-read-by-a-model-proxy_footnotespy)
+  - [The four locks](#the-four-locks)
+    - [1. The model proposes, code checks](#1-the-model-proposes-code-checks)
+    - [2. A minimum model](#2-a-minimum-model)
+    - [3. Nothing is asked twice, and nothing is asked by a scrape](#3-nothing-is-asked-twice-and-nothing-is-asked-by-a-scrape)
+    - [4. A token budget](#4-a-token-budget)
+  - [A relation's grade and extent](#a-relations-grade-and-extent)
+  - [Measured](#measured)
+  - [What is sent](#what-is-sent)
+  - [What the answers do](#what-the-answers-do)
+    - [Only `full` and `same_block` relations are applied](#only-full-and-same_block-relations-are-applied)
+    - [A row is an owner by a strict match only](#a-row-is-an-owner-by-a-strict-match-only)
+    - [The nearest owner above](#the-nearest-owner-above)
+    - [A mark no longer true comes off](#a-mark-no-longer-true-comes-off)
+    - [The stake stays as filed](#the-stake-stays-as-filed)
   - [The same shares in several holders' own statements](#the-same-shares-in-several-holders-own-statements)
+    - [Which companies are looked at](#which-companies-are-looked-at)
+    - [What is sent to the model](#what-is-sent-to-the-model)
+    - [The check](#the-check)
+    - [The record](#the-record)
+    - [What the statement answers do](#what-the-statement-answers-do)
 
 ---
 
 ## Voting power — the proxy statement (DEF 14A)
 
-`app/scraper/proxy_statement.py` reads the "Security Ownership of Certain
-Beneficial Owners and Management" table of a company's latest DEF 14A. It is
-the one SEC document that states each person's share of the **votes** across
-share classes: Page 27.4 % and Brin 25.3 % of Alphabet's, Zuckerberg 60.8 % of
-Meta's, Buffett 30.2 % of Berkshire's — numbers a Form 4 (shares per class) or a
-13D/G (a group's bloc) never give. Manual only: `POST /scraper/proxy-statement/run`
-reads, `/write` records it.
+`app/scraper/proxy_statement.py` reads the "Security Ownership of Certain Beneficial
+Owners and Management" table of a company's latest DEF 14A.
 
-**What `/write` records** (`proxy_write.py`, findings item 46). For every owner
-with a figure that the graph already links to the company, an SEC EDGAR
-**claim** — `filing_type` "DEF 14A" (its own filing family, so it sits beside
-the pair's 13D/G or Form 4 claim instead of overwriting it), `voting_power_pct`,
-`read_from` "table", the filing as `source_url`, its date as `source_date` — and
-the figure on the pair's active OWNS edge. It draws no new edge (the table names
-people, not the stake's evidence), writes nothing for "below 1 %", and never
-renames a node: until 2026-11-03 it set "Brin Sergey" to "Sergey Brin" with no
-claim or history, and wrote the figure with no claim at all. The company is
-found by `entity_id` or the shared resolver, and its stored CIK goes to the
-reader; the old name lookup asked for `(c:Company)`, a type that does not exist.
+It is the one SEC document that states each person's share of the **votes** across share
+classes: Page 27.4 % and Brin 25.3 % of Alphabet's, Zuckerberg 60.8 % of Meta's, Buffett
+30.2 % of Berkshire's — numbers a Form 4 (shares per class) or a 13D/G (a group's bloc)
+never give.
 
-**The company** is resolved like every SEC scrape: the CIK the caller holds,
-else `search_company`; then the newest `DEF 14A` in the submissions file. The
-old browse-edgar name search matched the start of the registered name, so
+Manual only: `POST /scraper/proxy-statement/run` reads, `/write` records it.
+
+### What `/write` records
+
+`proxy_write.py`, findings item 46.
+
+For every owner with a figure that the graph already links to the company, it writes:
+
+- an SEC EDGAR **claim** — `filing_type` "DEF 14A" (its own filing family, so it sits
+  beside the pair's 13D/G or Form 4 claim instead of overwriting it),
+  `voting_power_pct`, `read_from` "table", the filing as `source_url`, its date as
+  `source_date`;
+- the figure on the pair's active OWNS edge.
+
+What it does not do:
+
+- It draws no new edge (the table names people, not the stake's evidence).
+- It writes nothing for "below 1 %".
+- It never renames a node.
+
+Why: until 2026-11-03 it set "Brin Sergey" to "Sergey Brin" with no claim or history,
+and wrote the figure with no claim at all.
+
+The company is found by `entity_id` or the shared resolver, and its stored CIK goes to
+the reader. The old name lookup asked for `(c:Company)`, a type that does not exist.
+
+### Finding the company and its filing
+
+The company is resolved like every SEC scrape: the CIK the caller holds, else
+`search_company`; then the newest `DEF 14A` in the submissions file.
+
+Why: the old browse-edgar name search matched the start of the registered name, so
 "Amazon.com" never found AMAZON COM INC (findings item 47).
 
-**The table is read as a grid** (findings item 47). Each `<table>` is expanded
-into columns — colspan and rowspan — the rows above the first owner row name
-the columns, and every figure is read from under its header:
+### The table is read as a grid
 
-- the **total voting power** column ("Total Voting Power", "Percentage of
-  Aggregate Voting Power"; a total beats a per-class voting column), or
-- the **percent of class** column, but only when the company has **one** voting
-  class. A filing that names a second class anywhere ("Class B common stock",
-  "Class B Stock") is multi-class, and its percent of class is not a share of
-  the votes: Vanguard's 11.68 % of Ford's common stock is not 11.68 % of Ford's
-  votes, the Class B stock carries 40 %. A multi-class filing without a voting
-  column (Ford, Nike, Comcast in 2026) states nobody's voting power, and the
-  reader returns none, with a note.
+Findings item 47.
 
-`*` is the proxies' "less than 1 %": the owner gets `below_one_percent: true`
-and no number. Section headings ("Executive Officers and Directors", "5%
-Shareholders") and the group total ("All executive officers and directors as a
-group") are not owners, nor are the lines a table prints under one holder's
-own row — "Shares subject to voting proxy" and "Total" under the founder at
-Figma and Reddit (another holder's shares, named in its own row, and the sum
-of the two; findings item 168). A person's second row (Berkshire's Class B line, no
-name) continues the person above. Footnote marks, superscripts and a street
-address after the name (Amazon, Microsoft) are dropped; an owner listed twice
-(Tesla's Musk, as a 5 % holder and as an officer) is kept once.
+Each `<table>` is expanded into columns — colspan and rowspan. The rows above the first
+owner row name the columns, and every figure is read from under its header:
 
-The old reader guessed by position and read `*` as 0.4: Pichai, Porat, Hennessy
-and Shriram got 0.4 % of Alphabet's votes, and Robin L. Washington, who holds
-no shares, 92.2 % — the Class B column of the group row below her. It took a
-defined-terms table at Nike and a director's biography at Comcast for the
-ownership table. The tests read the real 2026 tables of all ten issuers
+- the **total voting power** column ("Total Voting Power", "Percentage of Aggregate
+  Voting Power"; a total beats a per-class voting column), or
+- the **percent of class** column, but only when the company has **one** voting class.
+
+A filing that names a second class anywhere ("Class B common stock", "Class B Stock") is
+multi-class, and its percent of class is not a share of the votes: Vanguard's 11.68 % of
+Ford's common stock is not 11.68 % of Ford's votes, the Class B stock carries 40 %. A
+multi-class filing without a voting column (Ford, Nike, Comcast in 2026) states nobody's
+voting power, and the reader returns none, with a note.
+
+#### What is an owner row, and what is not
+
+- `*` is the proxies' "less than 1 %": the owner gets `below_one_percent: true` and no
+  number.
+- Section headings ("Executive Officers and Directors", "5% Shareholders") and the group
+  total ("All executive officers and directors as a group") are not owners.
+- Nor are the lines a table prints under one holder's own row — "Shares subject to
+  voting proxy" and "Total" under the founder at Figma and Reddit (another holder's
+  shares, named in its own row, and the sum of the two; findings item 168).
+- A person's second row (Berkshire's Class B line, no name) continues the person above.
+- Footnote marks, superscripts and a street address after the name (Amazon, Microsoft)
+  are dropped.
+- An owner listed twice (Tesla's Musk, as a 5 % holder and as an officer) is kept once.
+
+#### Why a grid
+
+The old reader guessed by position and read `*` as 0.4:
+
+- Pichai, Porat, Hennessy and Shriram got 0.4 % of Alphabet's votes;
+- Robin L. Washington, who holds no shares, got 92.2 % — the Class B column of the group
+  row below her;
+- it took a defined-terms table at Nike and a director's biography at Comcast for the
+  ownership table.
+
+The tests read the real 2026 tables of all ten issuers
 (`tests/scraper/fixtures/def14a_*_2026.html`).
 
 ---
 
 ## The table's 5 % holders — owners no statement names (findings item 86)
 
-A controlling holder that files no Schedule 13D/G is invisible to the 13D/G
-reader. Skydance's graph showed David Ellison as founder and CEO and **nobody
-owning the company**: EDGAR holds no statement under the issuer, and the only
-public record is the ownership table of its 10-K/A (2026-04-24, Part III Item
-12): Harbor Lights Entertainment, Inc. with 31,500,087 Class A shares = 100 %.
-The issuer's own SEC scrape now writes the table's 5 % holders where no
-statement speaks for the pair (`sec_writer.write_table_holders`, called by
-`read_table_and_close(..., write=True)` beside the absence rule above — the
-same filing, one request).
+A controlling holder that files no Schedule 13D/G is invisible to the 13D/G reader.
 
-**Where it runs** — in the issuer's own scrape, and over the whole graph in
-`manage.py close-absent-from-table` (rebuild step 7), which writes as well as
-closes since findings item 113. A holder is found among the nodes the graph
-holds, so the issuer's own scrape depends on what was scraped before it:
-Security Benefit Life Insurance Company holds 100 % of Franklin BSP Realty's
-Series H, and in the rebuild of 2026-11-12 its node (EDGAR spells it "… Co
-/Ks/", found by the name key) was written 21 minutes after Franklin BSP's
-scrape, which found nobody — a guard on the populated dev database had counted
-the edge. The pass over the finished graph does not depend on the order, and it
-reads the table of every company an open 13D/G or table holding points at, not
-only the scrape targets (user, 2026-11-13): a company known only as some
-holder's 13D/G issuer has few statements in the graph, and its table names the
-rest. Measured on dev (2026-11-13, read-only): 956 companies, 654 with a table,
-about 1,100 holdings written (BlackRock about 310, Vanguard about 180), about
-450 rows covered by a statement, 660 not resolved; about 260 holders are new
-nodes, each an exact EDGAR registrant written by its CIK.
+The case — Skydance's graph showed David Ellison as founder and CEO and **nobody owning
+the company**. EDGAR holds no statement under the issuer, and the only public record is
+the ownership table of its 10-K/A (2026-04-24, Part III Item 12): Harbor Lights
+Entertainment, Inc. with 31,500,087 Class A shares = 100 %.
 
-**What is read** (`proxy_statement.read_holder_table`): every row with a
-percent, each percent column under its header — the **largest stated class
-percent** is the stake, with its class (`share_class` "Class A", from the
-column's own header, a spanning header above it, or the shares column left of
-it as Molson Coors' "Class A Shares | Percent of class" — "Class of
-Securities" and the footnote mark of "Percent of Class 1" name no class, a
-numbered class does only with its security after it, "Class 1 Common Stock";
-item 113). A **preferred class beside common stock is not the stake** (item
-116): the common percent is beneficial ownership and already counts the shares
-the preferred converts into — QXO's Jacobs Private Equity II, 35.7 % of the
-common and 90.0 % of the Convertible Preferred, holds 35.7 %; the 90, stored
-without a class, summed with Vanguard's 7.8 to 102.3 %. A row that states a
-preferred only keeps it (Security Benefit Life, 100 % of Franklin BSP's Series
-H). A **total over every class** is a security of its own, not the preferred
-left of it: Victory Capital's "% of Total Capital Stock" (Amundi: 4.9 % of the
-common, 27.8 % of the capital stock → 27.8, "Capital Stock"), Arbor Realty's
-"Total Shares of Voting Stock" (Arbor Commercial Mortgage: 1.3 % of the common,
-64.8 % of the Special Voting Preferred, 6.2 % of the voting stock → 6.2). In a table with a **column per security** every row's class is named, by
-its kind where the header gives no letter ("Common Stock", "Convertible
-Preferred Stock"), so the panel never adds a preferred-only holder to the
-holders of an unnamed class (LENSAR: 100 % of the Series A beside 8.4 and 5.1 %
-of the common); a one-class table names none, as the 13D/G holders of the same
-class carry none.
+The issuer's own SEC scrape now writes the table's 5 % holders where no statement speaks
+for the pair (`sec_writer.write_table_holders`, called by
+`read_table_and_close(..., write=True)` beside the absence rule — [*When the issuer's own table no longer names the
+holder*](13dg.md#when-the-issuers-own-table-no-longer-names-the-holder) — the same
+filing, one request).
 
-**What a percent column is a percent OF** (findings item 117). A column that
-names no security takes that of the shares column left of it (Molson Coors'
-"Class A Shares | Percent of class") — but only inside its own group: a percent
-under a heading that spans it is a percent of what that heading names. Units of
-the operating company under an Up-C or an UPREIT ("LLC Units", "Partnership
-Exchangeable Units", "OP Units") are a security of their own, and a heading the
-reader has no word for, beside a group it has one for, is another security
-named by its heading (Penguin Solutions' "Issued CPS"). Like a preferred,
-neither is the stake of a row that also states a percent of the stock, and
-either is kept, with its name, when it is all the row states. Read with the
-class of the group to the left, Malibu Boats' own 98.6 % of the LLC was 98.6 %
-of its Class A, SK Telecom's 100 % of Penguin's convertible preferred was
-100 % of the common, and 3G's 90.7 % of Restaurant Brands' exchangeable units
-was 90.7 % of the common shares.
+### Where it runs
 
-**A class named per row.** A "Title of Class" column names the class of each
-row instead: its cell stands beside the figures (Liberty Global, Lennar,
-Forward Air) or alone on a row above a group of holders (Universal Display:
-"Common Stock", then "Series A Nonconvertible Preferred Stock"). The class in
-force goes in front of the percent column's header, so the row is read as a
-table with a column per class is. Where a holder takes a row per class, the
-name cell goes on below the name with "c/o …", an address or a title: a row
-that brings a class the holder has no figure for yet continues that holder
-when it has no name, starts with "c/o" or a title, ends in "&" or a comma, or
-follows a row that already continued it. A NAME beside a new class is a new
-holder (Lennar: GAMCO on Class B right above Vanguard on Class A). Before,
-Liberty Global read as "c/o Liberty Global Ltd." 67.8 %, "Clarendon House"
-13.6 % and "Chairman, Chief Executive Officer &" 22.2 %; now John C. Malone
-holds 67.8 % of Class B. A "Title of Class" heading that spans the percent
-columns is a heading over a column per class, not a class column (Universal
-Health Services, LENSAR).
+- In the issuer's own scrape.
+- Over the whole graph in `manage.py close-absent-from-table` (rebuild step 7), which
+  writes as well as closes since findings item 113.
 
-**A percent that is no stake.** A nominee table states the votes each director
-got last year ("2025 AGM Votes in Favor (%)", NovaGold: every director at
-85–99 %); a section heading states a threshold ("More than 5% owners:"). Neither
-is a percent column. Only the stated FIGURE is set aside, though, not every header
-that states one: "Percentage (* Less than 1%)" is the commonest note on a percent
-column. While any header with a figure was refused, Whirlpool's director table read
-no row and no record date, the statements pass (`write_statements_since`) began at
-the filing day (2026-03-10) instead of the record date (2026-02-09), and the 13D
-Appaloosa filed on 2026-03-03 — with its voting group of five — was not read
-(findings item 142, 2026-11-22).
-A section heading that stands in the class column, alone on its row
-("Directors and Executive Officers"), is no class either.
+Why the whole-graph pass is needed: a holder is found among the nodes the graph holds,
+so the issuer's own scrape depends on what was scraped before it. Security Benefit Life
+Insurance Company holds 100 % of Franklin BSP Realty's Series H, and in the rebuild of
+2026-11-12 its node (EDGAR spells it "… Co /Ks/", found by the name key) was written 21
+minutes after Franklin BSP's scrape, which found nobody — a guard on the populated dev
+database had counted the edge.
 
-**Where the header does not say it, the cells do** (findings items 139, 143, 144, 150;
-`_percent_columns`, `_first_data_row`, `_is_address_line`). Four layouts the header
-alone did not explain:
+The pass over the finished graph does not depend on the order. It reads the table of
+every company an open 13D/G or table holding points at, not only the scrape targets
+(user, 2026-11-13): a company known only as some holder's 13D/G issuer has few
+statements in the graph, and its table names the rest.
 
-- *A voting-power column headed without "percent" or "%"* — Liberty Global's "Voting
-  Power" (John C. Malone 30.3 %), Restaurant Brands' and Penguin Solutions' "Total
-  Voting Power". It is a percent column when its figures carry the sign, in their own
-  cell or the cell right of it ("30.3 | %"); a column of vote counts is not.
-- *A row that opens with a date* — Whirlpool's 5 % holders table ("Schedule 13G Filed
-  On | Name and Address of Beneficial Owner | …"). The first data row is found by the
-  row's first cell that is no value, not by its first cell.
-- *No header cell over the percent* — OneSpan's header is "Name and Address of
-  Beneficial Owner | Amount and Nature of Beneficial Ownership" over "3,720,220 | (2) |
-  10.0%". When the header names no percent column at all, one column of "n %" cells
-  under no header cell, stated on two rows at least, is the percent of the class. Two
-  such columns are not guessed.
-- *The holder named above its address row* — "BlackRock, Inc." alone on a row, the
-  figures on "50 Hudson Yards | 6,085,591 | 13.87%" below. The name row has no figure
-  and was dropped; Dime Community's five holders were all written under their street,
-  others under "Malvern, PA 19355" or "Hamilton, Bermuda HM11" (26 rows in nine of 663
-  cached proxies). A figure row whose name cell is a line of an address from its first
-  word takes the name that stood alone above it: of several such lines the first with a
-  legal form or a footnote mark ("State Street Corporation (3)" over "State Street
-  Financial Center"), else the last (an unknown heading, then the name). A known
-  heading or a line ending in ":" ends what stood above; a cell that begins with a name
-  and goes on with the address is the holder's own row; a number in front of a name
-  with a legal form ("59 North Capital Management, LP") is no street.
-- *A numbered table* — Ovintiv's "1 The Vanguard Group (1)", "2 BlackRock, Inc. (2)",
-  "3 FMR LLC (3)" (findings item 151). The numbers are dropped only when the rows that
-  begin with one count 1, 2, 3 … in the table's order, two of them at least: a number
-  alone does not tell a row's from a name's ("65 Equity Partners", "3M Company").
-- *"c/o" is an address, not a group* (findings item 152) — "John C. Malone c/o Liberty
-  Media Corporation" is cut to the name like "… and affiliated entities" is, but the
-  stake stays the person's own: it was flagged a group's, and a group's stake is written
-  on a company only, so eight such holders of 663 tables (Malone at three issuers,
-  Tilman J. Fertitta at Wynn, Peter R. Kellogg) were never written. Where the street is
-  cut first, the "c/o" left alone at the end goes too ("Patrick W. Galley c/o").
+Measured on dev (2026-11-13, read-only): 956 companies, 654 with a table, about 1,100
+holdings written (BlackRock about 310, Vanguard about 180), about 450 rows covered by a
+statement, 660 not resolved; about 260 holders are new nodes, each an exact EDGAR
+registrant written by its CIK.
 
-A voting-power column
-is `voting_power_pct`; the table's **record date** ("Shares Beneficially Owned
-as of April 2, 2026" in the header, else "as of …" in the text before it) is
-the start, as a lower bound (`since_basis` first_reported) and `event_date`.
-The edge carries `filing_type` "DEF 14A" or "10-K/A", `read_from` table, the
-filing as `source_url`. Skydance's header row ("Name of Beneficial Owner |
-Shares | % | Shares | %") was once taken for the first data row — "%" looked
-like a figure — so the table read as none; a data row's figure has a digit.
+### What is read
 
-**Which rows are written** — the holder must be named strictly, since proxies
-name loosely ("MUFG", "Vanguard", "GAMCO Investors, Inc. One Corporate Center
-Rye, NY"): the address, footnote marks and "Entities affiliated with" are cut,
-"A/B" is two names ("Warren E. Buffett/Berkshire Hathaway Inc."), and then
+`proxy_statement.read_holder_table` reads every row with a percent, each percent column
+under its header.
+
+#### The stake is the largest stated class percent, with its class
+
+The class (`share_class` "Class A") comes from the column's own header, a spanning
+header above it, or the shares column left of it as Molson Coors' "Class A Shares |
+Percent of class".
+
+What names no class (item 113):
+
+- "Class of Securities";
+- the footnote mark of "Percent of Class 1";
+- a numbered class, unless its security comes after it ("Class 1 Common Stock").
+
+#### A preferred class beside common stock is not the stake
+
+Item 116.
+
+The common percent is beneficial ownership and already counts the shares the preferred
+converts into.
+
+- QXO's Jacobs Private Equity II, 35.7 % of the common and 90.0 % of the Convertible
+  Preferred, holds 35.7 %. The 90, stored without a class, summed with Vanguard's 7.8 to
+  102.3 %.
+- A row that states a preferred only keeps it (Security Benefit Life, 100 % of Franklin
+  BSP's Series H).
+
+#### A total over every class is a security of its own
+
+It is not the preferred left of it:
+
+| Issuer | The column | The row | Read as |
+|---|---|---|---|
+| Victory Capital | "% of Total Capital Stock" | Amundi: 4.9 % of the common, 27.8 % of the capital stock | 27.8, "Capital Stock" |
+| Arbor Realty | "Total Shares of Voting Stock" | Arbor Commercial Mortgage: 1.3 % of the common, 64.8 % of the Special Voting Preferred, 6.2 % of the voting stock | 6.2 |
+
+#### A column per security names every row's class
+
+In a table with a **column per security** every row's class is named, by its kind where
+the header gives no letter ("Common Stock", "Convertible Preferred Stock"). So the panel
+never adds a preferred-only holder to the holders of an unnamed class (LENSAR: 100 % of
+the Series A beside 8.4 and 5.1 % of the common).
+
+A one-class table names none, as the 13D/G holders of the same class carry none.
+
+#### What a percent column is a percent OF
+
+Findings item 117.
+
+- A column that names no security takes that of the shares column left of it (Molson
+  Coors' "Class A Shares | Percent of class") — but only inside its own group: a percent
+  under a heading that spans it is a percent of what that heading names.
+- Units of the operating company under an Up-C or an UPREIT ("LLC Units", "Partnership
+  Exchangeable Units", "OP Units") are a security of their own.
+- A heading the reader has no word for, beside a group it has one for, is another
+  security named by its heading (Penguin Solutions' "Issued CPS").
+- Like a preferred, neither is the stake of a row that also states a percent of the
+  stock, and either is kept, with its name, when it is all the row states.
+
+Why — read with the class of the group to the left:
+
+- Malibu Boats' own 98.6 % of the LLC was 98.6 % of its Class A;
+- SK Telecom's 100 % of Penguin's convertible preferred was 100 % of the common;
+- 3G's 90.7 % of Restaurant Brands' exchangeable units was 90.7 % of the common shares.
+
+#### A class named per row
+
+A "Title of Class" column names the class of each row instead. Its cell stands beside
+the figures (Liberty Global, Lennar, Forward Air) or alone on a row above a group of
+holders (Universal Display: "Common Stock", then "Series A Nonconvertible Preferred
+Stock").
+
+- The class in force goes in front of the percent column's header, so the row is read as
+  a table with a column per class is.
+- Where a holder takes a row per class, the name cell goes on below the name with "c/o
+  …", an address or a title. A row that brings a class the holder has no figure for yet
+  continues that holder when it has no name, starts with "c/o" or a title, ends in "&"
+  or a comma, or follows a row that already continued it.
+- A NAME beside a new class is a new holder (Lennar: GAMCO on Class B right above
+  Vanguard on Class A).
+- A "Title of Class" heading that spans the percent columns is a heading over a column
+  per class, not a class column (Universal Health Services, LENSAR).
+
+Why: before, Liberty Global read as "c/o Liberty Global Ltd." 67.8 %, "Clarendon House"
+13.6 % and "Chairman, Chief Executive Officer &" 22.2 %; now John C. Malone holds 67.8 %
+of Class B.
+
+#### A percent that is no stake
+
+- A nominee table states the votes each director got last year ("2025 AGM Votes in Favor
+  (%)", NovaGold: every director at 85–99 %).
+- A section heading states a threshold ("More than 5% owners:").
+- Neither is a percent column.
+- A section heading that stands in the class column, alone on its row ("Directors and
+  Executive Officers"), is no class either.
+
+Only the stated FIGURE is set aside, though, not every header that states one:
+"Percentage (* Less than 1%)" is the commonest note on a percent column.
+
+Why (findings item 142, 2026-11-22): while any header with a figure was refused,
+Whirlpool's director table read no row and no record date. The statements pass
+(`write_statements_since`) began at the filing day (2026-03-10) instead of the record
+date (2026-02-09), and the 13D Appaloosa filed on 2026-03-03 — with its voting group of
+five — was not read.
+
+#### Where the header does not say it, the cells do
+
+Findings items 139, 143, 144, 150; `_percent_columns`, `_first_data_row`,
+`_is_address_line`. Layouts the header alone did not explain:
+
+**A voting-power column headed without "percent" or "%"** — Liberty Global's "Voting
+Power" (John C. Malone 30.3 %), Restaurant Brands' and Penguin Solutions' "Total Voting
+Power". It is a percent column when its figures carry the sign, in their own cell or the
+cell right of it ("30.3 | %"); a column of vote counts is not.
+
+**A row that opens with a date** — Whirlpool's 5 % holders table ("Schedule 13G Filed On
+| Name and Address of Beneficial Owner | …"). The first data row is found by the row's
+first cell that is no value, not by its first cell.
+
+**No header cell over the percent** — OneSpan's header is "Name and Address of
+Beneficial Owner | Amount and Nature of Beneficial Ownership" over "3,720,220 | (2) |
+10.0%". When the header names no percent column at all, one column of "n %" cells under
+no header cell, stated on two rows at least, is the percent of the class. Two such
+columns are not guessed.
+
+**The holder named above its address row** — "BlackRock, Inc." alone on a row, the
+figures on "50 Hudson Yards | 6,085,591 | 13.87%" below.
+
+- The name row has no figure and was dropped; Dime Community's five holders were all
+  written under their street, others under "Malvern, PA 19355" or "Hamilton, Bermuda
+  HM11" (26 rows in nine of 663 cached proxies).
+- A figure row whose name cell is a line of an address from its first word takes the
+  name that stood alone above it: of several such lines the first with a legal form or a
+  footnote mark ("State Street Corporation (3)" over "State Street Financial Center"),
+  else the last (an unknown heading, then the name).
+- A known heading or a line ending in ":" ends what stood above.
+- A cell that begins with a name and goes on with the address is the holder's own row.
+- A number in front of a name with a legal form ("59 North Capital Management, LP") is
+  no street.
+
+**A numbered table** — Ovintiv's "1 The Vanguard Group (1)", "2 BlackRock, Inc. (2)", "3
+FMR LLC (3)" (findings item 151). The numbers are dropped only when the rows that begin
+with one count 1, 2, 3 … in the table's order, two of them at least: a number alone does
+not tell a row's from a name's ("65 Equity Partners", "3M Company").
+
+**"c/o" is an address, not a group** (findings item 152) — "John C. Malone c/o Liberty
+Media Corporation" is cut to the name like "… and affiliated entities" is, but the stake
+stays the person's own.
+
+- Why: it was flagged a group's, and a group's stake is written on a company only, so
+  eight such holders of 663 tables (Malone at three issuers, Tilman J. Fertitta at Wynn,
+  Peter R. Kellogg) were never written.
+- Where the street is cut first, the "c/o" left alone at the end goes too ("Patrick W.
+  Galley c/o").
+
+#### The row's name ends where its address begins
+
+Findings item 164.
+
+A table's name cell often carries the holder's address. It is cut from the first number
+of a run, and from "P.O. Box", whose number follows the words (`_ADDRESS_RE`).
+
+Why: "717 5 th Avenue", the ordinal's "th" set apart by a superscript, was cut at " 5
+th" and left "Slate Path Capital LP 717". A name with such a tail matched no statement
+filer and no EDGAR registrant, so the row was not written at all: 11 of the 723 tables
+read on dev (2026-11-28) had one.
+
+#### What goes on the edge
+
+- A voting-power column is `voting_power_pct`.
+- The table's **record date** ("Shares Beneficially Owned as of April 2, 2026" in the
+  header, else "as of …" in the text before it) is the start, as a lower bound
+  (`since_basis` first_reported) and `event_date`.
+- The edge carries `filing_type` "DEF 14A" or "10-K/A", `read_from` table, the filing as
+  `source_url`.
+
+A data row's figure has a digit. Why: Skydance's header row ("Name of Beneficial Owner |
+Shares | % | Shares | %") was once taken for the first data row — "%" looked like a
+figure — so the table read as none.
+
+### Which rows are written
+
+The holder must be named strictly, since proxies name loosely ("MUFG", "Vanguard",
+"GAMCO Investors, Inc. One Corporate Center Rye, NY"). The address, footnote marks and
+"Entities affiliated with" are cut, "A/B" is two names ("Warren E. Buffett/Berkshire
+Hathaway Inc."), and then the row is written on:
 
 1. one Entity of exactly that name or name key, else
 2. for a name with no legal form, one Person of exactly that full name, else
 3. an EDGAR registrant of exactly that name (`_browse_index` + `_exact_registrant`),
    written by its CIK.
 
-A person is never minted from a proxy's spelling, and a group row ("Entities
-affiliated with X") is written only as the company X, never as the person —
-the stake is the group's. Two nodes of the name → none (no guess). The fuzzy
-resolver the measurement first used put MUFG's 24 % of Morgan Stanley on
+- A person is never minted from a proxy's spelling.
+- A group row ("Entities affiliated with X") is written only as the company X, never as
+  the person — the stake is the group's.
+- Two nodes of the name → none (no guess).
+
+Why: the fuzzy resolver the measurement first used put MUFG's 24 % of Morgan Stanley on
 "Morgan Stanley MUFG Securities Co., Ltd.".
 
-**Which rows are not written:**
+### Which rows are not written
 
-- a row under 5 % (the directors' "*" rows);
-- a **registered fund's** table (`is_registered_fund`: it files N-CSR, NPORT-P
-  or 485BPOS) — Europacific Growth Fund's proxy lists who holds each share class
-  of record: IRAs, pension plans, "Individual Investor";
-- a **block several rows share** (`_shared_blocks`): the same percent of the
-  same class on several rows adding up to more than 100 %. Skydance lists Harbor
-  Lights and David Ellison (deemed, as its controller) both at 100 % of Class A —
-  written once, on the one company; Molson Coors lists four rows at 96.2 % of
-  Class A (the Coors and Pentland sides of the voting trust) — written on none,
-  the table does not say which holds it (the item-111 rule: one block, one owner);
-- a pair a **13D/G statement** speaks for: one open, or one that ended on or after
-  the table's date — Berkshire's 13G/A on Pool closed 2026-03-31, after the
-  table's 2026-03-26 filing, and the table must not reopen it; a statement that
-  ended before the table says nothing about it (Vanguard on Sirius XM);
-- a holder those statements name otherwise — their holders' names, aliases and
-  controlling parents, and the open statements' reporting persons
-  (`covers_row`, findings item 214: the names agree in the word that says who
-  the holder is — a company's leading word, a person's surname. Not the one
-  shared word that keeps a statement open, `named_in_table`: by it 26 rows on
-  dev were left out for a word like "acquisition", "asset" or "insurance" —
-  "ML Acquisition Company, LLC", 82.6 % of Camping World's Class B, for
-  Crestview's reporting person "CVRV Acquisition LLC". Nor the whole name: that
-  would write "Vanguard Group" beside the Vanguard units that file in its place
-  at 180 companies. The pass that looks a row up in EDGAR's index first
-  (`write_older_statements`) judges by the same rule);
-- a holder that **left after the table** (findings item 116): the reporting
-  persons of a 13D/G statement filed since the table that reports no position
-  (`exited`, from `write_statements_since`, below). MiniMed's proxy of
-  2026-08-21 names Medtronic with 89.86 %; the split-off closed on 2026-10-15
-  and Medtronic's 13G/A of 2026-10-16 states 0 % — unread, so the row was
+#### A row under 5 %
+
+The directors' "*" rows.
+
+#### A registered fund's table
+
+`is_registered_fund`: it files N-CSR, NPORT-P or 485BPOS. Europacific Growth Fund's
+proxy lists who holds each share class of record: IRAs, pension plans, "Individual
+Investor".
+
+#### A block several rows share
+
+`_shared_blocks`: the same percent of the same class on several rows adding up to more
+than 100 %.
+
+- Skydance lists Harbor Lights and David Ellison (deemed, as its controller) both at
+  100 % of Class A — written once, on the one company.
+- Molson Coors lists four rows at 96.2 % of Class A (the Coors and Pentland sides of the
+  voting trust) — written on none; the table does not say which holds it (the item-111
+  rule: one block, one owner).
+
+#### A pair a 13D/G statement speaks for
+
+One open, or one that ended on or after the table's date.
+
+- Berkshire's 13G/A on Pool closed 2026-03-31, after the table's 2026-03-26 filing, and
+  the table must not reopen it.
+- A statement that ended before the table says nothing about it (Vanguard on Sirius XM).
+
+#### A holder those statements name otherwise
+
+Their holders' names, aliases and controlling parents, and the open statements'
+reporting persons (`covers_row`, findings item 214).
+
+The names agree in the word that says who the holder is — a company's leading word, a
+person's surname.
+
+- Not the one shared word that keeps a statement open, `named_in_table`: by it 26 rows
+  on dev were left out for a word like "acquisition", "asset" or "insurance" — "ML
+  Acquisition Company, LLC", 82.6 % of Camping World's Class B, for Crestview's
+  reporting person "CVRV Acquisition LLC".
+- Nor the whole name: that would write "Vanguard Group" beside the Vanguard units that
+  file in its place at 180 companies.
+
+The pass that looks a row up in EDGAR's index first (`write_older_statements`) judges by
+the same rule.
+
+#### A holder that left after the table
+
+Findings item 116.
+
+The reporting persons of a 13D/G statement filed since the table that reports no
+position (`exited`, from `write_statements_since`, see *The statements filed since the
+table*).
+
+- MiniMed's proxy of 2026-08-21 names Medtronic with 89.86 %; the split-off closed on
+  2026-10-15 and Medtronic's 13G/A of 2026-10-16 states 0 % — unread, so the row was
   written beside FMR's 13.5 % and Capital Ventures' 7.8 %, 111 % together.
-  Matched by the whole name (`_same_holder`), not by one shared word: Vanguard
-  Capital Management is another filer than The Vanguard Group, whose exit it
-  follows.
+- Matched by the whole name (`_same_holder`), not by one shared word: Vanguard Capital
+  Management is another filer than The Vanguard Group, whose exit it follows.
 
-**The statements filed since the table** (`write_statements_since`, findings
-item 116, the user's choice of 2026-11-14). The graph holds the 13D/G
-statements of the companies it scraped; the whole-graph pass
-(`close-absent-from-table`) reads the tables of companies nobody scraped — a
-node only as some holder's 13G issuer. For each of them the pass first reads
-the statements filed after the table's record date and writes them exactly as
-the issuer's own scrape would (`fetch_ownership_filings` given those filings,
-`runner_sec._write_ownership_filings`): Charter's proxy of 2026-03-12 lists Liberty
-Broadband (29.07 %) and The Vanguard Group (7.26 %); since then both state
-0 %, Vanguard Capital Management reports 7.31 % and Cox Enterprises 28.7 %.
-The filings come from the submissions document the pass already holds — it
-lists the filings a company is the subject of beside its own — or, where its
-recent list does not reach back to the table (a bank's thousand newest filings
-span days), from the 13D/G feed; one request per statement. An exit read this
-way closes nothing by itself (the older holding it ends was filed before the
-table and is not read): its persons are handed to the table writer, which
-leaves their rows out. Not for a registered fund; the issuer's own scrape,
-which has just read every statement, does not do it. Measured on dev
-(2026-11-14, read-only): 634 companies with a table (funds apart), 4,238 statements filed since, read
-in 25 minutes; 2,399 holders, 1,374 of them not in the graph before (Vanguard
-Capital Management 256, Vanguard Portfolio Management 148, State Street 83,
-BlackRock 78), 518 newer than the edge the graph held, 448 the same, 59
-already ended; 546 reporting persons with no position (The Vanguard Group
-276), which keep 167 table rows from being written.
+#### A holder whose newest statement is an exit
 
-**Precedence.** Over a Form 4 count the table wins — beneficial ownership, not
-of record (user, 2026-11-10): the table's claim (filing family `def14a`, with a
-stake) makes `stated_by_13dg` true, and the Form 4 reader yields to it as to a
-13D/G. A 13D/G statement filed later takes the pair over. `proxy_write`
-(voting power, manual) leaves a holding the table wrote alone — a voting-only
-claim under the same key would erase the stake.
+Findings item 159.
 
-**The end.** A newer table that no longer names the holder ends the holding on
-its date (`close_absent_from_table`, `until_reason` not_in_issuer_table); the
-table that wrote it never does.
+What the code does:
 
-**Not after a scrape that lost its owners (findings item 156).** "No statement
-covers this holder" is read off the statements the scrape has just written. When
-the issuer's list of 13D/G owners was lost to the network (`failed_sections`
-holds `13D/G owners`, the run is `partial`), none were written and every holder
-of the table looks uncovered. Morgan Stanley's scrape of 2026-11-24 timed out on
-page 5 of that list: the proxy's "BlackRock, Inc." was written from the table,
-and the retry then read the 13G/A from BlackRock Finance — BlackRock twice.
-SmartStop's three table holders (2026-11-25) were taken over by their 13G/As in
-the retry and left their DEF 14A claims without an edge. So the issuer's own
-scrape applies its table — the holders and the closes — only when it read its
-owners (`runner_sec._owners_were_lost`); the class ends, which do not depend on
-them, are applied either way. The retry of a partial company applies the table,
-and so does the whole-graph pass, which reads the statements itself.
+- The reporting persons of the exits read — by `write_older_statements`, and by the
+  issuer's own scrape (`ownership_exits`, with their filing dates) — are not written
+  from the table, as those of the statements since are not (item 116).
+- An exit counts for a year and some weeks before the table (`EXIT_WEIGHT_DAYS`, 410). A
+  5 % holder amends within 45 days of each year's end, so an older exit is not its last
+  word — Anson Funds' exit of 2021 is the newest statement EDGAR's index lists on Genius
+  Brands, whose proxy of 2026 quotes Anson's 13G of 2026-02-17.
+- A holder with an open statement is covered before any of this is asked.
 
-**A table holder's own statement comes first (findings item 157).** For a company
-nobody scraped, the whole-graph pass used to know only the statements filed
-*since* the table (item 116). But a holder's yearly 13G/A is due in February and
-the proxy follows in March or April, so its newest statement is as a rule a few
-weeks **older** than the table — and was never read. Measured on dev
-(2026-11-26): of 525 holdings the pass had written "named in its DEF 14A, in no
-13D/G" at 336 never-scraped companies, **501 were of a holder with a statement
-of its own on that company** (BlackRock on Assurant: table 6.4 %, 13G/A 6.3 %;
-Intel on Mobileye; Endeavor on TKO). The table row is the weaker reading — no
-statement date, often no class, no co-filers — and where a controller reports
-its vehicle's block the rows overlap: Newmark's table lists Cantor Fitzgerald,
-L.P. (99.1 % of Class B) and CF Group Management (100 %), 199 % of the class,
-while Cantor's 13D/A of 2025-10-06 names CF Group Management as its co-filer.
+Why: a proxy's 5 % row quotes the holder's own statement. The Vanguard Group's 13G/As of
+2026-03-26 and -27 report 0 % — its holdings went to Vanguard Capital Management and
+Vanguard Portfolio Management — yet Lexeo's proxy of 2026-04-15 still lists it at 5 %
+"based on … a Schedule 13G filed … on January 30, 2026", Dave's quotes one of July 2025,
+QuantumScape's one of February 2024.
 
-So before the table's rows are written, `write_older_statements` asks **who has
-filed a 13D/G about the issuer** — one request to EDGAR's full-text index
-(`_statement_filers`: `efts search-index?ciks=<issuer>&forms=SC 13D,SC 13G,SCHEDULE 13D,SCHEDULE 13G`), which
-lists each filing with every party's CIK and name — asked for the base forms
-only: the index answers a form with its amendments, and a list naming `SC 13G/A`
-beside `SC 13G` returns the amendments alone, so every holder whose newest
-statement is an original 13G was missed until 2026-11-28 (findings item 164:
-Slate Path Capital's 11.7 % of Wolfspeed; 105 of 154 table-written holders); the 13D/G feed names no
-filer, and reading an issuer's whole feed costs about 80 requests. Each holder
-the table names that is found there (by its whole name, `_same_holder`) has its
-newest statement read and written as a scrape of the issuer would; the row is
-then covered, and a co-filer's row with it. Not asked when statements the graph
-holds cover every row, and not by the issuer's own scrape, which has read its
-statements. A statement filed after the table stays `write_statements_since`'s.
-**`ciks=<issuer>` matches the issuer as subject and as filer**: an issuer that
-files statements itself gets its own statements about OTHER companies back too —
-State Street 5,091 hits, Bank of America 3,083, nearly all their own. Read as
-"filers", those were the issuer's portfolio, and the 300 newest used up the cap
-before a statement about the issuer came (findings item 166). A hit names no
-roles; it lists the subject first, but that order is wrong in a few of a hundred
-hits, either way (two 13G/As about Verisign list Macquarie Bank before it). What
-holds is the hit's **SEC file number** — one per hit, the subject's: every
-statement about Verisign carries 005-54923 since 2003. `_hits_about` takes as
-the issuer's numbers those it opens at least as many hits of as it does not, and
-keeps the hits that carry one. The cap of 300 counts those; at most 3,000 hits
-(30 requests) are looked through for them, with a warning naming the issuer when
-that did not reach the end.
-An index that does not answer is not "nobody filed": the rows are held back
-(`lost`) and the pass reads the table again at its end, as for a lost name
-search. Cost, measured: 409 index requests for the 336 companies and about two
-per statement read — roughly 1,500 requests a rebuild.
+- The exit was filed before the table, so the statements since never read it, and
+  `write_older_statements` read it and dropped it: 17 tables in the rebuild of
+  2026-11-26b wrote Vanguard from the proxy.
+- The issuer's own scrape did the same (Sirius XM: its scrape closed Vanguard's 13G/A at
+  the exit, then the DEF 14A wrote "VANGUARD GROUP INC 5.4 %").
 
-**The row's name ends where its address begins (findings item 164).** A table's name cell
-often carries the holder's address. It is cut from the first number of a run — "717 5 th
-Avenue", the ordinal's "th" set apart by a superscript, was cut at " 5 th" and left "Slate
-Path Capital LP 717" — and from "P.O. Box", whose number follows the words (`_ADDRESS_RE`).
-A name with such a tail matched no statement filer and no EDGAR registrant, so the row was
-not written at all: 11 of the 723 tables read on dev (2026-11-28) had one.
+The other table-written holders the rebuild left (about 145 of 168) filed no statement
+on that issuer at all, by EDGAR's index: Vanguard Capital Management and Vanguard
+Portfolio Management (new in 2026), BlackRock, Inc. under its new CIK 2012383, State
+Street, Dimensional — the table is all there is.
 
-**A holder whose newest statement is an exit is not written from the table
-(findings item 159).** A proxy's 5 % row quotes the holder's own statement. The
-Vanguard Group's 13G/As of 2026-03-26 and -27 report 0 % — its holdings went to
-Vanguard Capital Management and Vanguard Portfolio Management — yet Lexeo's proxy
-of 2026-04-15 still lists it at 5 % "based on … a Schedule 13G filed … on January
-30, 2026", Dave's quotes one of July 2025, QuantumScape's one of February 2024.
-The exit was filed before the table, so the statements since never read it, and
-`write_older_statements` read it and dropped it: 17 tables in the rebuild of
-2026-11-26b wrote Vanguard from the proxy. The issuer's own scrape did the same
-(Sirius XM: its scrape closed Vanguard's 13G/A at the exit, then the DEF 14A
-wrote "VANGUARD GROUP INC 5.4 %"). Now the reporting persons of the exits read —
-by `write_older_statements`, and by the issuer's own scrape (`ownership_exits`,
-with their filing dates) — are not written from the table, as those of the
-statements since are not (item 116). An exit counts for a year and some weeks
-before the table (`EXIT_WEIGHT_DAYS`, 410): a 5 % holder amends within 45 days of
-each year's end, so an older exit is not its last word — Anson Funds' exit of
-2021 is the newest statement EDGAR's index lists on Genius Brands, whose proxy of
-2026 quotes Anson's 13G of 2026-02-17. A holder with an open statement is covered
-before any of this is asked.
+### The statements the table pass reads first
 
-The other table-written holders the rebuild left (about 145 of 168) filed no
-statement on that issuer at all, by EDGAR's index: Vanguard Capital Management
-and Vanguard Portfolio Management (new in 2026), BlackRock, Inc. under its new
-CIK 2012383, State Street, Dimensional — the table is all there is.
+#### The statements filed since the table
 
-**A holder nobody looked up is not a holder EDGAR does not know (findings item
-155).** A table holder with no node is looked up among EDGAR's registrants by
-its exact name; a name the bulk list does not answer goes to the live index.
-When that request is lost — Wu-Wallace Family Trust on Figma and SailingStone
-on Compass Minerals, two read timeouts in the rebuild of 2026-11-24 — the
-holder used to be counted `unresolved`, like a name EDGAR has no registrant
-for, and nothing said the table had a holder nobody had looked up.
-`write_table_holders` now counts it apart (`lost`: the lookup ran inside its own
-`collect_lost_requests`, which hands the loss on to the scrape's count), and the
-callers act on it:
+`write_statements_since`, findings item 116, the user's choice of 2026-11-14.
 
-- the whole-graph pass (`close-absent-from-table`) reads such a table once more
-  when it is through — minutes later — and prints one line per company: how many
-  holders were not looked up, what the second reading wrote, and what is STILL
-  NOT LOOKED UP; the command's last line counts those;
-- the issuer's own scrape ends `partial` with the section `ownership table`, so
-  the retry of partial companies takes it up, as for any lost section.
+The graph holds the 13D/G statements of the companies it scraped. The whole-graph pass
+(`close-absent-from-table`) reads the tables of companies nobody scraped — a node only
+as some holder's 13G issuer.
 
-**Measured 2026-11-12** on the 64 scrape targets with a table (read-only
-guard): 204 rows of 5 % or more; 187 covered by a statement, 5 shared, 11
-unresolved (MUFG, GAMCO's two spellings, the Johnsons of Franklin under their
-Form 4 spelling, three group rows, LifeStance's "Parties to the Stockholders
-Agreement", Better Home's BHFHC Distribution Trust, Skydance's Harbor Lights and
-Gerald Cardinale), one fund; **4 written** — BlackRock on Bank of America (6.9 %)
-and State Street (8.99 %), Vanguard on Sirius XM (5.4 %), Security Benefit Life on
-Franklin BSP Realty (100 % of Series H). Harbor Lights itself stays unwritten:
-EDGAR still names CIK 913264 "NATIONAL AMUSEMENTS INC /MD/", so no registrant of
-that name exists and the graph has no node for it.
+What the code does:
+
+- For each of them the pass first reads the statements filed after the table's record
+  date and writes them exactly as the issuer's own scrape would
+  (`fetch_ownership_filings` given those filings,
+  `runner_sec._write_ownership_filings`).
+- The filings come from the submissions document the pass already holds — it lists the
+  filings a company is the subject of beside its own — or, where its recent list does
+  not reach back to the table (a bank's thousand newest filings span days), from the
+  13D/G feed; one request per statement.
+- An exit read this way closes nothing by itself (the older holding it ends was filed
+  before the table and is not read): its persons are handed to the table writer, which
+  leaves their rows out.
+- Not for a registered fund. The issuer's own scrape, which has just read every
+  statement, does not do it.
+
+The case — Charter's proxy of 2026-03-12 lists Liberty Broadband (29.07 %) and The
+Vanguard Group (7.26 %); since then both state 0 %, Vanguard Capital Management reports
+7.31 % and Cox Enterprises 28.7 %.
+
+Measured on dev (2026-11-14, read-only): 634 companies with a table (funds apart), 4,238
+statements filed since, read in 25 minutes.
+
+- 2,399 holders, 1,374 of them not in the graph before (Vanguard Capital Management 256,
+  Vanguard Portfolio Management 148, State Street 83, BlackRock 78);
+- 518 newer than the edge the graph held, 448 the same, 59 already ended;
+- 546 reporting persons with no position (The Vanguard Group 276), which keep 167 table
+  rows from being written.
+
+#### A table holder's own statement comes first
+
+Findings item 157.
+
+For a company nobody scraped, the whole-graph pass used to know only the statements
+filed *since* the table (item 116). But a holder's yearly 13G/A is due in February and
+the proxy follows in March or April, so its newest statement is as a rule a few weeks
+**older** than the table — and was never read.
+
+Measured on dev (2026-11-26): of 525 holdings the pass had written "named in its DEF
+14A, in no 13D/G" at 336 never-scraped companies, **501 were of a holder with a
+statement of its own on that company** (BlackRock on Assurant: table 6.4 %, 13G/A 6.3 %;
+Intel on Mobileye; Endeavor on TKO).
+
+The table row is the weaker reading — no statement date, often no class, no co-filers —
+and where a controller reports its vehicle's block the rows overlap. Newmark's table
+lists Cantor Fitzgerald, L.P. (99.1 % of Class B) and CF Group Management (100 %), 199 %
+of the class, while Cantor's 13D/A of 2025-10-06 names CF Group Management as its
+co-filer.
+
+What the code does: before the table's rows are written, `write_older_statements` asks
+**who has filed a 13D/G about the issuer**.
+
+- It is one request to EDGAR's full-text index (`_statement_filers`:
+  `efts search-index?ciks=<issuer>&forms=SC 13D,SC 13G,SCHEDULE 13D,SCHEDULE 13G`), which
+  lists each filing with every party's CIK and name. The 13D/G feed names no filer, and
+  reading an issuer's whole feed costs about 80 requests.
+- Each holder the table names that is found there (by its whole name, `_same_holder`)
+  has its newest statement read and written as a scrape of the issuer would. The row is
+  then covered, and a co-filer's row with it.
+- Not asked when statements the graph holds cover every row, and not by the issuer's own
+  scrape, which has read its statements.
+- A statement filed after the table stays `write_statements_since`'s.
+
+**The base forms only.** The index answers a form with its amendments, and a list naming
+`SC 13G/A` beside `SC 13G` returns the amendments alone. So every holder whose newest
+statement is an original 13G was missed until 2026-11-28 (findings item 164: Slate Path
+Capital's 11.7 % of Wolfspeed; 105 of 154 table-written holders).
+
+**`ciks=<issuer>` matches the issuer as subject and as filer** (findings item 166).
+
+- An issuer that files statements itself gets its own statements about OTHER companies
+  back too — State Street 5,091 hits, Bank of America 3,083, nearly all their own. Read
+  as "filers", those were the issuer's portfolio, and the 300 newest used up the cap
+  before a statement about the issuer came.
+- A hit names no roles. It lists the subject first, but that order is wrong in a few of
+  a hundred hits, either way (two 13G/As about Verisign list Macquarie Bank before it).
+- What holds is the hit's **SEC file number** — one per hit, the subject's: every
+  statement about Verisign carries 005-54923 since 2003.
+- `_hits_about` takes as the issuer's numbers those it opens at least as many hits of as
+  it does not, and keeps the hits that carry one.
+- The cap of 300 counts those; at most 3,000 hits (30 requests) are looked through for
+  them, with a warning naming the issuer when that did not reach the end.
+
+**An index that does not answer is not "nobody filed":** the rows are held back (`lost`)
+and the pass reads the table again at its end, as for a lost name search.
+
+Cost, measured: 409 index requests for the 336 companies and about two per statement
+read — roughly 1,500 requests a rebuild.
+
+### Precedence, and the end
+
+**Precedence.**
+
+- Over a Form 4 count the table wins — beneficial ownership, not of record (user,
+  2026-11-10). The table's claim (filing family `def14a`, with a stake) makes
+  `stated_by_13dg` true, and the Form 4 reader yields to it as to a 13D/G.
+- A 13D/G statement filed later takes the pair over.
+- `proxy_write` (voting power, manual) leaves a holding the table wrote alone — a
+  voting-only claim under the same key would erase the stake.
+
+**The end.** A newer table that no longer names the holder ends the holding on its date
+(`close_absent_from_table`, `until_reason` not_in_issuer_table); the table that wrote it
+never does.
+
+### When a request was lost
+
+#### Not after a scrape that lost its owners
+
+Findings item 156.
+
+What the code does:
+
+- The issuer's own scrape applies its table — the holders and the closes — only when it
+  read its owners (`runner_sec._owners_were_lost`).
+- The class ends, which do not depend on them, are applied either way.
+- The retry of a partial company applies the table, and so does the whole-graph pass,
+  which reads the statements itself.
+
+Why: "no statement covers this holder" is read off the statements the scrape has just
+written. When the issuer's list of 13D/G owners was lost to the network
+(`failed_sections` holds `13D/G owners`, the run is `partial`), none were written and
+every holder of the table looks uncovered.
+
+- Morgan Stanley's scrape of 2026-11-24 timed out on page 5 of that list: the proxy's
+  "BlackRock, Inc." was written from the table, and the retry then read the 13G/A from
+  BlackRock Finance — BlackRock twice.
+- SmartStop's three table holders (2026-11-25) were taken over by their 13G/As in the
+  retry and left their DEF 14A claims without an edge.
+
+#### A holder nobody looked up is not a holder EDGAR does not know
+
+Findings item 155.
+
+A table holder with no node is looked up among EDGAR's registrants by its exact name; a
+name the bulk list does not answer goes to the live index.
+
+What the code does: `write_table_holders` counts a lost lookup apart (`lost`: the lookup
+ran inside its own `collect_lost_requests`, which hands the loss on to the scrape's
+count), and the callers act on it:
+
+- the whole-graph pass (`close-absent-from-table`) reads such a table once more when it
+  is through — minutes later — and prints one line per company: how many holders were
+  not looked up, what the second reading wrote, and what is STILL NOT LOOKED UP; the
+  command's last line counts those;
+- the issuer's own scrape ends `partial` with the section `ownership table`, so the
+  retry of partial companies takes it up, as for any lost section.
+
+Why: when that request is lost — Wu-Wallace Family Trust on Figma and SailingStone on
+Compass Minerals, two read timeouts in the rebuild of 2026-11-24 — the holder used to be
+counted `unresolved`, like a name EDGAR has no registrant for, and nothing said the
+table had a holder nobody had looked up.
+
+### Measured on the scrape targets
+
+2026-11-12, on the 64 scrape targets with a table (read-only guard): 204 rows of 5 % or
+more.
+
+| Rows | What happened |
+|---|---|
+| 187 | covered by a statement |
+| 5 | shared |
+| 11 | unresolved: MUFG, GAMCO's two spellings, the Johnsons of Franklin under their Form 4 spelling, three group rows, LifeStance's "Parties to the Stockholders Agreement", Better Home's BHFHC Distribution Trust, Skydance's Harbor Lights and Gerald Cardinale |
+| 1 | a fund |
+| **4 written** | BlackRock on Bank of America (6.9 %) and State Street (8.99 %), Vanguard on Sirius XM (5.4 %), Security Benefit Life on Franklin BSP Realty (100 % of Series H) |
+
+Harbor Lights itself stays unwritten: EDGAR still names CIK 913264 "NATIONAL AMUSEMENTS
+INC /MD/", so no registrant of that name exists and the graph has no node for it.
 
 ---
 
 ## The table's footnotes — kept, and read by a model (`proxy_footnotes.py`)
 
 An ownership table lists the same shares more than once — a person and the company they
-control, a subsidiary and its parent, two co-trustees — and only its footnotes say which rows
-are one block. Warner Music's Class B reads 99.8 % + 99.3 % + 33.3 %. Two rules that tried to
-tell without reading the footnotes were measured and rejected (one dropped an independent
-holder in 8 of 28 tables; findings items 116(a), 134, 161, 163). So a language model reads
-them, behind four locks (the user, 2026-11-28/29):
+control, a subsidiary and its parent, two co-trustees — and only its footnotes say which
+rows are one block. Warner Music's Class B reads 99.8 % + 99.3 % + 33.3 %.
 
-1. **The model proposes, code checks** (`proxy_footnotes.check`). Each relation — "row B's
-   shares are counted in row A" — carries a quote. It stands only when both names are rows of
-   the table in question, the quote is word for word in the text **after** the table (a table
-   row proves nothing: two rows of equal share counts are a hint, not a statement), and extent
-   and grade are of the vocabulary. The model writes no holder, no percent and no edge.
-2. **A minimum model.** `FOOTNOTE_MODEL` (default `claude-fable-5-2`) is the one asked; an answer
-   is *used* only when its model is at least `FOOTNOTE_MIN_MODEL` (default `claude-opus-5-5`) —
-   ranked by family (Haiku < Sonnet < Opus < Fable/Mythos), then version; a model of no known
-   family is never used. Each answer records its model, the prompt version it answered and who
-   asked (`by`), so answers from other askers can be held to the same bar later.
-3. **Nothing is asked twice, and nothing is asked by a scrape.** Every table the table pass
-   reads leaves a record in the shared bucket, `footnotes/{cik}/{accession}.json`: the rows as
-   read, the tables as text, up to 40,000 characters of what follows them, and every answer —
-   **whether or not a model is ever asked** (a better model can read them later). A rebuild
-   reads the bucket and spends no token. The model is asked by `manage.py proxy-footnotes`
-   only, and only about a table one class of which adds up past 100 % (`over_100`, over the
-   rows the writer would write) that has no answer by that model to the current prompt.
-4. **A token budget** (`footnote_model.py`). Every request is paid for, so each passes two
-   limits first: `FOOTNOTE_TOKENS_PER_RUN` (default 500,000, in + out, one run of the command;
-   `--token-limit` for one run) and `FOOTNOTE_TOKENS_PER_MONTH` (default 2,000,000, per calendar
-   month UTC, counted in the bucket: `footnotes/_usage/YYYY-MM.json`, written after every
-   request). A request is sent only when its **worst case** fits both — the text sent at three
-   characters a token, plus an answer as long as the request allows (16,000 tokens) — so a
-   limit is never passed, and the pass stops there (exit 1, "stopped: the token limit per …").
-   What the API reports is what is counted, also for an answer thrown away (a refusal, one cut
-   off: the SDK's `messages.parse` raised on a cut-off answer before the count could be read,
-   so the call is `messages.create` with the schema and the JSON is validated here). With the
-   bucket off, a ledger that is not JSON, or a ledger that could not be written, nobody is
-   asked. `--dry-run` prints the open requests and their worst case; every run ends with what
-   is left. These are a second line: the hard limit is the spend limit of the API account.
+Two rules that tried to tell without reading the footnotes were measured and rejected
+(one dropped an independent holder in 8 of 28 tables; findings items 116(a), 134, 161,
+163). So a language model reads them, behind four locks (the user, 2026-11-28/29).
 
-A relation is graded **`stated`** (a footnote says it outright, naming both parties) or
-**`inferred`** (the model joined a footnote with a matching share count or percentage, or with a
-party it does not name — Blavatnik's "entities over which Len Blavatnik … exercises … control").
-Its extent is `full`, `same_block`, `partial` or `unclear`.
+### The four locks
 
-Measured on 25 tables over 100 % (2026-11-22/28, by hand against the filings): Claude Fable
-found 45 relations twice running, identical in all 25 tables, none wrong; Claude Opus 40, the
-same 40 twice; Claude Sonnet 33 and 36, missing six and quoting table rows for two — hence the
-minimum. The production prompt (version 2, with the grade) gave 49 relations, none dropped by
-the check, 24 stated and 25 inferred. Not resolvable from the text: a link stated only in a
-director's biography far from the table.
+#### 1. The model proposes, code checks
 
-What is sent is public filing text, which names people: Anthropic is a processor (record of
-processing, pamten-legal). A refusal, a cut-off answer or an API error stores nothing — the
-table stays as filed.
+`proxy_footnotes.check`. Each relation — "row B's shares are counted in row A" — carries
+a quote. It stands only when:
 
-**What the answers do** (`sec_writer.mark_counted_in`, `proxy_footnotes.counted_in`). The table
-pass — the issuer's own scrape and `close-absent-from-table`, so every rebuild — reads the
-filing's record from the bucket after it wrote the table's holders, and puts the relations in
-force on the holders' open edges: `counted_in` (the other owner's id), `counted_in_extent`,
-`counted_in_basis`, `counted_in_quote`, `counted_in_via`, `counted_in_model`,
-`counted_in_source_url`, `counted_in_read_from` (`table`). No model is asked there, and a table nobody asked about marks nothing.
+- both names are rows of the table in question;
+- the quote is word for word in the text **after** the table (a table row proves
+  nothing: two rows of equal share counts are a hint, not a statement);
+- extent and grade are of the vocabulary.
 
-- **Only `full` and `same_block`** relations are applied; `partial` and `unclear` stay in the
-  bucket.
-- **A row is an owner by a strict match only**: the node the table pass wrote it on, the node of
-  the statement that covers it, or a statement holder of the same whole name (`_same_holder`).
-  For a person the same whole name includes another spelling of it (findings items 215, 220):
-  where the strict match finds nobody, the row goes to the one person holder the proxy's name
-  stands for by `sec_roster.match_owner` — the matcher the proxy's seats use: the surname and
-  the first name or a nickname of it ("Jeff T. Green" ~ "Jeffrey T. Green", whose 50.2 % of
-  The Trade Desk's votes the table states), degrees and a title tail left out, a middle
-  initial and a "Jr." deciding where two holders answer. Another given name is another person
-  (Sarah and Steven Conine); a company that bears a person's alias is not asked.
-- **The nearest owner above**: with no node for a row in between, the link runs through it
-  (`counted_in_via`), on both footnotes' words; the chain is `inferred` once one link is.
-  Warner Music's EH is inside AIEH and AIEH inside Len Blavatnik's row: without a node for
-  AIEH, EH is counted in Blavatnik's.
-- **A mark no longer true comes off**: one from an older table always; one from this table when
-  its record was read and no longer says so; never one another holder's statement put there
-  (`counted_in_read_from = "statement"`, below). A bucket that did not answer changes nothing.
-- **The stake stays as filed.** The total (`routers.search._looked_through`) leaves out a holder
-  marked as counted in another *listed* holder with a stated stake of the same security that is
-  not smaller (one point of tolerance: the rows can be of different days); of holders counted in
-  each other in a ring, the largest stays. The rebuild kit's over-100 % check sums the same way,
-  and its snapshot lists the marked holders (`counted_in`). The holder stays in the list with its
-  own percent; the profile's `ownership.counted_in` names each one left out and the owner whose
-  stake counts it (`[{owner, in}]`, ids), so the panel says on the row why the total is lower
-  than the rows' sum. A marked holder that IS added (a partial overlap, a larger stake, the
-  other owner not listed) is not named there.
+The model writes no holder, no percent and no edge.
+
+#### 2. A minimum model
+
+- `FOOTNOTE_MODEL` (default `claude-fable-5-2`) is the one asked.
+- An answer is *used* only when its model is at least `FOOTNOTE_MIN_MODEL` (default
+  `claude-opus-5-5`) — ranked by family (Haiku < Sonnet < Opus < Fable/Mythos), then
+  version. A model of no known family is never used.
+- Each answer records its model, the prompt version it answered and who asked (`by`), so
+  answers from other askers can be held to the same bar later.
+
+#### 3. Nothing is asked twice, and nothing is asked by a scrape
+
+- Every table the table pass reads leaves a record in the shared bucket,
+  `footnotes/{cik}/{accession}.json`: the rows as read, the tables as text, up to 40,000
+  characters of what follows them, and every answer — **whether or not a model is ever
+  asked** (a better model can read them later).
+- A rebuild reads the bucket and spends no token.
+- The model is asked by `manage.py proxy-footnotes` only, and only about a table one
+  class of which adds up past 100 % (`over_100`, over the rows the writer would write)
+  that has no answer by that model to the current prompt.
+
+#### 4. A token budget
+
+`footnote_model.py`. Every request is paid for, so each passes two limits first:
+
+| Limit | Default | Counts |
+|---|---|---|
+| `FOOTNOTE_TOKENS_PER_RUN` | 500,000 | in + out, one run of the command; `--token-limit` for one run |
+| `FOOTNOTE_TOKENS_PER_MONTH` | 2,000,000 | per calendar month UTC, counted in the bucket: `footnotes/_usage/YYYY-MM.json`, written after every request |
+
+- A request is sent only when its **worst case** fits both — the text sent at three
+  characters a token, plus an answer as long as the request allows (16,000 tokens) — so
+  a limit is never passed, and the pass stops there (exit 1, "stopped: the token limit
+  per …").
+- What the API reports is what is counted, also for an answer thrown away (a refusal,
+  one cut off). The SDK's `messages.parse` raised on a cut-off answer before the count
+  could be read, so the call is `messages.create` with the schema and the JSON is
+  validated here.
+- With the bucket off, a ledger that is not JSON, or a ledger that could not be written,
+  nobody is asked.
+- `--dry-run` prints the open requests and their worst case; every run ends with what is
+  left.
+- These are a second line: the hard limit is the spend limit of the API account.
+
+### A relation's grade and extent
+
+- The grade is **`stated`** (a footnote says it outright, naming both parties) or
+  **`inferred`** (the model joined a footnote with a matching share count or percentage,
+  or with a party it does not name — Blavatnik's "entities over which Len Blavatnik …
+  exercises … control").
+- The extent is `full`, `same_block`, `partial` or `unclear`.
+
+### Measured
+
+On 25 tables over 100 % (2026-11-22/28, by hand against the filings):
+
+| Model | Relations found |
+|---|---|
+| Claude Fable | 45 twice running, identical in all 25 tables, none wrong |
+| Claude Opus | 40, the same 40 twice |
+| Claude Sonnet | 33 and 36, missing six and quoting table rows for two — hence the minimum |
+
+The production prompt (version 2, with the grade) gave 49 relations, none dropped by the
+check, 24 stated and 25 inferred.
+
+Not resolvable from the text: a link stated only in a director's biography far from the
+table.
+
+### What is sent
+
+What is sent is public filing text, which names people: Anthropic is a processor (record
+of processing, pamten-legal). A refusal, a cut-off answer or an API error stores nothing
+— the table stays as filed.
+
+### What the answers do
+
+`sec_writer.mark_counted_in`, `proxy_footnotes.counted_in`.
+
+The table pass — the issuer's own scrape and `close-absent-from-table`, so every rebuild
+— reads the filing's record from the bucket after it wrote the table's holders, and puts
+the relations in force on the holders' open edges:
+
+- `counted_in` (the other owner's id), `counted_in_extent`, `counted_in_basis`,
+  `counted_in_quote`, `counted_in_via`, `counted_in_model`, `counted_in_source_url`,
+  `counted_in_read_from` (`table`).
+
+No model is asked there, and a table nobody asked about marks nothing.
+
+#### Only `full` and `same_block` relations are applied
+
+`partial` and `unclear` stay in the bucket.
+
+#### A row is an owner by a strict match only
+
+The owner is the node the table pass wrote the row on, the node of the statement that
+covers it, or a statement holder of the same whole name (`_same_holder`).
+
+For a person the same whole name includes another spelling of it (findings items 215,
+220):
+
+- Where the strict match finds nobody, the row goes to the one person holder the proxy's
+  name stands for by `sec_roster.match_owner` — the matcher the proxy's seats use.
+- It matches the surname and the first name or a nickname of it ("Jeff T. Green" ~
+  "Jeffrey T. Green", whose 50.2 % of The Trade Desk's votes the table states), degrees
+  and a title tail left out, a middle initial and a "Jr." deciding where two holders
+  answer.
+- Another given name is another person (Sarah and Steven Conine).
+- A company that bears a person's alias is not asked.
+
+#### The nearest owner above
+
+With no node for a row in between, the link runs through it (`counted_in_via`), on both
+footnotes' words; the chain is `inferred` once one link is.
+
+Warner Music's EH is inside AIEH and AIEH inside Len Blavatnik's row: without a node for
+AIEH, EH is counted in Blavatnik's.
+
+#### A mark no longer true comes off
+
+- One from an older table: always.
+- One from this table: when its record was read and no longer says so.
+- One another holder's statement put there (`counted_in_read_from = "statement"`, see
+  *The same shares in several holders' own statements*): never.
+- A bucket that did not answer changes nothing.
+
+#### The stake stays as filed
+
+- The total (`routers.search._looked_through`) leaves out a holder marked as counted in
+  another *listed* holder with a stated stake of the same security that is not smaller
+  (one point of tolerance: the rows can be of different days).
+- Of holders counted in each other in a ring, the largest stays.
+- The rebuild kit's over-100 % check sums the same way, and its snapshot lists the
+  marked holders (`counted_in`).
+- The holder stays in the list with its own percent. The profile's
+  `ownership.counted_in` names each one left out and the owner whose stake counts it
+  (`[{owner, in}]`, ids), so the panel says on the row why the total is lower than the
+  rows' sum.
+- A marked holder that IS added (a partial overlap, a larger stake, the other owner not
+  listed) is not named there.
 
 ### The same shares in several holders' own statements
 
-A holder's statement of beneficial ownership counts every share the holder can vote or sell,
-whoever else reports it too — and no table sets these holders side by side. América Móvil's
-CEO files a Form 3 whose row "By Spouse" is 29,762,794,676 Series B shares; its footnote says
-they are the Control Trust's 17,742,515,522, Control Empresarial's 10,933,355,873, GFI's
-196,009,735 and his spouse's own. Those three holders file their own statements, and the
-Series B added up to 103.3 %. At Dick's Sporting Goods three Schedules 13D each count
-Overbrook235 LLC's 12,056,390 shares (findings items 134(3), 170). The footnote reader above
-reads ONE filing; `app/scraper/statement_overlaps.py` reads the statements themselves, with the
-same model, minimum, budget and bucket.
+Findings items 134(3), 170.
 
-**Which companies are looked at** (`find_cases`; no model is asked about the rest). The holders
-are the open, non-stale edges with a stated percent from a Schedule 13D/G or an ownership form
-(Forms 3/4/5), 0.1 % and more, by security:
+A holder's statement of beneficial ownership counts every share the holder can vote or
+sell, whoever else reports it too — and no table sets these holders side by side.
 
-- **`over_100`** — one security's holders add up past 100 %: all of them, the largest twelve.
-- **`count`** — one holder's share count (10,000 and more) stands, as a number of its own, in
-  ANOTHER holder's insider statement (a Schedule 13D or a Form 3/4/5; not the same filing): the
-  holders such findings connect. Dick's adds up to less than 100 % and is found this way. An
-  institution's 13G is not searched: it never names an insider's block.
+- América Móvil's CEO files a Form 3 whose row "By Spouse" is 29,762,794,676 Series B
+  shares. Its footnote says they are the Control Trust's 17,742,515,522, Control
+  Empresarial's 10,933,355,873, GFI's 196,009,735 and his spouse's own. Those three
+  holders file their own statements, and the Series B added up to 103.3 %.
+- At Dick's Sporting Goods three Schedules 13D each count Overbrook235 LLC's 12,056,390
+  shares.
 
-On dev (2026-11-29) that is 4 cases among 780 companies — América Móvil, Dick's, INR NewCo,
-Symbotic — after reading the insider statements of every company with two holders (two minutes
-from our copy of the filings).
+The footnote reader above reads ONE filing; `app/scraper/statement_overlaps.py` reads
+the statements themselves, with the same model, minimum, budget and bucket.
 
-**What is sent**: the primary document of each holder's statement, as text (`statement_text`) —
-a structured filing one `field: value` line per field, footnotes and remarks as lines of their
-own; an older one its running text; 20,000 characters at most. **Addresses, phone numbers,
-signatures, the filer's EDGAR credentials and the notification contacts are left out**: they say
-nothing about who owns what, and a Form 3 carries a person's address.
+#### Which companies are looked at
 
-**The check** (`check`) — a relation "A's shares are counted in B's" stands only when:
+`find_cases`; no model is asked about the rest.
 
-- both names are holders in question, standing on **different** statements (one filing gives
-  each of its filers its own count);
-- the quote is word for word in **one passage** of one statement — one line of a structured
-  filing, so no quote runs from one field into the next — and is prose, not a line of figures;
-- the share counts bear it out: for `full`, A reports no more shares than B (1 % of tolerance)
-  **and A's count stands in B's statement**; for `same_block`, the two counts are one.
-  Carlos Slim Domit's Form 3 says he "may be deemed to beneficially own the Series B Shares
-  held by" Control Empresarial; his count is a fifth of theirs, and the relation is dropped.
+The holders are the open, non-stale edges with a stated percent from a Schedule 13D/G or
+an ownership form (Forms 3/4/5), 0.1 % and more, by security:
 
-Measured on dev's four cases (2026-11-29, Claude Fable, one answer each): América Móvil — the
-Control Trust, Control Empresarial and GFI inside the CEO's count, stated, and four relations
-about the Slim sons dropped by the counts; Dick's — Overbrook235 inside both persons' counts,
-stated, and the two persons overlapping each other `partial`; INR NewCo and Symbotic —
-independent (each statement counts the filer's own exchangeable units, Rule 13d-3(d)(1)).
+- **`over_100`** — one security's holders add up past 100 %: all of them, the largest
+  twelve.
+- **`count`** — one holder's share count (10,000 and more) stands, as a number of its
+  own, in ANOTHER holder's insider statement (a Schedule 13D or a Form 3/4/5; not the
+  same filing): the holders such findings connect. Dick's adds up to less than 100 % and
+  is found this way. An institution's 13G is not searched: it never names an insider's
+  block.
 
-**The record**: `footnotes/statements/{digest}.json` — the holders (name, percent, count, form,
-statement), each statement's text and every answer; the digest is of the holders' names and the
-accessions of their statements, so it outlives a rebuild's new node ids, and a holder's newer
-statement is another case. `footnotes/statements/_index.json` names the cases kept. The model
-is asked by **`manage.py statement-overlaps`** only (`--dry-run`, `--company`, `--limit`,
-`--model`, `--again`, `--token-limit`; it needs the scraper flags, it reads EDGAR).
+On dev (2026-11-29) that is 4 cases among 780 companies — América Móvil, Dick's, INR
+NewCo, Symbotic — after reading the insider statements of every company with two holders
+(two minutes from our copy of the filings).
 
-**What the answers do**: **`manage.py mark-statement-overlaps`** — a finishing step after the
-scrapes (`app/finishing.py`, last, after `mark-stale`), no model and no EDGAR — puts the
-`counted_in*` mark on the inner holder's open edge, with `counted_in_read_from = "statement"`
-(the table reader writes `"table"`), and takes off every statement mark no stored case supports
-any more. A relation is in force only while BOTH holders still stand on the statements the case
-read (found by name and accession): a holder who files again, or sells, takes the relations
-about it out of force, and the next `statement-overlaps` run makes the new case. A holder
-inside several others is marked as counted in the largest. Each reader sets and clears only
-its own marks; where the issuer's own table already says where a holder's shares are counted,
-the table's mark stays. With the bucket off or unreadable no mark is touched.
+#### What is sent to the model
 
-Not solved by this: two holders whose counts overlap only in part (Dick's two persons, who
-share the trusts' 12,056,390 shares and each hold a few of their own) — `partial` is stored,
-and the total still adds both.
+The primary document of each holder's statement, as text (`statement_text`):
+
+- a structured filing: one `field: value` line per field, footnotes and remarks as lines
+  of their own;
+- an older one: its running text;
+- 20,000 characters at most.
+
+**Addresses, phone numbers, signatures, the filer's EDGAR credentials and the
+notification contacts are left out**: they say nothing about who owns what, and a Form 3
+carries a person's address.
+
+#### The check
+
+`check` — a relation "A's shares are counted in B's" stands only when:
+
+- both names are holders in question, standing on **different** statements (one filing
+  gives each of its filers its own count);
+- the quote is word for word in **one passage** of one statement — one line of a
+  structured filing, so no quote runs from one field into the next — and is prose, not a
+  line of figures;
+- the share counts bear it out: for `full`, A reports no more shares than B (1 % of
+  tolerance) **and A's count stands in B's statement**; for `same_block`, the two counts
+  are one.
+
+The case: Carlos Slim Domit's Form 3 says he "may be deemed to beneficially own the
+Series B Shares held by" Control Empresarial; his count is a fifth of theirs, and the
+relation is dropped.
+
+Measured on dev's four cases (2026-11-29, Claude Fable, one answer each):
+
+| Case | Result |
+|---|---|
+| América Móvil | the Control Trust, Control Empresarial and GFI inside the CEO's count, stated; four relations about the Slim sons dropped by the counts |
+| Dick's | Overbrook235 inside both persons' counts, stated; the two persons overlapping each other `partial` |
+| INR NewCo and Symbotic | independent (each statement counts the filer's own exchangeable units, Rule 13d-3(d)(1)) |
+
+#### The record
+
+- `footnotes/statements/{digest}.json` holds the holders (name, percent, count, form,
+  statement), each statement's text and every answer.
+- The digest is of the holders' names and the accessions of their statements, so it
+  outlives a rebuild's new node ids, and a holder's newer statement is another case.
+- `footnotes/statements/_index.json` names the cases kept.
+- The model is asked by **`manage.py statement-overlaps`** only (`--dry-run`,
+  `--company`, `--limit`, `--model`, `--again`, `--token-limit`; it needs the scraper
+  flags, it reads EDGAR).
+
+#### What the statement answers do
+
+**`manage.py mark-statement-overlaps`** — a finishing step after the scrapes
+(`app/finishing.py`, last, after `mark-stale`), no model and no EDGAR.
+
+- It puts the `counted_in*` mark on the inner holder's open edge, with
+  `counted_in_read_from = "statement"` (the table reader writes `"table"`), and takes
+  off every statement mark no stored case supports any more.
+- A relation is in force only while BOTH holders still stand on the statements the case
+  read (found by name and accession). A holder who files again, or sells, takes the
+  relations about it out of force, and the next `statement-overlaps` run makes the new
+  case.
+- A holder inside several others is marked as counted in the largest.
+- Each reader sets and clears only its own marks; where the issuer's own table already
+  says where a holder's shares are counted, the table's mark stays.
+- With the bucket off or unreadable no mark is touched.
+
+Not solved by this: two holders whose counts overlap only in part (Dick's two persons,
+who share the trusts' 12,056,390 shares and each hold a few of their own) — `partial` is
+stored, and the total still adds both.
