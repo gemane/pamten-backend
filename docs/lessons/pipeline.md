@@ -1,0 +1,268 @@
+# Lessons: Passes, order, switches, rollout and documentation
+
+Part of [the new-source checklist](../new-source-checklist.md): the rules of this topic in full, each with
+the case that taught it. A box is ticked like the checklist's own — with a command, a test or
+a file to point at.
+
+- [Switches and entry points](#switches-and-entry-points) — 9
+- [Run log and freshness](#run-log-and-freshness) — 4
+- [Order of passes](#order-of-passes) — 8
+- [Finishing steps and commands](#finishing-steps-and-commands) — 5
+- [Re-runs](#re-runs) — 3
+- [Heals](#heals) — 1
+- [Documentation](#documentation) — 5
+
+## Switches and entry points
+
+- [ ] **`SCRAPER_<SOURCE>_ENABLED` defaults to `False`** in `config.py`, and the source
+      appears in `KNOWN_SOURCES` with its DB toggle. Three gates: master switch, env flag,
+      DB toggle.
+
+- [ ] **A bulk source's code called from a scrape needs the gate a scrape can pass.**
+      The GLEIF importers run from the CLI, which switched `SCRAPER_BODS_GLEIF_ENABLED`
+      on itself, so the flag defaulted off everywhere else and nobody noticed — until
+      the register lookup (an LEI Wikidata points at, BE #480) asked for it inside a
+      scrape: the 2026-10-29 rebuild wrote no node from an LEI, and the unit tests had
+      mocked the gate. GLEIF and Companies House now have no environment switch; the
+      lookup follows the catalogue toggle. When a scrape reaches into a bulk source, test the gate
+      unmocked against the default settings.
+
+- [ ] **API keys come from `settings`**, never a literal, and `.env.example` documents
+      every new variable.
+
+- [ ] **`/scraper/status` reports the new flag**, so "is it on?" is answerable without a
+      deploy.
+
+- [ ] **Every entry point honours the switches and writes a run row.** The two proxy-statement
+      endpoints called the reader and writer directly: no `SCRAPER_ENABLED` /
+      `SCRAPER_SEC_EDGAR_ENABLED` check and no `ScrapeRun` row, so a failed read showed
+      nowhere (findings item 42). Route an endpoint through a runner function that checks
+      the flags (PermissionError → 403) and opens `record_run` with the company's `entity_id`.
+
+- [ ] **`register()` validates against the catalogue** — the `KNOWN_SOURCES` entry must
+      exist, the kind must match, and the settings flag must be real (Pydantic rejects
+      unknown fields, so a test cannot monkeypatch a flag that was never declared). Patch
+      `get_source_enabled` at its canonical home (`app.scraper.scraper_registry`), not at
+      an importer's alias — a test patching the wrong module reaches the real database.
+
+- [ ] **Decide `kind` and `depth_aware`.** `instant` = query-driven, runs on a user's
+      click; `bulk` = a whole dataset on a schedule. Only `depth_aware` sources re-run on
+      the depth-2 pass.
+
+- [ ] **A heavy scrape is an explicit, role-gated action.** One 13F run is ~100 fetches
+      (one per holder — the data lives filer-side); that is a contributor endpoint a
+      person invokes, never a side effect of opening a panel.
+
+- [ ] **Honour the `country` argument** — `run(query, depth, country)`. Ask the source to
+      filter if its API can (Wikidata's `haswbstatement:P17`, OpenCorporates'
+      `jurisdiction_code`); otherwise check the single match with
+      `country_match.matches_requested` **before the first write**. A match that states no
+      country is rejected when a country was asked for. See the plugin guide for why
+      EDGAR's own filter is the wrong field.
+
+## Run log and freshness
+
+- [ ] **Instant sources stamp the target** with `set_scrape_target`, or the freshness gate
+      cannot tell a scraped company from an untouched one and will re-scrape forever.
+
+- [ ] **Wrap the run in `record_run`** so it appears in `GET /scraper/runs`. That log, not
+      the Render logs, is how a failed scrape is noticed. It yields a **dict** — set
+      `run["status"]`/`run["note"]`/`run["total"]` on it; `run.result = …` is an attribute
+      on a dict and dies at runtime while every mocked test stays green.
+      A dispatcher that **catches** a source's exception (run-all does, so one source
+      can't sink the rest) must still say so on its row: set `status = "failed"` and
+      name the source in `note`, or the run log reads `ok` over an error — Toast's SEC
+      scrape failed inside run-all on 2026-10-28 and showed nowhere.
+
+- [ ] **Gate re-runs by the source's own clock, not a TTL.** 13Fs are due 45 days after
+      quarter end, so its gate is "has a new deadline passed since the last run" — it
+      opens by itself the day after a deadline and never blocks a genuinely new period the
+      way a fixed TTL would. Stamp the gate date **only on a completed run** (a crash must
+      not count as fresh), give it a `force` escape hatch, and shrink refresh windows to
+      since-last-run — the already-ingested period re-read changes nothing.
+
+- [ ] **A dry run writes nothing — not a run-log row, not a catalogue node.** The first
+      `ch-officers --dry-run` wrote a `ScrapeRun` row to the shared database through
+      `record_run`, and asking whether the source is switched on (`get_source_enabled`)
+      MERGEs every catalogue `Source` node. Test a dry run with every writer patched to
+      fail (`side_effect=AssertionError`), the run log and the catalogue among them.
+
+## Order of passes
+
+- [ ] **A writer that looks its parties up in the graph depends on the order of the scrapes
+      — and a guard on a populated database cannot see it.** The ownership-table writer
+      finds a holder among the nodes the graph holds. Checked on dev, where every node
+      existed, it wrote Security Benefit Life's 100 % of Franklin BSP Realty's Series H; in
+      the rebuild the insurer's node arrived 21 minutes after Franklin BSP's scrape and the
+      edge was missing (findings item 113, 2026-11-13). When a write depends on a node
+      another scrape creates, give it a pass over the finished graph (here
+      `close-absent-from-table`, rebuild step 7), and judge the guard against a rebuild, not
+      against the database the last one left behind. While reading headers for it: the word
+      after "class" is not always a class — "Class of Securities" read as "Class OF",
+      "Percent of Class 1" (a footnote mark) as "Class 1".
+
+- [ ] **A rule that reads the graph does not see the rows of its own batch — check the plan
+      against itself.** The securities bridge refused an LEI whose node carried another CIK,
+      but planned every node first and wrote afterwards: two filers mapping to one LEI were
+      both "an LEI no node holds", both stamped, and folded into one company whose name and
+      CIK depended on the order (findings item 175: Utah Medical Products became "Orion Group
+      Holdings" between two rebuilds). Group the plan by the id it hands out, and ask the
+      graph again at the write.
+
+- [ ] **"No statement in the graph" is not "no statement": the graph holds what was
+      scraped.** The table writer skipped a pair a 13D/G statement speaks for — looked up
+      in the graph. For a company nobody scraped (a node only as some holder's 13G issuer)
+      the graph has none of its statements: MiniMed's proxy named Medtronic with 89.86 %,
+      Medtronic's 13G/A reporting 0 % after the split-off was on EDGAR, unread, and the
+      company summed to 111 % (findings item 116, 2026-11-14). A guard that asks the graph
+      whether a primary record exists must know whether that record was ever fetched for
+      this subject; where it was not, ask the source — and then use what it says: of 167
+      table holders that had left, 143 were The Vanguard Group, whose holdings moved to a
+      subsidiary that files on its own; leaving them out without writing the statements
+      filed since would have taken Vanguard off 143 companies.
+
+- [ ] **A rule that reads "nothing says otherwise" off the graph must know that
+      everything was read.** A partial scrape writes what arrived, and a later rule
+      in the same scrape that takes an absence for a fact turns the network loss into
+      data. The SEC scrape applies the issuer's ownership table to "the holders no
+      13D/G covers" — after a scrape that lost its 13D/G owners to a read timeout,
+      that was all of them: BlackRock twice on Morgan Stanley, three orphaned claims
+      at SmartStop (findings item 156, rebuilds 2026-11-24 and 11-25b). A retry does
+      not undo it: the second pass writes the right edges and leaves the wrong ones.
+      Before writing such a rule, list the sections it depends on and skip it when
+      one of them is in `failed_sections`; the retry or the whole-graph pass applies
+      it then.
+
+- [ ] **A pass that selects its work by "what is still open" must run before the pass
+      that closes it.** The ownership-table pass reads only companies with an open
+      holding; the class-end pass ran first, closed Personalis's last holding the day its
+      25-NSE came, and the table pass never wrote the eight holders a rebuild had written
+      the day before — they vanished instead of closing (findings item 194). Write the
+      order as a rule (`app/finishing.py` RULES), not as a list that happens to be right.
+
+- [ ] **A rule that needs facts from two imports runs after each of them.** The GLEIF
+      registration-day rule compares an edge (relationship import) with a company's
+      LEI registration date (company import). The full import loads companies first,
+      the test import loads a family's companies after its relationships, so a pass
+      only at the end of the relationship import labelled 0 edges on the test DB.
+      Run the pass at the end of both imports (it is idempotent), and test the
+      rule against the order the test import actually uses.
+
+- [ ] **A rule that closes what a write leaves runs after EVERY path that writes it —
+      and a whole-graph pass of it after every pass that writes.** The parent rule
+      (`close_reported_by_parent`, item 34) ran after the issuer's scrape, the filer's
+      holdings and the Exhibit 21 run, but not after the table pass, which since item
+      157 writes holders' statements too; and step 7 ran the rule before that pass.
+      The rebuild of 2026-12-04b wrote the old BlackRock's statement (EDGAR's index
+      still names it "BlackRock Inc.") beside the new parent's at 146 companies, and
+      the rule, an hour earlier, had closed none (findings item 211). When a path
+      starts writing a kind of edge, grep the rules that close that kind and call
+      them there; when a finishing step writes, add the `RULES` pair that puts the
+      closing step after it.
+
+- [ ] **A reader that drops an answer it did not want must say so to the step
+      after it.** The older-statements pass read a holder's newest 13D/G, found it
+      reported no position, wrote nothing — and told nobody, so the table step wrote
+      the holder from the proxy that quoted an older statement: The Vanguard Group at
+      17 issuers after its exits of March 2026 (findings item 159). An exit is a
+      result, not an empty read; hand it on, with its date — an exit of 2021 against
+      a proxy of 2026 is a missed newer statement, not the holder's last word. And a
+      count of "holders with a statement of their own" (item 157's 501 of 525)
+      proves nothing until it says what those statements state: the rebuild found
+      168 left, 145 of them with no statement on that issuer in EDGAR's index.
+
+## Finishing steps and commands
+
+- [ ] **A step after a load goes into the one list, `app/finishing.py`.** What the
+      finished graph needs (merge across sources, close what a dissolution ended, mark
+      shortcuts, search index, geocode, the passes after a batch of scrapes) is a
+      `Step` there, used by the profiles that need it: `import` (dev
+      `~/scripts/steps/finish-import.sh`, production `deploy/ops.sh import`), `nightly`
+      (dev `~/scripts/cron-gleif-update.sh`, production `ops.sh gleif-update`) and
+      `after-scrapes` (the rebuild kit's step 7); each caller is one line,
+      `manage.py finish --profile <name>`. An order that must hold goes into `RULES`
+      with its reason — a profile that breaks one does not load. Until 2026-11-25
+      these were five shell lists kept in step by hand, and they drifted twice:
+      production's GLEIF update never re-marked shortcuts, which the dev cron always
+      did (found 2026-10-27), and production's import never ran
+      `close-reported-by-parent`, which the dev import did (found when the lists were
+      merged). The same day showed a flag the kit had passed for weeks
+      (`SCRAPER_BODS_GLEIF_ENABLED`) that no setting reads: a list in code can be
+      tested against the settings and the commands, a list in a shell script cannot.
+      `backend/tests/test_finishing.py` pins the three profiles in full.
+
+- [ ] **A step that exists only as a command is not a step.** The GLEIF succession
+      importer (`gleif-succession`, the "Succeeded by" panel and timeline rows) was built,
+      documented and tested in 2026 — and no import chain, no rebuild and no cron ever ran
+      it, so every rebuilt database held 0 of GLEIF's 53,027 succession links, and the
+      panel section stayed empty for everyone (findings item 85b, 2026-11-08). It could not
+      have been added to the curated chain as it was: it had no subset option, and a full
+      pass would have minted ~100k bare nodes. When a reader ships, name the chain step that
+      runs it in the same change (the test chain, the full chain, the rebuild kit and the
+      docs must list the same steps), give it the subset option the test import needs, and
+      let the rebuild's snapshot count its edge type — a zero there is the alarm.
+
+- [ ] **A job the docs call "periodic" exists as a command and runs somewhere.**
+      `deduplication.md` left the twins the scoped post-scrape dedup cannot see to "the
+      periodic full scan" — whose only callers were the panel's button and federation,
+      so no chain ever ran it, and the 2026-11-04 rebuild kept two pairs the scan rates
+      high at once (findings item 55). When a design hands a case to a later pass, name
+      the command that pass is and the chain that runs it (`manage.py dedupe-persons`,
+      the rebuild's step 7), or the hand-off is a gap with a comforting name.
+
+- [ ] **A list the subset cannot compute is shipped, with its source and date.** "The same
+      registered office" is evidence that two namesakes are one person — unless the office
+      is a formation agent's, and half of all UK companies sit at one. Counting companies
+      per address in the graph finds those on a full import and none on dev's 281 UK
+      companies, so the rule would have been safe in production and wrong in every test
+      (findings item 124, step 3). The 23,847 postcodes are a data file computed from the
+      full company register; the graph count stays as the net for other countries. When a
+      rule needs a population statistic, ask whether the development data can supply it.
+
+- [ ] **Bulk imports take the import lock** (`ImportState key='import-lock'`) so two
+      dataset loads cannot interleave, and batch their writes — the dev database sits
+      behind a 60-second proxy timeout.
+
+## Re-runs
+
+- [ ] **Re-running is safe.** Same input, same graph: upserts rather than inserts, no
+      duplicated edges, no double-counted stakes. Check the CLOSED edges after a re-run,
+      not only the active ones: a bulk `CREATE EDGE` importer recreates every ceased
+      holding beside its old copy, and the post-import dedupe folded only active twins
+      until 2026-10-18 (8 of 29 PSC edges on dev doubled, same appointment link and end
+      date). It now groups closed edges by end date as well.
+
+- [ ] **A re-run says what the source says NOW.** After the dedupe, read the survivors'
+      `source_date`, `source_url` and stake against the new input — not just the edge
+      count. The dedupe keeps the OLD edge whenever it carries something the new one
+      lacks (a larger stake, GLEIF's `direct` marker), and until 2026-10-18 the fold then
+      ranked the source's two statements equal and kept the incumbent's: three PSC pairs
+      on dev still cited the 2016 snapshot after a 2026 re-import, and a changed stake
+      would have stayed old the same way. `owns_merge.supersedes` now lets one source's
+      newer statement replace its older one; the tie rule between sources is unchanged.
+
+- [ ] **Nothing is written before the record is judged.** Country checks, name checks and
+      similarity thresholds all belong *before* the first upsert, so a rejection leaves no
+      half-built entity behind.
+
+## Heals
+
+- [ ] **No committed heal before production** (2026-10-27). Production starts from a
+      fresh import with the current code, so a repair of what older code wrote is needed
+      on dev only, once: a throwaway script, run on the user's word — or dev stays as it
+      is (its data may be dropped). After the production start a heal ships with its
+      change, runs once, and the next PR removes it. 33 one-off `manage.py` heals were
+      removed on 2026-10-27.
+
+## Documentation
+
+- [ ] `KNOWN_SOURCES` entry: **id** (the Source node's stable id — part of the data, the same on every instance), type, label, url, description, kind, credibility, quality.
+
+- [ ] [`data-model.md`](../data-model.md) if the source adds a property or a node type.
+
+- [ ] [`api-reference.md`](../api-reference.md) if it adds or changes an endpoint.
+
+- [ ] A deep-dive under `docs/` if the source needed real research to understand — see
+      [`sec_edgar_scraper.md`](../sec_edgar_scraper.md) for the shape.
+
+- [ ] The source list in [`sources.md`](../sources.md) (and the README's documentation table when a topic is new), so the catalogue and the code agree.

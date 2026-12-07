@@ -1,0 +1,515 @@
+# Lessons: Identity, ids and merging
+
+Part of [the new-source checklist](../new-source-checklist.md): the rules of this topic in full, each with
+the case that taught it. A box is ticked like the checklist's own — with a command, a test or
+a file to point at.
+
+This is where a new source does the most damage, because a wrong merge is much harder to
+undo than a missing one. See [`deduplication.md`](../deduplication.md) for the model.
+
+- [Hard identifiers](#hard-identifiers) — 11
+- [Registers and knowledge bases](#registers-and-knowledge-bases) — 6
+- [Finding the node](#finding-the-node) — 9
+- [When only a name proposes a pair](#when-only-a-name-proposes-a-pair) — 7
+- [People](#people) — 1
+- [Merging and writing](#merging-and-writing) — 11
+
+## Hard identifiers
+
+- [ ] **Identifiers first** — LEI, CIK, Companies House number, Wikidata QID. These are
+      what make the record findable and mergeable later; a company with a name and nothing
+      else is a duplicate waiting to happen.
+
+- [ ] **Match on a hard identifier when the source has one.** Shared LEI/CIK/CH number is
+      proof; a shared name is a hint.
+
+- [ ] **A hard id is one party, of one vertex type.** Give an id only to the name it was
+      stated for: a filing's own CIK on another co-filer's name made Buffett a Person
+      carrying Berkshire's CIK. Decide human or company before touching the name (Form 4
+      "EMBRAER S.A." turned around as 'LAST FIRST' lost its suffix and became a Person),
+      treat a code that allows both (13D/G `HC`) as unknown rather than as a company, and
+      when a CIK already sits on a Person never mint an Entity with it, or the reverse —
+      `sec:0001228922` was both (findings item 21, 2026-10-31).
+
+- [ ] **Node ids are slug-safe: no slashes, ever.** Ids travel as URL path parameters and
+      the ASGI server percent-decodes the path *before* routing, so an id containing `/`
+      makes its page unreachable. Never embed an API self-link verbatim; mint
+      `prefix:{part}:{part}` from its stable components (the `chpsc:` ids did it wrong,
+      shipped, and needed a routing workaround plus a data migration). **And key the id
+      on the source's hard id when the writer has one** (`app.node_ids.mint_node_id`:
+      `lei:`, `sec:{cik}`, `wd:Q…`, your register's own prefix): a uuid is re-minted by
+      every rebuild, and every shared link, pin and flag that named the node broke with
+      it — 2,225 dev nodes carried a QID or a CIK under a uuid until 2026-10-26. A
+      name-only node keeps a uuid; a malformed value is never keyed on. **A writer that
+      stamps a hard id onto an existing node re-keys it** (`node_ids.key_on_learning`, the
+      return value is the id from then on): an Exhibit 21 row or a 13D party created by
+      name and later met with its CIK kept its uuid once the one-off heal was removed
+      (2 after the 2026-10-27 rebuild). A new stamping site calls it too — **a keyed node
+      included**: a `sec:` node that takes an LEI must become `lei:`, or the GLEIF delta,
+      which addresses `lei:` ids, never sees it again (findings item 20, 2026-10-30). The
+      id must not depend on which source writes first. A helper that re-keys the node you
+      hold (a GLEIF join) leaves you its old id: follow the forwarding row
+      (`merged_ids.resolve_current_id`) before the next write (findings item 22, 2026-10-31).
+
+- [ ] **A checksum says a value is well formed, not that it is a value.** The placeholder
+      a filer types for "none" can pass it: nine zeros are a CUSIP with a right check digit,
+      nine of 4,871 covers state them, and four unrelated companies shared that "security"
+      (findings item 227). Look at the most frequent values a new field takes before
+      trusting its validator — and refuse exactly what was seen: real CUSIPs begin with
+      zeros, so only the code of zeros alone went out.
+
+- [ ] **A value typed by a third party is kept with who typed it, and "first read wins" is
+      named as what it is: the order of reading.** A 13D/G cover's CUSIP is typed by the
+      holder; the issuer's node took the first one read, and one filer's typo gave Orion
+      Group Holdings another company's security (findings item 178). Keep the value on the
+      statement's own edge, so the node can be judged against all of them. And measure a
+      replacement rule against what consumes the value before choosing it: against GLEIF's
+      mapping file "most holders" gained 18 links and lost 7, "the newest statement" kept
+      the typo, and the rule that went in changes a node only on evidence that its code is
+      another company's — one node of 1,213.
+
+- [ ] **When the source NAMES the register, use the name before any guess.**
+      `register_for_name` matches the filer's words against every name GLEIF lists for the
+      country's registers (local names, organisation names, sites) — it keys funds and
+      German companies, which no country rule can. Measure a source's phrasings before
+      adding aliases: `manage.py audit-psc-registers` is the model — coverage per rule and
+      the unkeyed phrasings per country, each alias line citing its count.
+
+- [ ] **A stated register is a hard identifier — mint it through `gleif_reference`.**
+      `make_register_id(code, number)` (placeholder RAs excluded, zero-normalization for
+      the audited US registers where sources demonstrably disagree on padding);
+      `sole_register_for_country` for country-only statements; `register_for_place` for
+      sub-national ones — **audited countries only**: the raw exactly-one rule would have
+      stamped Bavarian HRB numbers onto a Foundations Directory; `register_for_number_format`
+      where the NUMBER's format names the register (Japan lists four registers, but a
+      dashed `0104-01-056795` is a Legal Affairs Bureau company registration number and
+      nothing else — SoftBank Group's PSC record stayed a name-only twin of its LEI node
+      without it); `general_register_for_country` for the 67 countries where the GLEIF
+      audit (`manage.py audit-registers`, `data/general_registers.json`) shows one
+      register holding ≥ 90% of the country's companies — re-run the audit, never add a
+      country by hand. Mint through `make_register_id` and nothing else: it folds the
+      registers GLEIF keys one national number under (Swiss UID, French SIREN) and fixes
+      one spelling, so keys agree wherever they are minted. A new source that writes a
+      register's numbers another way (case, a country or register prefix, separators)
+      gets a style in `_NUMBER_STYLES` that rewrites only the shape it recognises —
+      measure it on the golden copy first: no two live LEIs may come to share a key
+      (Gibraltar's `00012`/`012` did). And read *every* field the
+      source might put the register in: real filings had it in `legal_authority` with
+      `place_registered: "N/A"`.
+      A number in the register's field is not always the register's: US filers give
+      their EIN (`NN-NNNNNNN`) beside the register they name — 933 corporate PSCs
+      (findings item 25). Check the number's shape against the register before keying.
+
+- [ ] **Registers move; don't fight history.** A current-key mismatch is not evidence of a
+      different company — Tesla's Delaware pair lives in `former_register_ids` now, the
+      dedup matches held-vs-holds, and a refresh that sees a registration change must
+      preserve the outgoing pair (see `import_lei_cdf_delta`), not overwrite it.
+
+- [ ] **An identifier can name a predecessor.** A security, a ticker or a CIK outlives the
+      company it was issued to: Sirius XM's old CUSIP maps (GLEIF's LEI-ISIN file) to the old
+      Sirius, now SIRIUS XM INC. — the subsidiary the filer's own Exhibit 21 lists. The bridge
+      joined parent and subsidiary, and the merge turned the filer's edge into a self-loop
+      (findings item 94). Before a join on any shared id, check that neither node owns the
+      other; a company does not own itself.
+
+- [ ] **Compare ids in their normal form on both sides.** The guard compared the
+      write's padded CIK with a node's bare one and read the same filer as another
+      (caught by `test_sec_former_names_it`, not by the new tests). Normalise the stored
+      value too (`normalize_cik`, upper-case LEIs) wherever an id decides.
+
+## Registers and knowledge bases
+
+- [ ] **Registers write the node, knowledge bases enrich it — so registers run first, and
+      the item found for a company lands on that company's node.** The sources ran in
+      registration order, Wikidata before SEC EDGAR: Shentel's item states no register id,
+      so the run wrote wd:Q23073960 named by the label, and the SEC wrote the filer
+      SHENANDOAH TELECOMMUNICATIONS CO/VA/ five seconds later beside it — the legal name sat
+      only in the item's aliases, which no writer reads (findings item 60, 2026-11-05).
+      `registered()` now orders the sources by the catalogue's quality band, and the Wikidata
+      scrape hands the node the query resolved to into the searched item's write (`anchor`):
+      an item with no register id enriches it when it bears one of the node's names with the
+      legal form kept. Order is a declared property of the registry, never a hope.
+
+- [ ] **A knowledge base writes no address and no type.** Wikidata writes no `country`,
+      `countries`, `hq_*`, `hq_locations` or `type`, neither on create nor on update
+      (2026-10-27): the registers state them, and an item often describes a group, not
+      the legal entity. Unilever's Q157062 states the United Kingdom and the Netherlands
+      in arbitrary order; the Wikidata update wrote NL over the GB that GLEIF and
+      Companies House state for UNILEVER PLC. A crowd-edited source enriches with what
+      no register states (description, employees, revenue, logo, website) and never
+      outranks a register on a fact the register owns.
+
+- [ ] **A knowledge base writes no hard id either — its ids are a pointer.** Wikidata's
+      LEI and CIK find the register node and, where the graph lacks the company, the
+      register writes it (`app.scraper.register_pointer`: GLEIF's API, EDGAR's
+      submissions). An item is an organisation, not a legal entity: BlackRock's still
+      states the pre-2024 parent's CIK, the writer stamped it on the listed BlackRock
+      (2026-10-28 rebuild), and the SEC name for that CIK renamed it "BlackRock Finance,
+      Inc." while its own filings drew a second node. A node whose register id the
+      source's ids contradict gets nothing from that source; test against **every** id
+      the source states (Google's item has two CIKs, Barclays' and Unilever's two LEIs).
+      And when a source states several ids of one register, decide which the node is by
+      the register's own word, never by the list's order: an item for a group is its top
+      legal entity — Barclays' two LEIs at equal rank put the item on the Bank, a
+      subsidiary, until the parent per GLEIF came first (findings item 61, 2026-11-06).
+      And apply that order wherever the ids are asked — the lookup that finds the node
+      as much as the pointer that writes one. The pointer learnt the order and the item
+      still landed on the Bank in the next rebuild: both LEI nodes existed, and the lookup
+      found the first-listed one before any pointer ran (2026-11-06). But do not reorder
+      the REGISTERS on a principle without a guard over every item: "an LEI before a CIK"
+      reads well, yet on dev two of the four items whose LEI and CIK name different nodes
+      state a subsidiary's LEI beside the parent's CIK (Chevron U.S.A. Inc., WesBanco
+      Bank) — the lookup kept the CIK first (findings items 61 and 66, guard 2026-11-06).
+      And a related item (a subsidiary, an owner, a successor) that finds an existing node
+      must still go through the writer when that node lacks the item: "the node exists, draw
+      the edge" was right only while the knowledge base wrote its nodes itself; once the
+      registers wrote them first, MUFG's filer took Morgan Stanley's owner edge and kept
+      neither the item nor the LEI it states (`_resolve_related_company`, findings item 66).
+
+- [ ] **A knowledge base's node without a pointer must not outrank the register's node of the
+      same name.** Wikidata's Grupo Bimbo (Q775031) states no LEI, so it made its own `wd:` node
+      with no holdings, and only its name equalled the query: "Grupo Bimbo" opened it instead of
+      GLEIF's GRUPO BIMBO S A B DE C V with 45 subsidiaries. Compare names without the register's
+      own legal form (its ELF code's abbreviations), and move the register's node up, not the twin
+      down — moving the twin let a subsidiary in between rise (findings item 75, 2026-11-07).
+
+- [ ] **Where a knowledge base and a register disagree, report it — to us and to them.**
+      `manage.py wikidata-suggestions` compares each item's LEI/CIK with the node's register
+      ids and writes a CSV plus a QuickStatements batch for a person to submit (never an
+      automatic edit). A suggested addition is confident only when the register agrees with
+      the item on more than the name (country, or another id the item already states): the
+      graph may have met the item by name alone. The first run (2026-10-29) also caught our
+      own errors — Tencent's node carried Tencent Music's CIK, Baillie Gifford & Co the CIK of
+      Baillie Gifford Funds — so read the `review` rows as findings about the graph too. Only
+      CC0-compatible registers feed it (GLEIF, EDGAR); Companies House's OGL is a lawyer question.
+      **A refusal leaves no trace to report from:** the scraper writes nothing of an item it
+      refuses, not even the id, so a report reading only the nodes that carry an item id lost
+      BlackRock after the 2026-10-29 rebuild. Find refused items from the register side — the
+      items that state the ids of the nodes without one (`items_stating`, WDQS) — and judge
+      each pair with the same contradiction rule the writer uses.
+
+- [ ] **A reader by id must run after the source that writes the id — or once more.**
+      The sources ran in registration order, Wikidata before SEC EDGAR, so on a company's
+      first scrape the SEC wrote the CIK only after Wikidata had searched by name: Toast,
+      Inc. stayed without its item in rebuild 10-31b although the item states that CIK
+      (findings item 27; the registers run first since item 60, which settles the common
+      case, not a register that is off). A source that finds its match by a stored id declares
+      `reads_stored_ids=True`. Both dispatchers (`run_scrape_all` and the on-demand
+      `_run_instant_sources`) then repeat a run that found nothing, once, when the node
+      gained an id during the scrape (`runner_sec.rerun_for_new_ids`; the run log says
+      `new_ids`). Unchanged ids mean no second ask. The same for a reader of the graph's
+      PEOPLE: the SEC's seat-holders pass looks up the Form 4s and departures of everyone
+      with an open seat, and the knowledge base that writes the officers now runs after it
+      — 22 persons kept their CIK and lost their item id, five lost their Form 4 holding,
+      and Alphabet's run-all total fell 41 → 38 in the 2026-11-06 rebuild. Both dispatchers
+      run that pass once more when the filer gained seat holders without a holding
+      (`runner_sec.rerun_for_new_seats`; the run log says `new_seats`; findings item 67). An
+      "open seat" is not "a person to ask": a founder's role never ends, so a lookup keyed on
+      open seats met the dead — harmless while their names found nobody, a stale stake the day
+      a better name lookup resolved one (Steve Jobs' Form 4 of 2007, findings item 149). When
+      a lookup gets better, re-read who it is asked for. A
+      backfill that "only fills blanks" must fill the item id too — the person writer
+      filled aliases and never `wikidata_id` for a person the SEC had written first.
+      And a step after the run that reads a source's `entity_id` reads it under the id
+      the node has NOW: a later source in the same run can re-key it (Wikidata states
+      the LEI, `node_ids` renames `sec:{CIK}` to `lei:{LEI}`, a `MergedId` row
+      forwards). The rerun read BofA's, NYT's, Wells Fargo's and Morgan Stanley's seats
+      under the old `sec:` id, found no node and asked nothing — five persons kept no
+      Form 4 holding in two rebuilds (2026-11-07b; findings item 67 b,
+      `runner_sec.seat_rerun_target`).
+
+## Finding the node
+
+- [ ] **Read by the id the database already holds before searching by name.** A per-company
+      reader resolves the query to its node first and, when the node carries the source's id,
+      fetches by that id; the name search is the fallback. The SEC scrape searched by name
+      only and missed SpaceX (a trade name) and Nestlé (no 10-K/20-F) although both nodes held
+      the right CIK (2026-10-27); Exhibit 21, acquisitions and 13F already read by the number.
+      A knowledge base too: the Wikidata scrape searched labels with EDGAR's spelling
+      ("Trade Desk, Inc.", "Wells Fargo & Company/Mn") and answered `no_results` for 14
+      companies whose item states the node's CIK; it now reads the node's QID, then the
+      item stating its CIK, then its LEI (findings item 7, 2026-10-31). An id-found record
+      still passes the kind check — GitLab's CIK sits on the software item. A name without
+      its legal form is asked only after that, and held to a name's standard: the record's
+      own label reduces to the same words, two or more, one candidate ("Inter & Co" → "inter"
+      → Inter Milan).
+
+- [ ] **A name search must find every registrant of the name, whatever it files — and read
+      every shape the index answers in.** A lookup filtered to the forms the issuers file
+      (10-K, 20-F) never finds a filer that only holds: Tesla's seven 13D/G holders were in
+      the target list for their own holdings and had a CIK only because Tesla's scrape had
+      written them first; the night Tesla's 13D/G page was lost to the network they scraped
+      nothing (93 edges, 56 issuer nodes). The same lookup read only EDGAR's list answer,
+      so a name with exactly one registrant (Sears Holdings Corp) came back as its filing
+      feed and was "not found", while the person lookup beside it read both shapes. An
+      unfiltered index lists holdings, subsidiaries, ADR programmes and namesakes beside the
+      company, so it is held to an exact name, never a similarity (findings item 63,
+      2026-11-06). Probe a new index with a lone match, a list, and a name the source holds
+      twice before trusting its parser. And know what the index matches ON: browse-edgar
+      matches a PREFIX of the registered spelling, so "Independent Franchise Partners, Llp"
+      lists nothing and "independent franchise partners" lists the filer — the exact key
+      folds the form, the index does not. Ask it once more with the name's base words when
+      the full name lists no registrant of the key, hold the answer to the same key — and to
+      a registrant that files what you read: the broader query lists a dormant duplicate
+      alone when the filer is spelled otherwise ("t rowe price group" → T ROWE PRICE GROUP
+      INC, no-action letters, never PRICE T ROWE GROUP INC), and a lone answer skips the
+      duplicate ranking. A record with nothing to read (YouTube Inc, REGDEX 2006) is no
+      find (findings item 69, 2026-11-06).
+
+- [ ] **A lookup by name answers with the company the name names, or with nothing.** A
+      query written with its legal form is a whole legal name: a node whose name holds a word
+      more, or ends in another form, is another company — however many of the query's words
+      it carries. "Citadel Securities Llc" took Citadel Securities GP LLC while the LLC's own
+      node was not there yet, and the scrape read the GP's CIK (findings item 104,
+      2026-11-11). Test a resolver change with each target's own node hidden: that is the
+      moment a loose rule hands over a neighbour (35 subsidiaries and siblings on dev).
+
+- [ ] **A contradiction means "not this node" — say how the node was found before refusing.**
+      A node the item's own ids found and whose register id disagrees is a refusal. A node
+      found by the name alone is only one company of that name: J.P. Morgan Securities LLC
+      and PLC both key "jp morgan securities", the first item's LEI wrote its GLEIF node,
+      the second item found that node by name, its LEI disagreed, and nothing was written —
+      which of the two existed depended on the order of the subsidiary list (findings
+      item 30, 2026-11-01). Set the name hit aside and let the item's ids go to their
+      register (and keep the refusal when none knows them — no twin of the name); the name checks on what the register writes (`register_pointer.stale`)
+      still refuse an item whose ids are an old parent's (BlackRock).
+
+- [ ] **A name hit that holds another register id is unconfirmed, not agreed — ask the
+      register before writing onto it.** "No contradiction" is not "the same company": an
+      item that states only an LEI cannot contradict a filer that holds only a CIK. Liberty
+      Media's item (the Nevada company's LEI) took the Delaware filer of the same name that a
+      Berkshire 13G had written first, and GLEIF, asked afterwards, refused the join and wrote
+      its own node without the item (findings item 50, 2026-11-04). Ask the item's register
+      first, with the name's node as its candidate, and let its answer pick the node — then
+      the order of the writes no longer decides.
+
+- [ ] **A name match cannot tell a group from its member; the graph can.** "America Movil"
+      opened América Móvil B.V. (its legal form stripped, the name equalled the query) above
+      AMERICA MOVIL SAB DE CV, which owns it; "Gazprom" opened Gazprom Neft above PJSC Gazprom,
+      whose register names are Cyrillic but for one with the legal form in front; "Investor AB"
+      a holding subsidiary, because GLEIF spells "Aktiebolag" out. A candidate that owns another
+      candidate as a subsidiary (RR, Exhibit 21, a majority — never a stake) and matches the
+      query goes first — but a subsidiary that bears the query's own name keeps its place, or
+      "Heineken International" and "T. Rowe Price Associates" open the group they belong to
+      (guard of all 214 targets, 2026-11-08; findings item 76).
+
+- [ ] **A record without a hard id is joined by what it states, all of it.** A foreign owner
+      in another register's file (a corporate PSC) gives its name with the legal form, a
+      place and an address: when they all agree with the register's record, it is that
+      record (`psc_same_legal_entity`, findings item 25). Keep the stated place when you
+      import — it was dropped, and with it the only evidence besides the name.
+
+- [ ] **A link the registers already state between the pair is evidence too.** The
+      PSC/GLEIF join (#505) needed the PSC's address to be GLEIF's building, so it refused
+      Hitachi (the filer wrote English, GLEIF holds Japanese) and Citigroup (a New York
+      office against a Delaware agent) — yet GLEIF itself names that record as the parent
+      of the UK company the PSC owns. Where the two registers' edges meet on one node, a
+      GLEIF OWNS edge from the candidate stands in for the address, never for the name,
+      the place or the date. It also decides between same-name records: the one GLEIF
+      names beats a branch (BNP Paribas, ICBC's head office), and if GLEIF names a
+      same-name record that does not agree, none joins (#507, 2026-10-31: +488 joins,
+      3 redirected, 10 refused on the full snapshot).
+
+- [ ] **Compare a building as a building, against every address the register gives.**
+      Two registers write one building differently: a suite one omits ("1314 DOUGLAS
+      STREET, SUITE 1400" / "1314 DOUGLAS STREET"), "Northwest" for "NW", a building's name
+      in front, a headquarters in Japanese script beside a Latin registered address. Compare
+      house number, street word and city (`legal_identity._same_premises`), and try each
+      address, not the first one present: SoftBank Group, National Indemnity and Lennar stayed
+      two nodes each on an exact street-line match against the headquarters alone (findings
+      item 31, 2026-11-01). Read a compound number whole — "1-7-1 Kaigan" is not "3-5-1
+      Kaigan". An address is supporting evidence only; a parent and its subsidiary share one
+      (Domino's), so the name and legal form decide first.
+
+## When only a name proposes a pair
+
+- [ ] **When only a name proposes a pair, let the source's own documents settle it — and
+      read them.** An LEI-only node and a CIK-only filer of one name share no hard id; the
+      filer's own filings stating the LEI do (`sec_lei`, 2026-10-27). A search hit says only
+      that the code occurs in some document of that filer. A guarantor's prospectus carries
+      the issuer's LEI, and one document can be filed under two CIKs. So validate the
+      identifier's checksum, take a lone LEI only from a document the filer filed alone,
+      and otherwise require the name to label the code. A miss is "unknown", never "different".
+      And ask the documents in EVERY path that joins the pair: the dedup bridge asked them
+      first, the Wikidata pointer's stated-CIK attach asked the registers only, and a GLEIF
+      record with a P.O. box EDGAR omits was "weak" there while the filer's N-PX stated the
+      LEI (Capital Ventures International, findings item 63, 2026-11-06).
+      The third place was the SEC writer's own name match (`graph_writer._not_this_filer`): it asked the registers
+      only, refused the same record, minted a `sec:` twin and left the bridge to merge it twelve
+      seconds later — a merge and a re-key in every rebuild until it asked the filing first too
+      (findings item 64, 2026-11-06). Three deciders, one order: filing, then registers.
+      And when neither register names the other's id, look for a THIRD party whose job is
+      the link: an issuer's national numbering agency reports each security's issuer LEI
+      (ANNA, published daily by GLEIF as the LEI-ISIN file), and EDGAR states the issuer's
+      CUSIP — a US ISIN is the CUSIP plus a check digit. Sirius XM's GLEIF record was renamed
+      in 2024 and EDGAR caught up in 2026, so the registers' names disagreed on the reference
+      day; its CUSIP's ISIN names the LEI. Hold such a link to ONE answer: a fund family's
+      CUSIPs map to each fund's LEI, so a node whose securities name several issuers is an
+      umbrella and none of them (findings item 71, 2026-11-07).
+      Run such a bridge where its input exists: the CUSIPs arrive with the scrapes (13F,
+      13D/G covers), not with a bulk import, so the bridge runs after the daily GLEIF
+      delta and the rebuild's replay (the `nightly` and `after-scrapes` profiles of
+      `app/finishing.py`), never in the `import` profile — there it would
+      download 33 MB to find nothing (findings item 71, 2026-11-07).
+
+- [ ] **A register's record of an entity that ceased is not the registrant that files today.**
+      A company can be replaced by a new legal entity that keeps its public ids: a US
+      holding-company reorganisation makes a new corporation the *successor issuer* under
+      Rule 12g-3(a), and it keeps the CIK while the old corporation is dissolved; GLEIF
+      retires the old LEI and issues a new one, and states no link between them; the
+      knowledge base keeps pointing at the old (ONEOK, 2026-09-10, findings item 84). A join
+      that compares names and addresses at the record's last day finds them equal, because
+      they ARE equal — the successor has the same name, the same building and the same
+      register. What differs is time: the record says the entity ceased by day `D`, and the
+      filer filed after `D`; a dead entity files nothing. Make the register's own end status
+      (GLEIF RETIRED / MERGED, EntityStatus INACTIVE) a veto against any filer with a later
+      filing, and keep joining a filer whose last filing lies before the end — that filer
+      ended with the entity (Viacom Inc., Form 15 of 2019). Test the pair that must still
+      join beside the one that must not.
+
+- [ ] **When no document settles it, ask the registers — at the record's own date.** Two
+      registers describe one legal entity when the legal name (form kept), the place of
+      registration and, for a weak record, the address or a subsidiary agree — compared on
+      the day the record was last true, not today: a lapsed LEI's data is a snapshot
+      (NYT's of 2021). A parent link in force vetoes (Domino's LLC under the Inc.). Run the
+      rule in every writer where the pair can meet, or the write order decides
+      (`legal_identity`, 2026-10-30).
+
+- [ ] **A similarity score cannot tell a sponsor from its vehicle.** "Baillie Gifford & Co"
+      and "BAILLIE GIFFORD FUNDS" score 0.84, and the manager took the funds' CIK. When the
+      extra words in a candidate's name make it another kind of entity (a fund, a trust, a
+      finance subsidiary), reject it on the words, not on a higher threshold — a threshold
+      high enough to drop "Funds" also drops "Goldman Sachs" → "GOLDMAN SACHS GROUP".
+
+- [ ] **Test what a signal means when it DISAGREES before using it as a veto.** Two register
+      entries with different identity-verification days looked like two people. Among
+      names only one person bears the days differ in 4 % of the groups — one person,
+      verified again by an agent. As a veto it would have held back one true merge in
+      twenty-five; as evidence when it AGREES it is wrong in 0.002 % (item 124, step 5).
+
+- [ ] **Measure a matching rule at the size it will run at, and ask what a piece of
+      evidence is evidence ABOUT.** "Same name and birth month" was measured on dev's 6,102
+      officers: 231 pairs, 0.05 expected wrong. On the full UK register (14 million people)
+      the same rule joins at least 25,000 pairs of different people, because a common name
+      has hundreds of bearers and only about 605 birth months to put them in — one group in
+      six for the names a scrape starts from (findings item 124). Two lessons: the strength
+      of a coincidence depends on how many candidates there are, so count them (here: the
+      birth months a name spans) inside the rule; and evidence found between two members of
+      a group — one shared company — says nothing about the others, so join pair by pair.
+      And check the yardstick before trusting it: the register's identity-verification day
+      looked like proof of two people when it differed, and differs in 4 % of the groups of
+      a name only one person bears.
+
+- [ ] **Match a record to what is stored by everything that identifies it — a period as
+      well as a person and a role.** The officers import ended "the seat this source holds
+      open for that person in that role" when the register showed a resignation. A person
+      who resigned and was appointed again has two records, so the SECOND run matched the
+      old resignation to the new seat and wrote the earlier term as a closed seat — the
+      first run had written nothing of it, and the two runs disagreed (20 seats on dev,
+      findings item 121). And the reverse trap sits next to it: an end that touches the
+      open seat's start (resigned and re-appointed the same day) would have closed a seat
+      its holder serves in. Ask of every "end it" rule: which term is this the end of, and
+      does the holder appear as serving in the very same answer?
+
+## People
+
+- [ ] **A new register of people brings namesakes no existing fact can join — say where
+      they wait.** Companies House officers (2026-11-24) carry a birth month and no SEC
+      number, EDGAR insiders the reverse: the same director at a listed company and at the
+      group's UK subsidiary became two persons with nothing but the name between them
+      (findings item 231: four pairs on dev). Before the source ships, scan for the pairs
+      it creates against each existing source, and decide what they are: merged on a fact
+      both sources state, or — as here — raised on the review list by a hint
+      (`person_evidence.SAME_GROUP`) that merges nobody.
+
+## Merging and writing
+
+- [ ] **Use the existing writers** — `_upsert_entity_by_name`, `_upsert_person_by_name`,
+      `resolve_entity_id`. They already implement match-by-id-then-name-then-normalised,
+      and the credibility rule that stops a weak source renaming a company.
+
+- [ ] **A thing that is not a legal person is not an Entity — give it its own vertex
+      type.** A 13D filing group spent a year as an Entity of type `voting_group`, and
+      every query that assumes an entity is a company had to fence it off: eight did
+      (`not_a_voting_group`), the rest forgot — the 38 groups were the only entities
+      without a nominee flag, were counted in the entity totals, and were offered to
+      every heal that walks the entities. Since 2026-10-26 it is a `VotingGroup` with a
+      `MEMBER_OF` edge, and nothing that walks the entities meets one. For a new kind
+      of node (an agreement, a trust arrangement, a fund share class): a vertex type in
+      `schema._INDEXES`, its name in `anchors.NODE_LABELS` (every site that reads a
+      label off an edge coerces through `label_or_entity`), `owner_label=` on the OWNS
+      writer when it can own, and the entity routes open it by a labelled fallback read
+      — never an unlabelled scan. Keep `type` on the node as the API's node kind: the
+      client draws by it, and it is what let the frontend stay unchanged.
+
+- [ ] **Run the whole scrape inside one `@_with_autodedup` scope.** The person auto-merge
+      only groups duplicates touched *together* in one scope, so per-source scopes leave
+      cross-source pairs unmerged — Wikidata "Larry Page" beside SEC "Page Lawrence" is the
+      bug that taught us this.
+      **The decorator goes on the entry point, and a helper added later goes ABOVE it.**
+      `@_with_autodedup` sat on `_upsert_affiliate` and `_same_filer` for months, two
+      helpers inserted between it and `run_scrape_sec_edgar` / `run_sec_ex21`, so the
+      standalone SEC scrape and EX-21 run had no scope at all;
+      `tests/scraper/test_scrape_scope.py` now names every `run_*` that must open one.
+      **A fetch by exact string must work from BOTH spellings.** The scoped scan
+      fetched candidates by a seed's name and its *shortened* variants, so a seed
+      written under the fuller spelling found its twin and one written under the
+      shorter spelling never could — News Corp's Wikidata retry, two hours after
+      EDGAR had written "Lachlan K. Murdoch", created "Lachlan Murdoch" beside it
+      (findings item 55). When a matcher compares on a normalised key, check that
+      the candidate fetch can reach every spelling that key covers, from either
+      side; the direction no string enumerates goes through the full-text index.
+
+- [ ] **Expect re-runs to recreate duplicates** and dedup afterwards. Scraping the same
+      company twice from two sources is the normal case, not an error.
+
+- [ ] **Never write past a merge.** A merged node leaves a `MergedId` forwarding row and
+      by-id reads follow it; resolve before writing rather than resurrecting the loser.
+      The quiet twin of this: an enrichment addressed to a *constructed* id
+      (`UPDATE … WHERE id = 'gb-coh:{number}'`) is a silent no-op on the node that
+      holds the number under another id — the survivor of a merge, or a GLEIF node
+      that never had a twin. `ch-company-data` missed 207 of dev's 238 UK companies
+      that way for a year, unnoticed until the SIC codes were the first field nothing
+      else supplied (2026-10-24). Look the identifier up and address every holder;
+      count the rows that went to one, so the log shows the path is alive.
+
+- [ ] **One edge per pair.** Re-asserting an existing relationship updates it; it does not
+      add a second one.
+
+- [ ] **A new node is stamped `created_at`.** Every CREATE carries it; an UPSERT writes
+      `created_at = COALESCE(created_at, :now)` so a re-import is not a birth. The
+      bulk writer does this for every node it flushes; a writer with its own CREATE
+      adds it by hand — `tests/test_created_at.py` lists every creation site and
+      fails on one that forgets.
+
+- [ ] **A merge is an id-learning path: re-key the survivor.** Every place a node gains a
+      hard id must end with `node_ids.key_on_learning` — the writers' COALESCE stamps do, the
+      entity merge does, the person merge did not: a `wd:` person that absorbed its `sec:`
+      twin kept `wd:` with the CIK on it, while the same person met under EDGAR's own
+      spelling was re-keyed to `sec:` — the id depended on how two sources spelled a name
+      (findings item 39, 2026-11-04). Return the id the node lives under, and let the caller
+      continue with it (a group's next merge, the endpoint's answer).
+
+- [ ] **A merge's survivor and the id it ends up with are two choices.** The survivor is
+      the most credible name (the PSC's 97 against GLEIF's 92), but its id must be the
+      best hard id the pair holds (`node_ids._RANK`: LEI, then CIK, then QID). Berkshire,
+      Alphabet and SoftBank kept their PSC appointment's `chpsc:` id after the PSC/GLEIF
+      join (rebuild 10-31b, findings item 26). The GLEIF delta updates `lei:` ids only, so it
+      never refreshed them, and a full GLEIF import twins them. Treat an importer's id as a register key only if it
+      keys the entity itself: `gb-coh:` does, while a corporate PSC's id keys its
+      appointment and ranks with a uuid. Seed a test with the credibilities the sources
+      really stamp: the IT gave the PSC 80, so the GLEIF node won and the bug never ran.
+
+- [ ] **A write that cannot be read back keeps what it replaced.** A merge folds, fills and
+      deletes; its log held two ids. When a path destroys information by design, store the
+      state before AND after it, so an undo can tell what the path did from what came
+      later (`app/merge_undo.py`, findings item 123). And do not identify a record by its
+      `@rid` across a delete: ArcadeDB gives a freed record id to the next insert — a
+      person written again by an undo had its old id, its edges new ones.
+
+- [ ] **A log row is keyed by the id of the day.** The merge log stores the keeper's id when
+      the merge ran; the keeper is later merged into somebody else, or learns a filer number
+      and is re-keyed (`wd:…` → `sec:…`). "The merges of this person" asked by its present
+      id found none of the earlier ones (findings item 124, step 7). Collect every id the
+      node has had from the forwarding rows first, then ask the log — and test it with a
+      chain and a re-key, not with one merge.

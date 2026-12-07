@@ -691,7 +691,8 @@ No attribution required but Owlgraph credits them in NOTICE.
 
 The mechanical one is below. For what a source should *contribute* — which facts to take,
 how its records find the companies already in the graph, and the traps this project has
-already fallen into — see **[`new-source-checklist.md`](new-source-checklist.md)**.
+already fallen into — see **[`new-source-checklist.md`](new-source-checklist.md)** and the
+lessons behind it in [`lessons/`](lessons/).
 
 - [ ] `scrape_company()` returns `None` (not an exception) when not found
 - [ ] `401` and other auth errors raise `PermissionError` with an actionable message

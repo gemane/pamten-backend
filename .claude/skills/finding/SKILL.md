@@ -84,8 +84,10 @@ step 3 report, not in a separate stop:
   change) — check it against the real source first;
 - the tests: unit, an integration test against real ArcadeDB for any query or write path,
   and the mutants that must die;
-- the docs: the deep-dive in `docs/` where the behaviour is described, and a lesson in
-  `docs/new-source-checklist.md`. The README stays an overview — no descriptions there; it
+- the docs: the deep-dive in `docs/` where the behaviour is described, and a lesson —
+  the rule plus the case that taught it — in the topic file under `docs/lessons/` it belongs
+  to (`docs/new-source-checklist.md` says where a lesson goes; the checklist itself gets a
+  line only for a new general rule). The README stays an overview — no descriptions there; it
   gets a line in its documentation table only for a new topic (user, 2026-11-10).
 
 **Split by topic.** A solution that touches different topics — two independent defects, a

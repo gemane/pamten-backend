@@ -1,0 +1,263 @@
+# Lessons: Stakes, counts and percentages
+
+Part of [the new-source checklist](../new-source-checklist.md): the rules of this topic in full, each with
+the case that taught it. A box is ticked like the checklist's own — with a command, a test or
+a file to point at.
+
+- [What a percentage means](#what-a-percentage-means) — 6
+- [Counts and denominators](#counts-and-denominators) — 7
+- [Units, scaling and conversion](#units-scaling-and-conversion) — 4
+- [Plausibility and cross-checks](#plausibility-and-cross-checks) — 3
+- [Stake history](#stake-history) — 2
+
+## What a percentage means
+
+- [ ] **A reported "ownership" percentage may be power, not property.** Registers of
+      *beneficial* ownership (SEC 13D/G, and the UBO/PSC family) count shares a holder can
+      vote OR sell, so a party to a voting agreement reports the whole pooled bloc: Altria's
+      13D/A states 51.9 % of AB InBev, and 8.1 % is its own. Read the power rows (sole/shared
+      voting and dispositive) and judge by their SHAPE, not by how many parties filed: votes
+      beyond everything the holder can dispose of are somebody else's shares → that figure
+      is `voting_power_pct`, never `stake_percent`. Altria files alone, and the co-filer
+      test alone made it AB InBev's majority owner. And never *derive* other holders'
+      voting from someone's bloc: pooled votes dilute nobody; only extra votes per share
+      (a dual-class issuer) do, and then only the source's own class votes say by how much.
+
+- [ ] **A statement of what one may be deemed to own repeats shared holdings.** A Form 3/4
+      counts every block the reporter may be deemed to beneficially own, and a family's
+      trust is in every member's filing: summed per member, America Movil's Slim family held
+      169 % of Series B (findings item 111, 2026-11-12). Before summing positions into a
+      stake, ask whether another filer reports the same position — the same holder, the same
+      count — and write it once, from its holder. A table does it within one document:
+      Skydance's 10-K/A lists Harbor Lights and David Ellison (its controller) both at 100 %
+      of Class A, Molson Coors four voting-trust parties at 96.2 % (findings item 86) — equal
+      rows that add up past 100 % are one block.
+
+- [ ] **"The largest percent on the row" is only a stake among securities of one kind.**
+      The ownership-table reader took the largest class percent (right for Class A beside
+      Class B). QXO's proxy states Jacobs Private Equity II at 35.7 % of the common and
+      90.0 % of the Convertible Preferred — and the footnote says the 35.7 already counts
+      the shares the preferred converts into; the 90 was stored, classless, and the company
+      summed to 102.3 % (findings item 116, 2026-11-14). When a document states several
+      percentages for one holder, ask what each is a percentage OF before picking one, and
+      store the security's name with the figure whenever the document has more than one.
+
+- [ ] **One holding, two figures: of record versus beneficial.** A source can state the
+      same holding in two documents that answer different questions. Musk's Form 4 counts
+      what is registered to him (1,123 M Tesla shares, 28.4 % — "controlling" by the 20 %
+      line); his 13G/A of the same day counts what he beneficially owns (699.6 M, 19.9 %),
+      the 423.7 M restricted award shares disclaimed under an irrevocable proxy. Both are
+      faithful; only one is the stake. Decide which document wins AT THE WRITE SITE
+      (`sec_writer.stated_by_13dg`: a 13D/G statement is the whole stake, the Form 4
+      speaks only for insiders who file none, an exited 13D/G no longer speaks), never
+      by the order of the loops — "last writer wins" made him a 28 % controlling holder
+      and flipped the figure on every run. And put the same rule where two edges of the pair
+      MEET — a merge's fold, a detach's fallback claim — not only where one is written:
+      a Form 4 written onto a person's Wikidata twin passed the write-site check (the
+      13G sat on the twin's EDGAR node), and the merge's "same source, later date wins"
+      kept it (Galperin → MercadoLibre 0.0001 % over 1.7 %, findings item 73, 2026-11-07).
+
+- [ ] **A percent belongs to the holder written beside it — check the FIRST one too.**
+      Chubb's Exhibit 21 cells list shares as "share (holder)"; a bare first
+      share is the listed parent's. The reader took the first share as the
+      parent's even when it named another holder, and kept it when the parent
+      was named with a share of its own further on: Chubb Seguros Colombia 129 %,
+      Chile 199 % (findings item 100). Test a multi-holder cell with the first
+      share named, and with the parent among the named.
+
+- [ ] **A look-through holding is not a second holding.** A source that states
+      both "X is the direct parent of Y" and "Z is the ultimate parent of Y" gives
+      two owners of the same shares. `mark-shortcuts` hides the second only where
+      it can prove the chain; where the chain is missing (Heineken N.V. → Distribuidora
+      La Florida, the link through 3-101-949828 S.A. itself only `indirect`) both
+      were drawn and summed — 200 % (findings item 101). Mark an indirect edge as
+      such (`direct_or_indirect`), and the ownership summary adds it only when no
+      direct owner states a stake.
+      A beneficial-ownership statement is a look-through by law: a 13D or 13G counts the
+      shares of every company its filer controls, so beside the controlled company's own
+      stake it counts them again — BRC's 13D/A on AmBev (71.9 %) beside AB InBev's 61.73 %,
+      133.6 % (findings item 102). Look through only CONTROL (a parent/subsidiary link or
+      > 50 % of shares or votes) and only a beneficial statement: on dev 226 owner-owns-owner
+      pairs were passive (Vanguard in State Street), and 19 Chubb subsidiaries are held
+      directly by a parent AND its subsidiary, two parts of one 100 %.
+
+## Counts and denominators
+
+- [ ] **Ownership** — `stake_percent`, `ownership_type`, and `since`/`until` where the
+      source states them. Bands ("more than 25%") are common: store what is stated, do not
+      invent a midpoint.
+
+- [ ] **Store the count beside the percentage, and say whose denominator it is.** A stake
+      is `shares / shares_outstanding`, and only the count belongs to the holder; the total
+      moves with every issue and buy-back. Bevco's last 13D/A (2020) said 5.9 % of AB InBev;
+      the same 102,862,718 shares are 5.2 % of the 2026 total. When the same source has a
+      newer total for the SAME class, restate older holdings against it and record where it
+      came from (`denominator_date`), never across a split (a total that moved more than
+      2×), and compare share classes by what they are, not by their wording (ADSs "each
+      representing one ordinary share" are the ordinary shares).
+      **The count must be the whole holding** before anything divides it again: a filer
+      alone holds its sole AND its shared rows (SoftBank's Alibaba stake is 3.8 M sole
+      + 627 M through subsidiaries; the sole row alone became 0.02 %) — and never
+      MORE than its stated aggregate: Musk's Tesla 13G/A lists the same 699,580,882
+      shares as sole AND shared, and the sum stored twice his holding. Row 9 is the
+      union of the power rows; a sum above it is the same shares counted twice. Check
+      that `shares ÷` its own total gives back the filed percentage, and don't
+      recalculate a row where it doesn't.
+      **A denominator needs a date, and a count needs its class.** A total that is the
+      latest value of a series the issuer stopped keeping is not its current count:
+      Berkshire's plain XBRL series ended in 2011 and its last value, 941,481 Class A
+      shares, turned Warren Buffett's 12 M Class B count into 1,274 %. Reject a total
+      older than ~15 months before the day you divide, read the cover instead, and
+      divide a class only by the count of that class — never by another's, never by
+      an unclassed total on a multi-class issuer. And take a filing's *last* row per
+      security, not its largest value: the rows are in order and each states the
+      position after it.
+
+- [ ] **A count and its denominator must be of the same unit, and a member can be a
+      part, not a class.** A foreign issuer's 20-F cover counts shares; its holders report
+      shares, depositary receipts or other bundles, and one Televisa GDS is 585 shares.
+      Refusing the 20-F count altogether was safe until foreign issuers' officers began
+      filing Form 4 (2026-03-18): Vale's fifteen officers, 81 to 410,827 of 4.27bn common
+      shares, then had no size at all and passed every "over 1 %" filter (findings item
+      172). Take the count, mark what it counts (`SharesOutstanding.underlying`), and
+      divide only a holding whose title names the same thing — never one that names a
+      receipt, a certificate or a unit, and never a 13F position. And read the members
+      before adding them up: Sony's cover states the ordinary shares and, under
+      `dei:AdrMember`, how many of them are held as ADRs. Replay a change to a shared
+      denominator against every issuer the database holds, old against new: here it
+      showed the three issuers meant to change and a fourth that was not (Constellation
+      Brands, whose 25,733 unlettered Class 1 shares would have become "the common
+      share").
+
+- [ ] **A count is divided only by a count of the same security — check the title for
+      the securities you do NOT count.** The filer's own title says what the row is. One
+      that names the preferred share was divided by the common shares, the only count
+      read (findings item 180: Petrobras's "Preferred Shares"); where no count of that
+      security exists, the row keeps its number and gets no percent.
+
+- [ ] **Before re-dividing a count by another total, ask what the count's own total held.** A
+      percent "of the class" may count what the filer alone can still acquire, in the count and
+      in the total (Rule 13d-3(d)(1)): NGP's 38.7 % of Infinity Natural Resources is 9,631,441
+      exchangeable units over the Class A shares plus those units. Divided by a newer Class A
+      count it read 51.3 % (findings item 169). Read the statement's own explanation of its
+      percent — the words, or the arithmetic (count ÷ (total + count)) — and leave such a stake
+      as filed; keep its total away from other holders' counts.
+
+- [ ] **A sum adds only what still stands.** A total over a company's holders leaves out the
+      holdings marked stale — listed, dimmed, not added: their percent is the last one stated,
+      years old for some. Dick's Sporting Goods read 114.4 % with Wells Fargo's 4.87 % of 2013
+      and seven more beside 89.4 % of current statements (findings item 171). What is LEFT
+      (the free float) is the other way round: computed after every holder known, confirmed or
+      not. Replay a change to a sum over every company of the dev database, old against new.
+
+- [ ] **A derived field follows the figure the edge states, not the one it was read
+      beside.** A voting group's edge states the bloc's voting power and no stake, but
+      its `ownership_type` came from the filer's own percentage: 106 of 180 group edges
+      disagreed with their own figure, the Schwartz family's 97.2 % of Bio-Rad typed
+      'minority' (findings item 204). When an edge drops or replaces a number, derive
+      everything that depends on it again from what the edge keeps.
+
+## Units, scaling and conversion
+
+- [ ] **A conversion factor is a dated fact of its own: find where the issuer states it,
+      and expect it to change.** A depositary share stands for N shares, and a holding in
+      one divided by a count of the other is wrong by N (findings item 173: Embraer's
+      250 ADSs over 722,766,139 shares). The plan named the F-6 as the place to read N;
+      fourteen real issuers said otherwise before a line was built on it — the 20-F cover
+      states it for twelve, the F-6 for some, TSMC only in the report's body, and
+      Embraer's had changed from four to one a month earlier, the new F-6 quoting the
+      old ratio in an attached exhibit. So: read the factor where the issuer restates it
+      every year, take a registration only when it is the newer word, date each
+      statement, and measure a holding with the factor of ITS day. Mark the count by what
+      it is (`SharesOutstanding.foreign`) on EVERY path that can deliver it — the fix for
+      item 172 marked the cover path, and the same 20-F count arriving through the
+      concept API went unmarked. And refuse what is not the same thing in other words:
+      a receipt for certificates (Televisa), the preferred programme (Petrobras).
+
+- [ ] **An inline-XBRL figure is scaled.** `ix:nonFraction` shows the number as printed
+      and states its power of ten in `scale` (`scale="6"`: millions). Toast's cover
+      "514" read as 514 shares made a director 693.77 % of Class A, and the database's
+      stake rule then failed the whole company scrape, twice. Multiply by 10^`scale`,
+      accept a decimal display ("13.18" billion), and refuse any computed share of a class
+      above 100 % as a wrong denominator, not a holding.
+
+- [ ] **A dimensional XBRL fact is three things: a member, a concept and a context.** The
+      acquirer's business combinations (`sec-acquisitions`) are tagged as an axis member
+      (`goog:WizIncMember`) on a consideration fact whose CONTEXT period is the closing day —
+      the date is never a fact of its own, so read the context, and only a one-day period
+      (`instant`, or `startDate = endDate`) is a date. The member's QName is not a name
+      (read the labels — `MetaLinks.json` sits beside EVERY inline filing; the `_lab.xml`
+      linkbase only beside Workiva-filed ones, Donnelley keeps it in the zip; strip
+      "[Member]" and a trailing *Acquisition*; unescape entities) and not stable across
+      filings (`IntersectMember` becomes `IntersectAcquisitionMember` a quarter later) —
+      dedupe by the name. A member is not always one company: a basket ("A Company And B
+      Company", a comma list), an aggregate ("Other Acquisitions"), or assets ("Fiber-To-
+      The-Home") — rules in `sec_acquisitions.clean_label`, found by sweeping all 144 dev
+      filers, not by reading one. The concept decides what happened: a consideration
+      *transferred* closed; an agreed or *expected* price (`PaymentsToAcquireBusinessesGross`,
+      `…PriceOfAcquisitionExpected`) is still pending — Alphabet's FY2025 10-K tagged Wiz a
+      year before it closed. A context with a second axis is a breakdown of the deal, not the
+      deal. And none of this reaches the aggregated endpoints (companyfacts, frames) — read
+      the instance document.
+
+- [ ] **A form's second table can hold real shares.** A Form 4's derivative table is where
+      options, units, rights and notes live — and also where a convertible class of common
+      stock is reported (Berkshire's Class A, convertible into B, so Buffett's 188,290 A
+      shares sit in Table II). Read it for plain common-stock titles and skip the rest; do
+      not let the table's name decide what a row is.
+
+## Plausibility and cross-checks
+
+- [ ] **A plausibility bound at the writer.** A stake above 100 %, or a count above the
+      denominator it was divided by, is a parser error, not a fact: refuse the row, log it
+      with the source URL, and count such refusals in the quality report. The 1,274 %
+      stake above was stored without complaint and found by a reader's eye months later.
+      (Not yet implemented in `sec_writer` as of 2026-10-10 — the item stands as the rule
+      for every writer, and as the open task. Implemented for GLEIF's stated shares on
+      2026-10-13: `gleif_rr._stake` refuses a figure outside (0, 100] — 284 of 49,527 on
+      the golden copy — and the import counts them `implausible`.)
+
+- [ ] **Cross-check a filer-typed number against its neighbours on the same form.**
+      A filer can type one field's value into another: MUFG put its 24.12 % into the
+      sole power rows, and the reader stored 24 shares of Morgan Stanley beside an
+      aggregate of 380 million on the same cover (findings item 192). When a form
+      states the same fact twice (rows and aggregate, count and percent), a value
+      that equals ANOTHER field and contradicts its twin is the typo, not the fact.
+
+- [ ] **A number derived from two documents is stored beside the source's, with its own
+      conditions — and the guard is the whole database, read by hand where it surprises.**
+      The share of the whole company (findings item 176) divides a holder's count by the
+      issuer's cover counts. The first rule passed its tests and the three companies it was
+      built for; the dry run over dev then showed what no fixture had: Berkshire's Class A
+      is 1,500 Class B (adding share counts is only right for equal classes), a 2021
+      statement about a shell company slipped through the split test by coincidence
+      (stale holdings are left out now), and three companies whose cover "looked wrong"
+      against old statements had a share count that had moved five-fold or more since. List every value above the filed one and every holding
+      left without a value, and explain each before the PR.
+
+## Stake history
+
+- [ ] **Run it once on dev and read what it wrote to `StakeHistory`.** The 28 → 20 → 28 flap
+      ([time travel](time.md#time-travel)) passed every unit test, mutant and integration test; the first real run on dev
+      showed it as three history rows for one holder in one run. After a new source's
+      first run, list its rows (`SELECT FROM StakeHistory WHERE source_id = …`): more
+      than one row per pair from one run, or a `previous_percent` that equals an older
+      row's figure, is the writer stating a holding twice. Fix the writer; the rows are
+      then deleted and the source re-run (the delete is a dev write — the user's word).
+
+- [ ] **What a history keeps must not depend on which of two writers came first.** One
+      13D/G statement is written from two sides — the filer's (the filed percent) and
+      the issuer's (the count re-divided by the newest total). The stake history
+      writes nothing for a claim's first statement and a pair on its first change, so
+      "filed → recalculated" was kept when the filer's side ran first and lost when
+      the issuer's did; which came first was the target order and the network
+      (JPMorgan → HubSpot: a pair in the rebuild where HubSpot's 13D/G section was
+      lost and re-read, none in the next — findings item 213). When two paths write
+      one fact in two forms, the later form carries the earlier one with it
+      (`filed_stake_percent`), and a test writes both orders and compares the rows.
+      And a number we derived is marked as such (`restated`): the timeline told 9
+      "reached / dropped below 5 %" events no holder had filed.
+      Group what is shown by the key the calculation used, not by the source's
+      wording: the recalculation compared classes by `_class_key`, the timeline
+      row by each cover's text, and one total stood two or three times (690
+      entries for 541 totals — findings item 216).

@@ -150,8 +150,9 @@ container (3.9 GB RAM, never chain the unit suite and an IT run) and develop.
   is either pinned by a new test (item 58's possessive) or named in the report as not a
   guard.
 - **Docs in the same PR**: the deep-dive in `docs/` where the behaviour is described, a
-  lesson in `docs/new-source-checklist.md` written as the rule plus the case that taught
-  it, the rebuild skill for kit changes. Never a description in the README — it is an
+  lesson in the topic file under `docs/lessons/` written as the rule plus the case that
+  taught it (the checklist `docs/new-source-checklist.md` only for a new general rule),
+  the rebuild skill for kit changes. Never a description in the README — it is an
   overview with a documentation table (user, 2026-11-10).
 - **One PR per topic**, title "<what>: <why> (findings item N)", body with Finding / Cause /
   Change (and what stays) / Guard / Checks / Next rebuild / Docs, the session's
