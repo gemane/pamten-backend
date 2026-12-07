@@ -450,25 +450,15 @@ def logout(request: Request, response: Response):
 
 @router.get("/me")
 def me(user: dict = Depends(get_current_user)):
-    """The signed-in user.
+    """The signed-in user, as the access token states it.
 
-    `email_verified` normally comes from the token claim added at issue time. When
-    the claim is absent — a token minted before it existed — fall back to the User
-    node instead of reporting False. Reporting False was described as harmless
-    because it "only gates the on-demand scrape UI", but the effect is that the
-    scrape option silently disappears for a verified user with no explanation,
-    which is indistinguishable from the feature being broken. Same fallback
-    require_verified already does; costs one indexed read on legacy tokens only.
+    `email_verified` is the token's claim, set when the token was issued. A user
+    who verifies while signed in gets it with the next token — the client's
+    refresh, at most ACCESS_TOKEN_EXPIRE_MINUTES later; `require_verified` asks
+    the database in between, so nothing is refused meanwhile.
     """
-    verified = user.get("email_verified")
-    if verified is None:
-        with db.get_session() as session:
-            rec = session.run(
-                "MATCH (u:User {id: $id}) RETURN u.email_verified AS v", id=user["sub"],
-            ).single()
-        verified = bool(rec["v"]) if rec else False
     return {"id": user["sub"], "email": user["email"], "role": user["role"],
-            "email_verified": bool(verified)}
+            "email_verified": bool(user.get("email_verified"))}
 
 
 @router.post("/verify-email")

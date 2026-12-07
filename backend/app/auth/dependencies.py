@@ -30,9 +30,10 @@ def get_current_user_optional(credentials: HTTPAuthorizationCredentials = Depend
 
 def require_verified(user: dict = Depends(get_current_user)):
     """Authenticated + email-verified, **any role** (viewer included) — the gate for
-    user-triggered on-demand scraping. Trusts the `email_verified` token claim when
-    present (added at token issue); for older tokens without it, reads the User node
-    once. 403 if the account isn't verified."""
+    user-triggered on-demand scraping. Trusts the `email_verified` token claim when it
+    says yes; otherwise reads the User node once, because a user who verified since
+    the token was issued still carries the old claim until the next refresh.
+    403 if the account isn't verified."""
     if user.get("email_verified") is True:
         return user
     from app.database import db     # local import keeps this module import-light
