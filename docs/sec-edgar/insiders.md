@@ -1,0 +1,567 @@
+# SEC EDGAR: Executives — Form 3 / Form 4
+
+Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — officers, directors and their holdings of record.
+
+- [Executives — Form 3 / Form 4](#executives--form-3--form-4)
+  - [What these forms are](#what-these-forms-are)
+  - [The holding, and the class it is a holding of](#the-holding-and-the-class-it-is-a-holding-of)
+  - [A vehicle several insiders report is one owner](#a-vehicle-several-insiders-report-is-one-owner)
+  - [Of record versus beneficial — a 13D/G statement beats the Form 4 count](#of-record-versus-beneficial--a-13dg-statement-beats-the-form-4-count)
+  - [Fetching Form 3/4 filings](#fetching-form-34-filings)
+  - [Primary document path caveat](#primary-document-path-caveat)
+  - [Archive URL](#archive-url)
+  - [XML parsing](#xml-parsing)
+  - [Which insiders — the last 15 months](#which-insiders--the-last-15-months)
+  - [A board without grants — the proxy's roster (`sec_roster.py`, findings item 115)](#a-board-without-grants--the-proxys-roster-sec_rosterpy-findings-item-115)
+  - [People the window misses — the person-centric pass](#people-the-window-misses--the-person-centric-pass)
+  - [When a seat began — Form 3](#when-a-seat-began--form-3)
+  - [When a seat ended — "Former …" Form 4s and 8-K Item 5.02](#when-a-seat-ended--former--form-4s-and-8-k-item-502)
+
+---
+
+## Executives — Form 3 / Form 4
+
+### What these forms are
+
+Any officer, director, or 10%-or-greater shareholder of a public company must
+report their trades and holdings:
+
+- **Form 3** — initial statement of beneficial ownership (filed when someone
+  first becomes an insider)
+- **Form 4** — report of a change in ownership (filed within 2 business days
+  of each trade)
+
+Both forms are structured **XML** with a fixed schema. This is far more reliable
+than scraping DEF 14A proxy HTML, which is narrative and inconsistently formatted.
+
+### The holding, and the class it is a holding of
+
+A Form 4's rows are in order and each states the position *after* it, so the
+**last row per security** is what the filing leaves the filer holding — not the
+largest value across rows, which is the position midway through. Warren
+Buffett's Form 4 of 15 July 2026 converts 8,000 Class A into 12,000,000 Class B
+("owned following": 12,001,162) and gives the B away in four gifts (…1,162); the
+largest value was the moment before the gifts (`_form4_holdings`). Direct and
+indirect positions in the same security (a trust beside the person) are summed.
+Derivative-table rows count only when they are plainly a class of common stock:
+Berkshire's Class A is convertible into B, so its filers list their Class A in
+Table II; an option, a unit, a right or a note is not a share held.
+
+**A filing that states no position does not end the holding (findings item
+160).** A grant of restricted stock units or options is filed on a Form 4 with
+Table II rows only, and none of them is a share: it says nothing about the
+common stock the insider holds. Valvoline's officers filed such Form 4s on
+2026-11-25 (FY 2027 RSUs); taken as their newest position, seven holdings stated
+on 2026-11-23 and 2026-06-03 were gone. So an insider whose newest filing has no
+position row takes the holding of their newest older filing in the insider window
+that has one (`_take_holding`); the role and its seat stay the newest filing's,
+the OWNS edge carries the filing that states the shares (`holding_url` /
+`holding_date`, `holding_source`), and so does a shared vehicle. A row of 0 —
+sold out — is a position, and ends it. The person-centric lookup
+(`fetch_insider_holding`) passes a grant-only Form 4 the same way. Measured on 14
+issuers (361 insiders): 5 changed, each from no holding to the one an older filing
+states.
+
+**A count of one class is divided only by the count of that class** (`stake_for`).
+The issuer's counts come dated and per class (`SharesOutstanding`,
+`fetch_shares_outstanding_detail`): the plain `dei:EntityCommonStockSharesOutstanding`
+series when its last value is no older than fifteen months before the day of the
+scrape, else the newest 10-Q/10-K cover, whose per-class facts are told apart by
+their XBRL context (`us-gaap:CommonClassAMember`). Berkshire's plain series ended
+in April 2011 — it reports per class since — and its last value, 941,481 Class A
+shares, divided Buffett's 12,001,162 Class B count into a stake of **1,274 %**.
+Now: 188,290 Class A of 488,450 = 38.5 %, the edge carrying the class with the
+largest percentage (`share_class`), the count of that class (`shares_outstanding`)
+and the cover's date (`denominator_date`). A title naming no class, or a class the
+issuer does not state, gets no percentage on a multi-class issuer; an unclassed
+issuer total divides any title, as before. The 13F path keeps the total.
+
+### A vehicle several insiders report is one owner
+
+A Form 3/4 lists each position on its own row: the shares held directly, and
+each indirect one with the words naming its holder ("By Control Trust", "By
+Spouse"). Each insider's edge sums them. A family's shared vehicle is in every
+member's filing, so the sum counted it once per member: America Movil's Form 3s
+of March 2026 by Carlos and Patrick Slim Domit each list "By Control Trust"
+17,742,515,522, "By Control Empresarial Trust by Control Empresarial"
+10,933,355,873 and "By GFI" 196,009,735 Series B shares (Vanessa Hajj Slim's
+the Control Empresarial one), and the family held 169 % of the class (findings
+item 111; the panel's over-100 % flag of item 110 showed it).
+
+Since 2026-11-12 (the user's choice: the vehicle is the owner) an indirect
+position that two or more insiders of one issuer report **alike — the same
+security, the same words, the same count to the share** — is written once, from
+a node named as the filers name the holder ("Control Trust", "GFI"), and taken
+off each insider's holding (`sec_insiders.split_shared_blocks`, in the issuer's
+insider scan) — when it is at least 0.1 % of its class (`VEHICLE_MIN_PCT`) and
+its words name a holder (a capitalised name, no "See footnote"). The guard read
+the insiders of the 83 issuers dev holds Form 4 stakes in: identical counts at
+7 of them, and the floor and the name keep exactly the shared holders —
+America Movil's three blocks, Molson Coors' Adolph Coors Company LLC, five of
+Innovex's Amberjack and Intervale funds (reported by two of their general
+partners) — and drop the coincidences: TSMC's officers each hold 7,036 or
+20,190 shares "LTI Trust" (equal grants), Wells Fargo's 893.67 "Through 401(k)
+Plan" (three people), two unrelated insiders 2,000 "Spouse"; Alignment
+Healthcare's General Atlantic funds write "See footnote", NYT's Sulzberger
+family a bare "trust" — those stay as filed. An insider — a person, or a company such as a fund's general partner —
+whose filing held nothing else keeps no Form 4 edge of their own; the
+vehicle's edge carries what it said. The vehicle node is found
+among the issuer's own vehicles only (`runner_sec._write_shared_vehicles`,
+`_upsert_entity_by_name(by_name=False)`): "GFI" is how these filings name
+Grupo Financiero Inbursa, and a name search would hand it any GFI. The
+person-centric lookup, which reads one person's filing at a time, takes a known
+vehicle out by its name, class and count (`sec_insiders.without_vehicles`). People
+are not linked to the vehicle: the filings call them "trust participants" in a
+footnote, and footnotes are not read — each filer words them differently (the
+user, 2026-11-12). The same limit leaves a vehicle hidden in another position
+as filed: Daniel Hajj Aboumrad reports the three blocks inside "By Spouse"
+29,762,794,676, which only his footnote breaks down, so America Movil still sums
+a little over 100 % (55 % without his position).
+
+### Of record versus beneficial — a 13D/G statement beats the Form 4 count
+
+A Form 4 reports what is registered to the insider; a Schedule 13D/G reports
+what they *beneficially own* — voting and dispositive power, the number the
+SEC's own 5 % and 10 % lines are measured against, with the filer's
+disclaimers applied. The two can differ a lot. Elon Musk's Form 4 of 17 June
+2026 leaves him 1,123,324,786 Tesla shares: 413.2 M in his trust, 286.4 M
+restricted shares from the 2018 award he had just exercised, and 423.7 M
+restricted shares of the 2025 CEO Performance Award. His 13G/A (amendment 17,
+same day) states 699,580,882 shares, **19.9 %**, and says why the 423.7 M are
+left out: he disclaims beneficial ownership, they sit under a voting agreement
+with an irrevocable proxy to Tesla's secretary, and they vest in 2033 or 2035
+only if the tranches are earned. Divided by the 10-Q count the Form 4 figure is
+28.4 %, "controlling" by the 20 % line — a control he does not have. The Form 4
+reader cannot read that footnote; the 13D/G already has.
+
+So **where the holder has filed a 13D/G that has not ended, that is the stake**
+(`sec_writer.stated_by_13dg`, asked at all three Form 4 write sites in the
+runner: the officer/director with shares, the 10 % owner that is a company, the
+person-centric pass). The Form 4 sets the stake only for insiders who file no
+13D/G — most officers and directors. The 13D/G is then the whole statement,
+count and percentage and date: a Form 4 count beside a 13D/G percentage would
+not add up. The cost is that a trade shows only when the next 13D/G amendment
+lands (within 45 days of a year-end for passive filers; promptly for a 13D
+filer's material change), which is right for a map of control. A 13D/G that
+reported an exit (`until`) no longer speaks for the pair, and the Form 4 writes
+again. The run notes each yielded holding (`insider owner (13D/G states the
+holding)`), writes nothing for it.
+
+The rule also holds where two edges of the pair MEET rather than where one is
+written: a person merge folding the duplicate's edge onto the survivor's, and a
+detach falling back to another claim (`owns_merge.statement_rank`, a step of
+`answer_rank` below credibility: a Form 3/4 ranks under an open 13D/G of the same
+source). Before, the later date decided there, and the rebuild of 2026-11-07
+showed it: a Form 4 found for a person's Wikidata node landed beside the 13G/A on
+their EDGAR node, and the merge kept the Form 4 — Marcos Galperin → MercadoLibre
+0.0001 % (13G/A 1.7 %), Antonio Gracias → SpaceX, Joseph Tsai → Alibaba (findings
+item 73).
+
+### Fetching Form 3/4 filings
+
+The company's submissions JSON lists all its recent filings:
+
+```
+GET https://data.sec.gov/submissions/CIK{cik}.json
+```
+
+Response structure (relevant fields):
+
+```json
+{
+  "filings": {
+    "recent": {
+      "form":            ["4", "4", "3", "4/A", ...],
+      "accessionNumber": ["0001234567-24-000001", ...],
+      "primaryDocument": ["form4.xml", "xslF345X06/form4.xml", ...]
+    }
+  }
+}
+```
+
+Filter for `form` values `3`, `4`, `3/A`, `4/A`. Deduplicate by the filer's
+CIK (first 10 digits of accession, stripped of dashes) to get one entry per
+insider — the most recent filing has their current title.
+
+### Primary document path caveat
+
+Some entries in `primaryDocument` are prefixed with an XSLT stylesheet path,
+e.g. `xslF345X06/form4.xml`. When fetched, this path serves an HTML-rendered
+version, not the raw XML. Strip any leading `something/` prefix to get the
+actual filename:
+
+```python
+primary_doc = primary_doc.split("/")[-1] if "/" in primary_doc else primary_doc
+```
+
+### Archive URL
+
+Form 3/4 filings are stored under the **issuer's CIK** in EDGAR Archives, even
+when the accession number's leading digits are a filing agent's CIK:
+
+```
+https://www.sec.gov/Archives/edgar/data/{issuer_cik_int}/{accession_no_dashes}/{primary_doc}
+```
+
+Use the issuer CIK (the company being investigated), not the CIK embedded in the
+accession number.
+
+### XML parsing
+
+Key fields in Form 3/4 XML:
+
+```xml
+<reportingOwner>
+  <reportingOwnerId>
+    <rptOwnerName>COOK TIMOTHY D</rptOwnerName>
+  </reportingOwnerId>
+  <reportingOwnerRelationship>
+    <isOfficer>1</isOfficer>
+    <isDirector>0</isDirector>
+    <officerTitle>Chief Executive Officer</officerTitle>
+  </reportingOwnerRelationship>
+</reportingOwner>
+```
+
+The title box can say **"See Remarks"** — EDGAR's own pointer to the filing-level
+`<remarks>` element, where the filer wrote the title (Berkshire's 2026 Form 4s:
+`<officerTitle>See Remarks</officerTitle>` … `<remarks>Senior Vice President and Chief
+Financial Officer</remarks>`). The reader maps the remarks (→ CFO, General Counsel,
+Chairman, …) **only when they read as a title** — short, no sentence — and otherwise
+records a plain "Officer": never the placeholder, never the paragraph, and never a role
+mined out of a sentence, because the sentence can describe a post at another company.
+Televisa's Form 4 says "Mr. Valim is the Chief Executive Officer of izzi, Grupo Televisa,
+S.A.B.'s cable company, and on that basis he may be considered an officer of Grupo
+Televisa" — an officer of Televisa, the CEO of its subsidiary (`_officer_role`,
+`_looks_like_title`). Until 2026-10-25 the
+pointer itself reached the graph as a role on five dev seats, in two spellings.
+
+EDGAR's record names a person surname first ("Cook Timothy D", "Umpleby III Donald J").
+The reader shows the owner as the form and the record write them (`sec_insiders._owner_name`,
+findings items 186 and 195), by the functions the 13D/G reader uses:
+
+1. **The form's own signature, where it names the owner**
+   (`sec_13dg_text.signed_names` + `spelled_by_document`): "/s/ Rose Z. Pierson,
+   Attorney-in-Fact for Donald J. Umpleby III" gives "Donald J. Umpleby III" — the same
+   full words as the record, initials that do not contradict. An attorney's own name is
+   nobody's spelling but the attorney's. A signature that repeats the record word for
+   word says the record is in spoken order already ("Sandeep Reddy" — turned, it was
+   "Reddy Sandeep"); one with a comma after its first word ("Sharps, Robert W.") is
+   surname first and is turned.
+2. **Else EDGAR's record, its words moved and never respelt**
+   (`sec_lookup.person_record_name`): the surname goes last, a suffix after it wherever the
+   record set it, a state tag ("/NY") is dropped. Only a record wholly in capitals is
+   brought to ordinary casing, per run of letters ("O'BRIEN" → "O'Brien", "III" kept) —
+   by a person's rule (`sec_lookup.person_display_name`), not the company's
+   `holder_display_name`, which keeps a legal form's initials and every roman numeral
+   and made "Jinping XI", "NA Li" and "VI Nguyen" (findings item 223). Form D's related
+   persons, typed in capitals as most are, use the same rule (item 221).
+   Capitalising every word made "Kevin Gregory Mcallister", "Amie Thuener O'toole", "Irene
+   Yun-lien Lee" and "James W Iii Hunt" — 122 of dev's 1,760 SEC persons.
+
+Left as they are: a record in spoken order whose form only the attorney signs ("Daniel K
+Weiss" → "K Weiss Daniel", item 195), a double surname nobody signs ("de Oliveira Maia
+Rachel"). A capitals-only record gets its "Mc" capital back ("MCCARTHY" → "McCarthy",
+`names.restore_mc`, findings item 222): every source that writes names properly writes
+"McX"; "Mac" is left alone ("Mackenzie" and "MacGregor" both exist). The rule sits in the
+person casing itself (`sec_lookup.person_display_name`), so a Form D person and a 13D/G
+person typed in capitals get it too. The issuer's owner list
+(`sec_roster`) has no signature and uses step 2 alone.
+
+This is **a person's only**: a name with a
+legal-entity suffix is kept as filed. Embraer files Form 4s as a director of Eve
+Holding; turned around, "EMBRAER S.A." became "S.a Embraer", lost the suffix that
+tells the runner it is a company, and was minted a Person with Embraer's CIK and a
+Director seat (findings item 21, 2026-10-31). The runner never gives a company a
+Person node or a seat, and a reporting owner whose CIK an Entity already holds is
+that company, whatever the name looks like; its holding is written from that
+Entity, found by the CIK. The relationship flags are written
+as `1` by older filings and as `true` by newer ones (Apple's 2026 Form 3 for its
+new CEO) — read both, or the newest insiders vanish.
+
+### Which insiders — the last 15 months
+
+Insiders are listed from every Form 3, 4 **and 5** (`INSIDER_FORMS`) filed in
+the **15 months** before the issuer's newest one (`FORM4_WINDOW_DAYS = 456`).
+Form 5 is the annual statement of what needed no Form 4 — gifts, small
+acquisitions — in the same XML; a director who only ever files that was not
+listed until the window read it (WesBanco's Michael J Crawford, Form 5 of
+2026-02-10; findings item 119). Newest first, one per reporting
+person — up to `MAX_FORM4_FETCH = 60` people. The window is read whole: when EDGAR's
+inline index (the newest ~1,000 filings) ends inside it — JPMorgan's on 2025-11-10,
+its window from 2025-07-16 — the next submissions page is read for the rest, and the
+seat dating below reuses that page. `MAX_FORM4_SCAN = 1000` documents is only a
+runaway guard and logs a warning when it binds. At 300 it was a rule: TSMC filed 333
+Form 3/4s in eight months, and when 30 new Form 4s arrived on 2026-11-10 its seven
+directors — National Development Fund among them, each with one Form 3 of
+2026-03-18 — fell past the 300th document and left the graph (findings item 105).
+Most sitting directors file at least once a year (the annual grant), so the window
+holds most of the board; someone whose last filing is older is not listed here.
+Not every board grants yearly: Robyn Denholm, Tesla's chair, last filed on
+2025-05-08 and Meryl Witmer, a Berkshire director, on 2025-03-04 — both outside
+the window. They get their seats from the proxy's roster (the section after
+this one), and their holdings from the person-centric pass below it.
+
+It used to be the newest **50 documents**, and a few officers filing often used them
+up: Bank of America listed 8 of its 29 insiders, none of the nine directors of its
+2026-05-06 grant (Clayton Rose among them) nor its CFO; PBF Energy lost the five
+directors who filed on 2026-04-30, at documents 51–55. Which board a rebuild wrote
+depended on the officers' trading that month (findings item 9, 2026-10-31). Over
+the 136 SEC filers of the scrape list the window is 4,975 documents (median 15,
+Alphabet 226; TSMC 333 on 2026-11-11), read once — Archives documents are cached.
+
+### A board without grants — the proxy's roster (`sec_roster.py`, findings item 115)
+
+The window rests on "every sitting director files at least once a year". A
+board that gets no stock grants does not: Berkshire Hathaway's window held 2 of
+its 13 directors (Kenneth Chenault's only filing is his Form 3 of 2020, Stephen
+Burke's of 2009), Tesla's 3. Two things EDGAR has say who sits on the board,
+and neither does alone:
+
+- **The proxy's ownership table** (the newest DEF 14A or 10-K/A,
+  `proxy_statement.latest_table_filing`) names every director, nominee and named
+  executive officer as of its record date — by name only.
+- **The issuer's reporting owners** (`cgi-bin/own-disp?action=getissuer&CIK=…`,
+  one request; `issuer_owners`) lists everyone who ever filed a Form 3/4/5 about
+  the company, with the person's CIK and a "Type of Owner" (director / officer:
+  title / 10 percent owner) — Berkshire's 23 include Bill Gates, David Gottesman
+  and Thomas Murphy sr., long gone: leaving a board needs no filing.
+
+A person the proxy names **and** the owner list holds as a director who is no
+officer gets a Director seat (`roster_insiders`, called by `scrape_company`
+after `fetch_executives`, for the people its list lacks). The records have the
+window's shape, so the seat writer, the claims and the departures pass take
+them as they are.
+
+**The name match is strict** (`match_owner`): the surname and the first name —
+or a nickname of it ("Joe Gebbia" ~ Gebbia Joseph; the table is `names.NICKNAMES`,
+shared with the duplicate-person scan, and a short name of two formal names — "Steve" —
+meets either, so two such owners leave it undecided; findings item 224), or initials for the given
+names ("JB Straubel" ~ Straubel Jeffrey B) — never a surname alone and never a
+shared first letter. Where father and son are both owners (MURPHY THOMAS S and
+MURPHY THOMAS S JR) only a suffix the proxy states decides; a middle initial
+tells Susan A. Buffett from BUFFETT SUSAN T. Two candidates left → no seat.
+Whether the window already lists the person is asked generously (`has_seat`:
+the surname and one shared initial) and then by CIK, so nobody is written
+twice.
+
+**The start** is the person's own newest Form 3 about the issuer (`own_form3`:
+their submissions, Form 3s only, up to `MAX_PERSON_FORM3 = 25` — one per
+company they ever joined, where their Form 4s about other companies would bury
+it). Its date is the seat's `since` and the filing its source. It also decides
+the role where it is the person's own: JB Straubel is "officer: Chief
+Technology Officer" in the owner list (2010) and a director by his Form 3 of
+2023. A joint Form 3 (a fund and its director) only dates the seat. Without a
+Form 3 — Howard Buffett, a director since 1993 — the seat has no start and the
+proxy is its source. The owner list's date column is not used: it is neither
+the first nor the newest filing.
+
+**Only where silence is the rule.** At a board that grants shares every year, a
+director who is in the proxy and not in the window has usually **left** — at
+the very meeting the proxy was written for. Pool's 2026 proxy names Carlos
+Sabater: his last grant is of May 2025, every other director filed one in May
+2026. The first version of this reader gave 33 seats on dev, and 13 were such
+people (ONEOK's two, Valvoline's, Herc's, HubSpot's …). So a seat is given
+
+- on a **quiet board** — the window lacks at least as many of the proxy's
+  outside directors as it holds (`seated_directors`): Berkshire lacks 8 and
+  holds 1, Tesla 5 and 3; or
+- to a director who has **filed nothing since their Form 3** about the issuer,
+  about any company (`silent_since`, read off their own index): no grants to
+  file for — a shareholder's nominee, as Eve's Luis Carlos Affonso (Embraer) or
+  LifeStance's Katherine Wood; or
+- to a director who **did file inside the window, jointly** (`filed_jointly`,
+  findings item 118): the window lists a filing under its first reporting
+  owner, and a director who reports together with the fund they sit for is a
+  later one — Innovex's Jason Turowsky, last of the reporting owners of the
+  Form 4 of 2026-08-10 that Amberjack Capital Partners leads. The window
+  credited the fund, so he looked like a director who had stopped filing. The
+  person's own Form 4/5s since the window's start are opened (at most
+  `MAX_PERSON_LATER = 8`) for one about the issuer in which their own block is
+  flagged a director. The flag alone is no proof — a joint filing copies it to
+  every filer, and 31 of the 33 later owners so flagged in the windows of dev's
+  issuers are the funds' own entities — so the proxy's name stays the
+  condition: only a person the proxy names is asked about.
+
+Everybody else stays out: a director who filed yearly and then stopped is more
+likely gone than quiet, and an open seat for somebody who left is the worse
+error.
+
+**Outside directors only.** The table also lists last year's named executive
+officers, and those include the departed: Molson Coors' 2026 proxy names Gavin
+Hattersley, who retired as chief executive in 2025 — and a departed officer
+files nothing more, so he looks exactly like a director without grants. An
+officer who serves files for the yearly grant and is in the window.
+
+**No holding** is written from a roster record: a Form 3's count is as old as
+the seat. The person-centric pass below asks each seat holder's own Form 4s as
+for anybody else.
+
+**Not found:** a person EDGAR lists under no matching name (Tesla's "Tom Zhu" is
+Zhu Xiaotong — in the window anyway) or not at all (Wallace Weitz files nothing
+under Berkshire). A director who is not standing again is listed until the
+next proxy. Measured on dev (2026-11-14, read-only): 86 companies with SEC seats, 66 with
+a table; 16 seats at 5 companies — Berkshire 8 (6 → 14 insiders), Tesla 5,
+Eve, LifeStance and Symbotic 1 each; 218 requests for the 26 companies that had
+anybody to look up. Left for other findings: a director named only as the
+second reporting owner of a joint Form 4 (Innovex) and one who files Form 5
+instead of Form 4 (WesBanco) are in neither list.
+
+### People the window misses — the person-centric pass
+
+After the issuer-side scan, every person who holds an **open seat** at the company
+(from Wikidata or an earlier scrape) and has no ownership edge to it is looked up
+by their own filings (`runner_sec._seat_holders_pass`, `fetch_insider_holding`): each
+person once, up to `MAX_INSIDER_LOOKUPS = 15` per pass, **in turn**: those never asked first,
+then those asked longest ago, by id within a tie (`runner_sec._seats_to_ask`; the time of the ask
+is `form4_asked_at` on the person's open seats at the company, `_mark_seat_asked`). In id
+order alone, a person asked with nothing found — no Form 4 of their own, as most directors a
+knowledge base names — kept the slot on every run, and at a company with more than fifteen
+such seats whoever sorted behind them was never asked: 11 of the 54 passes of the 2026-11-23
+rebuild asked exactly fifteen, Bank of America's and Morgan Stanley's among them (findings
+item 154). The requests per pass are the same; a run-all's second pass now asks the next
+fifteen. **Only the living are asked**: a
+founder's role stays open after the death (`roles.end_seats_at_death`), and the newest Form 4
+of a dead person is not what they hold — Steve Jobs († 2011) got his Form 4 of 2007 as an open
+Apple stake once the bulk name list resolved his name, and 31 dead founders (Henri Nestlé,
+Henry Wells …) were searched on EDGAR at every scrape (findings item 149). The pass — these lookups
+and the 8-K departures below — runs at the end of the SEC scrape and **once more at
+the end of a run-all** when a later source added seat holders without a holding
+(`runner_sec.rerun_for_new_seats` → `run_sec_seat_holders`, the issuer's share count from
+the cached XBRL fetch; the result carries `seats_rerun`, the on-demand run log a row
+with reason `new_seats`). The registers run before the knowledge bases (findings item
+60), so on the SEC's own run Wikidata's officers are not there yet: in the 2026-11-06
+rebuild 22 of them kept their CIK but lost their item id, five lost their Form 4
+holding and their CIK, and the big filers' run-all totals fell by exactly those persons
+(findings item 67). The rerun reads the filer's seats under the id the node has
+when it asks (`runner_sec.seat_rerun_target`, `_node_id_now`): the SEC run writes a filer
+that GLEIF never loaded as `sec:{CIK}`, Wikidata then states its LEI and the node is
+renamed `lei:{LEI}` with a forwarding row — the old id answered "no seats", and BofA,
+NYT, Wells Fargo and Morgan Stanley never got the second pass (rebuild 2026-11-07b,
+findings item 67 b). A person who already holds a CIK is asked
+by it. Otherwise the name is searched in EDGAR's filer index, and that search
+matches from the start of EDGAR's own spelling, which is **surname first**
+("DENHOLM ROBYN M"): "Robyn Denholm" finds nobody, "Denholm Robyn" finds her. So
+`_lookup_person_ciks` asks surname first (given name, surname; a middle name and
+Jr./Sr./III left out), then the name as given (an SEC-styled name already is surname
+first). A search with one match names the filer, which is kept only when it has the
+given name and the surname; a search with several gives CIKs alone, up to
+`MAX_PERSON_CANDIDATES = 5`, and each candidate is tried in turn: their newest
+`MAX_PERSON_FORM4 = 20` Form 4s are opened until one names the company as issuer
+(`issuerCik`), which is what tells namesakes apart.
+
+The holding found is written as a Form 4 holding, and the CIK it was filed under is
+given to the person when no other vertex holds it (one CIK, one party) — which keys
+them `sec:` (`node_ids`, a CIK outranks a QID), the old id forwarding. Until
+2026-11-01 the search asked with the name as stored, so this pass never found
+anyone whose name came from Wikidata; the 50-document cap had hidden that, and the
+15-month window showed it (findings item 29: Denholm and Witmer lost their CIKs
+and holdings in the rebuild of 2026-10-31b).
+
+When another **person** already holds that CIK, the holding is theirs — the
+Form 4's own reporting owner — and the 13D/G check and the write go to that node,
+not to the seat holder that asked (`runner_sec._holder_of_found_cik`); the two are
+left to the person dedup. A CIK a **company** holds is not this person's filing:
+nothing is written. Before 2026-11-07 the seat holder took the holding: the
+check asked the Wikidata twin, which held no 13G while the person's EDGAR node
+did, so Galperin, Gracias and Tsai each got a Form 4 edge beside their 13G, and
+the merge kept the Form 4 (findings item 73; the merge side is
+`owns_merge.statement_rank`).
+
+### When a seat began — Form 3
+
+A Form 4 dates a **trade**; it says nothing about when the person took the seat,
+so the SEC role edges carried no start date at all (204 on dev, none dated by SEC
+itself — the few that had one had borrowed it from Wikidata). A **Form 3** is
+filed within ten days of becoming an insider and its `periodOfReport` is the
+appointment date to the day: John Ternus's Form 3 says 2026-09-01, Apple's stated
+transition date; Jennifer Newstead's 2026-03-01.
+
+`fetch_executives` therefore keeps reading **Form 3s past the insider cap** (they
+are a few a year; `MAX_FORM3_SCAN`) and attaches `since` to the listed person when
+the Form 3 is for the **same seat** as their current one (`canonical_role`). A
+Form 3 for a different seat — VP then, CEO now — dates the wrong thing and is left
+alone. The inline submissions index holds only the newest ~1,000 filings (Microsoft:
+back to August 2020), so while a listed person is still undated the **older index
+pages** (`filings.files`; Microsoft has two, 2008–2020 and 1994–2008, with 58 Form 3s)
+are read too — at most `MAX_OLDER_PAGES` pages and `MAX_OLDER_FORM3` documents,
+Form 3 entries only (`_date_from_older_pages`). Index pages are never cached; the
+Form 3 documents are. That dated Amy Hood (CFO, 2013-05-08) and Alice Jolla
+(2020-07-31); Kathleen Hogan's Form 3 is for a different seat and Brad Smith's
+appointment (2002) predates electronic Form 3s (mid-2003) — nothing in EDGAR
+dates those, only Wikidata can.
+
+One more trap: a Form 3 dates the day the person became **subject to Section 16**,
+which is their appointment only when the company already was. When the company
+itself becomes subject — a listing, a lost foreign-private-issuer status — every
+sitting officer and director files a Form 3 on the same day: Embraer's whole board
+came out as "since 2026-03-18". A Form 3 date shared by `FORM3_CLUSTER` (3) or more
+people is the issuer's event, not a seat, and is dropped (`_drop_issuer_event_dates`).
+
+### When a seat ended — "Former …" Form 4s and 8-K Item 5.02
+
+A departing insider files nothing, so the roles list only ever grew: every
+executive who had ever filed a Form 4 in the index window stayed "current". Two
+statements of a departure exist on EDGAR, and both now close the seat
+(`_close_role_sec`, `until` on the edge, a claim beside it):
+
+* **A Form 4 whose relationship is "Other: Former Chief Financial Officer".** The
+  insider's newest filing says the seat ended; `periodOfReport` dates it. Rare,
+  but structured and exact. Where there is no seat to close — a database built
+  after the departure — the seat is written CLOSED: the person's own filing
+  states the position and its end, their Form 3 (inline or on an older page)
+  its start. Until 2026-11-07 a departure only closed a seat already on the
+  graph ("never mint someone to close"), and Verra Mobility's CFO Craig Conti,
+  whose "Former Chief Financial Officer" Form 4 came a day before that night's
+  rebuild, was in the database before with a closed seat and absent from the
+  new one (findings item 74, the user's option (a)). An 8-K stays narrative:
+  it still closes only seats it finds.
+* **Form 8-K, Item 5.02** ("Departure of Directors or Certain Officers …"), which a
+  company must file within four business days. The submissions index carries an
+  `items` field per filing, so the 8-Ks that carry Item 5.02 are known **without
+  opening any document**; the newest `MAX_8K_FETCH` are read (Archives files —
+  cached forever). The item text is running text — the closing claim is graded
+  `narrative`, the weakest reading there is — so it is read **only for names we
+  already list** (this scan plus the people already on the graph) and never to
+  mint anyone. A sentence must name the person (surname plus first name or an
+  honorific — a bare surname never matches) and say a seat ends; the date is the
+  sentence's *effective* date when stated, else — for a departure already in the
+  past ("resigned", "passed away") — the sentence's own date or the filing date.
+  A forward-looking notice with no effective date is **not** closed: Reid
+  Hoffman's "decided not to stand for re-election at the annual meeting" leaves
+  him serving until a meeting whose date the text does not give. Where the
+  sentence names the seat ("from his role as Chief Executive Officer to Executive
+  Chair"), only that seat closes; Tim Cook keeps his board seat. The item's statutory
+  heading ("Departure of Directors or Certain Officers; Election of Directors; …") is
+  stripped before reading and a lettered paragraph ("b) On May 4, 2025 …") starts its
+  own sentence: until 2026-10-25 the heading stayed glued to paragraph b) of Berkshire's
+  May-2025 8-K, its word "Departure" made that paragraph a departure, and Greg Abel —
+  named in it as the *appointed* CEO — was closed on the day his seat began. A **succession**
+  names two people — "Mr. Borders succeeds Chris Kondo in the role of Principal
+  Accounting Officer", "following a transition of duties from Kate Adams" — and
+  only the person named *after* the verb is leaving; the successor before it stays
+  open, and the sentence's date (the successor's start) ends the seat.
+
+A closed seat is a new spell if reasserted later: Steve Jobs's two CEO tenures
+are two edges, which is what the timeline exists to show.
+
+**Which record said so.** Every seat claim names its filing in `filing_type`, as
+the ownership claims always did: "Form 3" for an initial statement, "Form 4" for
+any later one (`sec_writer.form_label` reads the document type), "Form D" for a
+private company's officers and directors, "8-K" for an Item 5.02 departure — so
+the Sources panel reads "SEC EDGAR · Form 4" beside a seat as beside a holding.
+An ownership claim is keyed by the filing's **family** (`claims.filing_family`:
+Form 3/4/5, Schedule 13D/G, 13F, Exhibit 21, EX-8.1, the acquirer's XBRL), so a
+Form 4 and a 13G about one pair are two claims and two panel lines — the register
+made two statements — while an amendment updates its family's claim
+(2026-10-26; see *Claims* in docs/data-model.md). A departure is recorded on the
+**same claim** as the appointment (one claim per source and position): the claim keeps the appointment's `filing_type`,
+`source_url` and `read_from` and gains the departure's `until_source_url` and
+`until_read_from` (`claims.close_role_claim`); the seat edge likewise keeps its
+own citation and cites the closing filing in `until_source_url`. A later Form 4
+re-read of the closed seat brings no end and the same start, and leaves the end
+alone (`claims._END_KEPT`) — it used to write "open" over the 8-K's departure.
+A seat of someone since dead is closed on the death date instead, by the
+graph's own rule (`until_reason = death`, see docs/data-model.md). Claims written
+before 2026-10-25 carry no filing type; the next scrape of the company rewrites
+them.

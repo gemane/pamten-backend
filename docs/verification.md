@@ -16,7 +16,7 @@ of what's disputed.
 
 Phase A gives readers a **"⚑ Report" action** and gives admins **a queue of
 what's been reported**. That's it — capture and surface. Actually *correcting*
-the data is Phase B (see [Non-goals](#non-goals-phase-b-and-beyond)).
+the data is Phase B (see [Non-goals](#non-goals-beyond-phase-b)).
 
 ## Why not "just fix it"
 

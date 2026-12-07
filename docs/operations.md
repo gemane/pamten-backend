@@ -3,6 +3,27 @@
 Running the database day to day: backups, getting one back, and the service
 account a rebuild takes with it.
 
+## Contents
+
+- [Setting up a production server](#setting-up-a-production-server)
+- [GLEIF history (once)](#gleif-history-once)
+- [Releases & versions](#releases--versions)
+- [Upgrading ArcadeDB](#upgrading-arcadedb)
+- [Backups](#backups)
+- [Restoring](#restoring)
+- [Weekly digest](#weekly-digest)
+- [Monitoring](#monitoring)
+- [Retention and personal data](#retention-and-personal-data)
+- [Finishing steps (`manage.py finish`)](#finishing-steps-managepy-finish)
+- [Service accounts after a rebuild](#service-accounts-after-a-rebuild)
+- [Scrape run log](#scrape-run-log)
+- [Usage measurement](#usage-measurement)
+- [Deployment on Render](#deployment-on-render)
+- [Schema & indexes](#schema--indexes)
+- [CLI (`manage.py`)](#cli-managepy)
+
+---
+
 ## Setting up a production server
 
 `deploy/setup-server.sh` takes a fresh Debian/Ubuntu box to serving in one run, from

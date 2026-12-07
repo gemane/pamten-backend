@@ -8,6 +8,28 @@ Full REST surface. Auth is JWT bearer (see [`authentication.md`](authentication.
 >
 > **Merged ids keep working.** When a duplicate is merged away its id is not dropped: a by-id read that misses falls back to a `MergedId` forwarding row and returns the surviving node, whose own `id` is the canonical one. Applies to `/entities/{id}`, `/persons/{id}` and both `full-profile` endpoints. A live id is never redirected, and an id that was never merged still 404s.
 
+## Contents
+
+- [Auth](#auth)
+- [Entities](#entities)
+- [Persons](#persons)
+- [Search](#search)
+- [Export](#export)
+- [Stats](#stats)
+- [Sources (provenance)](#sources-provenance)
+- [Usage measurement](#usage-measurement)
+- [Verification flags](#verification-flags)
+- [Relationships](#relationships)
+- [Scraper](#scraper)
+- [Media (images with their credit)](#media-images-with-their-credit)
+- [App](#app)
+- [Federation](#federation)
+- [Maintenance / advanced](#maintenance--advanced)
+- [Versioning — `/v1`](#versioning--v1)
+- [Images and their credit](#images-and-their-credit)
+
+---
+
 ## Auth
 | Method | Path | Auth | Description |
 |---|---|---|---|
