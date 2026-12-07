@@ -15,7 +15,7 @@ pytestmark = pytest.mark.integration
 
 def _register(client, email: str, language: str | None):
     headers = {"X-Owlgraph-Language": language} if language else {}
-    return client.post("/auth/register",
+    return client.post("/v1/auth/register",
                        json={"email": email, "password": "Zt9mQ2vLp4rK"},
                        headers=headers)
 
@@ -54,7 +54,7 @@ def test_a_reset_uses_the_owners_language_not_the_requesters(it_db, client, monk
                         lambda to, token, language=None: sent.append((to, language)))
 
     _register(client, "owner@example.com", "de")
-    client.post("/auth/forgot-password", json={"email": "owner@example.com"},
+    client.post("/v1/auth/forgot-password", json={"email": "owner@example.com"},
                 headers={"X-Owlgraph-Language": "en"})
 
     assert sent, "no reset email was issued"

@@ -4,7 +4,7 @@ Full REST surface. Auth is JWT bearer (see [`authentication.md`](authentication.
 `contributor` = admin or contributor role. An interactive version is served at
 `/docs` (Swagger) and `/redoc` on a running instance.
 
-> **Base path: `/v1`.** Paths below are written without the prefix for brevity — the real URL for `/auth/login` is `/v1/auth/login`. The unversioned paths still work but are deprecated and hidden from the schema; use `/v1` in anything new. `/` and `/health` are unversioned by design. `/health` probes the database (one bounded query) and answers `200 {status: ok, version, database: ok}` or `503 {status: degraded, database: unreachable}` — it is the URL for load balancers, the compose healthcheck and outside uptime checks.
+> **Base path: `/v1`.** Paths below are written without the prefix for brevity — the real URL for `/auth/login` is `/v1/auth/login`. A path without the prefix answers `404`. `/`, `/health` and `/app-version` are unversioned by design. `/health` probes the database (one bounded query) and answers `200 {status: ok, version, database: ok}` or `503 {status: degraded, database: unreachable}` — it is the URL for load balancers, the compose healthcheck and outside uptime checks.
 >
 > **Merged ids keep working.** When a duplicate is merged away its id is not dropped: a by-id read that misses falls back to a `MergedId` forwarding row and returns the surviving node, whose own `id` is the canonical one. Applies to `/entities/{id}`, `/persons/{id}` and both `full-profile` endpoints. A live id is never redirected, and an id that was never merged still 404s.
 
@@ -292,9 +292,16 @@ so.
 
 ## Versioning — `/v1`
 
-**Everything is served under `/v1`** — `/v1/search/?q=…`, `/v1/auth/login`, and so on. The same routes are *also* still served unversioned (`/search/?q=…`), hidden from the schema and deprecated: released clients pin the path they shipped with, and federation peers call a hardcoded `{base_url}/federation/export`, so the old mount stays until every known caller has moved. New clients should use `/v1`; new endpoints get both mounts automatically.
+**Everything is served under `/v1`, and only there** — `/v1/search/?q=…`, `/v1/auth/login`, and so on. `/search/?q=…` answers `404`.
 
-`/` and `/health` are deliberately **not** versioned — uptime monitoring and Render's health check need a URL that never moves.
+Until December 2026 the same routes also answered at their unversioned paths, for clients that might have pinned one. There were none: no app had shipped, federation is on hold, and the frontend and the ops scripts call `/v1`. A script or bookmark that still uses a bare path gets `404` and needs the prefix.
+
+A new endpoint goes into its router as usual and is served under `/v1`. A future `/v2` is a second prefix, not a return of the bare paths.
+
+Three paths have no prefix on purpose:
+
+- `/app-version` — the version check; see [above](#get-app-version) for why it must not move.
+- `/` and `/health` — uptime monitoring and Render's health check need a URL that never moves.
 
 ## Images and their credit
 

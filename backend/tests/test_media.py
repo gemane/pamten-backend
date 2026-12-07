@@ -444,7 +444,7 @@ class TestPersonPortrait:
 
     def test_the_endpoint_reads_the_portrait_off_the_record(self, client, fake_db, store, wikimedia):
         fake_db.queue([{"logo_url": None, "image_url": LOGO_URL, "wikipedia_url": None}])
-        r = client.get("/media/person/p1")
+        r = client.get("/v1/media/person/p1")
         assert r.status_code == 200 and r.json()["author"] == "Jane Doe"
         assert "n.image_url AS image_url" in fake_db.calls[0][0]
 
@@ -452,7 +452,7 @@ class TestPersonPortrait:
 class TestEndpoints:
     def test_info_is_public_and_names_the_credit(self, client, fake_db, store, wikimedia):
         fake_db.queue([{"logo_url": LOGO_URL, "wikipedia_url": None}])
-        r = client.get("/media/entity/e1")
+        r = client.get("/v1/media/entity/e1")
         assert r.status_code == 200
         assert r.json() == {"url": f"/media/entity/e1/file?v={PNG_ETAG}",
                             "large_url": f"/media/entity/e1/file?size=large&v={PNG_ETAG}",
@@ -463,7 +463,7 @@ class TestEndpoints:
 
     def test_file_serves_the_bytes_cacheable(self, client, fake_db, store, wikimedia):
         fake_db.queue([{"logo_url": LOGO_URL, "wikipedia_url": None}])
-        r = client.get("/media/entity/e1/file")
+        r = client.get("/v1/media/entity/e1/file")
         assert r.status_code == 200
         assert r.content == b"PNGBYTES"
         assert r.headers["content-type"].startswith("image/png")
@@ -473,46 +473,46 @@ class TestEndpoints:
     def test_the_fingerprinted_url_is_cacheable_for_a_year_a_wrong_one_for_a_day(self, client, fake_db, store, wikimedia):
         row = [{"logo_url": LOGO_URL, "wikipedia_url": None}]
         fake_db.queue(row, row)
-        r = client.get(f"/media/entity/e1/file?v={PNG_ETAG}")
+        r = client.get(f"/v1/media/entity/e1/file?v={PNG_ETAG}")
         assert r.status_code == 200 and r.content == b"PNGBYTES"
         assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
-        r = client.get("/media/entity/e1/file?v=stale0stale0")   # a URL handed out before the bytes changed
+        r = client.get("/v1/media/entity/e1/file?v=stale0stale0")   # a URL handed out before the bytes changed
         assert r.status_code == 200 and r.content == b"PNGBYTES"
         assert r.headers["cache-control"] == "public, max-age=86400"
 
     def test_a_matching_if_none_match_is_304(self, client, fake_db, store, wikimedia):
         row = [{"logo_url": LOGO_URL, "wikipedia_url": None}]
         fake_db.queue(row, row)
-        r = client.get("/media/entity/e1/file", headers={"If-None-Match": f'"{PNG_ETAG}"'})
+        r = client.get("/v1/media/entity/e1/file", headers={"If-None-Match": f'"{PNG_ETAG}"'})
         assert r.status_code == 304 and r.content == b""
-        r = client.get("/media/entity/e1/file", headers={"If-None-Match": '"other"'})
+        r = client.get("/v1/media/entity/e1/file", headers={"If-None-Match": '"other"'})
         assert r.status_code == 200
 
     def test_an_id_with_a_colon_reaches_the_lookup(self, client, fake_db, store, wikimedia):
         fake_db.queue([{"logo_url": LOGO_URL, "wikipedia_url": None}])
-        r = client.get("/media/entity/lei:5493001KJTIIGC8Y1R12")
+        r = client.get("/v1/media/entity/lei:5493001KJTIIGC8Y1R12")
         assert r.status_code == 200
         assert r.json()["url"] == f"/media/entity/lei:5493001KJTIIGC8Y1R12/file?v={PNG_ETAG}"
         assert fake_db.calls[0][1] == {"id": "lei:5493001KJTIIGC8Y1R12"}
 
     def test_no_image_is_404_not_an_error(self, client, fake_db, store, wikimedia):
         fake_db.queue([{"logo_url": None, "wikipedia_url": None}])
-        assert client.get("/media/person/p1").status_code == 404
+        assert client.get("/v1/media/person/p1").status_code == 404
 
     def test_a_merged_id_is_followed(self, client, fake_db, store, wikimedia):
         # miss, one forwarding hop, the hop's own miss, the survivor's record
         fake_db.queue([], [{"new_id": "e2"}], [], [{"logo_url": LOGO_URL, "wikipedia_url": None}])
-        assert client.get("/media/entity/e1").status_code == 200
+        assert client.get("/v1/media/entity/e1").status_code == 200
 
     def test_unknown_node_and_unknown_kind_are_404(self, client, fake_db, store, wikimedia):
         fake_db.queue([], [])
-        assert client.get("/media/entity/nope").status_code == 404
-        assert client.get("/media/thing/e1").status_code == 404
+        assert client.get("/v1/media/entity/nope").status_code == 404
+        assert client.get("/v1/media/thing/e1").status_code == 404
 
     def test_wikimedia_down_is_503_and_not_remembered(self, client, fake_db, store, monkeypatch):
         monkeypatch.setattr(media, "_get", FakeWikimedia(fail=True))
         fake_db.queue([{"logo_url": LOGO_URL, "wikipedia_url": None}])
-        r = client.get("/media/entity/e1")
+        r = client.get("/v1/media/entity/e1")
         assert r.status_code == 503 and int(r.headers["retry-after"]) >= 1
         assert store.objects == {}
 
@@ -520,24 +520,24 @@ class TestEndpoints:
         fake = FakeWikimedia(fail=True)
         monkeypatch.setattr(media, "_get", fake)
         fake_db.queue([{"logo_url": LOGO_URL, "wikipedia_url": None}] )
-        client.get("/media/entity/e1")
+        client.get("/v1/media/entity/e1")
         calls = len(fake.calls)
         fake_db.queue([{"logo_url": LOGO_URL, "wikipedia_url": None}])
-        r = client.get("/media/entity/e2")
+        r = client.get("/v1/media/entity/e2")
         assert r.status_code == 503
         assert 1 <= int(r.headers["retry-after"]) <= media.OUTAGE_BACKOFF
         assert len(fake.calls) == calls
 
     def test_a_stale_credit_is_200_while_wikimedia_is_down(self, client, fake_db, store, wikimedia):
         fake_db.queue([{"logo_url": LOGO_URL, "wikipedia_url": None}] * 1)
-        assert client.get("/media/entity/e1").status_code == 200
+        assert client.get("/v1/media/entity/e1").status_code == 200
         old = json.loads(store.objects["images/entity/e1.json"])
         old["fetched_at"] -= media.POSITIVE_TTL + 1
         store.objects["images/entity/e1.json"] = json.dumps(old).encode()
         media._memory.clear()
         wikimedia.fail = True
         fake_db.queue([{"logo_url": LOGO_URL, "wikipedia_url": None}])
-        r = client.get("/media/entity/e1")
+        r = client.get("/v1/media/entity/e1")
         assert r.status_code == 200 and r.json()["author"] == "Jane Doe"
 
 
@@ -589,12 +589,12 @@ class TestLargeImage:
     def test_the_endpoint_serves_it_pinned_by_the_thumbnails_version(self, client, fake_db, store, wikimedia):
         row = [{"image_url": LOGO_URL, "logo_url": None, "wikipedia_url": None}]
         fake_db.queue(row, row)
-        r = client.get(f"/media/person/p1/file?size=large&v={PNG_ETAG}")
+        r = client.get(f"/v1/media/person/p1/file?size=large&v={PNG_ETAG}")
         assert r.status_code == 200 and r.content == b"LARGEBYTES"
         assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
         assert r.headers["etag"] == f'"{media.fingerprint(b"LARGEBYTES")}"'
-        r = client.get("/media/person/p1/file?size=large&v=stale0stale0")
+        r = client.get("/v1/media/person/p1/file?size=large&v=stale0stale0")
         assert r.headers["cache-control"] == "public, max-age=86400"
 
     def test_an_unknown_size_is_refused(self, client, fake_db, store, wikimedia):
-        assert client.get("/media/person/p1/file?size=huge").status_code == 422
+        assert client.get("/v1/media/person/p1/file?size=huge").status_code == 422

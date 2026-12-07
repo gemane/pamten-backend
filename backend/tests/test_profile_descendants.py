@@ -31,7 +31,7 @@ def no_sql():
 
 def _profile(client, fake_db, **params):
     fake_db.queue([ENTITY], [], SUBS)          # head, owners, subsidiaries; the rest empty
-    r = client.get("/search/entity/e1/full-profile", params=params)
+    r = client.get("/v1/search/entity/e1/full-profile", params=params)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -60,7 +60,7 @@ def test_the_present_walks_the_present(client, fake_db, no_sql):
 def test_nothing_below_means_no_walk(client, fake_db, no_sql):
     with patch("app.routers.relationships.subsidiary_tree_of") as walk:
         fake_db.queue([ENTITY])
-        body = client.get("/search/entity/e1/full-profile").json()
+        body = client.get("/v1/search/entity/e1/full-profile").json()
     walk.assert_not_called()
     assert body["subsidiaries"] == [] and body["descendants_truncated"] is False
 

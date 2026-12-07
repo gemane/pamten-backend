@@ -1,16 +1,15 @@
 """
 Tests for the /v1 API prefix.
 
-Every router is served twice — under /v1 (canonical, documented) and at the
-original unversioned path (deprecated, hidden from the schema). The legacy mount
-is not cosmetic: a released mobile app pins whatever path it shipped with, so
-dropping it breaks callers we don't deploy. These tests are what should fail if
-someone "tidies up" by deleting one of the two mounts.
+Every router is served under /v1 and nowhere else. Until 2026-12 the same routes
+also answered at their original unversioned paths, for clients that might have
+pinned one; no such client existed, so the second mount was removed. These tests
+are what should fail if a route starts answering at a bare path again — or if
+the one deliberate exception, /app-version, stops doing so.
 
-They used /federation/export as their example until federation was put on hold
-and its router unmounted. Deliberately re-pointed at auth-gated routers that are always mounted: a
-versioning test must not fail because an unrelated feature was parked, and the
-example has to answer 401 without touching the database.
+The examples are auth-gated routers that are always mounted: they answer 401
+without touching the database, and a missing route answers 404 before any
+dependency runs.
 """
 from app.main import API_V1_PREFIX
 
@@ -37,23 +36,34 @@ def test_the_schema_documents_the_real_api(client):
         assert expected in paths, f"{expected} missing from the OpenAPI schema"
 
 
-def test_legacy_unversioned_paths_still_serve(client):
-    # 401 (not 404) proves the route exists and the auth dependency ran — no DB
-    # needed. A missing route would 404 before any dependency is evaluated.
-    for legacy in ("/auth/users", "/flags/"):
-        assert client.get(legacy).status_code != 404, f"{legacy} stopped being served"
+def test_the_api_answers_under_v1(client):
+    # 401 (not 404) proves the route exists and the auth dependency ran.
+    for path in ("/v1/auth/users", "/v1/flags/"):
+        assert client.get(path).status_code == 401, f"{path} is not served"
 
 
-def test_versioned_and_legacy_paths_behave_the_same(client):
-    for path in ("/auth/users", "/flags/"):
-        assert client.get(path).status_code == client.get(f"/v1{path}").status_code
+def test_no_api_route_answers_at_an_unversioned_path(client):
+    for bare in ("/auth/users", "/flags/", "/search/?q=x", "/entities/", "/scraper/registry",
+                 "/stats/", "/sources/", "/analytics/weekly", "/media", "/export"):
+        assert client.get(bare).status_code == 404, f"{bare} is served without /v1"
+    assert client.post("/auth/login", json={"email": "a@example.com", "password": "x"}).status_code == 404
 
 
-def test_legacy_paths_are_hidden_from_the_schema(client):
-    paths = _documented_paths(client)
-    # Present and working, but not advertised — new clients should pick /v1.
-    assert "/auth/users" not in paths
-    assert "/flags" not in paths
+def test_no_documented_route_answers_without_the_prefix(client):
+    """Every documented /v1 route, asked for at its bare path with its own
+    method, is not there — read from the schema, so a router mounted twice
+    again fails here whatever its paths are. The version check is the one
+    route with a bare path of its own."""
+    import re
+    served = []
+    for path, methods in _documented_paths(client).items():
+        if not path.startswith("/v1/") or path.startswith("/v1/app-version"):
+            continue
+        bare = re.sub(r"\{[^}]+\}", "x", path[len("/v1"):])
+        for method in methods:
+            if client.request(method.upper(), bare).status_code != 404:
+                served.append(f"{method.upper()} {bare}")
+    assert served == []
 
 
 def test_health_is_not_served_under_v1(client):

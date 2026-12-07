@@ -25,7 +25,7 @@ class TestTheClause:
 
 @pytest.mark.parametrize("bad", ["2019", "2019-12-31T00:00", "31-12-2019", "2019-12-311", "x"])
 def test_a_malformed_date_is_refused_before_any_query(client, fake_db, bad):
-    r = client.get("/search/entity/e1/full-profile", params={"as_of": bad})
+    r = client.get("/v1/search/entity/e1/full-profile", params={"as_of": bad})
     assert r.status_code == 422
     assert fake_db.calls == []
 
@@ -48,7 +48,7 @@ def no_sql():
 
 def test_with_a_date_every_dated_section_and_count_carries_it(client, fake_db, no_sql):
     fake_db.queue([ENTITY])
-    r = client.get("/search/entity/e1/full-profile", params={"as_of": "2019-12-31"})
+    r = client.get("/v1/search/entity/e1/full-profile", params={"as_of": "2019-12-31"})
     assert r.status_code == 200, r.text
     dated = _dated_calls(fake_db)
     assert len(dated) == 6, [q[:60] for q, _ in dated]
@@ -62,7 +62,7 @@ def test_with_a_date_every_dated_section_and_count_carries_it(client, fake_db, n
 
 def test_without_a_date_nothing_mentions_it_and_open_edges_rule(client, fake_db, no_sql):
     fake_db.queue([ENTITY])
-    r = client.get("/search/entity/e1/full-profile")
+    r = client.get("/v1/search/entity/e1/full-profile")
     assert r.status_code == 200, r.text
     assert all("$as_of" not in q and "as_of" not in p for q, p in fake_db.calls)
     dated = _dated_calls(fake_db)

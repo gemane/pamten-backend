@@ -294,7 +294,7 @@ class TestTimelineCrossings:
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: self.ROWS)
         monkeypatch.setattr("app.routers.relationships._nodes_by_id",
                             lambda ids: {"br": {"id": "br", "name": "BlackRock"}})
-        events = client.get("/relationships/history/ms").json()
+        events = client.get("/v1/relationships/history/ms").json()
         stakes = [e for e in events if e["kind"].startswith("stake_")]
         assert len(stakes) == 1
         e = stakes[0]
@@ -307,7 +307,7 @@ class TestTimelineCrossings:
         monkeypatch.setattr("app.stake_history.history_for_entity",
                             lambda eid: [row(3.0, 7.0, "2025-01-01", frm="ms", to="li")])
         monkeypatch.setattr("app.routers.relationships._nodes_by_id", lambda ids: {})
-        e = [e for e in client.get("/relationships/history/ms").json() if e["kind"].startswith("stake_")][0]
+        e = [e for e in client.get("/v1/relationships/history/ms").json() if e["kind"].startswith("stake_")][0]
         assert e["kind"] == "stake_dropped" and e["direction"] == "out" and e["party"] == {"id": "li"}
 
     def test_an_unreadable_table_leaves_the_timeline_standing(self, client, fake_db, monkeypatch):
@@ -315,7 +315,7 @@ class TestTimelineCrossings:
         def boom(eid):
             raise RuntimeError("no such type")
         monkeypatch.setattr("app.stake_history.history_for_entity", boom)
-        r = client.get("/relationships/history/ms")
+        r = client.get("/v1/relationships/history/ms")
         assert r.status_code == 200 and r.json() == []
 
 
@@ -325,12 +325,12 @@ class TestStakeHistoryEndpoint:
                             lambda f, t: [row(7.3, 4.8, "2025-02-13"), row(4.8, None, "2024-02-13")])
         monkeypatch.setattr("app.routers.relationships._source_names", lambda: {"sec": "SEC EDGAR"})
         monkeypatch.setattr("app.merged_ids.canonical_id", lambda i: i)
-        r = client.get("/relationships/stake-history", params={"from_id": "br", "to_id": "ms"})
+        r = client.get("/v1/relationships/stake-history", params={"from_id": "br", "to_id": "ms"})
         assert r.status_code == 200
         assert [(x["as_of"], x["source_name"]) for x in r.json()] == [("2025-02-13", "SEC EDGAR"), ("2024-02-13", "SEC EDGAR")]
 
     def test_both_ids_are_required(self, client):
-        assert client.get("/relationships/stake-history", params={"from_id": "br"}).status_code == 422
+        assert client.get("/v1/relationships/stake-history", params={"from_id": "br"}).status_code == 422
 
 
 class TestTimeTravelStake:
@@ -719,7 +719,7 @@ class TestShareTotals:
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [
             rrow(5.5, None, "2026-09-30"), rrow(3.93, 5.5, "2026-11-16", total=1.4e8, cls="Common Stock"),
             rrow(6.0, None, "2026-09-30", frm="other"), rrow(4.3, 6.0, "2026-11-16", total=1.4e8, cls="Common Stock", frm="other")])
-        events = client.get("/relationships/history/ms").json()
+        events = client.get("/v1/relationships/history/ms").json()
         assert not [e for e in events if e["kind"].startswith("stake_")]
         totals = [e for e in events if e["kind"] == "share_total"]
         assert [(e["since"], e["shares_outstanding"], e["share_class"], e["holders"], e["party"]) for e in totals] == \

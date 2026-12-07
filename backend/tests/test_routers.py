@@ -14,11 +14,11 @@ def auth(make_token, role="contributor"):
 # ── Write endpoints require a contributor ───────────────────────────────────────
 
 WRITE_CASES = [
-    ("post", "/entities/", {"name": "Acme", "type": "company"}),
-    ("post", "/persons/", {"first_name": "Ada", "last_name": "Lovelace"}),
-    ("post", "/sources/", {"name": "SEC", "credibility_score": 90, "type": "register"}),
-    ("post", "/relationships/owns", {"owner_id": "a", "owned_id": "b"}),
-    ("post", "/relationships/dual-listed", {"entity_a_id": "a", "entity_b_id": "b"}),
+    ("post", "/v1/entities/", {"name": "Acme", "type": "company"}),
+    ("post", "/v1/persons/", {"first_name": "Ada", "last_name": "Lovelace"}),
+    ("post", "/v1/sources/", {"name": "SEC", "credibility_score": 90, "type": "register"}),
+    ("post", "/v1/relationships/owns", {"owner_id": "a", "owned_id": "b"}),
+    ("post", "/v1/relationships/dual-listed", {"entity_a_id": "a", "entity_b_id": "b"}),
 ]
 
 
@@ -38,7 +38,7 @@ def test_write_rejects_viewer_role(client, make_token, method, path, body):
 
 def test_create_entity_succeeds_for_contributor(client, fake_db, make_token):
     fake_db.queue([{"e": {"name": "Acme", "type": "company", "verified": False}}])
-    r = client.post("/entities/", json={"name": "Acme", "type": "company"},
+    r = client.post("/v1/entities/", json={"name": "Acme", "type": "company"},
                     headers=auth(make_token, "contributor"))
     assert r.status_code == 200
     assert r.json()["name"] == "Acme"
@@ -46,7 +46,7 @@ def test_create_entity_succeeds_for_contributor(client, fake_db, make_token):
 
 def test_create_source_succeeds_for_admin(client, fake_db, make_token):
     fake_db.queue([{"s": {"name": "SEC", "credibility_score": 90, "type": "register"}}])
-    r = client.post("/sources/", json={"name": "SEC", "credibility_score": 90, "type": "register"},
+    r = client.post("/v1/sources/", json={"name": "SEC", "credibility_score": 90, "type": "register"},
                     headers=auth(make_token, "admin"))
     assert r.status_code == 200
     assert r.json()["name"] == "SEC"
@@ -56,44 +56,44 @@ def test_create_source_succeeds_for_admin(client, fake_db, make_token):
 
 def test_get_entity_is_public(client, fake_db):
     fake_db.queue([{"e": {"id": "e1", "name": "Acme", "type": "company", "verified": True}}])
-    r = client.get("/entities/e1")
+    r = client.get("/v1/entities/e1")
     assert r.status_code == 200
     assert r.json()["name"] == "Acme"
 
 
 def test_get_missing_entity_returns_404(client, fake_db):
     fake_db.queue([])  # not found
-    assert client.get("/entities/nope").status_code == 404
+    assert client.get("/v1/entities/nope").status_code == 404
 
 
 def test_list_entities_is_public(client, fake_db):
     fake_db.queue([{"e": {"id": "e1", "name": "A", "type": "company", "verified": True}}])
-    r = client.get("/entities/")
+    r = client.get("/v1/entities/")
     assert r.status_code == 200
     assert len(r.json()) == 1
 
 
 # ── Pagination caps ─────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("path", ["/entities/", "/persons/", "/sources/"])
+@pytest.mark.parametrize("path", ["/v1/entities/", "/v1/persons/", "/v1/sources/"])
 def test_pagination_limit_ceiling_enforced(client, path):
     # limit above the Query(le=100) ceiling is rejected before the handler runs
     assert client.get(path, params={"limit": 999999999}).status_code == 422
 
 
-@pytest.mark.parametrize("path", ["/entities/", "/persons/", "/sources/"])
+@pytest.mark.parametrize("path", ["/v1/entities/", "/v1/persons/", "/v1/sources/"])
 def test_pagination_negative_skip_rejected(client, path):
     assert client.get(path, params={"skip": -5}).status_code == 422
 
 
 def test_by_country_limit_ceiling_enforced(client):
-    assert client.get("/entities/by-country/US", params={"limit": 10_000}).status_code == 422
+    assert client.get("/v1/entities/by-country/US", params={"limit": 10_000}).status_code == 422
 
 
 # ── Scraper status endpoint ────────────────────────────────────────────────────
 
 def test_scraper_status_includes_wikidata_enabled(client):
-    r = client.get("/scraper/status")
+    r = client.get("/v1/scraper/status")
     assert r.status_code == 200
     data = r.json()
     assert "wikidata_enabled" in data
@@ -106,7 +106,7 @@ def test_scraper_registry_lists_builtins(client, monkeypatch):
     monkeypatch.setattr("app.scraper.runner.get_source_enabled", lambda name: True)
     # the registry's derived enabled() reads its own binding
     monkeypatch.setattr("app.scraper.scraper_registry.get_source_enabled", lambda name: True)
-    r = client.get("/scraper/registry")
+    r = client.get("/v1/scraper/registry")
     assert r.status_code == 200
     # registers first, aggregators next, knowledge bases last (findings item 60)
     assert [s["name"] for s in r.json()["scrapers"]] == ["sec_edgar", "open_corporates", "wikidata"]
@@ -116,12 +116,12 @@ def test_scraper_source_status_known_and_unknown(client, monkeypatch):
     monkeypatch.setattr("app.scraper.runner.get_source_enabled", lambda name: True)
     # the registry's derived enabled() reads its own binding
     monkeypatch.setattr("app.scraper.scraper_registry.get_source_enabled", lambda name: True)
-    assert client.get("/scraper/source/wikidata/status").status_code == 200
-    assert client.get("/scraper/source/nope/status").status_code == 404   # unknown → 404 before any DB check
+    assert client.get("/v1/scraper/source/wikidata/status").status_code == 200
+    assert client.get("/v1/scraper/source/nope/status").status_code == 404   # unknown → 404 before any DB check
 
 
 def test_scraper_source_run_requires_auth(client):
-    r = client.post("/scraper/source/wikidata/run", params={"company": "Acme"})
+    r = client.post("/v1/scraper/source/wikidata/run", params={"company": "Acme"})
     assert r.status_code in (401, 403)   # no token
 
 
@@ -130,10 +130,10 @@ def test_scraper_source_run_master_off_and_unknown(client, make_token, monkeypat
     tok = {"Authorization": f"Bearer {make_token(role='contributor')}"}
     # master switch off → 403 even for a real scraper
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", False)
-    assert client.post("/scraper/source/wikidata/run", params={"company": "Acme"}, headers=tok).status_code == 403
+    assert client.post("/v1/scraper/source/wikidata/run", params={"company": "Acme"}, headers=tok).status_code == 403
     # master on, but no such scraper → 404
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", True)
-    assert client.post("/scraper/source/nope/run", params={"company": "Acme"}, headers=tok).status_code == 404
+    assert client.post("/v1/scraper/source/nope/run", params={"company": "Acme"}, headers=tok).status_code == 404
 
 
 @pytest.mark.usefixtures("fake_arcadedb")   # its helpers query past the mock (item 52)
@@ -148,26 +148,26 @@ def test_scraper_source_run_dispatches_to_registered(client, make_token, monkeyp
     monkeypatch.setattr(reg, "_registry", {**reg._registry, "faketest": fake})
 
     tok = {"Authorization": f"Bearer {make_token(role='contributor')}"}
-    r = client.post("/scraper/source/faketest/run", params={"company": "Acme", "depth": 1}, headers=tok)
+    r = client.post("/v1/scraper/source/faketest/run", params={"company": "Acme", "depth": 1}, headers=tok)
     assert r.status_code == 200
     assert r.json() == {"status": "ok", "total": 7, "echo": "Acme", "depth": 1, "country": None}
 
     # The same endpoint can restrict a source to one country, upper-cased on the way in
     # so the ISO-2 comparisons downstream match.
-    r = client.post("/scraper/source/faketest/run",
+    r = client.post("/v1/scraper/source/faketest/run",
                     params={"company": "Acme", "depth": 1, "country": "de"}, headers=tok)
     assert r.json()["country"] == "DE"
 
-    r = client.post("/scraper/source/faketest/run",
+    r = client.post("/v1/scraper/source/faketest/run",
                     params={"company": "Acme", "country": "Germany"}, headers=tok)
     assert r.status_code == 422        # ISO-2 or nothing
 
 
 def test_sec_ex21_run_requires_contributor(client, make_token):
     # anonymous / viewer are refused before any work
-    assert client.post("/scraper/sec-ex21/run", params={"company": "Apple"}).status_code in (401, 403)
+    assert client.post("/v1/scraper/sec-ex21/run", params={"company": "Apple"}).status_code in (401, 403)
     tok = {"Authorization": f"Bearer {make_token(role='viewer')}"}
-    assert client.post("/scraper/sec-ex21/run", params={"company": "Apple"}, headers=tok).status_code == 403
+    assert client.post("/v1/scraper/sec-ex21/run", params={"company": "Apple"}, headers=tok).status_code == 403
 
 
 def test_sec_ex21_run_delegates_and_maps_needs_scrape_to_409(client, make_token, monkeypatch):
@@ -179,14 +179,14 @@ def test_sec_ex21_run_delegates_and_maps_needs_scrape_to_409(client, make_token,
 
     monkeypatch.setattr(runner_sec_filings, "run_sec_ex21",
                         lambda company, force=False: {"status": "ok", "total": 12, "company": company})
-    r = client.post("/scraper/sec-ex21/run", params={"company": "Apple"}, headers=tok)
+    r = client.post("/v1/scraper/sec-ex21/run", params={"company": "Apple"}, headers=tok)
     assert r.status_code == 200 and r.json()["total"] == 12
 
     # a company without a CIK yet → 409, the same contract 13F uses
     monkeypatch.setattr(runner_sec_filings, "run_sec_ex21",
                         lambda company, force=False: {"status": "needs_sec_scrape",
                                                       "detail": "run the SEC EDGAR scrape first"})
-    r = client.post("/scraper/sec-ex21/run", params={"company": "Apple"}, headers=tok)
+    r = client.post("/v1/scraper/sec-ex21/run", params={"company": "Apple"}, headers=tok)
     assert r.status_code == 409
 
 
@@ -194,13 +194,13 @@ def test_sec_ex21_run_master_off_is_403(client, make_token, monkeypatch):
     from app.config import settings
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", False)
     tok = {"Authorization": f"Bearer {make_token(role='contributor')}"}
-    assert client.post("/scraper/sec-ex21/run", params={"company": "Apple"}, headers=tok).status_code == 403
+    assert client.post("/v1/scraper/sec-ex21/run", params={"company": "Apple"}, headers=tok).status_code == 403
 
 
 def test_backfill_industry_requires_contributor(client, make_token):
-    assert client.post("/scraper/backfill-industry").status_code in (401, 403)
+    assert client.post("/v1/scraper/backfill-industry").status_code in (401, 403)
     tok = {"Authorization": f"Bearer {make_token(role='viewer')}"}
-    assert client.post("/scraper/backfill-industry", headers=tok).status_code == 403
+    assert client.post("/v1/scraper/backfill-industry", headers=tok).status_code == 403
 
 
 def test_backfill_industry_delegates_and_returns_counts(client, make_token, monkeypatch):
@@ -217,7 +217,7 @@ def test_backfill_industry_delegates_and_returns_counts(client, make_token, monk
                 "uk_companies": 2, "uk_statements": 3}
     monkeypatch.setattr(industry, "backfill", fake)
     tok = {"Authorization": f"Bearer {make_token(role='contributor')}"}
-    r = client.post("/scraper/backfill-industry", params={"limit": 40}, headers=tok)
+    r = client.post("/v1/scraper/backfill-industry", params={"limit": 40}, headers=tok)
     assert r.status_code == 200
     body = r.json()
     assert seen["limit"] == 40
@@ -231,10 +231,10 @@ def test_backfill_industry_is_gated_like_the_sec_scrape(client, make_token, monk
     monkeypatch.setattr(industry, "backfill", lambda **k: pytest.fail("reached EDGAR while disabled"))
     tok = {"Authorization": f"Bearer {make_token(role='contributor')}"}
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", False)
-    assert client.post("/scraper/backfill-industry", headers=tok).status_code == 403
+    assert client.post("/v1/scraper/backfill-industry", headers=tok).status_code == 403
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", True)
     monkeypatch.setattr(settings, "SCRAPER_SEC_EDGAR_ENABLED", False)
-    assert client.post("/scraper/backfill-industry", headers=tok).status_code == 403
+    assert client.post("/v1/scraper/backfill-industry", headers=tok).status_code == 403
 
 
 # ── Stats endpoint ──────────────────────────────────────────────────────────────
@@ -249,7 +249,7 @@ def test_stats_is_public_and_maps_types(client, monkeypatch):
         {"name": "Source", "records": 4},
         {"name": "ScrapeRun", "records": 45},   # ignored (not in the map)
     ])
-    r = client.get("/stats")   # no auth token — public
+    r = client.get("/v1/stats")   # no auth token — public
     assert r.status_code == 200
     assert r.json() == {"companies": 14156151, "people": 10712221,
                         "relationships": 1122319, "sources": 4}
@@ -259,7 +259,7 @@ def test_stats_defaults_missing_types_to_zero(client, monkeypatch):
     import app.routers.stats as stats
     monkeypatch.setattr(stats, "_cache", None)
     monkeypatch.setattr(stats, "run_sql", lambda *a, **k: [{"name": "Entity", "records": 5}])
-    body = client.get("/stats").json()
+    body = client.get("/v1/stats").json()
     assert body == {"companies": 5, "people": 0, "relationships": 0, "sources": 0}
 
 
@@ -269,7 +269,7 @@ def test_stats_never_500s_on_db_error(client, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("db down")
     monkeypatch.setattr(stats, "run_sql", boom)
-    r = client.get("/stats")
+    r = client.get("/v1/stats")
     assert r.status_code == 200
     assert r.json() == {"companies": 0, "people": 0, "relationships": 0, "sources": 0}
 
@@ -301,7 +301,7 @@ def _patch_search(entities, persons=(), exact=(), notable=(), fallback=()):
 def test_search_returns_entity_results(client, fake_db):
     entity = {"id": "e1", "name": "AB InBev", "type": "company"}
     with _patch_search([entity]):
-        r = client.get("/search/", params={"q": "inbev"})
+        r = client.get("/v1/search/", params={"q": "inbev"})
     assert r.status_code == 200
     results = r.json()
     assert len(results) == 1
@@ -311,7 +311,7 @@ def test_search_returns_entity_results(client, fake_db):
 def test_search_returns_person_results(client, fake_db):
     person = {"id": "p1", "full_name": "Tim Cook", "type": "person"}
     with _patch_search([], [person]):
-        r = client.get("/search/", params={"q": "tim cook"})
+        r = client.get("/v1/search/", params={"q": "tim cook"})
     assert r.status_code == 200
     results = r.json()
     assert len(results) == 1
@@ -322,7 +322,7 @@ def test_search_combines_entity_and_person(client, fake_db):
     entity = {"id": "e1", "name": "Apple", "type": "company"}
     person = {"id": "p1", "full_name": "Apple Smith", "type": "person"}
     with _patch_search([entity], [person]):
-        r = client.get("/search/", params={"q": "apple"})
+        r = client.get("/v1/search/", params={"q": "apple"})
     assert r.status_code == 200
     assert len(r.json()) == 2
 
@@ -330,7 +330,7 @@ def test_search_combines_entity_and_person(client, fake_db):
 def test_search_with_country_filter(client, fake_db):
     entity = {"id": "e1", "name": "Heineken", "type": "company", "country": "NL"}
     with _patch_search([entity]):
-        r = client.get("/search/", params={"q": "heineken", "country": "NL"})
+        r = client.get("/v1/search/", params={"q": "heineken", "country": "NL"})
     assert r.status_code == 200
     assert len(r.json()) == 1
 
@@ -339,14 +339,14 @@ def test_search_strips_arcadedb_metadata_from_results(client, fake_db):
     entity = {"@rid": "#1:0", "@type": "Entity", "@cat": "v",
               "id": "e1", "name": "Acme", "type": "company"}
     with _patch_search([entity]):
-        r = client.get("/search/", params={"q": "acme"})
+        r = client.get("/v1/search/", params={"q": "acme"})
     node = r.json()[0]["node"]
     assert not any(k.startswith("@") for k in node)
     assert node["name"] == "Acme"
 
 
 def test_search_rejects_short_query(client):
-    assert client.get("/search/", params={"q": "a"}).status_code == 422
+    assert client.get("/v1/search/", params={"q": "a"}).status_code == 422
 
 
 def test_search_falls_back_to_substring_when_fulltext_empty(client, fake_db):
@@ -354,7 +354,7 @@ def test_search_falls_back_to_substring_when_fulltext_empty(client, fake_db):
     # is in the DB and the LIKE fallback finds it.
     hit = {"id": "e9", "name": "SoftBank Group", "type": "company"}
     with _patch_search(entities=[], persons=[], fallback=[hit]):
-        r = client.get("/search/", params={"q": "softbank"})
+        r = client.get("/v1/search/", params={"q": "softbank"})
     assert r.status_code == 200
     results = r.json()
     assert len(results) == 1 and results[0]["node"]["name"] == "SoftBank Group"
@@ -366,7 +366,7 @@ def test_search_no_fallback_when_fulltext_has_results(client, fake_db):
     ft = {"id": "e1", "name": "Apple Inc.", "type": "company"}
     never = {"id": "x", "name": "should-not-appear", "type": "company"}
     with _patch_search(entities=[ft], fallback=[never]):
-        r = client.get("/search/", params={"q": "apple"})
+        r = client.get("/v1/search/", params={"q": "apple"})
     assert r.status_code == 200
     ids = [x["node"]["id"] for x in r.json()]
     assert ids == ["e1"]
@@ -377,7 +377,7 @@ def test_search_fallback_disabled_by_setting(client, fake_db):
     hit = {"id": "e9", "name": "SoftBank Group", "type": "company"}
     with patch.object(settings, "SEARCH_SUBSTRING_FALLBACK", False):
         with _patch_search(entities=[], fallback=[hit]):
-            r = client.get("/search/", params={"q": "softbank"})
+            r = client.get("/v1/search/", params={"q": "softbank"})
     assert r.status_code == 200 and r.json() == []
 
 
@@ -388,7 +388,7 @@ def test_search_ranks_notable_wikidata_entity_first(client, fake_db):
     notable = {"id": "w1", "name": "Heineken Holding", "type": "company", "wikidata_id": "Q1"}
     # DB returns the GLEIF one first; ranking should surface the notable one.
     with _patch_search([gleif, notable]):
-        r = client.get("/search/", params={"q": "heineken"})
+        r = client.get("/v1/search/", params={"q": "heineken"})
     assert r.status_code == 200
     assert r.json()[0]["node"]["id"] == "w1"
 
@@ -400,7 +400,7 @@ def test_search_notable_lookup_guarantees_parent_in_results(client, fake_db):
     subs = [{"id": f"g{i}", "name": f"HEINEKEN SUB {i}", "type": "company"} for i in range(5)]
     notable = {"id": "w1", "name": "Heineken Holding", "type": "company", "wikidata_id": "Q1"}
     with _patch_search(subs, notable=[notable]):
-        r = client.get("/search/", params={"q": "heineken"})
+        r = client.get("/v1/search/", params={"q": "heineken"})
     assert r.status_code == 200
     ids = [x["node"]["id"] for x in r.json()]
     assert ids[0] == "w1" and "w1" in ids
@@ -412,7 +412,7 @@ def test_search_notable_does_not_beat_a_better_name_match(client, fake_db):
     notable = {"id": "w1", "name": "Heineken Holding", "type": "company", "wikidata_id": "Q1"}
     subsidiary = {"id": "g1", "name": "Heineken Vietnam Brewery", "type": "company"}
     with _patch_search([notable, subsidiary]):
-        r = client.get("/search/", params={"q": "heineken vietnam"})
+        r = client.get("/v1/search/", params={"q": "heineken vietnam"})
     assert r.status_code == 200
     assert r.json()[0]["node"]["id"] == "g1"
 
@@ -422,7 +422,7 @@ def test_search_ranks_exact_match_first(client, fake_db):
     main    = {"id": "e1", "name": "Apple Inc.", "type": "company"}
     # DB returns Austria first (worse match), but ranking should put Apple Inc. first
     with _patch_search([austria, main]):
-        r = client.get("/search/", params={"q": "apple inc."})
+        r = client.get("/v1/search/", params={"q": "apple inc."})
     assert r.status_code == 200
     assert r.json()[0]["node"]["id"] == "e1"
 
@@ -431,7 +431,7 @@ def test_search_ranks_starts_with_before_contains(client, fake_db):
     division = {"id": "e2", "name": "Greater Apple Valley Holdings", "type": "company"}
     main     = {"id": "e1", "name": "Apple Inc.", "type": "company"}
     with _patch_search([division, main]):
-        r = client.get("/search/", params={"q": "apple"})
+        r = client.get("/v1/search/", params={"q": "apple"})
     assert r.status_code == 200
     assert r.json()[0]["node"]["id"] == "e1"
 
@@ -440,7 +440,7 @@ def test_search_ranks_shorter_starts_with_name_first(client, fake_db):
     long_name  = {"id": "e2", "name": "Apple Sales International Austria GmbH", "type": "company"}
     short_name = {"id": "e1", "name": "Apple Inc.", "type": "company"}
     with _patch_search([long_name, short_name]):
-        r = client.get("/search/", params={"q": "apple"})
+        r = client.get("/v1/search/", params={"q": "apple"})
     assert r.status_code == 200
     assert r.json()[0]["node"]["id"] == "e1"
 
@@ -451,7 +451,7 @@ def test_search_ranks_more_query_words_in_name_first(client, fake_db):
     group_noise = {"id": "e2", "name": "BLG Group", "type": "company"}
     both        = {"id": "e1", "name": "Carlsberg Group", "type": "company"}
     with _patch_search([group_noise, both]):
-        r = client.get("/search/", params={"q": "carlsberg group"})
+        r = client.get("/v1/search/", params={"q": "carlsberg group"})
     assert r.status_code == 200
     assert r.json()[0]["node"]["id"] == "e1"   # matched 2 words, not just "group"
 
@@ -466,7 +466,7 @@ def test_search_exact_name_ranks_first(client, fake_db):
     # DB returns only the funds from CONTAINSTEXT; the exact node comes from the
     # name_normalized lookup.
     with _patch_search([fund1, fund2], exact=[exact]):
-        r = client.get("/search/", params={"q": "BlackRock, Inc."})
+        r = client.get("/v1/search/", params={"q": "BlackRock, Inc."})
     assert r.status_code == 200
     assert r.json()[0]["node"]["id"] == "br"
 
@@ -475,7 +475,7 @@ def test_search_dedupes_repeated_node_id(client, fake_db):
     # ArcadeDB's FULL_TEXT can return a row per index bucket — same node twice.
     dup = {"id": "e1", "name": "Axel Springer SE", "type": "company"}
     with _patch_search([dup, dup]):
-        r = client.get("/search/", params={"q": "axel springer"})
+        r = client.get("/v1/search/", params={"q": "axel springer"})
     assert r.status_code == 200
     assert [x["node"]["id"] for x in r.json()] == ["e1"]
 
@@ -496,7 +496,7 @@ def test_sources_for_entity_returns_provenance(client, fake_db):
             "last_scraped_at": "2026-07-12T09:00:00+00:00",
         },
     ])
-    r = client.get("/sources/entity/e1")
+    r = client.get("/v1/sources/entity/e1")
     assert r.status_code == 200
     row = r.json()[0]
     assert row["url"].endswith("primary.htm")          # specific record, verifiable
@@ -517,7 +517,7 @@ def test_sources_for_entity_carries_how_far_the_register_checked_the_record(clie
             "validation_documents": "OTHER_OFFICIAL_DOCUMENTS",
         },
     ])
-    r = client.get("/sources/entity/e1")
+    r = client.get("/v1/sources/entity/e1")
     assert r.status_code == 200
     row = r.json()[0]
     assert row["validation_sources"] == "ENTITY_SUPPLIED_ONLY"
@@ -535,7 +535,7 @@ def test_sources_for_entity_falls_back_to_home_url(client, fake_db):
             "source_url": None, "source_date": None, "last_scraped_at": None,
         },
     ])
-    r = client.get("/sources/entity/e1")
+    r = client.get("/v1/sources/entity/e1")
     assert r.status_code == 200
     assert r.json()[0]["url"] == "https://www.wikidata.org"
 
@@ -549,7 +549,7 @@ def test_sources_for_entity_excludes_subsidiaries(client, fake_db):
     # `to_id`, so only things asserted *about* this entity match: a claim about
     # a subsidiary carries from_id = this entity and is never selected. The
     # exclusion is structural rather than an omission someone could undo.
-    r = client.get("/sources/entity/e1")
+    r = client.get("/v1/sources/entity/e1")
     assert r.status_code == 200
     cyphers = [c for c, _ in fake_db.calls]
     # relationship claims + entity-self (+ the VotingGroup read the fake's empty
@@ -563,7 +563,7 @@ def test_sources_for_entity_reads_relationship_provenance_from_claims(client, fa
     # The edges carry one source_id each, so reading provenance from them
     # reported a single source per relationship — when a second source confirmed
     # an ownership it overwrote the first's link and the earlier source vanished.
-    r = client.get("/sources/entity/e1")
+    r = client.get("/v1/sources/entity/e1")
     assert r.status_code == 200
     cyphers = [c for c, _ in fake_db.calls]
     assert not any("[r:OWNS]" in c or "[r:HAS_ROLE]" in c for c in cyphers)
@@ -572,7 +572,7 @@ def test_sources_for_entity_reads_relationship_provenance_from_claims(client, fa
 def test_create_dual_listed_links_two_entities(client, fake_db, make_token):
     fake_db.queue([{"r": {"source_id": "s1"}}])  # MERGE ... RETURN r
     r = client.post(
-        "/relationships/dual-listed",
+        "/v1/relationships/dual-listed",
         json={"entity_a_id": "unilever-plc", "entity_b_id": "unilever-nv",
               "source_id": "s1", "source_url": "https://www.wikidata.org/wiki/Q157062"},
         headers=auth(make_token, "contributor"),
@@ -588,7 +588,7 @@ def test_create_dual_listed_links_two_entities(client, fake_db, make_token):
 def test_create_dual_listed_404_when_entity_missing(client, fake_db, make_token):
     fake_db.queue([])  # MERGE matched nothing
     r = client.post(
-        "/relationships/dual-listed",
+        "/v1/relationships/dual-listed",
         json={"entity_a_id": "a", "entity_b_id": "missing"},
         headers=auth(make_token, "contributor"),
     )
@@ -600,7 +600,7 @@ def test_create_owns_persists_provenance(client, fake_db, make_token):
     fake_db.queue([{"id": "a"}],                  # owner label lookup: Entity hit
                   [{"r": {"source_id": "s1"}}])   # CREATE ... RETURN r
     r = client.post(
-        "/relationships/owns",
+        "/v1/relationships/owns",
         json={
             "owner_id": "a", "owned_id": "b", "ownership_type": "majority",
             "source_id": "s1",
@@ -627,7 +627,7 @@ def test_create_owns_by_a_person_anchors_on_person(client, fake_db, make_token):
                   [{"id": "a"}],                  # a Person
                   [{"r": {"source_id": "s1"}}])
     r = client.post(
-        "/relationships/owns",
+        "/v1/relationships/owns",
         json={"owner_id": "a", "owned_id": "b", "ownership_type": "majority"},
         headers=auth(make_token, "contributor"),
     )
@@ -638,7 +638,7 @@ def test_create_owns_by_a_person_anchors_on_person(client, fake_db, make_token):
 def test_close_owns_anchors_on_the_owners_label(client, fake_db, make_token):
     fake_db.queue([], [{"id": "a"}], [{"r": {}}])
     r = client.post(
-        "/relationships/owns/close",
+        "/v1/relationships/owns/close",
         params={"owner_id": "a", "owned_id": "b", "until": "2026-01-01"},
         headers=auth(make_token, "contributor"),
     )
@@ -650,7 +650,7 @@ def test_close_owns_anchors_on_the_owners_label(client, fake_db, make_token):
 def test_close_owns_unknown_owner_is_404_without_a_scan(client, fake_db, make_token):
     fake_db.queue([], [])
     r = client.post(
-        "/relationships/owns/close",
+        "/v1/relationships/owns/close",
         params={"owner_id": "ghost", "owned_id": "b", "until": "2026-01-01"},
         headers=auth(make_token, "contributor"),
     )
@@ -664,7 +664,7 @@ def test_create_owns_records_the_claim(client, fake_db, make_token):
     fake_db.queue([{"id": "a"}], [{"r": {"source_id": "s1"}}])
     with patch("app.routers.relationships.record_claim") as rc:
         r = client.post(
-            "/relationships/owns",
+            "/v1/relationships/owns",
             json={"owner_id": "a", "owned_id": "b", "ownership_type": "majority",
                   "stake_percent": 61.0, "source_id": "s1",
                   "source_url": "https://example.com/x", "source_date": "2025-02-14"},
@@ -684,7 +684,7 @@ def test_create_owns_without_a_source_records_no_claim(client, fake_db, make_tok
     fake_db.queue([{"id": "a"}], [{"r": {}}])
     with patch("app.routers.relationships.record_claim") as rc:
         r = client.post(
-            "/relationships/owns",
+            "/v1/relationships/owns",
             json={"owner_id": "a", "owned_id": "b", "ownership_type": "majority"},
             headers=auth(make_token, "contributor"),
         )
@@ -698,7 +698,7 @@ def test_create_owns_failure_records_no_claim(client, fake_db, make_token):
     fake_db.queue([])  # CREATE matched nothing
     with patch("app.routers.relationships.record_claim") as rc:
         r = client.post(
-            "/relationships/owns",
+            "/v1/relationships/owns",
             json={"owner_id": "a", "owned_id": "missing",
                   "ownership_type": "majority", "source_id": "s1"},
             headers=auth(make_token, "contributor"),
@@ -740,9 +740,9 @@ def test_tree_query_keeps_the_indirect_filter_composable(fake_db):
 # ── SEC acquisitions (XBRL business combinations) ──────────────────────────────
 
 def test_sec_acquisitions_run_requires_contributor(client, make_token):
-    assert client.post("/scraper/sec-acquisitions/run", params={"company": "Alphabet"}).status_code in (401, 403)
+    assert client.post("/v1/scraper/sec-acquisitions/run", params={"company": "Alphabet"}).status_code in (401, 403)
     tok = {"Authorization": f"Bearer {make_token(role='viewer')}"}
-    assert client.post("/scraper/sec-acquisitions/run", params={"company": "Alphabet"},
+    assert client.post("/v1/scraper/sec-acquisitions/run", params={"company": "Alphabet"},
                        headers=tok).status_code == 403
 
 
@@ -758,18 +758,18 @@ def test_sec_acquisitions_run_delegates_and_maps_needs_scrape_to_409(client, mak
         seen.update(company=company, force=force, max_filings=max_filings)
         return {"status": "ok", "total": 2, "company": company}
     monkeypatch.setattr(runner_sec_filings, "run_sec_acquisitions", fake)
-    r = client.post("/scraper/sec-acquisitions/run",
+    r = client.post("/v1/scraper/sec-acquisitions/run",
                     params={"company": "Alphabet", "force": "true", "max_filings": 3}, headers=tok)
     assert r.status_code == 200 and r.json()["total"] == 2
     assert seen == {"company": "Alphabet", "force": True, "max_filings": 3}
     # the filing window is bounded
-    assert client.post("/scraper/sec-acquisitions/run", params={"company": "Alphabet", "max_filings": 0},
+    assert client.post("/v1/scraper/sec-acquisitions/run", params={"company": "Alphabet", "max_filings": 0},
                        headers=tok).status_code == 422
 
     monkeypatch.setattr(runner_sec_filings, "run_sec_acquisitions",
                         lambda company, force=False, max_filings=None: {
                             "status": "needs_sec_scrape", "detail": "run the SEC EDGAR scrape first"})
-    r = client.post("/scraper/sec-acquisitions/run", params={"company": "Alphabet"}, headers=tok)
+    r = client.post("/v1/scraper/sec-acquisitions/run", params={"company": "Alphabet"}, headers=tok)
     assert r.status_code == 409
 
 
@@ -777,7 +777,7 @@ def test_sec_acquisitions_run_master_off_is_403(client, make_token, monkeypatch)
     from app.config import settings
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", False)
     tok = {"Authorization": f"Bearer {make_token(role='contributor')}"}
-    assert client.post("/scraper/sec-acquisitions/run", params={"company": "Alphabet"},
+    assert client.post("/v1/scraper/sec-acquisitions/run", params={"company": "Alphabet"},
                        headers=tok).status_code == 403
 
 
@@ -810,7 +810,7 @@ def test_run_all_with_an_errored_source_logs_failed_and_names_it(client, make_to
         "sec_edgar": {"status": "error", "detail": "unsupported operand type"},
         "open_corporates": {"status": "disabled"},
     })
-    r = client.post("/scraper/run-all", params={"company": "Toast"}, headers=auth(make_token))
+    r = client.post("/v1/scraper/run-all", params={"company": "Toast"}, headers=auth(make_token))
     assert r.status_code == 200               # the caller still gets every source's result
     (row,) = rows
     assert row["status"] == "failed"
@@ -824,7 +824,7 @@ def test_run_all_names_every_errored_source(client, make_token, monkeypatch):
         "wikidata": {"status": "error", "detail": "timeout"},
         "sec_edgar": {"status": "error"},
     })
-    client.post("/scraper/run-all", params={"company": "Toast"}, headers=auth(make_token))
+    client.post("/v1/scraper/run-all", params={"company": "Toast"}, headers=auth(make_token))
     assert rows[0]["status"] == "failed"
     assert rows[0]["note"] == "wikidata: timeout; sec_edgar: error"
 
@@ -835,7 +835,7 @@ def test_run_all_without_errors_stays_ok(client, make_token, monkeypatch):
         "sec_edgar": {"status": "no_results"},
         "open_corporates": {"status": "disabled"},
     })
-    client.post("/scraper/run-all", params={"company": "Toast"}, headers=auth(make_token))
+    client.post("/v1/scraper/run-all", params={"company": "Toast"}, headers=auth(make_token))
     assert "status" not in rows[0] and "note" not in rows[0]
     assert rows[0]["total"] == 3
 
@@ -845,7 +845,7 @@ def test_persons_are_merged_through_one_path_only(client, make_token):
     merged on a reversed name alone and left no log, no forwarding row and no
     undo picture. It is gone; `merge_person_records` is the one path."""
     from app.scraper import maintenance
-    r = client.post("/scraper/deduplicate-persons",
+    r = client.post("/v1/scraper/deduplicate-persons",
                     headers={"Authorization": f"Bearer {make_token(role='admin')}"})
     assert r.status_code in (404, 405)
     assert not hasattr(maintenance, "deduplicate_person_nodes")
@@ -859,7 +859,7 @@ def test_no_route_deletes_a_company_by_name_with_every_unconnected_node(client, 
     among them, and with a full GLEIF import most of the graph. It is gone; one
     record is deleted by id (`DELETE /entities/{id}`)."""
     from app.scraper import maintenance
-    r = client.delete("/scraper/company", params={"name": "Acme Holdings"},
+    r = client.delete("/v1/scraper/company", params={"name": "Acme Holdings"},
                       headers={"Authorization": f"Bearer {make_token(role='admin')}"})
     assert r.status_code in (404, 405)
     assert not hasattr(maintenance, "purge_company")
@@ -869,17 +869,17 @@ def test_no_route_deletes_a_company_by_name_with_every_unconnected_node(client, 
 # ── /search/address: the companies at one registered office ────────────────────
 
 def test_address_requires_a_key(client, fake_db):
-    assert client.get("/search/address").status_code == 422
+    assert client.get("/v1/search/address").status_code == 422
 
 
 def test_address_caps_the_page(client, fake_db):
-    r = client.get("/search/address", params={"key": "1209 orange st", "limit": 1001})
+    r = client.get("/v1/search/address", params={"key": "1209 orange st", "limit": 1001})
     assert r.status_code == 422
 
 
 def test_address_404_when_nobody_is_registered_there(client, fake_db):
     fake_db.queue([], [{"n": 0}])  # the suppressed nodes, then the count
-    r = client.get("/search/address", params={"key": "1209 orange st"})
+    r = client.get("/v1/search/address", params={"key": "1209 orange st"})
     assert r.status_code == 404
 
 
@@ -887,7 +887,7 @@ def test_address_lists_the_companies(client, fake_db):
     fake_db.queue([], [{"n": 2}],
                   [{"e": {"id": "a", "name": "Alpha", "address": "1209 Orange St"}},
                    {"e": {"id": "b", "name": "Beta", "address": "1209 Orange St"}}])
-    r = client.get("/search/address", params={"key": "1209 Orange St."})
+    r = client.get("/v1/search/address", params={"key": "1209 Orange St."})
     assert r.status_code == 200
     body = r.json()
     assert body["key"] == "1209 orange st" and body["count"] == 2

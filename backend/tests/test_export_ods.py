@@ -406,8 +406,8 @@ class TestTheRoute:
         from app.main import app
         return TestClient(app)
 
-    def test_the_file_comes_back_as_an_attachment_under_v1_and_bare(self, client):
-        for prefix in ("/v1", ""):
+    def test_the_file_comes_back_as_an_attachment_under_v1(self, client):
+        for prefix in ("/v1",):
             r = client.get(f"{prefix}/export/entity/lei:X?as_of=2019-12-31&all_levels=true&min_stake=5"
                            "&min_stake_exclusive=true&link=https://owlgraph.example/%23graph")
             assert r.status_code == 200, r.text

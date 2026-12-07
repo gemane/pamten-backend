@@ -26,33 +26,33 @@ OWNS_FLAG = {"target_kind": "owns", "from_id": "a", "to_id": "b", "category": "w
 # ── POST /flags — anyone can report ──────────────────────────────────────────
 
 def test_anonymous_can_create_a_flag(client, fake_db):
-    r = client.post("/flags", json=ENTITY_FLAG)
+    r = client.post("/v1/flags", json=ENTITY_FLAG)
     assert r.status_code == 200
     assert r.json()["status"] == "open"
 
 
 def test_logged_in_user_can_create_a_flag(client, fake_db, make_token):
-    r = client.post("/flags", json=ENTITY_FLAG, headers=_auth(make_token(role="viewer")))
+    r = client.post("/v1/flags", json=ENTITY_FLAG, headers=_auth(make_token(role="viewer")))
     assert r.status_code == 200
     assert r.json()["status"] == "open"
 
 
 def test_anonymous_is_rate_limited_at_two_per_window(client, fake_db):
-    assert client.post("/flags", json=ENTITY_FLAG).status_code == 200
-    assert client.post("/flags", json=ENTITY_FLAG).status_code == 200
-    assert client.post("/flags", json=ENTITY_FLAG).status_code == 429   # 3rd blocked
+    assert client.post("/v1/flags", json=ENTITY_FLAG).status_code == 200
+    assert client.post("/v1/flags", json=ENTITY_FLAG).status_code == 200
+    assert client.post("/v1/flags", json=ENTITY_FLAG).status_code == 429   # 3rd blocked
 
 
 def test_logged_in_user_has_a_higher_ceiling(client, fake_db, make_token):
     h = _auth(make_token(role="viewer", sub="u-hi"))
     for _ in range(3):
-        assert client.post("/flags", json=ENTITY_FLAG, headers=h).status_code == 200
+        assert client.post("/v1/flags", json=ENTITY_FLAG, headers=h).status_code == 200
 
 
 def test_duplicate_report_is_collapsed(client, fake_db):
     # Existence check returns a row → treated as a repeat, no new flag.
     fake_db.queue([{"id": "existing-flag"}])
-    r = client.post("/flags", json=ENTITY_FLAG)
+    r = client.post("/v1/flags", json=ENTITY_FLAG)
     assert r.json()["status"] == "duplicate"
     assert r.json()["id"] == "existing-flag"
 
@@ -60,23 +60,23 @@ def test_duplicate_report_is_collapsed(client, fake_db):
 # ── validation ───────────────────────────────────────────────────────────────
 
 def test_edge_flag_requires_endpoints(client, fake_db):
-    r = client.post("/flags", json={"target_kind": "owns", "category": "wrong-percent"})
+    r = client.post("/v1/flags", json={"target_kind": "owns", "category": "wrong-percent"})
     assert r.status_code == 422
 
 
 def test_role_flag_requires_role(client, fake_db):
-    r = client.post("/flags", json={"target_kind": "role", "from_id": "p", "to_id": "e",
+    r = client.post("/v1/flags", json={"target_kind": "role", "from_id": "p", "to_id": "e",
                                     "category": "wrong-role"})
     assert r.status_code == 422
 
 
 def test_node_flag_requires_node_id(client, fake_db):
-    r = client.post("/flags", json={"target_kind": "entity", "category": "not-real"})
+    r = client.post("/v1/flags", json={"target_kind": "entity", "category": "not-real"})
     assert r.status_code == 422
 
 
 def test_cannot_resolve_via_patch_in_phase_a(client, fake_db, make_token):
-    r = client.patch("/flags/f1", json={"status": "resolved"},
+    r = client.patch("/v1/flags/f1", json={"status": "resolved"},
                      headers=_auth(make_token(role="moderator")))
     assert r.status_code == 422
 
@@ -84,9 +84,9 @@ def test_cannot_resolve_via_patch_in_phase_a(client, fake_db, make_token):
 # ── GET /flags — moderator queue ─────────────────────────────────────────────
 
 def test_queue_requires_moderator(client, fake_db, make_token):
-    assert client.get("/flags").status_code == 401                       # anonymous
-    assert client.get("/flags", headers=_auth(make_token(role="viewer"))).status_code == 403
-    assert client.get("/flags", headers=_auth(make_token(role="contributor"))).status_code == 403
+    assert client.get("/v1/flags").status_code == 401                       # anonymous
+    assert client.get("/v1/flags", headers=_auth(make_token(role="viewer"))).status_code == 403
+    assert client.get("/v1/flags", headers=_auth(make_token(role="contributor"))).status_code == 403
 
 
 def test_moderator_sees_the_queue(client, fake_db, make_token):
@@ -94,14 +94,14 @@ def test_moderator_sees_the_queue(client, fake_db, make_token):
                     "note": "", "status": "open", "reporter_kind": "anon",
                     "from_id": "", "to_id": "", "role": "", "node_id": "e1",
                     "created_at": "2026", "updated_at": "2026"}])
-    r = client.get("/flags?status=open", headers=_auth(make_token(role="moderator")))
+    r = client.get("/v1/flags?status=open", headers=_auth(make_token(role="moderator")))
     assert r.status_code == 200
     assert r.json()[0]["id"] == "f1"
 
 
 def test_admin_can_also_moderate(client, fake_db, make_token):
     fake_db.queue([])
-    assert client.get("/flags", headers=_auth(make_token(role="admin"))).status_code == 200
+    assert client.get("/v1/flags", headers=_auth(make_token(role="admin"))).status_code == 200
 
 
 def test_queue_group_collapses_by_target_and_category(client, fake_db, make_token):
@@ -116,7 +116,7 @@ def test_queue_group_collapses_by_target_and_category(client, fake_db, make_toke
          "status": "open", "reporter_kind": "anon", "from_id": "", "to_id": "",
          "role": "", "node_id": "e1", "created_at": "2026-03", "updated_at": "2026-03"},
     ])
-    r = client.get("/flags?group=true", headers=_auth(make_token(role="moderator")))
+    r = client.get("/v1/flags?group=true", headers=_auth(make_token(role="moderator")))
     assert r.status_code == 200
     groups = r.json()
     assert len(groups) == 2                       # two distinct target+category groups
@@ -131,26 +131,26 @@ def test_queue_group_collapses_by_target_and_category(client, fake_db, make_toke
 
 def test_summary_returns_open_count(client, fake_db):
     fake_db.queue([{"n": 3}])
-    r = client.get("/flags/summary?node_id=e1")
+    r = client.get("/v1/flags/summary?node_id=e1")
     assert r.status_code == 200
     assert r.json()["open"] == 3
 
 
 def test_summary_needs_a_target(client, fake_db):
-    assert client.get("/flags/summary").status_code == 400
+    assert client.get("/v1/flags/summary").status_code == 400
 
 
 # ── PATCH /flags/{id} — moderator triage ─────────────────────────────────────
 
 def test_patch_requires_moderator(client, fake_db, make_token):
-    r = client.patch("/flags/f1", json={"status": "reviewing"},
+    r = client.patch("/v1/flags/f1", json={"status": "reviewing"},
                      headers=_auth(make_token(role="viewer")))
     assert r.status_code == 403
 
 
 def test_moderator_can_set_reviewing(client, fake_db, make_token):
     fake_db.queue([{"id": "f1"}])
-    r = client.patch("/flags/f1", json={"status": "reviewing"},
+    r = client.patch("/v1/flags/f1", json={"status": "reviewing"},
                      headers=_auth(make_token(role="moderator")))
     assert r.status_code == 200
     assert r.json()["status"] == "reviewing"
@@ -158,33 +158,33 @@ def test_moderator_can_set_reviewing(client, fake_db, make_token):
 
 def test_patch_unknown_flag_404(client, fake_db, make_token):
     fake_db.queue([])
-    r = client.patch("/flags/nope", json={"status": "rejected"},
+    r = client.patch("/v1/flags/nope", json={"status": "rejected"},
                      headers=_auth(make_token(role="moderator")))
     assert r.status_code == 404
 
 
 def test_delete_flag_requires_moderator(client, fake_db, make_token):
-    assert client.delete("/flags/f1").status_code == 401
-    assert client.delete("/flags/f1", headers=_auth(make_token(role="contributor"))).status_code == 403
+    assert client.delete("/v1/flags/f1").status_code == 401
+    assert client.delete("/v1/flags/f1", headers=_auth(make_token(role="contributor"))).status_code == 403
 
 
 def test_delete_flag_success(client, fake_db, make_token):
     fake_db.queue([{"id": "f1"}])   # existence check finds it
-    r = client.delete("/flags/f1", headers=_auth(make_token(role="moderator")))
+    r = client.delete("/v1/flags/f1", headers=_auth(make_token(role="moderator")))
     assert r.status_code == 200
     assert r.json()["status"] == "deleted"
 
 
 def test_delete_flag_404(client, fake_db, make_token):
     fake_db.queue([])
-    r = client.delete("/flags/nope", headers=_auth(make_token(role="moderator")))
+    r = client.delete("/v1/flags/nope", headers=_auth(make_token(role="moderator")))
     assert r.status_code == 404
 
 
 # ── Suppression (Phase B) ────────────────────────────────────────────────────
 
 def test_suppress_requires_moderator(client, fake_db, make_token):
-    r = client.post("/flags/f1/suppress", headers=_auth(make_token(role="contributor")))
+    r = client.post("/v1/flags/f1/suppress", headers=_auth(make_token(role="contributor")))
     assert r.status_code == 403
 
 
@@ -192,7 +192,7 @@ def test_suppress_edge_flag_creates_suppression_and_resolves(client, fake_db, fa
     # (fake_arcadedb: the suppress asks whether the owner is a merged person — findings item 126)
     # 1st query returns the flag (an owns edge); the existence check then finds none.
     fake_db.queue([{"tk": "owns", "from_id": "a", "to_id": "b", "role": ""}])
-    r = client.post("/flags/f1/suppress", headers=_auth(make_token(role="moderator")))
+    r = client.post("/v1/flags/f1/suppress", headers=_auth(make_token(role="moderator")))
     assert r.status_code == 200
     assert r.json()["status"] == "suppressed"
 
@@ -200,25 +200,25 @@ def test_suppress_edge_flag_creates_suppression_and_resolves(client, fake_db, fa
 def test_suppress_node_flag_creates_node_suppression(client, fake_db, make_token):
     # Node (entity/person) flags are now suppressible — a pure read-time hide.
     fake_db.queue([{"tk": "entity", "from_id": "", "to_id": "", "role": "", "node_id": "e1"}])
-    r = client.post("/flags/f1/suppress", headers=_auth(make_token(role="moderator")))
+    r = client.post("/v1/flags/f1/suppress", headers=_auth(make_token(role="moderator")))
     assert r.status_code == 200
     assert r.json()["status"] == "suppressed"
 
 
 def test_suppress_unknown_flag_404(client, fake_db, make_token):
     fake_db.queue([])
-    r = client.post("/flags/nope/suppress", headers=_auth(make_token(role="moderator")))
+    r = client.post("/v1/flags/nope/suppress", headers=_auth(make_token(role="moderator")))
     assert r.status_code == 404
 
 
 def test_list_suppressions_requires_moderator(client, fake_db, make_token):
-    assert client.get("/flags/suppressions").status_code == 401
-    assert client.get("/flags/suppressions", headers=_auth(make_token(role="viewer"))).status_code == 403
+    assert client.get("/v1/flags/suppressions").status_code == 401
+    assert client.get("/v1/flags/suppressions", headers=_auth(make_token(role="viewer"))).status_code == 403
 
 
 def test_remove_suppression_404(client, fake_db, make_token):
     fake_db.queue([])
-    r = client.delete("/flags/suppressions/nope", headers=_auth(make_token(role="moderator")))
+    r = client.delete("/v1/flags/suppressions/nope", headers=_auth(make_token(role="moderator")))
     assert r.status_code == 404
 
 
@@ -262,14 +262,14 @@ def test_a_timeline_event_is_hidden_by_the_holding_or_seat_it_states():
 # ── Pin (Phase B) ────────────────────────────────────────────────────────────
 
 def test_pin_requires_moderator(client, fake_db, make_token):
-    r = client.post("/flags/f1/pin", json={"stake_percent": 51},
+    r = client.post("/v1/flags/f1/pin", json={"stake_percent": 51},
                     headers=_auth(make_token(role="contributor")))
     assert r.status_code == 403
 
 
 def test_pin_owns_flag_records_correction(client, fake_db, make_token):
     fake_db.queue([{"tk": "owns", "from_id": "a", "to_id": "b"}])  # flag lookup; pin lookup → none
-    r = client.post("/flags/f1/pin", json={"stake_percent": 51, "ownership_type": "majority"},
+    r = client.post("/v1/flags/f1/pin", json={"stake_percent": 51, "ownership_type": "majority"},
                     headers=_auth(make_token(role="moderator")))
     assert r.status_code == 200
     assert r.json()["status"] == "pinned"
@@ -278,31 +278,31 @@ def test_pin_owns_flag_records_correction(client, fake_db, make_token):
 
 def test_pin_rejects_non_owns_flag(client, fake_db, make_token):
     fake_db.queue([{"tk": "role", "from_id": "p", "to_id": "e"}])
-    r = client.post("/flags/f1/pin", json={"stake_percent": 51},
+    r = client.post("/v1/flags/f1/pin", json={"stake_percent": 51},
                     headers=_auth(make_token(role="moderator")))
     assert r.status_code == 400
 
 
 def test_pin_requires_a_value(client, fake_db, make_token):
-    r = client.post("/flags/f1/pin", json={}, headers=_auth(make_token(role="moderator")))
+    r = client.post("/v1/flags/f1/pin", json={}, headers=_auth(make_token(role="moderator")))
     assert r.status_code == 422
 
 
 def test_pin_unknown_flag_404(client, fake_db, make_token):
     fake_db.queue([])
-    r = client.post("/flags/nope/pin", json={"stake_percent": 10},
+    r = client.post("/v1/flags/nope/pin", json={"stake_percent": 10},
                     headers=_auth(make_token(role="moderator")))
     assert r.status_code == 404
 
 
 def test_list_pins_requires_moderator(client, fake_db, make_token):
-    assert client.get("/flags/pins").status_code == 401
-    assert client.get("/flags/pins", headers=_auth(make_token(role="viewer"))).status_code == 403
+    assert client.get("/v1/flags/pins").status_code == 401
+    assert client.get("/v1/flags/pins", headers=_auth(make_token(role="viewer"))).status_code == 403
 
 
 def test_remove_pin_404(client, fake_db, make_token):
     fake_db.queue([])
-    r = client.delete("/flags/pins/nope", headers=_auth(make_token(role="moderator")))
+    r = client.delete("/v1/flags/pins/nope", headers=_auth(make_token(role="moderator")))
     assert r.status_code == 404
 
 

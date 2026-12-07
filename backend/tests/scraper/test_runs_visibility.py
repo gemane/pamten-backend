@@ -30,7 +30,7 @@ def _stub_run_log():
 
 def _get(client, make_token=None, role=None):
     headers = {"Authorization": f"Bearer {make_token(role=role)}"} if role else {}
-    r = client.get("/scraper/runs", headers=headers)
+    r = client.get("/v1/scraper/runs", headers=headers)
     assert r.status_code == 200
     return r.json()
 
@@ -94,13 +94,13 @@ def test_redaction_leaves_every_other_field_intact(client, make_token):
 # ── Unchanged behaviour ───────────────────────────────────────────────────────
 
 def test_limit_is_passed_through(client, _stub_run_log):
-    client.get("/scraper/runs", params={"limit": 5})
+    client.get("/v1/scraper/runs", params={"limit": 5})
     assert _stub_run_log.call_args[0][0] == 5
 
 
 def test_limit_is_still_capped(client):
     # Opening the endpoint up must not also open up how much it will return.
-    assert client.get("/scraper/runs", params={"limit": 501}).status_code == 422
+    assert client.get("/v1/scraper/runs", params={"limit": 501}).status_code == 422
 
 
 def test_an_invalid_token_is_still_rejected(client):
@@ -109,5 +109,5 @@ def test_an_invalid_token_is_still_rejected(client):
     A garbage token is a broken client or an attack, and silently treating it as
     anonymous would hide both.
     """
-    r = client.get("/scraper/runs", headers={"Authorization": "Bearer not-a-jwt"})
+    r = client.get("/v1/scraper/runs", headers={"Authorization": "Bearer not-a-jwt"})
     assert r.status_code == 401

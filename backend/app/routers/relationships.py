@@ -33,8 +33,7 @@ router = APIRouter(prefix="/relationships", tags=["Relationships"])
 #
 # Truncation is reported in the `X-Result-Truncated` response header rather than by
 # changing the response body: these endpoints return bare JSON arrays, and wrapping
-# them in an envelope would break every already-released client (the unversioned
-# mount is still serving them — see main.py). The header is listed in the CORS
+# them in an envelope would break the clients reading them as arrays. The header is listed in the CORS
 # expose_headers, or browsers wouldn't be allowed to read it.
 TRUNCATED_HEADER = "X-Result-Truncated"
 
