@@ -39,7 +39,7 @@ def _user_row(password="Zt9mQ2vLp4rK", role="viewer", email_verified=True):
 
 def _login(client, fake_db, **kw):
     fake_db.queue(_user_row(**kw))
-    r = client.post("/auth/login",
+    r = client.post("/v1/auth/login",
                     json={"email": "user@example.com", "password": "Zt9mQ2vLp4rK"})
     assert r.status_code == 200
     return r
@@ -102,7 +102,7 @@ def test_login_still_succeeds_when_the_token_store_is_down(client, fake_db, monk
 def test_refresh_returns_a_new_access_token(client, fake_db):
     first = _login(client, fake_db).json()["access_token"]
     fake_db.queue(_profile_row())
-    r = client.post("/auth/refresh")
+    r = client.post("/v1/auth/refresh")
     assert r.status_code == 200
     assert r.json()["access_token"]
     assert r.json()["email"] == "user@example.com"
@@ -114,12 +114,12 @@ def test_refresh_rotates_the_cookie(client, fake_db):
     _login(client, fake_db)
     before = client.cookies[COOKIE]
     fake_db.queue(_profile_row())
-    client.post("/auth/refresh")
+    client.post("/v1/auth/refresh")
     assert client.cookies[COOKIE] != before
 
 
 def test_refresh_without_a_cookie_is_401(client):
-    assert client.post("/auth/refresh").status_code == 401
+    assert client.post("/v1/auth/refresh").status_code == 401
 
 
 def test_refresh_picks_up_a_role_change(client, fake_db):
@@ -127,7 +127,7 @@ def test_refresh_picks_up_a_role_change(client, fake_db):
     survives to one access-token lifetime."""
     _login(client, fake_db, role="viewer")
     fake_db.queue(_profile_row(role="admin"))
-    r = client.post("/auth/refresh")
+    r = client.post("/v1/auth/refresh")
     assert r.json()["role"] == "admin"
     assert decode_token(r.json()["access_token"])["role"] == "admin"
 
@@ -135,7 +135,7 @@ def test_refresh_picks_up_a_role_change(client, fake_db):
 def test_refresh_fails_after_the_account_is_deleted(client, fake_db):
     _login(client, fake_db)
     fake_db.queue([])                       # user gone
-    r = client.post("/auth/refresh")
+    r = client.post("/v1/auth/refresh")
     assert r.status_code == 401
 
 
@@ -144,7 +144,7 @@ def test_refresh_retires_the_new_token_when_the_user_is_gone(client, fake_db, re
     left behind as a valid token for a user who no longer exists."""
     _login(client, fake_db)
     fake_db.queue([])
-    client.post("/auth/refresh")
+    client.post("/v1/auth/refresh")
     assert all(row["revoked_at"] for row in refresh_rows.values())
 
 
@@ -152,7 +152,7 @@ def test_a_dead_cookie_is_cleared(client, fake_db):
     """Otherwise the browser replays a token that can never work again."""
     _login(client, fake_db)
     fake_db.queue([])
-    r = client.post("/auth/refresh")
+    r = client.post("/v1/auth/refresh")
     assert r.status_code == 401
     assert COOKIE not in client.cookies
 
@@ -161,7 +161,7 @@ def test_refresh_chains_across_several_calls(client, fake_db):
     _login(client, fake_db)
     for _ in range(3):
         fake_db.queue(_profile_row())
-        assert client.post("/auth/refresh").status_code == 200
+        assert client.post("/v1/auth/refresh").status_code == 200
 
 
 def test_replaying_an_old_cookie_burns_the_session(client, fake_db):
@@ -171,7 +171,7 @@ def test_replaying_an_old_cookie_burns_the_session(client, fake_db):
     stolen = client.cookies[COOKIE]
 
     fake_db.queue(_profile_row())
-    assert client.post("/auth/refresh").status_code == 200   # legitimate rotation
+    assert client.post("/v1/auth/refresh").status_code == 200   # legitimate rotation
     live = client.cookies[COOKIE]
 
     # the jar is emptied first: the test client's jar (httpx2 since the Anthropic
@@ -180,41 +180,41 @@ def test_replaying_an_old_cookie_burns_the_session(client, fake_db):
     client.cookies.clear()
     client.cookies.set(COOKIE, stolen)                       # thief replays
     fake_db.queue(_profile_row())
-    assert client.post("/auth/refresh").status_code == 401
+    assert client.post("/v1/auth/refresh").status_code == 401
 
     client.cookies.clear()
     client.cookies.set(COOKIE, live)                         # victim now locked out too
     fake_db.queue(_profile_row())
-    assert client.post("/auth/refresh").status_code == 401
+    assert client.post("/v1/auth/refresh").status_code == 401
 
 
 # ── Logout ────────────────────────────────────────────────────────────────────
 
 def test_logout_clears_the_cookie(client, fake_db):
     _login(client, fake_db)
-    assert client.post("/auth/logout").status_code == 200
+    assert client.post("/v1/auth/logout").status_code == 200
     assert COOKIE not in client.cookies
 
 
 def test_logout_revokes_the_token(client, fake_db):
     _login(client, fake_db)
     token = client.cookies[COOKIE]
-    client.post("/auth/logout")
+    client.post("/v1/auth/logout")
 
     client.cookies.set(COOKIE, token)        # a copy kept by an attacker
     fake_db.queue(_profile_row())
-    assert client.post("/auth/refresh").status_code == 401
+    assert client.post("/v1/auth/refresh").status_code == 401
 
 
 def test_logout_without_a_session_still_succeeds(client):
     """Idempotent: an expired access token must not trap someone in a session."""
-    assert client.post("/auth/logout").status_code == 200
+    assert client.post("/v1/auth/logout").status_code == 200
 
 
 def test_logout_needs_no_access_token(client, fake_db):
     """It is called exactly when the access token may already be dead."""
     _login(client, fake_db)
-    r = client.post("/auth/logout")          # no Authorization header sent
+    r = client.post("/v1/auth/logout")          # no Authorization header sent
     assert r.status_code == 200
 
 
@@ -229,7 +229,7 @@ def test_change_password_revokes_other_sessions(client, fake_db, make_token, ref
     other_session = rt.issue("u1")           # a second browser
 
     fake_db.queue([{"hash": hash_password("oldpassword")}], [])
-    r = client.post("/auth/change-password", headers=_auth(make_token),
+    r = client.post("/v1/auth/change-password", headers=_auth(make_token),
                     json={"current_password": "oldpassword", "new_password": "brandnewpass"})
     assert r.status_code == 200
     assert refresh_rows[rt.hash_token(other_session)]["revoked_at"] > 0
@@ -238,20 +238,20 @@ def test_change_password_revokes_other_sessions(client, fake_db, make_token, ref
 def test_change_password_keeps_the_caller_signed_in(client, fake_db, make_token):
     """Evicting everyone else should not log you out of the browser you are using."""
     fake_db.queue([{"hash": hash_password("oldpassword")}], [])
-    r = client.post("/auth/change-password", headers=_auth(make_token),
+    r = client.post("/v1/auth/change-password", headers=_auth(make_token),
                     json={"current_password": "oldpassword", "new_password": "brandnewpass"})
     assert r.status_code == 200
     assert COOKIE in client.cookies
 
     fake_db.queue(_profile_row())
-    assert client.post("/auth/refresh").status_code == 200
+    assert client.post("/v1/auth/refresh").status_code == 200
 
 
 def test_failed_change_password_revokes_nothing(client, fake_db, make_token, refresh_rows):
     import app.auth.refresh as rt
     session = rt.issue("u1")
     fake_db.queue([{"hash": hash_password("oldpassword")}])
-    r = client.post("/auth/change-password", headers=_auth(make_token),
+    r = client.post("/v1/auth/change-password", headers=_auth(make_token),
                     json={"current_password": "wrong", "new_password": "brandnewpass"})
     assert r.status_code == 400
     assert refresh_rows[rt.hash_token(session)]["revoked_at"] == 0.0
@@ -271,7 +271,7 @@ def test_password_reset_revokes_every_session(client, fake_db, refresh_rows):
                                  extra={"ph": password_hash_fingerprint(old_hash)})
 
     fake_db.queue([{"hash": old_hash}], [])
-    r = client.post("/auth/reset-password",
+    r = client.post("/v1/auth/reset-password",
                     json={"token": token, "new_password": "brandnewpass"})
     assert r.status_code == 200
     assert refresh_rows[rt.hash_token(session)]["revoked_at"] > 0
@@ -289,7 +289,7 @@ def test_account_deletion_erases_the_token_rows(client, fake_db, make_token, ref
         [],   # flag anonymisation
         [],   # delete user
     )
-    r = client.request("DELETE", "/auth/me", headers=_auth(make_token),
+    r = client.request("DELETE", "/v1/auth/me", headers=_auth(make_token),
                        json={"password": "mypassword"})
     assert r.status_code == 200
     assert [row["user_id"] for row in refresh_rows.values()] == ["someone-else"]

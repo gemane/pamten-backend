@@ -83,7 +83,7 @@ def test_the_run_log_row_is_partial(it_db):
     app.dependency_overrides[require_contributor] = lambda: {"id": "u", "role": "contributor"}
     try:
         with patch("app.scraper.sec_edgar.scrape_company", return_value=_data(["holdings"])):
-            r = TestClient(app).post("/scraper/sec-edgar/run", params={"company": "GitLab Inc."})
+            r = TestClient(app).post("/v1/scraper/sec-edgar/run", params={"company": "GitLab Inc."})
     finally:
         app.dependency_overrides.pop(require_contributor, None)
     assert r.status_code == 200 and r.json()["status"] == "partial"
@@ -108,7 +108,7 @@ def test_a_lost_request_is_noted_on_an_ok_row(it_db):
     app.dependency_overrides[require_contributor] = lambda: {"id": "u", "role": "contributor"}
     try:
         with patch("app.scraper.sec_edgar.scrape_company", side_effect=scrape):
-            r = TestClient(app).post("/scraper/sec-edgar/run", params={"company": "GitLab Inc."})
+            r = TestClient(app).post("/v1/scraper/sec-edgar/run", params={"company": "GitLab Inc."})
     finally:
         app.dependency_overrides.pop(require_contributor, None)
     assert r.status_code == 200 and r.json()["status"] == "ok" and r.json()["lost_requests"] == 1

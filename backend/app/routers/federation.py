@@ -462,7 +462,7 @@ def pull_peer(peer_id: str, _: dict = Depends(require_admin)):
     if rec.get("enabled") is False:
         raise HTTPException(status_code=400, detail="Peer is disabled")
 
-    url = f"{rec['url'].rstrip('/')}/federation/export"
+    url = f"{rec['url'].rstrip('/')}/v1/federation/export"
     # Re-validate at pull time: guards against URLs stored before this check
     # was introduced and against any future path that bypasses add_peer.
     _validate_peer_url(rec["url"])

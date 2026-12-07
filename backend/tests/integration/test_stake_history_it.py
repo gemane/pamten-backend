@@ -115,7 +115,7 @@ def graph(it_db):
 
 def test_time_travel_shows_the_stake_the_source_stated_on_that_day(graph, it_client):
     def owner_stake(as_of):
-        r = it_client.get("/search/entity/ms/full-profile", params={"as_of": as_of} if as_of else None)
+        r = it_client.get("/v1/search/entity/ms/full-profile", params={"as_of": as_of} if as_of else None)
         assert r.status_code == 200
         rel = next(o for o in r.json()["owners"] if o["owner"]["id"] == "br")["relationship"]
         assert rel.get("stake_history") is True                   # the row offers the series
@@ -125,13 +125,13 @@ def test_time_travel_shows_the_stake_the_source_stated_on_that_day(graph, it_cli
     assert owner_stake("2024-06-30") == (4.8, "2024-02-13")
     assert owner_stake("2023-06-30") == (4.8, "2024-02-13")      # held, before the first row: the earliest
     # a holding with no history keeps the edge's number on any date
-    r = it_client.get("/search/entity/ms/full-profile", params={"as_of": "2023-06-30"})
+    r = it_client.get("/v1/search/entity/ms/full-profile", params={"as_of": "2023-06-30"})
     assert [s["relationship"].get("stake_percent") for s in r.json()["subsidiaries"]] == [100.0]
     assert "stake_history" not in r.json()["subsidiaries"][0]["relationship"]
 
 
 def test_the_timeline_tells_the_crossing_and_nothing_else(graph, it_client):
-    events = it_client.get("/relationships/history/ms").json()
+    events = it_client.get("/v1/relationships/history/ms").json()
     stakes = [e for e in events if e["kind"].startswith("stake_")]
     assert [(e["kind"], e["since"], e["stake_percent"], e["previous_percent"], e["party"]["name"])
             for e in stakes] == [("stake_reached", "2025-02-13", 7.3, 4.8, "BlackRock")]
@@ -140,16 +140,16 @@ def test_the_timeline_tells_the_crossing_and_nothing_else(graph, it_client):
 
 
 def test_the_pair_endpoint_returns_the_series_newest_first(graph, it_client):
-    r = it_client.get("/relationships/stake-history", params={"from_id": "br", "to_id": "ms"})
+    r = it_client.get("/v1/relationships/stake-history", params={"from_id": "br", "to_id": "ms"})
     assert r.status_code == 200
     assert [(x["as_of"], x["stake_percent"], x["previous_percent"]) for x in r.json()] == [
         ("2025-08-14", 6.1, 7.3), ("2025-02-13", 7.3, 4.8), ("2024-02-13", 4.8, None)]
-    assert it_client.get("/relationships/stake-history", params={"from_id": "ms", "to_id": "li"}).json() == []
+    assert it_client.get("/v1/relationships/stake-history", params={"from_id": "ms", "to_id": "li"}).json() == []
 
 
 def test_the_export_carries_every_row(graph, it_client):
     import zipfile, io
-    r = it_client.get("/export/entity/ms")
+    r = it_client.get("/v1/export/entity/ms")
     assert r.status_code == 200
     content = zipfile.ZipFile(io.BytesIO(r.content)).read("content.xml").decode()
     assert 'table:name="Stake history"' in content

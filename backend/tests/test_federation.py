@@ -51,8 +51,8 @@ def test_the_routes_are_not_mounted_at_all(client):
     is switched off, and there is no route left for a misconfiguration to open."""
     paths = client.get("/openapi.json").json()["paths"]
     assert not [p for p in paths if "federation" in p]
-    assert client.get("/v1/federation/export").status_code == 404
     assert client.get("/federation/export").status_code == 404
+    assert client.get("/v1/federation/export").status_code == 404
 
 
 def test_import_snapshot_rejects_unknown_format():

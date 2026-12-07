@@ -143,18 +143,14 @@ async def _measure_request(request: Request, call_next):
 
 # ── API versioning ────────────────────────────────────────────────────────────
 #
-# Every router is mounted twice:
+# Every router is mounted under /v1, and only there. Until 2026-12 each was also
+# served at its original unversioned path, for clients that might have pinned
+# one; there were none — no app had shipped, federation is on hold and the
+# frontend and the ops scripts call /v1 — so the second mount only doubled the
+# surface. A future /v2 is a second prefix here, not a return of the bare paths.
 #
-#   /v1/…   the canonical, documented API. New clients use this.
-#   /…      the original unversioned paths, still served but hidden from the
-#           OpenAPI schema and deprecated.
-#
-# The duplication exists because clients we don't deploy can pin a path. A mobile
-# app runs whatever version the user last installed, and federation peers call
-# `{base_url}/federation/export` (see routers/federation.py) — a hardcoded,
-# unversioned path baked into every instance already running. Removing the legacy
-# mounts would break those silently, so they stay until every known caller has
-# moved. Add new endpoints to the routers as usual; both mounts pick them up.
+# One route keeps a bare path on purpose: /app-version (see below), because the
+# apps that most need telling to upgrade are the ones built for a retired prefix.
 #
 # Health endpoints are deliberately NOT versioned — uptime monitoring and
 # Render's health check target a stable URL that must never move.
@@ -187,7 +183,9 @@ if federation.FEDERATION_ON_HOLD:
 
 for _router in _ROUTERS:
     app.include_router(_router, prefix=API_V1_PREFIX)
-    app.include_router(_router, include_in_schema=False)
+
+# The version check answers on a path no version bump can move.
+app.include_router(app_version.router, include_in_schema=False)
 
 
 @app.get("/", tags=["Health"])

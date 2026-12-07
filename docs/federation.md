@@ -134,11 +134,11 @@ deliberately.
 # 1. enable + generate a signing key, set it in the env, redeploy
 python manage.py gen-federation-key      # → FEDERATION_SIGNING_KEY + public key
 
-# 2. share your public key (from GET /federation/public-key) with a peer
+# 2. share your public key (from GET /v1/federation/public-key) with a peer
 # 3. register the peer and pull
-curl -X POST "$API/federation/peers" -H "Authorization: Bearer $TOKEN" \
+curl -X POST "$API/v1/federation/peers" -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"name":"Partner","base_url":"https://partner.example.com",
        "auth_token":"<their token>","public_key":"<their key>","credibility_score":70}'
-curl -X POST "$API/federation/peers/<id>/pull" -H "Authorization: Bearer $TOKEN"
+curl -X POST "$API/v1/federation/peers/<id>/pull" -H "Authorization: Bearer $TOKEN"
 ```

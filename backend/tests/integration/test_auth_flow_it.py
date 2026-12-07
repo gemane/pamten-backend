@@ -31,35 +31,35 @@ def test_register_verify_login_then_reset(client):
     captured: dict[str, str] = {}
     with patch("app.auth.router.send_verification_email",
                side_effect=lambda to, token, language=None: captured.update(verify=token)):
-        r = client.post("/auth/register", json={"email": "jane@example.com", "password": "Zt9mQ2vLp4rK"})
+        r = client.post("/v1/auth/register", json={"email": "jane@example.com", "password": "Zt9mQ2vLp4rK"})
     assert r.status_code == 200 and r.json()["verification_required"] is True
 
     # login blocked until verified
-    r = client.post("/auth/login", json={"email": "jane@example.com", "password": "Zt9mQ2vLp4rK"})
+    r = client.post("/v1/auth/login", json={"email": "jane@example.com", "password": "Zt9mQ2vLp4rK"})
     assert r.status_code == 403 and r.json()["detail"]["code"] == "email_not_verified"
 
     # verify via the emailed token, then login works
-    r = client.post("/auth/verify-email", json={"token": captured["verify"]})
+    r = client.post("/v1/auth/verify-email", json={"token": captured["verify"]})
     assert r.status_code == 200
-    r = client.post("/auth/login", json={"email": "jane@example.com", "password": "Zt9mQ2vLp4rK"})
+    r = client.post("/v1/auth/login", json={"email": "jane@example.com", "password": "Zt9mQ2vLp4rK"})
     assert r.status_code == 200 and r.json()["access_token"]
 
     # forgot -> reset with the emailed token
     with patch("app.auth.router.send_password_reset_email",
                side_effect=lambda to, token, language=None: captured.update(reset=token)):
-        r = client.post("/auth/forgot-password", json={"email": "jane@example.com"})
+        r = client.post("/v1/auth/forgot-password", json={"email": "jane@example.com"})
     assert r.status_code == 200
-    r = client.post("/auth/reset-password",
+    r = client.post("/v1/auth/reset-password",
                     json={"token": captured["reset"], "new_password": "brandnewpass"})
     assert r.status_code == 200
 
     # old password no longer works, new one does
-    assert client.post("/auth/login",
+    assert client.post("/v1/auth/login",
                        json={"email": "jane@example.com", "password": "Zt9mQ2vLp4rK"}).status_code == 401
-    assert client.post("/auth/login",
+    assert client.post("/v1/auth/login",
                        json={"email": "jane@example.com", "password": "brandnewpass"}).status_code == 200
 
     # the reset link is single-use: replaying it now fails
-    r = client.post("/auth/reset-password",
+    r = client.post("/v1/auth/reset-password",
                     json={"token": captured["reset"], "new_password": "yetanother1"})
     assert r.status_code == 400
