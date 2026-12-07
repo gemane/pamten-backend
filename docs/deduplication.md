@@ -6,6 +6,42 @@ How Owlgraph finds and resolves duplicates. Three kinds, each with its own signa
 - **Entities** — the same company as multiple nodes (`app/scraper/maintenance.py`). See [Entity deduplication](#entity-deduplication).
 - **OWNS edges** — the same ownership fact recorded twice. See [OWNS edge deduplication](#owns-edge-deduplication).
 
+## Contents
+
+- [Person deduplication](#person-deduplication)
+  - [Why duplicates happen](#why-duplicates-happen)
+  - [The scan — `GET /persons/duplicates`](#the-scan--get-personsduplicates)
+  - [Auto-merge — `POST /persons/deduplicate` (+ during scraping)](#auto-merge--post-personsdeduplicate--during-scraping)
+  - [Merging — `POST /persons/merge`](#merging--post-personsmerge)
+  - [Keep-separate — confirmed-different people](#keep-separate--confirmed-different-people)
+  - [Merge log — "already merged"](#merge-log--already-merged)
+  - [Undoing a merge — `POST /persons/merge-log/{snapshot_id}/undo`](#undoing-a-merge--post-personsmerge-logsnapshot_idundo)
+  - [Endpoint summary](#endpoint-summary)
+- [Entity deduplication](#entity-deduplication)
+  - [One seat, two vocabularies — role synonyms](#one-seat-two-vocabularies--role-synonyms)
+  - [Same identifier, two nodes — `deduplicate_entities`](#same-identifier-two-nodes--deduplicate_entities)
+  - [Id-less parties — collapsed by name at import](#id-less-parties--collapsed-by-name-at-import)
+  - [What a merge carries](#what-a-merge-carries)
+  - [Apostrophes are dropped](#apostrophes-are-dropped)
+  - [Accents and dashes are folded](#accents-and-dashes-are-folded)
+  - [A leading "The" is dropped](#a-leading-the-is-dropped)
+  - [EDGAR's tag is dropped — one rule for every key](#edgars-tag-is-dropped--one-rule-for-every-key)
+  - [Dotted abbreviations and the German partnership forms](#dotted-abbreviations-and-the-german-partnership-forms)
+  - [A legal form goes only at the end of a name](#a-legal-form-goes-only-at-the-end-of-a-name)
+  - [Spaced abbreviations are abbreviations](#spaced-abbreviations-are-abbreviations)
+  - [Design note: country-aware legal-form stripping (not built)](#design-note-country-aware-legal-form-stripping-not-built)
+  - [Same company, different identifiers — detection only](#same-company-different-identifiers--detection-only)
+  - [An LEI the filer's own filings confirm — `_bridge_sec_lei`](#an-lei-the-filers-own-filings-confirm--_bridge_sec_lei)
+  - [When no filing states the LEI — the registers decide (`legal_identity`)](#when-no-filing-states-the-lei--the-registers-decide-legal_identity)
+- [OWNS edge deduplication](#owns-edge-deduplication)
+  - [A foreign owner Companies House records — `_bridge_psc_gleif`](#a-foreign-owner-companies-house-records--_bridge_psc_gleif)
+  - [Claims-only sources](#claims-only-sources)
+  - [Wikidata node hygiene](#wikidata-node-hygiene)
+  - [Importers follow the merge forwarding](#importers-follow-the-merge-forwarding)
+  - [Merging entities](#merging-entities)
+  - [Merged ids](#merged-ids)
+  - [Duplicate persons](#duplicate-persons)
+
 # Person deduplication
 
 Implementation lives in `app/routers/persons.py`; the UI is the Scraper tab's
@@ -1106,7 +1142,7 @@ it: the filer states its LEI wherever a European or bond-market rule asks for on
 
 For each such pair `sec_lei.confirm_filer_lei` runs the full-text search for the LEI
 under the CIK and reads at most two hit documents. The rules are in
-docs/sec_edgar_scraper.md, "Step 0b": checksum-valid LEIs only; a lone LEI only in
+docs/sec-edgar/cik.md, "Step 0b": checksum-valid LEIs only; a lone LEI only in
 a document the filer filed alone; otherwise the filer's name must label the code.
 On a confirmation **the CIK node takes the LEI** (and `lei_source_url`, the filing),
 so the group shares a hard id, turns `definitive` and merges as usual: the higher
@@ -1398,7 +1434,7 @@ document route), and is logged; a keep-separate mark is respected as always. Ask
 scraping, so the GLEIF writer and the bridge decide only where SEC scraping may. The answers
 of EDGAR and GLEIF are cached for a day (`legal_identity.CACHE_SECONDS`). Point 1 compares
 GLEIF's current names only: its previous legal names live in `gleif_former_names` since
-findings item 16a (docs/sec_edgar_scraper.md, "Former names").
+findings item 16a (docs/sec-edgar/cik.md, "Former names").
 
 
 # OWNS edge deduplication

@@ -4,6 +4,20 @@ This document covers the full pattern for adding a new data source to the
 scraper pipeline, including the specific pitfalls encountered while building
 the SEC EDGAR and OpenCorporates plugins.
 
+## Contents
+
+- [Data Licence](#data-licence)
+- [Architecture overview](#architecture-overview)
+- [Step 1 — Create the API module](#step-1--create-the-api-module)
+- [Step 2 — Add the source toggle](#step-2--add-the-source-toggle)
+- [Step 3 — Add config flags](#step-3--add-config-flags)
+- [Step 4 — Add runner functions](#step-4--add-runner-functions)
+- [Step 5 — Router endpoints (nothing to write)](#step-5--router-endpoints-nothing-to-write)
+- [Step 6 — Deduplication](#step-6--deduplication)
+- [Step 7 — Person vs Entity classification](#step-7--person-vs-entity-classification)
+- [Importing bulk ownership datasets](#importing-bulk-ownership-datasets)
+- [Checklist before deploying a new plugin](#checklist-before-deploying-a-new-plugin)
+
 ---
 
 ## Data Licence

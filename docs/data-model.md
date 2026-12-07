@@ -16,6 +16,38 @@ third kind of place is one registry entry. Two names do not follow the prefix an
 are stated there: the registered office's `address` and `address_normalized`; the
 registered office has no country field because the entity's `country` is it.
 
+## Contents
+
+- [Every property is declared](#every-property-is-declared)
+- [Property types](#property-types)
+- [Rules the database enforces](#rules-the-database-enforces)
+- [Nodes](#nodes)
+  - [What a delete removes](#what-a-delete-removes)
+- [Relationships](#relationships)
+- [Shared registered addresses — the letterbox view (derived, not stored)](#shared-registered-addresses--the-letterbox-view-derived-not-stored)
+- [Claims: per-source provenance](#claims-per-source-provenance)
+  - [One edge per pair, whichever sources assert it](#one-edge-per-pair-whichever-sources-assert-it)
+  - [Stake history — what a source stated before](#stake-history--what-a-source-stated-before)
+  - [Industry classification — what a company does, in one tree](#industry-classification--what-a-company-does-in-one-tree)
+- [Source tiers, containment and staleness](#source-tiers-containment-and-staleness)
+  - [How surely it was read — `read_from`](#how-surely-it-was-read--read_from)
+- [The OWNS property schema](#the-owns-property-schema)
+- [Voting groups](#voting-groups)
+  - [Identity](#identity)
+- [GLEIF sourcing](#gleif-sourcing)
+  - [A node that learns its hard id later](#a-node-that-learns-its-hard-id-later)
+  - [How far GLEIF checked a record](#how-far-gleif-checked-a-record)
+  - [Which name a company shows](#which-name-a-company-shows)
+  - [How far GLEIF checked a relationship](#how-far-gleif-checked-a-relationship)
+  - [Why a company reports no parent — reporting exceptions (`repex`)](#why-a-company-reports-no-parent--reporting-exceptions-repex)
+  - [How countries are represented, and one grouping we deliberately do not apply](#how-countries-are-represented-and-one-grouping-we-deliberately-do-not-apply)
+  - [Filling a missing country](#filling-a-missing-country)
+  - [One edge per pair](#one-edge-per-pair)
+- [UK PSC sourcing](#uk-psc-sourcing)
+  - [Refreshing it — a delta from a source that has none](#refreshing-it--a-delta-from-a-source-that-has-none)
+
+---
+
 ## Every property is declared
 
 Since 2026-10-25 the schema bootstrap declares **every** property a writer sets, the
