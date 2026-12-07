@@ -11,7 +11,7 @@ pytestmark = pytest.mark.integration
 
 
 def test_former_names_make_entity_searchable(it_db):
-    from app.scraper.runner import _upsert_entity_by_name
+    from app.scraper.graph_writer import _upsert_entity_by_name
 
     it_db.run_command("CREATE (:Source {id: 'sec', name: 'SEC EDGAR', type: 'register'})")
 
@@ -30,7 +30,7 @@ def test_former_names_make_entity_searchable(it_db):
 
 
 def test_existing_entity_gains_former_names_without_losing_existing_aliases(it_db):
-    from app.scraper.runner import _upsert_entity_by_name
+    from app.scraper.graph_writer import _upsert_entity_by_name
 
     it_db.run_command("CREATE (:Source {id: 'sec', name: 'SEC EDGAR', type: 'register'})")
     # A pre-existing (e.g. Wikidata) node with its own alias, matched by CIK.
@@ -52,7 +52,7 @@ def test_existing_entity_gains_former_names_without_losing_existing_aliases(it_d
 def test_dated_former_names_are_stored_merged_and_become_rename_events(it_db):
     """The dated list round-trips through ArcadeDB, a second write unions (and
     dates) it, and the history endpoint reads it back as `renamed` events."""
-    from app.scraper.runner import _upsert_entity_by_name
+    from app.scraper.graph_writer import _upsert_entity_by_name
     from app.routers.relationships import ownership_history_of
 
     it_db.run_command("CREATE (:Source {id: 'sec', name: 'SEC EDGAR', type: 'register'})")

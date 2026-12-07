@@ -14,6 +14,10 @@ import re
 from datetime import datetime, timezone
 
 from app.scraper import runner, runner_sec
+from app.scraper import graph_writer
+from app.scraper import edge_schema
+from app.scraper import sec_writer
+from app.scraper import mapper
 
 
 # ── SEC EDGAR helpers ─────────────────────────────────────────────────────────
@@ -56,7 +60,7 @@ def _write_affiliates(filer_id: str, affiliates: list[dict], source_id: str) -> 
         name = (aff.get("name") or "").strip()
         if not name:
             continue
-        affiliate_id = runner._upsert_entity_by_name(name=name, entity_type="company",
+        affiliate_id = graph_writer._upsert_entity_by_name(name=name, entity_type="company",
                                               cik=aff.get("cik"), source_id=source_id)
         if affiliate_id == filer_id:
             continue                      # a filer listing itself
@@ -241,7 +245,7 @@ def run_sec_ex21(company: str, force: bool = False) -> dict:
             # Keep the finer grain the filing stated ("Florida, USA" -> US-FL),
             # so the panel shows "Registered in: Florida" instead of only the
             # country. Sparse by nature — US/CA/GB/AE/KN, else None.
-            sub_id = runner._upsert_entity_by_name(
+            sub_id = graph_writer._upsert_entity_by_name(
                 name=sub["name"], entity_type="company",
                 country=country,
                 jurisdiction_code=jurisdiction_subdivision(sub["jurisdiction"]),
@@ -255,11 +259,11 @@ def run_sec_ex21(company: str, force: bool = False) -> dict:
             scraped.append({"id": sub_id, "name": sub["name"],
                             "type": "company", "country": country})
 
-        _READ_OF_BASIS = {"column": runner.READ_TABLE, "indent": runner.READ_LAYOUT, "heading": runner.READ_LAYOUT}
+        _READ_OF_BASIS = {"column": edge_schema.READ_TABLE, "indent": edge_schema.READ_LAYOUT, "heading": edge_schema.READ_LAYOUT}
 
         def owns(owner_id: str, sub_id: str, stake: float | None,
                  ownership_type: str | None = "controlling", **structure) -> None:
-            runner._upsert_owns_sec(
+            sec_writer._upsert_owns_sec(
                 owner_id=owner_id, owned_id=sub_id, source_id=source_id,
                 ownership_type=ownership_type, file_date=data["filing_date"],
                 # Some filers state it (Astronics: an Ownership Percentage
@@ -292,7 +296,7 @@ def run_sec_ex21(company: str, force: bool = False) -> dict:
             # The edge is as surely read as its least sure part: a row from a
             # table whose place in the tree came from indentation is a
             # `layout` edge; a parent column is a table cell like the rest.
-            grade = runner.weakest_reading(sub.get("read_from"),
+            grade = edge_schema.weakest_reading(sub.get("read_from"),
                                     _READ_OF_BASIS.get(sub.get("parent_basis") or "") if structure else None)
             for co in sub.get("co_owners") or []:
                 co_id = ids.get(co["name"].casefold())
@@ -454,11 +458,11 @@ def run_sec_acquisitions(company: str, force: bool = False,
                     repeated += 1
                     continue
                 seen.add(key)
-                sub_id = runner._upsert_entity_by_name(name=acq["name"], entity_type="company",
+                sub_id = graph_writer._upsert_entity_by_name(name=acq["name"], entity_type="company",
                                                 source_id=source_id)
                 if not sub_id or sub_id == company_id:
                     continue
-                outcome = runner.write_acquisition_sec(
+                outcome = sec_writer.write_acquisition_sec(
                     company_id, sub_id, source_id, closing=acq["closing"],
                     value_usd=acq["value_usd"], file_date=filing["filing_date"],
                     source_url=filing["url"], filing_type=FILING_TYPE[filing["form"]])
@@ -726,12 +730,12 @@ def run_sec_formd(company: str, force: bool = False) -> dict:
         scraped: list[dict] = []
         for person in data["persons"]:
             name = person["name"]
-            if runner.has_entity_suffix(name) or not runner.is_person_name(name):
+            if mapper.has_entity_suffix(name) or not mapper.is_person_name(name):
                 corporate_skipped += 1
                 continue
-            person_id = runner._upsert_person_by_name(name, source_id=source_id)
+            person_id = graph_writer._upsert_person_by_name(name, source_id=source_id)
             for role in person["roles"]:
-                runner._upsert_role_sec(person_id, company_id, role, source_id,
+                sec_writer._upsert_role_sec(person_id, company_id, role, source_id,
                                  source_url=data["url"],
                                  source_date=data["filing_date"],
                                  filing_type="Form D",
@@ -908,17 +912,17 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
 
         written = 0
         for h in holders:
-            filer_id = runner._upsert_entity_by_name(
+            filer_id = graph_writer._upsert_entity_by_name(
                 name=h["filer_name"], entity_type="company",
                 cik=h["filer_cik"], source_id=source_id)
             if not filer_id:
                 continue
             held_of = sec_shares.total_for_13f(detail, h)
             pct = _pct_of(h["shares"], held_of)
-            runner._upsert_owns_sec(
+            sec_writer._upsert_owns_sec(
                 owner_id=filer_id, owned_id=company_id, source_id=source_id,
                 read_from=runner.READ_FIELD,  # the 13F information table's XML
-                ownership_type=(runner.derive_ownership_type(pct) if pct is not None
+                ownership_type=(mapper.derive_ownership_type(pct) if pct is not None
                                 else "minority"),
                 file_date=h.get("period"),
                 stake_percent=pct,
@@ -1011,7 +1015,7 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
 
     source_id = runner._ensure_source(runner.SEC_EDGAR_SOURCE_NAME, runner.SEC_EDGAR_SOURCE_URL, runner.SEC_EDGAR_CREDIBILITY)
     # Free: the submissions document was already fetched for the name and is cached.
-    filer_id = runner._upsert_entity_by_name(name=filer_name, entity_type="company",
+    filer_id = graph_writer._upsert_entity_by_name(name=filer_name, entity_type="company",
                                       cik=cik, source_id=source_id, register_name=True,
                                       country=fetch_filer_country(cik),
                                       headquarters=fetch_filer_headquarters(cik),
@@ -1025,14 +1029,14 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
         subject_name = (h.get("subject_name") or "").strip()
         if not subject_name:
             continue
-        subject_id = runner._upsert_entity_by_name(
+        subject_id = graph_writer._upsert_entity_by_name(
             name=subject_name, entity_type="company", cik=h.get("subject_cik"),
             source_id=source_id,
             country=fetch_filer_country(h["subject_cik"]) if h.get("subject_cik") else None,
             headquarters=fetch_filer_headquarters(h["subject_cik"]) if h.get("subject_cik") else None,
             website=fetch_filer_website(h["subject_cik"]) if h.get("subject_cik") else None)
         runner_sec._record_sec_industry(subject_id, h.get("subject_cik"), source_id)
-        runner._upsert_owns_sec(
+        sec_writer._upsert_owns_sec(
             owner_id=filer_id, owned_id=subject_id, source_id=source_id,
             read_from=h.get("read_from"),  # XML `field` or old cover `form` (item 44)
             ownership_type=h.get("ownership_type", "unknown"), file_date=h.get("file_date"),
@@ -1069,7 +1073,7 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
     if succeeds_cik:
         pred_name = fetch_filer_name(succeeds_cik)
         if pred_name:
-            pred_id = runner._upsert_entity_by_name(name=pred_name, entity_type="company",
+            pred_id = graph_writer._upsert_entity_by_name(name=pred_name, entity_type="company",
                                              cik=succeeds_cik, source_id=source_id)
             runner._upsert_succession(pred_id, filer_id, source_id,
                                credibility_score=runner.SEC_EDGAR_CREDIBILITY)

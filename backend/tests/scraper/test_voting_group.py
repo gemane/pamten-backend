@@ -7,10 +7,7 @@ vote it. Getting the group's *identity* right is the whole difficulty: the filer
 changes between amendments, and the roster changes as parties join and leave, so
 neither can be an exact key.
 """
-from app.scraper.runner import (
-    _is_control_filing, _member_key, _same_member, _roster_overlap, _rosters_match,
-    _split_member_key,
-)
+from app.scraper.sec_writer import _is_control_filing, _member_key, _same_member, _roster_overlap, _rosters_match, _split_member_key
 
 
 def _roster(*parties):

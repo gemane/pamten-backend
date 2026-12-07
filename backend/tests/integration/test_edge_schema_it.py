@@ -246,7 +246,7 @@ def test_a_reconfirmed_sec_edge_recovers_from_stale(graph):
     # `_upsert_owns_sec` refreshed the edge but never cleared `stale`; its
     # Wikidata sibling does, with a comment explaining why. A re-confirmed
     # register edge stayed dimmed forever.
-    from app.scraper.runner import _upsert_owns_sec
+    from app.scraper.sec_writer import _upsert_owns_sec
     graph.run_command(
         "MATCH (a {id:'dead'}), (b {id:'target'}) CREATE (a)-[:OWNS "
         "{source_id:'src-sec', stale:true, stake_percent:5.0}]->(b)")

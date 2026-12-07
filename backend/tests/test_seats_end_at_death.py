@@ -93,7 +93,7 @@ class TestTheWritersApplyIt:
     def test_the_person_writer_applies_it_when_a_death_date_arrives(self):
         from app.scraper import runner
         session, ctx = _session()
-        with patch("app.scraper.runner.db.get_session", ctx), patch.object(runner, "record_claim", create=True), \
+        with patch("app.scraper.runner.db.get_session", ctx), patch.object(claims, "record_claim", create=True), \
              patch.object(runner, "end_seats_at_death") as rule:
             pid = runner._upsert_person("Paul Allen", None, None, "Q1", death_date="2018-10-15")
             assert rule.call_args.args == (pid,)

@@ -193,6 +193,6 @@ class TestOpenCorporates:
         with patch("app.scraper.open_corporates.scrape_company",
                    return_value={"name": "ALPHABET GMBH", "jurisdiction_code": "de"}), \
              patch("app.scraper.runner._ensure_source", return_value="s1"), \
-             patch("app.scraper.runner._upsert_entity_by_name", return_value="e1"):
+             patch("app.scraper.graph_writer._upsert_entity_by_name", return_value="e1"):
             out = runner_oc.run_scrape_open_corporates("Alphabet", country="DE")
         assert out["status"] != "country_mismatch"

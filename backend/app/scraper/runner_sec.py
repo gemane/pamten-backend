@@ -15,6 +15,14 @@ from datetime import datetime, timezone
 
 from app.scraper import runner
 from app.scraper.sec_insiders import holding_source
+from app.scraper import mapper
+from app.scraper import graph_writer
+from app.scraper import country_match
+from app import stake_history
+from app import industry
+from app.scraper import sec_writer
+from app.scraper import edge_schema
+from app.scraper import sec_13dg_text
 
 
 def group_ownership_type(bloc_pct: float | None, filed_type: str | None) -> str:
@@ -26,7 +34,7 @@ def group_ownership_type(bloc_pct: float | None, filed_type: str | None) -> str:
     Embraer's 81.9 % of Eve 'controlling', Fairmount's 19.99 % of Jade
     'controlling'. With no bloc figure the filing's type stays."""
     if bloc_pct is not None:
-        return runner.derive_ownership_type(bloc_pct)
+        return mapper.derive_ownership_type(bloc_pct)
     return filed_type or "unknown"
 
 
@@ -51,7 +59,7 @@ def _stamp_found_cik(person_id: str, cik: str) -> str:
     if _vertex_holding_cik(cik):
         return person_id
     with runner.db.get_session() as session:
-        return runner._stamp_person_cik(session, person_id, cik)
+        return graph_writer._stamp_person_cik(session, person_id, cik)
 
 
 def _holder_of_found_cik(person_id: str, cik: str) -> str | None:
@@ -88,8 +96,8 @@ def _is_individual(name: str, stated: bool | None, cik: str | None) -> bool:
     same id (findings item 21)."""
     if stated is None:
         held = _vertex_holding_cik(cik)
-        stated = held == "Person" if held else runner.is_person_name(name)
-    return bool(stated) and not runner.has_entity_suffix(name)
+        stated = held == "Person" if held else mapper.is_person_name(name)
+    return bool(stated) and not mapper.has_entity_suffix(name)
 
 
 def _find_person(full_name: str, sec_cik: str | None = None) -> str | None:
@@ -266,16 +274,16 @@ def _scrape_sec_edgar(company_name: str, country: str | None) -> dict:
     # and is cached, so this costs nothing — and it settles the country question
     # before the first write.
     filer_country = fetch_filer_country(data["cik"]) if data.get("cik") else None
-    if not runner.matches_requested(filer_country, country):
+    if not country_match.matches_requested(filer_country, country):
         runner.log.info("SEC EDGAR: %r is registered in %s, not %s — skipping",
                  data["name"], filer_country, country)
-        return runner.country_mismatch(company_name, filer_country, country)
+        return country_match.country_mismatch(company_name, filer_country, country)
     _confirm_stored_lei(stored, data)
 
     # One statement per claim per run: a holder's 13D/G figure and then their
     # Form 4 figure go into the one claim, and only the last is the answer —
     # without this every run recorded a stake flap (app.stake_history).
-    with runner.one_statement_per_run():
+    with stake_history.one_statement_per_run():
         return _write_sec_edgar(company_name, data, filer_country)
 
 
@@ -420,7 +428,7 @@ def _record_sec_industry(entity_id: str, cik: str | None, source_id: str) -> Non
     from app.scraper.sec_filer import fetch_filer_sic
     sic = fetch_filer_sic(cik)
     if sic:
-        runner.industry.record(entity_id, "us-sic", sic[0], sic[1], source_id=source_id,
+        industry.record(entity_id, "us-sic", sic[0], sic[1], source_id=source_id,
                         source_url=f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={cik}",
                         source_date=datetime.now(timezone.utc).date().isoformat())
 
@@ -444,11 +452,11 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                                        filing.get("investor_cik"))
 
         if is_individual:
-            investor_node_id = runner._upsert_person_by_name(investor_name, source_id=source_id,
+            investor_node_id = graph_writer._upsert_person_by_name(investor_name, source_id=source_id,
                                                       sec_cik=filing.get("investor_cik"))
             scraped.append({"type": "person", "name": investor_name, "role": "investor"})
         else:
-            investor_node_id = runner._upsert_entity_by_name(
+            investor_node_id = graph_writer._upsert_entity_by_name(
                 name=investor_name,
                 entity_type="company",
                 cik=filing.get("investor_cik"),
@@ -464,43 +472,43 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
         # is an asset manager aggregating across its own subsidiaries (State
         # Street, Morgan Stanley), which is not a governance bloc at all.
         members = filing.get("group_members") or []
-        if members and runner._is_control_filing(filing.get("form_type")):
+        if members and sec_writer._is_control_filing(filing.get("form_type")):
             # A voting pact or a joint filing (findings item 103, the user's
             # choice of 2026-11-11): a statement naming an agreement over the
             # votes is a "Voting group"; every other joint 13D is one holder
             # with its affiliates filing together — Berkshire, Buffett, National
             # Indemnity, GEICO on DaVita — a "Joint filing".
             pact = bool(filing.get("voting_pact"))
-            roster = [runner._member_key(investor_name, filing.get("investor_cik"))]
-            roster += [runner._member_key(m["name"], m.get("cik")) for m in members]
-            group_id = runner._upsert_voting_group(
+            roster = [sec_writer._member_key(investor_name, filing.get("investor_cik"))]
+            roster += [sec_writer._member_key(m["name"], m.get("cik")) for m in members]
+            group_id = sec_writer._upsert_voting_group(
                 subject_id=target_id, subject_name=target_name, roster=roster,
-                source_id=source_id, kind=runner.VOTING_PACT if pact else runner.JOINT_FILING, filer=investor_name)
+                source_id=source_id, kind=sec_writer.VOTING_PACT if pact else sec_writer.JOINT_FILING, filer=investor_name)
 
             # The filer joins as a member like everybody else; it gets no edge
             # of its own, or the company would list both it and the group.
-            runner._upsert_group_membership(investor_node_id, group_id,
+            sec_writer._upsert_group_membership(investor_node_id, group_id,
                                      "Person" if is_individual else "Entity", source_id)
             joined = {investor_node_id}
             for m in members:
-                m_individual = _is_individual(m["name"], runner._individual_by_code(m.get("type_code")),
+                m_individual = _is_individual(m["name"], sec_13dg_text._individual_by_code(m.get("type_code")),
                                               m.get("cik"))
                 if m_individual:
-                    mid = runner._upsert_person_by_name(m["name"], source_id=source_id,
+                    mid = graph_writer._upsert_person_by_name(m["name"], source_id=source_id,
                                                 sec_cik=m.get("cik"))
                     scraped.append({"type": "person", "name": m["name"], "role": "group member"})
                 else:
-                    mid = runner._upsert_entity_by_name(name=m["name"], entity_type="company",
+                    mid = graph_writer._upsert_entity_by_name(name=m["name"], entity_type="company",
                                                  cik=m.get("cik"), source_id=source_id)
                     scraped.append({"type": "entity", "name": m["name"], "role": "group member"})
-                runner._upsert_group_membership(mid, group_id,
+                sec_writer._upsert_group_membership(mid, group_id,
                                          "Person" if m_individual else "Entity", source_id)
                 joined.add(mid)
             # the roster is this filing's now: who it no longer names has left
-            runner._prune_group_membership(group_id, joined)
+            sec_writer._prune_group_membership(group_id, joined)
 
             bloc = filing.get("voting_power_pct") or filing.get("stake_percent")
-            runner._upsert_owns_sec(
+            sec_writer._upsert_owns_sec(
                 owner_id=group_id, owned_id=target_id, source_id=source_id,
                 owner_label="VotingGroup",
                 read_from=filing.get("read_from"),
@@ -532,13 +540,13 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             # own, so a member's genuine holding is untouched.
             _keep_cover_cusip(target_id, filing.get("issuer_cusip"), owner_id=group_id,
                               source_url=filing.get("source_url"))
-            runner._retire_superseded_bloc_edge(investor_node_id, target_id, source_id,
+            sec_writer._retire_superseded_bloc_edge(investor_node_id, target_id, source_id,
                                          "Person" if is_individual else "Entity")
             runner.log.info("SEC EDGAR: wrote voting group of %d over %r (filed by %r)",
                      len(roster), target_name, investor_name)
             continue
 
-        runner._upsert_owns_sec(
+        sec_writer._upsert_owns_sec(
             owner_id=investor_node_id,
             owned_id=target_id,
             source_id=source_id,
@@ -589,7 +597,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     scraped: list[dict] = []
 
     # Upsert the target company
-    target_id = runner._upsert_entity_by_name(
+    target_id = graph_writer._upsert_entity_by_name(
         name=data["name"],
         entity_type="company",
         cik=data.get("cik"),
@@ -633,7 +641,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
         subject_name = (holding.get("subject_name") or "").strip()
         if not subject_name:
             continue
-        subject_id = runner._upsert_entity_by_name(
+        subject_id = graph_writer._upsert_entity_by_name(
             name=subject_name,
             entity_type="company",
             cik=holding.get("subject_cik"),
@@ -642,7 +650,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
         scraped.append({"type": "entity", "name": subject_name, "role": "holding"})
         if subject_id:
             held_subjects.append(subject_id)
-        runner._upsert_owns_sec(
+        sec_writer._upsert_owns_sec(
             owner_id=target_id,
             owned_id=subject_id,
             source_id=source_id,
@@ -741,19 +749,19 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
         # holding as an entity owner; never mint a Person or a director role for
         # a company. (The role writers below assume a natural person.) A CIK an
         # Entity already holds is a company too, whatever the name looks like.
-        if runner.has_entity_suffix(name) or _vertex_holding_cik(exec_rec.get("person_cik")) == "Entity":
+        if mapper.has_entity_suffix(name) or _vertex_holding_cik(exec_rec.get("person_cik")) == "Entity":
             shares = exec_rec.get("shares_owned")
             if shares and shares > 0:
-                ent_id = runner._upsert_entity_by_name(name=name, entity_type="company",
+                ent_id = graph_writer._upsert_entity_by_name(name=name, entity_type="company",
                                                 cik=exec_rec.get("person_cik"),
                                                 source_id=source_id)
-                if runner.stated_by_13dg(ent_id, target_id, source_id):
+                if sec_writer.stated_by_13dg(ent_id, target_id, source_id):
                     _note_form4_yields(scraped, name, data["name"])
                     continue
                 stake = exec_rec.get("stake_percent")
-                runner._upsert_owns_sec(
+                sec_writer._upsert_owns_sec(
                     owner_id=ent_id, owned_id=target_id, source_id=source_id,
-                    ownership_type=(runner.derive_ownership_type(stake) if stake is not None
+                    ownership_type=(mapper.derive_ownership_type(stake) if stake is not None
                                     else "minority"),
                     file_date=holding_source(exec_rec)[1], stake_percent=stake,
                     # the class the count is of, and the count of THAT class it
@@ -782,33 +790,33 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             if not exec_rec.get("until"):
                 continue
             person_id = _find_person(name, sec_cik=exec_rec.get("person_cik"))
-            closed = runner._close_role_sec(person_id, target_id, exec_rec["until"], role=role,
+            closed = sec_writer._close_role_sec(person_id, target_id, exec_rec["until"], role=role,
                                      source_id=source_id,
                                      source_url=exec_rec.get("source_url"),
                                      source_date=exec_rec.get("source_date"),
-                                     filing_type=runner.form_label(exec_rec.get("document_type")),
+                                     filing_type=sec_writer.form_label(exec_rec.get("document_type")),
                                      read_from=runner.READ_FIELD) if person_id else 0
             if not closed:
-                person_id = person_id or runner._upsert_person_by_name(name, source_id=source_id,
+                person_id = person_id or graph_writer._upsert_person_by_name(name, source_id=source_id,
                                                                 sec_cik=exec_rec.get("person_cik"))
-                runner._upsert_role_sec(person_id, target_id, role, source_id,
+                sec_writer._upsert_role_sec(person_id, target_id, role, source_id,
                                  source_url=exec_rec.get("source_url"),
                                  source_date=exec_rec.get("source_date"),
                                  since=exec_rec.get("since"), until=exec_rec["until"],
-                                 filing_type=runner.form_label(exec_rec.get("document_type")),
+                                 filing_type=sec_writer.form_label(exec_rec.get("document_type")),
                                  read_from=runner.READ_FIELD)
             scraped.append({"type": "person", "name": name, "role": f"former {role}"})
             runner.log.info("SEC EDGAR: %s HAS_ROLE %r → %r (%s, until %s)", "closed" if closed else "wrote closed",
                      name, data["name"], role, exec_rec["until"])
             continue
 
-        person_id = runner._upsert_person_by_name(name, source_id=source_id,
+        person_id = graph_writer._upsert_person_by_name(name, source_id=source_id,
                                            sec_cik=exec_rec.get("person_cik"))
-        runner._upsert_role_sec(person_id, target_id, role, source_id,
+        sec_writer._upsert_role_sec(person_id, target_id, role, source_id,
                          source_url=exec_rec.get("source_url"),
                          source_date=exec_rec.get("source_date"),
                          since=exec_rec.get("since"),
-                         filing_type=runner.form_label(exec_rec.get("document_type")),
+                         filing_type=sec_writer.form_label(exec_rec.get("document_type")),
                          read_from=runner.READ_FIELD)
         role_holders[name] = person_id
         scraped.append({"type": "person", "name": name, "role": role})
@@ -820,15 +828,15 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
         # shares outstanding were readable; else it's a minority holding.
         shares = exec_rec.get("shares_owned")
         if shares and shares > 0:
-            if runner.stated_by_13dg(person_id, target_id, source_id):
+            if sec_writer.stated_by_13dg(person_id, target_id, source_id):
                 _note_form4_yields(scraped, name, data["name"])
                 continue
             stake = exec_rec.get("stake_percent")
-            runner._upsert_owns_sec(
+            sec_writer._upsert_owns_sec(
                 owner_id=person_id,
                 owned_id=target_id,
                 source_id=source_id,
-                ownership_type=(runner.derive_ownership_type(stake) if stake is not None else "minority"),
+                ownership_type=(mapper.derive_ownership_type(stake) if stake is not None else "minority"),
                 # the filing that states the holding: an older one when the
                 # newest is a grant of units only (findings item 160)
                 file_date=holding_source(exec_rec)[1],
@@ -878,7 +886,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     if failed:
         runner.log.error("SEC EDGAR runner: %r is partial, lost to the network: %s",
                   company_name, ", ".join(failed))
-        runner.mark_scrape_incomplete(target_id, 0)
+        graph_writer.mark_scrape_incomplete(target_id, 0)
     elif target_id:
         runner.set_scrape_target(target_id, 0)
 
@@ -922,13 +930,13 @@ def _write_shared_vehicles(target_id: str, data: dict, source_id: str, scraped: 
         return
     known = {(v.get("name") or "").casefold(): v["id"] for v in _form4_vehicles(target_id)}
     for v in vehicles:
-        vid = runner._upsert_entity_by_name(name=v["name"], entity_type="company", source_id=source_id,
+        vid = graph_writer._upsert_entity_by_name(name=v["name"], entity_type="company", source_id=source_id,
                                      candidates=[known[k]] if (k := v["name"].casefold()) in known else None,
                                      by_name=False)
         stake = v.get("stake_percent")
-        runner._upsert_owns_sec(
+        sec_writer._upsert_owns_sec(
             owner_id=vid, owned_id=target_id, source_id=source_id,
-            ownership_type=(runner.derive_ownership_type(stake) if stake is not None else "minority"),
+            ownership_type=(mapper.derive_ownership_type(stake) if stake is not None else "minority"),
             file_date=v.get("source_date"), stake_percent=stake,
             shares=v.get("shares_owned") or v["shares"], share_class=v.get("share_class") or v.get("title"),
             shares_outstanding=v.get("shares_outstanding"), denominator_date=v.get("denominator_date"),
@@ -984,12 +992,12 @@ def _seat_holders_pass(target_id: str, cik: str | None, company_name: str, share
                 known.setdefault(r["name"], r["id"])
     if cik and known:
         for dep in fetch_departures(cik, list(known)):
-            closed = runner._close_role_sec(known[dep["name"]], target_id, dep["until"],
+            closed = sec_writer._close_role_sec(known[dep["name"]], target_id, dep["until"],
                                      role=dep.get("role"), source_id=source_id,
                                      source_url=dep.get("source_url"),
                                      source_date=dep.get("source_date"),
                                      filing_type="8-K",
-                                     read_from=runner.READ_NARRATIVE)  # Item 5.02's sentences
+                                     read_from=edge_schema.READ_NARRATIVE)  # Item 5.02's sentences
             if closed:
                 scraped.append({"type": "person", "name": dep["name"],
                                 "role": f"departed {dep.get('role') or ''}".strip()})
@@ -1016,13 +1024,13 @@ def _seat_holders_pass(target_id: str, cik: str | None, company_name: str, share
                 pid = _holder_of_found_cik(pid, holding["cik"])
                 if pid is None:          # a company's CIK: not this person's filing
                     continue
-            if runner.stated_by_13dg(pid, target_id, source_id):
+            if sec_writer.stated_by_13dg(pid, target_id, source_id):
                 _note_form4_yields(scraped, pname, company_name)
                 continue
             stake = holding.get("stake_percent")
-            runner._upsert_owns_sec(
+            sec_writer._upsert_owns_sec(
                 owner_id=pid, owned_id=target_id, source_id=source_id,
-                ownership_type=(runner.derive_ownership_type(stake) if stake is not None else "minority"),
+                ownership_type=(mapper.derive_ownership_type(stake) if stake is not None else "minority"),
                 file_date=holding.get("source_date"),
                 stake_percent=stake,
                 shares=holding.get("shares_owned"), share_class=holding.get("share_class"),

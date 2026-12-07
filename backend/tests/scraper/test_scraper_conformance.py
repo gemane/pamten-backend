@@ -102,7 +102,7 @@ class TestScraperSendsIdentifyingUserAgent:
 # ── Shared helpers for node/edge-writer conformance ──────────────────────────
 from contextlib import contextmanager           # noqa: E402
 from app.config import Settings, settings        # noqa: E402
-from app.scraper import bulk_import, runner, runner_oc, runner_sec  # noqa: E402
+from app.scraper import bulk_import, graph_writer, runner, runner_oc, runner_sec, sec_writer  # noqa: E402
 from app.scraper.sources import KNOWN_SOURCES    # noqa: E402
 
 
@@ -184,8 +184,8 @@ class TestScraperGating:
 EDGE_WRITERS = [
     ("wikidata OWNS",        "runner", lambda: runner._upsert_owns("o", "n", "s", source_url="u", source_date="d")),
     ("wikidata HAS_ROLE",    "runner", lambda: runner._upsert_role("p", "e", "CEO", "s", source_url="u")),
-    ("sec_edgar HAS_ROLE",   "runner", lambda: runner._upsert_role_sec("p", "e", "CEO", "s", source_url="u", source_date="d")),
-    ("sec_edgar OWNS",       "runner", lambda: runner._upsert_owns_sec("o", "n", "s", "minority", "2024-01-01", 5.0, source_url="u")),
+    ("sec_edgar HAS_ROLE",   "runner", lambda: sec_writer._upsert_role_sec("p", "e", "CEO", "s", source_url="u", source_date="d")),
+    ("sec_edgar OWNS",       "runner", lambda: sec_writer._upsert_owns_sec("o", "n", "s", "minority", "2024-01-01", 5.0, source_url="u")),
     ("open_corp HAS_ROLE",   "runner", lambda: runner_oc._upsert_role_oc("p", "e", "Director", None, None, "s", source_url="u")),
 ]
 
@@ -271,7 +271,7 @@ class TestMinimumFields:
 
     def test_bare_person_captures_at_least_a_name(self):
         # SEC/OC officers arrive as a name only — the floor is still a full_name.
-        q = _create_query("runner", lambda: runner._upsert_person_by_name("Jane Doe"))
+        q = _create_query("runner", lambda: graph_writer._upsert_person_by_name("Jane Doe"))
         assert "full_name:" in q
 
 

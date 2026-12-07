@@ -9,16 +9,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.scraper.gleif_incremental import (
-    _PUBLISH_FMT,
-    _entity_status,
-    _registration_status,
-    _rr_delta_relationship,
-    choose_catchup_interval,
-    download_deltas,
-    downloaded_deltas,
-    fetch_publish_metadata,
-)
+from app.scraper.gleif_incremental import _PUBLISH_FMT, _rr_delta_relationship, choose_catchup_interval, download_deltas, downloaded_deltas, fetch_publish_metadata
+from app.scraper.gleif_lei_cdf import _entity_status, _registration_status
 
 
 def _rr(rtype, child, parent, status="ACTIVE", end_date=None, rr_status=None, amount=None,

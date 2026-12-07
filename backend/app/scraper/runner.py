@@ -26,48 +26,27 @@ from app.config import settings
 from app.database import db
 from app.entity_resolution import resolve_entity_id
 from app.merged_ids import resolve_current_id
-from app import industry  # noqa: F401
-from app.claims import record_claim, KIND_ROLE  # noqa: F401
-from app.stake_history import one_statement_per_run  # noqa: F401
 from app.scraper.wikidata import (classify_candidates, search_by_statement, search_entity,
                                   search_entity_in_country, fetch_company_data, pick_candidate)
 from app.scraper.sources import KNOWN_SOURCES
-from app.scraper.mapper import infer_entity_type, parse_full_name, is_person_name, normalize_entity_name, derive_ownership_type, is_nominee_name, has_entity_suffix, normalize_cik, strip_edgar_tag  # noqa: F401
+from app.scraper.mapper import infer_entity_type, parse_full_name, normalize_entity_name, is_nominee_name, normalize_cik, strip_edgar_tag
 from app.scraper.sources import get_source_enabled
 from app.scraper.graph_writer import (
-    _record_edge_parties, _record_touched, _record_touched_entity, _stamp_person_cik, _with_autodedup,  # noqa: F401
-    mark_scrape_incomplete,  # noqa: F401
+    _record_touched, _record_touched_entity, _with_autodedup,
     mark_source_lost,
     set_scrape_target,
-    # The shared write layer lives in graph_writer now (the module split the
-    # multi-scraper refactor deferred); re-exported here so existing imports and
-    # test patch targets — `app.scraper.runner._upsert_owns` and friends — keep
-    # working unchanged.
-    _ensure_source, _merge_aliases, _now_iso, _same_seat,            # noqa: F401
-    _person_search_text, _relabel_if_more_credible,                   # noqa: F401
-    _upsert_entity_by_name, _upsert_person_by_name,                  # noqa: F401
-    _upsert_owns, _upsert_role, _upsert_succession,                  # noqa: F401
-)
-from app.scraper.sec_writer import (
-    VOTING_GROUP_TYPE,                                                           # noqa: F401
-    _individual_by_code, _is_control_filing, _member_key,                        # noqa: F401
-    _retire_superseded_bloc_edge, _roster_overlap, _rosters_match,               # noqa: F401
-    _same_member, _split_member_key,                                             # noqa: F401
-    _upsert_group_membership, _upsert_owns_sec,                                  # noqa: F401
-    _upsert_role_sec, _upsert_voting_group, VOTING_PACT, JOINT_FILING, _prune_group_membership, _close_role_sec, form_label,                          # noqa: F401
-    stated_by_13dg,                                                              # noqa: F401
-    write_acquisition_sec,                                                       # noqa: F401
+    # The shared write layer lives in graph_writer; these are the names this
+    # module calls itself. Anything else is imported from where it is defined.
+    _ensure_source, _now_iso, _person_search_text, _upsert_owns, _upsert_role, _upsert_succession,
 )
 from app.scraper.scraper_registry import ScraperSpec, register, registered
 from app.field_twins import merge_nationalities
-from app.roles import combined_start, end_seats_at_death  # noqa: F401
+from app.roles import end_seats_at_death
 from app.dissolution import end_at_dissolution
 from app.node_ids import key_on_learning, mint_node_id
 from app import addresses
 
-from app.scraper.edge_schema import (READ_FIELD, READ_LAYOUT, READ_NARRATIVE, READ_TABLE,  # noqa: F401
-                                     weakest_reading)  # noqa: F401
-from app.scraper.country_match import matches_requested, country_mismatch  # noqa: F401
+from app.scraper.edge_schema import READ_FIELD
 from app.scraper.geocode import geocode_address
 
 #: a registered pin geocoded from a stated address: fill-only, its own parameter names

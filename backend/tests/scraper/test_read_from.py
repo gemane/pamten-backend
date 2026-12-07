@@ -14,6 +14,7 @@ from app.scraper.edge_schema import (READ_FIELD, READ_FORM, READ_GRADES, READ_LA
                                      READ_PROSE, READ_TABLE, read_rank, weakest_reading)
 from app.scraper.owns_merge import ANSWER_FIELDS, answer_rank, outranks
 from app.scraper.sec_ex21 import parse_exhibit
+from app.scraper import edge_schema
 
 FX = Path(__file__).parent / "fixtures"
 
@@ -149,7 +150,7 @@ class TestWhatTheOtherTextReadersStamp:
     def test_an_8k_departure_is_a_narrative_reading(self):
         # pinned in test_runner (the 8-K close's kwargs); here the import
         from app.scraper import runner
-        assert runner.READ_NARRATIVE == "narrative"
+        assert edge_schema.READ_NARRATIVE == "narrative"
         assert not hasattr(runner, "READ_PROSE"), "no SEC writer in runner grades anything prose"
 
     def test_a_parent_column_is_still_a_table_reading(self):

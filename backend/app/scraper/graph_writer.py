@@ -8,8 +8,8 @@ the persons/entities it creates or updates and, on completion, runs the scoped
 high-confidence auto-merge over just those, never a full-DB scan — and, since the
 module split, the **shared write layer itself**: `_ensure_source` and the
 entity/person/owns/role/succession upserts every source calls. SEC-form-specific
-writers live in `sec_writer.py`; orchestration stays in `runner.py`, which
-re-exports these names for compatibility.
+writers live in `sec_writer.py`; orchestration stays in `runner.py`. A caller
+imports a name from the module that defines it; a test patches it there.
 """
 import contextvars
 import functools
@@ -308,9 +308,8 @@ def _with_autodedup(fn):
 
 # ── The shared write layer ────────────────────────────────────────────────────
 # Moved here from runner.py as this module's own docstring promised since
-# Phase 1: the entity/person/owns/role upserts every scraper shares. Their
-# behaviour is unchanged; runner re-exports the names so existing imports and
-# test patch targets keep working.
+# Phase 1: the entity/person/owns/role upserts every scraper shares. A caller
+# reaches them as `graph_writer.<name>`, and a test patches them here.
 
 def _now_iso() -> str:
     """UTC timestamp for last_scraped_at provenance."""

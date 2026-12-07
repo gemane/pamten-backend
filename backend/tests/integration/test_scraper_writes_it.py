@@ -97,7 +97,7 @@ def test_wikidata_writes_no_address_and_no_type(it_db):
 # ── SEC must not adopt a company whose name is merely a prefix ────────────────
 
 def test_sec_does_not_attach_to_a_prefix_named_company(it_db):
-    from app.scraper.runner import _upsert_entity_by_name
+    from app.scraper.graph_writer import _upsert_entity_by_name
 
     it_db.run_command(
         "CREATE (e:Entity {id:'lei:FR', name:'ALPHA', name_normalized:'alpha', "
@@ -113,7 +113,7 @@ def test_sec_does_not_attach_to_a_prefix_named_company(it_db):
 def test_sec_still_matches_a_genuine_truncated_name(it_db):
     # The fallback exists for EDGAR's shortened filer names; a prefix ending on a
     # word boundary is still a match.
-    from app.scraper.runner import _upsert_entity_by_name
+    from app.scraper.graph_writer import _upsert_entity_by_name
 
     it_db.run_command(
         "CREATE (e:Entity {id:'ent-apple', name:'Apple', name_normalized:'apple', "
@@ -122,7 +122,7 @@ def test_sec_still_matches_a_genuine_truncated_name(it_db):
 
 
 def test_sec_will_not_hijack_a_node_holding_another_filers_cik(it_db):
-    from app.scraper.runner import _upsert_entity_by_name
+    from app.scraper.graph_writer import _upsert_entity_by_name
 
     it_db.run_command(
         "CREATE (e:Entity {id:'ent-other', name:'Apple', name_normalized:'apple', "

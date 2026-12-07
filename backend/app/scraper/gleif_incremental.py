@@ -38,8 +38,8 @@ from app.db.paging import iter_id_pages
 from app.db.arcadedb import run_command, run_sql
 from app.claims import KIND_OWNS, record_claim
 from app.scraper.bulk_import import _BatchWriter, _now_iso, _ProgressBar, _ProgressStream
-from app.scraper.gleif_lei_cdf import (  # noqa: F401 — the status readers are re-exported
-    _entity_props, _entity_status, _registration_status, hold_end_of_live_filer, joined_filers,
+from app.scraper.gleif_lei_cdf import (
+    _entity_props, hold_end_of_live_filer, joined_filers,
     not_an_entity)
 from app.scraper.gleif_rr import (
     _CONSOLIDATION, NOT_A_STATEMENT, UNMAINTAINED_STATUSES, _node_lei, _record_date,

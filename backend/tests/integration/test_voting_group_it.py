@@ -29,7 +29,7 @@ def graph(it_db):
 
 
 def _roster(*parties):
-    from app.scraper.runner import _member_key
+    from app.scraper.sec_writer import _member_key
     return [_member_key(n, c) for n, c in parties]
 
 
@@ -40,7 +40,7 @@ ABI_ROSTER = (("BRC S.a R.L.", "1301486"), ("Stichting Anheuser-Busch InBev", No
 
 class TestGroupNodeIdentity:
     def test_a_group_is_created_once(self, graph):
-        from app.scraper.runner import _upsert_voting_group
+        from app.scraper.sec_writer import _upsert_voting_group
         gid = _upsert_voting_group("abi", "Anheuser-Busch InBev", _roster(*ABI_ROSTER), "sec")
         rows = graph.run_command(
             "MATCH (g:VotingGroup) "
@@ -54,7 +54,7 @@ class TestGroupNodeIdentity:
     def test_a_later_amendment_updates_rather_than_duplicates(self, graph):
         # The group's OWNS edge is what scopes the search to this subject, so it
         # has to exist before the second call can find the first node.
-        from app.scraper.runner import _upsert_voting_group, _upsert_owns_sec
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
         first = _upsert_voting_group("abi", "Anheuser-Busch InBev", _roster(*ABI_ROSTER), "sec")
         _upsert_owns_sec(first, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup",
                          voting_power_pct=52.3)
@@ -66,7 +66,7 @@ class TestGroupNodeIdentity:
             "MATCH (g:VotingGroup) RETURN g.id AS id")) == 1
 
     def test_the_roster_is_replaced_by_the_newer_one(self, graph):
-        from app.scraper.runner import _upsert_voting_group, _upsert_owns_sec
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         _upsert_owns_sec(gid, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup",
                          voting_power_pct=52.3)
@@ -80,7 +80,7 @@ class TestGroupNodeIdentity:
         # name. But `name_normalized` is what `resolve_entity_id` matches on, so
         # if the label were normalised straight into it, one company's bloc could
         # resolve onto another's.
-        from app.scraper.runner import _upsert_voting_group, _upsert_owns_sec
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
         graph.run_command("CREATE (e:Entity {id:'other', name:'Other Co', type:'company'})")
         a = _upsert_voting_group("abi", "Anheuser-Busch InBev", _roster(*ABI_ROSTER), "sec")
         _upsert_owns_sec(a, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup", voting_power_pct=52.3)
@@ -99,7 +99,7 @@ class TestGroupNodeIdentity:
     def test_a_second_bloc_over_one_company_is_its_own_node(self, graph):
         # AB InBev genuinely has two: the families' pact and the Altria voting
         # agreement, overlapping only on the Stichting.
-        from app.scraper.runner import _upsert_voting_group, _upsert_owns_sec
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
         first = _upsert_voting_group("abi", "Anheuser-Busch InBev", _roster(*ABI_ROSTER), "sec")
         _upsert_owns_sec(first, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup",
                          voting_power_pct=52.3)
@@ -113,7 +113,7 @@ class TestGroupNodeIdentity:
         assert names == ["Voting group · 3 parties", "Voting group · 5 parties"]
 
     def test_the_same_roster_over_another_company_is_another_group(self, graph):
-        from app.scraper.runner import _upsert_voting_group, _upsert_owns_sec
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
         graph.run_command("CREATE (e:Entity {id:'other', name:'Other Co', type:'company'})")
         a = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         _upsert_owns_sec(a, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup", voting_power_pct=52.3)
@@ -125,7 +125,7 @@ class TestMembershipLeavesMembersAlone:
     def test_an_existing_member_keeps_its_own_edges_and_type(self, graph):
         # The Stichting arrived from Wikidata as a nonprofit with its own OWNS
         # edge. Joining a group must add a link and change nothing else.
-        from app.scraper.runner import _upsert_voting_group, _upsert_group_membership
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         _upsert_group_membership("stichting", gid, "Entity", "sec")
 
@@ -138,7 +138,7 @@ class TestMembershipLeavesMembersAlone:
         assert [r["s"] for r in owns] == ["wd"], "the Wikidata edge was disturbed"
 
     def test_membership_is_not_ownership(self, graph):
-        from app.scraper.runner import _upsert_voting_group, _upsert_group_membership
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         _upsert_group_membership("stichting", gid, "Entity", "sec")
         rows = graph.run_command(
@@ -149,7 +149,7 @@ class TestMembershipLeavesMembersAlone:
             "MATCH (a {id:'stichting'})-[r:OWNS]->(g {id:$g}) RETURN r", {"g": gid}) == []
 
     def test_joining_twice_makes_one_edge(self, graph):
-        from app.scraper.runner import _upsert_voting_group, _upsert_group_membership
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         for _ in range(2):
             _upsert_group_membership("stichting", gid, "Entity", "sec")
@@ -164,8 +164,8 @@ class TestTheProfileShowsTheParties:
     empty, which is how it shipped the first time."""
 
     def test_the_parties_come_back_on_the_profile(self, graph):
-        from app.scraper.runner import (_upsert_voting_group, _upsert_group_membership,
-                                        _upsert_person_by_name)
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership
+        from app.scraper.graph_writer import _upsert_person_by_name
         from app.routers.search import get_full_profile
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         _upsert_group_membership("stichting", gid, "Entity", "sec")
@@ -183,8 +183,8 @@ class TestTheProfileShowsTheParties:
         # A bloc's members are as often people as companies — AB InBev's
         # includes Lemann, Sicupira and Telles — and the person profile is a
         # separate endpoint that knew nothing about groups.
-        from app.scraper.runner import (_upsert_voting_group, _upsert_group_membership,
-                                        _upsert_person_by_name)
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership
+        from app.scraper.graph_writer import _upsert_person_by_name
         from app.routers.search import get_person_profile
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         pid = _upsert_person_by_name("Jorge Paulo Lemann", source_id="sec")
@@ -198,7 +198,7 @@ class TestTheProfileShowsTheParties:
         group's edge, so the graph drew the group as a dead end. The group's
         current holding comes with it — voting power, no stake — and an ended
         one does not."""
-        from app.scraper.runner import _upsert_voting_group, _upsert_group_membership, _upsert_owns_sec
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership, _upsert_owns_sec
         from app.routers.search import get_full_profile
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         _upsert_owns_sec(gid, "abi", "sec", "unknown", "2025-02-07", None, owner_label="VotingGroup",
@@ -213,7 +213,7 @@ class TestTheProfileShowsTheParties:
                 for h in g["holds"]] == [("abi", 52.3, None)]
 
     def test_a_person_in_no_group_gets_an_empty_list(self, graph):
-        from app.scraper.runner import _upsert_person_by_name
+        from app.scraper.graph_writer import _upsert_person_by_name
         from app.routers.search import get_person_profile
         pid = _upsert_person_by_name("Nobody Special", source_id="sec")
         assert get_person_profile(pid)["voting_groups"] == []
@@ -230,7 +230,7 @@ class TestTheProfileShowsTheParties:
     def test_only_membership_edges_count(self, graph):
         # RELATED_TO also carries 'affiliate', which _upsert_affiliate writes for
         # 13F fund groups. An affiliate is not a party to the agreement.
-        from app.scraper.runner import _upsert_voting_group, _upsert_group_membership
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership
         from app.routers.search import get_full_profile
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         _upsert_group_membership("stichting", gid, "Entity", "sec")
@@ -247,7 +247,7 @@ def test_the_counts_behind_a_stake_are_stored(graph):
     """The arithmetic should be visible on the edge, not only its result — a
     percentage cannot be rechecked, or recomputed against a newer denominator,
     from the quotient alone."""
-    from app.scraper.runner import _upsert_owns_sec
+    from app.scraper.sec_writer import _upsert_owns_sec
     from app.database import db as _db
 
     graph.run_command("CREATE (e:Entity {id:'altria', name:'Altria', type:'company'})")
@@ -264,7 +264,7 @@ def test_the_counts_behind_a_stake_are_stored(graph):
 def test_a_count_survives_a_rescrape_that_omits_it(graph):
     # COALESCE, not overwrite: a later filing that states no count must not
     # erase one an earlier filing gave.
-    from app.scraper.runner import _upsert_owns_sec
+    from app.scraper.sec_writer import _upsert_owns_sec
     from app.database import db as _db
     graph.run_command("CREATE (e:Entity {id:'altria', name:'Altria', type:'company'})")
     _upsert_owns_sec("altria", "abi", "sec", "minority", "2025-01-01", 8.0,
@@ -283,7 +283,7 @@ def test_a_count_survives_a_rescrape_that_omits_it(graph):
 def test_the_group_edge_carries_the_blocs_count(graph):
     """The one place a bloc's number is not repeated by nine parties: on the
     group's own edge it is the group's, once."""
-    from app.scraper.runner import _upsert_voting_group, _upsert_owns_sec
+    from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
     from app.database import db as _db
     gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
     _upsert_owns_sec(gid, "abi", "sec", "unknown", "2025-02-07", None, owner_label="VotingGroup",
@@ -302,7 +302,7 @@ def test_the_bloc_does_not_enter_the_disclosed_total(graph):
     # The reason the group's OWNS edge carries a null stake: its members hold the
     # shares individually, and adding a bloc percentage to theirs would put the
     # company over 100% of itself — the bug this whole line of work started from.
-    from app.scraper.runner import _upsert_voting_group, _upsert_owns_sec
+    from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
     from app.routers.search import get_full_profile
 
     gid = _upsert_voting_group("abi", "Anheuser-Busch InBev", _roster(*ABI_ROSTER), "sec")
@@ -595,7 +595,7 @@ class TestAMergeDoesNotLoseMembership:
         return _migrate_entity_edges(dead, keep)
 
     def test_membership_follows_the_surviving_node(self, graph):
-        from app.scraper.runner import _upsert_voting_group, _upsert_group_membership
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         graph.run_command("CREATE (e:Entity {id:'dupe', name:'Stichting (dupe)'})")
         _upsert_group_membership("dupe", gid, "Entity", "sec")
@@ -609,7 +609,7 @@ class TestAMergeDoesNotLoseMembership:
     def test_the_direction_is_preserved(self, graph):
         # A member points AT its group. Reversing it would make the group a
         # member of itself.
-        from app.scraper.runner import _upsert_voting_group, _upsert_group_membership
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         graph.run_command("CREATE (e:Entity {id:'dupe', name:'Dupe'})")
         _upsert_group_membership("dupe", gid, "Entity", "sec")
@@ -619,7 +619,7 @@ class TestAMergeDoesNotLoseMembership:
             {"g": gid}) == []
 
     def test_an_edge_the_survivor_already_has_is_not_duplicated(self, graph):
-        from app.scraper.runner import _upsert_voting_group, _upsert_group_membership
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         graph.run_command("CREATE (e:Entity {id:'dupe', name:'Dupe'})")
         _upsert_group_membership("dupe", gid, "Entity", "sec")
@@ -634,7 +634,7 @@ def test_a_merge_keeps_the_share_counts(graph):
     """The docstring warns that an OWNS edge is RECREATED, so every property
     must be listed — and four added this week were not: share_class, shares,
     shares_outstanding and voting_shares would all have been dropped."""
-    from app.scraper.runner import _upsert_owns_sec
+    from app.scraper.sec_writer import _upsert_owns_sec
     from app.scraper.maintenance import _migrate_entity_edges
 
     graph.run_command("CREATE (e:Entity {id:'dead', name:'Old Altria'})")
@@ -662,8 +662,7 @@ class TestAGroupIsItsOwnVertexType:
     `type = voting_group` off it, the node kind it has always drawn."""
 
     def _group(self, graph):
-        from app.scraper.runner import (_upsert_voting_group, _upsert_group_membership,
-                                        _upsert_owns_sec)
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership, _upsert_owns_sec
         gid = _upsert_voting_group("abi", "Anheuser-Busch InBev", _roster(*ABI_ROSTER), "sec")
         _upsert_owns_sec(gid, "abi", "sec", "unknown", "2025-02-07", None, owner_label="VotingGroup",
                          voting_power_pct=52.3, source_url="https://sec.example.test/13d")

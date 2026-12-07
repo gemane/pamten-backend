@@ -10,6 +10,11 @@ it did while this code was part of runner.py (until 2026-11-25).
 """
 
 from app.scraper import runner
+from app.scraper import graph_writer
+from app import claims
+from app import roles
+from app.scraper import country_match
+from app.scraper import mapper
 
 
 # ── OpenCorporates helpers ────────────────────────────────────────────────────
@@ -23,16 +28,16 @@ def _upsert_role_oc(person_id: str, entity_id: str, role: str,
     source_date = the officer's start date, last_scraped_at = now (refreshed on
     re-scrape).
     """
-    runner._record_edge_parties(entity_id)
+    graph_writer._record_edge_parties(entity_id)
     now = runner._now_iso()
-    runner.record_claim(kind=runner.KIND_ROLE, from_id=person_id, to_id=entity_id, source_id=source_id,
+    claims.record_claim(kind=claims.KIND_ROLE, from_id=person_id, to_id=entity_id, source_id=source_id,
                  role=role, since=start_date, until=end_date, source_url=source_url,
                  source_date=now[:10],
                  credibility_score=credibility_score, read_from=runner.READ_FIELD)
     with runner.db.get_session() as session:
         # The same position over a touching period (graph_writer._same_seat);
         # an open one, or a closed spell this entry re-states.
-        existing = runner._same_seat(session, person_id, entity_id, role, start_date, end_date)
+        existing = graph_writer._same_seat(session, person_id, entity_id, role, start_date, end_date)
         if existing:
             # OpenCorporates' resignation date reaches the open seat — it was
             # ignored here, so a resigned officer stayed current. Only a seat
@@ -51,9 +56,9 @@ def _upsert_role_oc(person_id: str, entity_id: str, role: str,
                 """,
                 pid=person_id, eid=entity_id, role=existing["role"], now=now,
                 stored_until=existing.get("until"), surl=source_url, until=end_date,
-                start=runner.combined_start(existing.get("since"), start_date),
+                start=roles.combined_start(existing.get("since"), start_date),
             )
-            runner._relabel_if_more_credible(session, person_id, entity_id,
+            graph_writer._relabel_if_more_credible(session, person_id, entity_id,
                                       existing["role"], role, existing["cred"],
                                       credibility_score, source_id, runner.READ_FIELD)
             return
@@ -117,10 +122,10 @@ def run_scrape_open_corporates(company_name: str, country: str | None = None) ->
         }
 
     oc_country = (data.get("jurisdiction_code") or "")[:2].upper() or None
-    if not runner.matches_requested(oc_country, country):
+    if not country_match.matches_requested(oc_country, country):
         runner.log.info("OpenCorporates: %r is registered in %s, not %s — skipping",
                  data.get("name"), oc_country, country)
-        return runner.country_mismatch(company_name, oc_country, country)
+        return country_match.country_mismatch(company_name, oc_country, country)
 
     source_id = runner._ensure_source(runner.OPENCORPORATES_SOURCE_NAME, runner.OPENCORPORATES_SOURCE_URL, runner.OPENCORPORATES_CREDIBILITY)
     scraped: list[dict] = []
@@ -131,7 +136,7 @@ def run_scrape_open_corporates(company_name: str, country: str | None = None) ->
     )
 
     # Upsert the target company
-    target_id = runner._upsert_entity_by_name(
+    target_id = graph_writer._upsert_entity_by_name(
         name=data["name"],
         entity_type="company",
         source_id=source_id,
@@ -167,8 +172,8 @@ def run_scrape_open_corporates(company_name: str, country: str | None = None) ->
         if not name:
             continue
 
-        if runner.is_person_name(name):
-            person_id = runner._upsert_person_by_name(name, source_id=source_id)
+        if mapper.is_person_name(name):
+            person_id = graph_writer._upsert_person_by_name(name, source_id=source_id)
             _upsert_role_oc(
                 person_id, target_id, role,
                 officer.get("start_date"), officer.get("end_date"),
@@ -176,7 +181,7 @@ def run_scrape_open_corporates(company_name: str, country: str | None = None) ->
             )
             scraped.append({"type": "person", "name": name, "role": role})
         else:
-            runner._upsert_entity_by_name(name=name, entity_type="company", source_id=source_id)
+            graph_writer._upsert_entity_by_name(name=name, entity_type="company", source_id=source_id)
             scraped.append({"type": "entity", "name": name, "role": role})
 
         runner.log.info("OpenCorporates: wrote %r → %r (%s)", name, data["name"], role)

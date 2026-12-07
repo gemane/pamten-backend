@@ -41,7 +41,7 @@ class TestACompanyCannotOwnItself:
     resolving to one node — a resolution bug showing up as a write."""
 
     def test_the_sec_writer_refuses_one(self, it_db):
-        from app.scraper.runner import _upsert_owns_sec
+        from app.scraper.sec_writer import _upsert_owns_sec
 
         _company(it_db, "self-a", "Ouroboros PLC")
         _upsert_owns_sec("self-a", "self-a", "src", "minority", "2026-01-01", 7.48)
@@ -60,7 +60,7 @@ class TestACompanyCannotOwnItself:
 
     def test_a_genuine_edge_between_two_companies_still_writes(self, it_db):
         # The guard must not be so eager it stops the normal case.
-        from app.scraper.runner import _upsert_owns_sec
+        from app.scraper.sec_writer import _upsert_owns_sec
 
         _company(it_db, "owner-x", "Vanguard")
         _company(it_db, "owned-y", "Alphabet")
@@ -72,7 +72,7 @@ class TestACompanyCannotOwnItself:
 class TestAStakeIsNeverStoredAsUnknown:
     def test_the_sec_writer_derives_a_missing_type(self, it_db):
         # The reported bug's shape: a percentage arriving with `unknown` beside it.
-        from app.scraper.runner import _upsert_owns_sec
+        from app.scraper.sec_writer import _upsert_owns_sec
 
         _company(it_db, "page", "Larry Page Holdings")
         _company(it_db, "alphabet", "Alphabet Inc.")
@@ -83,7 +83,7 @@ class TestAStakeIsNeverStoredAsUnknown:
     def test_it_does_not_downgrade_a_real_type(self, it_db):
         # A 75% PSC that can also appoint directors is `controlling`. Re-deriving
         # from the percentage would call it `majority` and lose the appointment.
-        from app.scraper.runner import _upsert_owns_sec
+        from app.scraper.sec_writer import _upsert_owns_sec
 
         _company(it_db, "psc-owner", "Holder Ltd")
         _company(it_db, "psc-co", "Held Ltd")
