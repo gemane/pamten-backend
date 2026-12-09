@@ -27,10 +27,18 @@ suite against it, and tears it down. Or drive it in steps: `arcadedb-it.sh start
 Start a throwaway ArcadeDB with Docker:
 
 ```bash
-docker run -d --rm --name arcadedb-it -p 2480:2480 \
+docker run -d --rm --name arcadedb-it -p 127.0.0.1:2480:2480 \
     -e JAVA_OPTS="-Darcadedb.server.rootPassword=RootPass123!" \
-    arcadedata/arcadedb:26.7.2
+    arcadedata/arcadedb:26.10.1
 ```
+
+Publish the port on `127.0.0.1` only, as above and as the script does. A
+mapping without an address (`2480:2480`) publishes it on every address of the machine, and Docker's own
+packet rules pass a host firewall such as `ufw`: on a server with a public
+address the throwaway database, whose password stands in this file, was
+reachable from the internet whenever it ran (found 2026-12-09). The CI job
+keeps the bare mapping: its service container lives on a runner nobody can
+reach.
 
 Point a **dedicated** env at it (separate from `ARCADEDB_*` so these
 create/drop-database tests can never hit production), then run:

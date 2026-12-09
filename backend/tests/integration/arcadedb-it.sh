@@ -53,7 +53,7 @@ EOF
 
 cmd_start() {
   dk rm -f "${NAME}" >/dev/null 2>&1 || true
-  dk run -d --name "${NAME}" -p "${PORT}:2480" \
+  dk run -d --name "${NAME}" -p "127.0.0.1:${PORT}:2480" \
      -e JAVA_OPTS="-Darcadedb.server.rootPassword=${PASS}" "${IMAGE}" >/dev/null
   echo "Started ${NAME} (${IMAGE}); waiting for readiness…"
   wait_ready

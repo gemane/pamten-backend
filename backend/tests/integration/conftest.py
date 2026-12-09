@@ -18,7 +18,7 @@ the real read/write Cypher end-to-end.
 
 Start a throwaway ArcadeDB (Docker), point the env at it, then run:
 
-    docker run -d --rm --name arcadedb-it -p 2480:2480 \
+    docker run -d --rm --name arcadedb-it -p 127.0.0.1:2480:2480 \
         -e JAVA_OPTS="-Darcadedb.server.rootPassword=playwithdata" \
         arcadedata/arcadedb:latest
 
