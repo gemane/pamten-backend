@@ -838,10 +838,11 @@ def _history_pass(session, label: str, entity_id: str, limit: int) -> tuple[list
     rec = session.run(
         f"MATCH (e:{label} {{id: $id}}) RETURN e.name AS name, e.former_names AS former_names, "
         "e.gleif_former_names AS gleif_former_names, e.dissolved_on AS dissolved_on, e.end_kind AS end_kind, "
-        "e.gleif_events AS gleif_events",
+        "e.gleif_events AS gleif_events, e.founded AS founded, e.incorporated_on AS incorporated_on",
         id=entity_id,
     ).single()
     if rec:
+        events.extend(_beginning_events(rec.get("founded"), rec.get("incorporated_on")))
         events.extend({**ev, "party": None}
                       for ev in rename_events(rec.get("name"), of_node(
                           {p: rec.get(p) for p in ("former_names", "gleif_former_names")})))
@@ -865,6 +866,38 @@ def _history_pass(session, label: str, entity_id: str, limit: int) -> tuple[list
                         id=entity_id))]
             events.append(end)
     return events, truncated, rec is not None
+
+
+def _beginning_events(founded, incorporated_on) -> list[dict]:
+    """The company's own beginning, as the first entries of its timeline —
+    the two facts the panel shows as "Founded" and "Incorporated", and they
+    are two: the year the business began (`founded`, Wikidata's — Apple, 1976)
+    and the day the register entered the legal entity (`incorporated_on` —
+    Apple Inc., 1977-01-03). Each is told when it is recorded, also when both
+    fall in one year: the register's day does not say when the business began.
+
+    `founded` is a year and stays one: `since` is "1976", never a made-up
+    1 January — the timeline files an entry under the first four characters,
+    and a year sorts before every day in it, so "Founded" is the older entry."""
+    out = []
+    if incorporated_on:
+        out.append({"kind": "incorporated", "since": str(incorporated_on)[:10], "until": None,
+                    "active": False, "party": None})
+    year = _year(founded)
+    if year:
+        out.append({"kind": "founded", "since": year, "until": None, "active": False, "party": None})
+    return out
+
+
+def _year(value) -> str | None:
+    """A founding year as four digits, or nothing: the property is an integer,
+    and a value that is no plausible year (0, a negative one for a house
+    founded before the common era, a text) tells no entry."""
+    try:
+        year = int(value)
+    except (TypeError, ValueError):
+        return None
+    return f"{year:04d}" if 1 <= year <= 9999 else None
 
 
 def _event_hidden(shown, entity_id: str, event: dict) -> bool:

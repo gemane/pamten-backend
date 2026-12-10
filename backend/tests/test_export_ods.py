@@ -383,6 +383,19 @@ class TestTheWorkbook:
         row = sheets_of(data)["Timeline"][1]
         assert row[:2] == [("string", "Share total"), ("string", "52,000,000 shares · Common Stock")]
 
+    def test_the_beginning_and_the_end_on_the_timeline_name_no_party(self, readers, monkeypatch):
+        """A founding, an incorporation and a dissolution are the company's own:
+        the kind and the date say it. The "who" column once read "None → None"
+        for every event that was neither an edge nor a rename."""
+        own = [{"kind": k, "party": None, "since": d, "until": None, "active": False}
+               for k, d in (("dissolved", "2023-03-15"), ("incorporated", "1977-01-03"), ("founded", "1976"))]
+        monkeypatch.setattr("app.routers.relationships.ownership_history_of", lambda eid, limit=None: (own, False))
+        _, data = build_workbook("ms", ExportOptions())
+        s = sheets_of(data)["Timeline"]
+        assert [v for _, v in column(s, "Kind")] == ["dissolved", "Incorporated", "Founded"]
+        assert not [cell for row in s[1:] for cell in row if "None" in str(cell[1])]
+        assert [v for _, v in column(s, "Since")] == ["2023-03-15", "1977-01-03", "1976"]
+
     def test_the_filename_is_safe_and_names_the_year(self, readers):
         PROFILE["entity"]["name"] = 'A/B "Co" <x>'
         try:

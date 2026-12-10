@@ -420,7 +420,8 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
 
     events, _ = ownership_history_of(entity_id, HISTORY_MAX_LIMIT)
     kind_label = {"ownership_in": "Owned by", "ownership_out": "Owns", "role": "Role",
-                  "renamed": "Renamed", "share_total": "Share total"}
+                  "renamed": "Renamed", "share_total": "Share total",
+                  "founded": "Founded", "incorporated": "Incorporated"}
 
     def who(e: dict) -> str:
         # A rename has no party: its "who" is the old name and the one that
@@ -431,7 +432,10 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
             total = e.get("shares_outstanding")
             count = f"{total:,.0f} shares" if isinstance(total, (int, float)) else "shares"
             return f"{count} · {e['share_class']}" if e.get("share_class") else count
-        return f"{e.get('former_name')} → {e.get('new_name')}"
+        if e["kind"] == "renamed":
+            return f"{e.get('former_name')} → {e.get('new_name')}"
+        # the company's own beginning or end: the kind and the date say it all
+        return None
 
     timeline_rows = [[kind_label.get(e["kind"], e["kind"]),
                       who(e),
