@@ -107,7 +107,11 @@ PROFILES: dict[str, tuple[Use, ...]] = {
     # After a batch of scrapes (the rebuild's step 7). A failed pass is said and
     # the rest still run: the verify reads what each one printed.
     "after-scrapes": (
-        Use("securities-bridge"),
+        # with the flags, so it may ask EDGAR for a registrant's names before it links
+        # through a security the node does not carry itself (item 228); without them
+        # it links by the node's own CUSIP alone, as the nightly run does where the
+        # server's .env has them off
+        Use("securities-bridge", flags=SEC),
         Use("entity-dedup", flags=SEC),
         Use("dissolution-heal"),
         Use("uk-officers"),

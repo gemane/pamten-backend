@@ -111,6 +111,13 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       joined parent and subsidiary, and the merge turned the filer's edge into a self-loop
       (findings item 94). Before a join on any shared id, check that neither node owns the
       other; a company does not own itself.
+      It is not the age of the identifier: Sirius XM's is its NEWEST security (covers of
+      2024–2026), and the record it maps to was the listed company until it was renamed
+      to the subsidiary; Core Scientific's is an old one. What both records share is that
+      their CURRENT name is no name the registrant has or had — only their previous name
+      is. Where the other node is not on the graph there is no edge to ask, so ask the
+      two registers for their names and compare them whole: "Holdings" is the difference
+      (findings item 228).
 
 - [ ] **Compare ids in their normal form on both sides.** The guard compared the
       write's padded CIK with a node's bare one and read the same filer as another
