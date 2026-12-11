@@ -58,6 +58,11 @@ a file to point at.
       anew: "/s/ HUANG CHARLES" under the record HUANG CHARLES is the record pasted into
       the signature box, and the rule "the signature agrees, so the record is in spoken
       order" stored two directors surname first (item 233).
+      A second spelling that fails the exact match may still answer the question asked
+      of it. A signature with an initial for a middle name or one letter wrong is no
+      spelling to copy, but it does give the ORDER of the record's words — and the record
+      cannot say where a surname of several words ends ("Maia Maria Fernanda Nazareth
+      Teixeira de Souza", item 234). Take from each place only what it can vouch for.
       And measure each idea before building it: for the co-filers (item 187) the
       signature gave 0 of 28 names and the name list alone was wrong once in four,
       while the record comparison was right 24 times in 25.

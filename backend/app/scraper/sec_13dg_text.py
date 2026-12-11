@@ -1015,6 +1015,86 @@ def spelled_by_document(record: str, written: list[str]) -> str | None:
     return sec_lookup.person_record_name(record)
 
 
+def ordered_by_document(record: str, written: list[str]) -> str | None:
+    """The record's own words in the order a document writes them, where the
+    document names this person but not word for word — it shortens a word to
+    its initial or misspells one (findings item 234). None when no name in
+    ``written`` does, or two give different orders.
+
+    "de Souza Maia Maria Fernanda Nazareth Teixeira" signs as "Maria Fernanda
+    Nazareth T. de Souza Maia", "Galvao de Oliviera Simone" as "Simone Galvao
+    De Oliveira": `spelled_by_document` wants the same full words and found
+    nobody, so the record was turned after one surname word — "Maia Maria
+    Fernanda Nazareth Teixeira de Souza". The record cannot say where a
+    surname of several words ends (against the signature its turn is right
+    for 673 of 675 two-word records, 98 of 121 three-word, 10 of 30 four-word);
+    the signature can. Only the order is taken: the words stay the record's,
+    so a namesake's line could at worst reorder them."""
+    words = re.sub(r"\s*/[A-Za-z]+/?(?=\s|$)", " ", record or "").split()
+    suffix = [w for w in words if _is_suffix(w)]
+    # a word in capitals gets a name's casing, each by itself: the record may
+    # write only its surname so ("MEJIA BARBERENA Sebastian")
+    words = [sec_lookup.person_display_name(w.rstrip(",")) for w in words if not _is_suffix(w)]
+    plain = [("".join(_person_words(w)), w) for w in words]
+    if len(plain) < 2 or any(not key for key, _ in plain):
+        return None
+    orders = {tuple(order) for name in written if (order := _order_of(plain, name))}
+    if len(orders) != 1:
+        return None
+    return " ".join([*orders.pop(), *suffix])
+
+
+def _order_of(plain: list[tuple[str, str]], name: str) -> list[str] | None:
+    """The record's words (``plain``: key, word) arranged as ``name`` has
+    them, when every word of ``name`` is exactly one of the record's: the
+    same word, its initial, or — once, in a word of five letters or more —
+    one letter off or two neighbours swapped ("Oliveira" for "Oliviera").
+    Two words must be the same outright, and an initial that could stand for
+    two of the record's words settles nothing."""
+    signed = [w for w in ("".join(_person_words(part)) for part in name.split())
+              if w and w not in sec_lookup._NAME_SUFFIXES]
+    if len(signed) != len(plain):
+        return None
+    left = list(range(len(plain)))
+    placed: dict[int, str] = {}
+    for at, word in enumerate(signed):                       # the same word
+        hit = next((i for i in left if plain[i][0] == word), None)
+        if hit is not None:
+            placed[at] = plain[hit][1]
+            left.remove(hit)
+    # Word for word the record's is `spelled_by_document`'s to judge, and it
+    # has: "/s/ HUANG CHARLES" is the record copied, no order (item 233).
+    if len(placed) < 2 or not left:
+        return None
+    misspelt = 0
+    for at, word in enumerate(signed):
+        if at in placed:
+            continue
+        if len(word) == 1:                                   # an initial for a word written out
+            hits = [i for i in left if len(plain[i][0]) > 1 and plain[i][0][0] == word]
+        else:
+            hits = [i for i in left if _one_slip(plain[i][0], word)]
+            misspelt += 1
+        if len(hits) != 1 or misspelt > 1:
+            return None
+        placed[at] = plain[hits[0]][1]
+        left.remove(hits[0])
+    return [placed[at] for at in range(len(signed))]
+
+
+def _one_slip(a: str, b: str) -> bool:
+    """Two words of five letters or more one typing slip apart: a letter
+    other, missing or added, or two neighbours swapped."""
+    if min(len(a), len(b)) < 5 or abs(len(a) - len(b)) > 1 or a == b:
+        return False
+    if len(a) == len(b):
+        diff = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(diff) == 1 or (len(diff) == 2 and diff[1] == diff[0] + 1
+                                  and a[diff[0]] == b[diff[1]] and a[diff[1]] == b[diff[0]])
+    short, long_ = sorted((a, b), key=len)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
 #: what stands around the owner's name in a Form 3/4 signature: "/s/ Rose Z.
 #: Pierson, Attorney-in-Fact for Donald J. Umpleby III", "Timothy Rodgers by
 #: POA from Elton C. Parker, Jr.", "/s/ By: Jennifer Neil For: Kenneth G St

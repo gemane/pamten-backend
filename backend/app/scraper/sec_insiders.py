@@ -70,11 +70,16 @@ def _owner_name(record: str, root) -> str:
     the 13D/G reader uses (`sec_13dg_text.spelled_by_document`). A signature
     that repeats the record word for word says the record is already in the
     order it is spoken ("Sandeep Reddy", signed "… attorney in fact for
-    Sandeep Reddy" — turned, it was "Reddy Sandeep"). Else EDGAR's record,
-    its words moved and not respelt (`sec_lookup.person_record_name`)."""
+    Sandeep Reddy" — turned, it was "Reddy Sandeep"). A signature that
+    shortens or misspells a word still gives the order of the record's words
+    (`ordered_by_document`, item 234). Else EDGAR's record, its words moved
+    and not respelt (`sec_lookup.person_record_name`)."""
     written = [n for sig in root.findall(".//ownerSignature")
                for n in sec_13dg_text.signed_names(sig.findtext("signatureName"))]
-    return sec_13dg_text.spelled_by_document(record, written) or sec_lookup.person_record_name(record)
+    return (sec_13dg_text.spelled_by_document(record, written)
+            # the signature shortens or misspells a word: its order, the record's words (item 234)
+            or sec_13dg_text.ordered_by_document(record, written)
+            or sec_lookup.person_record_name(record))
 
 
 def _officer_role(title: str, remarks: str = "") -> str:

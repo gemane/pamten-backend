@@ -545,6 +545,12 @@ class TestRoleDatesFromForm3:
         # findings item 233: the owner's line repeats the record in capitals — the record, turned
         ("HUANG CHARLES", "/s/ HUANG CHARLES", "Charles Huang"),
         ("Foo Jixun", "/s/ FOO JIXUN", "Jixun Foo"),
+        # findings item 234: the signature shortens or misspells a word — its order, the record's words
+        ("de Souza Maia Maria Fernanda Nazareth Teixeira", "/s/ Maria Fernanda Nazareth T. de Souza Maia",
+         "Maria Fernanda Nazareth Teixeira de Souza Maia"),
+        ("Galvao de Oliviera Simone", "/s/ Simone Galvao De Oliveira", "Simone Galvao de Oliviera"),
+        # … and where only the attorney signs, a surname of several words stays cut after one (item 234 c)
+        ("Von Hauske Solis Oscar", "/S/ ERNESTO CARLOS LEYVA PEDROSA, ATTORNEY-IN-FACT", "Solis Oscar Von Hauske"),
         # only the attorney signs: the order is not known and the record is turned (item 195, open)
         ("Daniel K Weiss", "/s/ Jeffrey H. Jackson, Attorney-in-Fact", "K Weiss Daniel"),
     ])
