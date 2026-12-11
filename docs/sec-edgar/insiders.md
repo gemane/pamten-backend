@@ -373,6 +373,14 @@ reader uses.
   `holder_display_name`, which keeps a legal form's initials and every roman numeral and
   made "Jinping XI", "NA Li" and "VI Nguyen" (findings item 223).
 - Form D's related persons, typed in capitals as most are, use the same rule (item 221).
+- **A record that writes its surname in capitals says where the surname ends**
+  ("GARCIA NARANJO ALVAREZ Guillermo", "FERGUSON Lewis H"; `_capital_surname_run`,
+  findings item 232). The leading capital words are the surname, however many; they go
+  last, in ordinary casing: "Guillermo Garcia Naranjo Alvarez". Filers outside the
+  United States type their record this way — 15 on dev, and each of the 12 who sign
+  their own form signs with exactly those words as the surname. A record wholly in
+  capitals marks nothing and is turned as before. The 13D/G reader names a filer by
+  the same function.
 - Why not capitalise every word: that made "Kevin Gregory Mcallister", "Amie Thuener
   O'toole", "Irene Yun-lien Lee" and "James W Iii Hunt" — 122 of dev's 1,760 SEC
   persons.
