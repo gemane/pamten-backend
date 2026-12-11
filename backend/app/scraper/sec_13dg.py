@@ -346,7 +346,8 @@ def _member_name(block: dict) -> str:
     individual, it carries a CIK, and its words are in the order of that
     filer's record. The record is read only when the local name list holds
     the name as typed (or there is no list): a name typed as spoken is not in
-    it. Nothing else says how a co-filer writes their name — a group schedule
+    it. A record that spells a word otherwise leaves the order to the name
+    list (item 229). Nothing else says how a co-filer writes their name — a group schedule
     is signed once, or by an attorney. A block without a CIK has no record to
     compare with: the name list alone decides it (`_listed_surname_first_only`,
     findings item 226), and without a list it stays as it is. A record that is
@@ -360,8 +361,15 @@ def _member_name(block: dict) -> str:
     if sec_names.lists_exactly(name) is False:
         return name
     record = sec_filer.fetch_filer_name(sec_client._cik_int(block["cik"]).zfill(10))
-    if not record or sec_13dg_text._person_words(record) != sec_13dg_text._person_words(name):
+    if not record:
         return name
+    if sec_13dg_text._person_words(record) != sec_13dg_text._person_words(name):
+        # The record spells a word otherwise — "Shcherbakov Eugene A", record
+        # SCHERBAKOV EUGENE A — and so cannot say which order the block is in.
+        # The name list can, as for a block without a CIK (findings item 229);
+        # a block in another order than the record ("Peter A Feld") is typed
+        # as spoken and is not listed, or listed both ways: it stays.
+        return sec_lookup.surname_first_to_natural(name) if _listed_surname_first_only(name) else name
     return sec_lookup.surname_first_to_natural(name)
 
 

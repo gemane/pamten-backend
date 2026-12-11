@@ -53,6 +53,9 @@ a file to point at.
       And measure each idea before building it: for the co-filers (item 187) the
       signature gave 0 of 28 names and the name list alone was wrong once in four,
       while the record comparison was right 24 times in 25.
+      An exact comparison also needs a fallback for the near miss: a record that spells
+      one word otherwise ("SCHERBAKOV" for a block typed "Shcherbakov") proved nothing
+      and the block stayed surname first, though the second-best rule knew (item 229).
       A casing rule for capitals is a guess; make only the guesses the properly written
       sources never contradict, and count them first: "Mc" + capital held in 26 of 26
       names (EDGAR's mixed-case records, Wikidata, signatures) and went in; "Mac" was 13
