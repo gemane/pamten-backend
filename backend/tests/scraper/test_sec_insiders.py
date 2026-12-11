@@ -542,6 +542,9 @@ class TestRoleDatesFromForm3:
         ("Robert W. Sharps", "Cheryl L. Emory, Assistant Corporate Secretary, POA for Sharps, Robert W.", "Robert W. Sharps"),
         # a surname-first signature leaves a surname-first record to be turned
         ("JOHNSON KIMBERLY H", "Cheryl L. Emory, Assistant Corporate Secretary, POA for Johnson, Kimberly H.", "Kimberly H. Johnson"),
+        # findings item 233: the owner's line repeats the record in capitals — the record, turned
+        ("HUANG CHARLES", "/s/ HUANG CHARLES", "Charles Huang"),
+        ("Foo Jixun", "/s/ FOO JIXUN", "Jixun Foo"),
         # only the attorney signs: the order is not known and the record is turned (item 195, open)
         ("Daniel K Weiss", "/s/ Jeffrey H. Jackson, Attorney-in-Fact", "K Weiss Daniel"),
     ])

@@ -354,6 +354,11 @@ reader uses.
 - An attorney's own name is nobody's spelling but the attorney's.
 - A signature that repeats the record word for word says the record is in spoken order
   already ("Sandeep Reddy" — turned, it was "Reddy Sandeep").
+- Unless that line is wholly in capitals: "/s/ HUANG CHARLES" under the record HUANG
+  CHARLES is the record copied, and says nothing about the order — the record is turned
+  ("Charles Huang", findings item 233). Six owners on dev sign in the record's order:
+  four through an attorney's properly typed "for Sandeep Reddy", all in spoken order,
+  and these two in capitals, both surname first.
 - One with a comma after its first word ("Sharps, Robert W.") is surname first and is
   turned.
 

@@ -50,6 +50,10 @@ a file to point at.
       record is in ordinary casing more often than not. Replay the rule against every real case and read the list:
       the first replay left "Yang Jerry" as it was, because an unread cover falls
       back to the filer's own name and looked like a confirming spelling.
+      A second place that repeats the first is evidence only when somebody wrote it
+      anew: "/s/ HUANG CHARLES" under the record HUANG CHARLES is the record pasted into
+      the signature box, and the rule "the signature agrees, so the record is in spoken
+      order" stored two directors surname first (item 233).
       And measure each idea before building it: for the co-filers (item 187) the
       signature gave 0 of 28 names and the name list alone was wrong once in four,
       while the record comparison was right 24 times in 25.
