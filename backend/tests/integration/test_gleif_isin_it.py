@@ -238,3 +238,80 @@ def test_an_ended_holding_proves_two_entities_too(it_db):
         f"MATCH (a:Entity {{id: 'sec:{CIK}'}}), (b:Entity {{id: 'lei:{LEI}'}}) "
         "CREATE (a)-[:OWNS {source_id: 'sec-edgar', until: '2020-01-01'}]->(b)")
     assert one_owns_the_other(f"lei:{LEI}", f"sec:{CIK}")
+
+
+# ── a security the node does not carry itself (findings item 228) ─────────────
+
+OLD_CUSIP = "741503106"            # what the first cover read stated; the file does not map it
+
+
+def _stated_by_a_holder(it_db, cusip=CUSIP, until="null", holder="sec:0000102909"):
+    it_db.run_command(f"CREATE (:Entity {{id: '{holder}', name: 'A HOLDER {holder[-4:]}', type: 'company', "
+                      f"sec_cik: '{holder[4:]}', source_id: 'sec-edgar'}})")
+    it_db.run_command(
+        f"MATCH (a:Entity {{id: '{holder}'}}), (b:Entity {{id: 'sec:{CIK}'}}) "
+        f"CREATE (a)-[:OWNS {{source_id: 'sec-edgar', filing_type: '13G', cover_cusip: '{cusip}', until: {until}}}]->(b)")
+
+
+def _edgar(name, former=()):
+    return patch("app.scraper.sec_client._submissions",
+                 return_value={"name": name, "formerNames": [{"name": f} for f in former]})
+
+
+def _edgar_on():
+    return patch("app.scraper.register_pointer._sec_enabled", return_value=True)
+
+
+def test_a_registrant_is_linked_through_the_security_its_holders_state(it_db, mapping):
+    _filer(it_db, cusips=f"['{OLD_CUSIP}']", name="SIRIUS XM RADIO INC.")
+    _stated_by_a_holder(it_db)
+    with _edgar_on(), _edgar("Sirius XM Inc", former=["SIRIUS XM RADIO INC."]):
+        p = gi.plan(mapping)
+        [a] = p.attaches
+        assert (a["lei"], a["isin"], a["through"]) == (LEI, ISIN, "a holder's cover")
+        done = gi.apply(p)
+    assert [x["id"] for x in done["attached"]] == [f"sec:{CIK}"]
+    linked = {n["id"]: n for n in _nodes()}[f"lei:{LEI}"]
+    assert (linked["sec_cik"], linked["lei_source"]) == (CIK, f"isin:{ISIN}@2026-11-06")
+
+
+def test_a_record_renamed_to_the_subsidiary_is_not_linked(it_db, mapping):
+    # GLEIF's record is "SIRIUS XM INC."; the registrant is, and was, somebody else
+    _filer(it_db, cusips=f"['{OLD_CUSIP}']")
+    _stated_by_a_holder(it_db)
+    with _edgar_on(), _edgar("SIRIUS XM HOLDINGS INC.", former=["SIRIUS XM RADIO INC."]):
+        p = gi.plan(mapping)
+        assert p.attaches == [] and "is named 'SIRIUS XM INC.'" in p.contradictions[0]["why"]
+        assert gi.apply(p) == {"joined": [], "attached": [], "skipped": []}
+    assert {n["id"]: n["lei_id"] for n in _nodes()}[f"sec:{CIK}"] is None
+
+
+def test_a_security_only_a_closed_statement_states_is_not_asked(it_db, mapping):
+    _filer(it_db, cusips=f"['{OLD_CUSIP}']")
+    _stated_by_a_holder(it_db, until="'2024-01-25'")
+    with _edgar_on(), _edgar("Sirius XM Inc"):
+        p = gi.plan(mapping)
+    assert p.attaches == [] and p.contradictions == [] and p.unmapped == 1
+
+
+def test_a_security_another_registrant_is_stated_for_more_often_is_not_asked(it_db, mapping):
+    # the typo of item 178: one holder states it here, two for its real company
+    _filer(it_db, cusips=f"['{OLD_CUSIP}']")
+    _stated_by_a_holder(it_db)
+    it_db.run_command("CREATE (:Entity {id: 'sec:0000000777', name: 'THE REAL ONE', type: 'company', "
+                      "sec_cik: '0000000777', lei_id: 'X', source_id: 'sec-edgar'})")
+    for holder in ("sec:0000000801", "sec:0000000802"):
+        it_db.run_command(f"CREATE (:Entity {{id: '{holder}', name: 'H {holder[-3:]}', type: 'company', source_id: 'sec-edgar'}})")
+        it_db.run_command(f"MATCH (a:Entity {{id: '{holder}'}}), (b:Entity {{id: 'sec:0000000777'}}) "
+                          f"CREATE (a)-[:OWNS {{source_id: 'sec-edgar', filing_type: '13G', cover_cusip: '{CUSIP}', until: null}}]->(b)")
+    with _edgar_on(), _edgar("Sirius XM Inc"):
+        p = gi.plan(mapping)
+    assert p.attaches == [] and p.joins == [] and p.unmapped == 1
+
+
+def test_with_edgar_off_only_the_nodes_own_cusip_is_asked(it_db, mapping):
+    _filer(it_db, cusips=f"['{OLD_CUSIP}']")
+    _stated_by_a_holder(it_db)
+    with patch("app.scraper.register_pointer._sec_enabled", return_value=False):
+        p = gi.plan(mapping)
+    assert p.attaches == [] and p.unmapped == 1

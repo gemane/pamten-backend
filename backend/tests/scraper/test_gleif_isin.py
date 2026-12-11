@@ -114,14 +114,18 @@ class TestTheFile:
         assert dl.call_count == 0
 
 
-def _plan(mapping, nodes, holders, kept=frozenset(), owners=(), stating=None):
+def _plan(mapping, nodes, holders, kept=frozenset(), owners=(), stating=None, others=None, veto=None):
     """`plan` over fake nodes; ``holders``: LEI → the rows `SELECT … WHERE lei_id` answers;
     ``owners``: the pairs an OWNS edge joins; ``stating``: node id → how many holders'
-    13D/G covers state the node's security."""
+    13D/G covers state the node's security; ``others``: node id → the ISINs of the other
+    securities its holders state; ``veto``: what the name check says of such a security."""
     def sql(q, params=None):
         assert "lei_id = :l" in q
         return holders.get(params["l"], [])
     with patch.object(gi, "_nodes_with_cusips", return_value=nodes), \
+         patch.object(gi, "_other_covers", side_effect=lambda asked: {
+             k: v for k, v in (others or {}).items() if k in {n["id"] for n in asked}}), \
+         patch.object(gi, "_names_the_registrant", return_value=veto), \
          patch.object(gi, "_holders_stating", side_effect=lambda node, cusip: (stating or {}).get(node, 0)), \
          patch("app.db.arcadedb.run_sql", side_effect=sql), \
          patch("app.scraper.maintenance.one_owns_the_other",
@@ -243,6 +247,136 @@ class TestThePlan:
         assert [a["lei"] for a in _plan(mapping, [node], {}).attaches] == [SIRIUS_LEI]
 
 
+class TestTheOtherSecuritiesAHolderStates:
+    """findings item 228: the node keeps the first cover CUSIP read; a company
+    that changed its security is linked through the one its holders state now."""
+    #: Booking Holdings, on dev still under its 2002 name and security
+    OLD = {"id": "sec:0001075531", "name": "PRICELINE COM INC", "sec_cik": "0001075531", "lei_id": None,
+           "cusip": "741503106"}
+
+    def test_a_node_whose_own_cusip_maps_to_nothing_is_asked_about_the_others(self, mapping):
+        p = _plan(mapping, [self.OLD], {}, others={self.OLD["id"]: [SIRIUS_ISIN]})
+        [a] = p.attaches
+        assert (a["id"], a["lei"], a["isin"], a["through"]) == (self.OLD["id"], SIRIUS_LEI, SIRIUS_ISIN, "a holder's cover")
+        assert p.unmapped == 0
+
+    def test_a_record_that_does_not_carry_the_registrants_name_is_reported(self, mapping):
+        p = _plan(mapping, [self.OLD], {}, others={self.OLD["id"]: [SIRIUS_ISIN]}, veto="GLEIF's record … is named …")
+        assert p.attaches == [] and p.joins == []
+        [c] = p.contradictions
+        assert c["why"] == "GLEIF's record … is named …" and c["through"] == "a holder's cover"
+
+    def test_a_node_whose_own_cusip_maps_is_not_asked_about_the_others(self, mapping):
+        # Barclays, Core Scientific: one cover names a subsidiary's security — two LEIs, a link lost
+        node = {**self.OLD, "cusip": SIRIUS_CUSIP}
+        p = _plan(mapping, [node], {}, others={node["id"]: ["US6410694060"]}, veto="never asked")
+        [a] = p.attaches
+        assert a["lei"] == SIRIUS_LEI and "through" not in a
+
+    def test_others_that_name_several_leis_are_an_umbrella(self, mapping):
+        p = _plan(mapping, [self.OLD], {}, others={self.OLD["id"]: [SIRIUS_ISIN, "US6410694060"]})
+        assert p.attaches == [] and [u["id"] for u in p.umbrellas] == [self.OLD["id"]]
+
+    def test_others_that_map_to_nothing_leave_the_node_unmapped(self, mapping):
+        p = _plan(mapping, [self.OLD], {}, others={self.OLD["id"]: ["US0000000000"]})
+        assert p.unmapped == 1 and p.attaches == []
+
+    def test_only_a_registrant_without_an_lei_is_asked_about(self, mapping):
+        held = {**self.OLD, "id": "lei:X", "lei_id": NESTLE_LEI}
+        no_cik = {**self.OLD, "id": "u-1", "sec_cik": None}
+        with patch.object(gi, "_nodes_with_cusips", return_value=[self.OLD, held, no_cik]), \
+             patch.object(gi, "_other_covers", return_value={}) as asked, \
+             patch("app.db.arcadedb.run_sql", return_value=[]):
+            gi.plan(mapping, kept_separate=set())
+        assert [n["id"] for n in asked.call_args.args[0]] == [self.OLD["id"]]
+
+    # ── which covers count ──
+
+    EDGES = [   # node, cusip, holder, until
+        ("sec:1", "09857L108", "h1", None),             # its newer security, still stated
+        ("sec:1", "741503106", "h2", "2010-01-01"),     # an old one, on a closed statement alone
+        ("sec:1", "917488108", "h3", None),             # another company's, by a typo …
+        ("sec:2", "917488108", "h4", None), ("sec:2", "917488108", "h5", "2020-01-01"),   # … whose own holders state it twice
+        ("sec:3", "829933100", "h6", None),             # nobody asked about sec:3
+        ("sec:1", "NOTACUSIP", "h7", None),
+    ]
+
+    def _covers(self, wanted, sec_on=True):
+        rows = [{"node": n, "cusip": c, "holder": h, "until": u} for n, c, h, u in self.EDGES]
+        with patch("app.db.arcadedb.run_query", return_value=rows) as asked, \
+             patch("app.scraper.register_pointer._sec_enabled", return_value=sec_on):
+            return gi._other_covers([{"id": i} for i in wanted]), asked
+
+    def test_the_covers_of_a_nodes_own_open_statements(self):
+        got, _ = self._covers(["sec:1", "sec:2"])
+        assert got == {"sec:1": [gi.us_isin("09857L108")], "sec:2": [gi.us_isin("917488108")]}
+
+    def test_without_edgar_nothing_is_asked(self):
+        got, asked = self._covers(["sec:1"], sec_on=False)
+        assert got == {} and asked.call_count == 0
+
+    def test_nobody_to_ask_about_reads_nothing(self):
+        got, asked = self._covers([])
+        assert got == {} and asked.call_count == 0
+
+    # ── the name ──
+
+    @pytest.mark.parametrize("a, b, same", [
+        ("Alight, Inc. / Delaware", "ALIGHT, INC.", True),
+        ("LAMAR ADVERTISING CO/NEW", "LAMAR ADVERTISING COMPANY", True),
+        ("LAM RESEARCH CORP", "LAM RESEARCH CORPORATION", True),
+        ("Atlassian Corp Plc", "ATLASSIAN CORPORATION PLC", True),
+        ("Core Scientific, Inc./tx", "Core Scientific, Inc..", True),
+        ("The Trade Desk, Inc.", "Trade Desk Inc", True),
+        ("AT&T INC.", "AT and T Inc", True),
+        # EDGAR's conformed spellings (49 of dev's 608 own-CUSIP links differed, half by these alone)
+        ("PRICE T ROWE GROUP INC", "T. ROWE PRICE GROUP, INC.", True),
+        ("DOMINOS PIZZA INC", "Domino's Pizza, Inc.", True),
+        ("ONEOK Partners LP", "ONEOK PARTNERS, L.P.", True),
+        ("NESTLE SA", "NESTLÉ S.A.", True),
+        ("RYANAIR HOLDINGS PLC", "Ryanair Holdings Public Limited Company", True),
+        ("BARD C R INC /NJ/", "C. R. Bard, Inc.", True),
+        # … but a subsidiary is a subsidiary
+        ("Wendy's Co", "WENDY'S INTERNATIONAL, LLC", False),
+        ("Mid Penn Bancorp, Inc.", "Mid Penn Bank", False),
+        ("SPLUNK INC", "SPLUNK LLC", False),
+        ("Anheuser-Busch InBev SA/NV", "ANHEUSER-BUSCH INBEV SA/NV", True),
+        # a parent and the subsidiary its record was renamed to
+        ("SIRIUS XM HOLDINGS INC.", "SIRIUS XM INC.", False),
+        ("Core Scientific, Inc./tx", "CORE SCIENTIFIC OPERATING COMPANY", False),
+        ("BARCLAYS PLC", "BARCLAYS BANK PLC", False),
+    ])
+    def test_a_registered_name_across_the_two_registers(self, a, b, same):
+        assert (gi._registered_key(a) == gi._registered_key(b)) is same
+
+    def _veto(self, edgar, gleif):
+        def sub(cik):
+            if isinstance(edgar, Exception):
+                raise edgar
+            return edgar
+        with patch("app.scraper.sec_client._submissions", side_effect=sub), \
+             patch("app.scraper.register_pointer._record_legal_names", return_value=gleif):
+            return gi._names_the_registrant("LEI", "0001075531")
+
+    def test_the_record_carries_the_registrants_current_name(self):
+        assert self._veto({"name": "Booking Holdings Inc.", "formerNames": [{"name": "PRICELINE COM INC"}]},
+                          ["BOOKING HOLDINGS INC."]) is None
+
+    def test_or_a_name_it_had(self):
+        # Kartoon Studios: GLEIF's lapsed record still says Genius Brands
+        assert self._veto({"name": "Kartoon Studios, Inc.", "formerNames": [{"name": "Genius Brands International, Inc."}]},
+                          ["GENIUS BRANDS INTERNATIONAL, INC."]) is None
+
+    def test_a_record_renamed_to_the_subsidiary_is_refused(self):
+        why = self._veto({"name": "SIRIUS XM HOLDINGS INC.", "formerNames": [{"name": "SIRIUS XM RADIO INC."}]},
+                         ["SIRIUS XM INC."])
+        assert "is named 'SIRIUS XM INC.'" in why and "0001075531" in why
+
+    def test_a_register_that_cannot_be_asked_proves_nothing(self):
+        assert "could not be read" in self._veto(RuntimeError("503"), ["X INC"])
+        assert "could not be read" in self._veto({"name": "X INC"}, [])
+
+
 class TestTheGates:
     def test_off_unless_switched_on(self, mapping):
         with patch.object(gi, "enabled", return_value=False):
@@ -273,6 +407,7 @@ class TestTheGates:
         with patch.object(gi, "enabled", return_value=True), \
              patch("app.scraper.run_log.record_run", fake_run), \
              patch.object(gi, "_nodes_with_cusips", return_value=[TestThePlan.SIRIUS]), \
+             patch.object(gi, "_other_covers", return_value={}), \
              patch("app.db.arcadedb.run_sql", return_value=[]), \
              patch("app.scraper.maintenance._not_duplicate_pairs", return_value=set()), \
              patch.object(gi, "apply") as write:

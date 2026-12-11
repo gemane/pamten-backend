@@ -1957,6 +1957,50 @@ reported.
   joined, the merge turned that edge into a self-loop (findings item 94).
 - The SEC↔LEI and PSC↔GLEIF bridges ask the same before they compare a pair.
 
+**A security the node does not carry itself** (findings item 228, 2026-12-11).
+
+- The node keeps the first CUSIP a 13D/G cover stated. A company that changed its
+  security — a reverse split, a new domicile, a new name — is then asked about one
+  GLEIF's file no longer maps: Booking Holdings (on dev still "PRICELINE COM INC"),
+  Mondelez (Kraft Foods), Atlassian, Lam Research, Lamar.
+- For a registrant **without an LEI whose own CUSIP maps to nothing**, the bridge asks
+  about the other securities its holders' covers state (`cover_cusip` on the OWNS
+  edges, `_other_covers`). On dev that is 19 more links; in 18 the security that maps
+  is the newest one stated.
+- Never for a node whose own CUSIP maps: given every cover, Barclays PLC and Core
+  Scientific would each name two LEIs — one cover states a subsidiary's security — and
+  lose the link they have.
+- Two kinds of cover are left out: one another registrant's statements state more often
+  (a typo, item 178), and one no statement still open states (Core Scientific's
+  pre-bankruptcy share, on a closed 13D/A alone).
+- **The name must agree** (`_names_the_registrant`): GLEIF's record has to carry, as its
+  current legal name, a name the registrant has or had on EDGAR. GLEIF's file maps a
+  security to the record that once was the listed company and has since been renamed
+  to its subsidiary:
+
+  | Registrant | Security | GLEIF's record | previously |
+  |---|---|---|---|
+  | Sirius XM Holdings Inc. | 829933100, its newest | SIRIUS XM INC. | Sirius XM Holdings Inc. |
+  | Core Scientific, Inc. | 21873J108, an old one | CORE SCIENTIFIC OPERATING COMPANY | Core Scientific, Inc. |
+
+  Neither the age of the security nor the record's status tells them apart (six of the
+  19 good links are lapsed records). The names are compared whole — EDGAR's tag, case,
+  accents, punctuation, the order of the words and the spelling of a legal form aside
+  (`_registered_key`: EDGAR writes "PRICE T ROWE GROUP INC", "DOMINOS PIZZA INC",
+  "ONEOK Partners LP"), "Holdings" kept: it is what tells the parent from the subsidiary.
+- The check errs towards refusing. Replayed over the 608 links dev's nodes hold by
+  their own CUSIP (where it is NOT applied), it would refuse 32: subsidiaries' records
+  (Wendy's International, LLC; Mid Penn Bank; Splunk LLC — findings item 240), and good
+  links it cannot read — a name GLEIF holds in another script (Konami) or without its
+  form (ANHEUSER-BUSCH INBEV, NANOBIOTIX), one EDGAR translated (Fomento Económico
+  Mexicano as "MEXICAN ECONOMIC DEVELOPMENT INC"). A refused good link costs the link,
+  never a wrong one; none of the 19 is refused.
+- A refusal is reported as a contradiction, never written. A register that cannot be
+  asked proves nothing: reported, asked again at the next run.
+- It needs EDGAR (the registrant's names): the rebuild's finishing step runs the bridge
+  with the scraper flags; where they are off, the bridge links by the node's own CUSIP
+  alone.
+
 #### Measured on dev
 
 2026-11-07, 75 nodes with a CUSIP:

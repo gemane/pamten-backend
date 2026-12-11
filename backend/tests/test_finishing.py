@@ -45,7 +45,7 @@ class TestTheProfiles:
     def test_after_a_batch_of_scrapes(self):
         sec = "SCRAPER_ENABLED=true SCRAPER_SEC_EDGAR_ENABLED=true "
         assert _commands("after-scrapes") == [
-            "manage.py gleif-isin-bridge --apply",
+            sec + "manage.py gleif-isin-bridge --apply",      # EDGAR's names for the registrant (item 228)
             sec + "manage.py dedupe-entities --limit 100000",
             "manage.py heal-ends-at-dissolution --apply",
             "manage.py ch-officers",
@@ -171,7 +171,8 @@ class TestARun:
             monkeypatch.setenv(flag, "false")
         _, calls, _ = self._run("after-scrapes")
         flagged = {args[0]: sorted(env) for args, env in calls if env}
-        assert flagged == {"dedupe-entities": sorted(finishing.SEC),
+        assert flagged == {"gleif-isin-bridge": sorted(finishing.SEC),
+                           "dedupe-entities": sorted(finishing.SEC),
                            "close-ended-classes": sorted(finishing.SEC),
                            "close-absent-from-table": sorted(finishing.SEC),
                            "mark-company-shares": sorted(finishing.SEC)}

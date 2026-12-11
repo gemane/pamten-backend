@@ -30,9 +30,15 @@ no LEI:
   name the security for one of them, which then keeps the claim (item 178);
 - the LEI's node and the filer own one another (an OWNS edge between them) →
   a parent and its subsidiary, a contradiction, reported: Sirius XM's CUSIP
-  829933100 is the OLD Sirius's, which GLEIF holds as SIRIUS XM INC. and the
-  filer's own Exhibit 21 lists as its subsidiary (findings item 94);
-- a keep-separate mark (NOT_DUPLICATE) → never asked.
+  829933100 maps to the record that was the listed Sirius until 2024, which
+  GLEIF now holds as SIRIUS XM INC. and the filer's own Exhibit 21 lists as
+  its subsidiary (findings item 94);
+- a keep-separate mark (NOT_DUPLICATE) → never asked;
+- the node's own CUSIP maps to nothing → the other securities its holders'
+  13D/G covers state are asked (`_other_covers`, findings item 228): a company
+  that changed its security keeps the first one read, which GLEIF's file no
+  longer maps. Taken only when they name ONE LEI whose record carries the
+  registrant's own name (`_names_the_registrant`) — else reported.
 
 A node that already holds an LEI is only checked: the same LEI is confirmed, a
 different one reported. Nothing is written in a dry run. Manual command first
@@ -223,11 +229,18 @@ def plan(mapping: MappingFile, kept_separate: set | None = None) -> Plan:
     from app.scraper.maintenance import _not_duplicate_pairs, one_owns_the_other
     kept_separate = _not_duplicate_pairs() if kept_separate is None else kept_separate
     nodes = _nodes_with_cusips()
-    isins = {i for n in nodes for i in _isins_of(n)}
+    # the other securities a registrant's holders state, for a node without an
+    # LEI — asked only where its own CUSIP maps to nothing (findings item 228)
+    others = _other_covers([n for n in nodes if not n.get("lei_id") and n.get("sec_cik")])
+    isins = {i for n in nodes for i in _isins_of(n)} | {i for more in others.values() for i in more}
     mapped = leis_for(mapping.path, isins)
     out = Plan(file=mapping, nodes=len(nodes))
     for n in nodes:
         found = {i: mapped[i] for i in _isins_of(n) if i in mapped}
+        widened = False
+        if not found and n["id"] in others:
+            found = {i: mapped[i] for i in others[n["id"]] if i in mapped}
+            widened = bool(found)
         leis = set().union(*found.values()) if found else set()
         row = {"id": n["id"], "name": n.get("name"), "sec_cik": n.get("sec_cik"),
                "isins": sorted(found), "leis": sorted(leis)}
@@ -240,6 +253,13 @@ def plan(mapping: MappingFile, kept_separate: set | None = None) -> Plan:
         lei = next(iter(leis))
         row["lei"] = lei
         row["isin"] = sorted(i for i, ls in found.items() if lei in ls)[0]
+        if widened:
+            # not the node's own CUSIP but one its holders state: the security
+            # alone is not enough (Sirius XM, Core Scientific — see the veto)
+            row["through"] = "a holder's cover"
+            if (why := _names_the_registrant(lei, n["sec_cik"])):
+                out.contradictions.append({**row, "why": why})
+                continue
         if n.get("lei_id"):
             (out.confirmed if n["lei_id"] == lei else out.contradictions).append(
                 row if n["lei_id"] == lei else {**row, "why": f"the node holds LEI {n['lei_id']}"})
@@ -264,6 +284,109 @@ def plan(mapping: MappingFile, kept_separate: set | None = None) -> Plan:
             out.attaches.append(row)
     _refuse_rival_registrants(out)
     return out
+
+
+def _other_covers(nodes: list[dict]) -> dict[str, list[str]]:
+    """Node id → the ISINs of the securities its holders' 13D/G covers state
+    BESIDE the node's own (`cover_cusip` on the OWNS edges), for ``nodes`` —
+    findings item 228. Empty when EDGAR is off: the veto on such a security
+    reads the registrant's names there.
+
+    The node keeps the first cover CUSIP a scrape read. A company that changed
+    its security — a reverse split, a new domicile, a new name: Booking
+    Holdings (once Priceline), Mondelez (Kraft Foods), Atlassian, Lam Research
+    — is then asked about one GLEIF's file no longer maps, while its holders'
+    newer statements state the one it does: 19 issuers on dev, each the
+    newest security stated but for one foreign share.
+
+    Two kinds of cover are left out:
+    - one another registrant's statements state more often — a filer's typo
+      (Orion carrying Utah Medical's, item 178);
+    - one no statement still open states: Core Scientific's pre-bankruptcy
+      share, on a closed 13D/A alone, maps to its operating subsidiary."""
+    from app.db.arcadedb import run_query
+    from app.scraper.register_pointer import _sec_enabled
+    wanted = {n["id"] for n in nodes}
+    if not wanted or not _sec_enabled():
+        return {}
+    stated: dict[str, dict[str, set]] = {}     # cusip → node → the holders stating it
+    open_: set[tuple[str, str]] = set()
+    for r in run_query("MATCH (a)-[r:OWNS]->(e:Entity) WHERE r.cover_cusip IS NOT NULL "
+                       "RETURN e.id AS node, r.cover_cusip AS cusip, a.id AS holder, r.until AS until", {}) or []:
+        stated.setdefault(r["cusip"], {}).setdefault(r["node"], set()).add(r["holder"])
+        if not r.get("until"):
+            open_.add((r["node"], r["cusip"]))
+    out: dict[str, list[str]] = {}
+    for cusip, by_node in sorted(stated.items()):
+        most = max(len(holders) for holders in by_node.values())
+        for node, holders in by_node.items():
+            if node in wanted and len(holders) == most and (node, cusip) in open_ and (isin := us_isin(cusip)):
+                out.setdefault(node, []).append(isin)
+    return out
+
+
+#: the same legal form written out or short — and nothing else: "Holdings" is
+#: a word of the name here (Sirius XM Holdings Inc. is not Sirius XM Inc.)
+_FORM_SPELLINGS = {"corporation": "corp", "company": "co", "incorporated": "inc", "limited": "ltd"}
+
+
+def _registered_key(name: str | None) -> str:
+    """A registered name for an exact comparison across two registers. Aside:
+    EDGAR's tag, case, accents, punctuation, a leading article, the spelling of
+    a legal form, and the order of the words — EDGAR conforms "T. ROWE PRICE
+    GROUP, INC." to "PRICE T ROWE GROUP INC", "Domino's" to "DOMINOS", "L.P."
+    to "LP". Not `normalize_entity_name`, which drops the form and "Holdings"
+    — the very words that tell a parent from the subsidiary it was renamed to.
+
+    Measured on the 608 links dev's nodes hold by their own CUSIP: 49 names
+    differed before the spellings above were set aside, about half of them by
+    spelling alone."""
+    import unicodedata
+
+    from app.scraper.mapper import strip_edgar_tag
+    # "Alight, Inc. / Delaware": a tag set off by spaces, which the tag rule leaves
+    bare = re.sub(r"\s+/\s*[^\W\d_][\w ]*$", "", strip_edgar_tag(name or ""))
+    bare = unicodedata.normalize("NFKD", bare).encode("ascii", "ignore").decode().casefold()
+    bare = re.sub(r"\bpublic limited company\b", "plc", bare.replace("'", "").replace("&", " and "))
+    words = [_FORM_SPELLINGS.get(w, w) for w in re.findall(r"[a-z0-9]+", bare)]
+    if words[:1] == ["the"]:
+        words = words[1:]
+    out: list[str] = []
+    for w in words:                      # "l p" is "lp", "s a" is "sa", "c r" is "cr"
+        if len(w) == 1 and out and out[-1].startswith("\0"):
+            out[-1] += w
+        else:
+            out.append("\0" + w if len(w) == 1 else w)
+    return " ".join(sorted(w.lstrip("\0") for w in out))
+
+
+def _names_the_registrant(lei: str, cik: str) -> str | None:
+    """Why GLEIF's record ``lei`` is NOT taken as the registrant ``cik`` on
+    the word of a security its holders state; None when it is (item 228).
+
+    The record must carry a name the registrant has or had on EDGAR as its
+    CURRENT legal name. GLEIF's file maps a security to the record that once
+    was the listed company and has since been renamed to its subsidiary:
+    Sirius XM's newest CUSIP to "SIRIUS XM INC." (previously "Sirius XM
+    Holdings Inc."), Core Scientific's old one to "CORE SCIENTIFIC OPERATING
+    COMPANY" (previously "Core Scientific, Inc."). Neither the age of the
+    security nor the record's status tells them apart — six of dev's 19 good
+    links are lapsed records too; the current name does. A register that
+    cannot be asked proves nothing: reported, asked again next run."""
+    from app.scraper import sec_client
+    from app.scraper.register_pointer import _record_legal_names
+    try:
+        sub = sec_client._submissions(cik)
+    except Exception as exc:  # noqa: BLE001 — reported in the plan, the run goes on
+        return f"EDGAR's names for CIK {cik} could not be read ({type(exc).__name__})"
+    ours = {_registered_key(n) for n in [sub.get("name"), *[f.get("name") for f in sub.get("formerNames") or []]]} - {""}
+    theirs = _record_legal_names(lei)
+    if not theirs:
+        return f"GLEIF's record {lei} could not be read"
+    if ours & {_registered_key(n) for n in theirs}:
+        return None
+    return (f"GLEIF's record {lei} is named {theirs[0]!r}, no name CIK {cik} has or had on EDGAR "
+            "— a record renamed to a subsidiary?")
 
 
 def _refuse_rival_registrants(p: Plan) -> None:
