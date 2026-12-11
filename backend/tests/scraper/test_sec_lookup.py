@@ -656,3 +656,40 @@ class TestSurnameFirstToNatural:
     def test_a_name_with_nothing_to_move_stays(self, name, kept):
         from app.scraper.sec_lookup import surname_first_to_natural
         assert surname_first_to_natural(name) == kept
+
+
+class TestARecordThatMarksItsSurnameInCapitals:
+    """findings item 232: "FERGUSON Lewis H" read "Lewis H FERGUSON", "MEJIA
+    BARBERENA Sebastian" read "BARBERENA Sebastian MEJIA"."""
+
+    @pytest.mark.parametrize("record, shown", [
+        ("FERGUSON Lewis H", "Lewis H Ferguson"),
+        ("MEJIA BARBERENA Sebastian", "Sebastian Mejia Barberena"),          # every capital word is surname
+        ("GARCIA NARANJO ALVAREZ Guillermo", "Guillermo Garcia Naranjo Alvarez"),
+        ("MCCARTHY Kevin", "Kevin McCarthy"),                                # the casing is the person rule's
+        ("O'BRIEN Conan", "Conan O'Brien"),
+        ("FOLCH VIADERO Salvi Rafael Jr.", "Salvi Rafael Folch Viadero Jr."),  # a suffix goes last
+        ("SMITH JR John A", "John A Smith JR"),
+        ("KEOUGH Donald R /NY", "Donald R Keough"),
+    ])
+    def test_the_capital_words_are_the_surname(self, record, shown):
+        assert person_record_name(record) == shown
+
+    @pytest.mark.parametrize("record, shown", [
+        ("COOK TIMOTHY D", "Timothy D Cook"),            # wholly in capitals marks nothing
+        ("Cook Timothy D", "Timothy D Cook"),
+        ("Hunt James W III", "James W Hunt III"),        # capitals that do not lead
+        ("FERGUSON L H", "L H Ferguson"),                # initials after it: still wholly capitals
+        ("O Connor Thomas L", "Connor Thomas L O"),
+    ])
+    def test_a_record_that_marks_none_is_turned_as_before(self, record, shown):
+        assert person_record_name(record) == shown
+
+    def test_a_13dg_filer_is_named_by_the_same_rule(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from app.scraper import sec_13dg
+        st = SimpleNamespace(is_individual=True, signatures=[], names=[])
+        inv = {"investor_name": "MEJIA BARBERENA Sebastian", "investor_cik": "0002123769"}
+        with patch.object(sec_13dg.sec_filer, "fetch_filer_name", return_value=None):
+            assert sec_13dg._shown_name(inv, st) == "Sebastian Mejia Barberena"
