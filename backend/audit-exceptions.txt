@@ -1,0 +1,14 @@
+# Advisories the "Dependency audit" CI job passes over: one per line,
+#   <advisory id>  <package>==<locked version>  <date>  <why>
+# Only for an advisory with NO fixed release. The line names the locked version
+# it was granted for: once the lock moves (Dependabot's security PR, or a manual
+# pip-compile), tests/test_audit_exceptions.py fails until the line is removed.
+#
+# orjson (findings item 237, the user's decision of 2026-12-11): four advisories
+# of 2026-12, every release up to the newest 3.13.0 affected. We call only
+# orjson.loads on bytes lines of the GLEIF and Companies House bulk files
+# (app/scraper/bulk_import.py) — never dumps, never a memoryview, no user input.
+PYSEC-2026-4403  orjson==3.12.0  2026-12-11  loads() key substitution by hash collision; needs a crafted bulk file from GLEIF or Companies House
+PYSEC-2026-4404  orjson==3.12.0  2026-12-11  dumps() heap overflow; dumps is never called
+PYSEC-2026-4405  orjson==3.12.0  2026-12-11  loads() use-after-free on a released memoryview; only bytes are passed
+PYSEC-2026-4406  orjson==3.12.0  2026-12-11  dumps() heap overflow; dumps is never called
