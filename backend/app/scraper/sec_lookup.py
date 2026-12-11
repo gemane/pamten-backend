@@ -146,7 +146,40 @@ def person_record_name(record: str) -> str:
     casing (`person_display_name`: "O'BRIEN" → "O'Brien", "III" kept). The
     state tag some records carry ("KEOUGH DONALD R /NY") is no part of a name."""
     name = re.sub(r"\s*/[A-Za-z]+/?(?=\s|$)", " ", record or "")
-    return surname_first_to_natural(person_display_name(name))
+    words = re.sub(r"\s+", " ", name).strip().split(" ")
+    run = _capital_surname_run(words)
+    if not run:
+        return surname_first_to_natural(person_display_name(name))
+    surname, given, suffix = words[:run], words[run:], []
+    for part in (surname, given):
+        while len(part) > 1 and part[-1].strip(".,").lower() in _NAME_SUFFIXES:
+            suffix.insert(0, part.pop().rstrip(","))
+    surname[-1] = surname[-1].rstrip(",")
+    return " ".join(given + person_display_name(" ".join(surname)).split(" ") + suffix)
+
+
+def _capital_surname_run(words: list[str]) -> int:
+    """How many words a record's surname has, where the record itself marks
+    it: the surname in capitals before given names in ordinary casing —
+    "FERGUSON Lewis H", "GARCIA NARANJO ALVAREZ Guillermo" (findings item
+    232). 0 when it marks none: a record wholly in capitals or with none
+    leading, and one whose other words are only initials.
+
+    Filers outside the United States type their record this way. Of dev's 15
+    such records the 12 whose owner signs their own form all sign with exactly
+    these words as the surname, two or three of them — where the one-word rule
+    of `surname_first_to_natural` made "NARANJO ALVAREZ Guillermo GARCIA", and
+    the capitals stayed because a record with any lower-case letter is taken
+    as properly written."""
+    run = 0
+    for word in words:
+        if not word.isupper():
+            break
+        run += 1
+    rest = words[run:]
+    if not run or not any(c.islower() for w in rest for c in w):
+        return 0
+    return run
 
 
 #: EDGAR's tags on a filer record that is not one person's bare name: "ET AL"

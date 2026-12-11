@@ -333,8 +333,10 @@ def _shown_name(inv: dict, st: "_Statement") -> str:
         record = sec_filer.fetch_filer_name(inv["investor_cik"]) if inv.get("investor_cik") else None
         if not record or sec_13dg_text._person_words(record) != words:
             return name
-    # a human being by now: a name's casing, not a company's (findings item 223)
-    return sec_lookup.surname_first_to_natural(sec_lookup.person_display_name(raw))
+    # a human being by now: a name's casing, not a company's (findings item
+    # 223), and the record's own mark of its surname (item 232) — one rule
+    # with the Form 3/4 reader. (A tagged record never gets here.)
+    return sec_lookup.person_record_name(raw)
 
 
 def _member_name(block: dict) -> str:

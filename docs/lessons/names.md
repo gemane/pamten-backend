@@ -50,6 +50,10 @@ a file to point at.
       record is in ordinary casing more often than not. Replay the rule against every real case and read the list:
       the first replay left "Yang Jerry" as it was, because an unread cover falls
       back to the filer's own name and looked like a confirming spelling.
+      Read what the record's own casing says before normalising it away: "MEJIA BARBERENA
+      Sebastian" marks a two-word surname in capitals, and the rule "a record with a
+      lower-case letter is properly written" both kept the capitals and cut the surname
+      after one word — "BARBERENA Sebastian MEJIA" (item 232).
       And measure each idea before building it: for the co-filers (item 187) the
       signature gave 0 of 28 names and the name list alone was wrong once in four,
       while the record comparison was right 24 times in 25.
