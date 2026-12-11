@@ -143,5 +143,8 @@ jobs:
         run: |
           pip install pip-audit
           cd backend
-          pip-audit -r requirements.txt --no-deps --strict --desc off
-          pip-audit -r requirements-dev.txt --no-deps --strict --desc off
+          # the advisories without a fixed release that were looked at and
+          # accepted, each with its reason and the locked version it holds for
+          ignore=$(grep -v '^\s*\(#\|$\)' audit-exceptions.txt | awk '{printf " --ignore-vuln %s", $1}')
+          pip-audit -r requirements.txt --no-deps --strict --desc off $ignore
+          pip-audit -r requirements-dev.txt --no-deps --strict --desc off $ignore
