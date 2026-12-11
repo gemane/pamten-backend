@@ -354,6 +354,11 @@ reader uses.
 - An attorney's own name is nobody's spelling but the attorney's.
 - A signature that repeats the record word for word says the record is in spoken order
   already ("Sandeep Reddy" — turned, it was "Reddy Sandeep").
+- Unless that line is wholly in capitals: "/s/ HUANG CHARLES" under the record HUANG
+  CHARLES is the record copied, and says nothing about the order — the record is turned
+  ("Charles Huang", findings item 233). Six owners on dev sign in the record's order:
+  four through an attorney's properly typed "for Sandeep Reddy", all in spoken order,
+  and these two in capitals, both surname first.
 - One with a comma after its first word ("Sharps, Robert W.") is surname first and is
   turned.
 
@@ -384,6 +389,14 @@ reader uses.
   `holder_display_name`, which keeps a legal form's initials and every roman numeral and
   made "Jinping XI", "NA Li" and "VI Nguyen" (findings item 223).
 - Form D's related persons, typed in capitals as most are, use the same rule (item 221).
+- **A record that writes its surname in capitals says where the surname ends**
+  ("GARCIA NARANJO ALVAREZ Guillermo", "FERGUSON Lewis H"; `_capital_surname_run`,
+  findings item 232). The leading capital words are the surname, however many; they go
+  last, in ordinary casing: "Guillermo Garcia Naranjo Alvarez". Filers outside the
+  United States type their record this way — 15 on dev, and each of the 12 who sign
+  their own form signs with exactly those words as the surname. A record wholly in
+  capitals marks nothing and is turned as before. The 13D/G reader names a filer by
+  the same function.
 - Why not capitalise every word: that made "Kevin Gregory Mcallister", "Amie Thuener
   O'toole", "Irene Yun-lien Lee" and "James W Iii Hunt" — 122 of dev's 1,760 SEC
   persons.

@@ -542,6 +542,9 @@ class TestRoleDatesFromForm3:
         ("Robert W. Sharps", "Cheryl L. Emory, Assistant Corporate Secretary, POA for Sharps, Robert W.", "Robert W. Sharps"),
         # a surname-first signature leaves a surname-first record to be turned
         ("JOHNSON KIMBERLY H", "Cheryl L. Emory, Assistant Corporate Secretary, POA for Johnson, Kimberly H.", "Kimberly H. Johnson"),
+        # findings item 233: the owner's line repeats the record in capitals — the record, turned
+        ("HUANG CHARLES", "/s/ HUANG CHARLES", "Charles Huang"),
+        ("Foo Jixun", "/s/ FOO JIXUN", "Jixun Foo"),
         # findings item 234: the signature shortens or misspells a word — its order, the record's words
         ("de Souza Maia Maria Fernanda Nazareth Teixeira", "/s/ Maria Fernanda Nazareth T. de Souza Maia",
          "Maria Fernanda Nazareth Teixeira de Souza Maia"),

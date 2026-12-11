@@ -997,9 +997,18 @@ def spelled_by_document(record: str, written: list[str]) -> str | None:
     its periods, accents and inner capitals ("Brian P. McAndrews" for
     MCANDREWS BRIAN P). Unless it drops an initial the record has ("Craig
     Evans" for "Evans Craig E"): the initial is what tells a father from his
-    son, so the record's words stay, in the order they are spoken."""
+    son, so the record's words stay, in the order they are spoken. A name
+    wholly in capitals that repeats the record word for word is no spelling
+    (item 233)."""
     own = _own_spelling(record, written)
     if not own:
+        return None
+    if own.isupper() and _person_words(own) == _person_words(record):
+        # "/s/ HUANG CHARLES" under the record HUANG CHARLES, "/s/ FOO JIXUN"
+        # under "Foo Jixun": a line wholly in capitals that repeats the record
+        # is the record copied, not the person's own order (findings item
+        # 233). Typed properly — "attorney in fact for Sandeep Reddy" — the
+        # repeat does say the record is in spoken order (item 195).
         return None
     if {w for w in _person_words(record) if len(w) == 1} <= set(_person_words(own)):
         return sec_lookup.person_display_name(own)
@@ -1053,7 +1062,9 @@ def _order_of(plain: list[tuple[str, str]], name: str) -> list[str] | None:
         if hit is not None:
             placed[at] = plain[hit][1]
             left.remove(hit)
-    if len(placed) < 2:
+    # Word for word the record's is `spelled_by_document`'s to judge, and it
+    # has: "/s/ HUANG CHARLES" is the record copied, no order (item 233).
+    if len(placed) < 2 or not left:
         return None
     misspelt = 0
     for at, word in enumerate(signed):

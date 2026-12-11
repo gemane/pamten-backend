@@ -811,6 +811,28 @@ class TestACoFilerIsNamedAsTheNameIsSpoken:
         named, _ = self._named(monkeypatch, "Peter A Feld", record=record)
         assert named == "Peter A Feld"
 
+    # ── the record spells a word otherwise: the name list decides (findings item 229) ──
+
+    def _respelt(self, monkeypatch, name, record, listed):
+        from app.scraper import sec_13dg, sec_filer, sec_names
+        monkeypatch.setattr(sec_names, "lists_exactly", lambda n: n.upper() in listed)
+        monkeypatch.setattr(sec_filer, "fetch_filer_name", lambda c: record)
+        return sec_13dg._member_name({"name": name, "cik": "0001378544", "type_code": "IN"})
+
+    def test_a_block_spelt_otherwise_than_its_record_is_turned_by_the_name_list(self, monkeypatch):
+        # the list holds the block's spelling too (a former record), and not its counterpart
+        named = self._respelt(monkeypatch, "Shcherbakov Eugene A", "SCHERBAKOV EUGENE A",
+                              {"SHCHERBAKOV EUGENE A", "SCHERBAKOV EUGENE A"})
+        assert named == "Eugene A Shcherbakov"
+
+    def test_spelt_otherwise_and_listed_both_ways_it_stays(self, monkeypatch):
+        named = self._respelt(monkeypatch, "Nelson Peltz", "PELTZ NELSON W", {"NELSON PELTZ", "PELTZ NELSON"})
+        assert named == "Nelson Peltz"
+
+    def test_spelt_otherwise_and_no_record_it_stays(self, monkeypatch):
+        named = self._respelt(monkeypatch, "Shcherbakov Eugene A", None, {"SHCHERBAKOV EUGENE A"})
+        assert named == "Shcherbakov Eugene A"
+
     @pytest.mark.parametrize("name, cik, code", [
         ("Starboard Value LP", "0001234567", "PN"),    # not an individual
         ("Feld Peter A", "0001234567", None),          # Item 8 not stated

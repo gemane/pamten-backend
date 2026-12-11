@@ -1140,6 +1140,8 @@ class TestANameAsItsDocumentSpellsIt:
         ("de Oliveira Maia Rachel", ["Rachel de Oliveira Maia"], "Rachel de Oliveira Maia"),
         # the record repeated word for word: it is in spoken order already
         ("Sandeep Reddy", ["Joseph W. Clementz", "Sandeep Reddy"], "Sandeep Reddy"),
+        # … in capitals too, when the words are in ANOTHER order than the record's
+        ("HUANG CHARLES", ["CHARLES HUANG"], "Charles Huang"),
         # the document drops the record's initial: the record's words, turned
         ("Evans Craig E", ["Craig Evans"], "Craig E Evans"),
     ])
@@ -1152,6 +1154,9 @@ class TestANameAsItsDocumentSpellsIt:
         ("McGraner Matt", ["Paul Richards", "Matthew R. McGraner"]),
         ("SMITH JOHN A", ["John B. Smith"]),
         ("COOK TIMOTHY D", []),
+        # findings item 233: the record copied in capitals is nobody's own order
+        ("HUANG CHARLES", ["HUANG CHARLES"]),
+        ("Foo Jixun", ["FOO JIXUN"]),
     ])
     def test_no_spelling_where_the_document_names_somebody_else(self, record, written):
         from app.scraper.sec_13dg_text import spelled_by_document
@@ -1351,6 +1356,9 @@ class TestTheSignatureGivesTheOrderOfTheRecordsWords:
         ("Perez Gomez Juan Carlos", ["Juan Carlos Peres Gomes"]),            # two slips
         ("Lima Rosa Ana", ["Ana Rose Lima"]),                                # a slip in a short word
         ("Cher", ["Cher"]),
+        # word for word the record's: the exact test has judged it (item 233)
+        ("HUANG CHARLES", ["HUANG CHARLES"]),
+        ("Reddy Sandeep", ["Sandeep Reddy"]),
     ])
     def test_no_order_where_the_signature_does_not_name_the_person(self, record, written):
         from app.scraper.sec_13dg_text import ordered_by_document
