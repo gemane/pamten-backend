@@ -50,6 +50,11 @@ a file to point at.
       record is in ordinary casing more often than not. Replay the rule against every real case and read the list:
       the first replay left "Yang Jerry" as it was, because an unread cover falls
       back to the filer's own name and looked like a confirming spelling.
+      A second spelling that fails the exact match may still answer the question asked
+      of it. A signature with an initial for a middle name or one letter wrong is no
+      spelling to copy, but it does give the ORDER of the record's words — and the record
+      cannot say where a surname of several words ends ("Maia Maria Fernanda Nazareth
+      Teixeira de Souza", item 234). Take from each place only what it can vouch for.
       And measure each idea before building it: for the co-filers (item 187) the
       signature gave 0 of 28 names and the name list alone was wrong once in four,
       while the record comparison was right 24 times in 25.

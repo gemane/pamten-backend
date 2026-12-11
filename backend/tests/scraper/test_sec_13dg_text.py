@@ -1317,3 +1317,51 @@ def test_a_cover_with_the_percent_in_its_power_rows_counts_the_aggregate():
          patch.object(sec_13dg_text, "_issuer_matches", return_value=True):
         st = sec_13dg._read_cover(inv, "Morgan Stanley", "895421", ["Morgan Stanley"])
     assert (st.reported, st.shares) == (24.12, 380511118)
+
+
+class TestTheSignatureGivesTheOrderOfTheRecordsWords:
+    """findings item 234: a surname of several words, and a signature that
+    shortens or misspells a word of the record."""
+
+    @pytest.mark.parametrize("record, written, shown", [
+        ("de Souza Maia Maria Fernanda Nazareth Teixeira", ["Maria Fernanda Nazareth T. de Souza Maia"],
+         "Maria Fernanda Nazareth Teixeira de Souza Maia"),
+        ("Nazareth Menin Teixeira de Souza Joao Vitor", ["Joao Vitor N. Menin T. de Souza"],
+         "Joao Vitor Nazareth Menin Teixeira de Souza"),
+        # one word misspelt: the record's spelling stays
+        ("Galvao de Oliviera Simone", ["Simone Galvao De Oliveira"], "Simone Galvao de Oliviera"),
+        ("MEJIA BARBERENA Sebastian", ["Sebastian Mejia Barbarena"], "Sebastian Mejia Barberena"),
+        ("ROSE CLAYTON STUART JR", ["Paul Attorney", "Clayton S. Rose, Jr."], "Clayton Stuart Rose JR"),
+        ("PEREZ GOMEZ JUAN /NY", ["Juan Perez Gomes"], "Juan Perez Gomez"),
+    ])
+    def test_the_records_words_in_the_signatures_order(self, record, written, shown):
+        from app.scraper.sec_13dg_text import ordered_by_document
+        assert ordered_by_document(record, written) == shown
+
+    @pytest.mark.parametrize("record, written", [
+        ("Von Hauske Solis Oscar", ["ERNESTO CARLOS LEYVA PEDROSA"]),       # the attorney alone
+        ("Silva de Sousa Oliveira Manuel Lino", []),
+        ("SMITH JOHN A", ["John B. Smith"]),                                 # another initial: another person
+        ("McGraner Matt", ["Matthew R. McGraner"]),                          # a word more
+        ("Ehrenpreis Ira Matthew", ["Ira Ehrenpreis"]),                      # a word fewer
+        ("Souza Maria Marta", ["M. M. Souza"]),                              # one word the same is too little
+        ("Costa Maria Marta", ["M. Marta Costa", "Marta M. Costa"]),         # two orders
+        ("Souza Maria Marta Lima", ["M. Lima Souza M."]),                    # an initial for either of two words
+        ("Souza Ana Beatriz", ["A. B. Souza"]),                              # … also when the initials are clear
+        ("Perez Gomez Juan Carlos", ["Juan Carlos Peres Gomes"]),            # two slips
+        ("Lima Rosa Ana", ["Ana Rose Lima"]),                                # a slip in a short word
+        ("Cher", ["Cher"]),
+    ])
+    def test_no_order_where_the_signature_does_not_name_the_person(self, record, written):
+        from app.scraper.sec_13dg_text import ordered_by_document
+        assert ordered_by_document(record, written) is None
+
+    @pytest.mark.parametrize("a, b, slip", [
+        ("oliveira", "oliviera", True), ("barberena", "barbarena", True), ("gomez", "gomes", True),
+        ("petersen", "peterson", True), ("hansen", "hanssen", True),
+        ("oliveira", "oliveira", False), ("rosa", "rose", False), ("garcia", "gracias", False),
+        ("martin", "marten", True), ("martins", "marten", False),
+    ])
+    def test_one_typing_slip(self, a, b, slip):
+        from app.scraper.sec_13dg_text import _one_slip
+        assert _one_slip(a, b) is slip and _one_slip(b, a) is slip

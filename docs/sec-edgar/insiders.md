@@ -357,6 +357,22 @@ reader uses.
 - One with a comma after its first word ("Sharps, Robert W.") is surname first and is
   turned.
 
+**A signature that shortens or misspells a word still gives the order**
+(`sec_13dg_text.ordered_by_document`, findings item 234).
+
+- Step 1 wants the same full words. "Maria Fernanda Nazareth T. de Souza Maia" for the
+  record "de Souza Maia Maria Fernanda Nazareth Teixeira" has an initial for one, and
+  "Simone Galvao De Oliveira" for "Galvao de Oliviera Simone" spells one otherwise.
+- Such a signature gives the ORDER; the words stay the record's: "Maria Fernanda
+  Nazareth Teixeira de Souza Maia", "Simone Galvao de Oliviera".
+- Every word of the signature must be exactly one of the record's — the same word, its
+  initial, or (once, in a word of five letters or more) one typing slip away. Two words
+  must be the same outright, and an initial that fits two of the record's words settles
+  nothing.
+- Why it matters: the record cannot say where a surname of several words ends. Step 2
+  cuts it after one word, and against the signatures of dev's owners that is right for
+  673 of 675 two-word records, 98 of 121 three-word and 10 of 30 four-word.
+
 **2. Else EDGAR's record, its words moved and never respelt**
 (`sec_lookup.person_record_name`).
 
@@ -380,8 +396,9 @@ both exist). The rule sits in the person casing itself
 capitals get it too.
 
 **Left as they are:** a record in spoken order whose form only the attorney signs
-("Daniel K Weiss" → "K Weiss Daniel", item 195), a double surname nobody signs ("de
-Oliveira Maia Rachel").
+("Daniel K Weiss" → "K Weiss Daniel", item 195), a surname of several words on a form
+only the attorney signs ("Von Hauske Solis Oscar" → "Solis Oscar Von Hauske", "Silva de
+Sousa Oliveira Manuel Lino"; item 234): nothing on the form says where it ends.
 
 The issuer's owner list (`sec_roster`) has no signature and uses step 2 alone.
 
