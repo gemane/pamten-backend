@@ -391,7 +391,7 @@ class TestAPercentTypedIntoThePowerRows:
         rows = {"sole_voting": 24, "shared_voting": 0, "sole_dispositive": 24, "shared_dispositive": 0}
         assert _shares_held(rows, 380511118, in_group=False, percent=24.12) == 380511118
         assert _shares_held(rows, 380511118, percent=24.12) == 380511118
-        assert _shares_held(rows, 380511118, in_group=False) == 24             # nobody said the percent
+        assert _shares_held(rows, 380511118) == 24             # a bloc member, and nobody said the percent
 
     @pytest.mark.parametrize("value, percent, aggregate, typed", [
         (24, 24.12, 380511118, True),
@@ -483,12 +483,189 @@ class TestALoneFilersHoldingIsBothRows:
         rows = {"sole_dispositive": 100, "shared_dispositive": 900}
         assert _shares_held(rows, 1000, in_group=False) == 1000
         assert _shares_held(rows, 1000, in_group=True) == 100        # a member's shared rows are the group's
-        # Altria alone: nothing shared to add
-        assert _shares_held({"sole_dispositive": 159121937, "shared_dispositive": 0},
-                            1020598157, in_group=False) == 159121937
+        # Altria alone, a party to AB InBev's voting agreement: the aggregate is the pact's
+        assert _shares_held({"sole_dispositive": 159121937, "shared_dispositive": 0, "sole_voting": 0,
+                             "shared_voting": 1020598157}, 1020598157, in_group=False) == 159121937
         # nothing stated: still the aggregate, still not zero
         assert _shares_held({}, 5000, in_group=False) == 5000
         assert _shares_held({"sole_dispositive": 0, "shared_dispositive": 0}, None, in_group=False) is None
+
+
+class TestTheAggregateIsTheCountOfAFilerAlone:
+    """First Trust's joint 13G on Dolby (0001445546-26-008019): three blocks —
+    First Trust Portfolios, Advisors, The Charger Corporation — each stating
+    the family's 3,023,033 shares and 5.09 %; Portfolios' own rows 17,727 (its
+    unit trusts). A 13G's co-filers are a family, so the filer reads as alone,
+    and its two rows were its count: a 5.09 % holder of 0.03 % of the shares
+    (findings item 205; 21 such edges on dev). The count is the aggregate the
+    percentage stands for — unless the aggregate is a voting agreement's."""
+
+    DOLBY = {"sole_voting": 0, "shared_voting": 0, "sole_dispositive": 0, "shared_dispositive": 17727}
+
+    def test_the_count_is_what_the_percentage_stands_for(self):
+        from app.scraper.sec_13dg_xml import _shares_held
+        assert _shares_held(self.DOLBY, 3023033, in_group=False, percent=5.09) == 3023033
+
+    @pytest.mark.parametrize("rows, aggregate, count", [
+        # State Street on Otter Tail: shared dispositive below the aggregate
+        ({"sole_voting": 0, "shared_voting": 1400000, "sole_dispositive": 0, "shared_dispositive": 1645782}, 2148193, 2148193),
+        # a founder whose aggregate counts options he can exercise: nothing shared to vote
+        ({"sole_voting": 56592893, "shared_voting": 0, "sole_dispositive": 56592893, "shared_dispositive": 0}, 78923217, 78923217),
+        # rows that overlap (Musk on Tesla)
+        ({"sole_dispositive": 699580882, "shared_dispositive": 699580882}, 699580882, 699580882),
+        # no aggregate: the rows, both
+        ({"sole_dispositive": 100, "shared_dispositive": 900}, None, 1000),
+        ({}, None, None),
+    ])
+    def test_alone(self, rows, aggregate, count):
+        from app.scraper.sec_13dg_xml import _shares_held
+        assert _shares_held(rows, aggregate, in_group=False) == count
+
+    # Hottaire's 13G on Inter & Co (0001387131-23-001892): row 9 says 117,037,105, the rows
+    # 16,500,000, the percentage 5.8 % "of 284,765,936 Class A common shares outstanding"
+    HOTTAIRE = {"sole_voting": 16500000, "sole_dispositive": 16500000}
+
+    def test_an_aggregate_the_statements_own_total_contradicts_is_not_the_count(self):
+        from app.scraper.sec_13dg_xml import _shares_held
+        assert _shares_held(self.HOTTAIRE, 117037105, in_group=False, percent=5.8, stated_totals=(284765936,)) == 16500000
+
+    def test_only_a_total_the_filer_states_can_contradict(self):
+        from app.scraper.sec_13dg_xml import _shares_held
+        assert _shares_held(self.HOTTAIRE, 117037105, in_group=False, percent=5.8) == 117037105
+        assert _shares_held(self.HOTTAIRE, 117037105, in_group=False, stated_totals=(284765936,)) == 117037105
+        # First Trust on Dolby with its total stated: the rows are not the 5.09 %, the aggregate is
+        assert _shares_held(self.DOLBY, 3023033, in_group=False, percent=5.09, stated_totals=(59391611,)) == 3023033
+        # both agree with the percentage (rounding): the aggregate
+        assert _shares_held({"sole_dispositive": 16400000}, 16500000, in_group=False, percent=5.8,
+                            stated_totals=(284765936,)) == 16500000
+        # neither does: the aggregate
+        assert _shares_held({"sole_dispositive": 100}, 117037105, in_group=False, percent=5.8,
+                            stated_totals=(284765936,)) == 117037105
+
+    @pytest.mark.parametrize("count, total, percent, yes", [
+        (16500000, 284765936, 5.8, True),          # 5.794
+        (17073000, 284765936, 5.9, True),          # 5.9955: within the tenth a cover rounds to
+        (17400000, 284765936, 5.8, False),         # 6.11
+        (16500000, None, 5.8, False),
+        (16500000, 284765936, None, False),
+    ])
+    def test_is_the_percent_of_the_total(self, count, total, percent, yes):
+        from app.scraper.sec_13dg_xml import _is_percent_of
+        assert _is_percent_of(count, total, percent) is yes
+
+    COVER = (
+        "SCHEDULE 13G Under the Securities Exchange Act of 1934 Inter & Co, Inc. (Name of Issuer) "
+        "Class A Common Shares (Title of Class of Securities) G4R20B107 (CUSIP Number) December 31, 2022 "
+        "(Date of Event Which Requires Filing of this Statement) "
+        "CUSIP No. G4R20B107 Page 2 of 8 Pages 1 NAMES OF REPORTING PERSONS I.R.S. IDENTIFICATION NO. OF ABOVE PERSON "
+        "(ENTITIES ONLY) Hottaire International Limited 2 CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP (a) (b) "
+        "3 SEC USE ONLY 4 CITIZENSHIP OR PLACE OF ORGANIZATION British Virgin Islands NUMBER OF 5 SOLE VOTING POWER "
+        "16,500,000 (1) SHARES BENEFICIALLY OWNED BY 6 SHARED VOTING POWER - EACH REPORTING 7 SOLE DISPOSITIVE POWER "
+        "16,500,000 (1) PERSON WITH 8 SHARED DISPOSITIVE POWER - 9 AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH "
+        "REPORTING PERSON 117,037,105 (1) 10 CHECK BOX IF THE AGGREGATE AMOUNT IN ROW (9) EXCLUDES CERTAIN SHARES "
+        "11 PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW 9 5.8% (2) 12 TYPE OF REPORTING PERSON CO "
+        "(1) Consists of 16,500,000 Class A Common Shares held of record by Hottaire International Limited. "
+        "(2) Represents the quotient obtained by dividing (a) the number of Class A common shares beneficially owned "
+        "by the Reporting Person as set forth in Row 9 by (b) 284,765,936 Class A common shares outstanding as of "
+        "December 31, 2022, as reported by the Issuer to the Reporting Person.")
+
+    def test_every_total_a_statement_writes_is_found(self):
+        from app.scraper.sec_13dg_text import _shares_outstanding, _stated_totals
+        assert _shares_outstanding(self.COVER) is None           # not THE denominator's wording
+        assert _stated_totals(self.COVER) == (284765936,)
+        assert _stated_totals("based on a total of 59,391,611 shares; 1,234,567 shares issued and outstanding "
+                              "and 1,234,567 ordinary shares outstanding") == (1234567, 59391611)
+        assert _stated_totals("5,000 shares outstanding") == () and _stated_totals(None) == ()
+
+    def test_the_issuer_side_reads_an_old_cover_against_its_stated_total(self):
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client
+        inv = {"primary_url": "https://www.sec.gov/x.htm", "investor_name": "Hottaire International Limited",
+               "form_type": "SC 13G", "accession": "0001387131-23-001892"}
+        with patch.object(sec_client, "_get_text", return_value=self.COVER):
+            st = sec_13dg._read_cover(inv, "Inter & Co, Inc.", "0001864163", ["Inter & Co, Inc."])
+        assert (st.reported, st.shares) == (5.8, 16500000)
+
+    @staticmethod
+    def _handed_over(read):
+        """The `stated_totals` each `_shares_held` call of `read()` was given, with the finder marked."""
+        from unittest.mock import patch
+        from app.scraper import sec_13dg_text, sec_13dg_xml
+        seen = []
+        real = sec_13dg_xml._shares_held
+
+        def spy(*a, **kw):
+            seen.append(kw.get("stated_totals"))
+            return real(*a, **kw)
+        with patch.object(sec_13dg_text, "_stated_totals", return_value=(424242,)), \
+             patch.object(sec_13dg_xml, "_shares_held", side_effect=spy):
+            read()
+        return seen
+
+    def test_the_filer_side_hands_over_the_totals_of_a_structured_statement(self):
+        from unittest.mock import patch
+        from app.scraper import sec_client
+        from app.scraper.sec_holdings import _parse_holding_filing
+
+        def read():
+            with patch.object(sec_client, "_get_text", return_value=_fixture("13d_altria_abinbev.xml")):
+                _parse_holding_filing("0000764180", "0000950170-25-016305")
+        assert self._handed_over(read) == [(424242,)]
+
+    def test_the_filer_side_hands_over_the_totals_of_an_old_cover(self):
+        from tests.scraper.test_sec_holdings import OLD_OUT, _old_holdings
+        assert self._handed_over(lambda: _old_holdings([("SC 13G/A", OLD_OUT, "2019-02-14")])) == [(424242,)]
+
+    def test_the_issuer_side_hands_over_the_totals_of_a_structured_statement(self):
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client, sec_filer
+        atom = """<?xml version="1.0"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry><category term="SCHEDULE 13G"/><content type="text/xml">
+            <filing-href>https://x.test/i.htm</filing-href>
+            <filing-date>2026-04-29</filing-date>
+            <accession-number>0002100119-26-000139</accession-number>
+          </content></entry>
+        </feed>"""
+        url = "https://www.sec.gov/Archives/edgar/data/320193/000210011926000139/primary_doc.xml"
+
+        def read():
+            with patch.object(sec_client, "_get_text", side_effect=_serve(atom, {url: _fixture("13g_vanguard.xml")})), \
+                 patch.object(sec_filer, "fetch_former_names", return_value=[]):
+                sec_13dg.fetch_ownership_filings("Apple Inc", "0000320193")
+        assert self._handed_over(read) == [(424242,)]
+
+    def test_a_bloc_member_keeps_its_rows(self):
+        from app.scraper.sec_13dg_xml import _shares_held
+        assert _shares_held(self.DOLBY, 3023033, in_group=True) == 17727
+
+    @pytest.mark.parametrize("rows, pact", [
+        # Altria: its own 159 M, the vote shared over the pact's 1,020 M
+        ({"sole_dispositive": 159121937, "shared_dispositive": 0, "shared_voting": 1020598157}, True),
+        # a custodian: nothing of its own
+        ({"sole_dispositive": 0, "shared_dispositive": 1645782, "shared_voting": 1400000}, False),
+        # votes no more than it disposes of
+        ({"sole_dispositive": 100, "shared_dispositive": 900, "shared_voting": 1000}, False),
+        ({"sole_dispositive": 100, "shared_dispositive": 900, "shared_voting": 1001}, True),
+        # holds it all alone
+        ({"sole_dispositive": 1000, "shared_voting": 1000}, False),
+        ({"sole_dispositive": 1000}, False),
+        ({}, False),
+    ])
+    def test_a_party_to_a_pact_filing_alone(self, rows, pact):
+        from app.scraper.sec_13dg_text import _lone_party_to_a_pact
+        assert _lone_party_to_a_pact(rows) is pact
+
+    def test_the_count_and_the_percentage_are_read_by_one_test(self):
+        # Altria: 8.1 % and 159 M, never 8.1 % beside the pact's 1,020 M
+        from app.scraper.sec_13dg_text import _split_stake
+        from app.scraper.sec_13dg_xml import _shares_held
+        rows = {"sole_voting": 0, "shared_voting": 1020598157, "sole_dispositive": 159121937, "shared_dispositive": 0}
+        assert _split_stake(rows, 1965328900, 51.9, in_group=False) == (8.0965, 51.9)
+        assert _shares_held(rows, 1020598157, in_group=False, percent=51.9) == 159121937
+        # …and a pact member's overlapping rows are still capped
+        both = {"shared_voting": 900, "sole_dispositive": 300, "shared_dispositive": 300}
+        assert _shares_held(both, 500, in_group=False) == 500
 
 
 class TestTheSameSharesInBothRows:
@@ -518,8 +695,8 @@ class TestTheSameSharesInBothRows:
         assert _shares_held({"sole_dispositive": 100, "shared_dispositive": 60}, 120, in_group=False) == 120
         # disjoint rows (SoftBank's shape): the sum IS the aggregate
         assert _shares_held({"sole_dispositive": 100, "shared_dispositive": 900}, 1000, in_group=False) == 1000
-        # an aggregate above the sum is no cap: dispositive power is the holding
-        assert _shares_held({"sole_dispositive": 100, "shared_dispositive": 100}, 500, in_group=False) == 200
+        # an aggregate above the sum is the holding: it is what the percentage stands for (item 205)
+        assert _shares_held({"sole_dispositive": 100, "shared_dispositive": 100}, 500, in_group=False) == 500
         # nothing to cap against
         assert _shares_held({"sole_dispositive": 100, "shared_dispositive": 100}, None, in_group=False) == 200
         # a bloc member is untouched: sole where it has any

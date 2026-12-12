@@ -122,7 +122,7 @@ def _shares_voted(aggregate: int | None, voting_pct: float | None) -> int | None
 
 
 def _shares_held(rows: dict, aggregate: int | None, in_group: bool = True,
-                 percent: float | None = None) -> int | None:
+                 percent: float | None = None, stated_totals: tuple = ()) -> int | None:
     """How many shares this filer actually holds, as a count.
 
     The count is the fact the filing states; the percentage is a division we
@@ -134,8 +134,12 @@ def _shares_held(rows: dict, aggregate: int | None, in_group: bool = True,
     Sole where it has any, otherwise the shares it disposes of jointly (BRC can
     sell nothing alone, but the Stichting it co-owns holds 771,096,582), and the
     reported aggregate only when neither row is given. That is the rule for a
-    member of a bloc (`in_group`), whose shared rows are the group's; a filer
-    alone holds both rows — sole and shared together.
+    member of a bloc (`in_group`), whose aggregate is the group's; a filer
+    alone holds the aggregate it reports, and the rows only where it reports
+    none — sole and shared together.
+
+    ``stated_totals``: every count of shares outstanding the statement itself
+    gives (`sec_13dg_text._stated_totals`) — never one derived from its aggregate.
 
     ``percent``: the statement's own percentage. A power row that holds it
     instead of a count is no count (`_is_the_percent`) and is read as not
@@ -145,25 +149,51 @@ def _shares_held(rows: dict, aggregate: int | None, in_group: bool = True,
     rows = {k: (None if _is_the_percent(v, percent, aggregate) else v) for k, v in rows.items()}
     sole = rows.get("sole_dispositive")
     shared = rows.get("shared_dispositive")
-    if not in_group and (sole or shared):
-        # A filer alone disposes jointly with nobody in a bloc — its shared
-        # power is over shares it holds through subsidiaries or trusts. Both
-        # rows are its holding: SoftBank's Alibaba 13G/A has 3,788,048 sole and
-        # 627,002,296 shared (its subsidiaries), and the sole figure alone made
-        # a 3.3 % holder a 0.02 % one wherever the count was divided again.
-        held = (sole or 0) + (shared or 0)
-        # ...unless the rows overlap. The aggregate (row 9) is the union of
-        # the power rows, so a sum above it counts the same shares twice:
-        # Musk's Tesla 13G/A lists its 699,580,882 shares as sole AND shared,
-        # voting and dispositive alike, and the sum stored twice his holding.
-        if aggregate and held > aggregate:
+    if not in_group:
+        # A filer alone — or among a 13G's co-filers, who are a family and not
+        # a bloc — states its holding in the aggregate (row 9): the figure its
+        # percentage stands for. The power rows can say less: every block of
+        # First Trust's joint 13G on Dolby states the family's 3,023,033 shares
+        # and 5.09 %, and First Trust Portfolios' own rows 17,727 (its unit
+        # trusts) — stored together, a 5.09 % holder of 0.03 % of the shares
+        # (findings item 205). They can say more: Musk's Tesla 13G/A lists its
+        # 699,580,882 shares as sole AND shared, and the sum was twice his
+        # holding. Count and percentage are one statement.
+        # …except for a party to a voting agreement filing alone, whose
+        # aggregate is the pact's: Altria disposes of 159,121,937 AB InBev
+        # shares and reports 1,020,598,157. Its percentage is split from the
+        # rows too (`_split_stake`), by the same test.
+        if aggregate and not sec_13dg_text._lone_party_to_a_pact(rows):
+            # …and for an aggregate the statement's own numbers contradict:
+            # Hottaire's 13G on Inter & Co types 117,037,105 in row 9 beside
+            # rows of 16,500,000, 5.8 % and "284,765,936 shares outstanding" —
+            # 16.5 M is 5.8 % of that, 117 M is 41 %. Only against a total the
+            # filer STATES; one derived from the aggregate proves nothing.
+            held = (sole or 0) + (shared or 0)
+            if (held and any(_is_percent_of(held, t, percent) for t in stated_totals)
+                    and not any(_is_percent_of(aggregate, t, percent) for t in stated_totals)):
+                return held
             return aggregate
-        return held
+        # No aggregate given, or a pact's: the rows it is, and both are its own —
+        # it disposes jointly with nobody in a bloc, its shared power is over
+        # shares held through subsidiaries or trusts (SoftBank's Alibaba 13G/A:
+        # 3,788,048 sole and 627,002,296 shared).
+        if sole or shared:
+            held = (sole or 0) + (shared or 0)
+            return min(held, aggregate) if aggregate else held
     if sole:
         return sole
     if shared:
         return shared
     return aggregate
+
+
+def _is_percent_of(count: int, total: int | None, percent: float | None) -> bool:
+    """Is `count` the `percent` of `total` the statement gives — to the tenth a
+    cover rounds to? False where either is not stated."""
+    if not total or not percent:
+        return False
+    return abs(count / total * 100 - percent) <= 0.1
 
 
 def _is_the_percent(value: int | None, percent: float | None, aggregate: int | None) -> bool:
