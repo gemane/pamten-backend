@@ -16,6 +16,7 @@ import logging
 
 import httpx
 from app.scraper.mapper import (fold_apostrophes, join_dotted_letters, normalize_entity_name, strip_partnership_form)
+from app import co_filers
 from app.scraper import sec_client, sec_lookup
 
 log = logging.getLogger(__name__)
@@ -780,6 +781,56 @@ def _own_cover_page(text: str, name: str | None) -> str | None:
     return None
 
 
+#: a name's last word that is an abbreviation — "Inc", "Corp", "Ltd", "L.P"
+_ABBREVIATED_END = re.compile(r"(?:(?<![^\W\d_])[^\W\d_]{1,4}|\.[^\W\d_]{1,2})$")
+
+
+def _page_name_as_written(after_label: str) -> str:
+    """A cover page's name for showing: `_page_name`, on one line, with the
+    period of a closing abbreviation it cut ("Altaba Inc.", "First Trust
+    Portfolios L.P.") — `_page_name` ends a name before every dot, which is
+    right for comparing names and wrong for writing one. A period after a
+    whole word ("John Smith.") ends the row, not the name."""
+    name = _page_name(after_label)
+    at = after_label.find(name) if name else -1
+    if at >= 0 and after_label[at + len(name):at + len(name) + 1] == "." and _ABBREVIATED_END.search(name):
+        name += "."
+    return re.sub(r"\s+", " ", name)
+
+
+def _co_filers_from_covers(text: str, filer_name: str | None, form_type: str | None) -> list[dict]:
+    """The other reporting persons of a joint 13G read from its cover pages,
+    as the holding keeps them (`app.co_filers`, findings item 241) — the text
+    path's counterpart of a structured schedule's person blocks
+    (`sec_13dg.co_filers_of_schedule`).
+
+    Each page gives its name, its type code and its own row 11 and row 13.
+    Empty for a statement filed alone, for co-filers that form a group (a
+    13D's: the group node names them), and when no page can be told to be the
+    filer's own — then nobody can say who the OTHERS are, and the first page's
+    name would be listed beside itself."""
+    if _co_filers_form_a_bloc(form_type, _cover_page_count(text)):
+        return []
+    plain = _plain_text(text)
+    starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
+    pages = [plain[a:b] for a, b in zip(starts, starts[1:] + [len(plain)])]
+    own = _cover_page_for(text, filer_name)
+    if len(pages) < 2 or own not in pages:
+        return []
+    own_aggregate = _parse_aggregate_from_text(own)
+    rows, seen = [], set()
+    for page in pages:
+        name = _page_name_as_written(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1))
+        key = " ".join(_all_words(name))
+        if page == own or not key or key in seen:
+            continue
+        seen.add(key)
+        code = _reporter_type_code(page)
+        rows.append(co_filers.row(shown_member_name(name, code), code, _parse_aggregate_from_text(page),
+                                  _parse_percent_from_text(page), own_aggregate))
+    return rows
+
+
 def _type_members_from_covers(members: list[dict], text: str) -> list[dict]:
     """Give the co-filers named in the submission header their type code.
 
@@ -843,13 +894,13 @@ def shown_member_name(name: str, type_code: str | None) -> str:
 #: line, "(see instructions)", row 2 — and, where the name comes after the
 #: I.R.S. line, what the filer writes behind it: a rule of dashes or
 #: underscores, its tax number ("EIN #84-0765359", "I.D. No. 13-4044523",
-#: "(13-3669571)", "161241537", "IRS No") or a defined short name ("(“PIP V”)").
+#: "(13-3669571)", "161241537", "IRS No", "I.R.S. #") or a defined short name ("(“PIP V”)").
 #: A table in the body that heads a column "Name of Reporting Person" ("Date
 #: of Transaction …", "Sole Voting Power …") is no cover page: its "name"
 #: ends before it starts.
 _COVER_NAME_END = re.compile(
     r'\(?\s*see\s+instructions|s\.?\s*s\.?\s+or\s+i\.?\s*r\.?\s*s'
-    r'|i\.?\s*r\.?\s*s\.?\s+(?:employer\s+)?identificat|\bi\.?\s*r\.?\s*s\.?\s+no\b'
+    r'|i\.?\s*r\.?\s*s\.?\s+(?:employer\s+)?identificat|\bi\.?\s*r\.?\s*s\.?\s+no\b|\bi\.?\s*r\.?\s*s\.?\s*#'
     r'|\b\d{1,2}\s*[.)]?\s*\(?\s*(?:check\b|the\s+appropriate\s+box)'
     r'|-{3,}|_{3,}|(?-i:\bEIN\b)|\bI\.?\s*D\.?\s*No\b|\(?\b\d{2}-\d{7}\b|\b\d{9}\b|\(\s*[“"]'
     r'|\bdate\s+of\s+transaction|\bsole\s+voting\s+power',

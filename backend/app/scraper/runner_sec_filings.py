@@ -1051,6 +1051,7 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
             filing_type=h.get("filing_type"), event_date=h.get("event_date"),
             since_date=h.get("since"), since_basis=h.get("since_basis"),
             final_report=h.get("final_report"),     # the filer's last report (item 35)
+            co_filers=h.get("co_filers"),           # a joint 13G's other reporting persons (item 241)
         )
         # after the edge: the statement's CUSIP is kept on it (findings item 178)
         runner_sec._keep_cover_cusip(subject_id, h.get("subject_cusip"), owner_id=filer_id,

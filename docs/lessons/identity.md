@@ -11,7 +11,7 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
 - [Registers and knowledge bases](#registers-and-knowledge-bases) — 6
 - [Finding the node](#finding-the-node) — 9
 - [When only a name proposes a pair](#when-only-a-name-proposes-a-pair) — 7
-- [People](#people) — 1
+- [People](#people) — 2
 - [Merging and writing](#merging-and-writing) — 11
 
 ## Hard identifiers
@@ -428,6 +428,16 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       it creates against each existing source, and decide what they are: merged on a fact
       both sources state, or — as here — raised on the review list by a hint
       (`person_evidence.SAME_GROUP`) that merges nobody.
+- [ ] **Parties a document names without an identifier are its words about a fact, not
+      nodes — count them before drawing them.** A joint 13G names a fund family or a
+      parent with its subsidiaries beside the filer of record, and the graph showed the
+      filer alone (findings item 241). Drawing them as a joint 13D's group is drawn looked
+      like the consistent fix. Measured on dev first: 1,298 of 3,728 open 13Gs are joint,
+      not one of their 3,813 blocks carries a CIK, about 480 are natural persons, and one
+      manager (FMR) would have hung off 147 group nodes. So the names went ON the holding
+      (`co_filers`), written and cleared with the statement it cites. A party becomes a
+      node when the source gives it an identifier or a second fact to match on; until
+      then it is text, shown where the fact is shown.
 
 ## Merging and writing
 

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import xml.etree.ElementTree as ET
 
 import httpx
-from app import former_names
+from app import co_filers, former_names
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix
 from app.scraper import sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup, sec_names
@@ -149,6 +149,9 @@ class _Statement:
     event_date: str | None = None
     final: str | bool | None = None  # the filer's last report (Item 5), findings item 35
     group_members: list[dict] = field(default_factory=list)
+    #: the other reporting persons of a joint 13G, for the holding itself
+    #: (`app.co_filers`, findings item 241) — empty where they form a group
+    co_filers: list[dict] = field(default_factory=list)
     # How the numbers below were read: a structured schedule's named XML
     # fields, or an older cover page's numbered rows found in its text
     # (`form`: the labels are the SEC's, only the figure is read). The two
@@ -237,6 +240,7 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
                       # shape of the name.
                       "type_code": o.get("type_code")}
                      for o in xml["persons"] if o is not person]
+    st.co_filers = co_filers_of_schedule(xml, person)
     # a group of co-filers is a voting pact only when the statement
     # names an agreement over the votes (findings item 103)
     st.voting_pact = sec_13dg_text._is_voting_pact(xml.get("schedule") or "13D", len(xml.get("persons") or []),
@@ -281,6 +285,7 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         st.shares_total = sec_13dg_text._shares_outstanding(text)
         st.own_conversion = sec_13dg_text.assumes_own_conversion(cover, aggregate, st.reported)
         st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)
+        st.co_filers = sec_13dg_text._co_filers_from_covers(text, inv["investor_name"], inv["form_type"])
         if st.voting and inv.get("accession"):
             # A bloc without an XML membership list: the SGML header
             # names the co-filers. Only fetched for the few filings that
@@ -376,6 +381,31 @@ def _member_name(block: dict) -> str:
     return sec_lookup.surname_first_to_natural(name)
 
 
+def co_filers_of_schedule(xml: dict, person: dict | None) -> list[dict]:
+    """The other reporting persons of a structured joint 13G, as the holding
+    keeps them (`app.co_filers`, findings item 241): every block but the
+    filer's own, named as a group member is (`_member_name`), with the type
+    code of its Item 12 and — where its count is not the filer's — its own
+    aggregate and percent of class. Both sides of a statement read it here,
+    so the issuer's scrape and the filer's write the same words.
+
+    Empty for a statement filed alone and for a 13D's co-filers, who form a
+    group (`_co_filers_form_a_bloc`) and are named on the group node."""
+    persons = xml.get("persons") or []
+    if person is None or sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D", len(persons)):
+        return []
+    rows, seen = [], {" ".join(sec_13dg_text._all_words(person.get("name") or ""))}
+    for o in persons:
+        key = " ".join(sec_13dg_text._all_words(o.get("name") or ""))
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        rows.append(co_filers.row(sec_13dg_text.shown_member_name(_member_name(o), o.get("type_code")),
+                                  o.get("type_code"), o.get("aggregate"), o.get("percent"),
+                                  person.get("aggregate")))
+    return rows
+
+
 def _listed_surname_first_only(name: str) -> bool:
     """Whether EDGAR's name list says a name typed WITHOUT a CIK is in a
     record's order — surname first (findings item 226). The list holds it word
@@ -450,6 +480,10 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         # whether they form a voting pact — the only joint schedule the
         # issuer side draws as a group (findings item 103)
         "voting_pact":      st.voting_pact,
+        # The other reporting persons of a joint 13G — a family, not a group:
+        # written on the filer's holding as the statement's own words
+        # (findings item 241)
+        "co_filers":        st.co_filers,
     }
 
 

@@ -104,6 +104,7 @@ def test_a_person_merge_carries_every_owns_property(it_db):
               "psc_self_link": "/company/x/psc/1", "share_class": "Common Stock",
               "shares": 159121937, "shares_outstanding": 1965328900, "denominator_date": "2026-05-15", "event_date": "2025-12-31",
               "cover_cusip": "037833100",
+              "co_filers": '[{"name":"The Charger Corporation","type":"HC"}]',
               "voting_shares": 1020598157, "stale": True, "stale_since": "2026-06-30",
               "stale_reason": "13f_not_confirmed", "stale_source_url": None, "shortcut": False,
               "also_ultimate": True, "ultimate_since": "2019-05-05",

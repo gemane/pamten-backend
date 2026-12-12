@@ -14,7 +14,7 @@ from app.scraper.mapper import legal_form_of, normalize_entity_name, states_lega
 from app.suppressions import load_keys, is_suppressed, load_suppressed_nodes
 from app.pins import load_pins, apply_pin
 from app.merged_ids import resolve_current_id
-from app import former_names, industry, registered_address, stake_views
+from app import co_filers, former_names, industry, registered_address, stake_views
 
 logger = logging.getLogger(__name__)
 
@@ -1288,9 +1288,12 @@ def get_full_profile(
         multi_class = stake_views.is_multi_class(dict(record["e"]), [o["relationship"] for o in owners])
         for o in owners:
             stake_views.attach(o["relationship"], multi_class)
+            # a joint 13G's other reporting persons, as a list (findings item 241)
+            co_filers.attach(o["relationship"])
         for sub in subsidiaries:
             stake_views.attach(sub["relationship"],
                                stake_views.is_multi_class(sub["entity"], [sub["relationship"]]))
+            co_filers.attach(sub["relationship"])
         descendants_truncated = _attach_descendants(entity_id, subsidiaries, as_of)
 
         execs_by: dict[tuple, dict] = {}
@@ -1551,6 +1554,7 @@ def get_person_profile(person_id: str):
                                   person_id, h["entity"].get("id"), "owns")
             # the two readings of the holding (app.stake_views, item 176)
             stake_views.attach(h["relationship"], stake_views.is_multi_class(h["entity"], [h["relationship"]]))
+            co_filers.attach(h["relationship"])     # a joint 13G's other reporting persons (item 241)
 
         from app import person_identity, suppressions
         return {
