@@ -80,7 +80,8 @@ def _parse_holding_filing(filer_cik: str, accession: str,
         person or {}, aggregate, percent,
         sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
         or sec_13dg_xml._derive_total(aggregate, percent),
-        sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D", len(xml.get("persons") or [])))
+        sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D", len(xml.get("persons") or [])),
+        stated=sec_13dg_text._stated_totals(xml.get("comment_text")))
 
     return {
         "subject_cik":  sec_client._cik_int(xml["issuer_cik"]).zfill(10),
@@ -105,7 +106,7 @@ def _parse_holding_filing(filer_cik: str, accession: str,
 
 
 def _counts(rows: dict, aggregate: int | None, percent: float | None, total: int | None,
-            bloc: bool) -> tuple[int | None, int | None]:
+            bloc: bool, stated: tuple = ()) -> tuple[int | None, int | None]:
     """The filer's share count and the total its percentage is of, as the
     issuer side reads them from the same filing (`sec_13dg._read_structured`,
     `_read_cover`). The filer side returned neither (findings item 176): of
@@ -117,7 +118,7 @@ def _counts(rows: dict, aggregate: int | None, percent: float | None, total: int
     None for a statement of no position: an exit states nothing held."""
     if not percent:
         return None, None
-    return sec_13dg_xml._shares_held(rows, aggregate, in_group=bloc, percent=percent), total
+    return sec_13dg_xml._shares_held(rows, aggregate, in_group=bloc, percent=percent, stated_totals=stated), total
 
 
 #: The subject company's block on a filing index page: "Alibaba Group Holding
@@ -193,7 +194,8 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
     if percent and sec_13dg_xml._votes_others_shares(rows):
         stake, voting = sec_13dg_text._own_stake_and_voting(cover, percent, document=text, in_group=bloc)
     shares, total = _counts(rows, sec_13dg_text._parse_aggregate_from_text(cover), percent,
-                            sec_13dg_text._shares_outstanding(text), bloc)
+                            sec_13dg_text._shares_outstanding(text), bloc,
+                            stated=sec_13dg_text._stated_totals(text))
     row.update(percent=percent, stake=stake, voting=voting, shares=shares, shares_outstanding=total,
                event_date=sec_13dg_text._parse_event_date_from_text(text),
                final_report=sec_13dg_text._parse_final_report_from_text(text),

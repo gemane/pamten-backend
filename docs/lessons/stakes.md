@@ -103,6 +103,18 @@ a file to point at.
       union of the power rows; a sum above it is the same shares counted twice. Check
       that `shares ÷` its own total gives back the filed percentage, and don't
       recalculate a row where it doesn't.
+      **Count and percentage are one statement — take both from the same figure.**
+      The percentage of a filer alone is its aggregate's; a count added up from the
+      power rows is another statement beside it. Too much (Musk) was caught by the cap;
+      too little was not: every block of First Trust's joint 13G on Dolby states the
+      family's 3,023,033 shares and 5.09 %, the filer's own rows 17,727 — stored as a
+      5.09 % holder of 0.03 % of the shares, on 21 edges of dev (findings item 205).
+      Where the percentage is split off the rows instead (a party to a voting
+      agreement: Altria), the count comes off the rows by the SAME test. And an aggregate
+      can be the filer's typo: Hottaire's row 9 says 117,037,105 beside rows of
+      16,500,000 and "5.8 % of 284,765,936 shares outstanding" — check the candidate
+      counts against a total the statement STATES before choosing one; replaying the
+      rule over every stored statement is what found it (1 of 4,778).
       **A denominator needs a date, and a count needs its class.** A total that is the
       latest value of a series the issuer stopped keeping is not its current count:
       Berkshire's plain XBRL series ended in 2011 and its last value, 941,481 Class A

@@ -135,6 +135,31 @@ def _shares_outstanding(text: str) -> int | None:
         return None
 
 
+_STATED_TOTAL_RE = re.compile(
+    r"([\d,]{7,})\s+(?:[A-Za-z][\w.'’-]*\s+){0,5}?shares?\s+(?:issued\s+and\s+)?outstanding", re.IGNORECASE)
+
+
+def _stated_totals(text: str | None) -> tuple[int, ...]:
+    """Every "N … shares outstanding" a statement writes — wider than
+    `_shares_outstanding`, which names THE denominator and must not guess:
+    "284,765,936 Class A common shares outstanding" is not its wording. Only
+    for checking a count against the statement's own percentage
+    (`sec_13dg_xml._shares_held`), where a number that is no total agrees with
+    nothing and does no harm."""
+    found = []
+    for m in _STATED_TOTAL_RE.finditer(_plain_text(text or "")):
+        try:
+            n = int(m.group(1).replace(",", ""))
+        except ValueError:
+            continue
+        if n > 0 and n not in found:
+            found.append(n)
+    one = _shares_outstanding(text or "")
+    if one and one not in found:
+        found.append(one)
+    return tuple(found)
+
+
 #: A percent "of the class" that counts shares the filer may still acquire —
 #: units to exchange, a convertible class, notes, warrants — in the count AND
 #: in the total, for this filer alone (Rule 13d-3(d)(1)(i)). The statement
@@ -295,6 +320,20 @@ def _is_voting_pact(form_type: str | None, reporting_persons: int, text: str | N
     return not (boxes and all(b == "b" for b in boxes))
 
 
+def _lone_party_to_a_pact(rows: dict) -> bool:
+    """Does a filer alone hold shares of its own and vote more than it can
+    dispose of at all? Then its aggregate and percentage are a voting
+    agreement's (Altria on AB InBev: 159,121,937 its own, the vote shared over
+    1,020,598,157), and its own rows are its holding. One test for the
+    percentage (`_split_stake`) and the count (`sec_13dg_xml._shares_held`):
+    they are one statement and must be read the same way."""
+    sole_disp = rows.get("sole_dispositive")
+    shared_vote = rows.get("shared_voting")
+    if not sole_disp or not shared_vote or sole_disp >= shared_vote:
+        return False
+    return shared_vote > sole_disp + (rows.get("shared_dispositive") or 0)
+
+
 def _split_stake(rows: dict, total: int | None, reported_pct: float | None,
                  in_group: bool = False) -> tuple:
     """The stake/voting split over already-extracted numbers.
@@ -320,7 +359,7 @@ def _split_stake(rows: dict, total: int | None, reported_pct: float | None,
 
     if not in_group:
         shared_disp = rows.get("shared_dispositive") or 0
-        if sole_disp == 0 or shared_vote <= sole_disp + shared_disp:
+        if not _lone_party_to_a_pact(rows):
             # A lone filer with all-shared power is a custodian, not a bloc:
             # its reported percent of class is its own stake, exactly like the
             # common case above. Without this, every all-shared custodian
