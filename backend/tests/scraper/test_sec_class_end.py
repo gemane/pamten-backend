@@ -132,8 +132,16 @@ def _docs(url):
 
 
 class TestClassEnds:
-    def _run(self, rows):
-        with patch.object(ce.sec_client, "_get_text", side_effect=_docs) as get:
+    def _run(self, rows, said=None):
+        """`said`: accession → what `statement_after` reads from that 13D/G; one
+        not listed is unread, which counts by its filing date as it always did."""
+        self.read = []
+
+        def statement(cik, name, form, filed, accession):
+            self.read.append(accession)
+            return (said or {}).get(accession)
+        with patch.object(ce.sec_client, "_get_text", side_effect=_docs) as get, \
+             patch.object(ce, "statement_after", side_effect=statement):
             return ce.class_ends("0000101830", _subs(rows)), get
 
     def test_sprint_ends_on_its_25nse_then_its_form15(self):
@@ -194,6 +202,74 @@ class TestClassEnds:
         ends, _ = self._run([SPRINT_25, (form, "2020-04-20", "x-3", "g.htm")])
         assert ends == []
 
+    # -- a statement filed after the end is read before it counts (findings item 244)
+
+    def test_a_first_statement_about_a_day_before_the_end_is_no_holder_after_it(self):
+        # Semler Scientific: 25-NSE 2026-01-16; Weiss's first 13G, filed 2026-02-11, is about 2025-12-31
+        ends, _ = self._run([SPRINT_25, ("SCHEDULE 13G", "2020-05-11", "x-3", "g.htm")],
+                            said={"x-3": ("2019-12-31", True)})
+        assert [e["date"] for e in ends] == ["2020-04-01"]
+
+    def test_an_exit_filed_after_the_grace_is_still_an_exit(self):
+        # … and its exit of 2026-05-11, past the grace, reports no position
+        ends, _ = self._run([SPRINT_25, ("SCHEDULE 13G/A", "2021-05-15", "x-3", "g.htm")],
+                            said={"x-3": (None, False)})
+        assert [e["date"] for e in ends] == ["2020-04-01"]
+
+    @pytest.mark.parametrize("said", [
+        ("2020-06-30", True),       # a position as of a day after the end
+        (None, True),               # no date of event read: the filing date speaks
+        None,                       # not read at all
+    ])
+    def test_a_position_after_the_end_keeps_the_issuer_held(self, said):
+        ends, _ = self._run([SPRINT_25, ("SCHEDULE 13G", "2020-08-10", "x-3", "g.htm")], said={"x-3": said})
+        assert ends == []
+
+    def test_a_position_as_of_the_day_of_the_end_is_not_after_it(self):
+        ends, _ = self._run([SPRINT_25, ("SC 13D", "2020-04-03", "x-3", "g.htm")], said={"x-3": ("2020-04-01", True)})
+        assert [e["date"] for e in ends] == ["2020-04-01"]
+
+    def test_the_newest_is_read_first_and_the_first_proof_ends_the_reading(self):
+        rows = [SPRINT_25, ("SCHEDULE 13G", "2020-05-11", "x-old", "g.htm"),
+                ("SCHEDULE 13G/A", "2022-02-10", "x-new", "g.htm"), ("SCHEDULE 13G/A", "2021-06-10", "x-mid", "g.htm")]
+        ends, _ = self._run(rows, said={"x-new": (None, False), "x-mid": ("2021-05-31", True),
+                                        "x-old": ("2019-12-31", True)})
+        assert ends == [] and self.read == ["x-new", "x-mid"]
+
+    def test_every_statement_is_read_when_none_proves_it(self):
+        rows = [SPRINT_25, ("SCHEDULE 13G", "2020-05-11", "x-old", "g.htm"),
+                ("SCHEDULE 13G/A", "2021-06-10", "x-new", "g.htm")]
+        ends, _ = self._run(rows, said={"x-new": (None, False), "x-old": ("2019-12-31", True)})
+        assert [e["date"] for e in ends] == ["2020-04-01"] and self.read == ["x-new", "x-old"]
+
+    def test_an_amendment_within_the_grace_is_not_read(self):
+        ends, _ = self._run([SPRINT_25, ("SC 13G/A", "2020-05-20", "x-3", "g.htm")], said={"x-3": ("2020-05-01", True)})
+        assert [e["date"] for e in ends] == ["2020-04-01"] and self.read == []
+
+    def test_a_statement_is_read_once_for_the_issuers_two_forms(self):
+        ends, _ = self._run([SPRINT_15, SPRINT_25, ("SCHEDULE 13G", "2020-05-11", "x-3", "g.htm")],
+                            said={"x-3": ("2019-12-31", True)})
+        assert len(ends) == 2 and self.read == ["x-3"]
+
+    def test_more_statements_than_are_read_keep_the_issuer_held(self):
+        later = [("SCHEDULE 13G", f"2021-0{i}-10", f"x-{i}", "g.htm") for i in range(1, 9)]
+        ends, _ = self._run([SPRINT_25, *later], said={f"x-{i}": (None, False) for i in range(1, 9)})
+        assert ends == [] and len(self.read) == ce.SUBJECT_READ_MAX
+        ends, _ = self._run([SPRINT_25, *later[:ce.SUBJECT_READ_MAX]],
+                            said={f"x-{i}": (None, False) for i in range(1, 9)})
+        assert [e["date"] for e in ends] == ["2020-04-01"]
+
+    def test_the_issuers_own_statement_about_another_company_does_not_count(self):
+        # the submissions list a company's own 13D/G beside those filed on it
+        ends, _ = self._run([SPRINT_25, ("SCHEDULE 13G", "2021-05-11", "0000101830-21-000007", "g.htm")],
+                            said={"0000101830-21-000007": ("2021-03-31", True)})
+        assert [e["date"] for e in ends] == ["2020-04-01"] and self.read == []
+
+    def test_a_form_that_is_no_end_reads_no_statement(self):
+        ends, _ = self._run([("25-NSE", "2019-01-30", "0000000000-00-000002", "x.xml"),
+                             ("SCHEDULE 13G", "2020-05-11", "x-3", "g.htm")], said={"x-3": ("2020-05-01", True)})
+        assert ends == [] and self.read == []
+
     @pytest.mark.parametrize("form", ["N-CEN", "N-CSR", "NPORT-P", "485BPOS"])
     def test_a_fund_trust_is_skipped_without_a_request(self, form):
         with patch.object(ce.sec_client, "_get_text") as get:
@@ -220,3 +296,40 @@ class TestClassEnds:
              patch.object(ce.sec_client, "_get_text", side_effect=_docs):
             assert len(ce.class_ends("0000101830")) == 1
         subs.assert_called_once_with("0000101830")
+
+
+class TestStatementAfter:
+    """One 13D/G on the issuer, read as the issuer's scrape reads it (findings item 244)."""
+
+    def _read(self, holdings=(), exits=(), error=None):
+        def fetch(name, cik, limit, entries, exits=None):
+            self.call = (name, cik, limit, entries)
+            if error:
+                raise error
+            exits.extend(globals_exits)
+            return list(holdings)
+        globals_exits = list(exits)
+        with patch("app.scraper.sec_13dg.fetch_ownership_filings", side_effect=fetch):
+            return ce.statement_after("0001554859", "Semler Scientific, Inc.", "SCHEDULE 13G", "2026-02-11",
+                                      "0001357550-26-000004")
+
+    def test_a_holding_gives_its_date_of_event(self):
+        assert self._read(holdings=[{"event_date": "2025-12-31", "shares": 801086}]) == ("2025-12-31", True)
+        name, cik, limit, entries = self.call
+        assert (name, cik, limit) == ("Semler Scientific, Inc.", "0001554859", 1)
+        assert entries == [{"index_url": ("https://www.sec.gov/Archives/edgar/data/1554859/000135755026000004/"
+                                          "0001357550-26-000004-index.htm"),
+                            "form_type": "SCHEDULE 13G", "file_date": "2026-02-11",
+                            "accession": "0001357550-26-000004"}]
+
+    def test_a_holding_without_a_date_of_event(self):
+        assert self._read(holdings=[{"event_date": None}]) == (None, True)
+
+    def test_an_exit_reports_no_position(self):
+        assert self._read(exits=["Weiss Asset Management LP"]) == (None, False)
+
+    def test_nothing_read_is_not_an_exit(self):
+        assert self._read() is None
+
+    def test_a_failed_reading_is_not_an_exit(self):
+        assert self._read(error=RuntimeError("boom")) is None

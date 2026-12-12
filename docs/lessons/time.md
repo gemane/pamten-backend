@@ -93,6 +93,17 @@ a file to point at.
       writing it: the first draft closed eBay-like acquirers and kept SoftBank because
       it keyed on "a 13D shortly before" (findings item 99).
 
+- [ ] **A document speaks as of the day it names, not the day it was filed.** A guard
+      that asks "was anything filed since?" must read what was filed. Semler
+      Scientific's shares ceased on 2026-01-16; a holder's first 13G arrived on
+      2026-02-11 about 2025-12-31, its exit in May — and "a 13D/G filed since" kept
+      three holders the owners of a company that no longer had shares (findings item
+      244). Compare the date of event, and whether the document reports anything at
+      all; fall back to the filing date only when the document cannot be read, and
+      let an unread document keep things as they are. The filing deadlines move too:
+      a grace built on the annual 13G/A of February did not fit the quarterly
+      deadlines in force since 2024.
+
 - [ ] **A series can be stopped.** The newest value of a series is not its current value
       until you have checked how old it is. Berkshire's plain `dei:EntityCommonStockSharesOutstanding`
       series ended in April 2011, when the issuer moved to per-class reporting with a

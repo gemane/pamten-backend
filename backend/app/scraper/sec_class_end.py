@@ -36,6 +36,13 @@ Two guards keep a class end that is no end of the holdings:
   when the annual 13G/As (the holders' exits) are in — means its shares are still held and reported (a multi-class
   issuer that retired one class: Constellation Brands' Class B, 2022; Liberty
   Media's Braves tracking stock, 2023; one iShares fund of hundreds).
+  Such a statement is READ before it counts (findings item 244): it proves the
+  issuer is still held only when it reports a position as of a day AFTER the
+  end. Semler Scientific merged into Strive on 2026-01-16; Weiss filed its
+  first 13G on 2026-02-11 about 2025-12-31, and its exit on 2026-05-11 —
+  neither says anybody held Semler shares after the merger, and both kept
+  Citadel, BlackRock and Morgan Stanley its owners. A statement that cannot
+  be read counts by its filing date, as before.
 
 A fund trust (it files N-CEN / N-CSR / N-PORT) is skipped: a 25-NSE retires one
 of its hundreds of series, and a statement does not say which one it is about.
@@ -64,6 +71,11 @@ SUBJECT_GRACE_FEB = "02-20"
 #: a successor registration (8-K12B / 8-K12G3) this close to the end means the
 #: class was taken over by a successor issuer, not ended
 SUCCESSOR_WINDOW_DAYS = 30
+
+#: how many statements filed after an end are read for one that proves the
+#: issuer is still held; with more than these and no proof among the newest,
+#: the issuer counts as held (nothing is closed on what was not read)
+SUBJECT_READ_MAX = 6
 
 _FORM15 = ("15-12B", "15-12G", "15-15D")
 #: the exchange's notice only: a Form 25 the issuer files itself is a voluntary
@@ -169,11 +181,51 @@ def _grace_until(day: str) -> str:
     return max(_days(day, SUBJECT_GRACE_DAYS), feb)
 
 
+def statement_after(cik: str, name: str, form: str, filed: str, accession: str) -> tuple[str | None, bool] | None:
+    """What one Schedule 13D/G on the issuer says: (its date of event, whether
+    it reports a position) — None when it could not be read. Read as the
+    issuer's own scrape reads it (`sec_13dg.fetch_ownership_filings`), so a
+    statement that names another issuer or reports nothing is judged the same
+    way there and here."""
+    from app.scraper import sec_13dg
+    entry = {"index_url": sec_client._filing_index_url(cik, accession), "form_type": form,
+             "file_date": filed, "accession": accession}
+    exits: list = []
+    try:
+        got = sec_13dg.fetch_ownership_filings(name, cik, limit=1, entries=[entry], exits=exits)
+    except Exception as exc:  # noqa: BLE001 — unread is not "no position"
+        log.warning("SEC: could not read %s %s on CIK %s: %s", form, accession, cik, exc)
+        return None
+    if got:
+        return got[0].get("event_date"), True
+    return (None, False) if exits else None
+
+
+def _still_held(cik: str, name: str, day: str, later: list[tuple], read: dict) -> bool:
+    """True when a statement of `later` — (form, filing date, accession), the
+    13D/G filed on the issuer after its class end of `day` — proves the shares
+    are still held: a position as of a day after the end. Newest first, the
+    first proof ends the reading; `read` keeps what was read for the issuer's
+    next class end."""
+    later = sorted(later, key=lambda r: r[1], reverse=True)
+    for form, filed, acc in later[:SUBJECT_READ_MAX]:
+        if acc not in read:
+            read[acc] = statement_after(cik, name, form, filed, acc)
+        said = read[acc]
+        if said is None:
+            return True          # not read: its filing date speaks, as it did before
+        event, holds = said
+        if holds and (event or filed) > day:
+            return True
+    return len(later) > SUBJECT_READ_MAX
+
+
 def class_ends(cik: str, submissions: dict | None = None) -> list[dict]:
     """The days an equity class of `cik` ended, oldest first, as EDGAR states
     them: [{"date", "form", "class", "url"}] — only ends that pass both guards
     (see the module docstring). One request for the submissions (unless
-    given) and one per Form 15 / 25 found; a document that cannot be read is
+    given), one per Form 15 / 25 found, and the reading of the 13D/G filed
+    after an end that passed the rest; a document that cannot be read is
     skipped, an unreadable submissions file raises (the caller decides)."""
     subs = submissions if submissions is not None else sec_client._submissions(cik)
     recent = (subs.get("filings") or {}).get("recent") or {}
@@ -186,8 +238,13 @@ def class_ends(cik: str, submissions: dict | None = None) -> list[dict]:
     successors = sorted(d for f, d, _, _ in rows if f.startswith(("8-K12B", "8-K12G3")))
     # an amendment is how a holder files its exit after a merger, so it is
     # judged after the grace; a NEW statement means a new holder of the issuer
-    amendments = sorted(d for f, d, _, _ in rows if _SUBJECT.match(f) and f.endswith("/A"))
-    originals = sorted(d for f, d, _, _ in rows if _SUBJECT.match(f) and not f.endswith("/A"))
+    # the 13D/G filed ON the issuer; its own about other companies (its CIK
+    # opens the accession) say nothing about who holds it — Arch Capital's
+    # newest "13G on it" was Arch's own
+    own = sec_client._cik10(cik)
+    statements = [(f, d, a) for f, d, a, _ in rows
+                  if _SUBJECT.match(f) and a.replace("-", "")[:10] != own]
+    read: dict = {}
     base = f"{sec_client.ARCHIVES_URL}/{sec_client._cik_int(cik)}"
     ends = []
     for form, day, acc, doc in rows:
@@ -212,8 +269,10 @@ def class_ends(cik: str, submissions: dict | None = None) -> list[dict]:
                for d in successors):
             log.info("SEC: CIK %s %s %s — a successor issuer took the class over; no end", cik, form, day)
             continue
-        if any(d > _grace_until(day) for d in amendments) or any(d > day for d in originals):
-            log.info("SEC: CIK %s %s %s — 13D/G filed on it since; no end", cik, form, day)
+        later = [(f, d, a) for f, d, a in statements
+                 if d > (_grace_until(day) if f.endswith("/A") else day)]
+        if later and _still_held(cik, str(subs.get("name") or ""), day, later, read):
+            log.info("SEC: CIK %s %s %s — a 13D/G reports it held since; no end", cik, form, day)
             continue
         ends.append({"date": day, "form": form, "class": cls,
                      "url": f"{folder}/{acc}-index.htm"})

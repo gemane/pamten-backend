@@ -23,10 +23,10 @@ def _companies(it_db):
     it_db.run_command(f"CREATE (:Source {{id: '{SID}', name: 'SEC EDGAR'}})")
 
 
-def _statement(owner, filed, pct, form="13D/A", owned=SPRINT):
+def _statement(owner, filed, pct, form="13D/A", owned=SPRINT, event=None):
     from app.scraper.sec_writer import _upsert_owns_sec
     _upsert_owns_sec(owner_id=owner, owned_id=owned, source_id=SID, ownership_type="minority",
-                     file_date=filed, stake_percent=pct, filing_type=form,
+                     file_date=filed, stake_percent=pct, filing_type=form, event_date=event,
                      since_date=filed, since_basis="first_reported",
                      source_url=f"https://www.sec.gov/{owner}/{filed}")
 
@@ -61,6 +61,20 @@ def test_a_statement_filed_before_the_class_ended_closes_on_that_day(it_db):
     assert owners[TMUS]["until"] is None                      # a 13F is not a 13D/G
     assert close_at_class_end(SPRINT, [END]) == 0             # idempotent
     assert close_at_class_end(SPRINT, []) == 0
+
+
+def test_a_statement_filed_after_the_end_about_a_day_before_it_closes_too(it_db):
+    # findings item 244 — Weiss's first 13G on Semler Scientific was filed after the merger
+    # about the year's end before it; the day it speaks of decides, not the day it was filed
+    from app.scraper.sec_writer import close_at_class_end
+    _companies(it_db)
+    _statement(VANGUARD, "2020-05-10", 6.1, form="13G", event="2019-12-31")
+    _statement(SOFTBANK, "2020-05-10", 7.0, form="13G", event="2020-04-30")    # about a day after the end
+    _statement(TMUS, "2020-03-20", 5.5, form="13G", event="2020-04-01")        # as of the day of the end
+    assert close_at_class_end(SPRINT, [END]) == 1
+    o = _owners(it_db)
+    assert (o[VANGUARD]["until"], o[VANGUARD]["why"]) == ("2020-04-01", "class_ended")
+    assert o[SOFTBANK]["until"] is None and o[TMUS]["until"] is None
 
 
 def test_the_first_end_after_the_statement_is_the_one(it_db):
