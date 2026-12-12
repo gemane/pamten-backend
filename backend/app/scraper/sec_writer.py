@@ -850,7 +850,8 @@ def close_at_class_end(owned_id: str, ends: list[dict]) -> int:
     `until_source_url` the Form 25 / 15, no stale mark — SoftBank's 83.8 % of
     Sprint on 2020-04-01, LinkedIn's holders on 2016-12-08.
 
-    Kept: a statement filed after the end (a holding of the successor class,
+    Kept: a statement about a day after the end — its date of event, else its
+    filing date (a holding of the successor class,
     or a later class of the same issuer), and one stating at least
     WHOLE_CLASS_PCT — the acquirer's (Roche's 100 % of Foundation Medicine).
     An acquirer's EARLIER, partial statement does end (eBay's 28.1 % of
@@ -868,14 +869,17 @@ def close_at_class_end(owned_id: str, ends: list[dict]) -> int:
         return 0
     ends = sorted(ends, key=lambda e: e["date"])
     closed = 0
-    for e in run_sql("SELECT @rid AS rid, filing_type, source_date, since, stake_percent FROM OWNS "
+    for e in run_sql("SELECT @rid AS rid, filing_type, source_date, event_date, since, stake_percent FROM OWNS "
                      "WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.id = :id",
                      {"id": owned_id}) or []:
         if not _ends_with_its_class(e.get("filing_type")):
             continue
         if isinstance(e.get("stake_percent"), (int, float)) and e["stake_percent"] >= WHOLE_CLASS_PCT:
             continue
-        day = _statement_day(e) or str(e.get("since") or "")[:10]
+        # the day the statement speaks of, where it states one: a 13G filed after
+        # the end about a day before it is a statement from before the end
+        # (Weiss on Semler Scientific, filed 2026-02-11 about 2025-12-31 — item 244)
+        day = str(e.get("event_date") or "")[:10] or _statement_day(e) or str(e.get("since") or "")[:10]
         end = next((x for x in ends if day and x["date"] > day), None)
         if end is None:
             continue
