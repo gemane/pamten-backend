@@ -570,6 +570,8 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             until=filing.get("until"),
             # Item 5 ticked: the filer's last report — dimmed, not closed (item 35)
             final_report=filing.get("final_report"),
+            # a joint 13G's other reporting persons, on the one holding (item 241)
+            co_filers=filing.get("co_filers"),
             owner_label="Person" if is_individual else "Entity",
         )
         _keep_cover_cusip(target_id, filing.get("issuer_cusip"), owner_id=investor_node_id,
@@ -681,6 +683,9 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             # below the 5% threshold, so this is history, not a live position.
             until=holding.get("until"),
             final_report=holding.get("final_report"),    # the filer's last report (item 35)
+            # a joint 13G's other reporting persons — the issuer side writes the
+            # same words from the same statement (findings item 241)
+            co_filers=holding.get("co_filers"),
         )
         # after the edge: the statement's CUSIP is kept on it (findings item 178)
         _keep_cover_cusip(subject_id, holding.get("subject_cusip"), owner_id=target_id,

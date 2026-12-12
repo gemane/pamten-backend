@@ -14,6 +14,7 @@ import uuid
 from datetime import datetime, timezone
 
 from app.roles import canonical_role, combined_start, end_seats_at_death
+from app.co_filers import encode as co_filers_text
 from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, record_claim
 from app.database import db
 from app.db.anchors import label_or_entity
@@ -390,6 +391,8 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             r.shares_outstanding = COALESCE($shtotal, r.shares_outstanding),
             r.denominator_date   = $ddate,
             r.event_date         = $edate,
+            // the statement's other reporting persons: this write's, or none
+            r.co_filers          = $cof,
             r.voting_shares    = COALESCE($vshares, r.voting_shares),
             r.value_usd        = COALESCE($vusd, r.value_usd),
             r.filing_type      = COALESCE($ftype, r.filing_type),
@@ -411,7 +414,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         stake=bag["stake_percent"], otype=bag["ownership_type"],
         vote=bag["voting_power_pct"], sclass=bag["share_class"],
         shares=bag["shares"], shtotal=bag["shares_outstanding"], vshares=bag["voting_shares"],
-        ddate=bag["denominator_date"], edate=bag["event_date"],
+        ddate=bag["denominator_date"], edate=bag["event_date"], cof=bag["co_filers"],
         vusd=bag["value_usd"], ftype=bag["filing_type"], rfrom=bag["read_from"],
         doi=bag["direct_or_indirect"], sbasis=bag["structure_basis"],
         csince=started["since"], cbasis=started["since_basis"],
@@ -491,8 +494,15 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                      read_from: str | None = None,
                      since_source_url: str | None = None,
                      filed_figure_only: bool = False,
-                     filed_stake_percent: float | None = None):
+                     filed_stake_percent: float | None = None,
+                     co_filers: list | None = None):
     """Create or update an OWNS edge with SEC EDGAR attribution.
+
+    ``co_filers``: the other reporting persons of a joint 13G
+    (`app.co_filers`, findings item 241) — the statement's own words about
+    this holding, so they are written with it and go with it: every write of
+    the edge sets them, and a write that has none (a later statement filed
+    alone, a Form 4, the issuer's table) clears what a predecessor left.
 
     ``filed_stake_percent``: the percent the statement filed, when
     ``stake_percent`` is its count re-divided by a newer total
@@ -590,6 +600,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                  source_date=file_date, credibility_score=credibility_score,
                  filing_type=filing_type, structure_basis=structure_basis,
                  read_from=read_from, since_source_url=since_source_url,
+                 co_filers=co_filers_text(co_filers),
                  filed_stake_percent=filed_stake_percent if denominator_date else None)
     # Claims-only sources assert but do not draw (see sources.edge_writes_suppressed).
     from app.scraper.sources import edge_writes_suppressed
@@ -612,6 +623,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         value_usd=value_usd, filing_type=filing_type,
         direct_or_indirect=direct_or_indirect, structure_basis=structure_basis,
         read_from=read_from, stale=False,
+        co_filers=co_filers_text(co_filers),
     )
     create_clause = edge_create_clause(OWNS_PROPS)
     with db.get_session() as session:

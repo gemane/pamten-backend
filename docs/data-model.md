@@ -797,6 +797,13 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
 - **`cover_cusip`** — the issuer's CUSIP as THIS 13D/G statement's cover states it: the
   holder's typing, kept as evidence for the issuer node's `cusip` and for the securities
   bridge when two registrants claim one security (findings item 178).
+- **`co_filers`** — the other reporting persons of a joint 13G, on the one holding the
+  graph draws from the filer of record: a JSON text, `[{"name", "type", "shares",
+  "percent"}]` in the filing's order — `type` the cover's type code(s), `shares` and
+  `percent` the co-filer's own figures only where its count is not the filer's. The
+  statement's words, not nodes; set or cleared with every SEC write of the edge, also on
+  the source's claim. The profile endpoints serve it decoded, as a list (findings item
+  241; `sec-edgar/13dg.md`, *The co-filers of a joint 13G*).
 - **`voting_power_pct`** — voting rights, kept separate from the stake; from BODS
   `votingRights` interests and DEF 14A proxies.
   - For a 13D/G holder: the figure the issuer's ownership table states, kept by the

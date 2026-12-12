@@ -58,6 +58,13 @@ OWNS_PROPS: tuple = (
     # its statements state together (`runner_sec.settle_cover_cusip`) and the
     # securities bridge counts them when two registrants claim one security.
     "cover_cusip",
+    # The other reporting persons of a joint 13G, as one JSON text
+    # (`app.co_filers`, findings item 241): a fund family or a parent with its
+    # subsidiaries files ONE statement, the graph draws one holding from the
+    # filer of record, and these are the names that stood beside it. Belongs
+    # to the source holding the answer (owns_merge.ANSWER_FIELDS); the SEC
+    # writer sets or clears it with every write of the edge.
+    "co_filers",
     "voting_shares",
     "stale",
     # WHY the edge is dimmed and SINCE WHEN — the evidence behind `stale`, so

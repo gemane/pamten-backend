@@ -166,6 +166,7 @@ def claim_props(
     validation_documents: str | None = None,
     until_source_url: str | None = None,
     until_read_from: str | None = None,
+    co_filers: str | None = None,
 ) -> dict:
     """The property bag for one claim, ready to UPSERT on `claim_key`.
 
@@ -200,6 +201,9 @@ def claim_props(
         # the day the filing states the position as of (13D/G date of event)
         "event_date": event_date,
         "voting_shares": voting_shares,
+        # the other reporting persons of a joint 13G, as the statement names
+        # them (`app.co_filers`, findings item 241)
+        "co_filers": co_filers,
         # The record KIND behind the assertion — the Sources panel shows it as
         # "SEC EDGAR · 13F", which tells a reader whose rulebook to read.
         "filing_type": filing_type,

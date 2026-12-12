@@ -12,7 +12,7 @@ import httpx
 from app import former_names
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type
-from app.scraper import sec_13dg_text, sec_13dg_xml, sec_client, sec_filer
+from app.scraper import sec_13dg, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer
 
 log = logging.getLogger(__name__)
 
@@ -102,6 +102,9 @@ def _parse_holding_filing(filer_cik: str, accession: str,
         "event_date":   xml.get("event_date"),
         "final_report": xml.get("final_report"),
         "read_from":    READ_FIELD,
+        # the other reporting persons of a joint 13G, as the issuer side reads
+        # them from the same statement (findings item 241)
+        "co_filers":    sec_13dg.co_filers_of_schedule(xml, person),
     }
 
 
@@ -164,7 +167,7 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
            "stake": None, "voting": None, "shares": None, "shares_outstanding": None,
            "subject_cusip": None, "share_class": None,
            "accession": accession, "event_date": None,
-           "final_report": None, "read_from": READ_FORM}
+           "final_report": None, "read_from": READ_FORM, "co_filers": []}
     if subject_cik == sec_client._cik_int(filer_cik).zfill(10):
         return row                      # inbound: the caller skips it, unread
     doc_url = sec_13dg_text._primary_doc_url(html)
@@ -200,7 +203,9 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
                event_date=sec_13dg_text._parse_event_date_from_text(text),
                final_report=sec_13dg_text._parse_final_report_from_text(text),
                subject_cusip=sec_13dg_text._parse_cusip_from_text(text),
-               share_class=sec_13dg_text._parse_class_title_from_text(text))
+               share_class=sec_13dg_text._parse_class_title_from_text(text),
+               # the other reporting persons of a joint 13G (findings item 241)
+               co_filers=sec_13dg_text._co_filers_from_covers(text, filer_name, form_type or "13D"))
     return row
 
 
@@ -351,6 +356,8 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
             "subject_cik":   sid,
             "subject_name":  parsed["subject_name"],
             "subject_cusip": parsed.get("subject_cusip"),
+            # the statement's other reporting persons, for the holding (item 241)
+            "co_filers":     parsed.get("co_filers") or [],
             # the class the percentage is of — the panel adds only percentages
             # of one security (findings items 110, 157)
             "share_class":   parsed.get("share_class"),
