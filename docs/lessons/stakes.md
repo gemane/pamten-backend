@@ -95,6 +95,14 @@ a file to point at.
       came from (`denominator_date`), never across a split (a total that moved more than
       2×), and compare share classes by what they are, not by their wording (ADSs "each
       representing one ordinary share" are the ordinary shares).
+      **List the source's real spellings before trusting a key that "sees through the
+      wording".** The class key dropped "par value $0.001 per share" and kept "$0.001
+      par value per share", so one class was two and the newest total reached half
+      its holders (Semler Scientific: Citadel at 4.707 % of November's total, Capital
+      Ventures at February's — findings item 242). On dev 373 keys stood for about 210
+      classes. Dump the distinct values of the field, group them by the key and read
+      the groups — both for spellings that still split and for lists of two
+      securities a wider pattern would fold into one.
       **The count must be the whole holding** before anything divides it again: a filer
       alone holds its sole AND its shared rows (SoftBank's Alibaba stake is 3.8 M sole
       + 627 M through subsidiaries; the sole row alone became 0.02 %) — and never

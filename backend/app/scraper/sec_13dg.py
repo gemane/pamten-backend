@@ -664,6 +664,20 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     return results
 
 
+#: The par value a cover's title carries, in whichever order the filer wrote it:
+#: "par value $0.001 per share", "$0.001 par value per share", "par value NIS 0.10
+#: per share", "nominal value 25p per share". Only the amount and its "per share"
+#: go — what follows may be a second security ("… per share Class B Common Stock").
+#: The amount's leading word is its currency ("NIS", "US", "Euro") — or the "of" of
+#: "par value of $0.001".
+_AMOUNT = r"(?:[a-z]{1,4}\s?)?[$€£]{0,2}\s?\d*[.,]?\d[\d.,]*(?:\s?(?:p|pence|cents?|euros?)\b)?"
+_PER_SHARE = r"(?:\s+(?:per|each)\s+share|\s+each)?"
+_PAR_VALUE_AFTER = re.compile(
+    rf"(?:par|nominal)\s+value\s*,?\s*{_AMOUNT}{_PER_SHARE}")
+_PAR_VALUE_BEFORE = re.compile(rf"(?:[a-z]{{0,4}}[$€£])?\s?\d*[.,]?\d[\d.,]*\s+(?:par|nominal)\s+value{_PER_SHARE}")
+_PAR_VALUE_WORDS = re.compile(r"(?:(?:without|no)\s+)?(?:par|nominal)\s+value|\bper\s+share\b")
+
+
 def _class_key(title: str | None) -> str:
     """The share class a cover's title names, without the wording around it.
 
@@ -674,11 +688,19 @@ def _class_key(title: str | None) -> str:
     receipts are only how some of them trade, and the counts are stated in
     ordinary shares. A different class — "Class A Common Stock" beside
     "Class B" — keeps a different key.
+
+    The par value is wording too, in either order (findings item 242): Weiss's
+    13G on Semler Scientific covers "Common Stock, $0.001 par value per share",
+    Citadel's "Common Stock, par value $0.001 per share", BlackRock's "Common
+    Stock". Read as two classes, Weiss's newer total never reached the other
+    two — on dev 373 keys stood for 236 classes.
     """
     t = (title or "").lower()
     t = re.split(r"\s+and\s+american\s+depositary", t)[0]
     t = re.sub(r"\([^)]*\)", " ", t)
-    t = re.sub(r"(without|no)\s+(nominal|par)\s+value|par\s+value\s+\$?[\d.,]+(\s+per\s+share)?", " ", t)
+    t = _PAR_VALUE_AFTER.sub(" ", t)
+    t = _PAR_VALUE_BEFORE.sub(" ", t)
+    t = _PAR_VALUE_WORDS.sub(" ", t)
     return re.sub(r"[^a-z0-9]+", " ", t).strip()
 
 
