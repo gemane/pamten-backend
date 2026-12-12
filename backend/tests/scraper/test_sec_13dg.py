@@ -345,6 +345,71 @@ class TestNewestDenominator:
         assert _class_key("Class A Common Stock") != _class_key("Class B Common Stock")
         assert _class_key(None) == ""
 
+    @pytest.mark.parametrize("title, key", [
+        # the par value in either order, with or without "per share" (findings item 242)
+        ("Common Stock, $0.001 par value per share", "common stock"),
+        ("Common Stock, par value $0.001 per share (the \"Shares\")", "common stock"),
+        ("Common Stock, $.01 par value", "common stock"),
+        ("COMMON STOCK, PAR VALUE $0.00125 PER SHARE", "common stock"),
+        ("Common Stock, Par Value, $0.01 Per Share", "common stock"),
+        ("Common Stock, par value of $0.001 per share", "common stock"),
+        ("Common Stock, no par value per share", "common stock"),
+        ("Class A Ordinary Shares, US$0.0001 par value per share", "class a ordinary shares"),
+        ("Class A ordinary shares, par value US$0.0000001 per share", "class a ordinary shares"),
+        ("Ordinary Shares, par value NIS 0.10 per share", "ordinary shares"),
+        ("Ordinary shares, par value Euro 0.20 per share", "ordinary shares"),
+        ("Ordinary Shares, nominal value 25p per share", "ordinary shares"),
+        ("Ordinary shares, nominal value €0.04 per share", "ordinary shares"),
+        ("Common Shares, without par value", "common shares"),
+    ])
+    def test_the_par_value_is_wording_in_either_order(self, title, key):
+        from app.scraper.sec_13dg import _class_key
+        assert _class_key(title) == key
+
+    @pytest.mark.parametrize("title, key", [
+        # only the amount goes: a second security after it stays in the key
+        ("Class A Common Stock, $0.01 par value per share Class B Common Stock, $0.01 par value per share",
+         "class a common stock class b common stock"),
+        ("Class A Ordinary Shares, par value US$0.0001 per share Class B Ordinary Shares",
+         "class a ordinary shares class b ordinary shares"),
+        ("Common Stock, par value $0.00001 per share, and Depositary Shares representing Preferred Stock",
+         "common stock and depositary shares representing preferred stock"),
+        # a number that is no par value belongs to the name
+        ("8.0% Series A Cumulative Redeemable Preferred Stock", "8 0 series a cumulative redeemable preferred stock"),
+        ("Series 2025 Preferred Shares", "series 2025 preferred shares"),
+        ("Class B Common Stock, par value $1.00 per share", "class b common stock"),
+    ])
+    def test_what_names_the_class_stays(self, title, key):
+        from app.scraper.sec_13dg import _class_key
+        assert _class_key(title) == key
+
+    def test_a_total_reaches_every_spelling_of_its_class(self):
+        # Semler Scientific (findings item 242): Weiss's 13G of February 2026 wrote the par
+        # value before the words, and its total reached nobody else's count
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = [
+            {"investor_name": "Weiss Asset Management LP", "file_date": "2026-02-11", "form_type": "SCHEDULE 13G",
+             "stake_percent": 5.2, "shares": 801086, "shares_outstanding": 15405500,
+             "share_class": "Common Stock, $0.001 par value per share", "until": None},
+            {"investor_name": "Citadel Securities GP LLC", "file_date": "2025-08-14", "form_type": "SCHEDULE 13G",
+             "stake_percent": 5.1, "shares": 697427, "shares_outstanding": 13675039,
+             "share_class": 'Common Stock, par value $0.001 per share (the "Shares")', "until": None},
+            {"investor_name": "BlackRock, Inc.", "file_date": "2025-10-17", "form_type": "SCHEDULE 13G",
+             "stake_percent": 5.8, "shares": 858705, "shares_outstanding": 14816885,
+             "share_class": "Common Stock", "until": None},
+            {"investor_name": "Somebody Else", "file_date": "2025-10-01", "form_type": "SCHEDULE 13G",
+             "stake_percent": 5.8, "shares": 858705, "shares_outstanding": 14816885,
+             "share_class": "Class B Common Stock, $0.001 par value per share", "until": None},
+        ]
+        _restate_against_newest_denominator(fs)
+        weiss, citadel, blackrock, other = fs
+        assert citadel["stake_percent"] == pytest.approx(4.5271, abs=0.001)   # 697,427 / 15,405,500
+        assert citadel["denominator_date"] == "2026-02-11" and citadel["filed_stake_percent"] == 5.1
+        assert blackrock["stake_percent"] == pytest.approx(5.574, abs=0.001)
+        assert blackrock["shares_outstanding"] == 15405500
+        assert weiss["stake_percent"] == 5.2 and weiss["denominator_date"] is None
+        assert other["stake_percent"] == 5.8 and other["denominator_date"] is None   # another class
+
     def test_older_counts_are_divided_by_the_newest_total(self):
         from app.scraper.sec_13dg import _restate_against_newest_denominator
         fs = self.filings()
