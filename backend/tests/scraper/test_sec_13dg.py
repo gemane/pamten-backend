@@ -329,7 +329,8 @@ class TestNewestDenominator:
         return [
             {"investor_name": "Brc S.A R.L.", "file_date": "2026-05-15", "form_type": "SCHEDULE 13D/A",
              "stake_percent": None, "voting_power_pct": 52.3, "shares": 769317631,
-             "shares_outstanding": 1972133054, "share_class": self.ORD_ADS, "until": None},
+             "shares_outstanding": 1972133054, "share_class": self.ORD_ADS, "until": None,
+             "total_stated": True},              # BRC's schedule writes the total (findings item 248)
             {"investor_name": "Altria Group, Inc.", "file_date": "2025-02-07", "form_type": "SCHEDULE 13D/A",
              "stake_percent": 8.0965, "voting_power_pct": 51.9, "shares": 159121937,
              "shares_outstanding": 1965328900, "share_class": self.ORD, "until": None},
@@ -390,7 +391,7 @@ class TestNewestDenominator:
         fs = [
             {"investor_name": "Weiss Asset Management LP", "file_date": "2026-02-11", "form_type": "SCHEDULE 13G",
              "stake_percent": 5.2, "shares": 801086, "shares_outstanding": 15405500,
-             "share_class": "Common Stock, $0.001 par value per share", "until": None},
+             "share_class": "Common Stock, $0.001 par value per share", "until": None, "total_stated": True},
             {"investor_name": "Citadel Securities GP LLC", "file_date": "2025-08-14", "form_type": "SCHEDULE 13G",
              "stake_percent": 5.1, "shares": 697427, "shares_outstanding": 13675039,
              "share_class": 'Common Stock, par value $0.001 per share (the "Shares")', "until": None},
@@ -469,7 +470,7 @@ class TestRestatementNeedsACountThatIsTheStake:
         # the old SoftBank row: 3.3 % filed, a count that is 0.02 % of its total
         from app.scraper.sec_13dg import _restate_against_newest_denominator
         fs = [{"investor_name": "Newer Filer", "file_date": "2026-05-15", "stake_percent": 6.0,
-               "shares": 1_200_000_000, "shares_outstanding": 20_000_000_000,
+               "shares": 1_200_000_000, "shares_outstanding": 20_000_000_000, "total_stated": True,
                "share_class": "Ordinary shares", "until": None, "form_type": "SCHEDULE 13G"},
               {"investor_name": "Softbank Group Corp", "file_date": "2025-05-15", "stake_percent": 3.3,
                "shares": 3_788_048, "shares_outstanding": 19_114_858_909,
@@ -486,7 +487,7 @@ class TestRestatementNeedsACountThatIsTheStake:
         # Bevco: 102,862,718 / 1,730,242,027 = 5.945 %, filed as "5.9"
         from app.scraper.sec_13dg import _restate_against_newest_denominator
         fs = [{"investor_name": "New", "file_date": "2026-05-15", "stake_percent": None,
-               "voting_power_pct": 52.3, "shares": 1, "shares_outstanding": 1972133054,
+               "voting_power_pct": 52.3, "shares": 1, "shares_outstanding": 1972133054, "total_stated": True,
                "share_class": "Ordinary Shares", "until": None, "form_type": "SCHEDULE 13D/A"},
               {"investor_name": "Bevco", "file_date": "2020-03-10", "stake_percent": 5.9,
                "shares": 102862718, "shares_outstanding": 1730242027,
@@ -656,7 +657,7 @@ class TestAPercentThatAssumesTheFilersOwnConversion:
         common = {"form_type": "SCHEDULE 13G", "voting_power_pct": None, "share_class": "Class A Common Stock", "until": None}
         return [
             {**common, "investor_name": "American Century", "file_date": "2026-08-14", "stake_percent": 11.4,
-             "shares": 2138714, "shares_outstanding": 18760649},
+             "shares": 2138714, "shares_outstanding": 18760649, "total_stated": True},
             {**common, "investor_name": "Ngp Xi Us Holdings, L.P.", "file_date": "2025-03-14", "stake_percent": 38.7,
              "shares": 9631441, "shares_outstanding": 24868941, "own_conversion": True},
             {**common, "investor_name": "Westwood", "file_date": "2025-04-07", "stake_percent": 13.46,
@@ -978,3 +979,282 @@ class TestACoFilerIsNamedAsTheNameIsSpoken:
         st = sec_13dg._read_structured({"xml": xml, "person": filer, "investor_name": filer["name"]},
                                        "Tactical", "0002041208", ["Tactical"])
         assert [m["name"] for m in st.group_members] == [shown]
+
+
+class TestACountThatHoldsSharesStillToBeIssued:
+    """Findings item 248: the explanation of a 13D/G speaks of warrants, notes
+    or a blocker in many wordings; such a statement is never divided again and
+    its total is nobody else's. The real sentences."""
+
+    RENESAS = ("Item 9 is based on (i) 16,852,372 shares of Common Stock and (ii) 1,893,483 shares of Common "
+               "Stock currently issuable upon conversion of the Issuer's 2.5% Convertible Second Lien Senior "
+               "Secured Notes due 2031 (the \"Convertible Notes\") held by Renesas Electronics America Inc.")
+    SLATE_PATH = ("Includes 2,000,000 shares of Common Stock (as defined in Item 2(a)) issuable upon exercise of "
+                  "warrants. As more fully described in Item 4, certain of these warrants are subject to a 9.99% "
+                  "beneficial ownership blocker and the percentage set forth on row (11) and the number of shares "
+                  "of Common Stock set forth on rows (6), (8) and (9) give effect to such blocker.")
+    WALMART = ("The percentage used herein and in the rest of this Schedule 13D is calculated based upon "
+               "129,873,381 shares of the Issuer's Class A Common Stock outstanding as of August 3, 2026, as "
+               "disclosed in the Issuer's Quarterly Report on Form 10-Q, and after giving effect to the exchange "
+               "of all 61,350,823 OpCo Units held by the Reporting Person into an equal number of shares.")
+    JANE_STREET = ("The reported holding includes 1,555,555.57 shares that can be acquired from warrants held by "
+                   "Jane Street Global Trading, LLC. The % ownership calculation uses 90,009,241 outstanding "
+                   "shares which is based on (1) 88,453,685 shares outstanding as of September 25, 2026.")
+    VIVO = ("The percentage is based on 62,754,200 shares of Common Stock of the Issuer outstanding as of "
+            "November 4, 2026. The pre-funded warrants contain provisions preventing such warrants from being "
+            "exercised into shares of Common Stock, if such exercise would result in the holder or its affiliates "
+            "obtaining greater than 9.99% of the Issuer's voting securities. However, the amounts reported in rows "
+            "5, 7 and 9 herein represent the number of shares of Common Stock that would be issuable upon full "
+            "exercise of the pre-funded warrants, without giving effect to the blocking provisions.")
+    # … and three that speak of none
+    SCULPTOR = ("Sculptor Capital LP (\"Sculptor\"), a Delaware limited partnership, is the principal investment "
+                "manager to a number of private funds and discretionary accounts. The Ordinary Shares reported in "
+                "this Schedule 13G are held in the Account(s) managed by Sculptor and Sculptor-II.")
+    SUSQUEHANNA = ("G1 Execution Services, LLC, SIG Brokerage, LP and Susquehanna Securities, LLC are affiliated "
+                   "independent broker-dealers, which may be deemed a group. Each of the reporting persons "
+                   "disclaims beneficial ownership of shares owned directly by another reporting person.")
+    THE_ACT = ("Filed pursuant to Rule 13d-1(b) under the Securities Exchange Act of 1934. The shares are listed "
+               "on the New York Stock Exchange. Based on 53,212,855 shares outstanding as reported in the "
+               "Issuer's Form 10-Q.")
+
+    @pytest.mark.parametrize("text", [RENESAS, SLATE_PATH, WALMART, JANE_STREET, VIVO])
+    def test_its_words_say_so(self, text):
+        from app.scraper.sec_13dg_text import counts_unissued_shares
+        assert counts_unissued_shares(text) is True
+
+    @pytest.mark.parametrize("text", [SCULPTOR, SUSQUEHANNA, THE_ACT, "", None])
+    def test_a_plain_statement_does_not(self, text):
+        from app.scraper.sec_13dg_text import counts_unissued_shares
+        assert counts_unissued_shares(text) is False
+
+    @pytest.mark.parametrize("words", [
+        "issuable", "a warrant", "Convertible Notes", "exchangeable units", "options exercisable within 60 days",
+        "pre-funded", "prefunded", "a beneficial ownership blocker", "the blocking provisions",
+        "a 4.99% beneficial ownership limitation", "upon conversion", "upon the exercise", "assuming full exchange",
+        "after such redemption", "in exchange for its units", "may be acquired", "the right to acquire",
+        "stock options to purchase 10,000 shares",
+    ])
+    def test_each_wording_alone_is_enough(self, words):
+        from app.scraper.sec_13dg_text import counts_unissued_shares
+        assert counts_unissued_shares(f"The Reporting Person holds shares and {words}.") is True
+
+    def test_a_total_the_statement_writes_is_told_from_one_worked_back(self):
+        from app.scraper.sec_13dg_text import states_total_of
+        # the percent IS the count of a total the statement writes
+        assert states_total_of(self.THE_ACT, 2926707, 5.5) is True
+        # Vivo writes a total, but 7,906,436 of it is 12.6 %, not the 9.99 % filed
+        assert states_total_of(self.VIVO, 7906436, 9.99) is False
+        # Jane Street's 88,453,685 is the class without its own warrants: 7.62 %, filed 7.5
+        assert states_total_of(self.JANE_STREET, 6736226, 7.5) is False
+        assert states_total_of("", 2926707, 5.5) is False                    # nothing written
+        assert states_total_of(self.THE_ACT, None, 5.5) is False
+        assert states_total_of(self.THE_ACT, 2926707, None) is False
+
+
+def _st(name, filed, pct, shares, total, as_of=None, cls="Common Stock", **more):
+    return {"investor_name": name, "investor_cik": name, "form_type": "SCHEDULE 13G", "file_date": filed,
+            "event_date": as_of, "stake_percent": pct, "shares": shares, "shares_outstanding": total,
+            "share_class": cls, "until": None, **more}
+
+
+class TestATotalWorkedBackFromCountAndPercent:
+    """Findings item 248: where a statement writes no total, the reader works
+    one back from "N shares are P %". It agrees with itself whatever the two
+    numbers mean, so it is the class's total only when a second holder's
+    agrees, and a count is not divided again where a statement of the same
+    days says its total is another measure. The statements as filed."""
+
+    def wolfspeed(self):
+        return [
+            _st("Citadel Securities GP LLC", "2026-11-16", 5.5, 2926707, 53212855, "2026-09-30"),
+            _st("Morgan Stanley", "2026-11-13", 5.1, 2675399, 52458804, "2026-09-30"),
+            _st("Capital Research Global Investors", "2026-07-06", 3.4, 1831822, 53877118, "2026-06-30"),
+            _st("Sculptor Capital LP", "2026-05-20", 6.16, 3172783, 51506218, "2026-05-13"),
+            _st("Slate Path Capital LP", "2026-05-15", 9.99, 6438156, 64446006, "2026-03-31", unissued_shares=True),
+            _st("Renesas Electronics America Inc.", "2026-05-11", 39.9, 18745855, 46982093, "2026-03-31",
+                unissued_shares=True),
+            _st("Allianz Global Investors GmbH", "2026-05-06", 3.1, 1400509, 45177710, "2026-03-31"),
+            _st("Voya Financial, Inc.", "2026-05-05", 3.1, 1400509, 45177710, "2026-03-31"),
+        ]
+
+    def test_a_count_with_unissued_shares_stays_as_filed(self):
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = self.wolfspeed()
+        _restate_against_newest_denominator(fs)
+        by = {f["investor_name"]: f for f in fs}
+        slate, renesas = by["Slate Path Capital LP"], by["Renesas Electronics America Inc."]
+        assert (slate["stake_percent"], slate["shares_outstanding"], slate["denominator_date"]) == (9.99, 64446006, None)
+        assert (renesas["stake_percent"], renesas["denominator_date"]) == (39.9, None)       # not 35.2 %
+        # the others are divided by November's total, which Morgan Stanley's numbers bear out
+        assert by["Sculptor Capital LP"]["stake_percent"] == pytest.approx(5.9624, abs=0.001)
+        assert by["Sculptor Capital LP"]["denominator_date"] == "2026-11-16"
+        assert by["Allianz Global Investors GmbH"]["stake_percent"] == pytest.approx(2.6319, abs=0.001)
+
+    def test_its_total_is_nobody_elses(self):
+        # the older statements alone, as the table pass read them: Slate Path's 64.4 M was
+        # the newest "total" and Renesas read 29.1 %, Allianz 2.2 %
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = [f for f in self.wolfspeed() if f["file_date"] < "2026-05-20"]
+        _restate_against_newest_denominator(fs)
+        assert all(f["denominator_date"] is None for f in fs)
+        assert [f["stake_percent"] for f in fs] == [9.99, 39.9, 3.1, 3.1]
+
+    def test_its_total_is_nobody_elses_though_it_writes_one(self):
+        # Capital Ventures' kind: the newest statement writes a total — the class plus its own
+        # warrants. Written or not, it is this filer's alone.
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = [_st("Newest", "2026-11-16", 8.6, 4620035, 53721337, "2026-09-30", unissued_shares=True, total_stated=True),
+              _st("Older", "2026-05-20", 6.16, 3172783, 51506218, "2026-05-13")]
+        _restate_against_newest_denominator(fs)
+        assert fs[1]["denominator_date"] is None and fs[1]["stake_percent"] == 6.16
+        fs[0]["unissued_shares"] = False                                      # a plain one is
+        _restate_against_newest_denominator(fs)
+        assert fs[1]["denominator_date"] == "2026-11-16"
+
+    def test_a_count_of_a_total_its_statement_writes_is_not_contradicted(self):
+        # the statement says what its percent is of; a neighbour whose numbers disagree is the odd one
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        cls = "Class A Common Stock"
+        fs = [_st("Antonio J. Gracias", "2026-11-16", 5.5, 457614684, 8320266982, "2026-09-30", cls, total_stated=True),
+              _st("Google LLC", "2026-08-14", 7.2, 551189500, 7655409722, "2026-06-30", cls),
+              _st("Other", "2026-08-13", 10.0, 1100000000, 11000000000, "2026-06-30", cls, total_stated=True)]
+        _restate_against_newest_denominator(fs)
+        assert fs[2]["denominator_date"] == "2026-11-16"                      # written total: restated
+        fs[2] = _st("Other", "2026-08-13", 10.0, 1100000000, 11000000000, "2026-06-30", cls)
+        fs[1] = _st("Google LLC", "2026-08-14", 7.2, 551189500, 7655409722, "2026-06-30", cls)
+        _restate_against_newest_denominator(fs)
+        assert fs[2]["denominator_date"] is None                              # worked back: Google's says otherwise
+
+    def test_a_total_no_second_holder_bears_out_is_not_the_classs(self):
+        # Strive, 16 November 2026: three statements of one day imply 75.6 M, 89.2 M and
+        # 78.8 M shares; FMR's of ten days before, 117.5 M. None is anybody else's total.
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        cls = "Class A Common Stock, $0.001 par value"
+        fs = [
+            _st("Alyeska Investment Group, L.P.", "2026-11-16", 8.54, 6460099, 75645187, "2026-09-30", cls),
+            _st("Susquehanna Securities, LLC", "2026-11-16", 6.6, 5884324, 89156424, "2026-09-30", cls),
+            _st("Anson Funds Management LP", "2026-11-16", 4.7, 3703703, 78802191, "2026-09-30", cls),
+            _st("Jane Street Group, LLC", "2026-11-12", 7.5, 6736226, 89816347, "2026-09-30", cls, unissued_shares=True),
+            _st("Fmr LLC", "2026-11-06", 8.1, 9514519, 117463198, "2026-10-30", cls),
+            _st("BlackRock, Inc.", "2026-04-27", 6.1, 3628716, 59487148, "2026-03-31", "Class A Stock"),
+        ]
+        _restate_against_newest_denominator(fs)
+        assert all(f["denominator_date"] is None for f in fs)
+        assert fs[4]["stake_percent"] == 8.1                                  # FMR: not 12.58 %
+        assert fs[3]["stake_percent"] == 7.5                                  # Jane Street: not 8.9 %
+
+    def test_the_same_shares_reported_twice_are_one_witness(self):
+        # Voya and its adviser Allianz report the same 1,400,509 shares: alone they bear nothing out
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = [f for f in self.wolfspeed() if f["investor_name"].startswith(("Allianz", "Voya"))]
+        fs.append(_st("Point72 Asset Management, L.P.", "2026-02-17", 3.8, 1300000, 34210526, "2025-12-31"))
+        _restate_against_newest_denominator(fs)
+        assert all(f["denominator_date"] is None for f in fs)
+        # a second holder with shares of its own does
+        fs = [f for f in self.wolfspeed() if f["investor_name"].startswith(("Allianz", "Voya"))]
+        fs += [_st("Fmr LLC", "2026-05-04", 2.2, 1000118, 45459909, "2026-03-31"),
+               _st("Point72 Asset Management, L.P.", "2026-02-17", 3.8, 1300000, 34210526, "2025-12-31")]
+        _restate_against_newest_denominator(fs)
+        assert fs[-1]["denominator_date"] == "2026-05-06" and fs[-1]["shares_outstanding"] == 45177710
+
+    def test_a_total_the_statement_writes_needs_no_second_holder(self):
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = [_st("Newer", "2026-11-16", 5.5, 2926707, 53212855, "2026-09-30", total_stated=True),
+              _st("Older", "2026-05-20", 6.16, 3172783, 51506218, "2026-05-13")]
+        _restate_against_newest_denominator(fs)
+        assert fs[1]["denominator_date"] == "2026-11-16"
+        fs[0]["total_stated"] = False
+        fs[1] = _st("Older", "2026-05-20", 6.16, 3172783, 51506218, "2026-05-13")
+        _restate_against_newest_denominator(fs)
+        assert fs[1]["denominator_date"] is None and fs[1]["stake_percent"] == 6.16
+
+    def test_an_agreeing_total_may_be_a_year_old_but_not_older(self):
+        # CNB Financial: Wellington's 29.4 M of November 2026 and BlackRock's 29.5 M of October 2025
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+
+        def cnb(blackrock_filed, blackrock_as_of):
+            return [_st("Wellington Management Group LLP", "2026-11-16", 7.7, 2266564, 29435896, "2026-09-30"),
+                    _st("BlackRock, Inc.", blackrock_filed, 6.4, 1890651, 29541422, blackrock_as_of),
+                    _st("Dimensional Fund Advisors LP", "2025-04-15", 5.1, 1073867, 21056216, "2025-03-31")]
+        fs = cnb("2025-10-17", "2025-09-30")
+        _restate_against_newest_denominator(fs)
+        assert fs[2]["stake_percent"] == pytest.approx(3.6482, abs=0.001) and fs[2]["denominator_date"] == "2026-11-16"
+        fs = cnb("2025-07-20", "2025-06-30")                                   # 15 months before: no witness any more
+        _restate_against_newest_denominator(fs)
+        assert fs[2]["denominator_date"] is None
+
+    def test_a_count_whose_total_is_another_measure_is_not_divided_again(self):
+        # SpaceX: Musk's 13G has no word of explanation; its numbers imply 13.3 bn shares,
+        # Google's of the next day 7.7 bn
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        cls = "Class A Common Stock"
+        fs = [_st("Antonio J. Gracias", "2026-11-16", 5.5, 457614684, 8320266982, "2026-09-30", cls),
+              _st("The Founders Fund II, LP", "2026-11-13", 1.4, 112706798, 8050485571, "2026-09-30", cls),
+              _st("Google LLC", "2026-08-14", 7.2, 551189500, 7655409722, "2026-06-30", cls),
+              _st("Elon R. Musk", "2026-08-13", 48.4, 6418547515, 13261461808, "2026-06-30", cls)]
+        _restate_against_newest_denominator(fs)
+        musk, google = fs[3], fs[2]
+        assert (musk["stake_percent"], musk["denominator_date"]) == (48.4, None)            # not 77.1 %
+        # of the two that disagree, the one nearer the class's total is divided again
+        assert google["stake_percent"] == pytest.approx(6.6247, abs=0.001) and google["denominator_date"] == "2026-11-16"
+
+    def test_statements_of_other_days_do_not_contradict(self):
+        # Wolfspeed's class grew from 45 M (31 March) to 51.5 M (13 May): FMR's statement as of
+        # March and Sculptor's as of May are filed a fortnight apart and both are right
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = self.wolfspeed()
+        _restate_against_newest_denominator(fs)
+        assert {f["investor_name"]: f["denominator_date"] for f in fs}["Voya Financial, Inc."] == "2026-11-16"
+        # … as of the same days they would: the one farther from the class's total stays
+        fs = self.wolfspeed()
+        for f in fs:
+            if f["investor_name"].startswith(("Allianz", "Voya")):
+                f["event_date"] = "2026-05-10"
+        _restate_against_newest_denominator(fs)
+        by = {f["investor_name"]: f for f in fs}
+        assert by["Voya Financial, Inc."]["denominator_date"] is None
+        assert by["Sculptor Capital LP"]["denominator_date"] == "2026-11-16"
+
+    def test_every_decision_is_taken_on_the_numbers_as_filed(self):
+        # whatever the order of the list: a statement restated first must not change
+        # what the next one is held against
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        a = self.wolfspeed(); b = list(reversed(self.wolfspeed()))
+        _restate_against_newest_denominator(a); _restate_against_newest_denominator(b)
+        key = lambda f: f["investor_name"]
+        assert [(f["investor_name"], f["stake_percent"], f["denominator_date"]) for f in sorted(a, key=key)] == \
+               [(f["investor_name"], f["stake_percent"], f["denominator_date"]) for f in sorted(b, key=key)]
+
+    @pytest.mark.parametrize("pct,count,lo,hi", [
+        (5.1, 2675399, 51949495, 52978198),      # one decimal: ± 0.05
+        (9.99, 6438156, 64413767, 64478277),     # two decimals: ± 0.005
+        (5.0, 1000000, 18181818, 22222222),      # "5": ± 0.5
+    ])
+    def test_a_worked_back_total_is_as_exact_as_its_percent(self, pct, count, lo, hi):
+        from app.scraper.sec_13dg import _total_range
+        got = _total_range({"stake_percent": pct, "shares": count, "shares_outstanding": round(count / pct * 100)})
+        assert got == pytest.approx((lo, hi), rel=1e-6)
+        stated = _total_range({"stake_percent": pct, "shares": count, "shares_outstanding": 123, "total_stated": True})
+        assert stated == (123, 123)
+
+
+def test_a_structured_statement_says_what_its_explanation_speaks_of():
+    """The reader sets both marks of findings item 248 from the comment of the XML."""
+    from app.scraper import sec_13dg
+    xml = {"issuer_cik": "0000895419", "issuer_name": "Wolfspeed, Inc.", "class_title": "Common Stock",
+           "schedule": "13G", "event_date": "2026-03-31", "persons": [], "signatures": [], "raw_text": "",
+           "comment_text": TestACountThatHoldsSharesStillToBeIssued.RENESAS, "final_report": None, "issuer_cusip": None}
+    person = {"name": "Renesas Electronics America Inc.", "cik": None, "sole_voting": 0, "shared_voting": 4463772,
+              "sole_dispositive": 0, "shared_dispositive": 18745855, "aggregate": 18745855, "percent": 39.9,
+              "type_code": "CO"}
+    xml["persons"] = [person]
+    inv = {"investor_name": "Renesas Electronics America Inc.", "investor_cik": "0000703361", "xml": xml,
+           "person": person, "form_type": "SCHEDULE 13G/A", "file_date": "2026-05-11"}
+    st = sec_13dg._read_structured(inv, "Wolfspeed, Inc.", "0000895419", ["Wolfspeed, Inc."])
+    assert st.unissued is True and st.total_stated is False
+    held = sec_13dg._holding(inv, st, None, None, None)
+    assert held["unissued_shares"] is True and held["total_stated"] is False
+    # a plain statement that writes its total
+    xml["comment_text"] = "Based on 46,982,093 shares outstanding as reported in the Issuer's Form 10-Q."
+    st = sec_13dg._read_structured(inv, "Wolfspeed, Inc.", "0000895419", ["Wolfspeed, Inc."])
+    assert st.unissued is False and st.total_stated is True

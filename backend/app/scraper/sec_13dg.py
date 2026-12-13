@@ -11,6 +11,7 @@ Source, rate limits and licence: see `sec_edgar`.
 import re
 import logging
 from dataclasses import dataclass, field
+from datetime import date
 import xml.etree.ElementTree as ET
 
 import httpx
@@ -145,6 +146,10 @@ class _Statement:
     shares_total: int | None = None
     #: the percent counts the filer's own convertible holdings in count and total
     own_conversion: bool = False
+    #: the explanation speaks of shares still to be issued (warrants, notes, a blocker)
+    unissued: bool = False
+    #: the statement writes the total its percent is of (not worked back from count and percent)
+    total_stated: bool = False
     voting_shares: int | None = None
     event_date: str | None = None
     final: str | bool | None = None  # the filer's last report (Item 5), findings item 35
@@ -231,6 +236,9 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
                      or sec_13dg_xml._derive_total(person.get("aggregate"), person.get("percent")))
     st.own_conversion = sec_13dg_text.assumes_own_conversion(xml.get("comment_text"), person.get("aggregate"),
                                                              person.get("percent"))
+    st.unissued = sec_13dg_text.counts_unissued_shares(xml.get("comment_text"))
+    st.total_stated = sec_13dg_text.states_total_of(xml.get("comment_text"), person.get("aggregate"),
+                                                       person.get("percent"))
     st.voting_shares = sec_13dg_xml._shares_voted(person.get("aggregate"), st.voting)
     st.is_individual = sec_13dg_text._individual_by_code(person.get("type_code"))
     st.group_members = [{"name": sec_13dg_text.shown_member_name(_member_name(o), o.get("type_code")),
@@ -284,6 +292,9 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
                                               percent=st.reported, stated_totals=sec_13dg_text._stated_totals(text))
         st.shares_total = sec_13dg_text._shares_outstanding(text)
         st.own_conversion = sec_13dg_text.assumes_own_conversion(cover, aggregate, st.reported)
+        st.unissued = sec_13dg_text.counts_unissued_shares(cover)
+        # a cover's total is always read from its words (`_shares_outstanding`)
+        st.total_stated = bool(st.shares_total)
         st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)
         st.co_filers = sec_13dg_text._co_filers_from_covers(text, inv["investor_name"], inv["form_type"])
         if st.voting and inv.get("accession"):
@@ -453,6 +464,8 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         "shares":           st.shares,
         "shares_outstanding": st.shares_total,
         "own_conversion": st.own_conversion,
+        "unissued_shares": st.unissued,
+        "total_stated": st.total_stated,
         # The day the count and the percentage were as stated (the
         # cover's date of event) — what they are "as of".
         "event_date":       st.event_date,
@@ -708,6 +721,102 @@ def _class_key(title: str | None) -> str:
 #: a split or a reverse split makes an old share count meaningless.
 _DENOMINATOR_DRIFT = 2.0
 
+#: Two statements of one class that are "as of" days this close read the
+#: issuer's share count from about the same report.
+_SAME_TIME_DAYS = 30
+#: A second holder's total may be this old and still bear a worked-back total
+#: out: two holders arriving at the same number is the evidence, not the day
+#: (CNB Financial: Wellington's 29.4 M of November 2026, BlackRock's 29.5 M of
+#: October 2025).
+_AGREEING_TOTAL_DAYS = 400
+#: … and their totals are the same total when they are this close, beyond
+#: what the rounding of a percent explains (shares issued or bought back
+#: between two reports).
+_SAME_TOTAL_SLACK = 0.02
+#: … and are two different measures when they are this far apart.
+_OTHER_TOTAL_GAP = 0.10
+
+
+def _total_range(f: dict) -> tuple[float, float]:
+    """The share totals a statement's numbers allow. A total the statement
+    writes is that number; one worked back from "N shares are P %" is only as
+    exact as P — "5.1 %" of 2,675,399 is anything from 51.9 M to 53.0 M."""
+    total = f["shares_outstanding"]
+    pct, count = f.get("stake_percent"), f.get("shares")
+    if f.get("total_stated") or not pct or not count:
+        return total, total
+    half = 0.5 if float(pct).is_integer() else 0.5 * 10 ** -len(repr(float(pct)).split(".")[1])
+    return count / (pct + half) * 100, (count / (pct - half) * 100 if pct > half else float("inf"))
+
+
+def _days_apart(a: dict, b: dict) -> int | None:
+    """Between the days two statements' numbers are "as of" — the cover's date
+    of event, a quarter end for the passive filers, else the filing day.
+    Wolfspeed's class grew from 45 M to 51.5 M shares between 31 March and
+    13 May 2026; statements filed a fortnight apart, FMR's of 7 May (as of
+    March) and Sculptor's of 20 May, speak of two different totals."""
+    try:
+        return abs((date.fromisoformat(str(a.get("event_date") or a.get("file_date"))[:10])
+                    - date.fromisoformat(str(b.get("event_date") or b.get("file_date"))[:10])).days)
+    except ValueError:
+        return None
+
+
+def _witnesses(f: dict, plain: list[dict], within: int = _SAME_TIME_DAYS) -> list[dict]:
+    """The other holders' statements of the same class filed within ``within``
+    days of ``f`` — what its total can be held against. The same shares reported twice
+    (a parent and its adviser: Voya and Allianz Global Investors, 1,400,509
+    shares of Wolfspeed each) are one statement, not a second witness."""
+    k = _class_key(f.get("share_class"))
+    out = []
+    for g in plain:
+        if g is f or g.get("investor_cik") == f.get("investor_cik") or _class_key(g.get("share_class")) != k:
+            continue
+        if g.get("shares") and g.get("shares") == f.get("shares"):
+            continue
+        days = _days_apart(f, g)
+        if days is not None and days <= within:
+            out.append(g)
+    return out
+
+
+def _gap(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """How far two ranges of totals are apart, as a share of the smaller."""
+    if a[0] <= b[1] and b[0] <= a[1]:
+        return 0.0
+    lo, hi = (a[1], b[0]) if a[1] < b[0] else (b[1], a[0])
+    return (hi - lo) / lo
+
+
+def _is_class_total(f: dict, plain: list[dict]) -> bool:
+    """Whether a statement's total may be the class's for every other holder.
+    One the statement writes is. One worked back from its count and percent
+    is the class total only if both are what they seem — a count of issued
+    shares, a percent of the class — and nothing in the numbers says so:
+    Alyeska's 6,460,099 shares, "8.54 %", give Strive 75.6 M shares while
+    Jane Street's statement of the same week writes 88.5 M. So a second
+    holder has to agree (findings item 248)."""
+    if f.get("total_stated"):
+        return True
+    mine = _total_range(f)
+    return any(_gap(mine, _total_range(g)) <= _SAME_TOTAL_SLACK
+               for g in _witnesses(f, plain, _AGREEING_TOTAL_DAYS))
+
+
+def _contradicted(f: dict, plain: list[dict], total: int) -> dict | None:
+    """The statement of the same time whose total says ``f``'s worked-back one
+    is another measure — Elon Musk's 13G on SpaceX, 6,418,547,515 shares,
+    "48.4 %", no word of explanation: 13.3 bn shares where Google's of the
+    next day implies 7.7 bn Class A. His count holds what is not Class A, and
+    a Class A total is none to divide it by. Of two that disagree, the one
+    nearer the class's ``total`` is the class's: Google's count is divided
+    again, by November's 8.3 bn."""
+    mine = _total_range(f)
+    off = abs(f["shares_outstanding"] - total)
+    return next((g for g in _witnesses(f, plain)
+                 if _gap(mine, _total_range(g)) > _OTHER_TOTAL_GAP and abs(g["shares_outstanding"] - total) < off),
+                None)
+
 
 def _restate_against_newest_denominator(filings: list[dict]) -> None:
     """Re-divide each holder's count by the newest total its class has.
@@ -720,41 +829,48 @@ def _restate_against_newest_denominator(filings: list[dict]) -> None:
     states 1,972,133,054, which makes Bevco's 102,862,718 5.2%.
 
     In place, on the filings of ONE issuer as read in one scrape: for each
-    share class the newest stated total wins; every older filing with a count
-    of its own (not a bloc-only row, not an ended one) is restated against it,
-    `denominator_date` saying where the total comes from. A total that moved
-    more than `_DENOMINATOR_DRIFT`-fold is a split, not the same shares, and is
-    left alone.
+    share class the newest total that IS the class's wins (`_is_class_total`);
+    every older filing with a count of its own (not a bloc-only row, not an
+    ended one) is restated against it, `denominator_date` saying where the
+    total comes from. A total that moved more than `_DENOMINATOR_DRIFT`-fold
+    is a split, not the same shares, and is left alone.
 
-    A statement whose percent assumes the conversion of the filer's OWN
-    convertible holdings (`own_conversion`, findings item 169) takes no part:
-    its total is the class plus what this filer alone may still acquire — no
-    total to divide another holder's count by — and its count holds shares no
-    class total includes. NGP's 13G on Infinity Natural Resources, 9,631,441
-    exchangeable units, 38.7 % of 24,868,941 (15,237,500 Class A + its own):
-    divided by a newer Class A count of 18,761,935 it read 51.3 %; the RBC
-    Millennium trust's 60.3 % of Symbotic read 86.6 %. Such a stake stays as
-    filed.
+    A statement whose count holds shares still to be issued takes no part,
+    neither giving its total nor taking one: its total is the class plus what
+    this filer alone may still acquire, and its count holds shares no class
+    total includes. Said outright (`own_conversion`, findings item 169) — NGP's
+    13G on Infinity Natural Resources, 9,631,441 exchangeable units, 38.7 % of
+    24,868,941 (15,237,500 Class A + its own), read 51.3 % of a newer Class A
+    count; the RBC Millennium trust's 60.3 % of Symbotic read 86.6 % — or only
+    spoken of (`unissued_shares`, findings item 248: warrants, notes, a
+    blocker). Such a stake stays as filed.
     """
+    plain = [f for f in filings
+             if f.get("shares_outstanding") and f.get("file_date")
+             and not f.get("own_conversion") and not f.get("unissued_shares")]
     newest: dict[str, tuple[str, int]] = {}
-    for f in filings:
-        total, date = f.get("shares_outstanding"), f.get("file_date") or ""
-        if total and date and not f.get("own_conversion"):
-            k = _class_key(f.get("share_class"))
-            if k not in newest or date > newest[k][0]:
-                newest[k] = (date, total)
+    for f in sorted(plain, key=lambda f: f["file_date"], reverse=True):   # stable: the feed's order within a day
+        k = _class_key(f.get("share_class"))
+        if k in newest:
+            continue
+        if _is_class_total(f, plain):
+            newest[k] = (f["file_date"], f["shares_outstanding"])
+        else:
+            log.info("SEC EDGAR: %r's total of %s is worked back from its own numbers and no other "
+                     "holder's agrees; not the class's total", f.get("investor_name"), f["shares_outstanding"])
+    changes = []
     for f in filings:
         f.setdefault("denominator_date", None)
         k = _class_key(f.get("share_class"))
         if k not in newest or f.get("until") or f.get("stake_percent") is None or not f.get("shares"):
             continue
-        if f.get("own_conversion"):
-            log.info("SEC EDGAR: %r's %s%% assumes its own conversion; not restating",
+        if f.get("own_conversion") or f.get("unissued_shares"):
+            log.info("SEC EDGAR: %r's %s%% counts shares still to be issued; not restating",
                      f.get("investor_name"), f.get("stake_percent"))
             continue
-        date, total = newest[k]
+        day, total = newest[k]
         old = f.get("shares_outstanding")
-        if (f.get("file_date") or "") >= date or not old or total == old:
+        if (f.get("file_date") or "") >= day or not old or total == old:
             continue
         # Only a count that IS the filed percentage may be divided again: if
         # shares / its own total is not the stake it filed, the count is not
@@ -765,17 +881,27 @@ def _restate_against_newest_denominator(filings: list[dict]) -> None:
             log.info("SEC EDGAR: %r's count is %.4g%% of its total but it filed %s%%; not restating",
                      f.get("investor_name"), own, f["stake_percent"])
             continue
+        # … which a total worked back from the count and the percent always
+        # is. There the other statements of its time are the check.
+        other = None if f.get("total_stated") else _contradicted(f, plain, total)
+        if other:
+            log.info("SEC EDGAR: %r's numbers imply %s shares where %r's of %s imply %s; not restating",
+                     f.get("investor_name"), old, other.get("investor_name"), other.get("file_date"),
+                     other.get("shares_outstanding"))
+            continue
         if max(total, old) / min(total, old) > _DENOMINATOR_DRIFT:
             log.info("SEC EDGAR: %r's total moved %s → %s; not restating across a split",
                      f.get("investor_name"), old, total)
             continue
-        pct = sec_13dg_text._pct_of(f["shares"], total)
+        changes.append((f, sec_13dg_text._pct_of(f["shares"], total), total, day))
+    # every decision above is taken on the numbers as filed; only then are they changed
+    for f, pct, total, day in changes:
         log.info("SEC EDGAR: restated %r %s%% → %s%% against the %s total",
-                 f.get("investor_name"), f.get("stake_percent"), pct, date)
+                 f.get("investor_name"), f.get("stake_percent"), pct, day)
         # what the statement filed stays known: the stake history keeps both
         # numbers, each on its own day (findings item 213)
         f["filed_stake_percent"] = f["stake_percent"]
         f["stake_percent"] = pct
         f["shares_outstanding"] = total
-        f["denominator_date"] = date
+        f["denominator_date"] = day
         f["ownership_type"] = derive_ownership_type(pct, f.get("form_type") or "")

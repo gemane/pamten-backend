@@ -210,6 +210,59 @@ def assumes_own_conversion(text: str | None, count: int | None = None, percent: 
     return False
 
 
+#: Words for shares that do not exist yet — a count that holds them, or a
+#: percent a blocker caps, is no count to divide by a class total. Broad on
+#: purpose (findings item 248): a statement kept as filed is never wrong, one
+#: divided again can be. "Exchange" alone is the Act's name and a stock
+#: exchange's; only the act of exchanging counts.
+_UNISSUED_RE = re.compile(
+    r"\bissuable\b|\bwarrants?\b|\bconvertible\b|\bexchangeable\b|\bexercisable\b|\bpre-?\s?funded\b"
+    r"|\bblock(?:er|ing)\b|\bownership\s+limitation\b"
+    r"|\b(?:upon|after|assum\w+|giving\s+effect\s+to)\s+(?:the\s+|an?\s+|full\s+|such\s+)*"
+    r"(?:conversion|exchange|exercise|redemption)\b"
+    r"|\bin\s+exchange\s+for\b"
+    r"|\b(?:may|can|could)\s+be\s+acquired\b|\bright\s+to\s+acquire\b"
+    r"|\b(?:stock\s+)?options?\s+(?:to\s+(?:purchase|acquire)|held|granted)\b",
+    re.IGNORECASE)
+
+
+def counts_unissued_shares(text: str | None) -> bool:
+    """Whether a statement's explanation speaks of shares still to be issued
+    — warrants, notes to convert, units to exchange, options, a blocker
+    (findings item 248). Wider than `assumes_own_conversion`, which wants the
+    statement to SAY its percent assumes the conversion; five statements said
+    it five other ways:
+
+    - Renesas on Wolfspeed: "(ii) 1,893,483 shares … currently issuable upon
+      conversion of the Issuer's … Notes … held by Renesas" — 39.9 % of the
+      class plus its own shares, read 36.4 % of a later class total;
+    - Slate Path on Wolfspeed: "Includes 2,000,000 shares … issuable upon
+      exercise of warrants … subject to a 9.99% beneficial ownership blocker"
+      — 9.99 % is the cap, not count / total; it read 12.5 %;
+    - Walmart on Symbotic: "after giving effect to the exchange of all
+      61,350,823 OpCo Units held by the Reporting Person" — 39.9 % read 58.3 %;
+    - Jane Street on Strive: "includes 1,555,555.57 shares that can be
+      acquired from warrants";
+    - Vivo on CAMP4: the count "without giving effect to the blocking
+      provisions", the percent with them.
+
+    Such a statement stays as filed and its total is nobody else's
+    (`sec_13dg._restate_against_newest_denominator`). Words only: what the
+    statement means by them is not decided here."""
+    return bool(text and _UNISSUED_RE.search(_plain_text(text)))
+
+
+def states_total_of(text: str | None, count: int | None, percent: float | None) -> bool:
+    """Whether the statement itself writes the share total its percent is a
+    percent OF: one of the totals it states makes ``count`` the ``percent``
+    it filed. Then the total is the class's as the filer read it — not a
+    number worked back from count and percent, which agrees with itself
+    whatever the two mean (findings item 248)."""
+    if not text or not count or not percent:
+        return False
+    return any(abs(count / t * 100 - percent) <= 0.1 for t in _stated_totals(text))
+
+
 def _pct_of(part: float | None, whole: int | float | None) -> float | None:
     """`part` as a percentage of `whole`, or None when no percentage can be stated.
 
