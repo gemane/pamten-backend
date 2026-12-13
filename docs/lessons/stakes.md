@@ -135,6 +135,13 @@ a file to point at.
       of both, and compare statements by the day their numbers are AS OF, not the day
       they were filed — a class can grow 14 % between a March and a May statement
       filed a fortnight apart.
+      **A rule over "all statements of an issuer" needs all of them in one place.**
+      The restatement ran at the end of each read; the table pass reads an issuer in
+      two calls (filed since its table, and the older ones of the holders it names),
+      so the older ones were compared among themselves and Wolfspeed's got May's
+      total while the issuer's own scrape of the same filings used November's. When
+      a second caller splits the input of a whole-set rule, hand the first part on
+      (as read, before the rule changed it) or the result depends on who asked.
       **Words for "not yet a share" come in every form — search broadly and do less.**
       The guard for a percent that counts the filer's own convertible holdings wanted
       "assuming the conversion"; Renesas wrote "currently issuable upon conversion of

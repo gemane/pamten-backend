@@ -884,3 +884,65 @@ def test_the_index_is_asked_for_a_row_only_a_shared_word_covered(it_db, filer_in
     table = {"as_of": "2026-02-20", "rows": [*covered["rows"], _row("Harbor Lights Entertainment, Inc.", 82.6, "Class B")]}
     assert write_older_statements(ISSUER, "Skydance Corp", "0002041610", FILING, table, SID)["asked"] is True
     filer_index.assert_called_once()
+
+
+# ── The older statements are restated beside the newer ones (findings item 248) ──
+
+CITADEL_13G, SCULPTOR_13G = "0001104659-26-128306", "0001193125-26-232796"
+
+
+def _one_holder_13g(name, cik, shares, percent, as_of, comment=""):
+    return {"schedule": "13G", "issuer_cik": NEWMARK, "issuer_name": "Newmark Group, Inc.", "issuer_cusip": "65158N102",
+            "class_title": "Class A Common Stock, par value $0.01 per share", "event_date": as_of,
+            "final_report": None, "filer_cik": cik, "comment_text": comment, "raw_text": "", "signatures": [],
+            "persons": [{"name": name, "cik": cik, "percent": percent, "aggregate": shares, "sole_voting": shares,
+                         "shared_voting": 0, "sole_dispositive": shares, "shared_dispositive": 0, "type_code": "IA"}]}
+
+
+def _two_batches(it_db, filer_index):
+    """A table of 2026-04-10 that names Sculptor, whose newest 13G is older than
+    it; Citadel's 13G, filed since, writes the class's total."""
+    table, subs = _newmark(it_db)
+    table["rows"] = [_row("Sculptor Capital LP", 6.2, "Class A")]
+    recent = subs["filings"]["recent"]
+    recent["form"].insert(0, "SCHEDULE 13G"); recent["filingDate"].insert(0, "2026-06-01")
+    recent["accessionNumber"].insert(0, CITADEL_13G); recent["primaryDocument"].insert(0, "primary_doc.xml")
+    filer_index.return_value = [_index_entry(day="2026-02-13", name="SCULPTOR CAPITAL LP", cik="0001054587",
+                                             accession=SCULPTOR_13G)]
+    statements = {
+        CITADEL_13G: _one_holder_13g("Citadel Securities GP LLC", "0001721695", 2926707, 5.5, "2026-05-28",
+                                     "Based on 53,212,855 shares outstanding as reported in the Issuer's Form 10-Q."),
+        SCULPTOR_13G: _one_holder_13g("Sculptor Capital LP", "0001054587", 3172783, 6.16, "2025-12-31"),
+    }
+    return table, subs, statements
+
+
+def _newmark_stakes(it_db):
+    return {r["n"]: (r["pct"], r["total"], str(r["dd"])[:10] if r["dd"] else None) for r in it_db.run_command(
+        "MATCH (a)-[r:OWNS]->(b:Entity {id: 'sec:0001690680'}) WHERE r.until IS NULL AND r.filing_type STARTS WITH '13' "
+        "RETURN a.name AS n, r.stake_percent AS pct, r.shares_outstanding AS total, r.denominator_date AS dd")}
+
+
+def test_an_older_statement_is_divided_by_the_total_of_one_filed_since(it_db, filer_index):
+    """Wolfspeed's shape (findings item 248): the pass reads the statements filed since
+    the table and the older ones of the holders it names in two calls. Apart, the
+    older ones met only each other; the class's newest total is among the newer."""
+    table, subs, statements = _two_batches(it_db, filer_index)
+    res, opened = _read_newmark(table, subs, persons=(), statements=statements)
+    assert opened == [CITADEL_13G, SCULPTOR_13G]
+    assert res["statements"]["written"] == 1 and res["older"]["written"] == 1
+    stakes = _newmark_stakes(it_db)
+    assert stakes["Citadel Securities GP LLC"] == (5.5, 53212855, None)
+    pct, total, day = stakes["Sculptor Capital LP"]
+    assert pct == pytest.approx(5.9624, abs=0.001) and (total, day) == (53212855, "2026-06-01")   # not 6.16 % of 51.5 M
+
+
+def test_without_a_newer_statement_the_older_one_stays_as_filed(it_db, filer_index):
+    table, subs, statements = _two_batches(it_db, filer_index)
+    recent = subs["filings"]["recent"]
+    for key in recent:
+        recent[key].pop(0)                                  # nothing filed since the table
+    res, opened = _read_newmark(table, subs, persons=(), statements=statements)
+    assert opened == [SCULPTOR_13G] and res["statements"]["written"] == 0
+    pct, total, day = _newmark_stakes(it_db)["Sculptor Capital LP"]
+    assert (pct, day) == (6.16, None)
