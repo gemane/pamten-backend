@@ -946,3 +946,26 @@ def test_without_a_newer_statement_the_older_one_stays_as_filed(it_db, filer_ind
     assert opened == [SCULPTOR_13G] and res["statements"]["written"] == 0
     pct, total, day = _newmark_stakes(it_db)["Sculptor Capital LP"]
     assert (pct, day) == (6.16, None)
+
+
+def test_alone_the_older_statement_is_divided_by_the_issuers_own_count(it_db, filer_index, monkeypatch):
+    """Findings item 254: with no statement filed since the table, the class's total
+    is the issuer's count as of the holder's statement — Newmark's cover counts its
+    Class A — and the edge says which day that count is of."""
+    from app.scraper import sec_13dg
+    from app.scraper.sec_shares import SharesOutstanding
+    asked = []
+    cover = SharesOutstanding(74_285_533.0, "2026-02-01", {"A": 53_000_000.0, "B": 21_285_533.0})
+
+    def counts(cik):
+        asked.append(cik)
+        return lambda day: cover if day >= "2026-02-01" else None
+    monkeypatch.setattr(sec_13dg, "_issuer_counts", counts)
+    table, subs, statements = _two_batches(it_db, filer_index)
+    recent = subs["filings"]["recent"]
+    for key in recent:
+        recent[key].pop(0)                                  # nothing filed since the table
+    res, opened = _read_newmark(table, subs, persons=(), statements=statements)
+    assert opened == [SCULPTOR_13G] and set(asked) == {NEWMARK}
+    pct, total, day = _newmark_stakes(it_db)["Sculptor Capital LP"]
+    assert pct == pytest.approx(5.9864, abs=0.001) and (total, day) == (53_000_000, "2026-02-01")   # of Class A alone

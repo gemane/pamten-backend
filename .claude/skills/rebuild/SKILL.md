@@ -162,6 +162,12 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   show them gone / new / changed against the last rebuild. Every new one is a finding or a
   known case the verify names (the bank ring Berkshire ↔ BofA ↔ Wells Fargo … is real
   13F/13G cross-holding); one gone is a fix to confirm. Baseline 2026-11-10: 6 and 3.
+- **The issuer's own share count** (findings item 254, since 2026-12-13): every reading of an issuer's 13D/G
+  statements — the scrape and both calls of step 7's table pass — asks EDGAR's concept API for the issuer's
+  share counts (one or two requests each, a cover more for a company with classes), so the calls by step show
+  a few thousand more of that kind. The log line "the issuer counts N shares of '<class>' as of <day>; the
+  class's total" names each class it decided; more holdings carry a `denominator_date`, and it is the day of
+  the issuer's count, not of another holder's statement.
 - **Timings** (the user, 2026-11-11): each step's duration is in the kit folder's
   `timings.tsv` and the table at the end of the log — the import split into 2a GLEIF and
   2b UK PSC, every replay phase (`6.A run-all …`, `6.C Exhibit 21`, `6.C2 Exhibit 21

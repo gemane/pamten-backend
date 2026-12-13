@@ -1316,3 +1316,251 @@ class TestStatementsReadInTwoCalls:
     def test_alone_the_older_ones_meet_only_each_other(self):
         res = self._read(self.OLDER)
         assert [(f["stake_percent"], f["denominator_date"]) for f in res] == [(6.16, None), (9.99, None)]
+
+
+def _counts(*counts, asked=None):
+    """A day → the issuer's count as of it, as `sec_shares.SharesOverTime.at`
+    answers: the newest of ``counts`` dated on or before the day."""
+    from app.scraper.sec_shares import SharesOutstanding
+
+    def at(day):
+        if asked is not None:
+            asked.append(day)
+        held = [c for c in counts if c[0] <= day]
+        if not held:
+            return None
+        as_of, total, *rest = max(held, key=lambda c: c[0])
+        more = rest[0] if rest else {}
+        if any(v is True for v in more.values()):                      # {"foreign": True}
+            return SharesOutstanding(float(total), as_of, {}, **more)
+        return SharesOutstanding(float(total), as_of, dict(more))      # the classes, or none
+    return at
+
+
+class TestTheIssuersOwnCount:
+    """Findings item 254: the issuer counts its own shares, to the share and
+    every quarter. Where it says the class's count, that is the class's total
+    — as of the class's newest statement, whenever that was."""
+
+    def yarrow(self):
+        # the newest statement stands alone: no second holder bears its total out
+        return [
+            _st("Logos Global Management LP", "2026-11-25", 9.5, 1564350, 16466842, "2026-11-18"),
+            _st("Ameriprise Financial, Inc.", "2026-11-16", 8.6, 739538, 8599279, "2026-09-30"),
+            _st("Spruce Street Capital LP", "2026-11-13", 6.4, 607382, 9490344, "2026-09-30"),
+            _st("Bellevue Group AG", "2026-10-07", 10.6, 1000000, 9433962, "2026-09-10"),
+        ]
+
+    COUNTS = (("2026-08-10", 9_400_000), ("2026-11-03", 15_234_944))
+
+    def _run(self, filings, *counts, asked=None):
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        _restate_against_newest_denominator(filings, count_at=_counts(*counts, asked=asked))
+        return {f["investor_name"].split()[0]: (f["stake_percent"], f["denominator_date"]) for f in filings}
+
+    def test_without_it_a_lone_newest_statement_restates_nobody(self):
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = self.yarrow()
+        _restate_against_newest_denominator(fs)
+        # … two older ones agree with each other, which is all there is to go by
+        assert [f["denominator_date"] for f in fs] == [None, None, None, "2026-11-13"]
+
+    def test_it_is_the_total_of_every_statement_as_of_an_earlier_day(self):
+        got = self._run(self.yarrow(), *self.COUNTS)
+        assert got["Ameriprise"] == (pytest.approx(4.8542, abs=0.001), "2026-11-03")     # 739,538 of 15,234,944
+        assert got["Spruce"] == (pytest.approx(3.9868, abs=0.001), "2026-11-03")
+        assert got["Bellevue"] == (pytest.approx(6.5639, abs=0.001), "2026-11-03")
+
+    def test_a_statement_as_of_a_later_day_keeps_what_it_filed(self):
+        assert self._run(self.yarrow(), *self.COUNTS)["Logos"] == (9.5, None)
+
+    def test_what_was_filed_stays_known(self):
+        fs = self.yarrow()
+        self._run(fs, *self.COUNTS)
+        ameriprise = fs[1]
+        assert (ameriprise["filed_stake_percent"], ameriprise["shares_outstanding"]) == (8.6, 15_234_944)
+
+    def test_the_day_is_the_statements_as_of_not_its_filing(self):
+        # filed after the count, as of before it: it is divided again
+        fs = [_st("Ameriprise Financial, Inc.", "2026-11-16", 8.6, 739538, 8599279, "2026-09-30")]
+        assert self._run(fs, *self.COUNTS)["Ameriprise"][1] == "2026-11-03"
+        # no date of event: the filing day is the day — after the count
+        fs = [_st("Ameriprise Financial, Inc.", "2026-11-16", 8.6, 739538, 8599279)]
+        assert self._run(fs, ("2026-11-03", 9_000_000))["Ameriprise"] == (8.6, None)
+
+    def test_it_is_asked_for_as_of_the_newest_statement_not_today(self):
+        # nobody has reported on the class since 2022: the count of 2022
+        fs = [_st("Great Point Partners LLC", "2022-02-14", 6.0, 600000, 10000000, "2021-12-31", total_stated=True),
+              _st("Vivo Capital VIII, LLC", "2021-06-11", 5.0, 450000, 9000000, "2021-06-09", total_stated=True)]
+        asked = []
+        got = self._run(fs, ("2021-05-01", 9_000_000), ("2022-01-31", 12_000_000), ("2026-11-03", 40_000_000), asked=asked)
+        assert asked[0] == "2022-02-14"
+        assert got["Great"] == (pytest.approx(5.0, abs=0.001), "2022-01-31")
+        assert got["Vivo"] == (pytest.approx(3.75, abs=0.001), "2022-01-31")
+
+    def test_a_statement_that_speaks_of_a_later_day_gives_the_total(self):
+        fs = [_st("Morgan Stanley", "2026-11-20", 5.0, 800000, 16000000, "2026-11-18", total_stated=True),
+              _st("Spruce Street Capital LP", "2026-11-13", 6.4, 607382, 9490344, "2026-09-30", total_stated=True)]
+        got = self._run(fs, *self.COUNTS)
+        assert got["Spruce"] == (pytest.approx(3.7961, abs=0.001), "2026-11-20")          # of 16,000,000, the statement's
+
+    def test_as_of_the_same_day_the_statement_gives_it(self):
+        fs = [_st("Morgan Stanley", "2026-11-20", 5.0, 800000, 16000000, "2026-11-03", total_stated=True),
+              _st("Spruce Street Capital LP", "2026-11-13", 6.4, 607382, 9490344, "2026-09-30", total_stated=True)]
+        assert self._run(fs, *self.COUNTS)["Spruce"][1] == "2026-11-20"
+
+    def test_a_count_no_report_gives_changes_nothing(self):
+        got = self._run(self.yarrow())
+        assert [v[1] for v in got.values()] == [None, None, None, "2026-11-13"]         # as without the issuer
+
+    def test_a_split_is_still_not_the_same_shares(self):
+        fs = [_st("Orbimed Advisors LLC", "2026-08-05", 10.0, 266306, 2663060, "2026-07-27", total_stated=True)]
+        assert self._run(fs, ("2026-08-04", 15_234_944))["Orbimed"] == (10.0, None)
+
+    def test_a_count_holding_shares_still_to_be_issued_takes_none(self):
+        fs = [_st("Vivo Opportunity Fund Holdings, L.P.", "2026-10-07", 9.99, 1000000, 10010010, "2026-09-10",
+                  unissued_shares=True)]
+        assert self._run(fs, *self.COUNTS)["Vivo"] == (9.99, None)
+
+    # ── which count is the class's ───────────────────────────────────
+
+    def strive(self):
+        return [_st("Fmr LLC", "2026-11-10", 8.1, 9517000, 117493827, "2026-10-30", cls="Class A Common Stock"),
+                _st("Alyeska Investment Group, L.P.", "2026-08-14", 8.54, 6460099, 75645188, "2026-06-30",
+                    cls="Class A Common Stock, par value $0.001 per share")]
+
+    def test_a_lettered_class_is_read_by_its_letter(self):
+        got = self._run(self.strive(), ("2026-06-01", 85_000_000, {"A": 76_000_000.0, "B": 9_000_000.0}),
+                        ("2026-10-25", 127_331_109, {"A": 118_117_620.0, "B": 9_213_489.0}))
+        assert got["Alyeska"] == (pytest.approx(5.4692, abs=0.001), "2026-10-25")          # of Class A, not of both
+
+    # the totals below are ones the statements write: nothing but the class decides
+
+    def symbotic(self, softbank_as_of="2026-12-09", vanguard=False):
+        fs = [_st("SoftBank Group Corp.", "2026-12-11", 30.4, 39825312, 131004316, softbank_as_of,
+                  cls="Class A Common Stock", total_stated=True),
+              _st("Baillie Gifford & Co", "2026-02-09", 10.2, 12441000, 121970588, "2025-12-31",
+                  cls="Class A Common Stock", total_stated=True)]
+        if vanguard:      # Vanguard writes "Common Stock" where the others write "Class A Common Stock"
+            fs.append(_st("The Vanguard Group", "2026-01-30", 5.68, 6932158, 122045035, "2025-12-31", total_stated=True))
+        return fs
+
+    def test_one_number_for_a_company_with_classes_is_not_the_class(self):
+        # Symbotic reports 604,999,625 shares without a class; its Class A is 131 M
+        assert self._run(self.symbotic(), ("2026-09-26", 604_999_625))["Baillie"][1] == "2026-12-11"   # SoftBank's total
+        # … nor is a number that could be the class's, by its size
+        assert self._run(self.symbotic("2026-08-01"), ("2026-09-26", 200_000_000))["Baillie"][1] == "2026-12-11"
+
+    def test_unless_a_holders_own_total_agrees_with_it(self):
+        # … a company whose Class A is its only class
+        got = self._run(self.symbotic("2026-10-05"), ("2025-11-01", 121_000_000), ("2026-11-26", 131_900_000))
+        assert got["Baillie"] == (pytest.approx(9.4321, abs=0.001), "2026-11-26")
+        assert got["SoftBank"] == (pytest.approx(30.1936, abs=0.001), "2026-11-26")
+
+    def test_a_holder_agreeing_long_before_does_not_bear_it_out(self):
+        fs = [_st("SoftBank Group Corp.", "2026-12-11", 30.4, 39825312, 131004316, "2025-09-01",
+                  cls="Class A Common Stock", total_stated=True),
+              _st("Baillie Gifford & Co", "2025-02-09", 10.2, 12441000, 121970588, "2024-12-31",
+                  cls="Class A Common Stock", total_stated=True)]
+        assert self._run(fs, ("2026-11-26", 131_900_000))["Baillie"][1] == "2026-12-11"
+
+    def test_a_holder_of_another_class_does_not_bear_it_out(self):
+        fs = [_st("Baillie Gifford & Co", "2026-02-09", 10.2, 12441000, 121970588, "2025-12-31",
+                  cls="Class A Common Stock", total_stated=True),
+              _st("Richard B. Cohen", "2026-02-05", 20.0, 40000000, 200000000, "2026-01-15",
+                  cls="Class V-1 Common Stock", total_stated=True)]
+        assert self._run(fs, ("2026-01-20", 200_000_000))["Baillie"] == (10.2, None)
+
+    def test_common_stock_beside_a_lettered_class_is_not_the_whole_company(self):
+        assert self._run(self.symbotic(vanguard=True), ("2026-01-20", 200_000_000))["The"] == (5.68, None)
+        # alone, "Common Stock" is a company with one class, and its count the class's
+        alone = self.symbotic(vanguard=True)[2:]
+        assert self._run(alone, ("2026-01-20", 200_000_000))["The"] == (pytest.approx(3.4661, abs=0.001), "2026-01-20")
+
+    def test_a_cover_with_classes_and_a_title_without_a_letter(self):
+        vanguard = self.symbotic(vanguard=True)[2:]
+        assert self._run(vanguard, ("2026-01-20", 200_000_000, {"A": 131_000_000.0, "B": 69_000_000.0}))["The"] == (5.68, None)
+        # the common share the cover counts beside other classes, without a letter
+        got = self._run(self.symbotic(vanguard=True)[2:], ("2026-01-20", 200_000_000, {"": 131_000_000.0, "Golden": 12.0}))
+        assert got["The"] == (pytest.approx(5.2917, abs=0.001), "2026-01-20")
+
+    def test_a_20f_filers_count_is_not_taken(self):
+        def altria():
+            return [_st("Altria Group, Inc.", "2026-02-09", 10.0, 1000000, 10000000, "2025-12-31",
+                        cls="Ordinary Shares", total_stated=True)]
+        assert self._run(altria(), ("2026-01-31", 12_000_000))["Altria"][1] == "2026-01-31"      # a 10-K filer's is
+        assert self._run(altria(), ("2026-01-31", 12_000_000, {"foreign": True}))["Altria"] == (10.0, None)
+        assert self._run(altria(), ("2026-01-31", 12_000_000, {"underlying": True}))["Altria"] == (10.0, None)
+
+    def test_a_preferred_class_has_no_count_of_the_issuers(self):
+        fs = [_st("Jacobs Private Equity II, LLC", "2026-02-09", 10.0, 1000000, 10000000, "2025-12-31",
+                  cls="Series A Convertible Preferred Stock", total_stated=True)]
+        assert self._run(fs, ("2026-01-31", 10_100_000))["Jacobs"] == (10.0, None)      # whatever it agrees with
+
+    # ── a total worked back, held against the issuer's own counts ────
+
+    def neighborhood(self):
+        return [_st("Mitchell A. Rosen", "2026-11-13", 3.5, 3852739, 110078257, "2026-09-30"),
+                _st("Amplify Investments, LLC", "2026-11-09", 7.4, 7019964, 94864378, "2026-09-30")]
+
+    def test_two_holders_who_read_two_reports_do_not_contradict_each_other(self):
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = self.neighborhood() + [_st("Morgan Stanley", "2026-11-20", 0.5, 550391, 110078200, "2026-11-18",
+                                        total_stated=True)]
+        _restate_against_newest_denominator(fs)                       # without the issuer: Rosen's says another measure
+        assert fs[1]["denominator_date"] is None
+        got = self._run(self.neighborhood(), ("2026-08-05", 94_864_000), ("2026-11-03", 110_017_208))
+        assert got["Amplify"] == (pytest.approx(6.3808, abs=0.001), "2026-11-03")
+
+    def test_a_total_between_the_report_before_and_the_one_after(self):
+        # Nantahala's 77.7 M of Verastem: 66.8 M in the 10-Q before, 87.8 M in the 10-K after
+        fs = [_st("State Street Corporation", "2026-03-10", 4.4, 3865000, 87840909, "2026-03-05", total_stated=True),
+              _st("Nantahala Capital Management, LLC", "2026-02-13", 4.72, 3669328, 77740000, "2025-12-31")]
+        got = self._run(fs, ("2025-11-03", 66_776_006), ("2026-02-27", 87_835_106))
+        assert got["Nantahala"][1] == "2026-03-10"
+        # … and without the report after, it is none of the issuer's counts
+
+    def test_a_total_the_issuer_never_counted_is_another_measure(self):
+        # Elon Musk's 13.3 bn of SpaceX: no count of its Class A, then or since — and no second holder near
+        a = {"A": 8_246_541_218.0, "B": 5_334_522_491.0}
+        fs = [_st("Antonio J. Gracias", "2026-11-16", 5.5, 457616541, 8320300745, "2026-11-10", cls="Class A Common Stock",
+                  total_stated=True),
+              _st("Elon R. Musk", "2026-07-20", 48.4, 6418547515, 13261461808, "2026-07-15", cls="Class A Common Stock")]
+        got = self._run(fs, ("2026-07-01", 13_000_000_000, {"A": 7_700_000_000.0, "B": 5_300_000_000.0}),
+                        ("2026-10-15", 13_581_063_709, a))
+        assert got["Elon"] == (48.4, None)
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        alone = [dict(f) for f in fs]
+        for f in alone:
+            f.pop("filed_stake_percent", None)
+        _restate_against_newest_denominator(alone)                    # without the issuer nothing says so
+        assert alone[1]["denominator_date"] == "2026-11-16"
+
+    def test_a_total_the_statement_writes_is_not_held_against_them(self):
+        fs = [_st("Antonio J. Gracias", "2026-11-16", 5.5, 800000, 16000000, "2026-11-10", total_stated=True),
+              _st("Great Point Partners LLC", "2026-07-20", 10.0, 1300000, 13000000, "2026-07-15", total_stated=True)]
+        got = self._run(fs, ("2026-07-01", 9_000_000), ("2026-10-15", 9_100_000))
+        assert got["Great"][1] == "2026-11-16"
+
+
+class TestTheReaderAsksTheIssuer:
+    """Findings item 254: every reading of an issuer's statements asks for
+    the issuer's counts — the scrape and both calls of the table pass."""
+
+    def test_the_issuers_counts_reach_the_restatement(self, monkeypatch):
+        from app.scraper import sec_13dg
+        asked = []
+        monkeypatch.setattr(sec_13dg, "_issuer_counts",
+                            lambda cik: asked.append(cik) or _counts(*TestTheIssuersOwnCount.COUNTS))
+        res = TestStatementsReadInTwoCalls()._read(
+            [_st("Ameriprise Financial, Inc.", "2026-11-16", 8.6, 739538, 8599279, "2026-09-30")])
+        assert asked == ["0000895419"]
+        assert res[0]["denominator_date"] == "2026-11-03" and res[0]["stake_percent"] == pytest.approx(4.8542, abs=0.001)
+
+    def test_the_counts_are_the_issuers_over_time(self, monkeypatch):
+        from app.scraper import sec_13dg, sec_shares
+        made = []
+        monkeypatch.undo()
+        monkeypatch.setattr(sec_shares.SharesOverTime, "__init__", lambda self, cik: made.append(cik))
+        at = sec_13dg._issuer_counts("895419")
+        assert made == ["0000895419"] and at.__func__ is sec_shares.SharesOverTime.at

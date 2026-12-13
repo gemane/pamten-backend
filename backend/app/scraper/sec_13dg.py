@@ -12,14 +12,14 @@ import copy
 import re
 import logging
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 import xml.etree.ElementTree as ET
 
 import httpx
 from app import co_filers, former_names
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix
-from app.scraper import sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup, sec_names
+from app.scraper import company_share, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup, sec_names, sec_shares
 
 log = logging.getLogger(__name__)
 
@@ -685,7 +685,9 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     if as_filed is not None:
         as_filed.extend(copy.deepcopy(results))
     # copies: the other call's holders are judged with, never changed
-    _restate_against_newest_denominator(results + copy.deepcopy(list(beside or [])))
+    _restate_against_newest_denominator(
+        results + copy.deepcopy(list(beside or [])),
+        count_at=_issuer_counts(company_cik) if company_cik else None)
     log.info("SEC EDGAR: found %d investors for CIK=%s", len(results), company_cik)
     return results
 
@@ -748,6 +750,9 @@ _AGREEING_TOTAL_DAYS = 400
 _SAME_TOTAL_SLACK = 0.02
 #: … and are two different measures when they are this far apart.
 _OTHER_TOTAL_GAP = 0.10
+#: The issuer's next report with a share count follows a statement within
+#: about a quarter.
+_NEXT_REPORT_DAYS = 100
 
 
 def _total_range(f: dict) -> tuple[float, float]:
@@ -831,7 +836,100 @@ def _contradicted(f: dict, plain: list[dict], total: int) -> dict | None:
                 None)
 
 
-def _restate_against_newest_denominator(filings: list[dict]) -> None:
+def _issuer_counts(cik: str):
+    """A day → the issuer's own share count as it stood then
+    (`sec_shares.SharesOverTime`): one or two requests to EDGAR for all the
+    days of one reading."""
+    return sec_shares.SharesOverTime(sec_client._cik10(cik)).at
+
+
+def _as_of(f: dict) -> str:
+    """The day a statement's numbers are "as of": the cover's date of event,
+    else the filing day (`_days_apart`)."""
+    return str(f.get("event_date") or f.get("file_date") or "")[:10]
+
+
+def _issuer_count_of(detail, title: str | None, lettered: bool, plain: list[dict]) -> float | None:
+    """The issuer's count of the class a statement's `title` names, or None
+    where its report does not say it.
+
+    A company with one class of shares reports one count, and that is it. A
+    cover that counts each class is read by the class's letter. What is left
+    is a count that may be another measure: Symbotic reports 604,999,625
+    shares without a class where its Class A is 131 M, Better Home 19.0 M
+    where the holders of its Class A divide by 14.8 M. Such a number — the
+    total where the holders name a lettered class (`lettered`: any statement
+    about the issuer does) or where the cover has classes and none is this
+    one — is the class's only when a holder's own total agrees with it
+    (`_SAME_TOTAL_SLACK`, `_AGREEING_TOTAL_DAYS`): then it is the same shares,
+    counted by the issuer to the share."""
+    letter = company_share.class_letter(title)
+    if detail is None or detail.foreign or detail.underlying or letter is None:
+        return None                      # a 20-F counts shares where the holders may count receipts
+    by = {k: v for k, v in (detail.by_class or {}).items() if v}
+    if by.get(letter):
+        return by[letter]
+    if not by and not lettered:
+        return detail.total
+    k, at = _class_key(title), {"file_date": detail.as_of}
+    for count in (detail.total, *by.values()):
+        for g in plain:
+            days = _days_apart(g, at)
+            if (_class_key(g.get("share_class")) == k and days is not None and days <= _AGREEING_TOTAL_DAYS
+                    and _gap(_total_range(g), (count, count)) <= _SAME_TOTAL_SLACK):
+                return count
+    return None
+
+
+def _issuer_totals(filings: list[dict], plain: list[dict], count_on, lettered: bool) -> dict[str, tuple[str, int]]:
+    """Per share class, the issuer's own count as of the class's newest
+    statement: `(the day it is of, the count)`.
+
+    The day asked for is the filing day of the newest statement about the
+    class, not today: a class nobody has reported on since 2022 is measured
+    against the issuer's count of 2022 (`sec_shares.SharesOverTime`)."""
+    out: dict[str, tuple[str, int]] = {}
+    for k in {_class_key(f.get("share_class")) for f in plain}:
+        day = max(str(f["file_date"])[:10] for f in filings
+                  if f.get("file_date") and _class_key(f.get("share_class")) == k)
+        detail = count_on(day)
+        title = next(f.get("share_class") for f in plain if _class_key(f.get("share_class")) == k)
+        count = _issuer_count_of(detail, title, lettered, plain)
+        if count and detail.as_of:
+            out[k] = (detail.as_of[:10], int(count))
+    return out
+
+
+def _another_measure(f: dict, plain: list[dict], count_on, lettered: bool) -> bool | None:
+    """Whether a total worked back from a statement's count and percent is
+    something else than the class's shares of its time, by the issuer's own
+    counts: as of the statement's day, as of its filing — a holder divides by
+    the newest report it has — and in the report after (`_NEXT_REPORT_DAYS`),
+    which shows where a count on the move was heading. Outside what those
+    span, by more than `_OTHER_TOTAL_GAP`, it is another measure. None where
+    the issuer says nothing for any of the days; then the other holders are
+    the check (`_contradicted`).
+
+    Amplify's 13G on Neighborhood Intelligence, as of 30 September 2026,
+    implies 94.9 M shares where Mitchell Rosen's of the same day implies
+    110.1 M. Not another measure: the company counted 94.9 M in August and
+    110.0 M on 3 November, and each holder read one of the two reports.
+    Nantahala's 77.7 M of Verastem at the end of 2025 lies between the 66.8 M
+    of the 10-Q before and the 87.8 M of the 10-K after. Elon Musk's 13.3 bn
+    shares of SpaceX match no count of its Class A, then or since."""
+    filed = str(f.get("file_date") or "")[:10]
+    try:
+        after = (date.fromisoformat(filed) + timedelta(days=_NEXT_REPORT_DAYS)).isoformat()
+    except ValueError:
+        after = ""
+    known = [c for c in (_issuer_count_of(count_on(day), f.get("share_class"), lettered, plain)
+                         for day in sorted({_as_of(f), filed, after})) if c]
+    if not known:
+        return None
+    return _gap(_total_range(f), (min(known), max(known))) > _OTHER_TOTAL_GAP
+
+
+def _restate_against_newest_denominator(filings: list[dict], count_at=None) -> None:
     """Re-divide each holder's count by the newest total its class has.
 
     A stake is `shares / shares_outstanding`, and only the first of the two is
@@ -848,6 +946,19 @@ def _restate_against_newest_denominator(filings: list[dict]) -> None:
     total comes from. A total that moved more than `_DENOMINATOR_DRIFT`-fold
     is a split, not the same shares, and is left alone.
 
+    The issuer counts its own shares, to the share and every quarter
+    (``count_at``: a day → its `SharesOutstanding` as of that day; findings
+    item 254). Where it says the class's count (`_issuer_count_of`) and that
+    count is not older than the newest total a statement gives — each by the
+    day it is "as of" — it IS the class's total: every statement as of an
+    earlier day is divided by it, `denominator_date` the day the count is of.
+    A holder's total is a number it copied from an older report or worked out
+    for itself; Yarrow's eight holders of November 2026 divide by eight
+    different totals between 8.5 M and 16.0 M, as of 30 September, and the
+    newest of them had no second holder to bear it out — nobody was restated,
+    while the company's 10-Q counts 15,234,944 shares on 3 November. A
+    statement as of a later day than the issuer's count keeps what it filed.
+
     A statement whose count holds shares still to be issued takes no part,
     neither giving its total nor taking one: its total is the class plus what
     this filer alone may still acquire, and its count holds shares no class
@@ -862,15 +973,34 @@ def _restate_against_newest_denominator(filings: list[dict]) -> None:
              if f.get("shares_outstanding") and f.get("file_date")
              and not f.get("own_conversion") and not f.get("unissued_shares")]
     newest: dict[str, tuple[str, int]] = {}
+    stated_as_of: dict[str, str] = {}
     for f in sorted(plain, key=lambda f: f["file_date"], reverse=True):   # stable: the feed's order within a day
         k = _class_key(f.get("share_class"))
         if k in newest:
             continue
         if _is_class_total(f, plain):
             newest[k] = (f["file_date"], f["shares_outstanding"])
+            stated_as_of[k] = _as_of(f)
         else:
             log.info("SEC EDGAR: %r's total of %s is worked back from its own numbers and no other "
                      "holder's agrees; not the class's total", f.get("investor_name"), f["shares_outstanding"])
+    asked: dict[str, object] = {}
+
+    def count_on(day: str):
+        if count_at is None or not day:
+            return None
+        if day not in asked:
+            asked[day] = count_at(day)
+        return asked[day]
+
+    lettered = any(company_share.names_a_class(f.get("share_class")) for f in filings)
+    by_issuer = set()
+    for k, (day, count) in _issuer_totals(filings, plain, count_on, lettered).items():
+        if k in newest and stated_as_of[k] >= day:
+            continue                     # a statement speaks of that day or a later one
+        log.info("SEC EDGAR: the issuer counts %s shares of %r as of %s; the class's total", count, k, day)
+        newest[k] = (day, count)
+        by_issuer.add(k)
     changes = []
     for f in filings:
         f.setdefault("denominator_date", None)
@@ -883,7 +1013,9 @@ def _restate_against_newest_denominator(filings: list[dict]) -> None:
             continue
         day, total = newest[k]
         old = f.get("shares_outstanding")
-        if (f.get("file_date") or "") >= day or not old or total == old:
+        # the issuer's count is of a day; a statement's total is known by its filing only
+        own_day = _as_of(f) if k in by_issuer else (f.get("file_date") or "")
+        if own_day >= day or not old or total == old:
             continue
         # Only a count that IS the filed percentage may be divided again: if
         # shares / its own total is not the stake it filed, the count is not
@@ -895,8 +1027,14 @@ def _restate_against_newest_denominator(filings: list[dict]) -> None:
                      f.get("investor_name"), own, f["stake_percent"])
             continue
         # … which a total worked back from the count and the percent always
-        # is. There the other statements of its time are the check.
-        other = None if f.get("total_stated") else _contradicted(f, plain, total)
+        # is. There the other statements of its time are the check
+        # is the check — and before them the issuer's own counts of its time.
+        apart = None if f.get("total_stated") else _another_measure(f, plain, count_on, lettered)
+        if apart:
+            log.info("SEC EDGAR: %r's numbers imply %s shares, which the issuer's own counts around %s "
+                     "do not come near; not restating", f.get("investor_name"), old, _as_of(f))
+            continue
+        other = None if f.get("total_stated") or apart is False else _contradicted(f, plain, total)
         if other:
             log.info("SEC EDGAR: %r's numbers imply %s shares where %r's of %s imply %s; not restating",
                      f.get("investor_name"), old, other.get("investor_name"), other.get("file_date"),
