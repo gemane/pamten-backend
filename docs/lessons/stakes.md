@@ -146,6 +146,21 @@ a file to point at.
       text guard, take the documents it let through and search ALL their text for its
       own words; choose what to read by what the section is about (Item 5(c) lists
       trades, not holdings), not by where the first examples had it.
+      **Ask the party that counts the thing, and ask it about the day the data is
+      from.** The class total was taken from other holders' statements — each a copy of
+      some report of the issuer's, or a number the holder worked out — while the issuer
+      states its count to the share every quarter. Yarrow's eight holders of November
+      2026 divided by eight totals between 8.5 M and 16.0 M; the 10-Q of 3 November
+      counts 15,234,944 (findings item 254). Two rules came with it. An age limit on a
+      reference value is measured from the day of the data it is applied to, never from
+      today: "not older than 15 months" read from the clock refuses every statement of
+      four years ago its own year's count (`sec_shares.SharesOverTime`). And a
+      whole-company number is not a class's: Symbotic reports 604,999,625 shares
+      without a class where its Class A is 131 M — take a per-class count by its
+      letter, an unlabelled one only where the issuer has one class or a holder's own
+      total agrees with it. The same series tells an older count from another measure:
+      a holder's total that lies between the issuer's report before and the one after
+      is the class's of its time, however another holder's differs.
       **A rule over "all statements of an issuer" needs all of them in one place.**
       The restatement ran at the end of each read; the table pass reads an issuer in
       two calls (filed since its table, and the older ones of the holders it names),

@@ -449,3 +449,115 @@ class Test13FPositions:
         assert sec_shares.total_for_13f(home, self._pos(False, "COM")) == 1_000_000.0
         assert sec_shares.total_for_13f(None, self._pos(True)) is None
 
+
+
+class TestTheCountAsOfADay:
+    """Findings item 254: the count a 13D/G statement is measured against is
+    the issuer's as of the statement's time — the age limit runs from the day
+    asked for, never from today."""
+    # Verastem's cover counts, 10-Q by 10-Q
+    SERIES = {"units": {"shares": [{"end": "2022-01-31", "val": 12_000_000, "form": "10-K"},
+                                   {"end": "2026-08-03", "val": 90_563_441, "form": "10-Q"},
+                                   {"end": "2026-11-02", "val": 126_014_804, "form": "10-Q"}]}}
+
+    def _over_time(self, facts=None):
+        from app.scraper import sec_client, sec_shares
+        got = patch.object(sec_client, "_get", return_value=facts if facts is not None else self.SERIES)
+        return sec_shares.SharesOverTime("0001526119"), got
+
+    def test_the_newest_count_on_or_before_the_day(self):
+        from app.scraper.sec_shares import SharesOutstanding
+        counts, got = self._over_time()
+        with got:
+            assert counts.at("2026-11-16") == SharesOutstanding(126_014_804.0, "2026-11-02", {})
+            assert counts.at("2026-11-02").total == 126_014_804.0
+            assert counts.at("2026-11-01").total == 90_563_441.0           # what it reported later is not taken
+            assert counts.at("2026-11-01T09:30:00").total == 90_563_441.0
+
+    def test_the_age_limit_runs_from_the_day_asked_for(self):
+        counts, got = self._over_time()
+        with got, patch("app.scraper.sec_shares._newest_report", return_value=None):
+            assert counts.at("2022-02-14").total == 12_000_000.0           # four years ago: the count of then
+            assert counts.at("2023-04-25").total == 12_000_000.0           # fifteen months on, to the day
+            assert counts.at("2023-04-27") is None                         # … and no longer
+            assert counts.at("2021-12-31") is None                         # before the first count
+            assert counts.at("") is None and counts.at(None) is None
+
+    def test_the_series_is_read_once_for_every_day(self):
+        counts, got = self._over_time()
+        with got as get:
+            for day in ("2026-11-16", "2026-09-30", "2026-08-13", "2026-11-16"):
+                counts.at(day)
+        assert get.call_count == 1
+
+    def test_the_second_series_where_the_first_has_no_count_of_the_time(self):
+        from app.scraper import sec_client, sec_shares
+        by_url = {"dei/EntityCommonStockSharesOutstanding": {"units": {"shares": [{"end": "2020-01-31", "val": 5}]}},
+                  "us-gaap/CommonStockSharesOutstanding": {"units": {"shares": [{"end": "2026-09-30", "val": 94_469_000}]}}}
+        with patch.object(sec_client, "_get", side_effect=lambda url: next(v for k, v in by_url.items() if k in url)):
+            assert sec_shares.SharesOverTime("0001526119").at("2026-11-16").total == 94_469_000.0
+
+    def test_a_20f_filers_count_is_marked(self):
+        counts, got = self._over_time({"units": {"shares": [{"end": "2025-12-31", "val": 722_766_139, "form": "20-F"}]}})
+        with got:
+            d = counts.at("2026-06-30")
+        assert d.foreign and not d.underlying and d.ads_ratios == ()
+
+    COVER = ('<ix:nonFraction name="dei:EntityCommonStockSharesOutstanding" contextRef="a">118,117,620</ix:nonFraction>'
+             '<ix:nonFraction name="dei:EntityCommonStockSharesOutstanding" contextRef="b">9,213,489</ix:nonFraction>'
+             '<xbrli:context id="a"><xbrli:entity><xbrli:segment><xbrldi:explicitMember '
+             'dimension="us-gaap:StatementClassOfStockAxis">us-gaap:CommonClassAMember</xbrldi:explicitMember>'
+             '</xbrli:segment></xbrli:entity><xbrli:period><xbrli:instant>2026-10-30</xbrli:instant></xbrli:period></xbrli:context>'
+             '<xbrli:context id="b"><xbrli:entity><xbrli:segment><xbrldi:explicitMember '
+             'dimension="us-gaap:StatementClassOfStockAxis">us-gaap:CommonClassBMember</xbrldi:explicitMember>'
+             '</xbrli:segment></xbrli:entity><xbrli:period><xbrli:instant>2026-10-30</xbrli:instant></xbrli:period></xbrli:context>')
+    RECORD = {"filings": {"recent": {"form": ["8-K", "10-Q", "SCHEDULE 13G", "10-Q", "10-K"],
+                                     "filingDate": ["2026-11-20", "2026-11-05", "2026-08-14", "2026-08-06", "2026-02-27"],
+                                     "accessionNumber": ["0001-26-000005", "0001-26-000004", "0001-26-000003",
+                                                         "0001-26-000002", "0001-26-000001"],
+                                     "primaryDocument": ["k.htm", "q3.htm", "g.xml", "q2.htm", "k10.htm"]}}}
+
+    def _cover(self, days, record=None, docs=None):
+        from app.scraper import sec_client, sec_shares
+        read = []
+
+        def text(url):
+            read.append(url.rsplit("/", 1)[1])
+            return (docs or {}).get(read[-1], self.COVER)
+        counts = sec_shares.SharesOverTime("0001920406")
+        with patch.object(sec_client, "_get", return_value={"units": {}}), \
+             patch.object(sec_client, "_submissions", return_value=record or self.RECORD), \
+             patch.object(sec_client, "_get_text", side_effect=text):
+            return [counts.at(d) for d in days], read
+
+    def test_a_company_with_classes_is_read_from_the_cover_filed_last_before_the_day(self):
+        (d,), read = self._cover(["2026-11-16"])
+        assert read == ["q3.htm"]
+        assert d.by_class == {"A": 118_117_620.0, "B": 9_213_489.0} and d.as_of == "2026-10-30"
+
+    def test_a_report_filed_after_the_day_is_not_read(self):
+        old = self.COVER.replace("2026-10-30", "2026-07-31")
+        (d, same), read = self._cover(["2026-11-04", "2026-08-06"], docs={"q2.htm": old})
+        assert read == ["q2.htm"]                                           # one report answers both days, read once
+        assert d.as_of == same.as_of == "2026-07-31"
+
+    def test_a_cover_older_than_the_limit_is_no_count_of_the_day(self):
+        (d,), _ = self._cover(["2028-06-01"])
+        assert d is None
+        (d,), _ = self._cover(["2026-01-15"])                               # before its first report
+        assert d is None
+
+    def test_a_20f_cover_counts_the_shares_themselves(self):
+        record = {"filings": {"recent": {"form": ["20-F"], "filingDate": ["2026-11-05"],
+                                         "accessionNumber": ["0001-26-000004"], "primaryDocument": ["f.htm"]}}}
+        (d,), _ = self._cover(["2026-11-16"], record=record)
+        assert d.foreign and d.underlying
+
+    def test_the_newest_report_of_all_is_still_the_one_read_for_today(self):
+        from app.scraper import sec_client, sec_shares
+        with patch.object(sec_client, "_submissions", return_value=self.RECORD), \
+             patch.object(sec_client, "_get_text", return_value="doc") as text:
+            assert sec_shares._newest_report("0001920406", ("10-Q", "10-K"))[:2] == ("10-Q", "2026-11-05")
+            assert sec_shares._newest_report("0001920406", ("10-Q", "10-K"), before="2026-11-04")[:2] == ("10-Q", "2026-08-06")
+            assert sec_shares._newest_report("0001920406", ("10-Q", "10-K"), before="2026-02-26") is None
+        assert text.call_count == 2

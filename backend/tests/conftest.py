@@ -152,6 +152,16 @@ def _app_call_site() -> str:
 
 
 @pytest.fixture(autouse=True)
+def issuer_reports_no_share_count(monkeypatch):
+    """Reading an issuer's 13D/G statements asks EDGAR for the issuer's own
+    share count as well (findings item 254) — a request none of the tests
+    written before it answers. None by default, as for an issuer that reports
+    no count; a test of the count sets `sec_13dg._issuer_counts` itself."""
+    from app.scraper import sec_13dg
+    monkeypatch.setattr(sec_13dg, "_issuer_counts", lambda cik: lambda day: None)
+
+
+@pytest.fixture(autouse=True)
 def no_network(request, monkeypatch):
     if "allow_network" in request.keywords:
         yield
