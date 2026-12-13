@@ -737,3 +737,92 @@ class TestWhoSigned:
         from app.scraper.sec_13dg_xml import _parse_13dg_xml
         raw = _fixture("13ga_vonahn_duolingo_2026.xml").replace("/s/ Luis von Ahn", " /S/ ")
         assert _parse_13dg_xml(raw)["signatures"] == []
+
+
+def _g(item4: str = "", exhibit: str = "", comment: str = "", other: str = "") -> str:
+    """A 13G as EDGAR files it, with free text where a filer may write it."""
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13g">
+<formData><coverPageHeader><issuerInfo><issuerCik>0001920406</issuerCik><issuerName>Strive, Inc.</issuerName>
+</issuerInfo></coverPageHeader>
+<coverPageHeaderReportingPersonDetails><reportingPersonName>Alyeska Investment Group, L.P.</reportingPersonName>
+<reportingPersonBeneficiallyOwnedAggregateNumberOfShares>6460099</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+<classPercent>8.54</classPercent><typeOfReportingPerson>IA</typeOfReportingPerson>{comment}
+</coverPageHeaderReportingPersonDetails>
+<items><item2><citizenship>{other}</citizenship></item2>
+<item4><amountBeneficiallyOwned>6460099</amountBeneficiallyOwned>{item4}
+<numberOfSharesPersonHas><solePowerOrDirectToVote>0</solePowerOrDirectToVote></numberOfSharesPersonHas></item4>
+<item10><certifications>{other}</certifications></item10></items>
+<exhibitInfo>{exhibit}</exhibitInfo>
+</formData></edgarSubmission>"""
+
+
+def _d(a: str = "", b: str = "", c: str = "", elsewhere: str = "", comment: str = "") -> str:
+    """A 13D: Item 5(a), 5(b), 5(c), and the items that are about something else."""
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13D">
+<formData><coverPageHeader><issuerInfo><issuerCIK>0001920406</issuerCIK><issuerName>Strive, Inc.</issuerName>
+</issuerInfo></coverPageHeader>
+<reportingPersons><reportingPersonInfo><reportingPersonName>Vivek Ramaswamy</reportingPersonName>
+<aggregateAmountOwned>5693897</aggregateAmountOwned><percentOfClass>4.6</percentOfClass>
+<typeOfReportingPerson>IN</typeOfReportingPerson>{comment}</reportingPersonInfo></reportingPersons>
+<items1To7><item4><transactionPurpose>{elsewhere}</transactionPurpose></item4>
+<item5><percentageOfClassSecurities>{a}</percentageOfClassSecurities><numberOfShares>{b}</numberOfShares>
+<transactionDesc>{c}</transactionDesc></item5>
+<item6><contractDescription>{elsewhere}</contractDescription><numberOfShares>{elsewhere}</numberOfShares></item6></items1To7>
+</formData></edgarSubmission>"""
+
+
+class TestWhereAScheduleExplainsItsCount:
+    """Findings item 256: the cover comment is one place of three. Three 13Gs
+    on Strive wrote their warrants and options into Item 4 and the exhibit
+    note, left the comment empty, and were divided as plain share counts."""
+
+    ALYESKA = ("As of September 30, 2026, the Reporting Persons beneficially own 6,460,099 shares of Class A "
+               "Common Stock, consisting of (i) 6,417,592 shares issuable upon exercise of warrants and (ii) "
+               "42,507 shares acquired in a private placement.")
+    ANSON = ("are the beneficial owners of 4.7% of the outstanding shares of Common Stock, which includes shares "
+             "of Common Stock underlying outstanding warrants")
+    PLAIN = "Rows 5 through 9 of the cover page are incorporated by reference."
+
+    def _explained(self, raw):
+        from app.scraper.sec_13dg_xml import _parse_13dg_xml
+        return _parse_13dg_xml(raw)["explained_text"]
+
+    def test_a_13gs_exhibit_note_is_read(self):
+        assert "issuable upon exercise of warrants" in self._explained(_g(exhibit=self.ALYESKA))
+
+    def test_a_13gs_item_4_is_read_whichever_field_holds_the_words(self):
+        said = self._explained(_g(item4=f"<classPercent>{self.ANSON}</classPercent>"))
+        assert "underlying outstanding warrants" in said
+        said = self._explained(_g(item4="<numberOfSharesPersonHas><sharedPowerOrDirectToVote>includes options "
+                                        "to buy 5,001,631 Shares</sharedPowerOrDirectToVote></numberOfSharesPersonHas>"))
+        assert "options to buy 5,001,631 Shares" in said
+
+    def test_the_cover_comment_is_still_part_of_it(self):
+        raw = _g(comment="<comments>Includes 2,000,000 shares issuable upon exercise of warrants.</comments>",
+                 exhibit=self.PLAIN)
+        assert "2,000,000 shares issuable" in self._explained(raw)
+        assert self.PLAIN in self._explained(raw)
+
+    def test_a_13gs_other_items_are_not(self):
+        # the certification and the citizenship are about something else
+        assert "warrants" not in self._explained(_g(other="No warrants were acquired to change control."))
+
+    def test_a_13ds_item_5_a_and_b_are_read(self):
+        assert "issuable upon exercise of options" in self._explained(
+            _d(a="4.6 %, including 110,000 shares issuable upon exercise of options"))
+        assert "upon conversion of Class B" in self._explained(_d(b="5,693,897 shares upon conversion of Class B"))
+
+    def test_a_13ds_trades_plans_and_contracts_are_not(self):
+        # Item 5(c): shares bought by exercising an option exist by now; Items
+        # 4 and 6: what the filer may do and has agreed, not what it counts —
+        # under whatever tag name
+        said = self._explained(_d(c="Acquired 50,000 shares upon exercise of options on October 1.",
+                                  elsewhere="The warrants may be exercised from 2028."))
+        assert "options" not in said and "warrants" not in said
+
+    def test_nothing_written_is_an_empty_explanation(self):
+        assert self._explained(_g()) == "6460099 0"      # Item 4's own numbers, no words
+        assert self._explained(_d()) == ""
+

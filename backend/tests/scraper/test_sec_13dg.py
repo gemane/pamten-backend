@@ -1033,6 +1033,7 @@ class TestACountThatHoldsSharesStillToBeIssued:
         "a 4.99% beneficial ownership limitation", "upon conversion", "upon the exercise", "assuming full exchange",
         "after such redemption", "in exchange for its units", "may be acquired", "the right to acquire",
         "stock options to purchase 10,000 shares",
+        "options to buy 5,001,631 Shares",               # Susquehanna on Strive (findings item 256)
     ])
     def test_each_wording_alone_is_enough(self, words):
         from app.scraper.sec_13dg_text import counts_unissued_shares
@@ -1258,6 +1259,44 @@ def test_a_structured_statement_says_what_its_explanation_speaks_of():
     xml["comment_text"] = "Based on 46,982,093 shares outstanding as reported in the Issuer's Form 10-Q."
     st = sec_13dg._read_structured(inv, "Wolfspeed, Inc.", "0000895419", ["Wolfspeed, Inc."])
     assert st.unissued is False and st.total_stated is True
+
+
+class TestTheGuardReadsTheWholeExplanation:
+    """Findings item 256: a 13G that names its warrants in Item 4 or in the
+    exhibit note, with an empty cover comment, holds unissued shares all the
+    same."""
+
+    def _read(self, **texts):
+        from app.scraper import sec_13dg
+        person = {"name": "Alyeska Investment Group, L.P.", "cik": None, "sole_voting": 0, "shared_voting": 6460099,
+                  "sole_dispositive": 0, "shared_dispositive": 6460099, "aggregate": 6460099, "percent": 8.54,
+                  "type_code": "IA"}
+        xml = {"issuer_cik": "0001920406", "issuer_name": "Strive, Inc.", "issuer_cusip": None,
+               "class_title": "Class A Common Stock", "event_date": "2026-09-30", "persons": [person],
+               "signatures": [], "schedule": "13G", "raw_text": "", "final_report": None, **texts}
+        inv = {"investor_name": person["name"], "investor_cik": "0001453072", "xml": xml, "person": person,
+               "form_type": "SCHEDULE 13G/A", "file_date": "2026-11-16"}
+        return sec_13dg._read_structured(inv, "Strive, Inc.", "0001920406", ["Strive, Inc."])
+
+    WARRANTS = "6,460,099 shares, consisting of (i) 6,417,592 shares issuable upon exercise of warrants and (ii) 42,507"
+
+    def test_words_outside_the_cover_comment_count(self):
+        st = self._read(comment_text="", explained_text=self.WARRANTS)
+        assert st.unissued is True
+
+    def test_a_percent_explained_outside_the_comment_is_the_filers_own(self):
+        # count / (class + its own shares), said in Item 4: item 169's reading
+        st = self._read(comment_text="", explained_text=(
+            "dividing 6,460,099 by 75,645,000 shares outstanding as increased by the shares held"))
+        assert st.own_conversion is True
+
+    def test_a_plain_explanation_is_a_plain_count(self):
+        st = self._read(comment_text="", explained_text="Rows 5 through 9 are incorporated by reference. 6460099 0")
+        assert st.unissued is False and st.own_conversion is False
+
+    def test_a_reading_without_the_explanation_falls_back_to_the_comment(self):
+        st = self._read(comment_text=self.WARRANTS)
+        assert st.unissued is True
 
 
 class TestStatementsReadInTwoCalls:

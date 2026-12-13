@@ -235,9 +235,12 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
                                           stated_totals=sec_13dg_text._stated_totals(xml.get("comment_text")))
     st.shares_total = (sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
                      or sec_13dg_xml._derive_total(person.get("aggregate"), person.get("percent")))
-    st.own_conversion = sec_13dg_text.assumes_own_conversion(xml.get("comment_text"), person.get("aggregate"),
+    # what the count is made of is not always said in the cover comment:
+    # Item 4 and the exhibit note say it as often (findings item 256)
+    explained = xml.get("explained_text") or xml.get("comment_text")
+    st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, person.get("aggregate"),
                                                              person.get("percent"))
-    st.unissued = sec_13dg_text.counts_unissued_shares(xml.get("comment_text"))
+    st.unissued = sec_13dg_text.counts_unissued_shares(explained)
     st.total_stated = sec_13dg_text.states_total_of(xml.get("comment_text"), person.get("aggregate"),
                                                        person.get("percent"))
     st.voting_shares = sec_13dg_xml._shares_voted(person.get("aggregate"), st.voting)

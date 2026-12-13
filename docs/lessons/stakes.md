@@ -135,6 +135,17 @@ a file to point at.
       of both, and compare statements by the day their numbers are AS OF, not the day
       they were filed — a class can grow 14 % between a March and a May statement
       filed a fortnight apart.
+      **A guard that reads words must read every place the words can stand.** The
+      guard against counts that hold unissued shares read the cover comment of a
+      structured 13D/G. Three 13Gs on Strive left the comment empty and wrote their
+      warrants and options into Item 4's amount, Item 4's percent and the exhibit note
+      (Alyeska: 6,417,592 of 6,460,099 shares "issuable upon exercise of warrants") —
+      and were divided by the class total like shares that exist, as soon as the
+      company's own count gave the class one (findings items 254, 256). On 502
+      statements the comment held 35 back, the whole explanation 92. Before trusting a
+      text guard, take the documents it let through and search ALL their text for its
+      own words; choose what to read by what the section is about (Item 5(c) lists
+      trades, not holdings), not by where the first examples had it.
       **A rule over "all statements of an issuer" needs all of them in one place.**
       The restatement ran at the end of each read; the table pass reads an issuer in
       two calls (filed since its table, and the older ones of the holders it names),
