@@ -1258,3 +1258,61 @@ def test_a_structured_statement_says_what_its_explanation_speaks_of():
     xml["comment_text"] = "Based on 46,982,093 shares outstanding as reported in the Issuer's Form 10-Q."
     st = sec_13dg._read_structured(inv, "Wolfspeed, Inc.", "0000895419", ["Wolfspeed, Inc."])
     assert st.unissued is False and st.total_stated is True
+
+
+class TestStatementsReadInTwoCalls:
+    """Findings item 248: the table pass reads an issuer's statements in two
+    calls. The second restates its holders beside the first call's, as read."""
+
+    def _read(self, statements, **kwargs):
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_filer
+        entries = [{"index_url": f"https://www.sec.gov/{f['investor_name']}-index.htm", "form_type": "SCHEDULE 13G",
+                    "file_date": f["file_date"], "accession": f["investor_name"]} for f in statements]
+        by = {f["investor_name"]: f for f in statements}
+
+        def filer(raw, company_cik):
+            f = by[raw["accession"]]
+            return {"investor_name": f["investor_name"], "investor_cik": f["investor_name"], "index_url": raw["index_url"],
+                    "primary_url": None, "xml": {"x": 1}, "person": {}}
+
+        def read(inv, *_):
+            f = by[inv["investor_name"]]
+            return sec_13dg._Statement(pct=f["stake_percent"], reported=f["stake_percent"], shares=f["shares"],
+                                       shares_total=f["shares_outstanding"], share_class=f["share_class"],
+                                       event_date=f["event_date"], total_stated=bool(f.get("total_stated")),
+                                       unissued=bool(f.get("unissued_shares")), names=[f["investor_name"]], passive=True)
+        with patch.object(sec_13dg, "_filer_of", side_effect=filer), \
+             patch.object(sec_13dg, "_read_structured", side_effect=read), \
+             patch.object(sec_filer, "fetch_former_names", return_value=[]):
+            return sec_13dg.fetch_ownership_filings("Wolfspeed, Inc.", "0000895419", limit=40, entries=entries, **kwargs)
+
+    NEWER = [_st("Citadel Securities GP LLC", "2026-11-16", 5.5, 2926707, 53212855, "2026-09-30"),
+             _st("Morgan Stanley", "2026-11-13", 5.1, 2675399, 52458804, "2026-09-30"),
+             _st("T. Rowe Price Associates, Inc.", "2026-08-14", 11.1, 6098031, 54937216, "2026-06-30")]
+    OLDER = [_st("Sculptor Capital LP", "2026-05-20", 6.16, 3172783, 51506218, "2026-05-13"),
+             _st("Slate Path Capital LP", "2026-05-15", 9.99, 6438156, 64446006, "2026-03-31", unissued_shares=True)]
+
+    def test_the_first_call_hands_on_what_it_read_as_filed(self):
+        as_filed = []
+        res = self._read(self.NEWER, as_filed=as_filed)
+        trowe = next(f for f in res if f["investor_name"].startswith("T. Rowe"))
+        assert trowe["denominator_date"] == "2026-11-16" and trowe["stake_percent"] == pytest.approx(11.4597, abs=0.001)
+        kept = next(f for f in as_filed if f["investor_name"].startswith("T. Rowe"))
+        assert (kept["stake_percent"], kept["shares_outstanding"]) == (11.1, 54937216)    # before it was divided again
+        assert "filed_stake_percent" not in kept and len(as_filed) == 3
+
+    def test_the_second_call_restates_beside_them(self):
+        as_filed = []
+        self._read(self.NEWER, as_filed=as_filed)
+        before = [dict(f) for f in as_filed]
+        res = self._read(self.OLDER, beside=as_filed)
+        assert [f["investor_name"] for f in res] == ["Sculptor Capital LP", "Slate Path Capital LP"]   # its own only
+        sculptor, slate = res
+        assert sculptor["stake_percent"] == pytest.approx(5.9624, abs=0.001) and sculptor["denominator_date"] == "2026-11-16"
+        assert (slate["stake_percent"], slate["denominator_date"]) == (9.99, None)
+        assert as_filed == before                                                         # judged with, never changed
+
+    def test_alone_the_older_ones_meet_only_each_other(self):
+        res = self._read(self.OLDER)
+        assert [(f["stake_percent"], f["denominator_date"]) for f in res] == [(6.16, None), (9.99, None)]

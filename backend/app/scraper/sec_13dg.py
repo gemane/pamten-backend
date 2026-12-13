@@ -8,6 +8,7 @@ of older statements against the newest denominator.
 Source, rate limits and licence: see `sec_edgar`.
 """
 
+import copy
 import re
 import logging
 from dataclasses import dataclass, field
@@ -502,7 +503,8 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
 
 def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
                             limit: int = 20, entries=None, exits: list | None = None,
-                            exit_days: list | None = None) -> list:
+                            exit_days: list | None = None, beside: list | None = None,
+                            as_filed: list | None = None) -> list:
     """
     Find SC 13D/13G large-shareholder filings where this company is the issuer.
     Uses EDGAR's company browse Atom feed (keyed by CIK), which is more reliable
@@ -520,6 +522,14 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     ``exit_days``: the same, each with the statement's filing date, as
     (name, "YYYY-MM-DD") — for the ownership table step, which weighs an exit
     by its age (`sec_writer.recent_exits`, findings item 159).
+    ``as_filed``: a list that receives the holders as read, before any count
+    is divided again — to hand to the next call about the same issuer as
+    ``beside``: statements read elsewhere that take part in the restatement
+    (their totals are the class's too) and are not returned. The table pass
+    reads an issuer's statements in two calls, those filed since its table
+    and the older ones of the holders it names; apart, Wolfspeed's four older
+    statements met only each other and were divided by May's total where the
+    issuer's own scrape divides them by November's (findings item 248).
     """
     if not company_cik:
         log.warning("SEC EDGAR: CIK required for ownership search; skipping %r", company_name)
@@ -672,7 +682,10 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
         )
         results.append(_holding(inv, st, since, since_basis, until))
 
-    _restate_against_newest_denominator(results)
+    if as_filed is not None:
+        as_filed.extend(copy.deepcopy(results))
+    # copies: the other call's holders are judged with, never changed
+    _restate_against_newest_denominator(results + copy.deepcopy(list(beside or [])))
     log.info("SEC EDGAR: found %d investors for CIK=%s", len(results), company_cik)
     return results
 

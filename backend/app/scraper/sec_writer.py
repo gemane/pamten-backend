@@ -1333,11 +1333,13 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
         table = read_holder_table(html)
         day = str(filing["date"])[:10]
         if statements_for and not is_registered_fund(subs):
+            newer: list[dict] = []
             since = write_statements_since(owned_id, statements_for, cik, min(day, table.get("as_of") or day),
-                                           source_id, subs)
+                                           source_id, subs, as_filed=newer)
             # … and the newest statement of each holder the table names, filed
             # before it (findings item 157)
-            older = write_older_statements(owned_id, statements_for, cik, filing, table, source_id)
+            # … restated beside the newer ones, not among themselves (item 248)
+            older = write_older_statements(owned_id, statements_for, cik, filing, table, source_id, beside=newer)
             # … and a subsidiary's statement its parent's newer one replaces
             # ends, as after the issuer's own scrape (findings item 211): the
             # index names the old BlackRock (CIK 1364742, "BlackRock Inc." in
@@ -1607,7 +1609,7 @@ def _statements_since(cik: str, day: str, submissions: dict | None) -> list[dict
 
 
 def write_statements_since(owned_id: str, name: str, cik: str, day: str, source_id: str,
-                           submissions: dict | None = None) -> dict:
+                           submissions: dict | None = None, as_filed: list | None = None) -> dict:
     """Read and write the Schedule 13D/G statements filed on the issuer after
     `day`, as its own scrape would (`sec_13dg.fetch_ownership_filings`,
     `runner_sec._write_ownership_filings`) — for a company nobody scraped, whose
@@ -1619,12 +1621,13 @@ def write_statements_since(owned_id: str, name: str, cik: str, day: str, source_
     Management reports 7.31 % and Cox Enterprises 28.7 %. One request per
     statement filed since. Returns {"written", "exited"} — the holders
     written, and the reporting persons of the statements that report no
-    position."""
+    position. ``as_filed`` receives the holders as read, for
+    `write_older_statements` to restate its own beside (findings item 248)."""
     from app.scraper import sec_13dg
     from app.scraper.runner_sec import _write_ownership_filings
     exits: list[str] = []
     filings = sec_13dg.fetch_ownership_filings(name, cik, entries=_statements_since(cik, day, submissions),
-                                                exits=exits)
+                                                exits=exits, as_filed=as_filed)
     _write_ownership_filings(owned_id, name, filings, source_id, [])
     return {"written": len(filings), "exited": list(dict.fromkeys(exits))}
 
@@ -1760,7 +1763,7 @@ def recent_exits(exits, table_day: str) -> list[str]:
 
 
 def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, table: dict,
-                           source_id: str) -> dict:
+                           source_id: str, beside: list | None = None) -> dict:
     """Read and write the newest Schedule 13D/G of every holder the issuer's
     table names that has one the graph does not hold (findings item 157) — for
     a company nobody scraped. `write_statements_since` reads what was filed
@@ -1794,6 +1797,11 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     the table only (`recent_exits`): an older one is not the holder's last
     word, the index missed a newer statement.
 
+    ``beside``: the statements filed since the table, as read
+    (`write_statements_since`'s ``as_filed``) — the class's newest total is
+    as a rule among them, and the older counts are divided by it as the
+    issuer's own scrape would (findings item 248).
+
     Returns {"written", "asked", "lost", "exited"} — the holders written,
     whether the index was asked, whether it did not answer, and the reporting
     persons of the statements read that report no position."""
@@ -1822,7 +1830,7 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     if not entries:
         return out
     exits: list[tuple[str, str]] = []
-    filings = sec_13dg.fetch_ownership_filings(name, cik, entries=entries, exit_days=exits)
+    filings = sec_13dg.fetch_ownership_filings(name, cik, entries=entries, exit_days=exits, beside=beside)
     _write_ownership_filings(owned_id, name, filings, source_id, [])
     out["written"] = len(filings)
     out["exited"] = recent_exits(exits, table_day)
