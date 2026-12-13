@@ -123,6 +123,28 @@ a file to point at.
       16,500,000 and "5.8 % of 284,765,936 shares outstanding" — check the candidate
       counts against a total the statement STATES before choosing one; replaying the
       rule over every stored statement is what found it (1 of 4,778).
+      **A number you worked out from two others cannot check them.** Where a 13D/G
+      writes no class total the reader divides the count by the percent — and then
+      "checked" that count ÷ total gives the filed percent, which it always does. That
+      total became every holder's as soon as it was the newest: Alyeska's 6,460,099
+      shares at "8.54 %" gave Strive 75.6 M shares beside two statements of the same
+      day implying 89.2 M and 78.8 M, and FMR's 8.1 % read 12.58 %; Elon Musk's SpaceX
+      count, which holds more than Class A, read 77.1 % of the Class A total (findings
+      item 248). Mark a derived value as derived where it is made (`total_stated`), use
+      it for others only when an independent second source agrees within the rounding
+      of both, and compare statements by the day their numbers are AS OF, not the day
+      they were filed — a class can grow 14 % between a March and a May statement
+      filed a fortnight apart.
+      **Words for "not yet a share" come in every form — search broadly and do less.**
+      The guard for a percent that counts the filer's own convertible holdings wanted
+      "assuming the conversion"; Renesas wrote "currently issuable upon conversion of
+      … Notes held by", Slate Path "subject to a 9.99% beneficial ownership blocker",
+      Walmart "after giving effect to the exchange of all … OpCo Units", Jane Street
+      "can be acquired from warrants". Wolfspeed went to 107.6 %. A list of exact
+      phrases loses to the next lawyer; a broad list of the nouns (warrant, issuable,
+      convertible, blocker …) catches them, and because it understands nothing its
+      only consequence may be the harmless one: leave the figure as filed. Reading the
+      sentence — which shares, how many — is a job for a reader that understands it.
       **A denominator needs a date, and a count needs its class.** A total that is the
       latest value of a series the issuer stopped keeping is not its current count:
       Berkshire's plain XBRL series ended in 2011 and its last value, 941,481 Class A
