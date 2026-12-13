@@ -115,6 +115,25 @@ def delete(key: str) -> bool:
         return False
 
 
+def keys(prefix: str) -> list[str] | None:
+    """Every key under a prefix (paginated) — None when the store is off or
+    could not be listed: "nothing there" and "not known" are different answers
+    to a caller that counts (the model's token ledger, scraper/footnote_model.py)."""
+    if not enabled():
+        return None
+    out: list[str] = []
+    try:
+        paginator = _get_client().get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=settings.OBJECT_STORE_BUCKET, Prefix=prefix):
+            source_calls.count_bucket(prefix, "list")
+            out.extend(obj["Key"] for obj in page.get("Contents", []))
+    except Exception as exc:  # noqa: BLE001
+        source_calls.count_bucket(prefix, "error")
+        logger.warning("object store: list %s failed: %s", prefix, exc)
+        return None
+    return out
+
+
 def summary(prefix: str) -> dict:
     """Object count and bytes under a prefix (paginated; a big prefix is fine)."""
     out = {"prefix": prefix, "objects": 0, "bytes": 0}
