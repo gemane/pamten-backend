@@ -313,6 +313,37 @@ def _select_person(xml: dict, filer_cik: str | None, filer_name=None) -> dict | 
     return None
 
 
+#: Where a structured schedule explains its count and its percent besides
+#: the cover comment: a 13G in Item 4 (the amount and the percent are free
+#: text there) and in its exhibit note, a 13D in Item 5(a) and (b). Not Item
+#: 5(c), the trades of the last sixty days — "acquired upon exercise of
+#: options" there is about shares that exist by now — nor a 13D's Items 4 and
+#: 6, its plans and its contracts.
+_EXPLAINED_13G = ("item4", "exhibitInfo")
+_EXPLAINED_13D = ("percentageOfClassSecurities", "numberOfShares")
+
+
+def _explanation(root, schedule: str, comments: list[str]) -> str:
+    """Everything a schedule says about what its count and percent are made
+    of (findings item 256). The cover comment is one place of three: Alyeska's
+    13G/A on Strive left it empty and wrote in the exhibit note that 6,417,592
+    of its 6,460,099 shares are "issuable upon exercise of warrants"; Anson's
+    wrote into Item 4's percent that every share it reports is a warrant
+    share behind a 9.99 % limitation; Susquehanna's into Item 4's amount that
+    it "includes options to buy 5,001,631 Shares". Read from the comment
+    alone, all three were plain counts and were divided by a newer class
+    total."""
+    parts = list(comments)
+    if schedule == "13G":
+        for tag in _EXPLAINED_13G:
+            for el in root.findall(f".//{{*}}{tag}"):
+                parts.extend(e.text or "" for e in el.iter())
+    else:
+        for tag in _EXPLAINED_13D:
+            parts.extend(e.text or "" for e in root.findall(f".//{{*}}item5/{{*}}{tag}"))
+    return " ".join(t.strip() for t in parts if t and t.strip())
+
+
 def _parse_13dg_xml(raw: str) -> dict | None:
     """A Schedule 13D or 13G `primary_doc.xml`, normalised.
 
@@ -367,6 +398,8 @@ def _parse_13dg_xml(raw: str) -> dict | None:
     comments = [(e.text or "") for tag in ("commentContent", "comments")
                 for e in root.findall(f".//{{*}}{tag}")]
 
+    explained = _explanation(root, schedule, comments)
+
     return {
         "issuer_cik":   _xml_child(root, issuer_tag),
         "issuer_name":  _xml_child(root, "issuerName"),
@@ -402,6 +435,9 @@ def _parse_13dg_xml(raw: str) -> dict | None:
         # an agreement over the votes (`_is_voting_pact`, findings item 103)
         "raw_text": raw,
         "comment_text": " ".join(comments),
+        # … and everywhere else the schedule explains its count and percent
+        # (`_explanation`, findings item 256)
+        "explained_text": explained,
         # The filer's LAST report (findings item 35): a 13G ticks Item 5,
         # "Ownership of 5 Percent or Less of a Class" — it has ceased to own
         # more than 5 % and files nothing more; a 13D states in Item 5(e) the

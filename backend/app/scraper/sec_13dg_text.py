@@ -222,7 +222,7 @@ _UNISSUED_RE = re.compile(
     r"(?:conversion|exchange|exercise|redemption)\b"
     r"|\bin\s+exchange\s+for\b"
     r"|\b(?:may|can|could)\s+be\s+acquired\b|\bright\s+to\s+acquire\b"
-    r"|\b(?:stock\s+)?options?\s+(?:to\s+(?:purchase|acquire)|held|granted)\b",
+    r"|\b(?:stock\s+)?options?\s+(?:to\s+(?:purchase|acquire|buy)|held|granted)\b",
     re.IGNORECASE)
 
 
