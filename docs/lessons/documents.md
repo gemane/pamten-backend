@@ -359,6 +359,13 @@ a file to point at.
       case (the text, plus the longest answer allowed) fits what is left of the run and of the
       month, counted from what the API reports, also for an answer that is thrown away (the
       SDK helper that validates the answer raised on a cut-off one and lost its token count).
+      The budget is ONE, for every reader and every process: one module is the door to the
+      model and a test fails when a second one imports the SDK; the text is counted by the
+      API, not guessed from its length; the worst case is written to the shared ledger BEFORE
+      the request and checked after, one entry per request, so that two commands at once see
+      each other and no entry is read, changed and written back; and every failure counts too
+      much, never too little (a third reader was planned with a "small limit of its own" —
+      the user: the model must stop before the limit, whoever asks).
       What its answers change is put on the data as a mark with its evidence (the quote, the
       grade, the model, the document) and taken off when no longer true — the value itself stays
       as filed — and the names it speaks of become nodes by a strict match only, never by the

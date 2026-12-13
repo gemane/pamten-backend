@@ -990,7 +990,8 @@ def _say_tokens():
         room, month = footnote_model.left(), footnote_model.usage()
         say = lambda n: "no limit" if n is None else f"{max(n, 0):,} left"     # noqa: E731
         print(f"  tokens: this run {say(room['run'])} of {settings.FOOTNOTE_TOKENS_PER_RUN:,}; this month "
-              f"{month['input_tokens']:,} in + {month['output_tokens']:,} out over {month['requests']} request(s), "
+              f"{month['input_tokens']:,} in + {month['output_tokens']:,} out over {month['requests']} request(s)"
+              f"{', ' + format(month['reserved'], ',') + ' reserved' if month['reserved'] else ''}, "
               f"{say(room['month'])} of {settings.FOOTNOTE_TOKENS_PER_MONTH:,}")
     except footnote_model.Unavailable as exc:
         print(f"  tokens: {exc}")

@@ -82,6 +82,23 @@ class TestObjectStore:
         objectstore.put("golden/x.zip", b"1234567890")
         assert objectstore.summary("edgar/") == {"prefix": "edgar/", "objects": 2, "bytes": 7}
 
+    def test_keys_lists_only_the_prefix(self, fake):
+        objectstore.put("footnotes/_usage/2026-12/a.json", b"1")
+        objectstore.put("footnotes/_usage/2026-12/b.json", b"1")
+        objectstore.put("footnotes/_usage/2026-11/c.json", b"1")
+        assert sorted(objectstore.keys("footnotes/_usage/2026-12/")) == ["footnotes/_usage/2026-12/a.json", "footnotes/_usage/2026-12/b.json"]
+        assert objectstore.keys("footnotes/_usage/2027-01/") == []
+
+    def test_keys_that_cannot_be_listed_are_not_an_empty_list(self):
+        """Whoever counts by the keys (the model's token ledger) must not read an outage as "nothing spent"."""
+        s3 = FakeS3(fail=True)
+        with patch.object(settings, "OBJECT_STORE_BUCKET", "b"), \
+             patch.object(settings, "OBJECT_STORE_ENDPOINT", "e"), \
+             patch.object(objectstore, "_get_client", lambda: s3):
+            assert objectstore.keys("footnotes/_usage/") is None
+        with patch.object(settings, "OBJECT_STORE_BUCKET", ""):
+            assert objectstore.keys("footnotes/_usage/") is None
+
     def test_an_outage_degrades_to_a_miss_not_a_crash(self):
         s3 = FakeS3(fail=True)
         with patch.object(settings, "OBJECT_STORE_BUCKET", "b"), \

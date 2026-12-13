@@ -714,25 +714,42 @@ The model writes no holder, no percent and no edge.
 
 #### 4. A token budget
 
-`footnote_model.py`. Every request is paid for, so each passes two limits first:
+`footnote_model.py`. Every request is paid for, so each passes two limits first. It is
+**one budget for every reader together** — the table reader, `statement-overlaps` and any
+reader added later: `footnote_model.ask` is the only door to the model (no other module
+imports the SDK; a test holds that), and a new reader brings its task, its answer's schema
+and the longest answer it may give through the same door.
 
 | Limit | Default | Counts |
 |---|---|---|
-| `FOOTNOTE_TOKENS_PER_RUN` | 500,000 | in + out, one run of the command; `--token-limit` for one run |
-| `FOOTNOTE_TOKENS_PER_MONTH` | 2,000,000 | per calendar month UTC, counted in the bucket: `footnotes/_usage/YYYY-MM.json`, written after every request |
+| `FOOTNOTE_TOKENS_PER_RUN` | 500,000 | in + out, one run of a command (one process); `--token-limit` for one run |
+| `FOOTNOTE_TOKENS_PER_MONTH` | 2,000,000 | per calendar month UTC, counted in the bucket under `footnotes/_usage/YYYY-MM/` — by every process and every environment that shares the bucket |
 
-- A request is sent only when its **worst case** fits both — the text sent at three
-  characters a token, plus an answer as long as the request allows (16,000 tokens) — so
-  a limit is never passed, and the pass stops there (exit 1, "stopped: the token limit
-  per …").
-- What the API reports is what is counted, also for an answer thrown away (a refusal,
-  one cut off). The SDK's `messages.parse` raised on a cut-off answer before the count
-  could be read, so the call is `messages.create` with the schema and the JSON is
-  validated here.
-- With the bucket off, a ledger that is not JSON, or a ledger that could not be written,
-  nobody is asked.
-- `--dry-run` prints the open requests and their worst case; every run ends with what is
-  left.
+- A request is sent only when its **worst case** fits both: the text sent, **counted by the
+  API** before it is sent (`messages.count_tokens` — free, no model is asked; plus 2 %,
+  because the API calls its count an estimate), and an answer as long as the request allows
+  (16,000 tokens for the two readers here). A limit is never passed, and the pass stops
+  there (exit 1, "stopped: the token limit per …"). Three characters a token, the estimate
+  used before, is no bound for a text full of numbers; it is still what `--dry-run` prints,
+  which asks nobody.
+- The worst case is **reserved** in the ledger before the request, and replaced afterwards
+  by what the API reports — also for an answer thrown away (a refusal, one cut off). The
+  SDK's `messages.parse` raised on a cut-off answer before the count could be read, so the
+  call is `messages.create` with the schema and the JSON is validated here.
+- The ledger is **one object per request**, its numbers in the key
+  (`….reserved-17020.json`, then `….spent-1000-40.json`): nothing is read, changed and
+  written back, so two commands at the same moment cannot lose each other's entry. The
+  reservation is written first and the month checked after, so each sees the other's: both
+  may stop, both can never pass. The month as one file (`footnotes/_usage/YYYY-MM.json`, how
+  it was kept before) still counts.
+- Whatever goes wrong errs high: a reservation that could not be replaced or removed stays
+  counted, and so does one whose answer never arrived (a lost connection does not say
+  nothing was answered and paid for). Only a request the API refused gives its
+  reservation back.
+- With the bucket off, a ledger that cannot be listed or read, an entry in it nobody can
+  count, a count the API cannot give, or an entry that could not be written, nobody is asked.
+- `--dry-run` prints the open requests and their estimated worst case; every run ends with
+  what is left.
 - These are a second line: the hard limit is the spend limit of the API account.
 
 ### A relation's grade and extent
