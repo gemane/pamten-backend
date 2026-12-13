@@ -141,6 +141,78 @@ def total_for_13f(detail: "SharesOutstanding | None", holding: dict) -> float | 
     return unbundled_total(detail)
 
 
+#: The plain-tag series a share count is read from, the cover's first.
+_COUNT_CONCEPTS = ("dei/EntityCommonStockSharesOutstanding", "us-gaap/CommonStockSharesOutstanding")
+
+
+def _concept_series(cik: str, concept: str) -> list[tuple[str, float, str]]:
+    """Every value the issuer reported under one plain tag, as `(period end,
+    count, form)`, most recent reporting period last. Empty when it reported
+    none or the request fails."""
+    try:
+        data = sec_client._get(f"{sec_client.COMPANYCONCEPT_URL}/CIK{cik}/{concept}.json")
+    except httpx.HTTPError:
+        return []
+    units = data.get("units") or {}
+    vals = units.get("shares") or (next(iter(units.values()), []) if units else [])
+    dated = [(v.get("end") or "", v.get("val"), v.get("form") or "") for v in vals if v.get("val")]
+    dated.sort(key=lambda d: d[:2])
+    return dated
+
+
+class SharesOverTime:
+    """One issuer's share counts as it reported them over the years, read from
+    EDGAR once and asked for any day (`at`).
+
+    `fetch_shares_outstanding_detail` answers "what is the count now", and its
+    age limit says a series has stopped. This answers for the day the data in
+    hand is from — a 13D/G statement of this month or of four years ago
+    (findings item 254): the newest count dated on or before the day and not
+    older than `DENOMINATOR_MAX_AGE_DAYS` before it. The limit is measured
+    from that day, never from today, and a count reported after it is not
+    taken, whatever the issuer has reported since.
+
+    Same two layers: the plain-tag series, which EDGAR serves whole (one
+    request for every day asked), then the cover of the report filed last
+    before the day, per class where it gives classes.
+
+    A 20-F filer's count comes marked `foreign` (and `underlying` when read
+    from the cover) without its depositary ratios: the caller that needs
+    those reads the current count."""
+
+    def __init__(self, cik: str):
+        self.cik = cik
+        self._series: dict[str, list[tuple[str, float, str]]] = {}
+        self._reports: dict[str, str] = {}
+
+    def at(self, day: str | None) -> "SharesOutstanding | None":
+        day = (day or "")[:10]
+        if not day:
+            return None
+        floor = _freshness_floor(day)
+        for concept in _COUNT_CONCEPTS:
+            if concept not in self._series:
+                self._series[concept] = _concept_series(self.cik, concept)
+            held = [d for d in self._series[concept] if floor <= d[0][:10] <= day]
+            if not held:
+                continue
+            end, val, form = held[-1]
+            try:
+                return SharesOutstanding(float(val), end[:10], {}, foreign=form.startswith("20-F"))
+            except (TypeError, ValueError):
+                continue
+        report = _newest_report(self.cik, _COVER_FORMS, before=day, read=self._reports)
+        if report is None:
+            return None
+        form, _filed, html = report
+        detail = cover_counts(cover_facts(html), html)
+        if detail is None or not detail.as_of or not floor <= detail.as_of <= day:
+            return None
+        if form != "20-F":
+            return detail
+        return SharesOutstanding(detail.total, detail.as_of, detail.by_class, underlying=True, foreign=True)
+
+
 def fetch_shares_outstanding_detail(cik: str, on: str | None = None,
                                     f6: dict | None = None) -> "SharesOutstanding | None":
     """
@@ -178,17 +250,9 @@ def fetch_shares_outstanding_detail(cik: str, on: str | None = None,
     "250 American Depositary Shares" over 722,766,139 common shares was a
     quarter of the holding (findings item 173).
     """
-    for concept in ("dei/EntityCommonStockSharesOutstanding",
-                    "us-gaap/CommonStockSharesOutstanding"):
-        try:
-            data = sec_client._get(f"{sec_client.COMPANYCONCEPT_URL}/CIK{cik}/{concept}.json")
-        except httpx.HTTPError:
-            continue
-        units = data.get("units") or {}
-        vals = units.get("shares") or (next(iter(units.values()), []) if units else [])
-        dated = [(v.get("end") or "", v.get("val"), v.get("form") or "") for v in vals if v.get("val")]
+    for concept in _COUNT_CONCEPTS:
+        dated = _concept_series(cik, concept)
         if dated:
-            dated.sort(key=lambda d: d[:2])   # most recent reporting period last
             end, val, form = dated[-1]
             if end < _freshness_floor(on):
                 log.info("SEC EDGAR: %s for CIK %s ends %s — stopped, not current; reading the cover",
@@ -218,26 +282,39 @@ def _freshness_floor(on: str | None) -> str:
 _COVER_FORMS = ("10-Q", "10-K", "20-F")
 
 
-def _newest_report(cik: str, forms: tuple[str, ...]) -> tuple[str, str, str] | None:
+def _newest_report(cik: str, forms: tuple[str, ...], before: str | None = None,
+                   read: dict[str, str] | None = None) -> tuple[str, str, str] | None:
     """`(form, filing date, document)` of the filer's newest report of one of
-    `forms` — its primary document. None when it has none or a request fails."""
+    `forms` — its primary document. None when it has none or a request fails.
+    `before`: the newest one filed on or before that day, among the filings
+    EDGAR lists in the filer's record itself (about its last thousand).
+    `read`: the documents a caller asking for several days has read already,
+    by URL — the same report answers every day until the next one."""
     try:
         subs = sec_client._submissions(cik)
     except httpx.HTTPError:
         return None
     rec = (subs.get("filings") or {}).get("recent") or {}
     listed = rec.get("form") or []
-    idx = next((i for i, f in enumerate(listed) if f in forms), None)
+    days = [sec_client._iso_date(d) or "" for d in rec.get("filingDate") or []]
+    idx = next((i for i, f in enumerate(listed)
+                if f in forms and (before is None or (i < len(days) and days[i] and days[i] <= before))), None)
     if idx is None:
         return None
     acc = rec["accessionNumber"][idx].replace("-", "")
     doc = (rec.get("primaryDocument") or [""])[idx]
     if not doc:
         return None
-    try:
-        html = sec_client._get_text(f"{sec_client.ARCHIVES_URL}/{sec_client._cik_int(cik)}/{acc}/{doc}")
-    except httpx.HTTPError:
-        return None
+    url = f"{sec_client.ARCHIVES_URL}/{sec_client._cik_int(cik)}/{acc}/{doc}"
+    if read is not None and url in read:
+        html = read[url]
+    else:
+        try:
+            html = sec_client._get_text(url)
+        except httpx.HTTPError:
+            return None
+        if read is not None:
+            read[url] = html
     filed = (rec.get("filingDate") or [""] * (idx + 1))[idx]
     return listed[idx], sec_client._iso_date(filed) or "", html
 
