@@ -244,3 +244,14 @@ a file to point at.
       no undo picture — one call would have made a merge the rules refuse (findings item
       125). Its tests pinned real rules through the old helper; port them to the path that
       stays, do not delete them with it.
+
+- [ ] **A retry repairs what was lost, not what depended on it.** The replay visits its
+      companies in a list, and a later one can be findable only through what an earlier
+      one writes: "Brc S.A R.L." is no name EDGAR's search knows — the SEC part finds
+      it as the node Anheuser-Busch InBev's 13D group wrote. On 2026-12-14 that one
+      section was lost to the network at company 1; the retry read it two hours later
+      and reported ok, and company 181 had long been "not found" — five holdings and
+      three companies fewer than the day before, with every phase green (findings item
+      263). When a retry had anything to do, visit again what was not found before it
+      (the replay's A4); and when a verify shows something gone next to a `partial`,
+      look past the company that was retried.

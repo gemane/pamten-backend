@@ -576,6 +576,63 @@ class TestCallsByStep:
         assert script.index("source_calls.flush()") < script.index("calls_by_step.record(")
 
 
+class TestTheReplayRetriesWhatALossLeftUnfound:
+    """Findings item 263: "Brc S.A R.L." is found only as the node Anheuser-Busch
+    InBev's 13D group writes; when that section was lost and read again by A3,
+    BRC — long past in the list — stayed not found."""
+    SCRIPT = (KIT / "replay_scrapes.py").read_text()
+
+    def _replay(self, sec_status):
+        """The retry phases of the script, run against a stub: which companies each phase visits."""
+        visits: list[tuple[str, str]] = []
+        state = {"phase": None, "calls": 0}
+
+        def run_scrape_all(name, depth):
+            state["calls"] += 1
+            status = sec_status(name, state["phase"])
+            return {"results": {"sec_edgar": {"status": status, "total": 0, "failed_sections": ["13D/G owners"]}}}
+
+        class _Run(dict):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def phase(label, names, fn):
+            state["phase"] = label.split()[0]
+            for name in names:
+                visits.append((state["phase"], name))
+                fn(name)
+
+        class _Spec:
+            name = "sec_edgar"
+            @staticmethod
+            def run(name, depth, country): return {"status": "ok", "total": 12}
+
+        head = self.SCRIPT[self.SCRIPT.index("def run_all(name):"):self.SCRIPT.index("def phase(label, names, fn):")]
+        tail = self.SCRIPT[self.SCRIPT.index('steps = sys.argv[1:]'):self.SCRIPT.index("def ex21(name):")]
+        tail = tail.replace("from app.scraper.scraper_registry import registered", "registered = lambda: [_Spec]")
+        import time as real_time
+        ns = {"run_scrape_all": run_scrape_all, "record_run": lambda *a: _Run(), "phase": phase, "_Spec": _Spec,
+              "time": type("T", (), {"sleep": staticmethod(lambda s: None), "time": real_time.time})(),
+              "sys": type("S", (), {"argv": ["x", "A"]})(), "TARGETS": ["AB InBev", "Heineken", "Brc"], "REFRESHED": [],
+              "WIKIDATA_FAILED": [], "SEC_PARTIAL": [], "SEC_NOT_FOUND": [], "SOURCE_SECONDS": {}}
+        exec(head + tail, ns)                                             # noqa: S102 — the kit's own text
+        return visits
+
+    def test_a_company_not_found_is_asked_again_after_a_retry(self):
+        def status(name, phase):
+            if name == "AB InBev":
+                return "partial" if phase == "A" else "ok"
+            return "no_results" if (name == "Heineken" or phase == "A") else "ok"      # Brc: found once A3 wrote the group
+        visits = self._replay(status)
+        assert [v for v in visits if v[0] == "A3"] == [("A3", "AB InBev")]
+        assert [v for v in visits if v[0] == "A4"] == [("A4", "Heineken"), ("A4", "Brc")]
+        assert visits.index(("A3", "AB InBev")) < visits.index(("A4", "Brc"))
+
+    def test_no_loss_no_second_visit(self):
+        visits = self._replay(lambda name, phase: "no_results" if name != "AB InBev" else "ok")
+        assert {v[0] for v in visits} == {"A"}
+
+
 class TestStakeHistory:
     """Findings item 202: the 12-03 verify saw StakeHistory 222 -> 207 and could
     not say whose rows went; the snapshot lists them and the diff names them."""

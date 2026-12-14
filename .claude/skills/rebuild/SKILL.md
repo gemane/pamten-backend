@@ -72,7 +72,7 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
 - `replay_scrapes.py` — A run-all over `scrape-targets.txt`, B the panel refreshes, A2 one
   run-all retry (every source, not Wikidata alone — findings item 54) for the companies whose
   Wikidata part failed ("too busy", a read timeout), A3 one SEC retry for the companies whose
-  SEC part came back `partial` (a section lost to the network, findings item 41), C Exhibit 21, C2 its
+  SEC part came back `partial` (a section lost to the network, findings item 41), A4 one run-all retry for the companies of A the SEC part did not find — only when A2 or A3 had something to retry: a company can be findable only through the node an earlier company's lost section writes ("Brc S.A R.L." through Anheuser-Busch InBev's 13D group, findings item 263; about 27 companies, 3 min, most of them no registrants and not found again), C Exhibit 21, C2 its
   history ("owned since at least" for the companies C read a list for; item 96, since 2026-11-11 —
   rebuilds before it compare without those dates),
   D acquisitions, E 13F, F industry fill. Its target lists are frozen so rebuilds compare; change them only on purpose and
@@ -117,8 +117,8 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
 - Exit code and `✅ REBUILD DONE`; any `❌ FAILED` (a crash in a step: read the step's
   output, fix forward in a PR — never patch the data by hand; the accounts restore may need
   running by hand when the job died before step 5).
-- The replay's `failed` lines per phase, the A2 run-all retries and the A3 SEC retries
-  (`grep -E "partial|=== A3" <kit>/rebuild.log`): a source that failed, or an SEC part still
+- The replay's `failed` lines per phase, the A2 run-all retries, the A3 SEC retries and the A4
+  retry of what was not found before them (`grep -E "partial|=== A3|=== A4" <kit>/rebuild.log`): a source that failed, or an SEC part still
   `partial` after A3, makes its counts not comparable — list it in the verify.
 - Single requests lost to the network (findings item 45): `grep -c "request lost" <kit>/rebuild.log`,
   and the per-target `lost N` in the replay lines; a target whose count dropped next to a
