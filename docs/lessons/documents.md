@@ -9,7 +9,7 @@ a file to point at.
 - [Fields, codes and captions](#fields-codes-and-captions) — 11
 - [Statements by several parties](#statements-by-several-parties) — 4
 - [Unreadable and empty](#unreadable-and-empty) — 1
-- [Reading with a model](#reading-with-a-model) — 3
+- [Reading with a model](#reading-with-a-model) — 4
 
 ## Whose document, and which one
 
@@ -393,6 +393,18 @@ a file to point at.
       total that fits, but pairs add up by chance (197,109,065 + 197,109,067) and which of
       two numbers is the held one is not in the numbers. What the answer cannot settle (a
       cap, another class, "unclear") stays exactly as it was.
+
+- [ ] **A check that asks for a quote of every number refuses what the source proves another
+      way — and a proof counts only where it could have failed.** The explanation check
+      wanted the held and the unissued count each printed in a quoted sentence; filings say
+      "Includes 2,467,828 shares issuable upon exercise of warrants" and never print what
+      is left, or list two notes and never their sum: 78 of 298 answers were refused, 30
+      of them with a stated total that reproduces the filed percent. Loosen such a check
+      only onto a second number of the same document, and test that number's power first:
+      for 16 of the 30 the total fits with and without the unissued shares (427 shares of
+      140 million move no percent), so it proves nothing and they stay as filed; 14 are
+      admitted. Replay old against new over every stored answer before the change ships —
+      the diff is the guard (14 refused → split, nothing else moved).
 
 - [ ] **A run over many cases tells "this case failed" from "nothing can be asked".** The
       first run of `statement-explanations` stopped at its 56th of 298 statements: one

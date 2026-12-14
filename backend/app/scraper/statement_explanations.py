@@ -34,6 +34,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from itertools import combinations
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -212,6 +213,24 @@ def _says(quote: str | None, text: str, *numbers: int) -> bool:
     return all(re.search(rf"(?<![\d.]){n}(?![\d.]*\d)", digits) for n in numbers)
 
 
+#: the most numbers of one quote that are tried as the parts of a sum
+_PARTS_MAX = 12
+
+
+def _adds_up(quote: str | None, text: str, number: int) -> bool:
+    """Is the quote verbatim in the text, and do two or more of the numbers it
+    states add up to the number? CSS on Wolfspeed lists two convertible notes
+    (1,655,693 and 1,380,810 shares) and never prints their sum. Numbers add up
+    by chance — a year and "60 days" make 2,091 — so this alone admits nothing:
+    `check` asks for the stated total's proof beside it (findings item 259)."""
+    quote = _squash(quote)
+    if len(quote) < 12 or quote not in text:
+        return False
+    parts = [int(n) for n in re.findall(r"(?<![\d.])\d+(?![\d.]*\d)", re.sub(r"(?<=\d),(?=\d{3})", "", quote))]
+    parts = [n for n in parts if n][:_PARTS_MAX]
+    return any(sum(some) == number for r in range(2, len(parts) + 1) for some in combinations(parts, r))
+
+
 def _gives(count: int, total: int, percent: float) -> bool:
     return total > 0 and abs(count / total * 100 - percent) <= max(PCT_TOLERANCE, 0.01 * percent)
 
@@ -235,9 +254,20 @@ def check(answer: dict, record: dict) -> dict | None:
     held, unissued = answer.get("held"), answer.get("unissued")
     if held is None or not unissued or held < 0 or unissued < 0 or held + unissued != count:
         return None
-    if not _says(answer.get("quote_unissued"), text, unissued):
+    # The statement's own total PROVES the split where the count is the filed
+    # percent of the class plus these unissued shares, and is not of the class
+    # alone — a split of other numbers would miss it. Then a number the text
+    # never prints may stand: the held shares as what is left of the count
+    # ("Includes 2,467,828 shares issuable upon exercise of warrants", Avoro
+    # on Arrowhead), the unissued shares as the sum of the parts quoted. Of the
+    # 298 answers of 2026-12-14, the check refused 30 such splits for a quote
+    # alone (findings item 259). A cap's percent proves nothing: it is the cap.
+    proved = bool(total and not answer.get("capped") and _says(answer.get("quote_total"), text, total)
+                  and _gives(count, total + unissued, percent) and not _gives(count, total, percent))
+    if not (_says(answer.get("quote_unissued"), text, unissued)
+            or (proved and _adds_up(answer.get("quote_unissued"), text, unissued))):
         return None
-    if held and not (_says(answer.get("quote_held"), text, held) or _says(answer.get("quote_unissued"), text, held)):
+    if held and not (proved or _says(answer.get("quote_held"), text, held) or _says(answer.get("quote_unissued"), text, held)):
         return None
     out = {"held": held, "unissued": unissued}
     if answer.get("capped"):
