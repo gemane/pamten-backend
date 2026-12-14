@@ -426,3 +426,16 @@ a file to point at.
       what blocks every case (no key, a token limit, a store that cannot be written) stops
       the run. Size the longest answer from answers seen, not from the fields of the schema:
       the estimate was 2,000 tokens, the longest good answer of the first 62 took 1,691.
+
+- [ ] **A title that contains the thing's name is not the thing.** The class-end rule looked for
+      "common", "ordinary shares" or "shares" in the class a Form 15 / 25 names, after cutting
+      out the phrases known to be something else. Every title nobody had listed passed:
+      "Common Stock Purchase Rights" (a rights plan — Southwest), "Warrants, each exercisable
+      for one share of common stock" (Chesapeake), "Mandatory Convertible Preference Shares"
+      (Weyerhaeuser), and "American Depositary Shares, each representing one Ordinary Share"
+      — the receipt, whose end closed a holder of Teva's ordinary shares (findings items 235,
+      246). 14 of 311 class ends at dev's issuers were none. Ask what the word's role in the
+      title is — the security itself, or what another security buys, converts into or
+      represents — and for the stand-in (a receipt) ask for the second document that says
+      the thing itself ended. Survey every real title before and after: the list of
+      exceptions is never complete, the list of real titles is.

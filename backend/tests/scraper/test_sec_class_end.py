@@ -81,6 +81,50 @@ def test_is_equity_class(text, expected):
     assert ce.is_equity_class(text) is expected
 
 
+@pytest.mark.parametrize("text, kind", [
+    # the shares themselves, alone or first in a list (a Form 15 lists without separators)
+    ("Common Stock", "equity"),
+    ("Registered Shares", "equity"),                                         # TE Connectivity
+    ("Limited Partner Units representing limited partnership interests", "equity"),   # Buckeye
+    ("Common Shares of Beneficial Interest, 6.375% Senior Notes due 2050", "equity"),
+    ("Common Stock and 7.625% Series A Cumulative Redeemable Preferred Stock", "equity"),         # Hatteras
+    ("7.50% Series E Cumulative Redeemable Preferred Stock, Common Stock", "equity"),
+    ("7.625% Series A Cumulative Redeemable Preferred Stock and Common Stock", "equity"),
+    ("Common Stock, par value $0.01 per share Preferred Stock Purchase Rights 2.50% Convertible Senior Notes due 2027",
+     "equity"),                                                              # GSI Commerce
+    ("Common Stock, par value $0.0001 per share Warrants to purchase one share of common stock at an exercise "
+     "price of $11.50", "equity"),                                           # EQRx
+    ("Units, each comprised of one Class A ordinary share, par value $0.0001 per share, and one-half of one "
+     "redeemable warrant  Class A ordinary shares, par value $0.0001 per share", "equity"),      # Learn CW: after its units
+    ("Class A Ordinary Shares, par value $0.0001 per share Redeemable warrants, each whole warrant exercisable "
+     "for one Class A ordinary share", "equity"),                            # Valor Latitude
+    # findings item 246: each names the common stock, none is it
+    ("Common Stock Purchase Rights", None),                                  # Southwest, Rogers, Trecora
+    ("Common Stock Purchase Rights (Cusip 350060125) (1)", None),            # L.B. Foster
+    ("6.375% Mandatory Convertible Preference Shares, Series A", None),      # Weyerhaeuser
+    ("Depositary Shares Representing Interest in 5.25% Non-Cumulative Preferred Series E Shares", None),   # Arch
+    ("Depositary Shares, Each Representing 1/4,000th Interest in a Share of Non-Cumulative Perpetual Preferred "
+     "Stock, Series A", None),                                               # First Horizon
+    ("Class A Warrants, each exercisable for one share of common stock, $0.01 par value, at an exercise price of "
+     "$27.63 per share Class B Warrants, each exercisable for one share of common stock", None),  # Chesapeake
+    ("Warrants, every 25 warrants will be exercisable for one share of Common Stock at an exercise price of "
+     "$287.50 per share of Common Stock", None),                             # Doma
+    ("Plan interests in the Century Aluminum 401(k) Plan (the \"Plan\") and Century Aluminum Company Common "
+     "Stock, $0.01 par value per share, purchasable pursuant to the Plan", None),
+    ("Units, each consisting of one Class A ordinary share and one-half of one redeemable warrant", None),
+    # findings item 235: the receipt of the shares, not the shares
+    ("American Depositary Shares, each representing one Ordinary Share", "receipt"),             # Teva
+    ("American Depositary Shares", "receipt"),                               # Qunar
+    ("American depositary shares (every two of which representing three Class A ordinary shares)", "receipt"),
+    ("American Depositary Shares each representing one Share Shares par value CHF 0.04", "receipt"),   # Credit Suisse
+    ("American Depositary Shares (Each representing 1/2 of a Preference Share)", None),          # Fresenius, 2013
+    ("Class B Ordinary Shares, par value $0.001 per share American Depositary Shares, each representing three "
+     "Class B Ordinary Shares", "equity"),                                   # Qunar's Form 15
+])
+def test_class_kind(text, kind):
+    assert ce.class_kind(text) == kind
+
+
 @pytest.mark.parametrize("text, expected", [
     ("as of the certification or notice date: one", True),
     ("as of the certification or notice date: Two Pursuant", True),
@@ -121,7 +165,8 @@ SPRINT_15 = ("15-12B", "2020-04-13", "0001193125-20-105344", "d866456d1512b.htm"
 DOCS = {"000087666120000282": "sprint_25nse_2020.xml", "000119312520105344": "sprint_15_12b_notes_2020.htm",
         "000000000000000001": "texaco_15_12b_2001.txt", "000000000000000002": "rule_b_25nse.xml",
         "000000000000000003": "airspan_warrants_25nse_2023.xml",
-        "000000000000000004": "wesbanco_15_12g_preferred_2025.htm"}
+        "000000000000000004": "wesbanco_15_12g_preferred_2025.htm",
+        "000087666126000744": "teva_ads_25nse_2026.xml"}
 
 
 def _docs(url):
@@ -162,6 +207,27 @@ class TestClassEnds:
     def test_what_is_no_end(self, row):
         ends, get = self._run([row])
         assert ends == [] and get.call_count == 1
+
+    TEVA_25 = ("25-NSE", "2026-09-14", "0000876661-26-000744", "xslF25X02/primary_doc.xml")
+    #: a Form 15 that is no end of its own ("fewer than 300"): only its filing counts here
+    FORM_15 = ("15-12B", "2026-09-25", "0000000000-00-000001", "f.txt")
+
+    def test_a_receipt_programme_ending_is_no_end_of_the_shares(self):
+        # findings item 235: Teva's ADSs were struck, the ordinary shares list on and
+        # Teva reports on — Migdal's 13G on it was closed "class ended"
+        ends, _ = self._run([("10-Q", "2026-11-05", "x-1", "q.htm"), self.TEVA_25])
+        assert ends == []
+
+    def test_receipts_end_the_shares_when_the_registrant_deregisters(self):
+        # a take-private: the 25-NSE for the ADSs, the Form 15 ten days later (Youku, Qihoo)
+        ends, _ = self._run([self.FORM_15, self.TEVA_25])
+        assert [(e["date"], e["form"]) for e in ends] == [("2026-09-14", "25-NSE")]
+
+    @pytest.mark.parametrize("day, ends_it", [("2026-10-14", True), ("2026-10-15", False),
+                                              ("2026-08-15", True), ("2026-08-14", False)])
+    def test_the_deregistration_counts_within_30_days(self, day, ends_it):
+        ends, _ = self._run([("15-12B", day, "0000000000-00-000001", "f.txt"), self.TEVA_25])
+        assert bool(ends) is ends_it
 
     def test_a_successor_issuer_within_30_days_is_no_end(self):
         ends, _ = self._run([SPRINT_25, ("8-K12B", "2020-04-20", "x-2", "k.htm")])
