@@ -48,8 +48,10 @@ PREFIX = "footnotes/explanations/"
 RECORD_VERSION = 1
 #: a changed prompt asks again: an answer is of the prompt it was given
 PROMPT_VERSION = 1
-#: the longest answer: six fields and four quoted sentences
-MAX_TOKENS = 2_000
+#: the longest answer: six fields and four quoted sentences — and what the model
+#: writes before them. Of the first 62 answers the median took 800 tokens, the
+#: longest 1,691, and one was cut off at the 2,000 this stood at (item 258)
+MAX_TOKENS = 4_000
 #: the longest explanation sent (the longest seen: 10,500 characters)
 TEXT_MAX = 16_000
 #: a percent recomputed from the quoted numbers may differ from the filed one by rounding
@@ -250,7 +252,9 @@ def check(answer: dict, record: dict) -> dict | None:
 
 def _usable(answer: dict) -> bool:
     from app.scraper.proxy_footnotes import meets_minimum
-    return answer.get("prompt_version") == PROMPT_VERSION and meets_minimum(answer.get("model"))
+    # an entry without an answer says the model was asked and gave none (`ask`)
+    return (answer.get("answer") is not None and answer.get("prompt_version") == PROMPT_VERSION
+            and meets_minimum(answer.get("model")))
 
 
 def answer_for(record: dict | None) -> dict | None:
@@ -272,6 +276,10 @@ def verdict_for(record: dict | None, aggregate, percent) -> dict | None:
 
 # ── asking (manage.py statement-explanations) ─────────────────────────────────
 
+#: what a run calls a case the model was asked about and gave no usable answer to
+NO_ANSWER = "no answer"
+
+
 def _asked(record: dict, model: str) -> bool:
     from app.scraper.proxy_footnotes import model_rank
     return any(a.get("prompt_version") == PROMPT_VERSION and model_rank(a.get("model")) == model_rank(model)
@@ -290,12 +298,24 @@ def ask(record: dict, model: str | None = None, by: str = "operator", again: boo
     out = {"asked": 0, "kind": None, "input_tokens": 0, "output_tokens": 0}
     if not again and _asked(record, model):
         return out
-    reply = footnote_model.ask(case_text(record), model, prompt=PROMPT, schema=Answer, max_tokens=MAX_TOKENS)
-    answer = {k: reply[k] for k in Answer.model_fields}
-    verdict = check(answer, record)
+    entry = {"prompt_version": PROMPT_VERSION, "by": by,
+             "asked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    try:
+        reply = footnote_model.ask(case_text(record), model, prompt=PROMPT, schema=Answer, max_tokens=MAX_TOKENS)
+    except footnote_model.NoAnswer as exc:
+        # asked and paid for, nothing usable: kept with the case, so that the
+        # next run does not pay for the same again (`--again` does), and the
+        # run goes on — the statement stays as filed (findings item 258)
+        reply, answer, verdict = {"model": exc.model, "input_tokens": exc.input_tokens,
+                                  "output_tokens": exc.output_tokens}, None, None
+        entry["no_answer"] = str(exc)
+        out["kind"] = NO_ANSWER
+    else:
+        answer = {k: reply[k] for k in Answer.model_fields}
+        verdict = check(answer, record)
+        out["kind"] = (verdict or {}).get("kind")
     record.setdefault("answers", []).append({
-        "model": reply["model"], "prompt_version": PROMPT_VERSION, "by": by,
-        "asked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "model": reply["model"], **entry,
         "input_tokens": reply["input_tokens"], "output_tokens": reply["output_tokens"],
         "answer": answer,
         # as checked when asked — for whoever reads the record; the reader checks again
@@ -304,7 +324,7 @@ def ask(record: dict, model: str | None = None, by: str = "operator", again: boo
     if not save(record):
         raise footnote_model.Unavailable(f"the answer for {record['accession']} could not be kept")
     _kept[key_for(record["accession"])] = record
-    out.update(asked=1, kind=(verdict or {}).get("kind"), input_tokens=reply["input_tokens"], output_tokens=reply["output_tokens"])
+    out.update(asked=1, input_tokens=reply["input_tokens"], output_tokens=reply["output_tokens"])
     return out
 
 
@@ -344,7 +364,8 @@ def read_explanations(company: str | None = None, limit: int | None = None, dry_
     """Find the graph's statements the guard holds back, keep each in the
     bucket, and ask the model about those it has not answered. ``dry_run``:
     say what would be asked, ask nobody, keep nothing. Stops at the first
-    `Unavailable` (a missing key, a token limit).
+    `Unavailable` (a missing key, a token limit) — not at a case the model
+    gave no usable answer to: that one is kept as asked, and the next follows.
     Returns {"statements", "cases", "to_ask", "worst_case", "asked", "kinds",
     "input_tokens", "output_tokens", "stopped", "lines"}."""
     from app.scraper import footnote_model
@@ -365,7 +386,7 @@ def read_explanations(company: str | None = None, limit: int | None = None, dry_
             break
         have = verdict_for(record, case["aggregate"], case["percent"]) if answer_for(record) else None
         line = (f"{case['issuer']} — {case['holder']}: {case['aggregate']:,} = {case['percent']} % "
-                f"({'answered: ' + (have or {}).get('kind', 'as filed') if answer_for(record) else 'no answer yet'})")
+                f"({'answered: ' + (have or {}).get('kind', 'as filed') if answer_for(record) else 'asked: no answer' if _asked(record, asked_model) else 'no answer yet'})")
         if not again and _asked(record, asked_model):
             out["lines"].append(line)
             continue

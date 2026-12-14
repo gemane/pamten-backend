@@ -224,6 +224,39 @@ class TestAsking:
         with pytest.raises(footnote_model.Unavailable, match="below the minimum"):
             se.ask(se.keep(dict(CASE)), model="claude-haiku-5-5")
 
+    def test_no_usable_answer_is_kept_with_the_case_and_not_paid_for_twice(self, bucket, monkeypatch):
+        """Findings item 258: Crestview's statement on Camping World was cut off at
+        the longest answer allowed; nothing was kept, so every run would ask it again."""
+        calls = []
+
+        def cut_off(*a, **k):
+            calls.append(1)
+            raise footnote_model.NoAnswer("no answer (stop_reason max_tokens)", "claude-fable-5-2", 2400, 2000)
+        monkeypatch.setattr(footnote_model, "ask", cut_off)
+        record = se.keep(dict(CASE))
+        assert se.ask(record) == {"asked": 1, "kind": se.NO_ANSWER, "input_tokens": 2400, "output_tokens": 2000}
+        [stored] = json.loads(bucket[se.key_for(ACC)])["answers"]
+        assert stored["answer"] is None and stored["verdict"] is None and "max_tokens" in stored["no_answer"]
+        assert (stored["model"], stored["prompt_version"], stored["output_tokens"]) == ("claude-fable-5-2", se.PROMPT_VERSION, 2000)
+        assert se.ask(record)["asked"] == 0 and len(calls) == 1                  # not asked again …
+        assert se.ask(record, again=True)["asked"] == 1 and len(calls) == 2      # … unless told to
+
+    def test_an_entry_without_an_answer_is_no_answer_to_the_reader(self, bucket, monkeypatch):
+        """The statement stays as filed — and an answer given before it stays in force."""
+        record = se.keep(dict(CASE))
+        monkeypatch.setattr(footnote_model, "ask", lambda *a, **k: _reply())
+        se.ask(record)
+        good = se.answer_for(record)
+
+        def cut_off(*a, **k):
+            raise footnote_model.NoAnswer("no answer (stop_reason refusal)", "claude-fable-5-2", 2400, 10)
+        monkeypatch.setattr(footnote_model, "ask", cut_off)
+        se.ask(record, again=True)
+        assert len(record["answers"]) == 2 and se.answer_for(record) is good
+        assert se.verdict_for(record, CASE["aggregate"], CASE["percent"])["kind"] == "split"
+        alone = {**_record(), "answers": [record["answers"][1]]}
+        assert se.answer_for(alone) is None and se.verdict_for(alone, CASE["aggregate"], CASE["percent"]) is None
+
     def test_an_answer_that_cannot_be_kept_stops(self, bucket, monkeypatch):
         record = se.keep(dict(CASE))
         monkeypatch.setattr(footnote_model, "ask", lambda *a, **k: _reply())
@@ -253,7 +286,7 @@ class TestTheManualPass:
         assert (out["statements"], out["cases"], out["to_ask"], out["asked"]) == (3, 2, 2, 0) and not bucket
         one = footnote_model.worst_case(se.case_text(_record()), prompt=se.PROMPT, max_tokens=se.MAX_TOKENS)
         assert abs(out["worst_case"] - 2 * one) < 10                  # the two cases differ by the issuer's name
-        assert 2 * se.MAX_TOKENS < out["worst_case"] < 2 * 6_000      # its own longest answer, not the table reader's 16,000
+        assert 2 * se.MAX_TOKENS < out["worst_case"] < 2 * 8_000      # its own longest answer, not the table reader's 16,000
 
     def test_every_case_is_kept_and_asked_once(self, bucket, graph, monkeypatch):
         monkeypatch.setattr(footnote_model, "ask", lambda *a, **k: _reply())
@@ -275,6 +308,23 @@ class TestTheManualPass:
         out = se.read_explanations(case_from=self._case_from)
         assert out["asked"] == 1 and "token limit" in out["stopped"]
         assert [len(json.loads(v)["answers"]) for v in bucket.values()] == [1, 0]     # the second case is kept, unanswered
+
+    def test_a_case_without_a_usable_answer_does_not_stop_the_run(self, bucket, graph, monkeypatch):
+        """Item 258: the run of 2026-12-14 stopped at its 56th case, with 242 behind it."""
+        replies = iter([footnote_model.NoAnswer("no answer (stop_reason max_tokens)", "claude-fable-5-2", 2400, 2000), _reply()])
+
+        def ask(*a, **k):
+            reply = next(replies)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        monkeypatch.setattr(footnote_model, "ask", ask)
+        out = se.read_explanations(case_from=self._case_from)
+        assert out["stopped"] is None and out["asked"] == 2 and out["kinds"] == {se.NO_ANSWER: 1, "split": 1}
+        assert (out["input_tokens"], out["output_tokens"]) == (3300, 2120)       # what the lost answer cost is counted
+        assert out["lines"][0].endswith("→ no answer")
+        again = se.read_explanations(case_from=self._case_from)
+        assert (again["to_ask"], again["asked"]) == (0, 0) and "(asked: no answer)" in again["lines"][0]
 
     def test_one_company_and_a_limit(self, bucket, graph, monkeypatch):
         monkeypatch.setattr(footnote_model, "ask", lambda *a, **k: _reply())

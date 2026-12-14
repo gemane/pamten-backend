@@ -59,6 +59,19 @@ class Unavailable(Exception):
     down, a refusal, a cut-off answer. The table stays as filed."""
 
 
+class NoAnswer(Unavailable):
+    """The model was asked, and paid, and gave nothing usable: a refusal, an
+    answer cut off at `max_tokens`, one not of the schema. Asking the same
+    again buys the same, so a reader that works through many cases keeps it
+    with the case and goes on (findings item 258: one cut-off answer stopped
+    a run at Camping World, and every run after it would have paid for it
+    again)."""
+
+    def __init__(self, why: str, model: str, input_tokens: int, output_tokens: int):
+        super().__init__(why)
+        self.model, self.input_tokens, self.output_tokens = model, input_tokens, output_tokens
+
+
 class OverBudget(Unavailable):
     """The next request could pass a token limit; it was not sent."""
 
@@ -285,9 +298,10 @@ def ask(case: str, model: str, prompt: str | None = None, *, schema: type[BaseMo
     spent_in, spent_out = _spend(response.usage, reservation)      # before anything can throw the answer away: it was paid for
     if response.stop_reason != "end_turn":
         # a refusal or a cut-off answer is no answer; a guess is not stored
-        raise Unavailable(f"no answer (stop_reason {response.stop_reason})")
+        raise NoAnswer(f"no answer (stop_reason {response.stop_reason})", response.model, spent_in, spent_out)
     try:
         answer = schema.model_validate_json("".join(b.text for b in response.content if b.type == "text"))
     except ValidationError as exc:
-        raise Unavailable(f"no answer (not of the schema: {exc.error_count()} error(s))") from exc
+        raise NoAnswer(f"no answer (not of the schema: {exc.error_count()} error(s))",
+                       response.model, spent_in, spent_out) from exc
     return {**answer.model_dump(), "model": response.model, "input_tokens": spent_in, "output_tokens": spent_out}
