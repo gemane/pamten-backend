@@ -67,6 +67,8 @@ ANSWER_FIELDS: tuple = (
     # that count over every ordinary share of the issuer (edge_schema.COMPANY_SHARE):
     # computed from this answer's `shares`, so it goes where the answer goes
     "company_percent", "company_shares", "company_as_of",
+    # the issued shares among that count (edge_schema.HELD): part of the same statement
+    "held_shares", "held_percent",
     "until", "until_reason",
     "source_id", "credibility_score", "source_url", "source_date",
     "filing_type",

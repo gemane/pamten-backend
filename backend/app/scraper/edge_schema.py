@@ -172,11 +172,26 @@ OWNS_PROPS: tuple = (
     "company_percent",
     "company_shares",
     "company_as_of",
+    # Of a 13D/G's count, the shares the holder HOLDS — issued shares, without
+    # the warrants, options and notes its beneficial ownership counts as well
+    # (findings item 253, option B): `held_shares`, and `held_percent` — them
+    # over the class's total (the newest the issuer side knows, else the
+    # statement's own). From a model's reading of the statement's explanation
+    # that the check let stand (`statement_explanations`), never estimated.
+    # `stake_percent` stays what the holder filed; a company's holders are
+    # added up with these (`stake_views`), because shares still to be issued
+    # are in nobody's total — Wolfspeed's holders made 108 % with them. Set
+    # by the SEC writer with the statement and cleared by its next one.
+    "held_shares",
+    "held_percent",
 )
 
 #: The mark a table's footnotes put on a holder's edge — one unit.
 COUNTED_IN: tuple = ("counted_in", "counted_in_extent", "counted_in_basis", "counted_in_quote",
                      "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from")
+
+#: The issued shares among a 13D/G's count — one unit.
+HELD: tuple = ("held_shares", "held_percent")
 
 #: The holding as a share of the whole company — one unit (company_share.PROPS).
 COMPANY_SHARE: tuple = ("company_percent", "company_shares", "company_as_of")

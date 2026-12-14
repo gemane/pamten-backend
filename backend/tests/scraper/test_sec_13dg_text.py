@@ -506,8 +506,9 @@ class TestANegligibleHoldingIsNotZero:
             "a stake is rounded outside _pct_of — the floor rule will drift"
         # the call sites: the two 13D/G cover rules, the newest-denominator
         # restatement, the same on a statement's own basis (`_on_own_basis`,
-        # findings item 253), and `stake_for`, which every Form 4 holding goes through
-        assert elsewhere.count("_pct_of(") == 5
+        # findings item 253), the held shares among a count (`_held_percent`, the
+        # same item's option B), and `stake_for`, which every Form 4 holding goes through
+        assert elsewhere.count("_pct_of(") == 6
 
 
 class TestJointFilingCoverPages:

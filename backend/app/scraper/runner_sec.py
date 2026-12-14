@@ -561,6 +561,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             denominator_date=filing.get("denominator_date"),
             event_date=filing.get("event_date"),
             filed_stake_percent=filing.get("filed_stake_percent"),
+            held_shares=filing.get("held_shares"), held_percent=filing.get("held_percent"),
             since_date=filing.get("since"), since_basis=filing.get("since_basis"),
             voting_shares=filing.get("voting_shares"),
             source_url=filing.get("source_url"),

@@ -152,6 +152,9 @@ class _Statement:
     #: of the count, the shares still to be issued — where a checked reading of the
     #: explanation says so and no cap limits the percent (findings item 253)
     unissued_count: int | None = None
+    #: of the count, the shares the holder HOLDS — issued shares, without those
+    #: still to be issued; where a checked reading says so, capped or not (item 253, option B)
+    held_count: int | None = None
     #: the statement writes the total its percent is of (not worked back from count and percent)
     total_stated: bool = False
     voting_shares: int | None = None
@@ -222,8 +225,13 @@ def _read_explanation(st: "_Statement", xml: dict, person: dict, inv: dict) -> N
         log.info("SEC EDGAR: %r's count holds no unissued share, by its explanation as read and checked",
                  inv.get("investor_name"))
         st.unissued = False
-    elif verdict["kind"] == statement_explanations.SPLIT and st.shares == verdict["held"] + verdict["unissued"]:
-        st.unissued_count = verdict["unissued"]
+    elif verdict["kind"] in (statement_explanations.SPLIT, statement_explanations.CAPPED) \
+            and st.shares == verdict["held"] + verdict["unissued"]:
+        # what is held is a count like any other, also behind a cap: the cap
+        # limits the percent, not the shares already issued to the holder
+        st.held_count = verdict["held"]
+        if verdict["kind"] == statement_explanations.SPLIT:
+            st.unissued_count = verdict["unissued"]
 
 
 def _read_structured(inv: dict, company_name: str, company_cik: str, known_names: list[str]) -> "_Statement | None":
@@ -495,6 +503,10 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         "own_conversion": st.own_conversion,
         "unissued_shares": st.unissued,
         "unissued_count": st.unissued_count,
+        # the issued shares among the count, and what they are of the class
+        # by the statement's own numbers (`_held_percent`)
+        "held_shares": st.held_count,
+        "held_percent": _held_percent(st.shares, st.pct, st.held_count),
         "total_stated": st.total_stated,
         # The day the count and the percentage were as stated (the
         # cover's date of event) — what they are "as of".
@@ -958,6 +970,36 @@ def _another_measure(f: dict, plain: list[dict], count_on, lettered: bool) -> bo
     return _gap(_total_range(f), (min(known), max(known))) > _OTHER_TOTAL_GAP
 
 
+def _held_percent(count, pct, held, total: int | None = None) -> float | None:
+    """The shares a holder HOLDS as a percent of its class — of ``total``, or
+    of the class total the statement's own percent is of: count ÷ percent less
+    the unissued shares the percent counts on both sides (Rule 13d-3(d)(1)).
+    Renesas on Wolfspeed files 18,745,855 = 39.9 %, of which 16,852,372 are
+    held and 1,893,483 come from its notes: the class is 45,088,610 and the
+    held shares 37.4 % of it — 31.5 % of the 53,581,878 the issuer counts
+    since. None without a split, and for a part too small for a percent
+    (`_pct_of`): the count on the edge says the rest."""
+    if held is None or not count or not pct or held > count:
+        return None
+    if total is None:
+        total = count / pct * 100 - (count - held)
+    return sec_13dg_text._pct_of(held, total) if held and total > 0 else None
+
+
+def _held_against(f: dict, day: str, total: int, by_issuer: bool) -> float | None:
+    """The held shares of a statement against the class's newest total — on the
+    terms a split is restated on (`_on_own_basis`): the statement is older than
+    the total, and its own class total is not a split of the stock away."""
+    held, count, pct = f.get("held_shares"), f.get("shares"), f.get("stake_percent")
+    if held is None or not count or not pct or held > count:
+        return None
+    own_day = _as_of(f) if by_issuer else (f.get("file_date") or "")
+    own_class = count / pct * 100 - (count - held)
+    if own_day >= day or own_class <= 0 or max(total, own_class) / min(total, own_class) > _DENOMINATOR_DRIFT:
+        return None
+    return _held_percent(count, pct, held, total)
+
+
 def _on_own_basis(f: dict, day: str, total: int, by_issuer: bool) -> tuple[float, int] | None:
     """A statement whose count holds a KNOWN number of shares still to be
     issued, against the class's newest total: (percent, its denominator) — the
@@ -1054,13 +1096,19 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None) -> N
         log.info("SEC EDGAR: the issuer counts %s shares of %r as of %s; the class's total", count, k, day)
         newest[k] = (day, count)
         by_issuer.add(k)
-    changes = []
+    changes, held = [], []
     for f in filings:
         f.setdefault("denominator_date", None)
         k = _class_key(f.get("share_class"))
         if k not in newest or f.get("until") or f.get("stake_percent") is None or not f.get("shares"):
             continue
         day, total = newest[k]
+        if f.get("held_shares") is not None:
+            # the held shares are a count of issued shares: against the newest
+            # total also where the percent stays as filed behind a cap
+            against = _held_against(f, day, total, k in by_issuer)
+            if against is not None:
+                held.append((f, against))
         if f.get("own_conversion") or f.get("unissued_shares"):
             on_own_basis = _on_own_basis(f, day, total, k in by_issuer)
             if on_own_basis:
@@ -1103,6 +1151,8 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None) -> N
             continue
         changes.append((f, sec_13dg_text._pct_of(f["shares"], total), total, day))
     # every decision above is taken on the numbers as filed; only then are they changed
+    for f, against in held:
+        f["held_percent"] = against
     for f, pct, total, day in changes:
         log.info("SEC EDGAR: restated %r %s%% → %s%% against the %s total",
                  f.get("investor_name"), f.get("stake_percent"), pct, day)

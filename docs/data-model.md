@@ -792,6 +792,12 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
   one class. Unset for a one-class issuer, a holding without a count, a stale one, a
   count older than a split, classes of unequal weight — see `sec_edgar_scraper.md`, *The
   share of the whole company*.
+- **`held_shares`** / **`held_percent`** — of a Schedule 13D/G's count, the shares the
+  holder holds (issued shares, without the warrants, options and notes its beneficial
+  ownership counts as well), and them over the class's total. From a checked reading of
+  the statement's explanation (`statement_explanations`), never estimated; unset where
+  nobody read it or the check refused. The ownership reading adds a company's holders
+  up with these ([13dg.md](sec-edgar/13dg.md#the-shares-that-are-held)).
 - **`event_date`** — the day a 13D/G cover states its numbers as of: the *date of
   event*, not the filing date `source_date`.
 - **`cover_cusip`** — the issuer's CUSIP as THIS 13D/G statement's cover states it: the

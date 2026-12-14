@@ -40,6 +40,17 @@ unknown), and says when a reading has no total:
   every member: shown, never added — only the group's own holding carries it
   into the sum.
 
+A 13D/G's percentage is "beneficial ownership": it counts the shares the
+holder may still receive — warrants, options, convertible notes — in the count
+and in the total, each holder for itself (Rule 13d-3(d)(1)). Shown for the
+holder it is what was filed; added up over a company's holders it counts
+shares nobody holds, and Wolfspeed's holders made 108 %. Where a checked
+reading of the statement tells the two apart (`held_shares`, `held_percent`,
+findings item 253), the ownership reading carries them beside the filed
+figure (`"held": {"pct", "shares"}`) and the SUM takes the held shares:
+Renesas is shown with its filed 39.9 % and added with 31.5 %. The summary
+says how many holders it counted so (`held_owners`).
+
 On a past date (`stake_as_of`, time travel) the edge's filed percentage is the
 one that source stated that day, and `company_percent` — today's count over
 today's shares — says nothing about it: the ownership reading is the filed one.
@@ -86,8 +97,37 @@ def views(rel: dict, multi_class: bool) -> dict:
         vote, vote_basis = own, "ownership"
     else:
         vote, vote_basis = None, None
-    return {OWNERSHIP: {"pct": own, "basis": own_basis, "type": _type_for(rel, own)},
+    ownership = {"pct": own, "basis": own_basis, "type": _type_for(rel, own)}
+    held = _held(rel)
+    if held is not None and own is not None:
+        ownership["held"] = held
+    return {OWNERSHIP: ownership,
             VOTING: {"pct": vote, "basis": vote_basis, "type": _type_for(rel, vote)}}
+
+
+def _held(rel: dict) -> dict | None:
+    """The issued shares among a holding's count, as the edge states them:
+    {"pct", "shares"} — None where no checked reading split the count, and on
+    a past date (they are today's knowledge of today's statement). A part too
+    small for a percent has "pct" None and its shares."""
+    shares = _num(rel.get("held_shares"))
+    if shares is None or rel.get("stake_as_of"):
+        return None
+    return {"pct": _num(rel.get("held_percent")), "shares": shares}
+
+
+def _held_for_sum(rel: dict, v: dict) -> float | None:
+    """What a holding with known held shares adds to the ownership sum: the
+    held shares over the class, or — where the reading is the share of the
+    whole company — that share for the held part of the count. 0 for a part
+    too small for a percent: it is known, and next to nothing."""
+    held = v.get("held")           # only beside a percentage (`views`)
+    if not held:
+        return None
+    if v["basis"] == "company":
+        count = _num(rel.get("shares"))
+        return round(v["pct"] * held["shares"] / count, 4) if count else None
+    return held["pct"] or 0.0
 
 
 def is_multi_class(entity: dict | None, relationships: list[dict] = ()) -> bool:
@@ -111,6 +151,9 @@ def _for_sum(owner: dict, view: str, multi_class: bool, mixed: bool) -> dict:
     v = (rel.get("views") or views(rel, multi_class))[view]
     pct, title = v["pct"], rel.get("share_class")
     if view == OWNERSHIP:
+        held = _held_for_sum(rel, v)
+        if held is not None:
+            pct = held                    # shares still to be issued are in nobody's total
         if v["basis"] == "company":
             title = WHOLE_COMPANY
         elif mixed and pct is not None:
@@ -150,5 +193,10 @@ def summaries(owners: list[dict], controlled: dict | None, multi_class: bool, su
         if s.get("exceeds_class") in (WHOLE_COMPANY, ALL_VOTES):
             s["exceeds_class"] = None     # the reading's own total, not one security's
         s.pop("by_class", None)
+        if view == OWNERSHIP:
+            # how many holders the sum counts with their held shares, not the filed percentage
+            s["held_owners"] = sum(
+                1 for o in owners
+                if _held_for_sum(o["relationship"], (o["relationship"].get("views") or views(o["relationship"], multi_class))[OWNERSHIP]) is not None)
         out[view] = s
     return out

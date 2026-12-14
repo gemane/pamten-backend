@@ -393,6 +393,9 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             r.event_date         = $edate,
             // the statement's other reporting persons: this write's, or none
             r.co_filers          = $cof,
+            // the issued shares among the count: this statement's, or none
+            r.held_shares        = $held,
+            r.held_percent       = $heldp,
             r.voting_shares    = COALESCE($vshares, r.voting_shares),
             r.value_usd        = COALESCE($vusd, r.value_usd),
             r.filing_type      = COALESCE($ftype, r.filing_type),
@@ -415,6 +418,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         vote=bag["voting_power_pct"], sclass=bag["share_class"],
         shares=bag["shares"], shtotal=bag["shares_outstanding"], vshares=bag["voting_shares"],
         ddate=bag["denominator_date"], edate=bag["event_date"], cof=bag["co_filers"],
+        held=bag["held_shares"], heldp=bag["held_percent"],
         vusd=bag["value_usd"], ftype=bag["filing_type"], rfrom=bag["read_from"],
         doi=bag["direct_or_indirect"], sbasis=bag["structure_basis"],
         csince=started["since"], cbasis=started["since_basis"],
@@ -495,7 +499,9 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                      since_source_url: str | None = None,
                      filed_figure_only: bool = False,
                      filed_stake_percent: float | None = None,
-                     co_filers: list | None = None):
+                     co_filers: list | None = None,
+                     held_shares: int | None = None,
+                     held_percent: float | None = None):
     """Create or update an OWNS edge with SEC EDGAR attribution.
 
     ``co_filers``: the other reporting persons of a joint 13G
@@ -585,6 +591,11 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
             stake_percent = kept["stake_percent"]
             shares_outstanding = kept["shares_outstanding"]
             denominator_date = kept["denominator_date"]
+        if held_shares is not None:
+            # the held shares against the newest total are the issuer side's
+            # knowledge too (HELD below), kept for the same statement and count
+            was = _kept_held(label_or_entity(owner_label), owner_id, owned_id, source_id, source_url, shares, held_shares)
+            held_percent = was if was is not None else held_percent
     ownership_type = coherent_ownership_type(stake_percent, ownership_type)
     if since_date:
         since, basis = since_date, since_basis
@@ -624,6 +635,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         direct_or_indirect=direct_or_indirect, structure_basis=structure_basis,
         read_from=read_from, stale=False,
         co_filers=co_filers_text(co_filers),
+        held_shares=held_shares, held_percent=held_percent if held_shares is not None else None,
     )
     create_clause = edge_create_clause(OWNS_PROPS)
     with db.get_session() as session:
@@ -680,6 +692,40 @@ def _dissolution_closed(session, owner_label: str, owner_id: str, owned_id: str,
 
 
 FINAL_REPORT = "final_report"
+
+
+def _kept_held(owner_label: str, owner_id: str, owned_id: str, source_id: str,
+               source_url: str | None, shares, held_shares) -> float | None:
+    """The `held_percent` the open edge carries for THIS statement, count and
+    held shares — the issuer side's, against the class's newest total; the
+    filer side reads one statement and knows only its own (`_kept_restatement`
+    is the same for the stake). None: nothing to keep."""
+    acc = statement_accession(source_url)
+    if not acc:
+        return None
+    try:
+        with db.get_session() as session:
+            rec = session.run(
+                f"""MATCH (a:{owner_label} {{id: $oid}})-[r:OWNS]->(b:Entity {{id: $nid}})
+                    WHERE r.source_id = $sid AND r.until IS NULL AND r.held_percent IS NOT NULL
+                    RETURN r.held_percent AS held_percent, r.held_shares AS held_shares,
+                           r.shares AS shares, r.source_url AS source_url LIMIT 1""",
+                oid=owner_id, nid=owned_id, sid=source_id).single()
+    except Exception as exc:
+        log.debug("SEC: the held shares of %s → %s could not be read: %s", owner_id, owned_id, exc)
+        return None
+    if not rec or statement_accession(rec.get("source_url")) != acc:
+        return None
+    if _same_count(rec.get("shares"), shares) and _same_count(rec.get("held_shares"), held_shares):
+        return rec.get("held_percent")
+    return None
+
+
+def _same_count(a, b) -> bool:
+    try:
+        return a is not None and b is not None and int(a) == int(b)
+    except (TypeError, ValueError):
+        return False
 
 
 def _upsert_owns_sec(*args, final_report: str | None = None, **kwargs):

@@ -9,7 +9,7 @@ a file to point at.
 - [Fields, codes and captions](#fields-codes-and-captions) — 11
 - [Statements by several parties](#statements-by-several-parties) — 4
 - [Unreadable and empty](#unreadable-and-empty) — 1
-- [Reading with a model](#reading-with-a-model) — 4
+- [Reading with a model](#reading-with-a-model) — 5
 
 ## Whose document, and which one
 
@@ -405,6 +405,16 @@ a file to point at.
       140 million move no percent), so it proves nothing and they stay as filed; 14 are
       admitted. Replay old against new over every stored answer before the change ships —
       the diff is the guard (14 refused → split, nothing else moved).
+
+- [ ] **A percentage each holder computes for itself is shown, not added.** A 13D/G percent
+      counts the holder's own warrants, options and notes in its count and in its total
+      (Rule 13d-3(d)(1)), so every holder has a denominator of its own: Wolfspeed's
+      holders made 108.2 % as filed, with nobody wrong. Keep the filed figure on the row —
+      it is the holder's statement — and add up what can be added: the issued shares among
+      the count, over one total (`held_shares`, 93.9 %). A cap changes the percent, not
+      the shares already issued: Renesas's "39.9 %" is its blocker, its 16,852,372 shares
+      are 31.5 % of the class. And say on the page that the sum is of another number than
+      the rows, or the list reads as a mistake.
 
 - [ ] **A run over many cases tells "this case failed" from "nothing can be asked".** The
       first run of `statement-explanations` stopped at its 56th of 298 statements: one

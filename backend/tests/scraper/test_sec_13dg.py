@@ -1346,22 +1346,30 @@ class TestTheExplanationAsReadAndChecked:
     def test_a_checked_split_gives_the_unissued_count(self, monkeypatch):
         st, _ = self._read(monkeypatch, self._answer())
         assert (st.unissued, st.unissued_count) == (True, 1_893_483)
+        assert st.held_count == 16_852_372                           # … and the shares that are held (option B)
 
     def test_a_split_of_the_cover_is_not_one_of_a_count_read_otherwise(self, monkeypatch):
         # a member of a bloc is written with the shares it can dispose of alone, not the bloc's aggregate
         from app.scraper import sec_13dg_xml
         monkeypatch.setattr(sec_13dg_xml, "_shares_held", lambda *a, **k: 16_852_372)
         st, _ = self._read(monkeypatch, self._answer())
-        assert (st.shares, st.unissued, st.unissued_count) == (16_852_372, True, None)
+        assert (st.shares, st.unissued, st.unissued_count, st.held_count) == (16_852_372, True, None, None)
 
     def test_an_answer_that_fails_the_check_changes_nothing(self, monkeypatch):
         st, _ = self._read(monkeypatch, self._answer(held=16_852_000))
-        assert (st.unissued, st.unissued_count) == (True, None)
+        assert (st.unissued, st.unissued_count, st.held_count) == (True, None, None)
 
     def test_a_capped_percent_stays_as_filed(self, monkeypatch):
         cap = "The Notes are subject to a 39.9% beneficial ownership limitation."
         st, _ = self._read(monkeypatch, self._answer(capped=True, quote_reason=cap), text=f"{self.TEXT} {cap}")
         assert (st.unissued, st.unissued_count) == (True, None)
+        # … and the shares it holds are known all the same: the cap limits the percent, not them (the real
+        # Renesas: "gives effect to the 39.9% beneficial ownership limitation")
+        assert st.held_count == 16_852_372
+
+    def test_unasked_nothing_is_known_of_the_held_shares(self, monkeypatch):
+        st, _ = self._read(monkeypatch)
+        assert st.held_count is None
 
     BOILERPLATE = "presuming that all warrants, if any, held by the reporting person were exercised, of which it holds none"
 
@@ -1382,6 +1390,67 @@ class TestTheExplanationAsReadAndChecked:
     def test_a_plain_statement_keeps_no_case(self, monkeypatch):
         st, store = self._read(monkeypatch, text="Rows 5 through 9 are incorporated by reference.")
         assert st.unissued is False and store == {}
+
+
+class TestTheHeldShares:
+    """Findings item 253, option B: the issued shares among a count, as a
+    percent of the class — what a company's holders are added up with."""
+
+    def test_of_the_class_the_statements_own_percent_is_of(self):
+        from app.scraper import sec_13dg
+        # 18,745,855 = 39.9 % of (45,088,610 + 1,893,483): the class is 45.09 M, the held shares 37.4 % of it
+        assert sec_13dg._held_percent(18_745_855, 39.9, 16_852_372) == pytest.approx(37.38, abs=0.02)
+        assert sec_13dg._held_percent(18_745_855, 39.9, 16_852_372, 53_581_878) == pytest.approx(31.4516, abs=0.0001)
+
+    @pytest.mark.parametrize("count, pct, held", [
+        (18_745_855, 39.9, None),            # no checked split
+        (1_831_822, 3.4, 0),                 # Capital Research on Wolfspeed: all of it notes
+        (3_036_553, 5.91, 2),                # two shares of 48 million are no percent (`_pct_of`)
+        (18_745_855, 39.9, 18_745_856),      # more held than counted
+        (18_745_855, None, 16_852_372), (None, 39.9, 16_852_372),
+    ])
+    def test_no_percent_where_there_is_none_to_state(self, count, pct, held):
+        from app.scraper import sec_13dg
+        assert sec_13dg._held_percent(count, pct, held) is None
+
+    def _filings(self, **renesas):
+        f = lambda name, day, pct, shares, total, **more: {                     # noqa: E731
+            "investor_name": name, "file_date": day, "stake_percent": pct, "shares": shares, "shares_outstanding": total,
+            "share_class": "Common Stock", "form_type": "SCHEDULE 13G", "total_stated": True, **more}
+        return [f("Citadel Securities GP LLC", "2026-11-16", 5.5, 2_947_003, 53_581_878),
+                f("Renesas Electronics America Inc.", "2026-05-11", 39.9, 18_745_855, 46_982_093,
+                  **{"unissued_shares": True, "held_shares": 16_852_372, "held_percent": 37.3761, "total_stated": False,
+                     **renesas})]
+
+    def _restate(self, filings):
+        from app.scraper import sec_13dg
+        sec_13dg._restate_against_newest_denominator(filings)
+        return filings[1]
+
+    def test_behind_a_cap_the_percent_stays_and_the_held_shares_meet_the_newest_total(self):
+        r = self._restate(self._filings())
+        assert (r["stake_percent"], r["denominator_date"], r["shares_outstanding"]) == (39.9, None, 46_982_093)
+        assert r["held_percent"] == pytest.approx(16_852_372 / 53_581_878 * 100, abs=0.0001)     # 31.45
+
+    def test_a_split_is_restated_and_its_held_shares_too(self):
+        r = self._restate(self._filings(unissued_count=1_893_483))
+        assert r["stake_percent"] == pytest.approx(33.79, abs=0.01) and r["held_percent"] == pytest.approx(31.4516, abs=0.0001)
+
+    def test_the_newest_statement_keeps_its_own(self):
+        filings = self._filings()
+        filings[0].update(file_date="2026-03-01")
+        assert self._restate(filings)["held_percent"] == 37.3761
+
+    def test_not_across_a_split_of_the_stock(self):
+        # a statement of before a 3-for-1 split: a third of the shares, of a third of the class —
+        # over today's total its held shares would read 10.5 %
+        filings = self._filings(held_shares=5_617_457)
+        filings[1].update(shares=6_248_618, shares_outstanding=15_660_698)
+        assert self._restate(filings)["held_percent"] == 37.3761
+
+    def test_a_statement_without_a_split_gets_nothing(self):
+        filings = self._filings(held_shares=None, held_percent=None)
+        assert self._restate(filings)["held_percent"] is None
 
 
 class TestRestatedOnItsOwnBasis:

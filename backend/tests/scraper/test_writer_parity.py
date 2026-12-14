@@ -178,6 +178,10 @@ def test_claim_props_knows_every_fact_a_claim_should_record():
         # our division of the holder's count by the ISSUER's cover counts, not
         # the holder's statement (edge_schema.COMPANY_SHARE)
         "company_percent", "company_shares", "company_as_of",
+        # a checked reading of the statement's explanation, kept with its case
+        # in the bucket (`statement_explanations`), not the cover's own number
+        # (edge_schema.HELD)
+        "held_shares", "held_percent",
         # the cover's word about the ISSUER's security, kept as evidence for
         # the issuer node's `cusip` — not a fact of this holding (findings item 178)
         "cover_cusip",
