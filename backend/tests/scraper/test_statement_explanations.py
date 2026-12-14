@@ -111,8 +111,8 @@ class TestTheCheck:
         {"held": 18_745_856, "unissued": -1},
         {"quote_unissued": "1,893,483 shares issuable upon conversion of the Notes"},       # not verbatim
         {"quote_unissued": "currently issuable upon conversion of the Notes held by REA"},  # verbatim, without the number
-        {"quote_held": "shares of Common Stock held by REA"},
-        {"quote_held": None},
+        {"quote_held": "shares of Common Stock held by REA", "stated_total": None, "quote_total": None},
+        {"quote_held": None, "stated_total": None, "quote_total": None},
         {"stated_total": 53_581_878},                                 # not in the quote
         {"stated_total": 45_088_610, "quote_total": HELD},
         {"other_class": True},                                        # item 176's field
@@ -120,6 +120,69 @@ class TestTheCheck:
     ])
     def test_an_answer_that_fails_is_no_answer(self, over):
         assert se.check(_answer(**over), _record()) is None
+
+    # Findings item 259 — Avoro Capital on Arrowhead: the held shares are printed nowhere
+    AVORO = "Includes 2,467,828 shares of Common Stock issuable upon exercise of warrants."
+    AVORO_TOTAL = "Based on 140,857,021 shares of Common Stock outstanding as of November 2, 2026."
+
+    def _avoro(self, text=None, **over):
+        answer = _answer(**{"held": 11_355_555, "unissued": 2_467_828, "stated_total": 140_857_021, "quote_held": self.AVORO,
+                            "quote_unissued": self.AVORO, "quote_total": self.AVORO_TOTAL, **over})
+        return se.check(answer, _record(text=text or f"{self.AVORO} {self.AVORO_TOTAL}", aggregate=13_823_383, percent=9.64))
+
+    def test_held_may_be_what_is_left_of_the_count_where_the_stated_total_proves_the_split(self):
+        # 13,823,383 ÷ (140,857,021 + 2,467,828) = 9.64 %, the filed percent; of the class alone it is 9.81 %
+        assert self._avoro() == {"kind": "split", "held": 11_355_555, "unissued": 2_467_828, "stated_total": 140_857_021}
+        assert self._avoro(quote_held=None)["kind"] == "split"
+
+    def test_without_a_total_what_is_left_of_the_count_is_the_models_word(self):
+        """Franklin on Albemarle: "Includes 2,674,100 shares … issuable", no total — as filed."""
+        assert self._avoro(stated_total=None, quote_total=None) is None
+
+    def test_a_total_that_fits_with_and_without_the_unissued_shares_proves_nothing(self):
+        """AQR on Avnet: 427 shares from notes move the percent by nothing — the total
+        would 'prove' any small number."""
+        small = "Includes 4,270 shares of Common Stock issuable upon exercise of warrants."
+        answer = _answer(held=13_819_113, unissued=4_270, stated_total=140_857_021, quote_held=small,
+                         quote_unissued=small, quote_total=self.AVORO_TOTAL)
+        assert se.check(answer, _record(text=f"{small} {self.AVORO_TOTAL}", aggregate=13_823_383, percent=9.81)) is None
+
+    def test_a_proved_split_still_needs_its_unissued_shares_and_its_total_quoted(self):
+        assert self._avoro(quote_unissued="Includes shares of Common Stock issuable upon exercise of warrants.") is None
+        assert self._avoro(quote_total="Based on the shares of Common Stock outstanding as of November 2, 2026.") is None
+        assert self._avoro(text=f"{self.AVORO} Based on 140,857,021 shares outstanding.") is None     # the total's quote is not verbatim
+
+    def test_a_cap_proves_nothing(self):
+        """A blocker's percent is the cap, whatever the count is made of (Slate Path on Wolfspeed)."""
+        cap = "The warrants are subject to a 9.64% beneficial ownership limitation."
+        assert self._avoro(text=f"{self.AVORO} {self.AVORO_TOTAL} {cap}", capped=True, quote_reason=cap) is None
+
+    # CSS on Wolfspeed: two convertible notes, their sum is printed nowhere
+    CSS_HELD = "50 Common Share from a June 2026 listed Option"
+    CSS_NOTES = ("1,655,693 Common Shares from conversion of the 2.5% Convertible Note due 2031; "
+                 "1,380,810 Common Shares from conversion of the 3.5% Convertible Note due 2031")
+    CSS_TOTAL = "Number of outstanding shares reported by Company as of 5/1/2026 was 48,339,081 shares."
+
+    def _css(self, **over):
+        answer = _answer(**{"held": 50, "unissued": 3_036_503, "stated_total": 48_339_081, "quote_held": self.CSS_HELD,
+                            "quote_unissued": self.CSS_NOTES, "quote_total": self.CSS_TOTAL, **over})
+        return se.check(answer, _record(text=f"{self.CSS_HELD}; {self.CSS_NOTES}. {self.CSS_TOTAL}", aggregate=3_036_553, percent=5.91))
+
+    def test_unissued_may_be_the_sum_of_the_parts_quoted_where_the_stated_total_proves_the_split(self):
+        assert self._css() == {"kind": "split", "held": 50, "unissued": 3_036_503, "stated_total": 48_339_081}
+
+    def test_a_sum_of_parts_without_the_totals_proof_is_no_answer(self):
+        """Numbers add up by chance: without the proof a sum admits nothing (Baidu, no total)."""
+        assert self._css(stated_total=None, quote_total=None) is None
+        assert self._css(stated_total=51_375_584, quote_total=self.CSS_TOTAL) is None          # a total not in its quote
+
+    def test_parts_that_do_not_add_up_or_are_not_quoted_verbatim_fail(self):
+        assert self._css(quote_unissued=self.CSS_NOTES.replace("1,380,810", "1,380,811")) is None    # not in the text
+        assert self._css(quote_unissued="1,655,693 Common Shares from conversion of the 2.5% Convertible Note due 2031") is None
+        made_up = "1,655,693 Common Shares from one note and 1,380,810 Common Shares from another"
+        assert self._css(quote_unissued=made_up) is None                         # adds up, and stands nowhere in the text
+        assert not se._adds_up(self.CSS_NOTES, self.CSS_NOTES, 1_655_693)        # one number alone is no sum
+        assert se._adds_up(self.CSS_NOTES, self.CSS_NOTES, 3_036_503)
 
     def test_quoted_numbers_that_do_not_add_up_to_the_cover_fail(self):
         # every number stands in its quote — but the cover reports one share more
