@@ -653,41 +653,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
         scraped.append({"type": "entity", "name": subject_name, "role": "holding"})
         if subject_id:
             held_subjects.append(subject_id)
-        sec_writer._upsert_owns_sec(
-            owner_id=target_id,
-            owned_id=subject_id,
-            source_id=source_id,
-            read_from=holding.get("read_from"),
-            ownership_type=holding.get("ownership_type", "unknown"),   # the row's own (findings item 191)
-            file_date=holding.get("file_date"),
-            stake_percent=holding.get("stake_percent"),
-            # the bloc a group member votes within (item 98) — run_sec_holdings,
-            # the other writer of these rows, always passed it
-            voting_power_pct=holding.get("voting_power_pct"),
-            # the class the percentage is of (findings item 157) — read on the
-            # filer side since then, and passed by both writers of these rows
-            share_class=holding.get("share_class"),
-            # the count the percentage stands for and its total (findings item
-            # 176): both writers of these rows pass them, as the issuer side does
-            shares=holding.get("shares"),
-            shares_outstanding=holding.get("shares_outstanding"),
-            # one statement read on the filer side: an issuer-side restatement of
-            # the same count stays (findings item 208)
-            filed_figure_only=True,
-            source_url=holding.get("source_url"),
-            event_date=holding.get("event_date"),
-            since_date=holding.get("since"), since_basis=holding.get("since_basis"),
-            # the rulebook behind the figure ("13G/A") — run_sec_holdings, the
-            # other writer of the same filer-side holdings, always passed it
-            filing_type=holding.get("filing_type"),
-            # Set when a later amendment reported 0% — the filer has dropped
-            # below the 5% threshold, so this is history, not a live position.
-            until=holding.get("until"),
-            final_report=holding.get("final_report"),    # the filer's last report (item 35)
-            # a joint 13G's other reporting persons — the issuer side writes the
-            # same words from the same statement (findings item 241)
-            co_filers=holding.get("co_filers"),
-        )
+        sec_writer.upsert_filer_holding(target_id, subject_id, source_id, holding)
         # after the edge: the statement's CUSIP is kept on it (findings item 178)
         _keep_cover_cusip(subject_id, holding.get("subject_cusip"), owner_id=target_id,
                           source_url=holding.get("source_url"))

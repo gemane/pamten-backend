@@ -1036,24 +1036,7 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
             headquarters=fetch_filer_headquarters(h["subject_cik"]) if h.get("subject_cik") else None,
             website=fetch_filer_website(h["subject_cik"]) if h.get("subject_cik") else None)
         runner_sec._record_sec_industry(subject_id, h.get("subject_cik"), source_id)
-        sec_writer._upsert_owns_sec(
-            owner_id=filer_id, owned_id=subject_id, source_id=source_id,
-            read_from=h.get("read_from"),  # XML `field` or old cover `form` (item 44)
-            ownership_type=h.get("ownership_type", "unknown"), file_date=h.get("file_date"),
-            stake_percent=h.get("stake_percent"), source_url=h.get("source_url"),
-            voting_power_pct=h.get("voting_power_pct"), until=h.get("until"),
-            share_class=h.get("share_class"),     # the class the percentage is of (item 157)
-            # the count behind the percentage and its total (item 176)
-            shares=h.get("shares"), shares_outstanding=h.get("shares_outstanding"),
-            held_shares=h.get("held_shares"), held_percent=h.get("held_percent"),
-            # one statement read on the filer side: an issuer-side restatement of
-            # the same count stays (findings item 208)
-            filed_figure_only=True,
-            filing_type=h.get("filing_type"), event_date=h.get("event_date"),
-            since_date=h.get("since"), since_basis=h.get("since_basis"),
-            final_report=h.get("final_report"),     # the filer's last report (item 35)
-            co_filers=h.get("co_filers"),           # a joint 13G's other reporting persons (item 241)
-        )
+        sec_writer.upsert_filer_holding(filer_id, subject_id, source_id, h)
         # after the edge: the statement's CUSIP is kept on it (findings item 178)
         runner_sec._keep_cover_cusip(subject_id, h.get("subject_cusip"), owner_id=filer_id,
                                      source_url=h.get("source_url"))

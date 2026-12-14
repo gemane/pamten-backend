@@ -2533,7 +2533,8 @@ class TestOnlyTheFilerSideDefersToARestatement:
                      "filing_type": "13G", "stake_percent": 6.0, "file_date": "2026-02-01",
                      "denominator_date": "2026-11-16", "filed_stake_percent": 6.2, "is_individual": False}],
                 "holdings": [{"subject_name": "Lennar Corp", "subject_cik": "0000920760", "stake_percent": 12.5,
-                              "shares": 26034436, "file_date": "2026-11-14", "filing_type": "13G/A"}]}
+                              "shares": 26034436, "file_date": "2026-11-14", "filing_type": "13G/A",
+                              "held_shares": 20_000_000, "held_percent": 9.6}]}
         with patch("app.scraper.runner.get_source_enabled", return_value=True), \
              patch("app.scraper.runner._ensure_source", return_value="sec"), \
              patch("app.scraper.runner.db.get_session", ctx), \
@@ -2550,6 +2551,26 @@ class TestOnlyTheFilerSideDefersToARestatement:
         # … and the issuer side says what the statement it recalculated had filed (item 213)
         said = {(kw["owner_id"], kw["owned_id"]): kw.get("filed_stake_percent") for kw in owns}
         assert said[("fund", "brk")] == 6.2 and said[("brk", "len")] is None
+        # … and the filer side hands on the shares its statement says are held (item 261)
+        held = {(kw["owner_id"], kw["owned_id"]): (kw.get("held_shares"), kw.get("held_percent")) for kw in owns}
+        assert held[("brk", "len")] == (20_000_000, 9.6)
+
+    def test_one_write_for_both_filer_side_runners(self):
+        """Every field a filer-side holding carries reaches the writer (item 261:
+        two runners each listed the arguments, and each missed some)."""
+        from app.scraper import sec_writer
+        holding = {"read_from": "field", "ownership_type": "minority", "file_date": "2026-05-11", "stake_percent": 39.9,
+                   "source_url": "https://www.sec.gov/x", "voting_power_pct": 52.3, "until": "2026-09-30",
+                   "share_class": "Common Stock", "shares": 18_745_855, "shares_outstanding": 46_982_093,
+                   "held_shares": 16_852_372, "held_percent": 37.3761, "filing_type": "13G/A",
+                   "event_date": "2026-05-01", "since": "2026-05-01", "since_basis": "amendment",
+                   "final_report": "2026-05-01", "co_filers": [{"name": "Renesas Electronics Corporation"}]}
+        with patch("app.scraper.sec_writer._upsert_owns_sec") as write:
+            sec_writer.upsert_filer_holding("rea", "wolf", "sec", holding)
+        kw = write.call_args.kwargs
+        renamed = {"since": "since_date"}
+        assert {renamed.get(k, k): v for k, v in holding.items()}.items() <= kw.items()
+        assert (kw["owner_id"], kw["owned_id"], kw["source_id"], kw["filed_figure_only"]) == ("rea", "wolf", "sec", True)
 
     @pytest.mark.parametrize("url, want", [
         ("https://www.sec.gov/Archives/edgar/data/920760/000119312526417254/0001193125-26-417254-index.htm",

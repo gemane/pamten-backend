@@ -234,6 +234,41 @@ def _read_explanation(st: "_Statement", xml: dict, person: dict, inv: dict) -> N
             st.unissued_count = verdict["unissued"]
 
 
+def read_count_makeup(st: "_Statement", xml: dict, person: dict, inv: dict) -> None:
+    """What a structured statement says its count (`st.shares`) is made of:
+    whether it counts shares still to be issued, and — where a checked reading
+    of the explanation says so — how many of the count the holder holds.
+
+    ONE reading for whoever reads the statement. The issuer's scrape and the
+    holder's own read the same document, and each field read on one side only
+    left the two writing different edges for it: the held shares were read
+    here alone, so General Atlantic's holding of Korsana — written by General
+    Atlantic's scrape — had none, and a holder scraped after its issuer took
+    them off again (findings item 261). ``inv``: {accession, investor_name}."""
+    # what the count is made of is not always said in the cover comment:
+    # Item 4 and the exhibit note say it as often (findings item 256)
+    explained = xml.get("explained_text") or xml.get("comment_text")
+    st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, person.get("aggregate"),
+                                                             person.get("percent"))
+    st.unissued = sec_13dg_text.counts_unissued_shares(explained)
+    if st.unissued or st.own_conversion:
+        _read_explanation(st, xml, person, inv)
+
+
+def makeup_fields(st: "_Statement") -> dict:
+    """The fields of a holding that say what its count is made of, as both
+    sides hand them to the writer (`read_count_makeup`)."""
+    return {
+        "own_conversion": st.own_conversion,
+        "unissued_shares": st.unissued,
+        "unissued_count": st.unissued_count,
+        # the issued shares among the count, and what they are of the class
+        # by the statement's own numbers (`_held_percent`)
+        "held_shares": st.held_count,
+        "held_percent": _held_percent(st.shares, st.pct, st.held_count),
+    }
+
+
 def _read_structured(inv: dict, company_name: str, company_cik: str, known_names: list[str]) -> "_Statement | None":
     """A structured schedule (the XML filed since December 2024) read from its
     named fields; None when it is about another issuer."""
@@ -266,16 +301,9 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
                                           stated_totals=sec_13dg_text._stated_totals(xml.get("comment_text")))
     st.shares_total = (sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
                      or sec_13dg_xml._derive_total(person.get("aggregate"), person.get("percent")))
-    # what the count is made of is not always said in the cover comment:
-    # Item 4 and the exhibit note say it as often (findings item 256)
-    explained = xml.get("explained_text") or xml.get("comment_text")
-    st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, person.get("aggregate"),
-                                                             person.get("percent"))
-    st.unissued = sec_13dg_text.counts_unissued_shares(explained)
+    read_count_makeup(st, xml, person, inv)
     st.total_stated = sec_13dg_text.states_total_of(xml.get("comment_text"), person.get("aggregate"),
                                                        person.get("percent"))
-    if st.unissued or st.own_conversion:
-        _read_explanation(st, xml, person, inv)
     st.voting_shares = sec_13dg_xml._shares_voted(person.get("aggregate"), st.voting)
     st.is_individual = sec_13dg_text._individual_by_code(person.get("type_code"))
     st.group_members = [{"name": sec_13dg_text.shown_member_name(_member_name(o), o.get("type_code")),
@@ -500,13 +528,7 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         # and redone: a stake is `shares / shares_outstanding`.
         "shares":           st.shares,
         "shares_outstanding": st.shares_total,
-        "own_conversion": st.own_conversion,
-        "unissued_shares": st.unissued,
-        "unissued_count": st.unissued_count,
-        # the issued shares among the count, and what they are of the class
-        # by the statement's own numbers (`_held_percent`)
-        "held_shares": st.held_count,
-        "held_percent": _held_percent(st.shares, st.pct, st.held_count),
+        **makeup_fields(st),
         "total_stated": st.total_stated,
         # The day the count and the percentage were as stated (the
         # cover's date of event) — what they are "as of".
