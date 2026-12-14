@@ -182,6 +182,9 @@ def test_claim_props_knows_every_fact_a_claim_should_record():
         # in the bucket (`statement_explanations`), not the cover's own number
         # (edge_schema.HELD)
         "held_shares", "held_percent",
+        # the statement's own percent beside OUR recalculated one: the claim
+        # hands it to the stake history and stores the one it states (item 250)
+        "filed_stake_percent",
         # the cover's word about the ISSUER's security, kept as evidence for
         # the issuer node's `cusip` — not a fact of this holding (findings item 178)
         "cover_cusip",

@@ -48,6 +48,14 @@ OWNS_PROPS: tuple = (
     # stated total (sec_13dg._restate_against_newest_denominator). Unset when
     # the total is the holder's own filing's.
     "denominator_date",
+    # What the statement FILED, when `stake_percent` is its count re-divided by
+    # a newer total (`denominator_date` set): the holder's own percent, of the
+    # class as it was then. Kept because it is what the holder and the issuer
+    # knew: Morgan Stanley filed 4.9 % of Teleflex, which a later buyback makes
+    # 5.45 % — and the issuer's table of April, which lists the holders of more
+    # than 5 %, was right to leave it out (findings item 250). Unset where the
+    # stake is the filed figure.
+    "filed_stake_percent",
     # The day the filing states the position as of — a 13D/G cover's "date of
     # event". The count and the percentage are true AS OF this day; the filing
     # date (source_date) is when it was said, often weeks later.
