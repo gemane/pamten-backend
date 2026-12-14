@@ -505,8 +505,9 @@ class TestANegligibleHoldingIsNotZero:
         assert not re.search(r"round\([^)]*/[^)]*\*\s*100,\s*4\)", elsewhere), \
             "a stake is rounded outside _pct_of — the floor rule will drift"
         # the call sites: the two 13D/G cover rules, the newest-denominator
-        # restatement, and `stake_for`, which every Form 4 holding goes through
-        assert elsewhere.count("_pct_of(") == 4
+        # restatement, the same on a statement's own basis (`_on_own_basis`,
+        # findings item 253), and `stake_for`, which every Form 4 holding goes through
+        assert elsewhere.count("_pct_of(") == 5
 
 
 class TestJointFilingCoverPages:

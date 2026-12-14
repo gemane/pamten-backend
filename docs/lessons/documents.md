@@ -9,7 +9,7 @@ a file to point at.
 - [Fields, codes and captions](#fields-codes-and-captions) — 11
 - [Statements by several parties](#statements-by-several-parties) — 4
 - [Unreadable and empty](#unreadable-and-empty) — 1
-- [Reading with a model](#reading-with-a-model) — 1
+- [Reading with a model](#reading-with-a-model) — 2
 
 ## Whose document, and which one
 
@@ -382,3 +382,14 @@ a file to point at.
       (`counted_in_read_from`), and each clears only its own: the table pass took every mark
       off an issuer's edges that its table did not want. Send no more of a document than the
       question needs — a Form 3 carries a home address.
+
+- [ ] **A broad guard decides who is asked, never what is answered.** Where words alone
+      hold a figure back (a 13D/G that speaks of warrants stays as filed), let a model read
+      only the held-back ones, and let its answer do one of two things: lift the guard, or
+      give the numbers for a better figure — each only through a check that could fail.
+      Make the check arithmetic wherever the source prints one: the parts must BE the
+      cover's count to the share, the stated total must give the filed percent. And do not
+      turn that check into the reader: 32 of 92 statements stated a pair that adds up and a
+      total that fits, but pairs add up by chance (197,109,065 + 197,109,067) and which of
+      two numbers is the held one is not in the numbers. What the answer cannot settle (a
+      cap, another class, "unclear") stays exactly as it was.

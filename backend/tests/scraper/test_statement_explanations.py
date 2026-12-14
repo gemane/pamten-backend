@@ -1,0 +1,287 @@
+"""What a 13D/G's explanation says its count is made of (findings item 253):
+the record in the bucket, the check of a model's answer, the manual pass."""
+import json
+
+import pytest
+
+from app.scraper import footnote_model
+from app.scraper import statement_explanations as se
+
+ACC = "0000703361-26-000012"
+# modelled on Renesas Electronics America's 13G/A on Wolfspeed (2026-05-11)
+HELD = "Item 9 is based on (i) 16,852,372 shares of Common Stock held by REA"
+NOTES = "(ii) 1,893,483 shares of Common Stock currently issuable upon conversion of the Notes held by REA"
+TOTAL = "The percentage is based on 45,088,610 shares of Common Stock outstanding as of May 1, 2026, as reported by the Issuer."
+TEXT = f"{HELD} and {NOTES}. {TOTAL}"
+CASE = {"accession": ACC, "issuer": "Wolfspeed, Inc.", "issuer_cik": "0000895419",
+        "holder": "Renesas Electronics America Inc.", "share_class": "Common Stock",
+        "aggregate": 18_745_855, "percent": 39.9, "text": TEXT}
+
+
+def _answer(**over):
+    return {"counts_unissued": "yes", "held": 16_852_372, "unissued": 1_893_483, "capped": False, "other_class": False,
+            "stated_total": 45_088_610, "quote_held": HELD, "quote_unissued": NOTES, "quote_total": TOTAL,
+            "quote_reason": None, **over}
+
+
+def _record(answers=(), **over):
+    return {"v": se.RECORD_VERSION, **CASE, "answers": [
+        {"model": "claude-fable-5-2", "prompt_version": se.PROMPT_VERSION, "answer": a} for a in answers], **over}
+
+
+@pytest.fixture
+def bucket(monkeypatch):
+    store: dict[str, bytes] = {}
+    monkeypatch.setattr(se.objectstore, "enabled", lambda: True)
+    monkeypatch.setattr(se.objectstore, "get", lambda key: store.get(key))
+    monkeypatch.setattr(se.objectstore, "put", lambda key, data, content_type="": store.__setitem__(key, data) or True)
+    monkeypatch.setattr(se, "_kept", {})
+    return store
+
+
+class TestTheCase:
+    PERSON = {"name": CASE["holder"], "aggregate": 18_745_855, "percent": 39.9}
+    XML = {"issuer_name": "Wolfspeed, Inc.", "issuer_cik": "0000895419", "class_title": "Common Stock"}
+
+    def test_a_statement_that_speaks_of_unissued_shares_is_a_case(self):
+        assert se.case_of({**self.XML, "comment_text": "", "explained_text": TEXT}, self.PERSON, ACC) == CASE
+
+    def test_the_comment_alone_is_read_where_there_is_no_explanation(self):
+        assert se.case_of({**self.XML, "comment_text": TEXT}, self.PERSON, ACC)["text"] == TEXT
+
+    @pytest.mark.parametrize("xml, person, accession", [
+        ({"explained_text": "Rows 5 through 9 are incorporated by reference."}, PERSON, ACC),      # the guard lets it through
+        ({"explained_text": TEXT}, {**PERSON, "percent": None}, ACC),                               # nothing to hold an answer against
+        ({"explained_text": TEXT}, {**PERSON, "aggregate": 0}, ACC),
+        ({"explained_text": TEXT}, PERSON, None),
+    ])
+    def test_no_case(self, xml, person, accession):
+        assert se.case_of(xml, person, accession) is None
+
+    def test_a_sentence_repeated_for_each_reporting_person_is_sent_once(self):
+        assert se.explanation_of(f"{TOTAL}  {HELD}.\n{TOTAL} {HELD}.") == f"{TOTAL} {HELD}."
+
+    def test_the_key_is_the_accession(self):
+        assert se.key_for("000070336126000012") == se.key_for(ACC) == f"footnotes/explanations/{ACC}.json"
+        assert se.key_for("primary_doc.xml") is None
+
+
+class TestTheRecord:
+    def test_a_case_is_kept_once_with_its_text(self, bucket):
+        record = se.keep(dict(CASE))
+        assert json.loads(bucket[se.key_for(ACC)])["text"] == TEXT and record["answers"] == []
+        bucket.clear()
+        assert se.keep(dict(CASE)) == record and not bucket        # read once per process
+
+    def test_a_record_in_the_bucket_comes_back_with_its_answers(self, bucket):
+        bucket[se.key_for(ACC)] = json.dumps(_record([_answer()])).encode()
+        before = dict(bucket)
+        assert se.keep(dict(CASE))["answers"][0]["answer"]["held"] == 16_852_372
+        assert bucket == before                                       # nothing written again
+
+    def test_other_numbers_rewrite_the_record_and_keep_the_answers(self, bucket):
+        bucket[se.key_for(ACC)] = json.dumps(_record([_answer()], percent=38.0)).encode()
+        record = se.keep(dict(CASE))
+        assert record["percent"] == 39.9 and len(record["answers"]) == 1
+        assert json.loads(bucket[se.key_for(ACC)])["percent"] == 39.9
+
+    def test_without_the_bucket_nothing_is_kept(self, bucket, monkeypatch):
+        monkeypatch.setattr(se.objectstore, "enabled", lambda: False)
+        assert se.keep(dict(CASE)) is None and se.keep(None) is None
+
+    def test_a_record_that_could_not_be_written_is_none(self, bucket, monkeypatch):
+        monkeypatch.setattr(se.objectstore, "put", lambda key, data, content_type="": False)
+        assert se.keep(dict(CASE)) is None
+
+
+class TestTheCheck:
+    """Nothing a model says is used unchecked."""
+
+    def test_held_and_unissued_that_are_the_count_and_a_total_that_gives_the_percent(self):
+        assert se.check(_answer(), _record()) == {"kind": "split", "held": 16_852_372, "unissued": 1_893_483,
+                                                  "stated_total": 45_088_610}
+
+    def test_a_split_without_a_stated_total_stands_on_its_quotes(self):
+        assert se.check(_answer(stated_total=None, quote_total=None), _record()) == {
+            "kind": "split", "held": 16_852_372, "unissued": 1_893_483}
+
+    @pytest.mark.parametrize("over", [
+        {"held": 16_852_373},                                         # one share off the cover's count
+        {"held": None}, {"unissued": None}, {"unissued": 0},
+        {"held": 18_745_856, "unissued": -1},
+        {"quote_unissued": "1,893,483 shares issuable upon conversion of the Notes"},       # not verbatim
+        {"quote_unissued": "currently issuable upon conversion of the Notes held by REA"},  # verbatim, without the number
+        {"quote_held": "shares of Common Stock held by REA"},
+        {"quote_held": None},
+        {"stated_total": 53_581_878},                                 # not in the quote
+        {"stated_total": 45_088_610, "quote_total": HELD},
+        {"other_class": True},                                        # item 176's field
+        {"counts_unissued": "unclear"},
+    ])
+    def test_an_answer_that_fails_is_no_answer(self, over):
+        assert se.check(_answer(**over), _record()) is None
+
+    def test_quoted_numbers_that_do_not_add_up_to_the_cover_fail(self):
+        # every number stands in its quote — but the cover reports one share more
+        assert se.check(_answer(stated_total=None, quote_total=None), _record(aggregate=18_745_856)) is None
+
+    def test_a_total_that_does_not_give_the_filed_percent_fails(self):
+        text = TEXT.replace("45,088,610", "46,982,093")               # the total with the notes already in it
+        answer = _answer(stated_total=46_982_093, quote_total=TOTAL.replace("45,088,610", "46,982,093"))
+        assert se.check(answer, _record(text=text)) is None
+
+    def test_a_number_is_not_found_inside_a_longer_one(self):
+        text = TEXT.replace("1,893,483", "11,893,483")
+        assert se.check(_answer(quote_unissued=NOTES.replace("1,893,483", "11,893,483")), _record(text=text)) is None
+
+    def test_held_may_be_stated_in_the_same_sentence_as_the_unissued(self):
+        both = f"{HELD} and {NOTES}"
+        assert se.check(_answer(quote_held=None, quote_unissued=both), _record())["kind"] == "split"
+
+    def test_a_count_wholly_unissued_needs_no_quote_for_what_is_held(self):
+        text = "Consists of 3,703,703 shares of Class A Common Stock issuable upon exercise of warrants."
+        answer = _answer(held=0, unissued=3_703_703, stated_total=None, quote_held=None, quote_total=None, quote_unissued=text)
+        assert se.check(answer, _record(text=text, aggregate=3_703_703, percent=4.7)) == {
+            "kind": "split", "held": 0, "unissued": 3_703_703}
+
+    CAP = "The warrants are subject to a 9.99% beneficial ownership limitation."
+
+    def test_a_capped_percent_is_known_as_capped(self):
+        record = _record(text=f"{TEXT} {self.CAP}")
+        assert se.check(_answer(capped=True, quote_reason=self.CAP), record) == {
+            "kind": "capped", "held": 16_852_372, "unissued": 1_893_483}
+        assert se.check(_answer(capped=True, quote_reason="a 9.99% blocker applies"), record) is None
+
+    BOILERPLATE = "presuming that all warrants, if any, held by the reporting person were exercised, which it does not hold"
+
+    def test_words_that_were_not_about_the_count_make_it_plain(self):
+        record = _record(text=self.BOILERPLATE)
+        no = {"counts_unissued": "no", "held": None, "unissued": None, "stated_total": None, "quote_held": None,
+              "quote_unissued": None, "quote_total": None, "quote_reason": self.BOILERPLATE}
+        assert se.check(_answer(**no), record) == {"kind": "plain"}
+        assert se.check(_answer(**{**no, "quote_reason": "the reporting person holds no warrants"}), record) is None
+        assert se.check(_answer(**{**no, "quote_reason": None}), record) is None
+        assert se.check(_answer(**{**no, "capped": True}), record) is None
+        assert se.check(_answer(**{**no, "unissued": 5}), record) is None
+
+    def test_a_plain_count_whose_stated_total_gives_the_percent(self):
+        total = "based on 46,982,093 shares outstanding"
+        record = _record(text=f"{self.BOILERPLATE}; {total}")
+        no = {"counts_unissued": "no", "held": None, "unissued": None, "quote_held": None, "quote_unissued": None,
+              "quote_reason": self.BOILERPLATE, "quote_total": total}
+        assert se.check(_answer(**no, stated_total=46_982_093), record) == {"kind": "plain", "stated_total": 46_982_093}
+        assert se.check(_answer(**no, stated_total=46_982_09), record) is None
+
+
+class TestTheVerdict:
+    def test_the_newest_usable_answer_is_checked_against_the_statement_as_read(self):
+        record = _record([_answer(held=1), _answer()])
+        assert se.verdict_for(record, 18_745_855, 39.9)["kind"] == "split"
+        assert se.verdict_for(record, 18_745_855, 38.0) is None       # the record is of other numbers
+        assert se.verdict_for(record, 18_000_000, 39.9) is None
+        assert se.verdict_for(_record(), 18_745_855, 39.9) is None and se.verdict_for(None, 1, 1.0) is None
+
+    def test_an_answer_of_a_lesser_model_or_an_older_prompt_is_not_used(self, monkeypatch):
+        record = _record([_answer()])
+        record["answers"][0]["model"] = "claude-haiku-5-5"
+        assert se.verdict_for(record, 18_745_855, 39.9) is None
+        record["answers"][0].update(model="claude-fable-5-2", prompt_version=se.PROMPT_VERSION - 1)
+        assert se.verdict_for(record, 18_745_855, 39.9) is None
+
+
+def _reply(**over):
+    return {**_answer(**over), "model": "claude-fable-5-2", "input_tokens": 900, "output_tokens": 120}
+
+
+class TestAsking:
+    def test_the_model_is_asked_through_the_one_door_with_its_own_schema_and_longest_answer(self, bucket, monkeypatch):
+        sent = []
+        monkeypatch.setattr(footnote_model, "ask", lambda case, model, prompt=None, **kw: sent.append((case, model, prompt, kw)) or _reply())
+        record = se.keep(dict(CASE))
+        out = se.ask(record)
+        [(case, model, prompt, kw)] = sent
+        assert prompt == se.PROMPT and kw == {"schema": se.Answer, "max_tokens": se.MAX_TOKENS}
+        assert "Reported number of shares: 18,745,855" in case and "Reported percent of class: 39.9" in case and TEXT in case
+        assert out == {"asked": 1, "kind": "split", "input_tokens": 900, "output_tokens": 120}
+        [stored] = json.loads(bucket[se.key_for(ACC)])["answers"]
+        assert stored["answer"] == _answer() and stored["verdict"]["kind"] == "split" and stored["prompt_version"] == se.PROMPT_VERSION
+
+    def test_an_answer_that_fails_the_check_is_kept_all_the_same(self, bucket, monkeypatch):
+        monkeypatch.setattr(footnote_model, "ask", lambda *a, **k: _reply(held=5))
+        out = se.ask(se.keep(dict(CASE)))
+        assert out["kind"] is None and json.loads(bucket[se.key_for(ACC)])["answers"][0]["verdict"] is None
+
+    def test_nobody_is_asked_twice(self, bucket, monkeypatch):
+        calls = []
+        monkeypatch.setattr(footnote_model, "ask", lambda *a, **k: calls.append(1) or _reply())
+        record = se.keep(dict(CASE))
+        se.ask(record)
+        assert se.ask(record)["asked"] == 0 and len(calls) == 1
+        assert se.ask(record, again=True)["asked"] == 1 and len(record["answers"]) == 2
+
+    def test_a_model_below_the_minimum_is_not_asked(self, bucket, monkeypatch):
+        monkeypatch.setattr(footnote_model, "ask", lambda *a, **k: pytest.fail("asked"))
+        with pytest.raises(footnote_model.Unavailable, match="below the minimum"):
+            se.ask(se.keep(dict(CASE)), model="claude-haiku-5-5")
+
+    def test_an_answer_that_cannot_be_kept_stops(self, bucket, monkeypatch):
+        record = se.keep(dict(CASE))
+        monkeypatch.setattr(footnote_model, "ask", lambda *a, **k: _reply())
+        monkeypatch.setattr(se.objectstore, "put", lambda key, data, content_type="": False)
+        with pytest.raises(footnote_model.Unavailable, match="could not be kept"):
+            se.ask(record)
+
+
+class TestTheManualPass:
+    STATEMENTS = [{"issuer": "Wolfspeed, Inc.", "issuer_cik": "895419", "accession": ACC},
+                  {"issuer": "Wolfspeed, Inc.", "issuer_cik": "895419", "accession": "0001104659-26-000001"},
+                  {"issuer": "Yarrow Bioscience, Inc.", "issuer_cik": "1", "accession": "0001104659-26-000002"}]
+
+    @pytest.fixture
+    def graph(self, monkeypatch):
+        monkeypatch.setattr(se, "statements_in_graph", lambda company=None: [
+            s for s in self.STATEMENTS if not company or company.lower() in s["issuer"].lower()])
+
+    def _case_from(self, statement):
+        if statement["accession"] == "0001104659-26-000001":
+            return None                                               # a plain statement
+        return {**CASE, "accession": statement["accession"], "issuer": statement["issuer"]}
+
+    def test_a_dry_run_asks_nobody_and_keeps_nothing(self, bucket, graph, monkeypatch):
+        monkeypatch.setattr(footnote_model, "ask", lambda *a, **k: pytest.fail("asked"))
+        out = se.read_explanations(dry_run=True, case_from=self._case_from)
+        assert (out["statements"], out["cases"], out["to_ask"], out["asked"]) == (3, 2, 2, 0) and not bucket
+        one = footnote_model.worst_case(se.case_text(_record()), prompt=se.PROMPT, max_tokens=se.MAX_TOKENS)
+        assert abs(out["worst_case"] - 2 * one) < 10                  # the two cases differ by the issuer's name
+        assert 2 * se.MAX_TOKENS < out["worst_case"] < 2 * 6_000      # its own longest answer, not the table reader's 16,000
+
+    def test_every_case_is_kept_and_asked_once(self, bucket, graph, monkeypatch):
+        monkeypatch.setattr(footnote_model, "ask", lambda *a, **k: _reply())
+        out = se.read_explanations(case_from=self._case_from)
+        assert (out["cases"], out["asked"], out["kinds"], out["input_tokens"]) == (2, 2, {"split": 2}, 1800)
+        assert len(bucket) == 2
+        again = se.read_explanations(case_from=self._case_from)
+        assert (again["to_ask"], again["asked"]) == (0, 0) and "answered: split" in again["lines"][0]
+
+    def test_it_stops_at_a_token_limit_and_keeps_what_was_answered(self, bucket, graph, monkeypatch):
+        replies = iter([_reply()])
+
+        def ask(*a, **k):
+            try:
+                return next(replies)
+            except StopIteration:
+                raise footnote_model.OverBudget("the token limit per run would be passed") from None
+        monkeypatch.setattr(footnote_model, "ask", ask)
+        out = se.read_explanations(case_from=self._case_from)
+        assert out["asked"] == 1 and "token limit" in out["stopped"]
+        assert [len(json.loads(v)["answers"]) for v in bucket.values()] == [1, 0]     # the second case is kept, unanswered
+
+    def test_one_company_and_a_limit(self, bucket, graph, monkeypatch):
+        monkeypatch.setattr(footnote_model, "ask", lambda *a, **k: _reply())
+        assert se.read_explanations(company="yarrow", case_from=self._case_from)["cases"] == 1
+        assert se.read_explanations(limit=1, dry_run=True, case_from=self._case_from)["cases"] == 1
+
+    def test_a_case_that_cannot_be_kept_stops_before_anybody_is_asked(self, bucket, graph, monkeypatch):
+        monkeypatch.setattr(footnote_model, "ask", lambda *a, **k: pytest.fail("asked"))
+        monkeypatch.setattr(se.objectstore, "put", lambda key, data, content_type="": False)
+        assert "could not be kept" in se.read_explanations(case_from=self._case_from)["stopped"]

@@ -149,6 +149,9 @@ class _Statement:
     own_conversion: bool = False
     #: the explanation speaks of shares still to be issued (warrants, notes, a blocker)
     unissued: bool = False
+    #: of the count, the shares still to be issued — where a checked reading of the
+    #: explanation says so and no cap limits the percent (findings item 253)
+    unissued_count: int | None = None
     #: the statement writes the total its percent is of (not worked back from count and percent)
     total_stated: bool = False
     voting_shares: int | None = None
@@ -203,6 +206,26 @@ def _filer_of(raw: dict, company_cik: str) -> dict | None:
             "primary_url": primary_url, "xml": xml, "person": person if xml else None}
 
 
+def _read_explanation(st: "_Statement", xml: dict, person: dict, inv: dict) -> None:
+    """What the explanation of a held-back statement says its count is made
+    of, as a model read it and `statement_explanations.check` let stand
+    (findings item 253) — from the bucket; nobody is asked here. The case is
+    kept there for the manual pass. Without a checked answer nothing changes:
+    the statement stays as filed."""
+    from app.scraper import statement_explanations
+    record = statement_explanations.keep(statement_explanations.case_of(xml, person, inv.get("accession")))
+    verdict = statement_explanations.verdict_for(record, person.get("aggregate"), person.get("percent"))
+    if not verdict:
+        return
+    if verdict["kind"] == statement_explanations.PLAIN and not st.own_conversion:
+        # the words were not about this count (boilerplate, shares already issued)
+        log.info("SEC EDGAR: %r's count holds no unissued share, by its explanation as read and checked",
+                 inv.get("investor_name"))
+        st.unissued = False
+    elif verdict["kind"] == statement_explanations.SPLIT and st.shares == verdict["held"] + verdict["unissued"]:
+        st.unissued_count = verdict["unissued"]
+
+
 def _read_structured(inv: dict, company_name: str, company_cik: str, known_names: list[str]) -> "_Statement | None":
     """A structured schedule (the XML filed since December 2024) read from its
     named fields; None when it is about another issuer."""
@@ -243,6 +266,8 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
     st.unissued = sec_13dg_text.counts_unissued_shares(explained)
     st.total_stated = sec_13dg_text.states_total_of(xml.get("comment_text"), person.get("aggregate"),
                                                        person.get("percent"))
+    if st.unissued or st.own_conversion:
+        _read_explanation(st, xml, person, inv)
     st.voting_shares = sec_13dg_xml._shares_voted(person.get("aggregate"), st.voting)
     st.is_individual = sec_13dg_text._individual_by_code(person.get("type_code"))
     st.group_members = [{"name": sec_13dg_text.shown_member_name(_member_name(o), o.get("type_code")),
@@ -469,6 +494,7 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         "shares_outstanding": st.shares_total,
         "own_conversion": st.own_conversion,
         "unissued_shares": st.unissued,
+        "unissued_count": st.unissued_count,
         "total_stated": st.total_stated,
         # The day the count and the percentage were as stated (the
         # cover's date of event) — what they are "as of".
@@ -932,6 +958,30 @@ def _another_measure(f: dict, plain: list[dict], count_on, lettered: bool) -> bo
     return _gap(_total_range(f), (min(known), max(known))) > _OTHER_TOTAL_GAP
 
 
+def _on_own_basis(f: dict, day: str, total: int, by_issuer: bool) -> tuple[float, int] | None:
+    """A statement whose count holds a KNOWN number of shares still to be
+    issued, against the class's newest total: (percent, its denominator) — the
+    count over the class plus this holder's own unissued shares, as Rule
+    13d-3(d)(1) has the holder compute it. None where it stays as filed: the
+    split is not known (`unissued_count`, findings item 253), the statement
+    is not older than the total, or its own class total — worked back from
+    what it filed — is so far from the newest that a split or a new class
+    stands between them.
+
+    Renesas on Wolfspeed: 18,745,855 = 16,852,372 held + 1,893,483 on its
+    notes, 39.9 % of 45,088,610 + 1,893,483; against 53,581,878 it is
+    18,745,855 / 55,475,361 = 33.8 % — as filed it stood at 39.9 % for good,
+    and divided by the class alone it would have been 35.0 %."""
+    unissued, count, pct = f.get("unissued_count"), f.get("shares"), f.get("stake_percent")
+    if not unissued or not count or not pct or unissued > count:
+        return None
+    own_day = _as_of(f) if by_issuer else (f.get("file_date") or "")
+    own_class = count / pct * 100 - unissued          # the class total its own percent is of
+    if own_day >= day or own_class <= 0 or max(total, own_class) / min(total, own_class) > _DENOMINATOR_DRIFT:
+        return None
+    return sec_13dg_text._pct_of(count, total + unissued), total + unissued
+
+
 def _restate_against_newest_denominator(filings: list[dict], count_at=None) -> None:
     """Re-divide each holder's count by the newest total its class has.
 
@@ -1010,11 +1060,15 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None) -> N
         k = _class_key(f.get("share_class"))
         if k not in newest or f.get("until") or f.get("stake_percent") is None or not f.get("shares"):
             continue
-        if f.get("own_conversion") or f.get("unissued_shares"):
-            log.info("SEC EDGAR: %r's %s%% counts shares still to be issued; not restating",
-                     f.get("investor_name"), f.get("stake_percent"))
-            continue
         day, total = newest[k]
+        if f.get("own_conversion") or f.get("unissued_shares"):
+            on_own_basis = _on_own_basis(f, day, total, k in by_issuer)
+            if on_own_basis:
+                changes.append((f, *on_own_basis, day))
+            else:
+                log.info("SEC EDGAR: %r's %s%% counts shares still to be issued; not restating",
+                         f.get("investor_name"), f.get("stake_percent"))
+            continue
         old = f.get("shares_outstanding")
         # the issuer's count is of a day; a statement's total is known by its filing only
         own_day = _as_of(f) if k in by_issuer else (f.get("file_date") or "")

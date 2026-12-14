@@ -3,6 +3,8 @@ newest denominator.
 
 Part of test_sec_edgar.py until 2026-11-25, when sec_edgar.py was split into modules."""
 
+import json
+
 import pytest
 
 from tests.scraper.sec_statement_fakes import _fixture, _serve
@@ -1297,6 +1299,134 @@ class TestTheGuardReadsTheWholeExplanation:
     def test_a_reading_without_the_explanation_falls_back_to_the_comment(self):
         st = self._read(comment_text=self.WARRANTS)
         assert st.unissued is True
+
+
+class TestTheExplanationAsReadAndChecked:
+    """Findings item 253: where a model read the explanation and the check let
+    its answer stand, the reader knows what the count is made of."""
+    HELD = "Item 9 is based on (i) 16,852,372 shares of Common Stock held by REA"
+    NOTES = "(ii) 1,893,483 shares of Common Stock currently issuable upon conversion of the Notes held by REA"
+    TEXT = f"{HELD} and {NOTES}."
+    ACC = "0000703361-26-000012"
+
+    def _read(self, monkeypatch, answer=None, text=None, aggregate=18_745_855):
+        from app.scraper import sec_13dg
+        from app.scraper import statement_explanations as se
+        text = text or self.TEXT
+        store = {}
+        monkeypatch.setattr(se.objectstore, "enabled", lambda: True)
+        monkeypatch.setattr(se.objectstore, "get", lambda key: store.get(key))
+        monkeypatch.setattr(se.objectstore, "put", lambda key, data, content_type="": store.__setitem__(key, data) or True)
+        monkeypatch.setattr(se, "_kept", {})
+        person = {"name": "Renesas Electronics America Inc.", "cik": None, "sole_voting": aggregate, "shared_voting": 0,
+                  "sole_dispositive": aggregate, "shared_dispositive": 0, "aggregate": aggregate, "percent": 39.9,
+                  "type_code": "CO"}
+        xml = {"issuer_cik": "0000895419", "issuer_name": "Wolfspeed, Inc.", "issuer_cusip": None,
+               "class_title": "Common Stock", "event_date": "2026-05-01", "persons": [person], "signatures": [],
+               "schedule": "13G", "raw_text": "", "final_report": None, "comment_text": "", "explained_text": text}
+        if answer:
+            case = se.case_of(xml, person, self.ACC)
+            store[se.key_for(self.ACC)] = json.dumps({"v": se.RECORD_VERSION, **case, "answers": [
+                {"model": "claude-fable-5-2", "prompt_version": se.PROMPT_VERSION, "answer": answer}]}).encode()
+        inv = {"investor_name": person["name"], "investor_cik": "0000703361", "xml": xml, "person": person,
+               "form_type": "SCHEDULE 13G/A", "file_date": "2026-05-11", "accession": self.ACC}
+        return sec_13dg._read_structured(inv, "Wolfspeed, Inc.", "0000895419", ["Wolfspeed, Inc."]), store
+
+    def _answer(self, **over):
+        return {"counts_unissued": "yes", "held": 16_852_372, "unissued": 1_893_483, "capped": False, "other_class": False,
+                "stated_total": None, "quote_held": self.HELD, "quote_unissued": self.NOTES, "quote_total": None,
+                "quote_reason": None, **over}
+
+    def test_unasked_the_statement_is_held_back_and_its_case_kept(self, monkeypatch):
+        st, store = self._read(monkeypatch)
+        assert (st.unissued, st.unissued_count) == (True, None)
+        [record] = [json.loads(v) for v in store.values()]
+        assert record["text"] == self.TEXT and record["aggregate"] == 18_745_855 and record["answers"] == []
+
+    def test_a_checked_split_gives_the_unissued_count(self, monkeypatch):
+        st, _ = self._read(monkeypatch, self._answer())
+        assert (st.unissued, st.unissued_count) == (True, 1_893_483)
+
+    def test_a_split_of_the_cover_is_not_one_of_a_count_read_otherwise(self, monkeypatch):
+        # a member of a bloc is written with the shares it can dispose of alone, not the bloc's aggregate
+        from app.scraper import sec_13dg_xml
+        monkeypatch.setattr(sec_13dg_xml, "_shares_held", lambda *a, **k: 16_852_372)
+        st, _ = self._read(monkeypatch, self._answer())
+        assert (st.shares, st.unissued, st.unissued_count) == (16_852_372, True, None)
+
+    def test_an_answer_that_fails_the_check_changes_nothing(self, monkeypatch):
+        st, _ = self._read(monkeypatch, self._answer(held=16_852_000))
+        assert (st.unissued, st.unissued_count) == (True, None)
+
+    def test_a_capped_percent_stays_as_filed(self, monkeypatch):
+        cap = "The Notes are subject to a 39.9% beneficial ownership limitation."
+        st, _ = self._read(monkeypatch, self._answer(capped=True, quote_reason=cap), text=f"{self.TEXT} {cap}")
+        assert (st.unissued, st.unissued_count) == (True, None)
+
+    BOILERPLATE = "presuming that all warrants, if any, held by the reporting person were exercised, of which it holds none"
+
+    def test_words_that_were_not_about_the_count_lift_the_guard(self, monkeypatch):
+        no = self._answer(counts_unissued="no", held=None, unissued=None, quote_held=None, quote_unissued=None,
+                          quote_reason=self.BOILERPLATE)
+        st, _ = self._read(monkeypatch, no, text=self.BOILERPLATE)
+        assert (st.unissued, st.unissued_count) == (False, None)
+
+    def test_a_percent_that_is_on_the_filers_own_basis_stays_held_back_whatever_is_said(self, monkeypatch):
+        # item 169's arithmetic guard is not the words' to lift
+        text = ("dividing 18,745,855 by 45,088,610 shares outstanding as increased by the shares issuable upon conversion "
+                "of the Notes held, if any")
+        no = self._answer(counts_unissued="no", held=None, unissued=None, quote_held=None, quote_unissued=None, quote_reason=text)
+        st, _ = self._read(monkeypatch, no, text=text)
+        assert st.own_conversion is True and st.unissued is True
+
+    def test_a_plain_statement_keeps_no_case(self, monkeypatch):
+        st, store = self._read(monkeypatch, text="Rows 5 through 9 are incorporated by reference.")
+        assert st.unissued is False and store == {}
+
+
+class TestRestatedOnItsOwnBasis:
+    """Findings item 253: a count with a KNOWN number of shares still to be
+    issued is divided by the class's newest total plus those shares."""
+
+    def _filings(self, **renesas):
+        f = lambda name, day, pct, shares, total, **more: {                     # noqa: E731
+            "investor_name": name, "file_date": day, "stake_percent": pct, "shares": shares, "shares_outstanding": total,
+            "share_class": "Common Stock", "form_type": "SCHEDULE 13G", "total_stated": True, **more}
+        return [f("Citadel Securities GP LLC", "2026-11-16", 5.5, 2_947_003, 53_581_878),
+                f("Renesas Electronics America Inc.", "2026-05-11", 39.9, 18_745_855, 46_982_093,
+                  **{"unissued_shares": True, "unissued_count": 1_893_483, "total_stated": False, **renesas})]
+
+    def _restate(self, filings):
+        from app.scraper import sec_13dg
+        sec_13dg._restate_against_newest_denominator(filings)
+        return filings[1]
+
+    def test_the_count_over_the_newest_total_plus_its_own_unissued_shares(self):
+        r = self._restate(self._filings())
+        assert r["stake_percent"] == pytest.approx(18_745_855 / (53_581_878 + 1_893_483) * 100, abs=0.001)   # 33.79
+        assert (r["filed_stake_percent"], r["shares_outstanding"], r["denominator_date"]) == (39.9, 55_475_361, "2026-11-16")
+        assert r["shares"] == 18_745_855
+
+    def test_without_a_known_split_it_stays_as_filed(self):
+        r = self._restate(self._filings(unissued_count=None))
+        assert (r["stake_percent"], r["denominator_date"], r["shares_outstanding"]) == (39.9, None, 46_982_093)
+
+    def test_it_still_gives_no_total_to_the_others(self):
+        filings = self._filings()
+        filings[0].update(file_date="2026-03-01")                    # Renesas's is now the newest statement
+        self._restate(filings)
+        assert (filings[0]["stake_percent"], filings[0]["denominator_date"]) == (5.5, None)
+        assert filings[1]["stake_percent"] == 39.9                   # and nothing newer to divide it by
+
+    def test_not_across_a_split(self):
+        filings = self._filings(unissued_count=18_934_830)
+        filings[1].update(shares=187_458_550, shares_outstanding=469_820_930)    # a statement of before a 1-for-10 reverse split
+        r = self._restate(filings)
+        assert (r["stake_percent"], r["denominator_date"]) == (39.9, None)
+
+    def test_a_count_that_cannot_hold_that_many_unissued_shares_stays(self):
+        r = self._restate(self._filings(unissued_count=20_000_000))
+        assert (r["stake_percent"], r["denominator_date"]) == (39.9, None)
 
 
 class TestStatementsReadInTwoCalls:
