@@ -694,6 +694,41 @@ def _dissolution_closed(session, owner_label: str, owner_id: str, owned_id: str,
 FINAL_REPORT = "final_report"
 
 
+def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: dict):
+    """Write one holding read on the FILER's side (`sec_holdings.fetch_filer_holdings`).
+
+    The one place those rows are written from. Two runners wrote them, each with
+    its own list of arguments, and a field the reader gained reached one or
+    neither: the bloc's voting power, the filing type, the share class and the
+    counts each went missing from one of them (findings items 98, 157, 176,
+    191), and the held shares from both — `r.held_shares` is this statement's
+    or none, so a holder scraped after its issuer took them off the edge again
+    (findings item 261)."""
+    return _upsert_owns_sec(
+        owner_id=owner_id, owned_id=owned_id, source_id=source_id,
+        read_from=holding.get("read_from"),  # XML `field` or old cover `form` (item 44)
+        ownership_type=holding.get("ownership_type", "unknown"),   # the row's own (item 191)
+        file_date=holding.get("file_date"),
+        stake_percent=holding.get("stake_percent"), source_url=holding.get("source_url"),
+        # the bloc a group member votes within (item 98)
+        voting_power_pct=holding.get("voting_power_pct"),
+        # Set when a later amendment reported 0 %: history, not a live position
+        until=holding.get("until"),
+        share_class=holding.get("share_class"),     # the class the percentage is of (item 157)
+        # the count behind the percentage and its total (item 176)
+        shares=holding.get("shares"), shares_outstanding=holding.get("shares_outstanding"),
+        # the issued shares among the count, where the statement says (items 253, 261)
+        held_shares=holding.get("held_shares"), held_percent=holding.get("held_percent"),
+        # one statement read on the filer side: an issuer-side restatement of
+        # the same count stays (findings item 208)
+        filed_figure_only=True,
+        filing_type=holding.get("filing_type"), event_date=holding.get("event_date"),
+        since_date=holding.get("since"), since_basis=holding.get("since_basis"),
+        final_report=holding.get("final_report"),     # the filer's last report (item 35)
+        co_filers=holding.get("co_filers"),           # a joint 13G's other reporting persons (item 241)
+    )
+
+
 def _kept_held(owner_label: str, owner_id: str, owned_id: str, source_id: str,
                source_url: str | None, shares, held_shares) -> float | None:
     """The `held_percent` the open edge carries for THIS statement, count and

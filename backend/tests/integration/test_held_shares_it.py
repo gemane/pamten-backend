@@ -88,3 +88,20 @@ def test_the_profile_shows_the_filed_percent_and_adds_up_what_is_held(it_db):
     assert (own["disclosed_pct"], own["exceeds_100"]) == (104.9, True)                 # as filed
     held = own["views"]["ownership"]
     assert (held["disclosed_pct"], held["exceeds_100"], held["held_owners"]) == (96.4516, False, 1)
+
+
+def test_the_holders_own_scrape_writes_them_and_does_not_take_the_issuers_off(it_db):
+    """Findings item 261: a holding written by the holder's scrape alone had no
+    held shares, and one written after its issuer's lost them."""
+    from app.scraper.sec_writer import upsert_filer_holding
+    _seed(it_db)
+    holding = {"ownership_type": "controlling", "file_date": "2026-05-11", "stake_percent": 39.9, "shares": 18_745_855,
+               "share_class": "Common Stock", "filing_type": "13G/A", "source_url": URL,
+               "held_shares": 16_852_372, "held_percent": 37.3761}
+    upsert_filer_holding(REA, WOLF, SID, holding)                 # nobody scraped the issuer
+    e = _edge(it_db)
+    assert (e["held"], e["held_pct"]) == (16_852_372, 37.3761)
+    _write(held_shares=16_852_372, held_percent=31.4516)          # the issuer's scrape: against the newest total
+    upsert_filer_holding(REA, WOLF, SID, holding)                 # … and the holder's again
+    e = _edge(it_db)
+    assert (e["held"], e["held_pct"]) == (16_852_372, 31.4516)
