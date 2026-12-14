@@ -1,0 +1,389 @@
+"""What a Schedule 13D/G's own words say its share count is made of (findings
+item 253) — read by a model, checked here, used by the 13D/G reader.
+
+A holder's count may hold shares that do not exist yet: warrants, options,
+convertible notes, behind a cap ("blocker") or not. The reader knows such a
+statement only by its words (`sec_13dg_text.counts_unissued_shares`, a broad
+guard on purpose, findings items 248 and 256) and then leaves it as filed:
+its count must not be divided by a class total that does not include those
+shares. The guard cannot say more — not that the words were boilerplate ("if
+any"), not how many of the shares are held and how many are still to be
+issued. The explanation says both, in prose.
+
+- `keep` — the explanation of every statement the guard holds back goes to the
+  bucket (`footnotes/explanations/<accession>.json`), asked about or not.
+- `read_explanations` (`manage.py statement-explanations`, manual, spends
+  tokens) asks the model about each — through `footnote_model.ask`, so under
+  the one token budget — and stores the answer in the record.
+- `check` — nothing the model says is used unchecked: every number it names
+  must stand in a sentence it quotes verbatim from the explanation, held +
+  unissued must BE the cover's count, and a total it names must give the
+  filed percent.
+- `verdict_for` — what the reader may do (`sec_13dg._read_structured`):
+  ``plain`` (the count holds no unissued share: restated like any other),
+  ``split`` (held + unissued, no cap: recalculated on its own basis, the
+  count over the class total plus its own unissued shares), ``capped`` (the
+  percent is a cap: as filed). No answer, an unclear one, another class to
+  convert (item 176's field) or a failed check: as filed, as before.
+
+No model is asked in a scrape or a rebuild; the answers are in the bucket and
+survive both.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from datetime import datetime, timezone
+from typing import Literal
+
+from pydantic import BaseModel
+
+from app import objectstore
+from app.config import settings
+
+log = logging.getLogger(__name__)
+
+PREFIX = "footnotes/explanations/"
+RECORD_VERSION = 1
+#: a changed prompt asks again: an answer is of the prompt it was given
+PROMPT_VERSION = 1
+#: the longest answer: six fields and four quoted sentences
+MAX_TOKENS = 2_000
+#: the longest explanation sent (the longest seen: 10,500 characters)
+TEXT_MAX = 16_000
+#: a percent recomputed from the quoted numbers may differ from the filed one by rounding
+PCT_TOLERANCE = 0.1
+
+PLAIN, SPLIT, CAPPED = "plain", "split", "capped"
+
+PROMPT = """\
+You read the explanatory text of one Schedule 13D or 13G filed with the SEC. On its cover the \
+reporting person states a number of shares beneficially owned and a percent of the class. Under \
+SEC Rule 13d-3 that number may include shares that do not exist yet: shares the person can acquire \
+within 60 days by exercising warrants or options or converting notes or preferred stock. Decide \
+what the reported number is made of, from the text only.
+
+You are given the reporting person, the class, the reported number, the reported percent and the text.
+
+Answer with:
+- counts_unissued: "yes" when the reported number includes shares of THIS class that are not yet \
+issued (issuable on exercise of warrants, pre-funded warrants or options, or on conversion of \
+notes or preferred stock). "no" when the text shows it does not: the text only says such \
+securities are excluded, or speaks of them hypothetically ("if any"), or the shares were already \
+issued on an exercise, or the right is to acquire EXISTING shares from somebody else. "unclear" \
+when the text does not let you decide.
+- held: the number of issued, outstanding shares of this class within the reported number; \
+unissued: the number of not-yet-issued shares within it. Give both only when the text states them \
+(or states one and the other follows by subtracting from the reported number) and they add up \
+exactly to the reported number. Otherwise null. Never estimate.
+- capped: true when the reported percent or number is limited by a beneficial ownership \
+limitation ("blocker", e.g. 4.99 %, 9.99 %, 19.99 %), so that it is what the cap allows and not \
+everything the person could acquire.
+- other_class: true when the reported number includes shares issuable on conversion or exchange \
+of ANOTHER class of the issuer's stock or of partnership units (Class B into Class A, OpCo units).
+- stated_total: the number of shares of this class the text says are outstanding and the percent \
+is based on, without the person's own unissued shares; null when it states none.
+- quote_held, quote_unissued, quote_total: for each number you give, one sentence or clause of \
+the text that states it, copied character for character. quote_reason: for "no", the passage \
+that shows the count holds no unissued share; when capped, the passage that states the cap.
+
+Copy quotes exactly; do not correct or shorten inside a quote. If unsure, answer "unclear" with nulls.
+"""
+
+
+class Answer(BaseModel):
+    counts_unissued: Literal["yes", "no", "unclear"]
+    held: int | None
+    unissued: int | None
+    capped: bool
+    other_class: bool
+    stated_total: int | None
+    quote_held: str | None
+    quote_unissued: str | None
+    quote_total: str | None
+    quote_reason: str | None
+
+
+# ── the record ────────────────────────────────────────────────────────────────
+
+_ACCESSION = re.compile(r"^(\d{10})-?(\d{2})-?(\d{6})$")
+_SENTENCE = re.compile(r"(?<=[.;:])\s+")
+
+
+def key_for(accession: str | None) -> str | None:
+    m = _ACCESSION.match((accession or "").strip())
+    return f"{PREFIX}{m.group(1)}-{m.group(2)}-{m.group(3)}.json" if m else None
+
+
+def _squash(text: str | None) -> str:
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def explanation_of(text: str | None) -> str:
+    """The explanation as it is sent: every sentence once (a joint statement
+    repeats its footnote for each reporting person), in the order written."""
+    seen, out = set(), []
+    for sentence in _SENTENCE.split(_squash(text)):
+        if sentence and sentence not in seen:
+            seen.add(sentence)
+            out.append(sentence)
+    return " ".join(out)[:TEXT_MAX]
+
+
+def case_of(xml: dict, person: dict, accession: str | None) -> dict | None:
+    """The case a statement is, when its words speak of shares still to be
+    issued: {accession, issuer, issuer_cik, holder, share_class, aggregate,
+    percent, text}; None for a statement the guard lets through, or one
+    without a count and a percent to hold an answer against."""
+    from app.scraper import sec_13dg_text
+    explained = xml.get("explained_text") or xml.get("comment_text")
+    aggregate, percent = person.get("aggregate"), person.get("percent")
+    if not key_for(accession) or not aggregate or not percent:
+        return None
+    if not (sec_13dg_text.counts_unissued_shares(explained)
+            or sec_13dg_text.assumes_own_conversion(explained, aggregate, percent)):
+        return None
+    return {"accession": accession, "issuer": xml.get("issuer_name"), "issuer_cik": xml.get("issuer_cik"),
+            "holder": person.get("name"), "share_class": xml.get("class_title"),
+            "aggregate": int(aggregate), "percent": float(percent), "text": explanation_of(explained)}
+
+
+def load(accession: str | None) -> dict | None:
+    key = key_for(accession)
+    data = objectstore.get(key) if key else None
+    if not data:
+        return None
+    try:
+        record = json.loads(data)
+    except ValueError:
+        log.warning("statement explanations: %s is not JSON", key)
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def save(record: dict) -> bool:
+    key = key_for(record.get("accession"))
+    return bool(key) and objectstore.put(key, json.dumps(record, ensure_ascii=False).encode(), "application/json")
+
+
+_kept: dict[str, dict | None] = {}
+
+
+def keep(case: dict | None) -> dict | None:
+    """Keep a case in the bucket — every statement the guard holds back,
+    whether or not a model will ever be asked — and return its record with
+    the answers given so far. Read once per statement and process. Best
+    effort: None when the store is off or did not answer."""
+    if not case or not objectstore.enabled():
+        return None
+    key = key_for(case["accession"])
+    if key in _kept:
+        return _kept[key]
+    record = load(case["accession"])
+    same = record and record.get("v") == RECORD_VERSION and all(record.get(k) == case[k] for k in ("aggregate", "percent", "text"))
+    if not same:
+        record = {"v": RECORD_VERSION, **case, "kept_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                  # what a model said about it, newest last; `check` holds each against the case as it is now
+                  "answers": (record or {}).get("answers") or []}
+        if not save(record):
+            record = None
+    _kept[key] = record
+    return record
+
+
+def case_text(record: dict) -> str:
+    return (f"Issuer: {record.get('issuer')}\nReporting person: {record.get('holder')}\n"
+            f"Class: {record.get('share_class')}\nReported number of shares: {record['aggregate']:,}\n"
+            f"Reported percent of class: {record['percent']}\n\nText:\n{record['text']}")
+
+
+# ── the check ─────────────────────────────────────────────────────────────────
+
+def _says(quote: str | None, text: str, *numbers: int) -> bool:
+    """Is the quote verbatim in the text, and does it state each number
+    (written with or without thousands separators)?"""
+    quote = _squash(quote)
+    if len(quote) < 12 or quote not in text:
+        return False
+    digits = re.sub(r"(?<=\d),(?=\d{3})", "", quote)
+    return all(re.search(rf"(?<![\d.]){n}(?![\d.]*\d)", digits) for n in numbers)
+
+
+def _gives(count: int, total: int, percent: float) -> bool:
+    return total > 0 and abs(count / total * 100 - percent) <= max(PCT_TOLERANCE, 0.01 * percent)
+
+
+def check(answer: dict, record: dict) -> dict | None:
+    """What a model's answer lets the reader do, or None (as filed):
+    {"kind": PLAIN} | {"kind": SPLIT | CAPPED, "held", "unissued"}, with
+    "stated_total" where the text states one that gives the filed percent."""
+    text, count, percent = _squash(record.get("text")), record["aggregate"], record["percent"]
+    if answer.get("other_class") or answer.get("counts_unissued") not in ("yes", "no"):
+        return None
+    total = answer.get("stated_total")
+    if answer["counts_unissued"] == "no":
+        if answer.get("capped") or answer.get("held") not in (None, count) or answer.get("unissued"):
+            return None
+        if not _says(answer.get("quote_reason"), text):
+            return None
+        if total and not (_says(answer.get("quote_total"), text, total) and _gives(count, total, percent)):
+            return None                     # it names a total the count is not the filed percent of
+        return {"kind": PLAIN, **({"stated_total": total} if total else {})}
+    held, unissued = answer.get("held"), answer.get("unissued")
+    if held is None or not unissued or held < 0 or unissued < 0 or held + unissued != count:
+        return None
+    if not _says(answer.get("quote_unissued"), text, unissued):
+        return None
+    if held and not (_says(answer.get("quote_held"), text, held) or _says(answer.get("quote_unissued"), text, held)):
+        return None
+    out = {"held": held, "unissued": unissued}
+    if answer.get("capped"):
+        return {"kind": CAPPED, **out} if _says(answer.get("quote_reason"), text) else None
+    if total:
+        # Rule 13d-3(d)(1): the percent is of the class plus the holder's own unissued shares
+        if not (_says(answer.get("quote_total"), text, total) and _gives(count, total + unissued, percent)):
+            return None
+        out["stated_total"] = total
+    return {"kind": SPLIT, **out}
+
+
+def _usable(answer: dict) -> bool:
+    from app.scraper.proxy_footnotes import meets_minimum
+    return answer.get("prompt_version") == PROMPT_VERSION and meets_minimum(answer.get("model"))
+
+
+def answer_for(record: dict | None) -> dict | None:
+    """The newest answer to the current prompt by a model that meets the minimum."""
+    for answer in reversed((record or {}).get("answers") or []):
+        if _usable(answer):
+            return answer
+    return None
+
+
+def verdict_for(record: dict | None, aggregate, percent) -> dict | None:
+    """The checked verdict for a statement as the reader reads it now — None
+    when nobody was asked, or the record is of other numbers."""
+    answer = answer_for(record)
+    if not answer or record.get("aggregate") != aggregate or record.get("percent") != percent:
+        return None
+    return check(answer["answer"], record)
+
+
+# ── asking (manage.py statement-explanations) ─────────────────────────────────
+
+def _asked(record: dict, model: str) -> bool:
+    from app.scraper.proxy_footnotes import model_rank
+    return any(a.get("prompt_version") == PROMPT_VERSION and model_rank(a.get("model")) == model_rank(model)
+               for a in record.get("answers") or [])
+
+
+def ask(record: dict, model: str | None = None, by: str = "operator", again: bool = False) -> dict:
+    """Ask the model about one case and keep its answer in the record.
+    Returns {"asked", "kind", "input_tokens", "output_tokens"}. Raises
+    `footnote_model.Unavailable` when the model cannot be asked."""
+    from app.scraper import footnote_model
+    from app.scraper.proxy_footnotes import meets_minimum
+    model = model or settings.FOOTNOTE_MODEL
+    if not meets_minimum(model):
+        raise footnote_model.Unavailable(f"{model} is below the minimum model {settings.FOOTNOTE_MIN_MODEL}")
+    out = {"asked": 0, "kind": None, "input_tokens": 0, "output_tokens": 0}
+    if not again and _asked(record, model):
+        return out
+    reply = footnote_model.ask(case_text(record), model, prompt=PROMPT, schema=Answer, max_tokens=MAX_TOKENS)
+    answer = {k: reply[k] for k in Answer.model_fields}
+    verdict = check(answer, record)
+    record.setdefault("answers", []).append({
+        "model": reply["model"], "prompt_version": PROMPT_VERSION, "by": by,
+        "asked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "input_tokens": reply["input_tokens"], "output_tokens": reply["output_tokens"],
+        "answer": answer,
+        # as checked when asked — for whoever reads the record; the reader checks again
+        "verdict": verdict,
+    })
+    if not save(record):
+        raise footnote_model.Unavailable(f"the answer for {record['accession']} could not be kept")
+    _kept[key_for(record["accession"])] = record
+    out.update(asked=1, kind=(verdict or {}).get("kind"), input_tokens=reply["input_tokens"], output_tokens=reply["output_tokens"])
+    return out
+
+
+_URL = re.compile(r"/data/(\d+)/(\d{10})(\d{2})(\d{6})/")
+
+
+def statements_in_graph(company: str | None = None) -> list[dict]:
+    """The open 13D/G holdings read from a structured schedule:
+    [{issuer, issuer_cik, accession}], one per statement."""
+    from app.db.arcadedb import run_command
+    rows = run_command(
+        "MATCH (h)-[r:OWNS]->(c:Entity) WHERE r.source_id = 'sec-edgar' AND r.read_from = 'field' "
+        "AND r.until IS NULL AND (r.filing_type STARTS WITH '13D' OR r.filing_type STARTS WITH '13G') "
+        "RETURN c.name AS issuer, r.source_url AS url", {})
+    seen, out = set(), []
+    for row in rows:
+        m = _URL.search(row.get("url") or "")
+        if not m or (company and company.lower() not in (row.get("issuer") or "").lower()):
+            continue
+        accession = f"{m.group(2)}-{m.group(3)}-{m.group(4)}"
+        if accession not in seen:
+            seen.add(accession)
+            out.append({"issuer": row.get("issuer"), "issuer_cik": m.group(1), "accession": accession})
+    return sorted(out, key=lambda s: (s["issuer"] or "", s["accession"]))
+
+
+def _case_from_edgar(statement: dict) -> dict | None:
+    """Read one statement as the 13D/G reader does and return its case."""
+    from app.scraper import sec_13dg_xml, sec_filer
+    xml = sec_13dg_xml._fetch_13dg_xml(statement["issuer_cik"], statement["accession"])
+    person = sec_13dg_xml._select_person(xml, xml.get("filer_cik"), sec_filer.fetch_filer_name) if xml else None
+    return case_of(xml, person, statement["accession"]) if person else None
+
+
+def read_explanations(company: str | None = None, limit: int | None = None, dry_run: bool = False,
+                      model: str | None = None, again: bool = False, case_from=_case_from_edgar) -> dict:
+    """Find the graph's statements the guard holds back, keep each in the
+    bucket, and ask the model about those it has not answered. ``dry_run``:
+    say what would be asked, ask nobody, keep nothing. Stops at the first
+    `Unavailable` (a missing key, a token limit).
+    Returns {"statements", "cases", "to_ask", "worst_case", "asked", "kinds",
+    "input_tokens", "output_tokens", "stopped", "lines"}."""
+    from app.scraper import footnote_model
+    out = {"statements": 0, "cases": 0, "to_ask": 0, "worst_case": 0, "asked": 0, "kinds": {},
+           "input_tokens": 0, "output_tokens": 0, "stopped": None, "lines": []}
+    asked_model = model or settings.FOOTNOTE_MODEL
+    for statement in statements_in_graph(company):
+        if limit and out["cases"] >= limit:
+            break
+        out["statements"] += 1
+        case = case_from(statement)
+        if not case:
+            continue
+        out["cases"] += 1
+        record = {"v": RECORD_VERSION, **case, "answers": (load(case["accession"]) or {}).get("answers") or []} if dry_run else keep(case)
+        if record is None:
+            out["stopped"] = f"the case of {case['accession']} could not be kept in the bucket"
+            break
+        have = verdict_for(record, case["aggregate"], case["percent"]) if answer_for(record) else None
+        line = (f"{case['issuer']} — {case['holder']}: {case['aggregate']:,} = {case['percent']} % "
+                f"({'answered: ' + (have or {}).get('kind', 'as filed') if answer_for(record) else 'no answer yet'})")
+        if not again and _asked(record, asked_model):
+            out["lines"].append(line)
+            continue
+        out["to_ask"] += 1
+        out["worst_case"] += footnote_model.worst_case(case_text(record), prompt=PROMPT, max_tokens=MAX_TOKENS)
+        if dry_run:
+            out["lines"].append(line)
+            continue
+        try:
+            res = ask(record, model=model, again=again)
+        except footnote_model.Unavailable as exc:
+            out["lines"].append(line)
+            out["stopped"] = str(exc)
+            break
+        kind = res["kind"] or "as filed"
+        out["asked"] += res["asked"]
+        out["kinds"][kind] = out["kinds"].get(kind, 0) + 1
+        out["input_tokens"] += res["input_tokens"]
+        out["output_tokens"] += res["output_tokens"]
+        out["lines"].append(f"{line} → {kind}")
+    return out

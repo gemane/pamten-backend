@@ -1053,6 +1053,64 @@ def _args_statement_overlaps(subparsers):
     p_so.set_defaults(func=cmd_statement_overlaps)
 
 
+def cmd_statement_explanations(args):
+    """Ask the footnote model what the share count of a 13D/G is made of, where its words speak of shares still to
+    be issued (app/scraper/statement_explanations.py, findings item 253) — spends tokens; cases and answers are
+    kept in the bucket."""
+    _apply_direct_db_url(args)
+    from app.config import settings
+    from app.scraper import proxy_footnotes, statement_explanations
+    model = args.model or settings.FOOTNOTE_MODEL
+    if not proxy_footnotes.meets_minimum(model):
+        print(f"{model} is below the minimum model ({settings.FOOTNOTE_MIN_MODEL}) — its answers would not be used")
+        sys.exit(1)
+    if not args.dry_run and not settings.ANTHROPIC_API_KEY:
+        print("statement-explanations asks a model: set ANTHROPIC_API_KEY (or run it with --dry-run to see what would be asked)")
+        sys.exit(1)
+    if args.token_limit is not None:
+        settings.FOOTNOTE_TOKENS_PER_RUN = args.token_limit       # this run only
+    res = statement_explanations.read_explanations(company=args.company, limit=args.limit, dry_run=args.dry_run,
+                                                   model=model, again=args.again)
+    for line in res["lines"]:
+        print(f"  {line}")
+    print(f"{res['cases']} of {res['statements']} structured 13D/G statements speak of shares still to be issued")
+    if args.dry_run:
+        print(f"  {res['to_ask']} request(s) to {model} are open: about {res['worst_case']:,} tokens at most "
+              "(the text sent, and the longest answer allowed) — dry run: nobody was asked, nothing kept")
+    else:
+        kinds = ", ".join(f"{n} {kind}" for kind, n in sorted(res["kinds"].items())) or "none"
+        print(f"  {model} was asked {res['asked']} time(s): {kinds}; "
+              f"{res['input_tokens']:,} tokens in, {res['output_tokens']:,} out")
+    _say_tokens()
+    if res["asked"]:
+        print("  the answers reach the graph when the statements are read again (a scrape of the company, a rebuild)")
+    if res["stopped"]:
+        print(f"  ! stopped: {res['stopped']}")
+        sys.exit(1)
+
+
+def _args_statement_explanations(subparsers):
+    """The arguments of `manage.py statement-explanations`."""
+    p_se = subparsers.add_parser(
+        'statement-explanations',
+        help="Ask the footnote model what the share count of a Schedule 13D/G is made of — shares held and shares "
+             "still to be issued (warrants, options, notes) — for the open statements whose words speak of such "
+             "shares, only where no answer is stored yet. Needs ANTHROPIC_API_KEY and the scraper flags (it reads "
+             "the statements from EDGAR); spends tokens. Cases and answers are kept in the bucket "
+             "(footnotes/explanations/)")
+    p_se.add_argument('--company', help='Only the companies whose name contains this')
+    p_se.add_argument('--limit', type=int, help='Only the first N cases (a trial run)')
+    p_se.add_argument('--dry-run', action='store_true', help='List what would be asked; ask nobody, keep nothing')
+    p_se.add_argument('--model', help='Ask this model instead of FOOTNOTE_MODEL (it must meet FOOTNOTE_MIN_MODEL)')
+    p_se.add_argument('--token-limit', type=int,
+                      help='The most tokens (in + out) this run may spend, instead of FOOTNOTE_TOKENS_PER_RUN; '
+                           'the monthly limit FOOTNOTE_TOKENS_PER_MONTH holds beside it')
+    p_se.add_argument('--again', action='store_true', help='Ask even where this model has answered this prompt')
+    p_se.add_argument('--db-url',
+                      help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
+    p_se.set_defaults(func=cmd_statement_explanations)
+
+
 def cmd_mark_statement_overlaps(args):
     """Put the stored answers about holders' statements in force on the graph's edges, and take off the marks
     no case supports any more (app/scraper/statement_overlaps.py) — no model, no EDGAR."""
@@ -2237,6 +2295,7 @@ COMMANDS = (
     _args_close_absent_from_table,
     _args_proxy_footnotes,
     _args_statement_overlaps,
+    _args_statement_explanations,
     _args_mark_statement_overlaps,
     _args_close_held_by_subsidiary,
     _args_mark_stale,

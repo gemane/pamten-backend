@@ -715,8 +715,8 @@ The model writes no holder, no percent and no edge.
 #### 4. A token budget
 
 `footnote_model.py`. Every request is paid for, so each passes two limits first. It is
-**one budget for every reader together** — the table reader, `statement-overlaps` and any
-reader added later: `footnote_model.ask` is the only door to the model (no other module
+**one budget for every reader together** — the table reader, `statement-overlaps`,
+`statement-explanations` ([13dg.md](13dg.md)) and any reader added later: `footnote_model.ask` is the only door to the model (no other module
 imports the SDK; a test holds that), and a new reader brings its task, its answer's schema
 and the longest answer it may give through the same door.
 
