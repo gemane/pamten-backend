@@ -43,6 +43,10 @@ HOLDINGS_MAX_ARCHIVE_PAGES = 4
 
 _HOLDING_FORMS = ("SCHEDULE 13G", "SCHEDULE 13D", "SC 13G", "SC 13D")
 
+#: What a holding says its count is made of (`sec_13dg.makeup_fields`); an old
+#: cover page read as text says none of it.
+MAKEUP_KEYS = ("own_conversion", "unissued_shares", "unissued_count", "held_shares", "held_percent")
+
 
 def _parse_holding_filing(filer_cik: str, accession: str,
                           filer_name: str | None = None) -> dict | None:
@@ -83,7 +87,14 @@ def _parse_holding_filing(filer_cik: str, accession: str,
         sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D", len(xml.get("persons") or [])),
         stated=sec_13dg_text._stated_totals(xml.get("comment_text")))
 
+    # what the count is made of, read as the issuer side reads it from the
+    # same statement — one reading, `sec_13dg.read_count_makeup` (item 261)
+    st = sec_13dg._Statement(pct=stake, shares=shares)
+    if person:
+        sec_13dg.read_count_makeup(st, xml, person, {"accession": accession, "investor_name": person.get("name")})
+
     return {
+        **sec_13dg.makeup_fields(st),
         "subject_cik":  sec_client._cik_int(xml["issuer_cik"]).zfill(10),
         "subject_name": xml["issuer_name"],
         # the subject's security as the cover states it — the securities
@@ -374,6 +385,9 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
             # the count behind the percentage and its total (findings item 176)
             "shares":        parsed.get("shares"),
             "shares_outstanding": parsed.get("shares_outstanding"),
+            # what the count is made of — the shares still to be issued and the
+            # shares held, where the statement says (findings item 261)
+            **{k: parsed.get(k) for k in MAKEUP_KEYS},
             "file_date":     filing["date"],
             "event_date":    parsed.get("event_date"),
             "since":         sec_13dg_text._stake_start(filing["form"], parsed.get("event_date"), filing["date"])[0],

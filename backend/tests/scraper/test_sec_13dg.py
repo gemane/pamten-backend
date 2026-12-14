@@ -1337,6 +1337,46 @@ class TestTheExplanationAsReadAndChecked:
                 "stated_total": None, "quote_held": self.HELD, "quote_unissued": self.NOTES, "quote_total": None,
                 "quote_reason": None, **over}
 
+    def _filer_side(self, monkeypatch, answer=None):
+        """The same statement read by the HOLDER's scrape (`sec_holdings`)."""
+        from app.scraper import sec_holdings, sec_13dg_xml
+        st, _ = self._read(monkeypatch, answer)          # fills the store, and is the issuer side's reading
+        xml = {"issuer_cik": "0000895419", "issuer_name": "Wolfspeed, Inc.", "issuer_cusip": None,
+               "class_title": "Common Stock", "event_date": "2026-05-01", "signatures": [], "schedule": "13G",
+               "raw_text": "", "final_report": None, "comment_text": "", "explained_text": self.TEXT,
+               "persons": [{"name": "Renesas Electronics America Inc.", "cik": None, "sole_voting": 18_745_855,
+                            "shared_voting": 0, "sole_dispositive": 18_745_855, "shared_dispositive": 0,
+                            "aggregate": 18_745_855, "percent": 39.9, "type_code": "CO"}]}
+        monkeypatch.setattr(sec_13dg_xml, "_fetch_13dg_xml", lambda cik, accession: xml)
+        return st, sec_holdings._parse_holding_filing("0000703361", self.ACC)
+
+    def test_the_holders_own_scrape_reads_the_same_as_the_issuers(self, monkeypatch):
+        # findings item 261: General Atlantic's holding of Korsana was written by its own scrape, without them
+        from app.scraper import sec_13dg
+        st, row = self._filer_side(monkeypatch, self._answer())
+        assert {k: row[k] for k in sec_13dg.makeup_fields(st)} == sec_13dg.makeup_fields(st)
+        assert (row["held_shares"], row["unissued_count"], row["unissued_shares"]) == (16_852_372, 1_893_483, True)
+        assert row["held_percent"] == pytest.approx(37.38, abs=0.02)
+
+    def test_the_holders_own_scrape_holds_an_unasked_statement_back_too(self, monkeypatch):
+        _, row = self._filer_side(monkeypatch)
+        assert (row["held_shares"], row["held_percent"], row["unissued_shares"]) == (None, None, True)
+
+    def test_a_filer_side_holding_carries_what_its_count_is_made_of(self):
+        from unittest.mock import patch
+        from app.scraper import sec_holdings
+        parsed = {"subject_cik": "0000000222", "subject_name": "Example", "percent": 39.9, "stake": 39.9, "voting": None,
+                  "accession": "a-1", "event_date": "2026-05-01", "read_from": "field", "shares": 18_745_855,
+                  "own_conversion": False, "unissued_shares": True, "unissued_count": 1_893_483,
+                  "held_shares": 16_852_372, "held_percent": 37.3761}
+        with patch.object(sec_holdings, "_iter_filing_pages",
+                          return_value=iter([[{"form": "SCHEDULE 13G", "accession": "a-1", "date": "2026-05-11"}]])), \
+             patch.object(sec_holdings, "_parse_holding_filing", return_value=parsed):
+            [row] = sec_holdings.fetch_filer_holdings("0000000777")
+        assert {k: row[k] for k in sec_holdings.MAKEUP_KEYS} == {k: parsed[k] for k in sec_holdings.MAKEUP_KEYS}
+        from app.scraper import sec_13dg
+        assert set(sec_holdings.MAKEUP_KEYS) == set(sec_13dg.makeup_fields(sec_13dg._Statement()))
+
     def test_unasked_the_statement_is_held_back_and_its_case_kept(self, monkeypatch):
         st, store = self._read(monkeypatch)
         assert (st.unissued, st.unissued_count) == (True, None)

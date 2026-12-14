@@ -74,6 +74,20 @@ parser. Anything that does not map is either a new property (document it) or noi
       20 % or more, Nestlé's 100 % of Dreyer's among them (findings item 191). Pass
       `unknown`, or what the row itself says; never a guess that looks like a fact.
 
+- [ ] **One document, one reading; one kind of row, one write.** The issuer's scrape
+      and the holder's own read the same 13D/G, each with its own code, and two runners
+      wrote the holder's rows, each with its own list of arguments. Every field added on
+      one side went missing on another: the bloc's voting power, the share class, the
+      counts, the kind of holding (findings items 98, 157, 176, 191) — and the shares a
+      holder holds, which the issuer side read from the checked explanation and the
+      holder side did not: General Atlantic's holding of Korsana had none, and because
+      the edge takes "this statement's, or none", any holder scraped after its issuer
+      would have taken them off again (item 261). Not fixed by adding the field a sixth
+      time: what a statement says is read by one function both sides call
+      (`sec_13dg.read_count_makeup`), and the holder's rows go through one writer
+      (`sec_writer.upsert_filer_holding`). When a second path reads or writes the same
+      thing, share the code before the next field, not after.
+
 ## Addresses and places
 
 - [ ] **Registration and headquarters are different facts.** `country`/`address` is where
