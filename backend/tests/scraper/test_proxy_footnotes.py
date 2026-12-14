@@ -352,8 +352,11 @@ class TestTheModelCall:
                                       {"content": [_Text('{"relations": [], "not_a_holder": []}')]}])
     def test_a_refusal_or_a_cut_off_answer_is_no_answer_and_still_counted(self, monkeypatch, budget, over):
         self._client(monkeypatch, _Response(**over))
-        with pytest.raises(footnote_model.Unavailable, match="no answer"):
+        with pytest.raises(footnote_model.NoAnswer, match="no answer") as exc:
             footnote_model.ask("THE CASE", "claude-fable-5-2")
+        # what it cost goes with it, for a reader that keeps it with its case (item 258)
+        assert (exc.value.model, exc.value.input_tokens, exc.value.output_tokens) == ("claude-fable-5-2", 1000, 40)
+        assert isinstance(exc.value, footnote_model.Unavailable)        # the table reader still stops at it
         assert footnote_model.usage() == {"requests": 1, "input_tokens": 1000, "output_tokens": 40, "reserved": 0}   # it was paid for
 
     def test_no_key_nobody_is_asked(self, monkeypatch, budget):

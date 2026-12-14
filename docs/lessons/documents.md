@@ -9,7 +9,7 @@ a file to point at.
 - [Fields, codes and captions](#fields-codes-and-captions) — 11
 - [Statements by several parties](#statements-by-several-parties) — 4
 - [Unreadable and empty](#unreadable-and-empty) — 1
-- [Reading with a model](#reading-with-a-model) — 2
+- [Reading with a model](#reading-with-a-model) — 3
 
 ## Whose document, and which one
 
@@ -393,3 +393,14 @@ a file to point at.
       total that fits, but pairs add up by chance (197,109,065 + 197,109,067) and which of
       two numbers is the held one is not in the numbers. What the answer cannot settle (a
       cap, another class, "unclear") stays exactly as it was.
+
+- [ ] **A run over many cases tells "this case failed" from "nothing can be asked".** The
+      first run of `statement-explanations` stopped at its 56th of 298 statements: one
+      answer (Crestview on Camping World) was cut off at the longest answer allowed, the
+      model's door raised the same error as for a missing key, and the loop stops at that
+      error. Nothing was kept for the case either, so every later run would have paid for
+      the same cut-off answer and stopped at the same place. A failure of one case — paid
+      for, and the same when asked again — is kept with the case, counted, and passed; only
+      what blocks every case (no key, a token limit, a store that cannot be written) stops
+      the run. Size the longest answer from answers seen, not from the fields of the schema:
+      the estimate was 2,000 tokens, the longest good answer of the first 62 took 1,691.
