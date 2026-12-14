@@ -70,6 +70,15 @@ WIKIDATA_FAILED: list[str] = []
 # holdings) to the network now says `partial`. The rebuild has no later visit to
 # catch up, so those companies get their SEC part once more after A and B.
 SEC_PARTIAL: list[str] = []
+# Findings item 263: a target can be findable only through what an EARLIER target
+# writes — "Brc S.A R.L." is no name EDGAR's search knows; the SEC part finds it
+# as the node Anheuser-Busch InBev's 13D group wrote. On 2026-12-14 that section
+# was lost to the network, A3 read it again two hours later, and BRC — target 181,
+# long past by then — stayed "not found": five holdings and three companies less
+# than the day before. So when A2 or A3 had anything to retry, every company of A
+# the SEC part did not find gets its run-all once more (A4). Nothing lost, no A4:
+# a rebuild without a loss compares as before.
+SEC_NOT_FOUND: list[str] = []
 # Findings item 96 (the user's word, 2026-11-11): phase C wrote every subsidiary
 # edge undated, and the history pass that dates them ("owned since at least",
 # `sec-ex21-history`) ran in no phase — no edge of a rebuilt database had a lower
@@ -89,6 +98,8 @@ def run_all(name):
         if ((res.get("results") or {}).get("wikidata") or {}).get("status") == "error":
             WIKIDATA_FAILED.append(name)
         sec = (res.get("results") or {}).get("sec_edgar") or {}
+        if sec.get("status") == "no_results" and name not in SEC_NOT_FOUND:
+            SEC_NOT_FOUND.append(name)
         if sec.get("status") == "partial":
             SEC_PARTIAL.append(name)
             run["status"] = "partial"
@@ -212,6 +223,13 @@ if SEC_PARTIAL:
                 run["note"] = "lost to the network: " + ", ".join(res.get("failed_sections") or [])
         return (res.get("status"), res.get("total"), res.get("failed_sections") or None)
     phase("A3 SEC retry for the partial parts", sorted(set(SEC_PARTIAL)), retry_sec)
+if "A" in steps and SEC_NOT_FOUND and (WIKIDATA_FAILED or SEC_PARTIAL):
+    NOT_FOUND_IN_A = [name for name in SEC_NOT_FOUND if name in TARGETS]
+
+    def retry_not_found(name):
+        time.sleep(3)
+        return run_all(name)
+    phase("A4 run-all retry for the companies not found before the retries", NOT_FOUND_IN_A, retry_not_found)
 def ex21(name):
     res = run_sec_ex21(name)
     if res.get("status") == "ok" and res.get("entity_id"):
