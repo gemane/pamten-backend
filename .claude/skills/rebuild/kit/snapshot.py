@@ -121,6 +121,8 @@ def take(q, cy) -> dict:
               "o.direct_or_indirect AS d, o.source_id AS s, o.ownership_type AS ot, o.voting_power_pct AS v, "
               # the holding as a share of the whole company, where the issuer has several classes (item 176)
               "o.company_percent AS cp, "
+              # the issued shares among a 13D/G's count: what the sum takes (item 253, option B)
+              "o.held_shares AS hs, o.held_percent AS hp, o.shares AS sh, "
               # a holder the issuer's table counts in another's row (the footnote reader)
               "o.counted_in AS ci, o.counted_in_extent AS cx, o.counted_in_basis AS cb")
     snap["over_100"] = over_100(live)
@@ -187,7 +189,8 @@ def over_100(rows: list) -> list:
                                  # … and one the issuer's table counts in another owner's row
                                  "counted_in": o.get("ci"), "counted_in_extent": o.get("cx"),
                                  # a stale holding is listed, not added (item 171)
-                                 "stale": o.get("st"), "company_percent": o.get("cp")}}
+                                 "stale": o.get("st"), "company_percent": o.get("cp"),
+                                 "held_shares": o.get("hs"), "held_percent": o.get("hp"), "shares": o.get("sh")}}
                for o in listed]
         rel = stake_views.as_read(rel, stake_views.OWNERSHIP, stake_views.is_multi_class(None, [r["relationship"] for r in rel]))
         listed = [{**o, "p": r["relationship"]["stake_percent"]} for o, r in zip(listed, rel)]

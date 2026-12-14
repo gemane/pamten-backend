@@ -302,6 +302,16 @@ class TestOver100:
         assert snapshot.over_100(rows) == []
         assert snapshot.over_100([{k: v for k, v in r.items() if k != "cp"} for r in rows])[0][2] == 128.6
 
+    def test_holders_are_added_with_the_shares_they_hold(self):
+        """Findings item 253, option B — Wolfspeed stood on the list at 108 % as
+        filed: Renesas's 39.9 % counts the shares its notes may still become."""
+        rows = [{**_o("renesas", "wolf", 39.9, "Common Stock", "13G/A"), "hs": 16_852_372, "hp": 31.4516, "sh": 18_745_855},
+                {**_o("css", "wolf", 5.91, "Common Stock", "13G"), "hs": 50, "hp": None, "sh": 3_036_553},
+                _o("others", "wolf", 62.0, "Common Stock", "13G")]
+        assert snapshot.over_100(rows) == []                                        # 31.45 + 0 + 62
+        as_filed = [{k: v for k, v in r.items() if k not in ("hs", "hp", "sh")} for r in rows]
+        assert snapshot.over_100(as_filed)[0][2] == pytest.approx(107.81)
+
     def test_company_wide_shares_over_100_are_listed_with_those_numbers(self):
         rows = [{**_o("x", "co", 90.0, "Class A"), "cp": 70.0}, {**_o("y", "co", 80.0, "Class A"), "cp": 45.0}]
         assert snapshot.over_100(rows) == [["co", "CO", 115.0, [["x", "X", 70.0, "13D/A", False],

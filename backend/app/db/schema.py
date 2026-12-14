@@ -259,6 +259,9 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("Entity", "share_classes",      "INTEGER"),
     ("OWNS", "company_percent",    "DOUBLE"),
     ("OWNS", "company_shares",     "DOUBLE"),
+    # the issued shares among a 13D/G's count (item 253, option B)
+    ("OWNS", "held_shares",        "DOUBLE"),
+    ("OWNS", "held_percent",       "DOUBLE"),
     ("OWNS", "credibility_score",  "INTEGER"),
     ("OWNS", "stale",              "BOOLEAN"),
     ("OWNS", "shortcut",           "BOOLEAN"),

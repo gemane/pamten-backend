@@ -173,3 +173,57 @@ class TestTheSums:
     def test_the_readings_carry_no_class_buckets(self):
         v = self._views([_owner("b", dict(BRADBURY))])["views"]
         assert all("by_class" not in v[k] for k in sv.VIEWS)
+
+
+class TestTheHeldSharesOfABeneficialCount:
+    """Findings item 253, option B — Wolfspeed: Renesas files 39.9 %, of which
+    16,852,372 shares (31.45 % of the class) are held and the rest come from
+    its notes; CSS files 5.91 %, of which 50 shares are held. Each is shown as
+    filed; the company's holders are added up with what they hold."""
+    RENESAS = _rel(39.9, cls="Common Stock", shares=18_745_855, held_shares=16_852_372, held_percent=31.4516)
+    CSS = _rel(5.91, cls="Common Stock", shares=3_036_553, held_shares=50, held_percent=None)
+    T_ROWE = _rel(11.38, cls="Common Stock", shares=6_097_000)
+
+    def _owners(self):
+        return [_owner("renesas", dict(self.RENESAS)), _owner("css", dict(self.CSS)), _owner("trowe", dict(self.T_ROWE))]
+
+    def test_the_holding_is_shown_as_filed_with_what_is_held_beside_it(self):
+        v = sv.views(self.RENESAS, False)[sv.OWNERSHIP]
+        assert (v["pct"], v["basis"], v["held"]) == (39.9, "filed", {"pct": 31.4516, "shares": 16_852_372})
+        assert sv.views(self.CSS, False)[sv.OWNERSHIP]["held"] == {"pct": None, "shares": 50}
+        assert "held" not in sv.views(self.T_ROWE, False)[sv.OWNERSHIP]
+        assert "held" not in sv.views(self.RENESAS, False)[sv.VOTING]
+
+    def test_the_sum_takes_the_held_shares(self):
+        s = _summary_with_views(self._owners(), None, False)
+        assert s["disclosed_pct"] == pytest.approx(39.9 + 5.91 + 11.38)                 # what the filings add up to
+        own = s["views"][sv.OWNERSHIP]
+        assert own["disclosed_pct"] == pytest.approx(31.4516 + 0 + 11.38) and own["held_owners"] == 2
+        assert "held_owners" not in s["views"][sv.VOTING]
+
+    def test_over_100_as_filed_and_under_it_as_held(self):
+        owners = self._owners() + [_owner("x", _rel(45.0, cls="Common Stock"))]
+        s = _summary_with_views(owners, None, False)
+        assert s["exceeds_100"] and not s["views"][sv.OWNERSHIP]["exceeds_100"]
+
+    def test_the_voting_reading_is_not_touched(self):
+        # one class, nothing stated: the vote is the ownership percentage — the filed one
+        [renesas, *_] = sv.as_read(self._owners(), sv.VOTING, False)
+        assert renesas["relationship"]["stake_percent"] == 39.9
+
+    def test_a_share_of_the_whole_company_counts_for_its_held_part(self):
+        rel = _rel(40.0, company=20.0, shares=1_000_000, held_shares=750_000, held_percent=31.0)
+        [o] = sv.as_read([_owner("a", rel)], sv.OWNERSHIP, True)
+        assert o["relationship"]["stake_percent"] == 15.0 and o["relationship"]["share_class"] == sv.WHOLE_COMPANY
+
+    def test_on_a_past_date_nothing_is_known_of_them(self):
+        rel = dict(self.RENESAS, stake_as_of="2026-06-30")
+        assert "held" not in sv.views(rel, False)[sv.OWNERSHIP]
+        [o] = sv.as_read([_owner("renesas", rel)], sv.OWNERSHIP, False)
+        assert o["relationship"]["stake_percent"] == 39.9
+
+    def test_a_holding_without_a_percentage_gets_none_from_its_held_shares(self):
+        rel = _rel(None, cls="Common Stock", held_shares=50, held_percent=None)
+        assert "held" not in sv.views(rel, False)[sv.OWNERSHIP]
+        [o] = sv.as_read([_owner("a", rel)], sv.OWNERSHIP, False)
+        assert o["relationship"]["stake_percent"] is None
