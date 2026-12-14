@@ -783,6 +783,10 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
 - **`denominator_date`** — the filing date `shares_outstanding` comes from when it is
   newer than the holder's own filing; unset otherwise. For a Form 4 holding, the date of
   the issuer's cover whose per-class count the stake is of.
+- **`filed_stake_percent`** — what a 13D/G statement filed, set only beside a recalculated
+  `stake_percent` (`denominator_date` set): the holder's own percent, of the class as it
+  was then. What the holder reported and the issuer knew — the rule that reads the
+  issuer's table judges a holder by it (findings item 250).
 - **`share_class`** — the security the count is of. A Form 4 stake is a percent of that
   class's own count, never of another class's.
 - **`company_percent`** / **`company_shares`** / **`company_as_of`** — for an issuer

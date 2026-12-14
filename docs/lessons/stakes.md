@@ -336,3 +336,15 @@ a file to point at.
       wording: the recalculation compared classes by `_class_key`, the timeline
       row by each cover's text, and one total stood two or three times (690
       entries for 541 totals — findings item 216).
+
+- [ ] **A number we recalculated does not replace the number the source stated — it stands
+      beside it.** A 13D/G's percent is re-divided by the class's newest total, and the
+      edge kept only the result. Every rule that asks "what did the holder report?" then
+      read our arithmetic instead: the issuer's table lists who reported more than 5 %,
+      and a holder who filed 4.9 % was closed as "not in the table" because a buyback
+      had since made the same shares 5.45 % (Morgan Stanley on Teleflex; five such
+      holdings on dev, two of them statements of 2012 and 2014 — findings item 250).
+      The stake history had the filed figure, but only for holdings whose change it
+      recorded (1,596 of 3,354 recalculated edges). Store the stated value on the same
+      record as the derived one (`filed_stake_percent`), and let a rule about what was
+      reported read that.

@@ -102,6 +102,29 @@ def test_the_holders_the_table_no_longer_names_end_on_its_date(it_db):
     assert _close()[0] == 0                       # idempotent
 
 
+def test_a_holder_is_judged_by_what_its_statement_filed(it_db):
+    """Findings item 250: Morgan Stanley filed 4.9 % of Teleflex in February; a
+    buyback later makes the same shares 5.45 %, and the table of April — right
+    to leave out a holder under 5 % — closed the holding."""
+    from app.scraper.sec_writer import _upsert_owns_sec
+    _seed(it_db)
+    under, over = "sec:0000000777", "sec:0000000778"
+    for eid, name, filed, now in ((under, "Morgan Stanley", 4.9, 5.4522), (over, "Par Investment Partners", 6.2, 4.6)):
+        it_db.run_command(f"CREATE (:Entity {{id: '{eid}', name: '{name}', type: 'company'}})")
+        _upsert_owns_sec(owner_id=eid, owned_id=SIRIUS, source_id=SID, ownership_type="minority",
+                         file_date="2025-11-14", stake_percent=now, filed_stake_percent=filed, shares=1_000_000,
+                         shares_outstanding=20_000_000, denominator_date="2026-11-03", filing_type="13G/A",
+                         since_date="2025-11-14", since_basis="first_reported", source_url=_url(eid))
+        PERSONS[eid] = [name]
+    try:
+        _close()
+        owners = _owners(it_db)
+    finally:
+        PERSONS.pop(under), PERSONS.pop(over)
+    assert owners[under]["until"] is None                               # it reported 4.9 %: no table lists that
+    assert (owners[over]["until"], owners[over]["why"]) == ("2026-04-10", "not_in_issuer_table")   # it reported 6.2 %
+
+
 def test_a_table_without_a_5_percent_holder_is_no_evidence(it_db):
     _seed(it_db)
     n, read = _close([{"name": "Gregory B. Maffei", "percents": [2.29]}])

@@ -390,6 +390,8 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             r.company_percent = null, r.company_shares = null, r.company_as_of = null,
             r.shares_outstanding = COALESCE($shtotal, r.shares_outstanding),
             r.denominator_date   = $ddate,
+            // what the statement filed, beside a recalculated stake: this write's, or none
+            r.filed_stake_percent = $filed,
             r.event_date         = $edate,
             // the statement's other reporting persons: this write's, or none
             r.co_filers          = $cof,
@@ -418,6 +420,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         vote=bag["voting_power_pct"], sclass=bag["share_class"],
         shares=bag["shares"], shtotal=bag["shares_outstanding"], vshares=bag["voting_shares"],
         ddate=bag["denominator_date"], edate=bag["event_date"], cof=bag["co_filers"],
+        filed=bag["filed_stake_percent"],
         held=bag["held_shares"], heldp=bag["held_percent"],
         vusd=bag["value_usd"], ftype=bag["filing_type"], rfrom=bag["read_from"],
         doi=bag["direct_or_indirect"], sbasis=bag["structure_basis"],
@@ -588,6 +591,8 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
             from app.scraper.mapper import derive_ownership_type
             if ownership_type == derive_ownership_type(stake_percent):
                 ownership_type = derive_ownership_type(kept["stake_percent"])
+            # the figure this side read IS what the statement filed
+            filed_stake_percent = stake_percent
             stake_percent = kept["stake_percent"]
             shares_outstanding = kept["shares_outstanding"]
             denominator_date = kept["denominator_date"]
@@ -631,6 +636,8 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         share_class=share_class, shares=shares,
         shares_outstanding=shares_outstanding, voting_shares=voting_shares,
         denominator_date=denominator_date, event_date=event_date,
+        # beside a recalculated stake only: elsewhere the stake is the filed figure
+        filed_stake_percent=filed_stake_percent if denominator_date else None,
         value_usd=value_usd, filing_type=filing_type,
         direct_or_indirect=direct_or_indirect, structure_basis=structure_basis,
         read_from=read_from, stale=False,
@@ -1297,8 +1304,8 @@ def statement_persons(source_url: str | None) -> list[str]:
 
 def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> int:
     """End the 13D/G holdings of `owned_id` its own ownership table no longer
-    names (findings item 99): every open SEC statement of 5 % or more (or no
-    stated percent) filed at least TABLE_LEAD_DAYS before the table's filing,
+    names (findings item 99): every open SEC statement that FILED 5 % or more (or no
+    percent) and was filed at least TABLE_LEAD_DAYS before the table's filing,
     whose holder the table lists under none of its names (`_holder_aliases`),
     closes on the filing's date — `until_reason` NOT_IN_TABLE, `until_source_url`
     the filing, no stale mark. The table lists every holder of more than 5 %:
@@ -1331,7 +1338,8 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     names = [r["name"] for r in rows]
     closed = 0
     for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, filing_type, source_date, "
-                     "since, stake_percent, source_url FROM OWNS WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.id = :id",
+                     "since, stake_percent, filed_stake_percent, source_url FROM OWNS "
+                     "WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.id = :id",
                      {"id": owned_id}) or []:
         if is_table_filing(e.get("filing_type")):
             # a holding an earlier table stated (findings item 86): a newer
@@ -1346,7 +1354,12 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
             continue
         if not restatement_family(e.get("filing_type")):
             continue
-        pct = e.get("stake_percent")
+        # what the statement FILED: the table lists who reported more than
+        # 5 %, as the issuer knew it then. A count re-divided by a total of
+        # months later says nothing about that — Morgan Stanley's 4.9 % of
+        # Teleflex reads 5.45 % against November's total, and the table of
+        # April was closing it (findings item 250).
+        pct = e.get("filed_stake_percent") if e.get("filed_stake_percent") is not None else e.get("stake_percent")
         if isinstance(pct, (int, float)) and pct < 5:
             continue
         day = _statement_day(e) or str(e.get("since") or "")[:10]

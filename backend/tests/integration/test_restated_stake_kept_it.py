@@ -37,7 +37,7 @@ def pair(it_db):
 
 
 def _edge() -> dict:
-    rows = run_sql("SELECT stake_percent, shares_outstanding, denominator_date, source_url FROM OWNS "
+    rows = run_sql("SELECT stake_percent, filed_stake_percent, shares_outstanding, denominator_date, source_url FROM OWNS "
                    "WHERE @out.id = 'brk' AND @in.id = 'len' AND until IS NULL")
     assert len(rows) == 1
     return rows[0]
@@ -147,3 +147,22 @@ def test_a_newer_total_adds_one_recalculated_row(bare_pair):
                      filing_type="13G/A", event_date="2026-09-30", share_class="Class A Common Stock",
                      filed_stake_percent=12.5)
     assert _history() == BOTH + [("2026-12-18", 12.31, 12.3709, True, 211490000.0, "Class A Common Stock")]
+
+
+def test_the_edge_keeps_what_the_statement_filed_beside_the_recalculated_stake(pair):
+    """Findings item 250: the recalculated percent alone hid what the holder
+    reported — and the issuer's table was judged by a number of months later."""
+    issuer = dict(owner_id="brk", owned_id="len", source_id="sec-edgar", ownership_type="minority",
+                  file_date="2026-11-14", stake_percent=12.3709, source_url=ISSUER_URL, shares=SHARES,
+                  shares_outstanding=210448940, denominator_date="2026-11-16", filing_type="13G/A",
+                  event_date="2026-09-30", filed_stake_percent=12.5)
+    _upsert_owns_sec(**issuer)
+    assert (_edge()["stake_percent"], _edge()["filed_stake_percent"]) == (12.3709, 12.5)
+    # the filer side reads the filed figure and keeps the recalculated one: both stay
+    _upsert_owns_sec(**{**issuer, "filed_stake_percent": None, "denominator_date": None, "stake_percent": 12.5,
+                        "shares_outstanding": 208275000, "source_url": FILER_URL, "filed_figure_only": True})
+    assert (_edge()["stake_percent"], _edge()["filed_stake_percent"]) == (12.3709, 12.5)
+    # a statement written as filed states one number: nothing beside it
+    _filer_side(filed_figure_only=False, filed_stake_percent=12.5)
+    e = _edge()
+    assert (e["stake_percent"], e["filed_stake_percent"], e["denominator_date"]) == (12.5, None, None)
