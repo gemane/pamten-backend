@@ -102,14 +102,18 @@ def test_the_holders_the_table_no_longer_names_end_on_its_date(it_db):
     assert _close()[0] == 0                       # idempotent
 
 
-def test_a_holder_is_judged_by_what_its_statement_filed(it_db):
+def test_a_holder_is_closed_only_when_over_5_percent_by_both_figures(it_db):
     """Findings item 250: Morgan Stanley filed 4.9 % of Teleflex in February; a
     buyback later makes the same shares 5.45 %, and the table of April — right
-    to leave out a holder under 5 % — closed the holding."""
+    to leave out a holder under 5 % — closed the holding. Item 265, the other
+    way round: Dimensional filed 5.1 % of CNB Financial and holds 3.63 % of the
+    shares there are now — the table need not name it either."""
     from app.scraper.sec_writer import _upsert_owns_sec
     _seed(it_db)
-    under, over = "sec:0000000777", "sec:0000000778"
-    for eid, name, filed, now in ((under, "Morgan Stanley", 4.9, 5.4522), (over, "Par Investment Partners", 6.2, 4.6)):
+    under, shrunk, over = "sec:0000000777", "sec:0000000778", "sec:0000000779"
+    cases = ((under, "Morgan Stanley", 4.9, 5.4522), (shrunk, "Dimensional Fund Advisors", 5.1, 3.6258),
+             (over, "Par Investment Partners", 6.2, 5.9))
+    for eid, name, filed, now in cases:
         it_db.run_command(f"CREATE (:Entity {{id: '{eid}', name: '{name}', type: 'company'}})")
         _upsert_owns_sec(owner_id=eid, owned_id=SIRIUS, source_id=SID, ownership_type="minority",
                          file_date="2025-11-14", stake_percent=now, filed_stake_percent=filed, shares=1_000_000,
@@ -120,9 +124,11 @@ def test_a_holder_is_judged_by_what_its_statement_filed(it_db):
         _close()
         owners = _owners(it_db)
     finally:
-        PERSONS.pop(under), PERSONS.pop(over)
+        for eid, *_ in cases:
+            PERSONS.pop(eid)
     assert owners[under]["until"] is None                               # it reported 4.9 %: no table lists that
-    assert (owners[over]["until"], owners[over]["why"]) == ("2026-04-10", "not_in_issuer_table")   # it reported 6.2 %
+    assert owners[shrunk]["until"] is None                              # 3.63 % of today's shares: nor that
+    assert (owners[over]["until"], owners[over]["why"]) == ("2026-04-10", "not_in_issuer_table")   # 6.2 % filed, 5.9 % now
 
 
 def test_a_table_without_a_5_percent_holder_is_no_evidence(it_db):

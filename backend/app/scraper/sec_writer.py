@@ -1321,8 +1321,9 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     person its statement names; a statement that cannot be read is kept, and
     so is an insider's (a holder named like a person with a role at the
     issuer: the officers' rows can sit in a table the reader missed).
-    Kept too: a statement filed later, one stating under 5 % (the table
-    cannot contradict it), a 13F. The claim stays. Returns how many closed."""
+    Kept too: a statement filed later, one under 5 % as filed or as its
+    count stands against the newest share total (the table cannot
+    contradict it), a 13F. The claim stays. Returns how many closed."""
     from datetime import date as _date, timedelta
     from app.db.arcadedb import run_sql
     from app.scraper.maintenance import restatement_family
@@ -1354,13 +1355,18 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
             continue
         if not restatement_family(e.get("filing_type")):
             continue
-        # what the statement FILED: the table lists who reported more than
-        # 5 %, as the issuer knew it then. A count re-divided by a total of
-        # months later says nothing about that — Morgan Stanley's 4.9 % of
-        # Teleflex reads 5.45 % against November's total, and the table of
-        # April was closing it (findings item 250).
-        pct = e.get("filed_stake_percent") if e.get("filed_stake_percent") is not None else e.get("stake_percent")
-        if isinstance(pct, (int, float)) and pct < 5:
+        # The table lists who holds more than 5 %, as the issuer knew it
+        # then; a holding is contradicted by it only when it is over 5 % by
+        # BOTH figures we have. What the statement FILED: a count re-divided
+        # by a total of months later says nothing about what was reported —
+        # Morgan Stanley's 4.9 % of Teleflex reads 5.45 % against November's
+        # total, and the table of April was closing it (findings item 250).
+        # And the count against the newer total: Dimensional filed 5.1 % of
+        # CNB Financial and holds 3.63 % of the shares there are now — a
+        # table need not name it, and judging the filed figure alone closed
+        # it (findings item 265).
+        if any(isinstance(p, (int, float)) and p < 5
+               for p in (e.get("filed_stake_percent"), e.get("stake_percent"))):
             continue
         day = _statement_day(e) or str(e.get("since") or "")[:10]
         if not day or day >= cutoff:
