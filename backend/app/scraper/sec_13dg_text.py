@@ -24,14 +24,22 @@ log = logging.getLogger(__name__)
 
 # ── Investor info from EDGAR submissions + filing document ────────────────────
 
+#: A percentage as a cover writes it: "7.46", "5", "100" — or ".76", a figure
+#: under one with no digit before the point. It never begins inside another
+#: number: the pattern used to take one or two digits wherever it found them,
+#: so Investor AB's ".0076%" of Edison Schools (0000921530-02-000025) was read
+#: from its third digit on, as 76 % (findings item 266). A row of dots leading
+#: to the figure ("......5.8%") is no part of it.
+_PERCENT_NUMBER = r'((?<!\d)(?<!\d\.)\d{1,3}(?:\.\d+)?|(?<!\d)\.\d+)'
+
 _PERCENT_PATTERNS = [
     # Standard SC 13G/13D cover page: "PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW N  X.X%"
-    r'percent\s+of\s+class\s+represented\s+by\s+amount\s+in\s+row\s+\d+\s+(\d{1,2}\.?\d*)\s*%',
+    r'percent\s+of\s+class\s+represented\s+by\s+amount\s+in\s+row\s+\d+\s+' + _PERCENT_NUMBER + r'\s*%',
     # Item 13 label followed by the value (some filings use "Item 13" as the header)
-    r'item\s*13\.?\s*percent\s+of\s+class[^\n]*?\n[^\n]*?(\d{1,2}\.?\d*)\s*%',
+    r'item\s*13\.?\s*percent\s+of\s+class[^\n]*?\n[^\n]*?' + _PERCENT_NUMBER + r'\s*%',
     # Fallback: "percent of class" anywhere, followed within 300 chars by a percentage
     # (uses .{0,300}? instead of [^\d%]{0,300}? to not break on digits in labels)
-    r'percent\s+of\s+class\s+represented.{0,300}?(\d{1,2}\.?\d*)\s*%',
+    r'percent\s+of\s+class\s+represented.{0,300}?' + _PERCENT_NUMBER + r'\s*%',
 ]
 
 

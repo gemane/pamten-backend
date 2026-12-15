@@ -1375,3 +1375,38 @@ class TestTheSignatureGivesTheOrderOfTheRecordsWords:
     def test_one_typing_slip(self, a, b, slip):
         from app.scraper.sec_13dg_text import _one_slip
         assert _one_slip(a, b) is slip and _one_slip(b, a) is slip
+
+
+class TestAPercentageNeverBeginsInsideANumber:
+    """Findings item 266: Investor AB's 13G/A on Edison Schools
+    (0000921530-02-000025) writes ".0076%"; the pattern took one or two digits
+    wherever it found them and read the figure from its third digit, as 76 %."""
+
+    ROW = "PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW (9) "
+
+    @pytest.mark.parametrize("written, read", [
+        (".0076%", 0.0076),          # the Edison Schools cover, as filed
+        (".76%", 0.76),
+        ("0.76%", 0.76),
+        ("7.46%", 7.46),
+        ("5%", 5.0),
+        ("0%", 0.0),
+        ("100%", 100.0),
+        ("100.0 %", 100.0),
+        ("......5.8%", 5.8),         # a row of dots leading to the figure
+        ("...... .76%", 0.76),
+        ("5.8% (2)", 5.8),
+    ])
+    def test_the_figure_is_read_whole(self, written, read):
+        assert sec_13dg_text._parse_percent_from_text(self.ROW + written) == read
+
+    def test_the_standard_row_reads_a_figure_under_one(self):
+        text = "PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW 11 .0076% TYPE OF REPORTING PERSON OO"
+        assert sec_13dg_text._parse_percent_from_text(text) == 0.0076
+
+    def test_digits_that_are_no_percentage_are_not_one(self):
+        # four digits and more are a count, and over 100 is no percent of a class
+        assert sec_13dg_text._parse_percent_from_text(self.ROW + "0076%") is None
+        assert sec_13dg_text._parse_percent_from_text(self.ROW + "176%") is None
+        # nor is the tail of one: ".5" of "1234.5" is not half a percent
+        assert sec_13dg_text._parse_percent_from_text(self.ROW + "1234.5%") is None
