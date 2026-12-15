@@ -286,6 +286,13 @@ class TestTheCompanyLookupAsksTheListFirst:
         found, _, _ = self.run("Walmart Corporation", companies, {"0000104169": self.sub("Walmart Inc.")})
         assert found == {"cik": "0000104169", "name": "Walmart Inc."}
 
+    def test_another_kind_of_company_is_another_company_unless_it_was_its_name(self, companies):
+        # findings item 264: the key leaves the form aside, and 'Walmart GmbH'
+        # was Walmart Inc. by its base word
+        assert self.run("Walmart GmbH", companies, {"0000104169": self.sub("Walmart Inc.")})[0] is None
+        was = {**self.sub("Walmart Inc."), "formerNames": [{"name": "WALMART LLC"}]}
+        assert self.run("Walmart LLC", companies, {"0000104169": was})[0] == {"cik": "0000104169", "name": "Walmart Inc."}
+
     def test_without_a_list_the_live_index_is_asked_and_a_lone_match_needs_no_filing_check(self):
         with patch.object(sec_lookup, "_browse_index", return_value=[("0000104169", "Walmart Inc.")]) as live, \
              patch.object(sec_client, "_submissions") as record:
