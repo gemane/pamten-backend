@@ -348,3 +348,6 @@ a file to point at.
       recorded (1,596 of 3,354 recalculated edges). Store the stated value on the same
       record as the derived one (`filed_stake_percent`), and let a rule about what was
       reported read that.
+      And when two readings of one figure exist, a rule that needs certainty asks both:
+      judged by the filed percent alone, the same pass then closed three holdings that
+      filed 5.1–6.1 % and hold under 5 % of today's shares (findings item 265).
