@@ -247,6 +247,31 @@ _NO_FORM_WORDS = frozenset({"group", "holding", "holdings", "companies"})
 _TAIL_FILLERS = frozenset({"co", "company", "&", "and"})
 _FORMS = frozenset(_LEGAL_FORM_WORDS) - _NO_FORM_WORDS - _TAIL_FILLERS | {"kg", "kgaa"}
 
+#: The KIND of company a form states. Company law everywhere knows the same
+#: few kinds and each language has its word for them: ROCHE HOLDING LTD is
+#: Roche Holding AG (and SA) — one Swiss company in three languages — and
+#: ALCON INC is Alcon AG. So a form in another language is no other company;
+#: a form of another KIND is: eBay GmbH and eBay Sarl are private companies of
+#: the listed EBAY INC, Tesla LLC is not Tesla, Inc. (the user's choice,
+#: 2026-12-15, after the strict rule lost the target 'Roche Holding AG').
+_SHARE, _PRIVATE, _PARTNERSHIP = "a company limited by shares", "a private limited company", "a partnership"
+_FORM_KINDS = {
+    **dict.fromkeys(("inc", "corp", "ltd", "plc", "sa", "nv", "se", "ag", "ab", "as", "asa", "spa", "kk"), _SHARE),
+    **dict.fromkeys(("gmbh", "sarl", "srl", "bv", "llc"), _PRIVATE),
+    **dict.fromkeys(("lp", "llp", "kg", "kgaa"), _PARTNERSHIP),
+}
+
+
+def _kinds(form: tuple[str, ...]) -> tuple[str, ...]:
+    """The kinds a form states, one after the other: "SA/NV" is one kind said
+    twice, "AG & Co. KGaA" a share company and a partnership."""
+    kinds: list[str] = []
+    for word in form:
+        kind = _FORM_KINDS[word]
+        if not kinds or kinds[-1] != kind:
+            kinds.append(kind)
+    return tuple(kinds)
+
 
 def _name_parts(name: str) -> tuple[str, tuple[str, ...]]:
     """A company name as (its words, the legal form it states) — "Lennar
@@ -288,38 +313,40 @@ def _title_words(title: str) -> list[str]:
 
 
 def _form_stated_in(form: tuple[str, ...], registered_form: tuple[str, ...]) -> bool:
-    """The form a query states is the registrant's, or the first part of it:
-    "Bertelsmann SE" for Bertelsmann SE & Co. KGaA, "Henkel AG" for Henkel AG
-    & Co. KGaA — a compound form is often written by its first word. None
-    stated is no statement."""
-    return registered_form[:len(form)] == form
+    """The form a query states is of the registrant's kind (`_FORM_KINDS`:
+    "Roche Holding AG" for ROCHE HOLDING LTD, "Walmart Corporation" for
+    Walmart Inc.), or of the first part of it: "Bertelsmann SE" for
+    Bertelsmann SE & Co. KGaA — a compound form is often written by its first
+    word. None stated is no statement."""
+    kinds = _kinds(form)
+    return _kinds(registered_form)[:len(kinds)] == kinds
 
 
 def _is_name_of(query: str, registered: str) -> bool:
-    """``query`` is ``registered``: the same words, and the legal form the
-    query states, if it states one (`_form_stated_in`). A query without a form ("Nvidia", "SoftBank
+    """``query`` is ``registered``: the same words, and a legal form of the
+    kind the query states, if it states one (`_form_stated_in`). A query without a form ("Nvidia", "SoftBank
     Group") leaves it open."""
     words, form = _name_parts(query)
     return bool(words) and words in _title_words(registered) and _form_stated_in(form, _name_parts(registered)[1])
 
 
 def _states_another_form(query: str, registered: str) -> bool:
-    """The query states a legal form and the registrant's name another, or
-    none: 'eBay Sarl' against EBAY INC, 'Tesla LLC' against Tesla, Inc. — the
-    subsidiary is not its listed parent because the word before the form is
-    the same."""
+    """The query states a legal form and the registrant's name one of another
+    kind, or none: 'eBay Sarl' against EBAY INC, 'Tesla LLC' against Tesla,
+    Inc. — the subsidiary is not its listed parent because the word before the
+    form is the same."""
     return not _form_stated_in(_name_parts(query)[1], _name_parts(registered)[1])
 
 
 def _bore_the_name(cik: str, query: str, sub: dict | None = None) -> bool:
     """One of the registrant's FORMER names is the query's, words and form —
-    EDGAR's own word that the two are one company. Of 881 names on dev that
-    found their own registrant in the tickers file, five stated another form
-    than its title, and all five were a name the filer record lists as former:
+    EDGAR's own word that the two are one company, whatever it was then: a
+    partnership that became a corporation (KKR & Co. L.P., Blackstone Group
+    L.P.), a name that lost or gained its "Group". Of 881 names on dev that
+    found their own registrant in the tickers file, five did not agree with
+    its title, and all five were a name the filer record lists as former:
     Expedia, Inc. (now Expedia Group, Inc.), Sensata Technologies Holding N.V.
-    (plc), Liberty Global plc (Ltd.), Atlassian Corp Plc, UTStarcom Inc. So a
-    form that differs needs no table of forms that contradict each other: the
-    register says which names were one company's. One request, asked only for
+    (plc), Liberty Global plc (Ltd.), Atlassian Corp Plc, UTStarcom Inc. One request, asked only for
     a candidate the form speaks against; a record that cannot be read does not
     bear the name out."""
     if sub is None:
@@ -333,14 +360,14 @@ def _bore_the_name(cik: str, query: str, sub: dict | None = None) -> bool:
 
 def _fits_stated_form(query: str, registered: str, cik: str, sub: dict | None = None) -> bool:
     """The hold every vector of the name search applies to a candidate: the
-    query states no form, or the registrant's name states the same, or the
-    registrant bore the query's name before (`_bore_the_name`)."""
+    query states no form, or the registrant's name states one of the same
+    kind, or the registrant bore the query's name before (`_bore_the_name`)."""
     if not _states_another_form(query, registered):
         return True
     if _bore_the_name(cik, query, sub):
         log.info("SEC EDGAR: %r is a former name of %r (CIK %s)", query, registered, cik)
         return True
-    log.info("SEC EDGAR: %r states another legal form than %r (CIK %s) and was never its name — not taken",
+    log.info("SEC EDGAR: %r states another kind of company than %r (CIK %s) and was never its name — not taken",
              query, registered, cik)
     return False
 
@@ -464,7 +491,7 @@ def _lookup_in_tickers(query: str) -> dict | None:
     states its form is a whole name and is nobody's prefix: 'Investor AB' was INVESTORS TITLE CO and
     'Mitsubishi Corporation' MITSUBISHI UFJ FINANCIAL GROUP INC in every
     rebuild until 2026-12-14 (findings item 264). A registrant whose name
-    states another form is taken only when it bore the query's name before
+    states another kind of company is taken only when it bore the query's name before
     (`_bore_the_name`).
     Returns {cik: zero-padded-10-digit, name: str} or None.
     """

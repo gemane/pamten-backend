@@ -128,9 +128,9 @@ one spelling — "Lennar Corporation" and "LENNAR CORP /NEW/" are both (lennar, 
 "UBS Group AG" is (ubs group, ag), "Nvidia" (nvidia, no form). "Group", "Holding(s)"
 and "Companies" are words of the name, not forms (UBS Group AG owns UBS AG);
 "Co"/"Company" goes with the tail and is no form, since every kind of company calls
-itself one. A registrant **is** the query when the words are the same and the form
-is the one the query states, or the first part of it ("Bertelsmann SE" for
-Bertelsmann SE & Co. KGaA); a query that states no form leaves it open. Among
+itself one. A registrant **is** the query when the words are the same and its form
+is of the **kind** the query states (below), or begins with it ("Bertelsmann SE"
+for Bertelsmann SE & Co. KGaA); a query that states no form leaves it open. Among
 several such registrants the title as written wins (FIRST BANCORP /NC/ is not
 /PR/), then the shortest. A query **without** a
 form may also be the first words of a longer name ("Petrobras", "Alibaba Group" for
@@ -211,8 +211,8 @@ GET https://efts.sec.gov/LATEST/search-index?q="Company+Name"&forms=10-K
 500 and long timeouts during development. It is only used for CIK lookup (10-K
 and DEF 14A filings), where it is more stable.
 
-**Another legal form is another company — unless the register says it was its
-name** (findings item 264, 2026-12-15). Until then every vector compared names with
+**Another kind of company is another company — unless the register says it was
+its name** (findings item 264, 2026-12-15). Until then every vector compared names with
 the form, and in the tickers file "Group" and "Holdings" too, cut off:
 
 - 'BRC S.a.R.L.' was BRC Inc. at similarity 1.00; of dev's 11,610 entity names 75
@@ -226,21 +226,43 @@ the form, and in the tickers file "Group" and "Holdings" too, cut off:
   prefix: 'Investor AB' → INVESTORS TITLE CO (a North Carolina title insurer),
   'Mitsubishi Corporation' → MITSUBISHI UFJ FINANCIAL GROUP INC.
 
-Now every vector holds a candidate to the form the query states
+A form states the **kind** of company, and each language has its word for the
+same few kinds (`_FORM_KINDS`): a company limited by shares (Inc, Corp, Ltd, plc,
+SA, NV, SE, AG, AB, AS, ASA, SpA, KK), a private limited company (GmbH, Sarl, Srl,
+BV, LLC), a partnership (LP, LLP, KG, KGaA). A form of the same kind in another
+language is no other company: ROCHE HOLDING LTD is Roche Holding AG — one Swiss
+company in three languages, and EDGAR lists no former name for it — ALCON INC is
+Alcon AG, and "Walmart Corporation" is Walmart Inc. The first build held the form
+itself and lost the target 'Roche Holding AG' in the live guard; the kind was the
+user's choice (2026-12-15), knowing its cost: a foreign subsidiary of the same
+words and kind ("Viavi Solutions AB", "PBF Energy Limited") is still taken for its
+listed parent.
+
+Now every vector holds a candidate to the kind the query states
 (`_fits_stated_form`): the tickers file as above, the filtered passes of the name
 index before they take the closest name, the type-free pass after its exact key
 (which leaves the form aside: 'eBay GmbH', asked by its base word, listed EBAY INC),
-and the full-text hit. A candidate of another form is still the company when its
+and the full-text hit. A candidate of another kind is still the company when its
 filer record lists the query's name — words and form — among its `formerNames`
-(`_bore_the_name`): of the 881 dev names that found their own registrant, five
-stated another form than its title, and all five were such a former name (Expedia,
-Inc. → Expedia Group, Inc.; Sensata Technologies Holding N.V. → plc; Liberty Global
-plc → Ltd.; Atlassian Corp Plc; UTStarcom Inc). So there is no table of forms that
-contradict each other and none of forms by country, which a redomiciled company
-would break: the register says which names were one company's. The cost is one
-filer-record request for a candidate the form speaks against (at most three in the
-tickers file), and a name written with a form the company never had ("Walmart
-Corporation" for Walmart Inc.) is no longer found — spell it without a form.
+(`_bore_the_name`) — a partnership that became a corporation (KKR & Co. L.P.,
+Blackstone Group L.P.), a name that gained its "Group": of the 881 dev names that
+found their own registrant, five did not agree with its title, and all five were
+such a former name (Expedia, Inc. → Expedia Group, Inc.; Sensata Technologies
+Holding N.V. → plc; Liberty Global plc → Ltd.; Atlassian Corp Plc; UTStarcom Inc).
+So there is no table of forms by country, which a redomiciled company would break:
+the kind is the same everywhere, and the register says which names were one
+company's. The cost is one filer-record request for a candidate the kind speaks
+against (at most three in the tickers file). The tickers file's titles are read
+once per file (`_ticker_rows`).
+
+Guard (2026-12-15, old against new): all 7,579 listed registrants find themselves
+(20 did not); of the 190 rebuild targets exactly three change, each to its own
+registrant — 'Investor AB' → INVESTOR AB (CIK 0000889232), 'Mitsubishi Corporation'
+→ MITSUBISHI CORP (0000877197), 'Perpetual Limited' → Perpetual Ltd (0001647273,
+before: Perpetuals.com Ltd); of dev's 11,610 entity names 93 change in the tickers
+file: 4 from another company to their own, 88 from another company to none, and
+'Western Alliance Bancorp' (a character prefix of WESTERN ALLIANCE BANCORPORATION)
+is found by the name index instead.
 
 **A fund vehicle is not its sponsor.** Every vector scores a candidate with
 `_name_similarity` (≥ 0.55), which is 0 when the candidate's name adds a fund

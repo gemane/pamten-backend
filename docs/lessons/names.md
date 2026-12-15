@@ -8,7 +8,7 @@ a file to point at.
 - [Persons](#persons) — 5
 - [Legal forms and decorations](#legal-forms-and-decorations) — 7
 - [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 6
-- [Matching by name](#matching-by-name) — 7
+- [Matching by name](#matching-by-name) — 8
 
 ## Keep the source's spelling
 
@@ -334,11 +334,22 @@ a file to point at.
       the list it searches.** The tickers lookup cut the legal form, "Group" and
       "Holdings" off both names and compared the rest: 'BRC S.a.R.L.' was BRC Inc., 20
       listed companies were not found by their own title (Graham Holdings Co → GRAHAM
-      CORP, UBS Group AG → UBS AG), and two rebuild targets scraped another company for
+      CORP, UBS Group AG → UBS AG), and three rebuild targets scraped another company for
       weeks ('Investor AB' → INVESTORS TITLE CO as a character prefix; findings item 264).
       Three checks would each have shown it: look every entry of the list up by its own
       name (20 found another), count the keys several entries share (19), and run the
       targets' names with a form through it. And before writing a table of what
       contradicts what, ask the source: the five right matches that stated another form
       were all names EDGAR's filer record lists as former — the register decides which
-      names were one company's, no table of legal forms does.
+      names were one company's.
+
+- [ ] **Run the guard against the live source before calling a stricter rule right — and
+      make it fast enough to run twice.** "Another legal form is another company" passed
+      every test and the replay of the tickers file, and the live search of the 190
+      targets then lost 'Roche Holding AG': EDGAR's ROCHE HOLDING LTD is the same Swiss
+      company in English, with no former name to say so. The form states a KIND of
+      company (share company, private company, partnership) in one of many languages,
+      and only another kind is another company (findings item 264). The first replay
+      took 60 minutes a side because every lookup parsed the 7,600 titles anew; read
+      once, it took under two — a guard that slow is run once, and this one had to be
+      run three times.

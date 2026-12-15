@@ -296,20 +296,35 @@ class TestTheFormANameStates:
     def test_group_and_holdings_are_part_of_the_name_and_company_is_no_form(self, query, cik):
         assert self.lookup(query, self.NAMESAKES)[0]["cik"] == cik
 
-    @pytest.mark.parametrize("query", ["BRC S.a.R.L.", "BRC GmbH", "Graham LLC", "UBS Group Inc."])
-    def test_a_name_of_another_form_is_another_company(self, query):
+    def test_every_form_states_a_kind_of_company(self):
+        from app.scraper import sec_lookup
+        assert set(sec_lookup._FORM_KINDS) == {sec_lookup._FORM_SPELLINGS.get(f, f) for f in sec_lookup._FORMS}
+
+    @pytest.mark.parametrize("query, title", [
+        # one company in another language: the target 'Roche Holding AG' found
+        # nothing under the strict rule (live guard, 2026-12-15)
+        ("Roche Holding AG", "ROCHE HOLDING LTD"), ("Roche Holding SA", "ROCHE HOLDING LTD"),
+        ("Alcon AG", "ALCON INC"), ("Walmart Corporation", "Walmart Inc."),
+        ("Solvay SA/NV", "SOLVAY SA"), ("Henkel AG", "Henkel AG & Co. KGaA"),
+    ])
+    def test_a_form_of_the_same_kind_in_another_language_is_the_company(self, query, title):
+        found, asked = self.lookup(query, {"0": {"cik_str": 1, "title": title}})
+        assert found["name"] == title and not asked
+
+    @pytest.mark.parametrize("query", ["BRC S.a.R.L.", "BRC GmbH", "Graham LLC", "UBS Group GmbH", "BRC L.P."])
+    def test_a_name_of_another_kind_is_another_company(self, query):
         # found 2026-12-15: 'BRC S.a.R.L.' was BRC Inc. at similarity 1.00
         found, asked = self.lookup(query, self.NAMESAKES)
         assert found is None and asked          # … after the filer record was asked for its former names
 
     def test_a_former_name_of_another_form_is_the_company(self):
         tickers = {"0": {"cik_str": 1324424, "title": "Expedia Group, Inc."},
-                   "1": {"cik_str": 1570585, "title": "Liberty Global Ltd."}}
-        former = {"0001324424": ["Expedia, Inc."], "0001570585": ["Liberty Global plc", "Liberty Global Corp Ltd"]}
+                   "1": {"cik_str": 1393818, "title": "Blackstone Inc."}}
+        former = {"0001324424": ["Expedia, Inc."], "0001393818": ["Blackstone Group L.P.", "Blackstone Group Inc"]}
         assert self.lookup("Expedia, Inc.", tickers, former)[0] == {"cik": "0001324424", "name": "Expedia Group, Inc."}
-        assert self.lookup("Liberty Global plc", tickers, former)[0]["cik"] == "0001570585"
-        assert self.lookup("Liberty Global plc", tickers)[0] is None
-        assert self.lookup("Liberty Global GmbH", tickers, former)[0] is None
+        assert self.lookup("Blackstone Group L.P.", tickers, former)[0]["cik"] == "0001393818"
+        assert self.lookup("Blackstone Group L.P.", tickers)[0] is None
+        assert self.lookup("Blackstone L.P.", tickers, former)[0] is None
 
     def test_a_filer_record_that_cannot_be_read_bears_no_name_out(self):
         import httpx
@@ -617,9 +632,10 @@ class TestBrowseEdgarByName:
             assert self._lookup("eBay", browse, subs)[0]["cik"] == "0001065088"
 
     def test_a_registrant_that_bore_the_name_is_the_name(self):
-        was = {**self.sub("Liberty Global Ltd."), "formerNames": [{"name": "Liberty Global plc"}]}
-        for browse in ({"": self.many("0001570585")}, {"20-F": self.many("0001570585")}):
-            assert self._lookup("Liberty Global plc", browse, {"0001570585": was})[0]["cik"] == "0001570585"
+        was = {**self.sub("KKR & Co. Inc."), "formerNames": [{"name": "KKR & Co. L.P."}]}
+        for browse in ({"": self.many("0001404912")}, {"10-K": self.many("0001404912")}):
+            assert self._lookup("KKR & Co. L.P.", browse, {"0001404912": was})[0]["cik"] == "0001404912"
+            assert self._lookup("KKR & Co. L.P.", browse, {"0001404912": self.sub("KKR & Co. Inc.")})[0] is None
 
     def test_the_filtered_passes_keep_the_closest_name(self):
         # the 10-K/20-F passes' rule stays similarity: "Tesla Motors" is TESLA INC
