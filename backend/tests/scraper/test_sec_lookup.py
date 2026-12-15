@@ -229,6 +229,136 @@ class TestLookupInTickers:
         assert is_adr_listing(title) is adr
 
 
+class TestTheFormANameStates:
+    """Findings item 264: the lookup compared names with their legal form, and
+    "Group" and "Holdings", cut off — a subsidiary was its listed parent, a
+    whole name the prefix of another, and a namesake with a shorter title took
+    a listed company's own name."""
+
+    @pytest.mark.parametrize("name, parts", [
+        ("Lennar Corporation",        ("lennar", ("corp",))),
+        ("LENNAR CORP /NEW/",         ("lennar", ("corp",))),
+        ("UBS Group AG",              ("ubs group", ("ag",))),
+        ("Graham Holdings Co",        ("graham holdings", ())),
+        ("Nvidia",                    ("nvidia", ())),
+        ("Honda Motor Co., Ltd.",     ("honda motor", ("ltd",))),
+        ("BRC S.a.R.L.",              ("brc", ("sarl",))),
+        ("JPMORGAN CHASE & CO",       ("jpmorgan chase", ())),
+        ("Henkel AG & Co. KGaA",      ("henkel", ("ag", "kgaa"))),
+        ("Solvay SA/NV",              ("solvay", ("sa", "nv"))),
+        ("NV Energy, Inc.",           ("nv energy", ("inc",))),
+        ("HEINEKEN HOLDING N V",      ("heineken holding", ("nv",))),      # EDGAR's letter-by-letter form
+        ("Novo Nordisk A/S",          ("novo nordisk", ("as",))),
+        ("ENEL S P A",                ("enel", ("spa",))),
+        ("Plan B",                    ("plan b", ())),
+        ("The Limited",               ("the limited", ())),
+        ("Company",                   ("company", ())),
+    ])
+    def test_a_name_is_its_words_and_its_form(self, name, parts):
+        from app.scraper.sec_lookup import _name_parts
+        assert _name_parts(name) == parts
+
+    NAMESAKES = {
+        "0": {"cik_str": 716314,  "title": "GRAHAM CORP"},
+        "1": {"cik_str": 104889,  "title": "Graham Holdings Co"},
+        "2": {"cik_str": 1114446, "title": "UBS AG"},
+        "3": {"cik_str": 1610520, "title": "UBS Group AG"},
+        "4": {"cik_str": 737758,  "title": "TORO CO"},
+        "5": {"cik_str": 1941131, "title": "TORO CORP."},
+        "6": {"cik_str": 1057706, "title": "FIRST BANCORP /PR/"},
+        "7": {"cik_str": 811589,  "title": "FIRST BANCORP /NC/"},
+        "8": {"cik_str": 1891101, "title": "BRC Inc."},
+        "9": {"cik_str": 1464790, "title": "BRC Group Holdings, Inc."},
+    }
+
+    @staticmethod
+    def lookup(query, tickers, former=None):
+        """``former``: CIK → the former names its filer record lists."""
+        from app.scraper import sec_client
+        asked = []
+
+        def record(cik):
+            asked.append(cik)
+            return {"formerNames": [{"name": n} for n in (former or {}).get(cik, [])]}
+        with patch("app.scraper.sec_lookup._tickers_cache", tickers), \
+             patch.object(sec_client, "_submissions", side_effect=record):
+            return _lookup_in_tickers(query), asked
+
+    @pytest.mark.parametrize("title, cik", [(e["title"], str(e["cik_str"]).zfill(10)) for e in NAMESAKES.values()])
+    def test_a_listed_company_is_found_by_its_own_title(self, title, cik):
+        # 20 of the tickers file's registrants found a namesake with a shorter title
+        assert self.lookup(title, self.NAMESAKES)[0]["cik"] == cik
+
+    @pytest.mark.parametrize("query, cik", [
+        ("UBS", "0001114446"), ("UBS Group", "0001610520"), ("Graham Holdings Company", "0000104889"),
+        ("Toro Company", "0000737758"), ("Toro Corporation", "0001941131"), ("BRC", "0001891101"),
+    ])
+    def test_group_and_holdings_are_part_of_the_name_and_company_is_no_form(self, query, cik):
+        assert self.lookup(query, self.NAMESAKES)[0]["cik"] == cik
+
+    @pytest.mark.parametrize("query", ["BRC S.a.R.L.", "BRC GmbH", "Graham LLC", "UBS Group Inc."])
+    def test_a_name_of_another_form_is_another_company(self, query):
+        # found 2026-12-15: 'BRC S.a.R.L.' was BRC Inc. at similarity 1.00
+        found, asked = self.lookup(query, self.NAMESAKES)
+        assert found is None and asked          # … after the filer record was asked for its former names
+
+    def test_a_former_name_of_another_form_is_the_company(self):
+        tickers = {"0": {"cik_str": 1324424, "title": "Expedia Group, Inc."},
+                   "1": {"cik_str": 1570585, "title": "Liberty Global Ltd."}}
+        former = {"0001324424": ["Expedia, Inc."], "0001570585": ["Liberty Global plc", "Liberty Global Corp Ltd"]}
+        assert self.lookup("Expedia, Inc.", tickers, former)[0] == {"cik": "0001324424", "name": "Expedia Group, Inc."}
+        assert self.lookup("Liberty Global plc", tickers, former)[0]["cik"] == "0001570585"
+        assert self.lookup("Liberty Global plc", tickers)[0] is None
+        assert self.lookup("Liberty Global GmbH", tickers, former)[0] is None
+
+    def test_a_filer_record_that_cannot_be_read_bears_no_name_out(self):
+        import httpx
+        from app.scraper import sec_client
+        tickers = {"0": {"cik_str": 1324424, "title": "Expedia Group, Inc."}}
+        with patch("app.scraper.sec_lookup._tickers_cache", tickers), \
+             patch.object(sec_client, "_submissions", side_effect=httpx.ConnectError("down")):
+            assert _lookup_in_tickers("Expedia, Inc.") is None
+
+    def test_a_name_without_a_form_asks_no_filer_record(self):
+        tickers = {"0": {"cik_str": 1324424, "title": "Expedia Group, Inc."}}
+        found, asked = self.lookup("Expedia", tickers)
+        assert found["cik"] == "0001324424" and not asked
+
+    @pytest.mark.parametrize("query, title", [
+        # the rebuild targets that scraped another company until 2026-12-14
+        ("Investor AB", "INVESTORS TITLE CO"),
+        ("Mitsubishi Corporation", "MITSUBISHI UFJ FINANCIAL GROUP INC"),
+        ("Investor", "INVESTORS TITLE CO"),                  # the first WORDS, not the first letters
+    ])
+    def test_a_whole_name_is_nobodys_prefix(self, query, title):
+        found, asked = self.lookup(query, {"0": {"cik_str": 1, "title": title}})
+        assert found is None and not asked
+
+    @pytest.mark.parametrize("query, title", [
+        ("Alibaba Group", "Alibaba Group Holding Ltd"),
+        ("Mitsubishi UFJ", "MITSUBISHI UFJ FINANCIAL GROUP INC"),
+        ("SoftBank", "SOFTBANK GROUP CORP."),
+    ])
+    def test_a_name_without_a_form_may_be_the_first_words(self, query, title):
+        assert self.lookup(query, {"0": {"cik_str": 1, "title": title}})[0]["name"] == title
+
+    @pytest.mark.parametrize("query, title", [
+        ("Lennar Corporation", "LENNAR CORP /NEW/"),
+        ("Honda Motor Co., Ltd.", "HONDA MOTOR CO LTD"),
+        ("Macquarie Group Limited", "MACQUARIE GROUP LTD"),
+        ("Bertelsmann SE", "Bertelsmann SE & Co. KGaA"),     # a compound form by its first word
+        ("Petrobras SA", "PETROBRAS - PETROLEO BRASILEIRO SA"),
+        ("T. Rowe Price Group, Inc.", "PRICE T ROWE GROUP INC"),
+    ])
+    def test_one_form_in_another_spelling_is_the_same_form(self, query, title):
+        found, asked = self.lookup(query, {"0": {"cik_str": 1, "title": title}})
+        assert found["name"] == title and not asked
+
+    def test_the_same_words_in_another_order_need_the_form_too(self):
+        tickers = {"0": {"cik_str": 1113169, "title": "PRICE T ROWE GROUP INC"}}
+        assert self.lookup("T. Rowe Price Group LLC", tickers)[0] is None
+
+
 class TestSearchCompany:
     """search_company prefers tickers lookup and falls back to full-text search."""
 
@@ -294,6 +424,22 @@ class TestSearchCompany:
              patch("app.scraper.sec_client._get_client",
                    return_value=MagicMock(get=MagicMock(return_value=mock_response))):
             assert search_company("Baillie Gifford & Co") is None
+
+
+    def test_the_full_text_hit_must_bear_the_form_the_name_states(self):
+        # findings item 264: the similarity leaves the form aside on every vector
+        from app.scraper import sec_client
+        mock_response = MagicMock()
+        mock_response.json.return_value = {"hits": {"hits": [{"_source": {
+            "display_names": ["PrivateCo Inc  (CIK 0009999999)"], "ciks": ["9999999"], "adsh": "0009999999-22-000001"}}]}}
+        mock_response.raise_for_status = MagicMock()
+        mock_response.content = b'<feed xmlns="http://www.w3.org/2005/Atom"/>'
+        with patch("app.scraper.sec_lookup._tickers_cache", {}), patch("app.scraper.sec_client.time.sleep"), \
+             patch("app.scraper.sec_client._get_client", return_value=MagicMock(get=MagicMock(return_value=mock_response))), \
+             patch.object(sec_client, "_submissions", return_value={"formerNames": []}):
+            assert search_company("PrivateCo GmbH") is None
+            assert search_company("PrivateCo Inc.")["cik"] == "0009999999"
+            assert search_company("PrivateCo")["cik"] == "0009999999"
 
 
 class TestBrowseEdgarByName:
@@ -460,6 +606,20 @@ class TestBrowseEdgarByName:
                 "0001087051": self.sub("Bertelsmann SE & Co. KGaA")}
         assert self._lookup("Samsung Electronics", {"": self.many("0000879316")}, subs)[0]["cik"] == "0000879316"
         assert self._lookup("Bertelsmann SE", {"": self.many("0001087051")}, subs)[0]["cik"] == "0001087051"
+
+    def test_a_registrant_of_another_form_is_not_the_name(self):
+        # findings item 264: 'eBay GmbH', asked by its base word, listed EBAY INC
+        # (the key folds the form), and the filtered passes took it by similarity
+        subs = {"0001065088": self.sub("EBAY INC")}
+        for browse in ({"": self.many("0001065088")}, {"10-K": self.many("0001065088")}):
+            assert self._lookup("eBay GmbH", browse, subs)[0] is None
+            assert self._lookup("eBay Inc.", browse, subs)[0]["cik"] == "0001065088"
+            assert self._lookup("eBay", browse, subs)[0]["cik"] == "0001065088"
+
+    def test_a_registrant_that_bore_the_name_is_the_name(self):
+        was = {**self.sub("Liberty Global Ltd."), "formerNames": [{"name": "Liberty Global plc"}]}
+        for browse in ({"": self.many("0001570585")}, {"20-F": self.many("0001570585")}):
+            assert self._lookup("Liberty Global plc", browse, {"0001570585": was})[0]["cik"] == "0001570585"
 
     def test_the_filtered_passes_keep_the_closest_name(self):
         # the 10-K/20-F passes' rule stays similarity: "Tesla Motors" is TESLA INC

@@ -282,9 +282,16 @@ class TestTheCompanyLookupAsksTheListFirst:
             "0000000501": self.sub("AMGEN INC /DE/", forms=("REGDEX",))})
         assert found == {"cik": "0000318154", "name": "AMGEN INC"}
 
-    def test_another_form_word_is_found_by_the_base_words(self, companies):
-        found, _, _ = self.run("Walmart Corporation", companies, {"0000104169": self.sub("Walmart Inc.")})
+    def test_another_spelling_of_the_form_is_found_by_the_base_words(self, companies):
+        found, _, _ = self.run("Walmart Incorporated", companies, {"0000104169": self.sub("Walmart Inc.")})
         assert found == {"cik": "0000104169", "name": "Walmart Inc."}
+
+    def test_another_form_is_another_company_unless_it_was_its_name(self, companies):
+        # findings item 264: the key leaves the form aside, and 'Walmart GmbH'
+        # was Walmart Inc. by its base word
+        assert self.run("Walmart GmbH", companies, {"0000104169": self.sub("Walmart Inc.")})[0] is None
+        was = {**self.sub("Walmart Inc."), "formerNames": [{"name": "WALMART CORP"}]}
+        assert self.run("Walmart Corporation", companies, {"0000104169": was})[0] == {"cik": "0000104169", "name": "Walmart Inc."}
 
     def test_without_a_list_the_live_index_is_asked_and_a_lone_match_needs_no_filing_check(self):
         with patch.object(sec_lookup, "_browse_index", return_value=[("0000104169", "Walmart Inc.")]) as live, \

@@ -8,7 +8,7 @@ a file to point at.
 - [Persons](#persons) — 5
 - [Legal forms and decorations](#legal-forms-and-decorations) — 7
 - [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 6
-- [Matching by name](#matching-by-name) — 6
+- [Matching by name](#matching-by-name) — 7
 
 ## Keep the source's spelling
 
@@ -329,3 +329,16 @@ a file to point at.
       several formal names lists each, and a caller that must name one person keeps its
       own exactly-one rule. Before adding a table, grep for the first three entries you
       would write.
+
+- [ ] **What a key cuts off, it declares to be nobody's difference — check that against
+      the list it searches.** The tickers lookup cut the legal form, "Group" and
+      "Holdings" off both names and compared the rest: 'BRC S.a.R.L.' was BRC Inc., 20
+      listed companies were not found by their own title (Graham Holdings Co → GRAHAM
+      CORP, UBS Group AG → UBS AG), and two rebuild targets scraped another company for
+      weeks ('Investor AB' → INVESTORS TITLE CO as a character prefix; findings item 264).
+      Three checks would each have shown it: look every entry of the list up by its own
+      name (20 found another), count the keys several entries share (19), and run the
+      targets' names with a form through it. And before writing a table of what
+      contradicts what, ask the source: the five right matches that stated another form
+      were all names EDGAR's filer record lists as former — the register decides which
+      names were one company's, no table of legal forms does.

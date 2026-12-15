@@ -236,6 +236,119 @@ def _ticker_normalize(name: str) -> str:
     return strip_trailing_forms(strip_partnership_form(name), _LEGAL_SUFFIXES)
 
 
+#: What a company IS, spelled one way: the legal form a name states at its end.
+#: "Group", "Holding(s)" and "Companies" are not among them — they are part of
+#: the name (UBS Group AG owns UBS AG; Graham Holdings Co is not Graham Corp) —
+#: and "Co"/"Company" is no form either: every kind of company calls itself
+#: one (Ford Motor Company is a corporation), so it tells no two apart and
+#: goes with the tail unseen.
+_FORM_SPELLINGS = {"incorporated": "inc", "corporation": "corp", "limited": "ltd"}
+_NO_FORM_WORDS = frozenset({"group", "holding", "holdings", "companies"})
+_TAIL_FILLERS = frozenset({"co", "company", "&", "and"})
+_FORMS = frozenset(_LEGAL_FORM_WORDS) - _NO_FORM_WORDS - _TAIL_FILLERS | {"kg", "kgaa"}
+
+
+def _name_parts(name: str) -> tuple[str, tuple[str, ...]]:
+    """A company name as (its words, the legal form it states) — "Lennar
+    Corporation" and "LENNAR CORP /NEW/" are ("lennar", ("corp",)), "UBS Group
+    AG" is ("ubs group", ("ag",)), "Nvidia" is ("nvidia", ()), "Honda Motor
+    Co., Ltd." ("honda motor", ("ltd",)).
+
+    `_ticker_normalize` cuts the whole tail off, "Group" and "Holdings" with
+    it, and what was left stood for the company: 'BRC S.a.R.L.' was 'BRC
+    Inc.', 'Investor AB' the prefix of INVESTORS TITLE CO, and 20 listed
+    companies were not found by their own title, because a namesake with a
+    shorter one had the same key (findings item 264). The form is kept here,
+    apart from the words, so two names can be held against each other on both.
+    Never down to nothing: "The Limited" and "Company" are names."""
+    plain = fold_apostrophes(strip_edgar_tag(name or "")).lower()
+    words = [w for w in re.split(r"[\s/]+", plain.replace(".", "").replace(",", " ")) if w]
+    form: list[str] = []
+    while len(words) > 1 and words[:-1] != ["the"]:
+        # EDGAR conforms a form of initials letter by letter: HEINEKEN HOLDING
+        # N V, "NOVO NORDISK A S" — and "A/S" arrives here as two letters too
+        for n in (3, 2):
+            if len(words) > n and all(len(w) == 1 for w in words[-n:]) and "".join(words[-n:]) in _FORMS:
+                words[-n:] = ["".join(words[-n:])]
+                break
+        last = _FORM_SPELLINGS.get(words[-1], words[-1])
+        if last in _FORMS:
+            form.insert(0, last)
+        elif last not in _TAIL_FILLERS:
+            break
+        words.pop()
+    return " ".join(words), tuple(form)
+
+
+def _title_words(title: str) -> list[str]:
+    """The words of a registrant's name, and of each name a two-name title
+    carries (`_TITLE_NAMES`: "PETROBRAS - PETROLEO BRASILEIRO SA")."""
+    names = _TITLE_NAMES.split(strip_edgar_tag(title or ""))
+    return [_name_parts(title)[0]] + ([_name_parts(n)[0] for n in names] if len(names) > 1 else [])
+
+
+def _form_stated_in(form: tuple[str, ...], registered_form: tuple[str, ...]) -> bool:
+    """The form a query states is the registrant's, or the first part of it:
+    "Bertelsmann SE" for Bertelsmann SE & Co. KGaA, "Henkel AG" for Henkel AG
+    & Co. KGaA — a compound form is often written by its first word. None
+    stated is no statement."""
+    return registered_form[:len(form)] == form
+
+
+def _is_name_of(query: str, registered: str) -> bool:
+    """``query`` is ``registered``: the same words, and the legal form the
+    query states, if it states one (`_form_stated_in`). A query without a form ("Nvidia", "SoftBank
+    Group") leaves it open."""
+    words, form = _name_parts(query)
+    return bool(words) and words in _title_words(registered) and _form_stated_in(form, _name_parts(registered)[1])
+
+
+def _states_another_form(query: str, registered: str) -> bool:
+    """The query states a legal form and the registrant's name another, or
+    none: 'eBay Sarl' against EBAY INC, 'Tesla LLC' against Tesla, Inc. — the
+    subsidiary is not its listed parent because the word before the form is
+    the same."""
+    return not _form_stated_in(_name_parts(query)[1], _name_parts(registered)[1])
+
+
+def _bore_the_name(cik: str, query: str, sub: dict | None = None) -> bool:
+    """One of the registrant's FORMER names is the query's, words and form —
+    EDGAR's own word that the two are one company. Of 881 names on dev that
+    found their own registrant in the tickers file, five stated another form
+    than its title, and all five were a name the filer record lists as former:
+    Expedia, Inc. (now Expedia Group, Inc.), Sensata Technologies Holding N.V.
+    (plc), Liberty Global plc (Ltd.), Atlassian Corp Plc, UTStarcom Inc. So a
+    form that differs needs no table of forms that contradict each other: the
+    register says which names were one company's. One request, asked only for
+    a candidate the form speaks against; a record that cannot be read does not
+    bear the name out."""
+    if sub is None:
+        try:
+            sub = sec_client._submissions(cik)
+        except httpx.HTTPError as exc:
+            log.warning("SEC EDGAR: filer record of CIK %s unreadable (did it bear the name %r?): %s", cik, query, exc)
+            return False
+    return any(_is_name_of(query, f.get("name") or "") for f in sub.get("formerNames") or [])
+
+
+def _fits_stated_form(query: str, registered: str, cik: str, sub: dict | None = None) -> bool:
+    """The hold every vector of the name search applies to a candidate: the
+    query states no form, or the registrant's name states the same, or the
+    registrant bore the query's name before (`_bore_the_name`)."""
+    if not _states_another_form(query, registered):
+        return True
+    if _bore_the_name(cik, query, sub):
+        log.info("SEC EDGAR: %r is a former name of %r (CIK %s)", query, registered, cik)
+        return True
+    log.info("SEC EDGAR: %r states another legal form than %r (CIK %s) and was never its name — not taken",
+             query, registered, cik)
+    return False
+
+
+#: how many candidates of another form the tickers lookup asks the filer record about
+_FORMER_NAME_CANDIDATES = 3
+
+
 #: EDGAR's tag on an ADR programme's registration: "MTN GROUP LTD/ADR" is the
 #: depositary's F-6 filer for MTN's American receipts, no 10-K, 20-F or
 #: holders of its own. Matched only by its tag, it would give MTN Group a CIK
@@ -312,11 +425,47 @@ def _title_similarity(query: str, title: str) -> float:
     return max([whole] + [_name_similarity(query, n) for n in names])
 
 
+def _literal(name: str) -> str:
+    """A name as written, case and punctuation aside — EDGAR's tag kept:
+    FIRST BANCORP /NC/ is not FIRST BANCORP /PR/."""
+    return re.sub(r"[\s.,]+", " ", fold_apostrophes(name or "")).strip().casefold()
+
+
+#: the tickers file read once: (the file it was read from, its rows)
+_ticker_rows_cache: tuple[dict, list[tuple]] | None = None
+
+
+def _ticker_rows(tickers: dict) -> list[tuple]:
+    """Each company of the tickers file as (title, CIK, the words of its
+    names, its form, the title as written, its old key), ADR programmes left
+    out — read once per file: a lookup that parsed 7,600 titles anew took a
+    third of a second."""
+    global _ticker_rows_cache
+    if _ticker_rows_cache is None or _ticker_rows_cache[0] is not tickers:
+        rows = []
+        for entry in tickers.values():
+            title = entry.get("title", "")
+            if is_adr_listing(title):
+                continue
+            rows.append((title, str(entry.get("cik_str", "")).zfill(10), _title_words(title),
+                         _name_parts(title)[1], _literal(title), _ticker_normalize(title)))
+        _ticker_rows_cache = (tickers, rows)
+    return _ticker_rows_cache[1]
+
+
 def _lookup_in_tickers(query: str) -> dict | None:
     """
     Look up a company in EDGAR's listed-company tickers file.
-    Prefers exact normalized-name matches; falls back to prefix matches,
-    preferring the shortest (most specific) result.
+
+    A registrant of the query's name first (`_is_name_of`: the same words, and
+    the same legal form when the query states one) — the title as written
+    before a namesake, then the shortest. A query that states no form may be
+    the first words of a longer name ("Petrobras", "Alibaba Group"); one that
+    states its form is a whole name and is nobody's prefix: 'Investor AB' was INVESTORS TITLE CO and
+    'Mitsubishi Corporation' MITSUBISHI UFJ FINANCIAL GROUP INC in every
+    rebuild until 2026-12-14 (findings item 264). A registrant whose name
+    states another form is taken only when it bore the query's name before
+    (`_bore_the_name`).
     Returns {cik: zero-padded-10-digit, name: str} or None.
     """
     try:
@@ -325,35 +474,41 @@ def _lookup_in_tickers(query: str) -> dict | None:
         log.warning("SEC EDGAR: tickers file fetch failed: %s", exc)
         return None
 
-    q = _ticker_normalize(query)
-    exact: list[tuple[str, str, int]] = []   # (title, cik, len)
-    prefix: list[tuple[str, str, int]] = []
+    q, q_form = _name_parts(query)
+    if not q:
+        return None
+    q_key = _ticker_normalize(query)
+    q_literal = _literal(query)
+    exact: list[tuple[str, str, tuple]] = []   # (title, cik, rank)
+    prefix: list[tuple[str, str, tuple]] = []
     # EDGAR conforms a filer named after a person surname first: the file's
     # "PRICE T ROWE GROUP INC" is "T. Rowe Price Group, Inc." — the same words in
     # another order, which neither the exact nor the prefix match sees
     # (findings item 59, 2026-11-05/06). Held to three words or more, as the
     # writers' unordered rule is (item 58): two words swapped are too often
     # another company.
-    unordered: list[tuple[str, str, int]] = []
+    unordered: list[tuple[str, str, tuple]] = []
+    # the same words under another form, or the same name without its "Group"
+    # or "Holdings": one company only if the registrant bore the query's name
+    other_form: list[tuple[str, str, tuple]] = []
     q_words = tuple(sorted(q.split()))
     q_unordered = q_words if len(q_words) >= _UNORDERED_MIN_WORDS else None
 
-    for entry in tickers.values():
-        title = entry.get("title", "")
-        if is_adr_listing(title):
-            continue
-        cik   = str(entry.get("cik_str", "")).zfill(10)
-        norm  = _ticker_normalize(title)
-        if norm == q or q in _title_names(title):
-            exact.append((title, cik, len(title)))
-        elif norm.startswith(q):
-            prefix.append((title, cik, len(title)))
-        elif q_unordered and tuple(sorted(norm.split())) == q_unordered:
-            unordered.append((title, cik, len(title)))
+    for title, cik, names, form, literal, key in _ticker_rows(tickers):
+        rank  = (literal != q_literal, len(title))
+        fits  = _form_stated_in(q_form, form)
+        if q in names and fits:
+            exact.append((title, cik, rank))
+        elif not q_form and names[0].startswith(q + " "):
+            prefix.append((title, cik, rank))
+        elif q_unordered and fits and tuple(sorted(names[0].split())) == q_unordered:
+            unordered.append((title, cik, rank))
+        elif q_form and key == q_key:
+            other_form.append((title, cik, rank))
 
     for pool in (exact, prefix):
         if pool:
-            pool.sort(key=lambda x: x[2])   # shortest name = most specific
+            pool.sort(key=lambda x: x[2])
             title, cik, _ = pool[0]
             sim = _title_similarity(query, title)
             if sim < _MIN_NAME_SIMILARITY:
@@ -371,6 +526,13 @@ def _lookup_in_tickers(query: str) -> dict | None:
         title, cik, _ = unordered[0]
         log.info("SEC EDGAR: tickers matched %r → %r (CIK=%s, the same words in another order)", query, title, cik)
         return {"cik": cik, "name": title}
+    other_form.sort(key=lambda x: x[2])
+    for title, cik, _ in other_form[:_FORMER_NAME_CANDIDATES]:
+        if _bore_the_name(cik, query):
+            log.info("SEC EDGAR: tickers matched %r → %r (CIK=%s, its former name)", query, title, cik)
+            return {"cik": cik, "name": title}
+        log.info("SEC EDGAR: tickers entry %r (CIK %s) is not %r: another legal form or name, and never its name",
+                 title, cik, query)
 
     return None
 
@@ -445,10 +607,13 @@ def _closest_registrant(name: str, registrants: list[tuple[str, str | None]], fo
     best_sim = 0.0
     best: dict | None = None
     for cik, conformed in registrants:
-        registered, _ = _registrant(cik, conformed)
+        registered, sub = _registrant(cik, conformed)
         if not registered:
             continue
         s = _name_similarity(name, registered)
+        # only for one that would win: the hold may cost a request
+        if s > best_sim and s >= _MIN_NAME_SIMILARITY and not _fits_stated_form(name, registered, cik, sub):
+            continue
         log.debug("SEC EDGAR: browse-edgar candidate (sim=%.2f): %r vs %r", s, name, registered)
         if s > best_sim:
             best_sim, best = s, {"cik": cik, "name": registered}
@@ -493,6 +658,10 @@ def _exact_registrant(name: str, registrants: list[tuple[str, str | None]]) -> d
             continue
         if name_key(registered) != key:
             log.debug("SEC EDGAR: browse-edgar registrant %r is not %r by name", registered, name)
+            continue
+        # the key leaves the legal form aside: 'eBay GmbH', asked by its base
+        # word, listed EBAY INC (findings item 264)
+        if not _fits_stated_form(name, registered, cik, sub):
             continue
         found.append((cik, registered, sub))
     if not found:
@@ -719,6 +888,8 @@ def search_company(name: str) -> dict | None:
                         "SEC EDGAR: EFTS match rejected (similarity %.2f < %.2f): %r vs %r",
                         sim, _MIN_NAME_SIMILARITY, name, entity_name,
                     )
+                    continue
+                if not _fits_stated_form(name, entity_name, cik):
                     continue
                 log.info("SEC EDGAR: full-text matched %r → CIK=%s (sim=%.2f)", entity_name, cik, sim)
                 return {"cik": cik, "name": entity_name}

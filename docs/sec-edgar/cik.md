@@ -121,10 +121,21 @@ registered name. It is a flat JSON object keyed by an arbitrary integer index:
 }
 ```
 
-Matching is done by normalising both the query and the `title` field: EDGAR's
-tag ("/NEW/") dropped, lowercase, punctuation and the legal forms at the END
-(Inc, Corp, LLC, Group, Holding, etc.) stripped, then compare. Exact matches win;
-prefix matches are the fallback; then a title with the **same words in another order**,
+Both the query and the `title` are read as **the name's words and the legal form
+it states** (`_name_parts`): EDGAR's tag ("/NEW/") dropped, lowercase, punctuation
+gone, and the form words at the END taken off the words and kept as the form, in
+one spelling — "Lennar Corporation" and "LENNAR CORP /NEW/" are both (lennar, corp),
+"UBS Group AG" is (ubs group, ag), "Nvidia" (nvidia, no form). "Group", "Holding(s)"
+and "Companies" are words of the name, not forms (UBS Group AG owns UBS AG);
+"Co"/"Company" goes with the tail and is no form, since every kind of company calls
+itself one. A registrant **is** the query when the words are the same and the form
+is the one the query states, or the first part of it ("Bertelsmann SE" for
+Bertelsmann SE & Co. KGaA); a query that states no form leaves it open. Among
+several such registrants the title as written wins (FIRST BANCORP /NC/ is not
+/PR/), then the shortest. A query **without** a
+form may also be the first words of a longer name ("Petrobras", "Alibaba Group" for
+Alibaba Group Holding Ltd) — whole words, and held to the similarity of 0.55; a
+query that states its form is a whole name and is nobody's prefix. Then a title with the **same words in another order**,
 held to three words or more (the writers' unordered rule, item 58) and without the
 similarity hold — EDGAR conforms a filer named after a person surname first, so the file's
 "PRICE T ROWE GROUP INC" is "T. Rowe Price Group, Inc.", which neither the exact nor the
@@ -199,6 +210,37 @@ GET https://efts.sec.gov/LATEST/search-index?q="Company+Name"&forms=10-K
 **Note:** This endpoint is unreliable for SC 13G/13D searches — it returned HTTP
 500 and long timeouts during development. It is only used for CIK lookup (10-K
 and DEF 14A filings), where it is more stable.
+
+**Another legal form is another company — unless the register says it was its
+name** (findings item 264, 2026-12-15). Until then every vector compared names with
+the form, and in the tickers file "Group" and "Holdings" too, cut off:
+
+- 'BRC S.a.R.L.' was BRC Inc. at similarity 1.00; of dev's 11,610 entity names 75
+  hit a listed company that is not theirs (eBay Sarl and eBay GmbH → EBAY INC, Tesla
+  LLC → Tesla, Inc., Viavi Solutions GmbH → VIAVI SOLUTIONS INC.);
+- 20 listed registrants were not found by their own title, because a namesake with
+  a shorter one had the same key: Graham Holdings Co → GRAHAM CORP, UBS Group AG →
+  UBS AG, TORO CORP. → TORO CO, RIO TINTO PLC → RIO TINTO LTD, FIRST BANCORP /NC/ →
+  /PR/;
+- two rebuild targets scraped another company at every rebuild, as a character
+  prefix: 'Investor AB' → INVESTORS TITLE CO (a North Carolina title insurer),
+  'Mitsubishi Corporation' → MITSUBISHI UFJ FINANCIAL GROUP INC.
+
+Now every vector holds a candidate to the form the query states
+(`_fits_stated_form`): the tickers file as above, the filtered passes of the name
+index before they take the closest name, the type-free pass after its exact key
+(which leaves the form aside: 'eBay GmbH', asked by its base word, listed EBAY INC),
+and the full-text hit. A candidate of another form is still the company when its
+filer record lists the query's name — words and form — among its `formerNames`
+(`_bore_the_name`): of the 881 dev names that found their own registrant, five
+stated another form than its title, and all five were such a former name (Expedia,
+Inc. → Expedia Group, Inc.; Sensata Technologies Holding N.V. → plc; Liberty Global
+plc → Ltd.; Atlassian Corp Plc; UTStarcom Inc). So there is no table of forms that
+contradict each other and none of forms by country, which a redomiciled company
+would break: the register says which names were one company's. The cost is one
+filer-record request for a candidate the form speaks against (at most three in the
+tickers file), and a name written with a form the company never had ("Walmart
+Corporation" for Walmart Inc.) is no longer found — spell it without a form.
 
 **A fund vehicle is not its sponsor.** Every vector scores a candidate with
 `_name_similarity` (≥ 0.55), which is 0 when the candidate's name adds a fund
