@@ -6,7 +6,7 @@ a file to point at.
 
 - [Whose document, and which one](#whose-document-and-which-one) — 9
 - [Tables and layout](#tables-and-layout) — 8
-- [Fields, codes and captions](#fields-codes-and-captions) — 11
+- [Fields, codes and captions](#fields-codes-and-captions) — 12
 - [Statements by several parties](#statements-by-several-parties) — 4
 - [Unreadable and empty](#unreadable-and-empty) — 1
 - [Reading with a model](#reading-with-a-model) — 5
@@ -288,6 +288,16 @@ a file to point at.
       concluding the source does not state it. (Again, findings item 176: the share
       count behind the percentage, on 159 of 663 large holdings — compare the two
       readers' whole output for one filing, not the one field that was noticed.)
+
+- [ ] **A pattern for a number must say where the number begins.** `\d{1,2}\.?\d*` after a
+      lazy "anything up to 300 characters" matches inside a longer figure: Investor AB's
+      ".0076%" of Edison Schools was read from its third digit, as a 76 % holding of a
+      company it held a hundredth of a percent of (findings item 266; twenty years in
+      the source, seen the day the holder was first scraped). Write the number's whole
+      grammar — the digits before the point, the form without them — and forbid a digit
+      before it. Then replay old against new over
+      the stored documents: the guard read the 1,543 text covers behind dev's holdings and found the same
+      misreading in four more statements (".89%" as 89, ".01%" as 1.0, ".2%" as 2.0).
 
 ## Statements by several parties
 
