@@ -2706,3 +2706,71 @@ class TestSeatsToAsk:
         from app.db.schema import _TIMESTAMP_PATTERN
         import re
         assert re.match(_TIMESTAMP_PATTERN, params["now"])
+
+
+class TestWikidataSeatsAreCutServingFirst:
+    """Findings item 269. OpenAI's Wikidata item states four CEO tenures and 32
+    founder / chair / board seats; the scraper keeps 3 and 30. The board was
+    cut in the query's row order — Robin Vince (on the board since July 2026)
+    and Fidji Simo were written on 2026-12-15 and gone on 2026-12-16 — and the
+    CEOs, whose cut was meant to keep "current first", kept the three ENDED
+    tenures and left out Sam Altman's present one."""
+    CEOS = [
+        {"qid": "Q5373565", "label": "Emmett Shear", "since": "2023-11-19", "until": "2023-11-21"},
+        {"qid": "Q7407093", "label": "Sam Altman", "since": "2019-03-00", "until": "2023-11-17"},
+        {"qid": "Q116706551", "label": "Mira Murati", "since": "2023-11-17", "until": "2023-11-19"},
+        {"qid": "Q7407093", "label": "Sam Altman", "since": "2023-11-22", "until": None},
+    ]
+
+    @staticmethod
+    def _board():
+        founders = [{"qid": f"QF{i}", "label": f"Founder {i}", "role": "Founder", "since": None, "until": None}
+                    for i in range(11)]
+        ended = [{"qid": f"QE{i}", "label": f"Left {i}", "role": "Board Member", "since": None,
+                  "until": "2023-11-22"} for i in range(7)]
+        serving = [{"qid": f"QS{i}", "label": f"Serving {i}", "role": "Board Member", "since": f"202{i % 5}-03-00",
+                    "until": None} for i in range(12)]
+        late = [{"qid": "Q115736014", "label": "Robin Vince", "role": "Board Member", "since": "2026-07-00",
+                 "until": None},
+                {"qid": "Q64853019", "label": "Fidji Simo", "role": "Board Member", "since": None, "until": None}]
+        return founders + ended + serving + late          # 32 rows, the two newest last — as Wikidata answered
+
+    def test_the_seats_held_now_come_before_those_that_ended(self):
+        from app.scraper.runner import MAX_OFFICERS, _serving_first
+        kept = _serving_first(self._board())[:MAX_OFFICERS]
+        names = [s["label"] for s in kept]
+        assert "Robin Vince" in names and "Fidji Simo" in names
+        assert sum(1 for s in kept if s["until"]) == 5            # two ended seats make room, not two serving ones
+        assert names[0] == "Robin Vince"                          # the newest start first
+
+    def test_seats_alike_keep_the_items_order(self):
+        from app.scraper.runner import _serving_first
+        founders = [s for s in _serving_first(self._board()) if s["role"] == "Founder"]
+        assert [s["label"] for s in founders] == [f"Founder {i}" for i in range(11)]
+
+    def test_the_serving_ceo_is_among_the_three_kept(self):
+        from app.scraper.runner import MAX_CEOS, _serving_first
+        kept = _serving_first(self.CEOS)[:MAX_CEOS]
+        assert (kept[0]["label"], kept[0]["until"]) == ("Sam Altman", None)
+        assert [c["label"] for c in kept[1:]] == ["Emmett Shear", "Mira Murati"]   # then the most recent
+
+    def test_a_scrape_writes_the_serving_seats(self):
+        data = {"qid": "Q21708200", "name": "OpenAI", "description": "AI research organization",
+                "instances": ["Q4830453"], "country": "US", "founded": 2015, "revenue": None,
+                "subsidiaries": [], "parents": [], "ceos": self.CEOS, "officers": self._board()}
+        roles = []
+        with patch.object(settings, "SCRAPER_ENABLED", True), \
+             patch("app.scraper.runner.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner.pick_candidate", side_effect=lambda results, kind: results[0]["id"]), \
+             patch("app.scraper.runner_sec._stored_entity", return_value=None), \
+             patch("app.scraper.runner.search_entity", return_value=[{"id": "Q21708200", "label": "OpenAI"}]), \
+             patch("app.scraper.runner.fetch_company_data", return_value=data), \
+             patch("app.scraper.runner._upsert_person", side_effect=lambda **kw: kw["full_name"]), \
+             patch("app.scraper.runner._upsert_role",
+                   side_effect=lambda person, entity, role, source, **kw: roles.append((person, role, kw.get("until")))), \
+             patch("app.scraper.runner.db.get_session", _make_session_mock()[0]):
+            run_scrape("OpenAI", depth=1)
+        ceos = [(p, until) for p, role, until in roles if role == "CEO"]
+        board = [p for p, role, _ in roles if role != "CEO"]
+        assert ("Sam Altman", None) in ceos and len(ceos) == 3
+        assert len(board) == 30 and {"Robin Vince", "Fidji Simo"} <= set(board)

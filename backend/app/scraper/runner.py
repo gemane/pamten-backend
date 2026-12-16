@@ -168,6 +168,20 @@ MAX_SUBSIDIARIES_FOLLOWED = 15
 MAX_CEOS              = 3
 MAX_OFFICERS          = 30   # founders + chairpersons + board members combined (large boards)
 MAX_OWNERS            = 10   # owned-by (P127) links
+
+
+def _serving_first(seats: list[dict]) -> list[dict]:
+    """A company's Wikidata seats in the order a cap may cut them: those held
+    now (no end date) first, each group newest start first; the item's own
+    order among seats alike in both.
+
+    The CEOs were always cut this way. The founders, chairpersons and board
+    members were cut in the order the query returned them, which is no order
+    at all: OpenAI's item states 32 such seats, seven of them ended in 2023,
+    and the 30 kept in the rebuild of 2026-12-16 left out Robin Vince (on the
+    board since July 2026) and Fidji Simo, who were both written the day
+    before (findings item 269). A founder has no dates and counts as serving."""
+    return sorted(seats, key=lambda s: (0 if s.get("until") else 1, s.get("since") or "0000"), reverse=True)
 MAX_INSIDER_LOOKUPS   = 15   # known people to look up personal Form-4 holdings for
 
 SEC_EDGAR_SOURCE_NAME = _SEC["label"]
@@ -817,13 +831,8 @@ def _scrape_node(
                 "type": sub_type,
             })
 
-    # CEOs — sort current first (no until), then most recent since, before capping
-    sorted_ceos = sorted(
-        data.get("ceos", []),
-        key=lambda c: (1 if c.get("until") else 0, c.get("since") or "0000"),
-        reverse=True,
-    )
-    for ceo in sorted_ceos[:MAX_CEOS]:
+    # CEOs — the serving one first, then the most recent, before capping
+    for ceo in _serving_first(data.get("ceos", []))[:MAX_CEOS]:
         if not ceo.get("label"):
             continue
         if ceo.get("is_human") is False:   # an org wrongly in a person slot — skip
@@ -847,7 +856,8 @@ def _scrape_node(
                      source_url=_wikidata_url(qid), read_from=READ_FIELD)
 
     # Founders / chairpersons / board members → Person + HAS_ROLE
-    for off in data.get("officers", [])[:MAX_OFFICERS]:
+    # … cut the same way: the seats held now before those that ended (findings item 269)
+    for off in _serving_first(data.get("officers", []))[:MAX_OFFICERS]:
         if not off.get("label"):
             continue
         if off.get("is_human") is False:   # a company listed as founder/board — skip

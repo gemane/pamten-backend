@@ -155,6 +155,17 @@ a file to point at.
       read the window across the index's paging too (EDGAR's inline ~1,000 filings end
       inside JPMorgan's 15 months).
 
+- [ ] **A cap cuts a list in an order somebody chose — and a test says which end it keeps.**
+      Wikidata's board seats were cut at 30 in the order the query returned them, which is
+      no order: OpenAI's item states 32, seven of them ended in 2023, and the two directors
+      who joined last were written one day and gone the next (findings item 269,
+      2026-12-16). The CEOs beside them did have a sort, under the comment "current first"
+      — its key put the ENDED tenures first, so the graph showed OpenAI's three former
+      chief executives and not the serving one, and nobody saw it because no test cut a
+      list longer than the cap. Sort before every cap by what the reader wants most (held
+      now, then newest), share the one function between sibling lists, and test with a
+      list one longer than the cap whose wanted row comes last.
+
 - [ ] **A reader built on "everybody files at least once a year" lists the people the rule
       fits.** The insider window assumed the annual grant; Berkshire's directors get none, and
       the graph held 2 of 13 (findings item 115, 2026-11-14). When a list is derived from
