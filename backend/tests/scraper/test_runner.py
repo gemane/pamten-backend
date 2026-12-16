@@ -2774,3 +2774,85 @@ class TestWikidataSeatsAreCutServingFirst:
         board = [p for p, role, _ in roles if role != "CEO"]
         assert ("Sam Altman", None) in ceos and len(ceos) == 3
         assert len(board) == 30 and {"Robin Vince", "Fidji Simo"} <= set(board)
+
+
+class TestASeatNobodyIsWrittenForTakesNoPlace:
+    """Findings item 274. Unilever's Wikidata item (Q157062) states five CEO
+    tenures; the serving one points at Q204277, an item that is no human
+    being. It was skipped after the cut of three, so the graph held two CEOs
+    and lost Paul Polman."""
+    UNILEVER = [
+        {"qid": "Q204277", "label": "Fernando Fernández", "since": "2025-03-00", "until": None, "is_human": False},
+        {"qid": "Q116501956", "label": "Hein Schumacher", "since": "2023-07-00", "until": "2025-03-00", "is_human": True},
+        {"qid": "Q59306324", "label": "Alan Jope", "since": "2019-01-00", "until": "2023-06-00", "is_human": True},
+        {"qid": "Q2061703", "label": "Paul Polman", "since": "2009-01-00", "until": "2019-01-00", "is_human": True},
+        {"qid": "Q3369320", "label": "Patrick Cescau", "since": "2005-04-00", "until": "2009-12-00", "is_human": True},
+    ]
+
+    def test_an_item_that_is_no_person_does_not_count_against_the_cap(self):
+        from app.scraper.runner import MAX_CEOS, _seats_to_write
+        assert [s["label"] for s in _seats_to_write(self.UNILEVER, MAX_CEOS)] == [
+            "Hein Schumacher", "Alan Jope", "Paul Polman"]
+
+    def test_nor_does_a_seat_without_a_label(self):
+        from app.scraper.runner import _seats_to_write
+        seats = [{"qid": "Q1", "label": None, "since": "2026-01-00", "until": None},
+                 {"qid": "Q2", "label": "", "since": "2025-01-00", "until": None},
+                 {"qid": "Q3", "label": "A", "since": "2020-01-00", "until": None},
+                 {"qid": "Q4", "label": "B", "since": "2010-01-00", "until": "2020-01-00"}]
+        assert [s["label"] for s in _seats_to_write(seats, 2)] == ["A", "B"]
+
+    def test_a_seat_whose_kind_wikidata_does_not_state_is_written(self):
+        from app.scraper.runner import _seats_to_write
+        seats = [{"qid": "Q1", "label": "A", "since": None, "until": None},                       # no is_human at all
+                 {"qid": "Q2", "label": "B", "since": None, "until": None, "is_human": None}]
+        assert len(_seats_to_write(seats, 5)) == 2
+
+    def test_the_cap_and_the_order_are_those_of_the_serving_first_cut(self):
+        from app.scraper.runner import _seats_to_write, _serving_first
+        board = TestWikidataSeatsAreCutServingFirst._board()
+        assert _seats_to_write(board, 30) == _serving_first(board)[:30]
+
+    def test_a_scrape_writes_three_ceos_and_as_many_officers_as_the_cap(self):
+        officers = ([{"qid": "Q312", "label": "Apple Inc.", "role": "Founder", "is_human": False}]
+                    + [{"qid": f"QB{i}", "label": f"Member {i}", "role": "Board Member", "since": None, "until": None}
+                       for i in range(30)])
+        data = {"qid": "Q157062", "name": "Unilever", "description": None, "instances": ["Q4830453"],
+                "country": "GB", "founded": 1929, "revenue": None, "subsidiaries": [], "parents": [],
+                "ceos": self.UNILEVER, "officers": officers}
+        roles = []
+        with patch.object(settings, "SCRAPER_ENABLED", True), \
+             patch("app.scraper.runner.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner.pick_candidate", side_effect=lambda results, kind: results[0]["id"]), \
+             patch("app.scraper.runner_sec._stored_entity", return_value=None), \
+             patch("app.scraper.runner.search_entity", return_value=[{"id": "Q157062", "label": "Unilever"}]), \
+             patch("app.scraper.runner.fetch_company_data", return_value=data), \
+             patch("app.scraper.runner._upsert_person", side_effect=lambda **kw: kw["full_name"]), \
+             patch("app.scraper.runner._upsert_role",
+                   side_effect=lambda person, entity, role, source, **kw: roles.append((person, role))), \
+             patch("app.scraper.runner.db.get_session", _make_session_mock()[0]):
+            run_scrape("Unilever", depth=1)
+        assert [p for p, role in roles if role == "CEO"] == ["Hein Schumacher", "Alan Jope", "Paul Polman"]
+        board = [p for p, role in roles if role != "CEO"]
+        assert len(board) == 30 and "Apple Inc." not in board
+
+    def test_an_owner_without_a_label_takes_no_place_either(self):
+        from app.scraper.runner import MAX_OWNERS
+        owners = ([{"qid": "Q0", "label": None, "instances": ["Q5"]}]
+                  + [{"qid": f"QO{i}", "label": f"Owner {i}", "instances": ["Q5"]} for i in range(MAX_OWNERS)])
+        data = {"qid": "Q157062", "name": "Unilever", "description": None, "instances": ["Q4830453"],
+                "country": "GB", "founded": 1929, "revenue": None, "subsidiaries": [], "parents": [],
+                "ceos": [], "officers": [], "owners": owners}
+        people = []
+        with patch.object(settings, "SCRAPER_ENABLED", True), \
+             patch("app.scraper.runner.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner.pick_candidate", side_effect=lambda results, kind: results[0]["id"]), \
+             patch("app.scraper.runner_sec._stored_entity", return_value=None), \
+             patch("app.scraper.runner.search_entity", return_value=[{"id": "Q157062", "label": "Unilever"}]), \
+             patch("app.scraper.runner.fetch_company_data", return_value=data), \
+             patch("app.scraper.runner._upsert_person",
+                   side_effect=lambda **kw: people.append(kw["full_name"]) or kw["full_name"]), \
+             patch("app.scraper.runner._upsert_role"), \
+             patch("app.scraper.runner.db.get_session", _make_session_mock()[0]):
+            run_scrape("Unilever", depth=1)
+        assert people == [f"Owner {i}" for i in range(MAX_OWNERS)]

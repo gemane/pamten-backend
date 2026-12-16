@@ -304,3 +304,11 @@ a file to point at.
       were one number: the name list (findings item 135) was built to save the name
       searches, and a sample by hand then showed them at 4 % of a scrape and the filer
       record at 70 %.
+
+- [ ] **Filter, then cap — a row the loop skips must not take a place.**
+      The CEO loop cut the list at three and THEN skipped the rows it cannot write (no
+      label, an item that is no human being). Unilever's Wikidata item states its serving
+      chief executive as an item that is no person: it took the first of the three places,
+      was skipped, and the graph held two CEOs — Paul Polman, the fourth row, was gone
+      (findings item 274, the rebuild of 2026-12-16b). Wherever a `[:CAP]` stands before
+      `continue`, move the test into the list the cap cuts.

@@ -182,6 +182,17 @@ def _serving_first(seats: list[dict]) -> list[dict]:
     board since July 2026) and Fidji Simo, who were both written the day
     before (findings item 269). A founder has no dates and counts as serving."""
     return sorted(seats, key=lambda s: (0 if s.get("until") else 1, s.get("since") or "0000"), reverse=True)
+
+
+def _seats_to_write(seats: list[dict], cap: int) -> list[dict]:
+    """The seats a company's Wikidata item states that are written, at most
+    ``cap`` of them, the serving first (`_serving_first`). A seat nobody can
+    be written for — no label, or an item that is no human being (a company
+    or a disambiguation page in a person's slot) — takes no place: it was
+    skipped only after the cut, so Unilever's serving CEO, stated as an item
+    that is no person, cost Paul Polman his place among the three (findings
+    item 274)."""
+    return [s for s in _serving_first(seats) if s.get("label") and s.get("is_human") is not False][:cap]
 MAX_INSIDER_LOOKUPS   = 15   # known people to look up personal Form-4 holdings for
 
 SEC_EDGAR_SOURCE_NAME = _SEC["label"]
@@ -832,11 +843,7 @@ def _scrape_node(
             })
 
     # CEOs — the serving one first, then the most recent, before capping
-    for ceo in _serving_first(data.get("ceos", []))[:MAX_CEOS]:
-        if not ceo.get("label"):
-            continue
-        if ceo.get("is_human") is False:   # an org wrongly in a person slot — skip
-            continue
+    for ceo in _seats_to_write(data.get("ceos", []), MAX_CEOS):
         person_id = _upsert_person(
             full_name=ceo["label"],
             nationality=ceo.get("nationality"),
@@ -857,11 +864,7 @@ def _scrape_node(
 
     # Founders / chairpersons / board members → Person + HAS_ROLE
     # … cut the same way: the seats held now before those that ended (findings item 269)
-    for off in _serving_first(data.get("officers", []))[:MAX_OFFICERS]:
-        if not off.get("label"):
-            continue
-        if off.get("is_human") is False:   # a company listed as founder/board — skip
-            continue
+    for off in _seats_to_write(data.get("officers", []), MAX_OFFICERS):
         person_id = _upsert_person(full_name=off["label"], nationality=None,
                                    description=None, wikidata_id=off["qid"],
                                    birth_date=off.get("birth_date"),
@@ -878,9 +881,9 @@ def _scrape_node(
 
     # Owned by (P127) → OWNS edge (owner → this company). The owner may be a
     # person (e.g. a founder-owner) or another entity (e.g. a holding company).
-    for owner in data.get("owners", [])[:MAX_OWNERS]:
-        if not owner.get("label"):
-            continue
+    # … an owner without a label is nobody's node and takes no place under the
+    # cap either (findings item 274)
+    for owner in [o for o in data.get("owners", []) if o.get("label")][:MAX_OWNERS]:
         instances = list(owner.get("instances", []))
         if "Q5" in instances:  # Q5 = human
             owner_id = _upsert_person(full_name=owner["label"], nationality=None,
