@@ -1444,3 +1444,88 @@ class TestAPercentageNeverBeginsInsideANumber:
         assert sec_13dg_text._parse_percent_from_text(self.ROW + "176%") is None
         # nor is the tail of one: ".5" of "1234.5" is not half a percent
         assert sec_13dg_text._parse_percent_from_text(self.ROW + "1234.5%") is None
+
+
+class TestTheRowsOwnValue:
+    """Findings item 272: the percentage is read where the row states it — the
+    cell between the row's caption and the next row's — with or without a "%"."""
+
+    ROW = "PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW (9) "
+    NEXT = " 12 TYPE OF REPORTING PERSON IA "
+
+    @pytest.mark.parametrize("written, read", [
+        ("0", 0.0),                       # Zhaopin 0001352924-18-000008, Golf Galaxy 0001169232-08-000914: an exit
+        ("0.00 - ---------------", 0.0),  # Anaren 0001135428-15-000061
+        ("-0- -----------------", 0.0),   # Merix 0001037792-11-000016
+        ("None ----------------", 0.0),   # Special Situations on Ravenswood 0000914248-01-500016
+        ("NONE - --------------", 0.0),
+        (": 0 Not applicable", 0.0),      # Prudential 0001137774-21-000043
+        ("0.8", 0.8),                     # Apollo Education 0001377581-17-000004
+        ("9.99", 9.99),                   # Sabby on IsoRay 0001535610-14-000036
+        (": 7.9 See Exhibit A", 7.9),     # Prudential 0001137774-19-000033
+        ("5.9 ------------------", 5.9),
+        ("(See Instructions) 6.1%", 6.1),
+        ("4.9 3 %", 4.9),                 # Marsico on Youku Tudou 0001398344-12-000078: "3" is a footnote mark
+        ("37.6 3 %", 37.6),               # eBay on FairMarket 0000891618-03-003346
+        ("12.3 (1) %", 12.3),
+        ("7.5*%", 7.5),
+        ("48.72 of A Shares, 4.15% of B Shares", 48.72),   # Slim on Televisa 0000903423-07-000989: the row's first
+        ("less than 5%", 5.0),            # no value opens the cell: the first percentage inside it
+        ("Approximately 6.1%", 6.1),
+        ("6.1 percent", 6.1),
+    ])
+    def test_the_value_that_opens_the_cell_is_the_rows(self, written, read):
+        assert sec_13dg_text._parse_percent_from_text(self.ROW + written + self.NEXT) == read
+
+    @pytest.mark.parametrize("written", [
+        "",                               # an empty cell: "12" is the next row's number
+        "%",                              # Barrow Hanley's blank form 0000313028-24-000026
+        "See Item 5",
+        "Not Applicable",
+        "Disclaimed",
+        "N/A",
+    ])
+    def test_a_cell_that_states_no_figure_is_none(self, written):
+        assert sec_13dg_text._parse_percent_from_text(self.ROW + written + self.NEXT) is None
+
+    @pytest.mark.parametrize("written", ["12", "11", "5", "100"])
+    def test_a_whole_number_with_no_sign_is_not_read(self, written):
+        """An empty cell is followed by the next row's number — "ROW (9) 12 TYPE
+        OF …" — so a whole number alone is never a percentage; with its sign it is."""
+        assert sec_13dg_text._parse_percent_from_text(self.ROW + written + " TYPE OF REPORTING PERSON IA") is None
+        assert sec_13dg_text._parse_percent_from_text(self.ROW + written + "%" + self.NEXT) == float(written)
+
+    def test_a_percentage_after_the_next_row_is_not_this_rows(self):
+        """Vale on CSN (0000950103-02-000141): the row says 0, and the footnote
+        after the cover's last row "transferred its 10.3% interest" — stored as
+        an open holding of 10.3 %."""
+        text = (self.ROW + "0 - --------------------- 12 TYPE OF REPORTING PERSON CO - ------- "
+                "(1) On December 31, 2001 the reporting person transferred its 10.3% interest")
+        assert sec_13dg_text._parse_percent_from_text(text) == 0.0
+        blank = self.ROW + "12 TYPE OF REPORTING PERSON CO (1) transferred its 10.3% interest"
+        assert sec_13dg_text._parse_percent_from_text(blank) is None
+
+    def test_a_whole_number_before_a_percentage_is_the_rows_number(self):
+        # "… IN ROW (9) 11 5 %": the row's own number repeated, not 11 % with a footnote mark
+        assert sec_13dg_text._parse_percent_from_text(self.ROW + "11 5 %" + self.NEXT) == 5.0
+
+    def test_a_cover_cut_short_is_read_as_far_as_the_cell_reaches(self):
+        assert sec_13dg_text._parse_percent_from_text(self.ROW + "see footnote 2: 6.4%") == 6.4
+        assert sec_13dg_text._parse_percent_from_text(self.ROW + "x" * 400 + " 6.4%") is None
+
+    @pytest.mark.parametrize("caption", [
+        "Percent of Class Represented by Amount in Row 9 ",
+        "PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW (11): ",
+        "Percent of class represented by the amount in Row 11 ",
+        "PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW 9 : ",
+    ])
+    def test_the_caption_names_its_row_in_several_ways(self, caption):
+        assert sec_13dg_text._parse_percent_from_text(caption + "7.6" + self.NEXT) == 7.6
+
+    def test_the_second_page_answers_where_the_first_is_blank(self):
+        text = self.ROW + self.NEXT + "NAME OF REPORTING PERSON B " + self.ROW + "5.2%" + self.NEXT
+        assert sec_13dg_text._parse_percent_from_text(text) == 5.2
+
+    def test_the_last_dot_of_a_row_of_dots_is_the_figures(self):
+        # UBS 0000861177-21-000009 (findings item 266): .15 %, not 15 %
+        assert sec_13dg_text._parse_percent_from_text(self.ROW.strip() + " ..15% ---------" + self.NEXT) == 0.15

@@ -471,3 +471,15 @@ a file to point at.
       represents — and for the stand-in (a receipt) ask for the second document that says
       the thing itself ended. Survey every real title before and after: the list of
       exceptions is never complete, the list of real titles is.
+
+- [ ] **Read a form's value from its own cell, not from "the first number after the label".**
+      A 13D/G cover's percentage was the first "N %" within 300 characters of the row's
+      caption. A row stating "0", "-0-" or "0.8" has no "%", so the search ran on: into
+      nothing (an exit read as no statement — Zhaopin, Anaren, Merix), or into a footnote
+      after the next row (Vale → CSN stored as an open 10.3 % holding where the row says
+      0), or onto a footnote mark ("4.9 3 %" read as 3). Bound the read by the next
+      label, take what opens the cell first, and say which bare values are a value (a
+      decimal, a zero) and which never are (a whole number — the next row's number on an
+      empty cell). A guard over the covers behind stored holdings shows only the misreads;
+      the unread ones are found in a sample of statements that were NOT written (findings
+      item 272).

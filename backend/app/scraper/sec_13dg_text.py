@@ -32,14 +32,42 @@ log = logging.getLogger(__name__)
 #: to the figure ("......5.8%") is no part of it.
 _PERCENT_NUMBER = r'((?<!\d)(?<!\d\.)\d{1,3}(?:\.\d+)?|(?<!\d)\.\d+)'
 
+#: How old filings write zero in a power row: "0", "-0-", "—0—", "NONE".
+_ZERO_WORDS = r'(?:none|nil|-\s*0\s*-|[—–]\s*0\s*[—–])'
+
+#: The caption of the cover's percentage row (11 on a 13G, 13 on a 13D), with
+#: the row it refers to where the cover names it: "… BY AMOUNT IN ROW (9)",
+#: "… by the amount in Row 11".
+_PERCENT_ROW_CAPTION = re.compile(
+    r'percent\s+of\s+class\s+represented'
+    r'(?:\s+by(?:\s+the)?\s+amount\s+in\s+row\s*\(?\s*\d+\s*\)?)?', re.IGNORECASE)
+
+#: Where the percentage row's cell ends: the caption of the row after it.
+_AFTER_PERCENT_ROW = re.compile(r'type\s+of\s+reporting\s+person', re.IGNORECASE)
+
+#: How far a cell is read when no next row follows it (a cover cut short).
+_PERCENT_CELL = 300
+
+#: What may stand between the caption and its value: a colon, a rule of
+#: dashes or dots, "(See Instructions)", "(see Item 4)". The last dot of a
+#: row of dots stays: "..15%" is .15 % (UBS, findings item 266).
+_CELL_LEAD = re.compile(r'(?:[\s:;_=|*]|\((?:see|as\s)[^)]{0,60}\)|-{2,}|-(?=\s)|\.(?=[\s.]))*', re.IGNORECASE)
+
+#: A number that is a percentage because a "%" follows it — after a footnote
+#: mark in brackets or stars at most ("5.8%", "12.3 (1) %", "7.5*%").
+_PERCENT_SIGNED = re.compile(_PERCENT_NUMBER + r'\s*(?:\(\s*\w{1,2}\s*\)|\*{1,3})?\s*(?:%|per\s?cent\b)', re.IGNORECASE)
+
+#: The cell's own value, where it opens the cell: a zero word; a number with
+#: its "%"; or a number with no sign at all — a decimal or a zero, never a
+#: whole number, which is the next row's number on an empty cell ("… ROW (9)
+#: 12 TYPE OF …") or this row's own ("… 11 5 %"). So "4.9 3 %" is 4.9 with a
+#: footnote mark, and "37 3 %" stays what it was read as: 3.
+_CELL_ZERO = re.compile(r'(?:' + _ZERO_WORDS + r'|zero\b)', re.IGNORECASE)
+_CELL_BARE = re.compile(r'((?<!\d)\d{1,3}\.\d+|(?<!\d)\.\d+|0)(?![\d,.])')
+
 _PERCENT_PATTERNS = [
-    # Standard SC 13G/13D cover page: "PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW N  X.X%"
-    r'percent\s+of\s+class\s+represented\s+by\s+amount\s+in\s+row\s+\d+\s+' + _PERCENT_NUMBER + r'\s*%',
     # Item 13 label followed by the value (some filings use "Item 13" as the header)
     r'item\s*13\.?\s*percent\s+of\s+class[^\n]*?\n[^\n]*?' + _PERCENT_NUMBER + r'\s*%',
-    # Fallback: "percent of class" anywhere, followed within 300 chars by a percentage
-    # (uses .{0,300}? instead of [^\d%]{0,300}? to not break on digits in labels)
-    r'percent\s+of\s+class\s+represented.{0,300}?' + _PERCENT_NUMBER + r'\s*%',
 ]
 
 
@@ -104,9 +132,6 @@ def _parse_power_rows(text: str) -> dict:
             out[key] = out[ref]
     return out
 
-
-#: How old filings write zero in a power row: "0", "-0-", "—0—", "NONE".
-_ZERO_WORDS = r'(?:none|nil|-\s*0\s*-|[—–]\s*0\s*[—–])'
 
 #: What follows a row NUMBER on the cover — used to tell "6" the next row's
 #: number from "6" a share count. Row 9/10 labels vary, so the list is the
@@ -491,16 +516,47 @@ def _individual_by_code(code: str | None) -> bool | None:
         return None
     return bool(codes & _INDIVIDUAL_CODES)
 
+def _row_percent(plain: str) -> float | None:
+    """The percentage a cover's own row states, read where it stands (findings
+    item 272): the cell between the row's caption and the next row's.
+
+    The value that opens the cell is the row's — a zero word ("-0-", "None":
+    an exit), a number with its "%", or a decimal with none ("0.8", "9.99",
+    "0.00"). Only where the cell opens with something else is the first
+    percentage inside it taken ("less than 5%", "Approximately 6.1%"). The
+    reader used to take the first "N %" within 300 characters of the caption,
+    wherever that was: Vale's row on CSN (0000950103-02-000141) says 0 and the
+    10.3 % was a footnote's "transferred its 10.3% interest", after the next
+    row; Marsico's "4.9 3 %" on Youku Tudou (0001398344-12-000078) read as its
+    footnote mark, 3 %; and a value with no sign read as no percentage, so
+    Zhaopin's, Anaren's and Merix's exits were none."""
+    for caption in _PERCENT_ROW_CAPTION.finditer(plain):
+        rest = plain[caption.end():caption.end() + _PERCENT_CELL]
+        end = _AFTER_PERCENT_ROW.search(rest)
+        cell = rest[:end.start()] if end else rest
+        at = _CELL_LEAD.match(cell).end()
+        if _CELL_ZERO.match(cell, at):
+            return 0.0
+        m = _PERCENT_SIGNED.match(cell, at) or _CELL_BARE.match(cell, at) or _PERCENT_SIGNED.search(cell, at)
+        if m and 0 <= (val := float(m.group(1))) <= 100:
+            # 0 is a statement (the filer holds nothing — an exit); only an
+            # unreadable or impossible figure is none
+            return val
+    return None
+
+
 def _parse_percent_from_text(text: str) -> float | None:
-    """Extract stake % from Item 13 of a SC 13D/13G filing document."""
+    """The stake % a SC 13D/13G cover states in its percentage row
+    (`_row_percent`), else under an "Item 13" heading."""
     plain = _plain_text(text)
+    val = _row_percent(plain)
+    if val is not None:
+        return val
     for pattern in _PERCENT_PATTERNS:
         m = re.search(pattern, plain, re.IGNORECASE | re.DOTALL)
         if m:
             try:
                 val = float(m.group(1))
-                # 0 is a statement (the filer holds nothing — an exit); only
-                # an unreadable or impossible figure is None
                 if 0 <= val <= 100:
                     return val
             except (ValueError, IndexError):
