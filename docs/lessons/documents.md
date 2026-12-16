@@ -367,6 +367,17 @@ a file to point at.
       address as subsidiaries across the 4,384 cached exhibits — five passes of the
       population guard shaped the guards that the fixtures never asked for.
 
+- [ ] **"Not read" is not one answer.** A reader that returns nothing for a document it
+      was asked about has usually decided something on the way — it is another company's,
+      it is the asker's own filing, one field defeated it while the others were read —
+      and a caller that must be careful with "not read" is then careful with all of
+      them. The class-end check kept an issuer held on any statement it got nothing
+      from: SINA's own 13G/A on Weibo, three years after SINA's shares had ceased, and a
+      cover whose percentage was unreadable but whose date said plainly that it spoke of
+      a day before the end (findings item 247; 19 checks at 12 issuers). Let the reader
+      say why it set a document aside, and let each caller decide what that reason means
+      to it; keep "nothing closes on what was not read" for what really was not read.
+
 ## Reading with a model
 
 - [ ] **A model reads only behind a check, a minimum and a store.** When a language model

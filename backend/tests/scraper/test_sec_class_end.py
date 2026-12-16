@@ -291,6 +291,25 @@ class TestClassEnds:
         ends, _ = self._run([SPRINT_25, ("SCHEDULE 13G", "2020-08-10", "x-3", "g.htm")], said={"x-3": said})
         assert ends == []
 
+    # -- a statement whose position was not read counts by its day (findings item 247)
+
+    @pytest.mark.parametrize("event", ["2019-12-31", "2020-04-01"])
+    def test_an_unread_position_about_a_day_up_to_the_end_is_no_proof(self, event):
+        ends, _ = self._run([SPRINT_25, ("SC 13G", "2020-05-11", "x-3", "g.htm")], said={"x-3": (event, None)})
+        assert [e["date"] for e in ends] == ["2020-04-01"]
+
+    def test_an_unread_position_about_a_day_after_the_end_keeps_the_issuer_held(self):
+        # Anaren: the cover's zero is not read (item 272) and it is about a day after the end
+        ends, _ = self._run([SPRINT_25, ("SC 13G", "2020-08-10", "x-3", "g.htm")], said={"x-3": ("2020-06-30", None)})
+        assert ends == []
+
+    def test_the_company_s_own_statements_are_passed_over_for_an_older_proof(self):
+        rows = [SPRINT_25, ("SC 13G/A", "2022-02-10", "x-own", "g.htm"), ("SC 13G", "2020-08-10", "x-3", "g.htm")]
+        ends, _ = self._run(rows, said={"x-own": (None, False), "x-3": ("2020-06-30", True)})
+        assert ends == []
+        ends, _ = self._run(rows, said={"x-own": (None, False), "x-3": ("2019-12-31", True)})
+        assert [e["date"] for e in ends] == ["2020-04-01"]
+
     def test_a_position_as_of_the_day_of_the_end_is_not_after_it(self):
         ends, _ = self._run([SPRINT_25, ("SC 13D", "2020-04-03", "x-3", "g.htm")], said={"x-3": ("2020-04-01", True)})
         assert [e["date"] for e in ends] == ["2020-04-01"]
@@ -367,12 +386,13 @@ class TestClassEnds:
 class TestStatementAfter:
     """One 13D/G on the issuer, read as the issuer's scrape reads it (findings item 244)."""
 
-    def _read(self, holdings=(), exits=(), error=None):
-        def fetch(name, cik, limit, entries, exits=None):
+    def _read(self, holdings=(), exits=(), error=None, aside=()):
+        def fetch(name, cik, limit, entries, exits=None, set_aside=None):
             self.call = (name, cik, limit, entries)
             if error:
                 raise error
             exits.extend(globals_exits)
+            set_aside.extend(aside)
             return list(holdings)
         globals_exits = list(exits)
         with patch("app.scraper.sec_13dg.fetch_ownership_filings", side_effect=fetch):
@@ -399,3 +419,25 @@ class TestStatementAfter:
 
     def test_a_failed_reading_is_not_an_exit(self):
         assert self._read(error=RuntimeError("boom")) is None
+
+    # -- a statement read and not used (findings item 247)
+
+    @pytest.mark.parametrize("why", ["own", "other"])
+    def test_a_statement_about_another_company_reports_no_position_here(self, why):
+        # SINA's own 13G/A on Weibo, Activision Blizzard's on Playstudios
+        assert self._read(aside=[{"why": why, "event_date": None}]) == (None, False)
+
+    @pytest.mark.parametrize("why", ["unread", "name"])
+    def test_an_unread_position_with_a_date_of_event_gives_the_day(self, why):
+        # Apollo Education: First Pacific's cover, about 2016-12-31, gave no percentage;
+        # Tessera Technologies: Renaissance's cover names the successor, Tessera Holding
+        assert self._read(aside=[{"why": why, "event_date": "2016-12-31"}]) == ("2016-12-31", None)
+
+    @pytest.mark.parametrize("why", ["unread", "name"])
+    def test_an_unread_position_without_a_date_is_not_read(self, why):
+        assert self._read(aside=[{"why": why, "event_date": None}]) is None
+
+    def test_a_holding_or_an_exit_comes_before_what_was_set_aside(self):
+        assert self._read(holdings=[{"event_date": "2025-12-31"}],
+                          aside=[{"why": "own", "event_date": None}]) == ("2025-12-31", True)
+        assert self._read(exits=["Weiss"], aside=[{"why": "unread", "event_date": "2025-12-31"}]) == (None, False)

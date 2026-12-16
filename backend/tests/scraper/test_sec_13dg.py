@@ -580,6 +580,75 @@ class TestAnUnreadCoverIsNotAnExit:
         assert len(res) == 1 and res[0]["stake_percent"] == 6.0
         assert res[0]["until"] == "2026-03-31"     # the first zero's date of event, not the later repeat
 
+    # -- what was read and not used is told to the caller that asks (findings item 247)
+
+    @staticmethod
+    def _aside(cover: str, filer_cik: str = "0000000777"):
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client, sec_filer
+        index = ('<span class="companyName">Holder Fund LP (Filed by)</span> '
+                 f'<a href="x">CIK={filer_cik}</a><table><tr><td>'
+                 '<a href="/Archives/edgar/data/1/a1.htm">doc</a></td><td>SC 13G</td></tr></table>')
+        pages = {"https://x.test/a1.htm": index, "https://www.sec.gov/Archives/edgar/data/1/a1.htm": cover}
+        entry = {"index_url": "https://x.test/a1.htm", "form_type": "SC 13G", "file_date": "2026-03-05",
+                 "accession": "a1"}
+        aside, exits = [], []
+        with patch.object(sec_client, "_get_text", side_effect=lambda url, *a, **k: pages[url]), \
+             patch.object(sec_filer, "fetch_former_names", return_value=[]):
+            res = sec_13dg.fetch_ownership_filings("Example Issuer Inc", "0000000222", limit=1, entries=[entry],
+                                                   exits=exits, set_aside=aside)
+        return res, exits, aside
+
+    def test_an_unread_cover_is_set_aside_with_its_date_of_event(self):
+        res, exits, aside = self._aside(self.COVER.format(date="December 31, 2025", n="600,000",
+                                                          pct="(no percent row here)"))
+        assert (res, exits) == ([], [])
+        assert aside == [{"why": "unread", "event_date": "2025-12-31"}]
+
+    def test_a_cover_naming_another_issuer_is_set_aside_with_its_date_of_event(self):
+        cover = self.COVER.format(date="November 3, 2025", n="600,000",
+                                  pct="Percent of Class Represented by Amount in Row 11 6.0%")
+        res, exits, aside = self._aside(cover.replace("Example Issuer Inc", "Successor Holding Corporation"))
+        assert (res, exits) == ([], [])
+        assert aside == [{"why": "name", "event_date": "2025-11-03"}]
+
+    def test_the_company_s_own_statement_is_set_aside_as_its_own(self):
+        # SINA's 13G/A on Weibo stands in SINA's list of statements: SINA filed it
+        cover = self.COVER.format(date="December 31, 2025", n="600,000",
+                                  pct="Percent of Class Represented by Amount in Row 11 36.2%")
+        res, exits, aside = self._aside(cover.replace("Example Issuer Inc", "Other Company Corp"),
+                                        filer_cik="0000000222")
+        assert (res, exits) == ([], [])
+        assert aside == [{"why": "own", "event_date": None}]
+
+    def test_a_structured_statement_on_another_issuer_s_cik_is_set_aside_as_another_s(self, monkeypatch):
+        from app.scraper import sec_13dg, sec_13dg_xml, sec_filer
+        xml = {"issuer_cik": "0000000999", "issuer_name": "Other Company Corp", "issuer_cusip": None,
+               "class_title": "Common Stock", "event_date": "2026-05-01", "signatures": [], "schedule": "13G",
+               "raw_text": "", "final_report": None, "comment_text": "", "filer_cik": "0000000777",
+               "persons": [{"name": "Holder Fund LP", "cik": "0000000777", "sole_voting": 600_000,
+                            "shared_voting": 0, "sole_dispositive": 600_000, "shared_dispositive": 0,
+                            "aggregate": 600_000, "percent": 6.0, "type_code": "IA"}]}
+        monkeypatch.setattr(sec_13dg_xml, "_fetch_13dg_xml", lambda cik, accession: xml)
+        monkeypatch.setattr(sec_filer, "fetch_former_names", lambda cik: [])
+        monkeypatch.setattr(sec_filer, "fetch_filer_name", lambda cik: "Holder Fund LP")
+        aside = []
+        entry = {"index_url": "https://x.test/a1.htm", "form_type": "SCHEDULE 13G", "file_date": "2026-05-10",
+                 "accession": "0000000777-26-000001"}
+        assert sec_13dg.fetch_ownership_filings("Example Issuer Inc", "0000000222", limit=1, entries=[entry],
+                                                set_aside=aside) == []
+        assert aside == [{"why": "other", "event_date": None}]
+
+    def test_a_statement_that_is_used_or_an_exit_is_not_set_aside(self):
+        held = self.COVER.format(date="December 31, 2025", n="600,000",
+                                 pct="Percent of Class Represented by Amount in Row 11 6.0%")
+        res, exits, aside = self._aside(held)
+        assert len(res) == 1 and aside == []
+        zero = self.COVER.format(date="December 31, 2025", n="0",
+                                 pct="Percent of Class Represented by Amount in Row 11 0%")
+        res, exits, aside = self._aside(zero)
+        assert res == [] and exits and aside == []
+
     def test_the_filer_side_skips_an_unread_percentage(self):
         from unittest.mock import patch
         from app.scraper import sec_holdings
