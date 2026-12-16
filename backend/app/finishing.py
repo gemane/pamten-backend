@@ -70,6 +70,10 @@ STEPS: dict[str, Step] = {s.name: s for s in (
     Step("person-dedup", "person dedup", ("dedupe-persons",)),
     Step("close-reported-by-parent", "close-reported-by-parent", ("close-reported-by-parent",)),
     Step("close-ended-classes", "close-ended-classes", ("close-ended-classes",)),
+    # the first half of the table pass: the 13D/G statements around every issuer's ownership
+    # table, read and written — nothing closed (item 249)
+    Step("table-statements", "table statements", ("write-table-statements",)),
+    # … and its second half: the tables' own rows, and the holdings they no longer name
     Step("close-absent-from-table", "close-absent-from-table", ("close-absent-from-table",)),
     Step("close-held-by-subsidiary", "close-held-by-subsidiary", ("close-held-by-subsidiary",)),
     # a non-bulk import does not maintain the FULL_TEXT index
@@ -107,6 +111,10 @@ PROFILES: dict[str, tuple[Use, ...]] = {
     # After a batch of scrapes (the rebuild's step 7). A failed pass is said and
     # the rest still run: the verify reads what each one printed.
     "after-scrapes": (
+        # before the identity steps: the statements it writes carry the covers' CUSIPs the
+        # bridge links through, and the filers the dedups fold (item 249 — as one pass
+        # after them, the table pass wrote 3,300 holders the bridge never saw)
+        Use("table-statements", flags=SEC),
         # with the flags, so it may ask EDGAR for a registrant's names before it links
         # through a security the node does not carry itself (item 228); without them
         # it links by the node's own CUSIP alone, as the nightly run does where the
@@ -130,6 +138,18 @@ PROFILES: dict[str, tuple[Use, ...]] = {
 
 #: (earlier, later, why) — held for every profile that runs both.
 RULES: tuple[tuple[str, str, str], ...] = (
+    ("table-statements", "securities-bridge",
+     "the bridge links an issuer through the cover CUSIPs of the statements about it: 20 issuers the table "
+     "pass's statements would have joined stayed without their LEI while it ran after the bridge (item 249)"),
+    ("table-statements", "entity-dedup", "the dedup folds the filers the statements name"),
+    ("table-statements", "person-dedup", "a statement's filer can be a person a scrape wrote already"),
+    ("table-statements", "geocode", "coordinates for the filers it writes"),
+    ("table-statements", "close-absent-from-table",
+     "the table pass takes over what the statement pass read — who reported no position since the table"),
+    ("table-statements", "close-reported-by-parent", "it writes a subsidiary's statement beside its parent's (item 211)"),
+    ("table-statements", "close-ended-classes", "it writes the holders a class end closes (item 194)"),
+    ("table-statements", "mark-shortcuts", "it writes edges"),
+    ("table-statements", "mark-company-shares", "it writes holdings, and every write clears the value"),
     ("securities-bridge", "entity-dedup", "the dedup folds what the bridge attached (item 89)"),
     ("securities-bridge", "dissolution-heal", "an attach writes GLEIF's record, dissolution date included"),
     ("entity-dedup", "dissolution-heal", "one company, one dissolution date"),

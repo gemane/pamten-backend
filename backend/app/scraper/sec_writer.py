@@ -1050,19 +1050,18 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
     model gave earlier (`manage.py proxy-footnotes`); nobody is asked here.
     A subsidiary's statement its parent's newer one replaces is closed on the
     way (`close_reported_by_parent`, findings item 211): counted `by_parent`.
+    Where `write_table_statements` read an issuer's statements earlier in the
+    same finishing run — before the securities bridge, which links through
+    their covers (findings item 249) — they are not read again
+    (`kept_table_statements`); run on its own, the pass reads them itself.
     Returns {companies, tables, read, failed, closed, written, statements, older, by_parent, exited, lost,
     counted_in, voting, lines}."""
-    from app.db.arcadedb import run_sql
     from app.scraper.graph_writer import _ensure_source
-    from app.scraper.maintenance import restatement_family
     from app.scraper.runner import SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL
     source_id = _ensure_source(SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL, SEC_EDGAR_CREDIBILITY)
-    rows = run_sql("SELECT @in.id AS id, @in.sec_cik AS cik, @in.name AS name, filing_type FROM OWNS "
-                   "WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.sec_cik IS NOT NULL") or []
-    issuers = sorted({(r["id"], r["cik"], r.get("name")) for r in rows
-                      if restatement_family(r.get("filing_type")) or is_table_filing(r.get("filing_type"))})
-    if limit:
-        issuers = issuers[:limit]
+    issuers = _table_issuers(limit)
+    # what the statement pass read before the identity steps (item 249)
+    kept = kept_table_statements()
     out: dict = {"companies": len(issuers), "tables": 0, "read": 0, "failed": 0, "closed": 0, "written": 0,
                  "statements": 0, "older": 0, "by_parent": 0, "exited": 0, "lost": 0, "counted_in": 0, "voting": 0,
                  "lines": []}
@@ -1073,7 +1072,8 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
     with filer_records_for_a_pass():
         for eid, cik, name in issuers:
             try:
-                res = read_table_and_close(eid, cik, write=True, source_id=source_id, statements_for=name)
+                res = read_table_and_close(eid, cik, write=True, source_id=source_id, statements_for=name,
+                                           read=kept.get(str(cik)))
             except Exception as exc:  # noqa: BLE001 — one company's filing lost is not the run's
                 out["failed"] += 1
                 log.warning("SEC: ownership table of %s (CIK %s) not read: %s", name, cik, exc)
@@ -1124,7 +1124,8 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
         for (eid, cik, name), first in again:
             lost = first["written"]["lost"]
             try:
-                res = read_table_and_close(eid, cik, write=True, source_id=source_id, statements_for=name)
+                res = read_table_and_close(eid, cik, write=True, source_id=source_id, statements_for=name,
+                                           read=kept.get(str(cik)))
             except Exception as exc:  # noqa: BLE001 — still not readable: the loss stands and is said
                 log.warning("SEC: ownership table of %s (CIK %s) not read again: %s", name, cik, exc)
                 res = first
@@ -1390,9 +1391,144 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     return closed
 
 
+#: `ImportState` key under which `write_table_statements` leaves what
+#: `close_absent_from_tables` needs of its reading (findings item 249)
+TABLE_STATEMENTS_KEY = "table-statements"
+#: … and for how long it stands: the two are steps of one finishing run, an
+#: identity round apart. A table pass run by hand days later reads the
+#: statements itself — some were filed since
+TABLE_STATEMENTS_HOURS = 12
+
+
+def _write_statements_around(owned_id: str, name: str, cik: str, filing: dict, table: dict,
+                             source_id: str, submissions: dict | None) -> tuple[dict, dict]:
+    """The 13D/G statements filed since the issuer's table read and written
+    (`write_statements_since`, findings item 116), then the newest statement,
+    filed before it, of each holder it names (`write_older_statements`, item
+    157) — restated beside the newer ones, not among themselves (item 248).
+    (since, older), as the two return them."""
+    day = str(filing["date"])[:10]
+    newer: list[dict] = []
+    since = write_statements_since(owned_id, name, cik, min(day, table.get("as_of") or day),
+                                   source_id, submissions, as_filed=newer)
+    older = write_older_statements(owned_id, name, cik, filing, table, source_id, beside=newer)
+    return since, older
+
+
+def _table_issuers(limit: int | None = None) -> list[tuple]:
+    """(id, CIK, name) of every company with an SEC CIK that open 13D/G or
+    table holdings point at — whose ownership table the whole-graph passes
+    read."""
+    from app.db.arcadedb import run_sql
+    from app.scraper.maintenance import restatement_family
+    rows = run_sql("SELECT @in.id AS id, @in.sec_cik AS cik, @in.name AS name, filing_type FROM OWNS "
+                   "WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.sec_cik IS NOT NULL") or []
+    issuers = sorted({(r["id"], r["cik"], r.get("name")) for r in rows
+                      if restatement_family(r.get("filing_type")) or is_table_filing(r.get("filing_type"))})
+    return issuers[:limit] if limit else issuers
+
+
+def keep_table_statements(by_cik: dict[str, dict]) -> None:
+    """Leave what the statement pass read, per issuer CIK, for the table pass
+    that follows it: {"table": the table filing's URL, "exited": the reporting
+    persons of the statements that report no position}."""
+    import json
+    from datetime import datetime, timezone
+    from app.db.arcadedb import run_sql
+    run_sql("UPDATE ImportState SET key = :k, payload = :p, last_run_at = :now UPSERT WHERE key = :k",
+            {"k": TABLE_STATEMENTS_KEY, "p": json.dumps(by_cik), "now": datetime.now(timezone.utc).isoformat()})
+
+
+def kept_table_statements() -> dict[str, dict]:
+    """What `keep_table_statements` left, when it is at most
+    `TABLE_STATEMENTS_HOURS` old; else nothing — and the table pass reads the
+    statements itself, as it does where the statement pass never ran."""
+    import json
+    from datetime import datetime, timedelta, timezone
+    from app.db.arcadedb import run_sql
+    rows = run_sql("SELECT payload, last_run_at FROM ImportState WHERE key = :k", {"k": TABLE_STATEMENTS_KEY}) or []
+    if not rows or not rows[0].get("payload"):
+        return {}
+    try:
+        at = datetime.fromisoformat(str(rows[0].get("last_run_at")))
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) - at > timedelta(hours=TABLE_STATEMENTS_HOURS):
+            return {}
+        kept = json.loads(rows[0]["payload"])
+    except (TypeError, ValueError):
+        return {}
+    return kept if isinstance(kept, dict) else {}
+
+
+def write_table_statements(limit: int | None = None) -> dict:
+    """The statements half of the table pass, for the whole graph: for every
+    company `close_absent_from_tables` reads, its table's filing, the 13D/G
+    statements filed since it and the newest older one of each holder it
+    names — read and written, nothing closed, no table row written.
+
+    It runs BEFORE the identity steps (findings item 249). The statements
+    carry their covers' CUSIPs, and the securities bridge links an issuer to
+    its LEI through them (item 228): as one pass after the bridge, the table
+    pass wrote 3,300 statement holders the bridge never saw, and 20 issuers
+    the rebuild of 2026-12-16 could have joined stayed without their LEI
+    (Lam Research, Annaly, Lamar, Chesapeake, Priceline …). The entity dedup,
+    the person dedup and the geocoder then see the filers it writes, too.
+
+    What the table pass needs of this reading is kept for it
+    (`keep_table_statements`): the table it was read against and who reported
+    no position. An issuer whose index of filers did not answer is left out —
+    the table pass asks again, minutes later (item 155).
+    Returns {companies, tables, read, failed, statements, older, lines}."""
+    from app.scraper import sec_client
+    from app.scraper.graph_writer import _ensure_source
+    from app.scraper.proxy_statement import latest_table_filing, read_holder_table
+    from app.scraper.runner import SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL
+    from app.scraper.sec_client import filer_records_for_a_pass
+    source_id = _ensure_source(SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL, SEC_EDGAR_CREDIBILITY)
+    issuers = _table_issuers(limit)
+    out: dict = {"companies": len(issuers), "tables": 0, "read": 0, "failed": 0, "statements": 0, "older": 0,
+                 "lines": []}
+    kept: dict[str, dict] = {}
+    with filer_records_for_a_pass():
+        for eid, cik, name in issuers:
+            try:
+                subs = sec_client._submissions(cik)
+                filing = latest_table_filing(subs)
+                if not filing or is_registered_fund(subs):
+                    out["read"] += 1
+                    continue
+                html = sec_client._get_text(filing["url"])
+                _keep_footnotes(filing, html)
+                since, older = _write_statements_around(eid, name, cik, filing, read_holder_table(html),
+                                                        source_id, subs)
+            except Exception as exc:  # noqa: BLE001 — one company's filing lost is not the run's
+                out["failed"] += 1
+                log.warning("SEC: statements around the ownership table of %s (CIK %s) not read: %s", name, cik, exc)
+                continue
+            out["read"] += 1
+            out["tables"] += 1
+            if since.get("written"):
+                out["statements"] += since["written"]
+                out["lines"].append(f"{name}: {since['written']} statement holders written — 13D/G filed since its "
+                                    f"{filing['form']} of {filing['date']}")
+            if older.get("written"):
+                out["older"] += older["written"]
+                out["lines"].append(f"{name}: {older['written']} statement holders written — their newest 13D/G, "
+                                    f"filed before its {filing['form']} of {filing['date']}, which names them")
+            if not older.get("lost"):
+                kept[str(cik)] = {"table": filing["url"],
+                                  "exited": list(dict.fromkeys([*(since.get("exited") or []),
+                                                                *(older.get("exited") or [])]))}
+    if not limit:                    # a trial run of some companies leaves the whole pass's record alone
+        keep_table_statements(kept)
+    return out
+
+
 def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = None,
                          write: bool = False, source_id: str | None = None,
-                         statements_for: str | None = None, exited: list[str] | None = None) -> dict:
+                         statements_for: str | None = None, exited: list[str] | None = None,
+                         read: dict | None = None) -> dict:
     """The issuer's newest ownership table (DEF 14A / 10-K/A within
     `proxy_statement.TABLE_MAX_AGE_DAYS`) read and applied: {"filing", "rows",
     "closed", "written", "statements"}; no table filing → {"filing": None,
@@ -1416,7 +1552,13 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     ``exited``: the statements the caller read that report no position, as
     (reporting person, filing date) — the issuer's own scrape, findings item
     159; those of the year before the table (`recent_exits`) are not written
-    from it, as those of the statements read here are not."""
+    from it, as those of the statements read here are not.
+
+    ``read``: what `write_table_statements` kept about this issuer when it
+    read and wrote those statements before the identity steps (findings item
+    249) — {"table", "exited"}. Where it is of this very table the statements
+    are not read a second time; the parent rule and everything after it run
+    as they did."""
     from app.scraper import sec_client
     from app.scraper.proxy_statement import latest_table_filing, read_holder_rows, read_holder_table
     subs = submissions if submissions is not None else sec_client._submissions(cik)
@@ -1433,13 +1575,12 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
         table = read_holder_table(html)
         day = str(filing["date"])[:10]
         if statements_for and not is_registered_fund(subs):
-            newer: list[dict] = []
-            since = write_statements_since(owned_id, statements_for, cik, min(day, table.get("as_of") or day),
-                                           source_id, subs, as_filed=newer)
-            # … and the newest statement of each holder the table names, filed
-            # before it (findings item 157)
-            # … restated beside the newer ones, not among themselves (item 248)
-            older = write_older_statements(owned_id, statements_for, cik, filing, table, source_id, beside=newer)
+            if read and read.get("table") == filing["url"]:
+                # read and written before the securities bridge (item 249)
+                since = {"written": 0, "exited": list(read.get("exited") or [])}
+                older = {"written": 0, "asked": False, "lost": False, "exited": []}
+            else:
+                since, older = _write_statements_around(owned_id, statements_for, cik, filing, table, source_id, subs)
             # … and a subsidiary's statement its parent's newer one replaces
             # ends, as after the issuer's own scrape (findings item 211): the
             # index names the old BlackRock (CIK 1364742, "BlackRock Inc." in

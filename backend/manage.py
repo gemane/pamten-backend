@@ -877,6 +877,41 @@ def _args_close_held_by_subsidiary(subparsers):
     p_chs.set_defaults(func=cmd_close_held_by_subsidiary)
 
 
+def cmd_write_table_statements(args):
+    """Read and write the 13D/G statements around every issuer's ownership table — those filed since it
+    (findings item 116) and the newest older one of each holder it names (item 157) — before the
+    identity steps, whose securities bridge links through their covers (item 249)."""
+    _apply_direct_db_url(args)
+    from app.config import settings
+    if not (settings.SCRAPER_ENABLED and settings.SCRAPER_SEC_EDGAR_ENABLED):
+        print("write-table-statements reads EDGAR: set SCRAPER_ENABLED=true and "
+              "SCRAPER_SEC_EDGAR_ENABLED=true to run it")
+        sys.exit(1)
+    from app.scraper.sec_writer import write_table_statements
+    res = write_table_statements(limit=args.limit)
+    for line in res["lines"]:
+        print(f"  {line}")
+    print(f"Wrote {res['statements']} holders of 13D/G statements filed since their issuer's table and "
+          f"{res['older']} of statements filed before it by holders it names "
+          f"({res['tables']} tables of {res['read']} companies read, {res['failed']} failed); "
+          "the table pass (`close-absent-from-table`) writes the tables' own rows and closes")
+
+
+def _args_write_table_statements(subparsers):
+    """The arguments of `manage.py write-table-statements`."""
+    p_wts = subparsers.add_parser(
+        'write-table-statements',
+        help="Read and write the Schedule 13D/G statements around every issuer's newest ownership "
+             "table: those filed since it, and the newest older one of each holder it names. The first "
+             "half of the table pass, run before the securities bridge (its second half is "
+             "`close-absent-from-table`). Reads EDGAR: needs the scraper flags on")
+    p_wts.add_argument('--limit', type=int, help='Only the first N companies (a trial run; leaves no record '
+                                                 'for the table pass)')
+    p_wts.add_argument('--db-url',
+                       help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
+    p_wts.set_defaults(func=cmd_write_table_statements)
+
+
 def cmd_close_absent_from_table(args):
     """End every 13D/G holding the issuer's own ownership table no longer names (findings item 99),
     write the 13D/G statements filed since the table (item 116) and the 5 % holders the table
@@ -2292,6 +2327,7 @@ COMMANDS = (
     _args_close_ended_classes,
     _args_sec_name_list,
     _args_ch_officers,
+    _args_write_table_statements,
     _args_close_absent_from_table,
     _args_proxy_footnotes,
     _args_statement_overlaps,

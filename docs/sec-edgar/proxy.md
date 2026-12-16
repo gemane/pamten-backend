@@ -172,6 +172,16 @@ filing, one request).
 - In the issuer's own scrape.
 - Over the whole graph in `manage.py close-absent-from-table` (rebuild step 7), which
   writes as well as closes since findings item 113.
+  Its statement reading — the 13D/G filed since each table and the newest older one of
+  each holder it names — runs as a step of its own, `manage.py write-table-statements`,
+  BEFORE the securities bridge (findings item 249): the bridge links an issuer to its LEI
+  through the cover CUSIPs of the statements about it, and while the table pass was one
+  step after the bridge, 3,300 statement holders were written that the bridge never saw —
+  a dry run on the rebuilt graph of 2026-12-16 still found 20 issuers to attach (Lam
+  Research, Annaly, Lamar Advertising, Chesapeake Energy, Priceline …). The table pass
+  takes over that reading (which table, who reported no position since) from an
+  `ImportState` record and opens no statement twice; an issuer whose index of filers did
+  not answer in the first step is read again in the second.
 
 Why the whole-graph pass is needed: a holder is found among the nodes the graph holds,
 so the issuer's own scrape depends on what was scraped before it. Security Benefit Life

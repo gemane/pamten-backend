@@ -160,6 +160,19 @@ a file to point at.
       them there; when a finishing step writes, add the `RULES` pair that puts the
       closing step after it.
 
+- [ ] **A pass that writes what an identity step reads runs before it — split it
+      when its other half needs the joined graph.** The table pass wrote 3,300
+      statement holders, with their covers' CUSIPs, and closed holdings against the
+      tables; it ran after the securities bridge because closing needs the joined
+      nodes. So the bridge never saw those covers: a dry run on the finished graph of
+      the 2026-12-16 rebuild still found 20 issuers to attach (findings item 249).
+      Running the bridge twice was the patch; the order was the defect. The pass is
+      two steps now — `table-statements` before the bridge, `close-absent-from-table`
+      after the dedups — and the first hands the second what it learned (the table
+      read, who reported no position) in an `ImportState` record, so nothing is read
+      twice and the second step still works alone. When a finishing step both writes
+      and judges, ask of each half which steps must see it and which it must see.
+
 - [ ] **A reader that drops an answer it did not want must say so to the step
       after it.** The older-statements pass read a holder's newest 13D/G, found it
       reported no position, wrote nothing — and told nobody, so the table step wrote

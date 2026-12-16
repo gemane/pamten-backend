@@ -45,6 +45,7 @@ class TestTheProfiles:
     def test_after_a_batch_of_scrapes(self):
         sec = "SCRAPER_ENABLED=true SCRAPER_SEC_EDGAR_ENABLED=true "
         assert _commands("after-scrapes") == [
+            sec + "manage.py write-table-statements",         # before the bridge: its covers (item 249)
             sec + "manage.py gleif-isin-bridge --apply",      # EDGAR's names for the registrant (item 228)
             sec + "manage.py dedupe-entities --limit 100000",
             "manage.py heal-ends-at-dissolution --apply",
@@ -171,7 +172,8 @@ class TestARun:
             monkeypatch.setenv(flag, "false")
         _, calls, _ = self._run("after-scrapes")
         flagged = {args[0]: sorted(env) for args, env in calls if env}
-        assert flagged == {"gleif-isin-bridge": sorted(finishing.SEC),
+        assert flagged == {"write-table-statements": sorted(finishing.SEC),
+                           "gleif-isin-bridge": sorted(finishing.SEC),
                            "dedupe-entities": sorted(finishing.SEC),
                            "close-ended-classes": sorted(finishing.SEC),
                            "close-absent-from-table": sorted(finishing.SEC),
@@ -273,6 +275,23 @@ def test_the_table_pass_runs_before_the_class_ends():
     assert order.index("close-absent-from-table") < order.index("close-ended-classes")
     broken = finishing.broken_rules({"x": (finishing.Use("close-ended-classes"), finishing.Use("close-absent-from-table"))})
     assert any("close-absent-from-table" in b and "close-ended-classes" in b for b in broken)
+
+
+def test_the_statements_around_the_tables_are_written_before_the_bridge():
+    """The securities bridge links an issuer to its LEI through the cover
+    CUSIPs of the statements about it (item 228). The table pass wrote 3,300
+    statement holders AFTER the bridge had run: in the rebuild of 2026-12-16 a
+    dry run of the bridge on the finished graph still found 20 issuers to
+    attach — Lam Research, Annaly, Lamar, Chesapeake, Priceline … (findings
+    item 249). Its statement half runs first now, its table half where it was."""
+    order = [u.step for u in finishing.PROFILES["after-scrapes"]]
+    assert order.index("table-statements") < order.index("securities-bridge") < order.index("close-absent-from-table")
+    for later in ("securities-bridge", "entity-dedup", "person-dedup", "close-absent-from-table",
+                  "close-reported-by-parent", "close-ended-classes"):
+        broken = finishing.broken_rules({"x": (finishing.Use(later), finishing.Use("table-statements"))})
+        assert any("table-statements" in b and later in b for b in broken), later
+    # the import and the nightly delta scraped nothing: no statement pass there
+    assert all(u.step != "table-statements" for u in finishing.PROFILES["import"] + finishing.PROFILES["nightly"])
 
 
 def test_the_parent_rule_runs_after_the_table_pass():
