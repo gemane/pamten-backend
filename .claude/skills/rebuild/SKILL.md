@@ -183,7 +183,9 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
 - **Timings** (the user, 2026-11-11): each step's duration is in the kit folder's
   `timings.tsv` and the table at the end of the log — the import split into 2a GLEIF and
   2b UK PSC, every replay phase (`6.A run-all …`, `6.C Exhibit 21`, `6.C2 Exhibit 21
-  history` …) and, for the run-all phases, each source's share (`6.A … · sec_edgar`,
+  history` …), every command of step 7 (`7.table statements`, `7.securities bridge`,
+  `7.successions after the replay`, `7.close-absent-from-table` … — findings item 278; rebuilds before
+  2026-12-17 have step 7's one number only) and, for the run-all phases, each source's share (`6.A … · sec_edgar`,
   `· wikidata`; run-all's per-source `seconds`). `after.json` keeps them and the diff's
   last section compares them with the last rebuild — report the big ones in the verify.
 - **Calls by step** (findings item 135): the table "Calls to the outside sources, by step" at the

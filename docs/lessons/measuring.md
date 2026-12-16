@@ -255,3 +255,12 @@ a file to point at.
       263). When a retry had anything to do, visit again what was not found before it
       (the replay's A4); and when a verify shows something gone next to a `partial`,
       look past the company that was retried.
+
+- [ ] **Time every command of a step that runs twenty — the calls are not the minutes.**
+      When the table pass was split in two, the rebuild's step 7 grew from 97.7 to 115.2
+      minutes. The calls by step showed 1,075 more EDGAR requests — two minutes' worth —
+      and the step had one row in `timings.tsv`, so nobody could say whether the rest
+      went to the geocoder, the dedup or the pass itself (findings item 278). The kit
+      now writes a row per command (`7.<label>`). Measure where the time goes before
+      saving requests: a fix aimed by the wrong number saves the wrong thing.
+

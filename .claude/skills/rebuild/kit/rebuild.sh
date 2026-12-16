@@ -112,11 +112,20 @@ successions_after_the_replay() {
 }
 FINISHING="$(python3 manage.py finish --profile after-scrapes --list 2>/dev/null)"
 [ -n "$FINISHING" ] || die "the finishing steps could not be listed (manage.py finish --profile after-scrapes --list)"
+# Each command's seconds go to timings.tsv as "7.<label>", as the replay's phases
+# do as "6.<label>" (findings item 278): step 7 grew by 17.5 minutes when the
+# table pass was split in two, and its one number could not say which of its
+# twenty commands took them — the calls by step showed 2 minutes' worth.
+timed7() { printf '7.%s\t%s\n' "$1" $(( $(date +%s) - $2 )) >> "$TIMINGS"; }
 while IFS=$'\t' read -r name label; do
+  T7=$(date +%s)
   python3 manage.py finish --profile after-scrapes --only "$name" </dev/null \
     || echo "  ! $label failed (see above)"
+  timed7 "$label" "$T7"
   calls "7 $label"
-  if [ "$name" = securities-bridge ]; then successions_after_the_replay; fi
+  if [ "$name" = securities-bridge ]; then
+    T7=$(date +%s); successions_after_the_replay; timed7 "successions after the replay" "$T7"
+  fi
 done <<< "$FINISHING"
 python3 manage.py import-lock release
 

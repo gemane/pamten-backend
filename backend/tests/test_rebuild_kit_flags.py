@@ -55,7 +55,7 @@ def test_step_7_reads_the_successions_of_every_lei_after_the_bridge_and_before_t
     from app import finishing
     step7 = _step(7)
     loop = step7[step7.index("while IFS="):step7.index('done <<< "$FINISHING"')]
-    assert 'if [ "$name" = securities-bridge ]; then successions_after_the_replay; fi' in loop
+    assert 'if [ "$name" = securities-bridge ]; then' in loop and "successions_after_the_replay" in loop
     assert loop.index('calls "7 $label"') < loop.index("successions_after_the_replay")
     order = finishing.known_order("after-scrapes")
     assert order.index("securities-bridge") + 1 == order.index("entity-dedup")     # so: bridge, successions, dedup
@@ -187,3 +187,31 @@ def test_the_rebuild_holds_the_import_lock_until_the_scrapes_are_finished():
         assert code[at + 1] == "hold_lock", step
     # the guarded commands of the later steps must not refuse the rebuild's own lock
     assert SCRIPT.index("export IMPORT_ORCHESTRATED=1") < SCRIPT.index('t "6 replaying the scrapes"')
+
+
+def test_step_7_times_each_command(tmp_path):
+    # findings item 278: step 7 grew by 17.5 minutes and its one row in timings.tsv
+    # could not say where. The loop itself is run here, its commands stubbed.
+    import subprocess
+    step7 = _step(7)
+    start = step7.index("timed7() {")
+    loop = step7[start:step7.index('done <<< "$FINISHING"') + len('done <<< "$FINISHING"')]
+    rows = tmp_path / "timings.tsv"
+    script = f"""
+TIMINGS="{rows}"
+python3() {{ if [ "$6" = slow-step ]; then sleep 2; fi; if [ "$6" = failing ]; then return 1; fi; }}
+calls() {{ echo "calls $1" >> "{tmp_path}/order"; }}
+successions_after_the_replay() {{ echo successions >> "{tmp_path}/order"; }}
+FINISHING=$'slow-step\\tthe slow one\\nsecurities-bridge\\tsecurities bridge\\nfailing\\ta failing one'
+{loop}
+"""
+    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    got = [line.split("\t") for line in rows.read_text().splitlines()]
+    assert [label for label, _ in got] == ["7.the slow one", "7.securities bridge", "7.successions after the replay",
+                                           "7.a failing one"]                    # a failed command is timed too
+    assert int(got[0][1]) >= 2 and all(int(seconds) <= 1 for _, seconds in got[1:])   # each from its own start
+    assert "! a failing one failed" in out.stdout
+    # the calls of a command are recorded after it is timed, the successions after the bridge's
+    assert (tmp_path / "order").read_text().split("\n")[:3] == ["calls 7 the slow one", "calls 7 securities bridge",
+                                                                  "successions"]
