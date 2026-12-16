@@ -560,6 +560,26 @@ class TestRoleDatesFromForm3:
                                         f"</ownerSignature></ownershipDocument>")
         assert _parse_form34_xml(xml)["name"] == shown
 
+    @pytest.mark.parametrize("record, signature, basis", [
+        # findings item 238: with the name, how it was got — the person's writer keeps the best grounded
+        ("de Oliveira Maia Rachel", "Rachel de Oliveira Maia", "document"),
+        ("de Oliveira Maia Rachel", "/s/ Thiago Kiill Lofiego, Attorney-in-fact", "record"),
+        ("HARTENSTEIN EDDY W", "/s/ Ronald S. Bell, attorney-in-fact for Eddy W. Hartenstein", "document"),
+        ("de Souza Maia Maria Fernanda Nazareth Teixeira", "/s/ Maria Fernanda Nazareth T. de Souza Maia", "order"),
+        # the signature drops the record's initial: the record's words, on no better grounds than its turn
+        ("Evans Craig E", "/s/ Craig Evans", "record"),
+        # the record copied in capitals is no document of the person's (item 233)
+        ("HUANG CHARLES", "/s/ HUANG CHARLES", "record"),
+    ])
+    def test_the_owner_s_name_says_how_it_was_got(self, record, signature, basis):
+        xml = self._xml(record).replace("</ownershipDocument>",
+                                        f"<ownerSignature><signatureName>{signature}</signatureName>"
+                                        f"</ownerSignature></ownershipDocument>")
+        assert _parse_form34_xml(xml)["name_basis"] == basis
+
+    def test_a_company_s_name_has_no_basis(self):
+        assert _parse_form34_xml(self._xml("EMBRAER S.A."))["name_basis"] is None
+
     def test_a_company_keeps_its_name_as_filed(self):
         # Embraer files Form 4s as a director of Eve Holding. Turned around as
         # a person's 'LAST FIRST' it became "S.a Embraer", lost its legal form

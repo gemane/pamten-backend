@@ -379,6 +379,10 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
 
 
 def _shown_name(inv: dict, st: "_Statement") -> str:
+    return _shown_name_and_basis(inv, st)[0]
+
+
+def _shown_name_and_basis(inv: dict, st: "_Statement") -> tuple[str, str | None]:
     """The holder's name as the graph shows it. A company's is the filing's
     (`sec_lookup.holder_display_name`); a person's is brought to the order it
     is spoken in (findings item 184): EDGAR's filer record names a person
@@ -393,13 +397,17 @@ def _shown_name(inv: dict, st: "_Statement") -> str:
     structured filing only when its name field is in the record's order, since
     many filers type their name as it is spoken. A record that is itself in
     natural order ("Sergey Brin") and has no spelling beside it comes out
-    turned; one such record in 77 was seen."""
+    turned; one such record in 77 was seen.
+
+    With the name, how a PERSON's was got (`sec_13dg_text.NAME_*`, None for a
+    company's or a name left as filed) — for the person's writer, which keeps
+    the best-grounded name whichever filing was read first (item 238)."""
     raw = inv["investor_name"]
     name = sec_lookup.holder_display_name(raw)
     # ... and a record with one of EDGAR's tags is nobody's bare name: never
     # turned, whatever Item 8 says (findings item 189)
     if st.is_individual is False or has_entity_suffix(name) or sec_lookup.is_tagged_record(raw):
-        return name
+        return name, None
     words = sec_13dg_text._person_words(raw)
     # Not the filer's name over again: a structured schedule's own block is
     # `raw` itself and its signature may be the name field repeated; a cover
@@ -411,17 +419,17 @@ def _shown_name(inv: dict, st: "_Statement") -> str:
     # reader: `sec_13dg_text.spelled_by_document`)
     spelled = sec_13dg_text.spelled_by_document(raw, written)
     if spelled:
-        return spelled
+        return spelled, sec_13dg_text.spelling_basis(raw, written, spelled)
     if not st.is_individual:
-        return name
+        return name, None
     if inv.get("xml"):
         record = sec_filer.fetch_filer_name(inv["investor_cik"]) if inv.get("investor_cik") else None
         if not record or sec_13dg_text._person_words(record) != words:
-            return name
+            return name, None
     # a human being by now: a name's casing, not a company's (findings item
     # 223), and the record's own mark of its surname (item 232) — one rule
     # with the Form 3/4 reader. (A tagged record never gets here.)
-    return sec_lookup.person_record_name(raw)
+    return sec_lookup.person_record_name(raw), sec_13dg_text.NAME_RECORD
 
 
 def _member_name(block: dict) -> str:
@@ -507,8 +515,11 @@ def _listed_surname_first_only(name: str) -> bool:
 
 def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | None, until: str | None) -> dict:
     """One holder of the issuer, as `fetch_ownership_filings` returns it."""
+    name, name_basis = _shown_name_and_basis(inv, st)
     return {
-        "investor_name":    _shown_name(inv, st),
+        "investor_name":    name,
+        # how a person's name was got (item 238); None for a company
+        "investor_name_basis": name_basis,
         "investor_cik":     inv["investor_cik"],
         "form_type":        inv["form_type"],
         "file_date":        inv["file_date"],

@@ -353,3 +353,15 @@ a file to point at.
       took 60 minutes a side because every lookup parsed the 7,600 titles anew; read
       once, it took under two — a guard that slow is run once, and this one had to be
       run three times.
+
+- [ ] **A value several documents can state needs its grounds stored beside it — "first
+      write wins" makes the schedule the author.** A person's name was written when the
+      node was created and never looked at again: found by their CIK, the writer
+      returned. Rachel de Oliveira Maia signs her own form at Petrobras and an attorney
+      signs the one at Vale; Vale is scraped first, so she stood as "Maia Rachel de
+      Oliveira" — the record turned on a guess — with her own spelling read a minute
+      later and dropped. The reader knew which of its three answers it was giving and
+      handed on a bare string. Pass the grounds with the value, keep the better, and
+      settle a tie by a fixed order, so that reading the same documents in another
+      order gives the same node (findings item 238; 9 of 167 persons with several forms).
+

@@ -62,6 +62,10 @@ def _looks_like_title(text: str) -> bool:
 
 
 def _owner_name(record: str, root) -> str:
+    return _owner_name_and_basis(record, root)[0]
+
+
+def _owner_name_and_basis(record: str, root) -> tuple[str, str]:
     """The reporting owner as the graph shows them (findings items 186, 195).
 
     The form's own signature first, where it names the owner — "/s/ Rose Z.
@@ -73,13 +77,21 @@ def _owner_name(record: str, root) -> str:
     Sandeep Reddy" — turned, it was "Reddy Sandeep"). A signature that
     shortens or misspells a word still gives the order of the record's words
     (`ordered_by_document`, item 234). Else EDGAR's record, its words moved
-    and not respelt (`sec_lookup.person_record_name`)."""
+    and not respelt (`sec_lookup.person_record_name`).
+
+    With the name, how it was got (`sec_13dg_text.NAME_*`): the person's
+    writer keeps the best-grounded name of all the forms it sees, whichever
+    was read first (findings item 238)."""
     written = [n for sig in root.findall(".//ownerSignature")
                for n in sec_13dg_text.signed_names(sig.findtext("signatureName"))]
-    return (sec_13dg_text.spelled_by_document(record, written)
-            # the signature shortens or misspells a word: its order, the record's words (item 234)
-            or sec_13dg_text.ordered_by_document(record, written)
-            or sec_lookup.person_record_name(record))
+    spelled = sec_13dg_text.spelled_by_document(record, written)
+    if spelled:
+        return spelled, sec_13dg_text.spelling_basis(record, written, spelled)
+    # the signature shortens or misspells a word: its order, the record's words (item 234)
+    ordered = sec_13dg_text.ordered_by_document(record, written)
+    if ordered:
+        return ordered, sec_13dg_text.NAME_ORDER
+    return sec_lookup.person_record_name(record), sec_13dg_text.NAME_RECORD
 
 
 def _officer_role(title: str, remarks: str = "") -> str:
@@ -193,7 +205,7 @@ def _parse_form34_xml(xml_text: str) -> dict | None:
     # around, "EMBRAER S.A." became "S.a Embraer", lost its legal form, and the
     # runner minted a Person with Embraer's CIK and a seat (findings item 21).
     raw_name = name_elem.text.strip()
-    name = raw_name if has_entity_suffix(raw_name) else _owner_name(raw_name, root)
+    name, name_basis = (raw_name, None) if has_entity_suffix(raw_name) else _owner_name_and_basis(raw_name, root)
     role = former_role or (_officer_role(officer_title, remarks) if is_officer else "Director")
     if is_officer and _SEE_REMARKS.match(officer_title) and _looks_like_title(remarks):
         officer_title = remarks                           # the title as the filer actually wrote it
@@ -212,7 +224,7 @@ def _parse_form34_xml(xml_text: str) -> dict | None:
             "shares_owned": pick["shares_owned"] if pick else None,
             "share_class": pick["share_class"] if pick else None,
             "holdings": holdings, "blocks": blocks, "issuer_cik": issuer_cik,
-            "person_cik": owner_cik, "document_type": document_type,
+            "person_cik": owner_cik, "name_basis": name_basis, "document_type": document_type,
             "period_of_report": period, "former": former_role is not None}
 
 
