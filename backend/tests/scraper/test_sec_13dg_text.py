@@ -975,6 +975,40 @@ class TestDateOfEvent:
                                            "of this Statement)") == "2019-12-31"
         assert _parse_event_date_from_text("no cover here") is None
 
+    @pytest.mark.parametrize("cover, day", [
+        # a typed cover rules off each answer: Water Island on Anaren (0001135428-15-000061)
+        ("032744104 - ------------------------------------------- (CUSIP Number) 12/31/2014 - "
+         "------------------------------------------- (Date of Event Which Requires Filing of this Statement)",
+         "2014-12-31"),
+        # BlackRock on Apollo Global Management (0000834237-22-007118)
+        ("(CUSIP Number) December 31, 2021 -------------------------------------------------------- "
+         "(Date of Event Which Requires Filing of this Statement)", "2021-12-31"),
+        # Sony on TiVo: underscores and equal signs rule as well
+        ("June 9, 2000 ____________ (Date of Event Which Requires Filing of this Statement)", "2000-06-09"),
+        ("July 2, 2001 ============ (Date of Event which Requires Filing of this Statement)", "2001-07-02"),
+        # a cover of "label: value" lines: Janus Henderson on Access National (0001274173-19-000084)
+        ("CUSIP Number: 004337101 Date of Event Which Requires Filing of this Statement: 12/31/2018 "
+         "Check the appropriate box", "2018-12-31"),
+        ("(Date of Event Which Requires Filing of this Statement): March 3, 2015", "2015-03-03"),
+    ])
+    def test_a_typed_cover_carries_it(self, cover, day):
+        """Findings item 271: the rule under an answer and the caption used as a label."""
+        from app.scraper.sec_13dg_text import _parse_event_date_from_text
+        assert _parse_event_date_from_text(cover) == day
+
+    @pytest.mark.parametrize("cover", [
+        # words between the date and its caption: the date belongs to something else
+        "filed on March 3, 2015 by the persons named in the (Date of Event Which Requires Filing of this Statement)",
+        # the caption without its colon is followed by the next row's text, not by the date
+        "(Date of Event Which Requires Filing of this Statement) Check the box 12/31/2018",
+        "(Date of Event Which Requires Filing of this Statement) 12/31/2018",
+        # a date that is none
+        "02/30/2018 ---------- (Date of Event Which Requires Filing of this Statement)",
+    ])
+    def test_a_date_that_is_not_the_caption_s_is_not_read(self, cover):
+        from app.scraper.sec_13dg_text import _parse_event_date_from_text
+        assert _parse_event_date_from_text(cover) is None
+
     def test_the_filer_side_holding_carries_it(self):
         from unittest.mock import patch
         from app.scraper import sec_13dg_xml, sec_holdings
