@@ -1215,6 +1215,80 @@ class TestATotalWorkedBackFromCountAndPercent:
         assert fs[4]["stake_percent"] == 8.1                                  # FMR: not 12.58 %
         assert fs[3]["stake_percent"] == 7.5                                  # Jane Street: not 8.9 %
 
+    def rh(self):
+        # RH, as read on 2026-12-15 (findings item 282). The founder's 13D/A of 7 December says
+        # nothing of his 1.7 M options, which are in his count and in his percentage.
+        return [
+            _st("Gary G. Friedman", "2026-12-07", 23.88, 4926337, 20629552, "2026-12-04"),
+            _st("Alyeska Investment Group, L.P.", "2026-11-16", 4.16, 787030, 18918990, "2026-09-30"),
+            _st("Susquehanna Securities, LLC", "2026-11-16", 4.0, 753196, 18829900, "2026-09-30"),
+            _st("Citadel Securities GP LLC", "2026-08-14", 3.6, 673259, 18701639, "2026-06-30", total_stated=True),
+            _st("BlackRock, Inc.", "2026-07-29", 9.9, 1863407, 18822293, "2026-06-30"),
+        ]
+
+    def test_a_holder_whose_numbers_allow_any_total_bears_nobody_out(self):
+        # Susquehanna's "4.0 %" is 16.7–21.5 M shares: it "agreed" with the founder's 20.6 M,
+        # the three exact holders (18.7–18.9 M) did not, and BlackRock read 9.03 %
+        from app.scraper.sec_13dg import _is_class_total, _restate_against_newest_denominator, _tells
+        fs = self.rh()
+        assert not _tells(fs[2]) and all(_tells(f) for f in fs if f is not fs[2])
+        assert not _is_class_total(fs[0], fs)
+        _restate_against_newest_denominator(fs)
+        by = {f["investor_name"]: f for f in fs}
+        # the newest total that IS the class's is Alyeska's, which BlackRock's numbers bear out
+        assert by["BlackRock, Inc."]["stake_percent"] == pytest.approx(9.8494, abs=0.0001)      # was 9.0327
+        assert by["BlackRock, Inc."]["denominator_date"] == "2026-11-16"
+        assert by["Gary G. Friedman"]["stake_percent"] == 23.88
+
+    def test_then_the_issuers_own_count_is_the_classs_total(self):
+        from types import SimpleNamespace
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = self.rh()
+        count = SimpleNamespace(total=18933791.0, as_of="2026-12-04", by_class={}, underlying=False, foreign=False,
+                                ads_ratios=())
+        _restate_against_newest_denominator(fs, count_at=lambda day: count)
+        by = {f["investor_name"]: f for f in fs}
+        assert by["BlackRock, Inc."]["stake_percent"] == pytest.approx(9.8417, abs=0.0001)      # was 9.0327
+        assert by["BlackRock, Inc."]["denominator_date"] == "2026-12-04"
+        assert by["Gary G. Friedman"]["stake_percent"] == 23.88
+
+    def test_a_second_exact_holder_still_bears_it_out(self):
+        from app.scraper.sec_13dg import _is_class_total
+        fs = self.rh()
+        fs.append(_st("Second", "2026-12-01", 5.12, 1056000, 20625000, "2026-11-30"))
+        assert _is_class_total(fs[0], fs)
+
+    def test_numbers_that_allow_any_total_are_not_the_classs_total_either(self):
+        # Andersen: JPMorgan's "0.9 %" of 184,545 shares is 19.4–21.7 M; Brown Advisory's 4.7 %
+        # lies inside it, and the midpoint 20,505,000 would have been everybody's total
+        from app.scraper.sec_13dg import _is_class_total, _tells
+        cls = "Class A common stock"
+        fs = [_st("Jpmorgan Chase & Co.", "2026-12-04", 0.9, 184545, 20505000, "2026-11-30", cls),
+              _st("Brown Advisory Inc", "2026-12-07", 4.7, 927920, 19742979, "2026-11-30", cls)]
+        assert not _tells(fs[0]) and _tells(fs[1])
+        assert not _is_class_total(fs[0], fs) and not _is_class_total(fs[1], fs)
+        fs[0]["total_stated"] = True                                  # a total the statement writes is a number
+        assert _is_class_total(fs[0], fs)
+
+    @pytest.mark.parametrize("pct, shares, tells", [
+        (1.4, 112706798, True),        # The Founders Fund on SpaceX: 7.8–8.3 bn, 7 % wide
+        (1.1, 1000000, True),          # one decimal from 1.1 % up
+        (0.9, 184545, False),
+        (4.0, 753196, False),          # reads as a whole number: half a point either way
+        (11.0, 1000000, True),         # a whole one from 11 % up
+        (10.0, 1000000, False),
+        (0.25, 1000000, True),         # two decimals
+        (0.4, 1000000, False),
+    ])
+    def test_which_numbers_tell_a_total(self, pct, shares, tells):
+        from app.scraper.sec_13dg import _tells
+        assert _tells(_st("H", "2026-11-16", pct, shares, round(shares / pct * 100), "2026-09-30")) is tells
+
+    def test_a_statement_without_a_total_tells_none(self):
+        from app.scraper.sec_13dg import _tells
+        assert _tells(_st("H", "2026-11-16", 5.5, 100, 0, "2026-09-30", total_stated=True)) is False
+        assert _tells(_st("H", "2026-11-16", 0.04, 100, 250000, "2026-09-30")) is False     # 0.04 ± 0.005: 25 % wide
+
     def test_the_same_shares_reported_twice_are_one_witness(self):
         # Voya and its adviser Allianz report the same 1,400,509 shares: alone they bear nothing out
         from app.scraper.sec_13dg import _restate_against_newest_denominator

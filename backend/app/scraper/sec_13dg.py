@@ -838,6 +838,13 @@ _AGREEING_TOTAL_DAYS = 400
 _SAME_TOTAL_SLACK = 0.02
 #: … and are two different measures when they are this far apart.
 _OTHER_TOTAL_GAP = 0.10
+#: … and numbers that allow a range of totals wider than that gap say no
+#: total at all — they cannot tell one measure from the other: "4.0 %" of
+#: 753,196 shares is anything from 16.7 M to 21.5 M, which agrees with every
+#: total there is (findings item 282). A percentage to one decimal tells from
+#: 1.1 % up (The Founders Fund's 1.4 % of SpaceX: 7.8–8.3 bn), a whole one
+#: from 11 % up.
+_TELLING_RANGE = _OTHER_TOTAL_GAP
 #: The issuer's next report with a share count follows a statement within
 #: about a quarter.
 _NEXT_REPORT_DAYS = 100
@@ -901,12 +908,33 @@ def _is_class_total(f: dict, plain: list[dict]) -> bool:
     shares, a percent of the class — and nothing in the numbers says so:
     Alyeska's 6,460,099 shares, "8.54 %", give Strive 75.6 M shares while
     Jane Street's statement of the same week writes 88.5 M. So a second
-    holder has to agree (findings item 248)."""
+    holder has to agree (findings item 248) — and both have to say a total
+    at all (`_tells`, findings item 282)."""
     if f.get("total_stated"):
         return True
+    if not _tells(f):
+        return False
     mine = _total_range(f)
     return any(_gap(mine, _total_range(g)) <= _SAME_TOTAL_SLACK
-               for g in _witnesses(f, plain, _AGREEING_TOTAL_DAYS))
+               for g in _witnesses(f, plain, _AGREEING_TOTAL_DAYS) if _tells(g))
+
+
+def _tells(f: dict) -> bool:
+    """Whether a statement's numbers pin a total down (`_TELLING_RANGE`) —
+    well enough to be the class's, and to bear another holder's out.
+
+    A percentage written without decimals, or one that reads so ("4.0"),
+    leaves half a point either way; of a 4 % holder that is a quarter of the
+    total. RH's founder filed 4,926,337 shares as 23.88 % on 2026-12-07, his
+    options on both sides of the division: 20.6 M shares, where BlackRock,
+    Alyeska and Citadel gave 18.7–18.9 M and the company counts 18,933,791.
+    Susquehanna's "4.0 %" allowed 16.7–21.5 M, so it "agreed" — the one
+    witness of four that could not disagree — and the three were divided by
+    his total: BlackRock 9.03 % for 9.84 % (findings item 282). The same
+    vagueness in the total itself is no better: JPMorgan's "0.9 %" of
+    Andersen is 19.4–21.7 M, and its midpoint is nobody's count."""
+    lo, hi = _total_range(f)
+    return lo > 0 and (hi - lo) / lo <= _TELLING_RANGE
 
 
 def _contradicted(f: dict, plain: list[dict], total: int) -> dict | None:
