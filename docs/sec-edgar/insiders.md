@@ -415,6 +415,20 @@ Sousa Oliveira Manuel Lino"; item 234): nothing on the form says where it ends.
 
 The issuer's owner list (`sec_roster`) has no signature and uses step 2 alone.
 
+**Several forms, one name** (findings item 238). A person files at more than one
+company, and the forms need not agree: Rachel de Oliveira Maia signs her own Form 3 at
+Petrobras, an attorney signs the one at Vale. The reader therefore hands on, with the
+name, how it was got — `document` (the signature spells the owner), `order` (it gives
+the order of the record's words), `record` (the record alone, turned) — and the
+person's writer keeps the best grounded of all it sees (`graph_writer._keep_best_name`,
+stored as `Person.name_basis`); the other spelling becomes an alias. Two names on equal
+grounds are settled by a fixed order (the longer, then the later in code-point order):
+not a judgement, only so that the scrape order never decides. Until then the first
+form read named the person for good — "Maia Rachel de Oliveira", because Vale stands
+before Petrobras in the target list. The 13D/G reader's names (`sec_13dg._shown_name`)
+are graded the same way. A person with a Wikidata item keeps the item's label, another
+register's person the register's name.
+
 #### A person's only — a company is kept as filed
 
 A name with a legal-entity suffix is kept as filed.

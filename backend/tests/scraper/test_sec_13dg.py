@@ -796,6 +796,18 @@ class TestAPersonIsNamedAsTheNameIsSpoken:
         shown, _ = self._shown("ICAHN CARL C", names=["Carl C. Icahn", "Icahn Capital LP"])
         assert shown == "Carl C. Icahn"
 
+    @pytest.mark.parametrize("name, kw, basis", [
+        # findings item 238: how the name was got goes with it
+        ("ICAHN CARL C", {"names": ["Carl C. Icahn", "Icahn Capital LP"]}, "document"),
+        ("ICAHN CARL C", {}, "record"),                                  # the record, turned
+        ("Icahn Capital LP", {"individual": False}, None),               # a company's name is not graded
+    ])
+    def test_the_name_says_how_it_was_got(self, name, kw, basis):
+        from app.scraper import sec_13dg
+        st = sec_13dg._Statement(is_individual=kw.get("individual", True), names=list(kw.get("names", [])), signatures=[])
+        inv = {"investor_name": name, "investor_cik": "0000921669", "xml": None}
+        assert sec_13dg._shown_name_and_basis(inv, st)[1] == basis
+
     def test_a_person_in_capitals_is_cased_as_a_person(self):
         # findings item 223: a company's rule kept "XI" as a numeral
         shown, _ = self._shown("XI JINPING")
@@ -866,7 +878,9 @@ class TestAPersonIsNamedAsTheNameIsSpoken:
         st = sec_13dg._Statement(is_individual=True, names=["Carl C. Icahn"])
         inv = {"investor_name": "ICAHN CARL C", "investor_cik": "0000921669", "xml": None,
                "form_type": "SC 13D", "file_date": "2008-01-01"}
-        assert sec_13dg._holding(inv, st, None, None, None)["investor_name"] == "Carl C. Icahn"
+        holding = sec_13dg._holding(inv, st, None, None, None)
+        assert holding["investor_name"] == "Carl C. Icahn"
+        assert holding["investor_name_basis"] == "document"              # for the person's writer (item 238)
 
 
 class TestATaggedRecordIsNotTurned:

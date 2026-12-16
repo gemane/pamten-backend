@@ -453,7 +453,8 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
 
         if is_individual:
             investor_node_id = graph_writer._upsert_person_by_name(investor_name, source_id=source_id,
-                                                      sec_cik=filing.get("investor_cik"))
+                                                      sec_cik=filing.get("investor_cik"),
+                                                      name_basis=filing.get("investor_name_basis"))
             scraped.append({"type": "person", "name": investor_name, "role": "investor"})
         else:
             investor_node_id = graph_writer._upsert_entity_by_name(
@@ -770,7 +771,8 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
                                      read_from=runner.READ_FIELD) if person_id else 0
             if not closed:
                 person_id = person_id or graph_writer._upsert_person_by_name(name, source_id=source_id,
-                                                                sec_cik=exec_rec.get("person_cik"))
+                                                                sec_cik=exec_rec.get("person_cik"),
+                                                                name_basis=exec_rec.get("name_basis"))
                 sec_writer._upsert_role_sec(person_id, target_id, role, source_id,
                                  source_url=exec_rec.get("source_url"),
                                  source_date=exec_rec.get("source_date"),
@@ -783,7 +785,8 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             continue
 
         person_id = graph_writer._upsert_person_by_name(name, source_id=source_id,
-                                           sec_cik=exec_rec.get("person_cik"))
+                                           sec_cik=exec_rec.get("person_cik"),
+                                           name_basis=exec_rec.get("name_basis"))
         sec_writer._upsert_role_sec(person_id, target_id, role, source_id,
                          source_url=exec_rec.get("source_url"),
                          source_date=exec_rec.get("source_date"),

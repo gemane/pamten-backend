@@ -1290,6 +1290,21 @@ def spelled_by_document(record: str, written: list[str]) -> str | None:
     return sec_lookup.person_record_name(record)
 
 
+#: How a person's name was got, best first (findings item 238): the person's
+#: own document spells it; a document gives the order of the record's words;
+#: EDGAR's record alone, turned on the guess that the surname is one word.
+NAME_DOCUMENT, NAME_ORDER, NAME_RECORD = "document", "order", "record"
+
+
+def spelling_basis(record: str, written: list[str], name: str) -> str:
+    """Whether ``name`` — what `spelled_by_document` answered — is the
+    document's own spelling, or the record's words it fell back to (the
+    document dropped an initial): the second is no better grounded than the
+    record's turn."""
+    own = _own_spelling(record, written)
+    return NAME_DOCUMENT if own and sec_lookup.person_display_name(own) == name else NAME_RECORD
+
+
 def ordered_by_document(record: str, written: list[str]) -> str | None:
     """The record's own words in the order a document writes them, where the
     document names this person but not word for word — it shortens a word to

@@ -1298,7 +1298,7 @@ def _take_register_name(session, entity_id: str, name: str, credibility: int) ->
 
 
 def _upsert_person_by_name(full_name: str, source_id: str | None = None,
-                           sec_cik: str | None = None) -> str:
+                           sec_cik: str | None = None, name_basis: str | None = None) -> str:
     """
     Find or create a Person node matched by SEC CIK, then full_name.
 
@@ -1313,6 +1313,10 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
     SEC EDGAR investor filings use LAST FIRST word order, while Form 3/4
     executive filings use FIRST LAST order; the reversed two-word form is tried
     before creating a new node.
+
+    ``name_basis`` says how the caller got the name (`sec_13dg_text.NAME_*`);
+    a person found by their CIK keeps the best-grounded name of all the
+    filings read, whichever came first (`_keep_best_name`, findings item 238).
     """
     sec_cik = normalize_cik(sec_cik)           # the 10-digit form, as every CIK is stored and looked up
     parts = full_name.strip().split()
@@ -1327,6 +1331,7 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
                 "MATCH (p:Person {sec_cik: $cik}) RETURN p.id AS id LIMIT 1",
                 cik=sec_cik).single()
             if rec:
+                _keep_best_name(session, rec["id"], full_name, name_basis)
                 return _record_touched(rec["id"])
 
         # 1. Exact name — but a CONFLICTING CIK means a different person (a
@@ -1338,6 +1343,7 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
             name=full_name,
         ).single()
         if rec and not _cik_conflict(rec.get("cik"), sec_cik):
+            _keep_best_name(session, rec["id"], full_name, name_basis)     # the same name: its basis only
             return _record_touched(_stamp_person_cik(session, rec["id"], sec_cik))
 
         # 2. Reversed two-word form — catches "Brin Sergey" when "Sergey Brin"
@@ -1357,16 +1363,72 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
                 id: $id, first_name: $first, last_name: $last,
                 full_name: $full, description: null,
                 wikidata_id: null, sec_cik: $cik, source_id: $source_id,
-                aliases: [], search_text: $search_text,
+                aliases: [], search_text: $search_text, name_basis: $name_basis,
                 created_at: $created_at, last_scraped_at: $created_at
             })
             """,
             id=person_id, first=first_name, last=last_name, full=full_name,
-            cik=sec_cik, created_at=_now_iso(),
+            cik=sec_cik, created_at=_now_iso(), name_basis=name_basis,
             search_text=_person_search_text(full_name, None),
             source_id=source_id,
         )
         return _record_touched(person_id)
+
+
+#: A name's grounds, weakest first: nobody's document (EDGAR's record turned
+#: on a guess, or a name no reader graded), a document's order of the
+#: record's words, the person's own document. `sec_13dg_text.NAME_*`.
+_NAME_RANK = {"order": 1, "document": 2}
+
+
+def _name_order(name: str, basis: str | None) -> tuple:
+    """The fixed order two names of one person are compared by: the better
+    grounded; of two equally grounded the longer ("Neil D. Hunt" before
+    "Neil D Hunt"), then the later in code-point order ("dos Anjos" before
+    "Dos Anjos"). The last two are not judgements — they are there so that the
+    result is the same whichever filing is read first."""
+    return (_NAME_RANK.get(basis or "", 0), len(name), name)
+
+
+def _keep_best_name(session, person_id: str, name: str, basis: str | None) -> None:
+    """A person met again under another name keeps the better-grounded of the
+    two (findings item 238); the other becomes an alias.
+
+    The name was the first filing's, for good: Rachel de Oliveira Maia signs
+    her own Form 3 at Petrobras and an attorney signs the one at Vale, Vale is
+    scraped first, and she stood as "Maia Rachel de Oliveira" — EDGAR's record
+    turned on the guess that a surname is one word — with the form she spelt
+    her name on read a minute later and ignored. Of 167 persons with several
+    forms 9 got two names from them.
+
+    Only the SEC's own persons: one with a Wikidata item shows the item's
+    label (item 279), another register's person the register's name. Only
+    where the caller holds the person by a hard id or by this very name — a
+    two-word name met in the other order is left as it is."""
+    from app.scraper.sources import KNOWN_SOURCES
+    name = (name or "").strip()
+    rec = session.run("MATCH (p:Person {id: $id}) RETURN p.full_name AS name, p.name_basis AS basis, "
+                      "p.aliases AS aliases, p.wikidata_id AS qid, p.source_id AS source",
+                      id=person_id).single()
+    if not rec or not name or rec.get("qid") or rec.get("source") != KNOWN_SOURCES["sec_edgar"]["id"]:
+        return
+    stored, stored_basis = rec.get("name") or "", rec.get("basis")
+    best, best_basis = max((stored, stored_basis), (name, basis), key=lambda nb: _name_order(*nb))
+    if (best, best_basis) == (stored, stored_basis) and name == stored:
+        return
+    # the other spelling stays findable, whichever of the two it is
+    aliases = list(rec.get("aliases") or [])
+    for other in (stored, name):
+        if other and other != best and other not in aliases:
+            aliases.append(other)
+    aliases = [a for a in aliases if a != best]
+    first_name, last_name = parse_full_name(best)
+    session.run("MATCH (p:Person {id: $id}) SET p.full_name = $full, p.first_name = $first, p.last_name = $last, "
+                "p.name_basis = $basis, p.aliases = $aliases, p.search_text = $search_text",
+                id=person_id, full=best, first=first_name, last=last_name, basis=best_basis,
+                aliases=aliases, search_text=_person_search_text(best, aliases))
+    if best != stored:
+        log.info("Person %s: %r is now %r (%s; findings item 238)", person_id, stored, best, best_basis)
 
 
 def _cik_conflict(existing: str | None, incoming: str | None) -> bool:
