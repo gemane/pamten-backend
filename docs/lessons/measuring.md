@@ -264,3 +264,13 @@ a file to point at.
       now writes a row per command (`7.<label>`). Measure where the time goes before
       saving requests: a fix aimed by the wrong number saves the wrong thing.
 
+- [ ] **A witness that cannot disagree is no witness.**
+      A worked-back share total counted as the class's once a second holder's numbers
+      "agreed" — any holder whose range of possible totals overlapped. A percentage
+      filed as "4.0" leaves half a point either way: 16.7 to 21.5 M shares, which
+      overlaps everything. At RH it bore out a founder's total with his options in it
+      (20.6 M against the company's 18.9 M) while three exact holders said otherwise and
+      were not asked, because one agreement was enough (findings item 282). Before an
+      agreement counts, ask whether a disagreement was possible: bound the width of what
+      each side allows by the difference the check is meant to detect.
+
