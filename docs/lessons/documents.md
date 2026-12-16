@@ -483,3 +483,12 @@ a file to point at.
       empty cell). A guard over the covers behind stored holdings shows only the misreads;
       the unread ones are found in a sample of statements that were NOT written (findings
       item 272).
+
+- [ ] **A big filer's house form is a format of its own — translate it once, at the door.**
+      Fidelity's 13G cover has no captions ("Item 11: 3.945%"), so every reader of a
+      cover found nothing and every FMR statement before the structured schedules was
+      skipped as "no percentage" — the largest 13G filer in the graph, with no holding
+      read from a form. Not one more pattern per reader: the shorthand is rewritten under
+      the standard captions where the text is made plain, and every reader reads it. Look
+      for it by counting what was NOT read per filer: one name behind most of the unread
+      statements is a format, not noise (findings item 272).
