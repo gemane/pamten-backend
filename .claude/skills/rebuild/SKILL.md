@@ -50,8 +50,11 @@ Copy this skill's `kit/` to a fresh `~/.cache/rebuild-<YYYY-MM-DD>/` (a letter s
 second run that day), `chmod 700` it. The scripts find their folder themselves.
 - `rebuild.sh` — 0 golden copies (and EDGAR's bulk name list, `sec-name-list`: the person-name searches of the replay are then local lookups — `lib.sh` sets `SEC_NAME_LIST_DIR`; findings item 135), 1 drop/create/schema (refuses without `accounts.json`),
   2 bulk import under the import lock (the test chain: GLEIF seeds → family → names → succession → names of its endpoints; UK PSC), 3 `finish-import.sh`, 4 GLEIF history, 5 accounts
-  back, 6 replay, 7 finishing what the scrapes added (the securities bridge
-  `gleif-isin-bridge --apply` (CUSIP → ISIN → LEI, item 71) first, since it re-keys sec: nodes to
+  back, 6 replay, 7 finishing what the scrapes added (first the statements around every issuer's ownership table,
+  `write-table-statements` — the 13D/G filed since each table and the newest older one of each holder it
+  names, about 3,300 holders; the first half of the table pass, before the bridge, which links through
+  their covers' CUSIPs, item 249 — then the securities bridge
+  `gleif-isin-bridge --apply` (CUSIP → ISIN → LEI, item 71), which re-keys sec: nodes to
   lei:; then the successions of every LEI the graph holds now — `lei_ids.py` writes
   `leis_after_replay.txt` into the kit folder, `gleif-succession --only-file` it with
   `--emit-leis succession_leis.txt`, `gleif-lei-cdf --only-file` names the endpoints; item 89:
@@ -145,6 +148,15 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   "N case(s) in the bucket: M holding(s) counted in another holder's statement"). It asks no model and reads no
   filing. A holder that filed a newer statement since the case was asked loses its mark until
   `manage.py statement-overlaps` is run again (manual, spends tokens) — say so in the verify, it is no finding.
+- **The table pass in two steps** (findings item 249, since the rebuild after 2026-12-16): step 7 opens with
+  `table statements` (`write-table-statements`), whose lines are the "N statement holders written — 13D/G filed
+  since its …" and "… filed before its …" ones and whose summary reads "Wrote N holders of 13D/G statements filed
+  since their issuer's table and M of statements filed before it"; `close-absent-from-table` then reports 0 (or a
+  few, for the issuers whose index of filers was lost in the first step) of both and the same closings and table
+  rows as before. The calls and minutes of the old one step are split over the two (`7 table statements`,
+  `7 close-absent-from-table`) — compare their sum. The securities bridge, now after the statements, should attach
+  the ~20 issuers a dry run found on the 2026-12-16 graph (`~/.cache/findings-249/bridge-dry-1216.txt`); a dry run
+  after the rebuild (`manage.py gleif-isin-bridge`, flags on) should find none of them left.
 - **The table's voting power** (findings item 176, since 2026-12-02): step 7's table pass keeps the voting power
   an issuer's table states for a holder with a 13D/G of its own — per issuer "N holder(s) of a 13D/G carry the
   voting power its DEF 14A … states", and in the summary "N holder(s) with a 13D/G of their own carry the voting
