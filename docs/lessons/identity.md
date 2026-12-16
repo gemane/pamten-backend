@@ -530,3 +530,14 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       id found none of the earlier ones (findings item 124, step 7). Collect every id the
       node has had from the forwarding rows first, then ask the log — and test it with a
       chain and a re-key, not with one merge.
+
+- [ ] **A lookup that takes "the node of that name" first makes the result depend on what was
+      written before.** A proxy table's holder is found as the one entity of exactly that
+      name, and only an unknown name was asked at EDGAR. When the finishing steps were
+      reordered so that every 13D/G statement is written before any table row (item 249),
+      three rows changed: two holders the old order had missed were found through the group
+      members the statements write by name (KKR on Box, Eric Lefkofsky on Tempus AI — both
+      right), and Leonard Green on Clarivate landed on such a name-only node instead of its
+      CIK (findings item 275). A node without a register id is not an answer to "who is
+      this": ask the register for it as for a name the graph does not know, and compare a
+      reordered pass by the nodes its rows land on, not by its counts alone.

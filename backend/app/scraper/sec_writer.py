@@ -1749,15 +1749,36 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool) -> tuple[st
     Ltd.", which a fuzzy resolver picked): one Entity of exactly that name or
     name key, else (a name with no legal form) one Person of exactly that
     name, else an EDGAR registrant of exactly that name, written by its CIK.
-    None when none, or more than one, is found."""
+    None when none, or more than one, is found.
+
+    The one Entity found may be a node somebody wrote by its name alone — a
+    13D group's member whose cover gives no CIK, an Exhibit 21 row. It is then
+    asked at EDGAR under its own name like a holder the graph does not know,
+    and takes the CIK of the registrant of exactly that name (findings item
+    275): which node a row lands on must not depend on what was written
+    before the table was read. Leonard Green & Partners, L.P. on Clarivate
+    stood on sec:0001175523 while Clarivate's table was read before Life
+    Time's 13D, whose group names it, and on a nameless-id node once every
+    statement was written first (rebuild 2026-12-16b)."""
     from app.db.arcadedb import run_query
+    from app.node_ids import is_uuid
     from app.scraper import sec_lookup
     from app.scraper.graph_writer import _upsert_entity_by_name
     from app.scraper.mapper import has_entity_suffix
-    found = run_query("MATCH (e:Entity) WHERE e.name = $n OR e.name_normalized = $k RETURN DISTINCT e.id AS id LIMIT 3",
+    found = run_query("MATCH (e:Entity) WHERE e.name = $n OR e.name_normalized = $k "
+                      "RETURN DISTINCT e.id AS id, e.name AS name, e.sec_cik AS cik, e.lei_id AS lei LIMIT 3",
                       {"n": name, "k": normalize_entity_name(name)}) or []
     if len(found) == 1:
-        return found[0]["id"], "Entity"
+        node = found[0]
+        if is_uuid(node["id"]) and not node.get("cik") and not node.get("lei") \
+                and has_entity_suffix(node.get("name") or ""):
+            # by the node's own name, not the row's: "Entities affiliated with
+            # KKR" finds KKR & Co. Inc. by its name key, and "KKR" is no name
+            # a registrant is told by
+            known = sec_lookup._exact_name_registrant(node["name"])
+            if known:
+                return _upsert_entity_by_name(node["name"], cik=known["cik"], source_id=source_id), "Entity"
+        return node["id"], "Entity"
     if found:
         return None
     if not has_entity_suffix(name):

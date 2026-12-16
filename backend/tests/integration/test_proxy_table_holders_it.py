@@ -969,3 +969,77 @@ def test_alone_the_older_statement_is_divided_by_the_issuers_own_count(it_db, fi
     assert opened == [SCULPTOR_13G] and set(asked) == {NEWMARK}
     pct, total, day = _newmark_stakes(it_db)["Sculptor Capital LP"]
     assert pct == pytest.approx(5.9864, abs=0.001) and (total, day) == (53_000_000, "2026-02-01")   # of Class A alone
+
+
+# ── a holder the graph knows by its name alone (findings item 275) ──────────────────────────
+
+GREEN = "a9736386-7624-4384-babf-aba4d11f787e"
+KKR = "d568d3e3-28a7-4c48-8e71-011083e6f5f9"
+
+
+def _name_only(it_db, node_id, name, key, **more):
+    props = "".join(f", {k}: '{v}'" for k, v in more.items())
+    it_db.run_command(f"CREATE (:Entity {{id: '{node_id}', name: '{name}', type: 'company', "
+                      f"name_normalized: '{key}'{props}}})")
+
+
+def _write_asking(table, listed):
+    """`write_table_holders` with EDGAR's name index answering ``listed``; the
+    result and the names the index was asked for."""
+    from app.scraper import sec_lookup
+    from app.scraper.sec_writer import write_table_holders
+    with patch.object(sec_lookup, "_browse_index", return_value=listed) as index, \
+         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+        out = write_table_holders(ISSUER, FILING, table, SID, {"filings": {"recent": {"form": ["10-K", "10-K/A"]}}})
+    return out, [c.args[0] for c in index.call_args_list]
+
+
+def test_a_node_known_by_its_name_alone_takes_the_cik_of_the_registrant_of_that_name(it_db):
+    """Leonard Green & Partners, L.P. on Clarivate (rebuild 2026-12-16b): a 13D
+    group of another issuer had written it by name before the table was read."""
+    _seed(it_db)
+    _name_only(it_db, GREEN, "Leonard Green & Partners, L.P.", "leonard green & partners")
+    out, asked = _write_asking({"as_of": None, "rows": [_row("Leonard Green & Partners, L.P.", 18.17)]},
+                               [("0001175523", "Leonard Green & Partners, L.P.")])
+    assert out["written"] == 1 and asked == ["Leonard Green & Partners, L.P."]
+    nodes = it_db.run_command("MATCH (e:Entity) WHERE e.name STARTS WITH 'Leonard Green' "
+                              "RETURN e.id AS id, e.sec_cik AS cik")
+    assert [(n["id"], n["cik"]) for n in nodes] == [("sec:0001175523", "0001175523")]     # the same node, re-keyed
+    assert set(_edges(it_db)) == {"sec:0001175523"}
+
+
+def test_a_name_only_node_edgar_does_not_know_keeps_the_row(it_db):
+    _seed(it_db)
+    _name_only(it_db, GREEN, "Leonard Green & Partners, L.P.", "leonard green & partners")
+    out, asked = _write_asking({"as_of": None, "rows": [_row("Leonard Green & Partners, L.P.", 18.17)]}, [])
+    assert out["written"] == 1 and asked
+    assert set(_edges(it_db)) == {GREEN}
+
+
+def test_a_group_row_asks_by_the_nodes_own_name(it_db):
+    """'Entities Affiliated with KKR' on Box finds KKR & Co. Inc. by its name
+    key; EDGAR is asked for the company, not for 'KKR'."""
+    _seed(it_db)
+    _name_only(it_db, KKR, "KKR & Co. Inc.", "kkr")
+    out, asked = _write_asking({"as_of": None, "rows": [_row("Entities Affiliated with KKR", 28.5, "Series A",
+                                                             group=True, names=["KKR"])]},
+                               [("0001404912", "KKR & Co. Inc.")])
+    assert out["written"] == 1 and asked == ["KKR & Co. Inc."]
+    assert set(_edges(it_db)) == {"sec:0001404912"}
+
+
+@pytest.mark.parametrize("node_id, name, key, more", [
+    ("lei:5493004B2K3B8X0E3Q11", "Leonard Green & Partners, L.P.", "leonard green & partners", {}),   # keyed already
+    ("b9736386-7624-4384-babf-aba4d11f787e", "Leonard Green & Partners, L.P.", "leonard green & partners",
+     {"sec_cik": "0000000042"}),                                                # a uuid twin that has its CIK
+    ("c9736386-7624-4384-babf-aba4d11f787e", "Leonard Green & Partners, L.P.", "leonard green & partners",
+     {"lei_id": "5493004B2K3B8X0E3Q11"}),                                       # … or its LEI
+    ("d9736386-7624-4384-babf-aba4d11f787e", "Leonard Green", "leonard green", {}),   # no legal form: no registrant's name
+])
+def test_a_node_with_a_register_id_or_no_legal_form_is_not_asked(it_db, node_id, name, key, more):
+    _seed(it_db)
+    _name_only(it_db, node_id, name, key, **more)
+    out, asked = _write_asking({"as_of": None, "rows": [_row(name, 18.17, group=True)]},
+                               [("0001175523", "Leonard Green & Partners, L.P.")])
+    assert asked == [] and out["written"] == 1
+    assert set(_edges(it_db)) == {node_id}
