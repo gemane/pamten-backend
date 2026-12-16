@@ -505,6 +505,15 @@ and edges dated after it excepted.
   described them, never `''`**: the SEC and PSC person writers and the Wikidata path
   wrote an empty string until 2026-10-25, 1,378 dev persons.
 - **`wikidata_id`**, **`sec_cik`**.
+- **`source_id`** — the source that wrote the person first, filled only where it is empty —
+  with one exception (findings item 279): a person Wikidata wrote first is the SEC's
+  once an SEC CIK is on the node (`graph_writer.register_is_the_source`, at the stamp of
+  a CIK and at a merge). A CIK is only ever written from a filing, and "who came first"
+  was the order of the scrapes: Elon Musk read `sec-edgar` in one rebuild and `wikidata`
+  in the next, and of dev's 152 `sec:` persons with a Wikidata item 51 read one way and
+  101 the other. The **name** is not touched: a person with a Wikidata item shows the
+  item's label ("Tim Cook"; EDGAR's "Timothy D. Cook" is an alias) — the person dedup
+  keeps the Wikidata node on purpose. Another register's person keeps its source.
 - **`created_at`** — as on `Entity`.
 - **`last_scraped_at`** — when a source last wrote the person. Every person writer
   stamps it since 2026-10-25; until then only the person scrape did, so no
