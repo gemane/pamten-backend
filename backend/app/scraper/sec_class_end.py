@@ -56,7 +56,11 @@ Two guards keep a class end that is no end of the holdings:
   first 13G on 2026-02-11 about 2025-12-31, and its exit on 2026-05-11 —
   neither says anybody held Semler shares after the merger, and both kept
   Citadel, BlackRock and Morgan Stanley its owners. A statement that cannot
-  be read counts by its filing date, as before.
+  be read counts by its filing date, as before — unless it states its date of
+  event and that day is up to the end (a cover whose percentage defeats the
+  reader still says which day it is about); and a statement the company filed
+  ITSELF, about another company, is no statement on it at all, whoever's
+  accession number it carries (findings item 247).
 
 A fund trust (it files N-CEN / N-CSR / N-PORT) is skipped: a 25-NSE retires one
 of its hundreds of series, and a statement does not say which one it is about.
@@ -241,24 +245,43 @@ def _grace_until(day: str) -> str:
     return max(_days(day, SUBJECT_GRACE_DAYS), feb)
 
 
-def statement_after(cik: str, name: str, form: str, filed: str, accession: str) -> tuple[str | None, bool] | None:
+def statement_after(cik: str, name: str, form: str, filed: str, accession: str) -> tuple[str | None, bool | None] | None:
     """What one Schedule 13D/G on the issuer says: (its date of event, whether
-    it reports a position) — None when it could not be read. Read as the
-    issuer's own scrape reads it (`sec_13dg.fetch_ownership_filings`), so a
+    it reports a position) — None when nothing of it could be read. Read as
+    the issuer's own scrape reads it (`sec_13dg.fetch_ownership_filings`), so a
     statement that names another issuer or reports nothing is judged the same
-    way there and here."""
+    way there and here.
+
+    The position is None — not known — where the statement was read and not
+    used but states its day (findings item 247): a cover without a readable
+    percentage, or one naming an issuer this company is not known as; then
+    the day alone can say that it speaks of a time before the end. A
+    statement the company filed itself, or whose fields name another issuer's
+    CIK, is about another company and reports no position here: SINA's 13G/A
+    of 2024-02-07 is SINA's own on Weibo, Activision Blizzard's of 2024-06-11
+    its own on Playstudios — filed through an agent, so the accession does not
+    open with the company's CIK, and both kept the company "still held" years
+    after its shares had ceased."""
     from app.scraper import sec_13dg
     entry = {"index_url": sec_client._filing_index_url(cik, accession), "form_type": form,
              "file_date": filed, "accession": accession}
     exits: list = []
+    aside: list = []
     try:
-        got = sec_13dg.fetch_ownership_filings(name, cik, limit=1, entries=[entry], exits=exits)
+        got = sec_13dg.fetch_ownership_filings(name, cik, limit=1, entries=[entry], exits=exits, set_aside=aside)
     except Exception as exc:  # noqa: BLE001 — unread is not "no position"
         log.warning("SEC: could not read %s %s on CIK %s: %s", form, accession, cik, exc)
         return None
     if got:
         return got[0].get("event_date"), True
-    return (None, False) if exits else None
+    if exits:
+        return None, False
+    if not aside:
+        return None
+    why, event = aside[0]["why"], aside[0].get("event_date")
+    if why in (sec_13dg.SET_ASIDE_OWN, sec_13dg.SET_ASIDE_OTHER):
+        return None, False
+    return (event, None) if event else None
 
 
 def _still_held(cik: str, name: str, day: str, later: list[tuple], read: dict) -> bool:
@@ -266,7 +289,11 @@ def _still_held(cik: str, name: str, day: str, later: list[tuple], read: dict) -
     13D/G filed on the issuer after its class end of `day` — proves the shares
     are still held: a position as of a day after the end. Newest first, the
     first proof ends the reading; `read` keeps what was read for the issuer's
-    next class end."""
+    next class end.
+
+    A statement whose position could not be read counts by its day as one
+    that reports a position would — nothing is closed on what was not read —
+    so it is no proof only where it speaks of a day up to the end."""
     later = sorted(later, key=lambda r: r[1], reverse=True)
     for form, filed, acc in later[:SUBJECT_READ_MAX]:
         if acc not in read:
@@ -275,7 +302,7 @@ def _still_held(cik: str, name: str, day: str, later: list[tuple], read: dict) -
         if said is None:
             return True          # not read: its filing date speaks, as it did before
         event, holds = said
-        if holds and (event or filed) > day:
+        if holds is not False and (event or filed) > day:
             return True
     return len(later) > SUBJECT_READ_MAX
 

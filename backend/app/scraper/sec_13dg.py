@@ -334,6 +334,9 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
             log.info(
                 "SEC EDGAR: dropping filing by %r — its issuer is %r, not %r",
                 inv["investor_name"], issuer, company_name)
+            # the day it speaks of, for the caller that asked about this very
+            # statement (`set_aside`, findings item 247)
+            inv["set_aside_event_date"] = sec_13dg_text._parse_event_date_from_text(text)
             return None
         # Per-reporter fields come from THIS filer's cover page — a
         # joint filing has one per reporting person, and the first
@@ -564,10 +567,17 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
     }
 
 
+#: why a statement was read and not used (`fetch_ownership_filings`' ``set_aside``)
+SET_ASIDE_OWN = "own"            # filed by the company itself: about another company
+SET_ASIDE_OTHER = "other"        # its fields name another issuer's CIK
+SET_ASIDE_NAME = "name"          # its cover names an issuer this one is not known as
+SET_ASIDE_UNREAD = "unread"      # its cover gave no percentage
+
+
 def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
                             limit: int = 20, entries=None, exits: list | None = None,
                             exit_days: list | None = None, beside: list | None = None,
-                            as_filed: list | None = None) -> list:
+                            as_filed: list | None = None, set_aside: list | None = None) -> list:
     """
     Find SC 13D/13G large-shareholder filings where this company is the issuer.
     Uses EDGAR's company browse Atom feed (keyed by CIK), which is more reliable
@@ -593,6 +603,14 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     and the older ones of the holders it names; apart, Wolfspeed's four older
     statements met only each other and were divided by May's total where the
     issuer's own scrape divides them by November's (findings item 248).
+    ``set_aside``: a list that receives one row for every statement read and
+    not used, {"why", "event_date"} — for the caller that must know what a
+    statement it asked about says (`sec_class_end.statement_after`, findings
+    item 247). ``why`` is SET_ASIDE_OWN (the company filed it itself, so it is
+    about another company), SET_ASIDE_OTHER (its fields name another issuer's
+    CIK), SET_ASIDE_NAME (its cover names an issuer we do not know this one
+    by) or SET_ASIDE_UNREAD (its cover gave no percentage); ``event_date``
+    its date of event where one was read.
     """
     if not company_cik:
         log.warning("SEC EDGAR: CIK required for ownership search; skipping %r", company_name)
@@ -661,6 +679,8 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
         investor_name, investor_cik = inv["investor_name"], inv["investor_cik"]
 
         if not investor_cik or investor_cik in seen_investor_ciks:
+            if set_aside is not None and investor_cik == norm_company_cik:
+                set_aside.append({"why": SET_ASIDE_OWN, "event_date": None})
             continue
         if sec_13dg_text._named_in(investor_name, stated_by):
             log.info("SEC EDGAR: %r's %s filing repeats a newer statement it is a "
@@ -693,6 +713,9 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
             continue
 
         if st is None:
+            if set_aside is not None:
+                set_aside.append({"why": SET_ASIDE_OTHER if inv.get("xml") else SET_ASIDE_NAME,
+                                  "event_date": inv.get("set_aside_event_date")})
             continue
 
         if st.reported is None and st.pct is None and not st.voting:
@@ -702,6 +725,8 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
             # is used instead: possibly out of date, never a false exit.
             log.info("SEC EDGAR: %r's %s cover gave no percentage — skipped, not an exit",
                      inv["investor_name"], inv["file_date"])
+            if set_aside is not None:
+                set_aside.append({"why": SET_ASIDE_UNREAD, "event_date": st.event_date})
             continue
 
         if not st.pct and not st.voting:
