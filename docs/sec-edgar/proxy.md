@@ -395,6 +395,16 @@ Hathaway Inc."), and then the row is written on:
 3. an EDGAR registrant of exactly that name (`_browse_index` + `_exact_registrant`),
    written by its CIK.
 
+A node of step 1 that somebody wrote by its name alone (a nameless id, no CIK, no LEI — a
+13D group's member whose cover gives no CIK, an Exhibit 21 row) and whose name has a legal
+form is asked at EDGAR under its own name, as step 3 asks, and takes the CIK of the
+registrant of exactly that name. Why: which node a row lands on must not depend on what
+was written before the table was read. Leonard Green & Partners, L.P. on Clarivate stood
+on `sec:0001175523` while Clarivate's table was read before Life Time's 13D, whose group
+names it, and on a name-only node once every statement was written first (findings item
+275). Asked by the node's name, not the row's: "Entities Affiliated with KKR" finds KKR &
+Co. Inc. by its name key.
+
 - A person is never minted from a proxy's spelling.
 - A group row ("Entities affiliated with X") is written only as the company X, never as
   the person — the stake is the group's.
