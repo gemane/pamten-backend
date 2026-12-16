@@ -481,11 +481,51 @@ def _split_stake(rows: dict, total: int | None, reported_pct: float | None,
     return _pct_of(sole_disp, total), reported_pct
 
 
+#: Fidelity's cover, as FMR filed its 13Gs until the structured schedules of
+#: 2025: no captions at all, the rows by their numbers alone —
+#:
+#:     Item 1: Reporting Person - FMR LLC  Item 4: Delaware  Item 5: 757,112
+#:     Item 6: 0  Item 7: 4,748,968  Item 8: 0  Item 9: 4,748,968
+#:     Item 11: 3.945%  Item 12: HC
+#:
+#: one block per reporting person (FMR LLC, then Abigail P. Johnson). Items 2
+#: (the group boxes) and 10 are there on some and missing on others.
+_SHORTHAND_COVER = re.compile(
+    r'Item\s+1:\s*Reporting\s+Person\s*-\s*(?P<name>.{1,150}?)\s+'
+    r'(?:Item\s+2:.{0,40}?\s+)?(?:Item\s+3:.{0,40}?\s+)?'
+    r'Item\s+4:\s*(?P<place>.{0,80}?)\s+'
+    r'Item\s+5:\s*(?P<sole_voting>\S+)\s+Item\s+6:\s*(?P<shared_voting>\S+)\s+'
+    r'Item\s+7:\s*(?P<sole_dispositive>\S+)\s+Item\s+8:\s*(?P<shared_dispositive>\S+)\s+'
+    r'Item\s+9:\s*(?P<aggregate>\S+)\s+(?:Item\s+10:.{0,40}?\s+)?'
+    r'Item\s+11:\s*(?P<percent>\S+)\s+Item\s+12:\s*(?P<type>[A-Z]{2}(?:\s*,\s*[A-Z]{2})*)', re.IGNORECASE)
+
+#: … and the same block under the captions every other cover bears.
+_SHORTHAND_AS_CAPTIONED = (
+    "NAMES OF REPORTING PERSONS {name} 2 CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP 3 SEC USE ONLY "
+    "4 CITIZENSHIP OR PLACE OF ORGANIZATION {place} "
+    "5 SOLE VOTING POWER {sole_voting} 6 SHARED VOTING POWER {shared_voting} "
+    "7 SOLE DISPOSITIVE POWER {sole_dispositive} 8 SHARED DISPOSITIVE POWER {shared_dispositive} "
+    "9 AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON {aggregate} "
+    "11 PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW (9) {percent} 12 TYPE OF REPORTING PERSON {type}")
+
+
+def _captioned(plain: str) -> str:
+    """A cover in Fidelity's shorthand with its rows under the standard
+    captions, so that every reader of a cover reads it — the pages, the names,
+    the power rows, the aggregate, the percentage, the type (findings item
+    272: dev held no FMR holding read from a form, 148 from the structured
+    schedules of 2025 on). Any other text comes back as it is."""
+    if "Reporting Person -" not in plain and "REPORTING PERSON -" not in plain.upper():
+        return plain
+    return _SHORTHAND_COVER.sub(lambda m: _SHORTHAND_AS_CAPTIONED.format(**m.groupdict()), plain)
+
+
 def _plain_text(raw: str) -> str:
-    """Strip HTML tags and decode entities so regex patterns match cleanly."""
+    """Strip HTML tags and decode entities so regex patterns match cleanly;
+    a cover in Fidelity's shorthand comes back captioned (`_captioned`)."""
     decoded = html_lib.unescape(raw)
     stripped = re.sub(r'<[^>]+>', ' ', decoded)
-    return re.sub(r'\s+', ' ', stripped)
+    return _captioned(re.sub(r'\s+', ' ', stripped))
 
 
 # SC 13G/13D Item 8 "Type of Reporting Person" codes that mean an individual.

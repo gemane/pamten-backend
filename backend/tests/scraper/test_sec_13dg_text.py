@@ -1529,3 +1529,75 @@ class TestTheRowsOwnValue:
     def test_the_last_dot_of_a_row_of_dots_is_the_figures(self):
         # UBS 0000861177-21-000009 (findings item 266): .15 %, not 15 %
         assert sec_13dg_text._parse_percent_from_text(self.ROW.strip() + " ..15% ---------" + self.NEXT) == 0.15
+
+
+class TestFidelitysShorthandCover:
+    """Findings item 272: FMR's 13Gs before the structured schedules bear no
+    captions, the rows by their numbers alone — every reader of a cover found
+    nothing on them, and dev held no FMR holding read from a form."""
+
+    # Toll Brothers, SC 13G/A filed 2022-02-09 (0000315066-22-000757)
+    TOLL = ("SCHEDULE 13G Amendment No. 1 TOLL BROS INC COMMON STOCK Cusip #889478103 Check the appropriate box to "
+            "designate the rule pursuant to which this Schedule is filed: [x] Rule 13d-1(b) [ ] Rule 13d-1(c) "
+            "[ ] Rule 13d-1(d) Cusip #889478103 Item 1: Reporting Person - FMR LLC Item 2: (a) [ ] (b) [ ] "
+            "Item 4: Delaware Item 5: 757,112 Item 6: 0 Item 7: 4,748,968 Item 8: 0 Item 9: 4,748,968 "
+            "Item 11: 3.945% Item 12: HC Cusip #889478103 Item 1: Reporting Person - Abigail P. Johnson "
+            "Item 2: (a) [ ] (b) [ ] Item 4: United States of America Item 5: 0 Item 6: 0 Item 7: 4,748,968 "
+            "Item 8: 0 Item 9: 4,748,968 Item 11: 3.945% Item 12: IN Item 1(a). Name of Issuer: TOLL BROS INC "
+            "Item 1(b). Address of Issuer's Principal Executive Offices: 1140 VIRGINIA DRIVE Item 2(a). Name of "
+            "Person Filing: FMR LLC Item 3. This statement is filed pursuant to Rule 13d-1(b) Item 4. Ownership "
+            "(a) Amount Beneficially Owned: 4,748,968 (b) Percent of Class: 3.945%")
+    # WebMD, SC 13G/A filed 2005-02-14 (0000315066-05-000767): no Item 2, three persons
+    WEBMD = ("SCHEDULE 13G Amendment No. 2 WEBMD Corporation Common Stock Cusip #94769M105 Cusip #94769M105 "
+             "Item 1: Reporting Person - FMR Corp. Item 4: Delaware Item 5: 656,129 Item 6: 0 Item 7: 33,955,709 "
+             "Item 8: 0 Item 9: 33,955,709 Item 11: 10.861% Item 12: HC Cusip #94769M105 Item 1: Reporting Person - "
+             "Edward C. Johnson 3d Item 4: United States of America Item 5: 0 Item 6: 0 Item 7: 33,955,709 Item 8: 0 "
+             "Item 9: 33,955,709 Item 11: 10.861% Item 12: IN Cusip #94769M105 Item 1: Reporting Person - Abigail P. "
+             "Johnson Item 4: United States of America Item 5: 0 Item 6: 0 Item 7: 33,955,709 Item 8: 0 "
+             "Item 9: 33,955,709 Item 11: 10.861% Item 12: IN SCHEDULE 13G - TO BE INCLUDED IN STATEMENTS FILED "
+             "PURSUANT TO RULE 13d-1(b) or 13d-2(b) Item 1(a). Name of Issuer: WEBMD Corporation")
+    # Canada Goose, SC 13G/A filed 2020-02-10 (0000318989-20-000059): FIL's cover is Fidelity's too
+    GOOSE = ("Cusip #135086106 Item 1: Reporting Person - FIL Limited Item 2: (a) [ ] (b) [ ] Item 4: Bermuda "
+             "Item 5: 1,352,958 Item 6: 0 Item 7: 1,352,958 Item 8: 0 Item 9: 1,352,958 Item 11: 2.274% Item 12: FI "
+             "Cusip #135086106 Item 1: Reporting Person - Pandanus Partners, L.P. Item 2: (a) [ ] (b) [ ] "
+             "Item 4: Delaware Item 5: 0 Item 6: 0 Item 7: 1,352,958 Item 8: 0 Item 9: 1,352,958 Item 11: 2.274% "
+             "Item 12: PN Item 1(a). Name of Issuer: CANADA GOOSE HOLDINGS INC")
+
+    def test_every_reader_of_a_cover_reads_it(self):
+        cover = sec_13dg_text._cover_page_for(self.TOLL, "FMR LLC")
+        assert sec_13dg_text._parse_percent_from_text(cover) == 3.945
+        assert sec_13dg_text._parse_aggregate_from_text(cover) == 4748968
+        assert sec_13dg_text._parse_power_rows(cover) == {
+            "sole_voting": 757112, "shared_voting": 0, "sole_dispositive": 4748968, "shared_dispositive": 0}
+        assert sec_13dg_text._cover_page_count(self.TOLL) == 2
+        assert sec_13dg_text._cover_page_names(self.TOLL) == ["FMR LLC", "Abigail P. Johnson"]
+        assert sec_13dg_text._co_filers_from_covers(self.TOLL, "FMR LLC", "SC 13G/A") == [
+            {"name": "Abigail P. Johnson", "type": "IN"}]
+
+    def test_each_person_has_a_page_of_its_own(self):
+        page = sec_13dg_text._cover_page_for(self.TOLL, "Abigail P. Johnson")
+        assert sec_13dg_text._parse_reporter_type_from_text(page) is True
+        assert sec_13dg_text._parse_power_rows(page)["sole_voting"] == 0
+
+    def test_a_cover_without_the_group_boxes_and_with_three_persons(self):
+        assert sec_13dg_text._cover_page_names(self.WEBMD) == ["FMR Corp", "Edward C. Johnson 3d", "Abigail P. Johnson"]
+        assert sec_13dg_text._parse_percent_from_text(sec_13dg_text._cover_page_for(self.WEBMD, "FMR CORP")) == 10.861
+
+    def test_another_filer_of_the_family_uses_it(self):
+        cover = sec_13dg_text._cover_page_for(self.GOOSE, "FIL Ltd")
+        assert sec_13dg_text._parse_percent_from_text(cover) == 2.274
+        assert sec_13dg_text._parse_reporter_type_from_text(cover) is False
+
+    def test_the_long_form_below_the_cover_is_left_as_it_is(self):
+        plain = sec_13dg_text._plain_text(self.TOLL)
+        assert "Item 1(a). Name of Issuer: TOLL BROS INC" in plain and "Item 4. Ownership" in plain
+        assert plain.count("NAMES OF REPORTING PERSONS") == 2
+
+    @pytest.mark.parametrize("text", [
+        "NAME OF REPORTING PERSON Acme Capital LLC 9 AGGREGATE AMOUNT 100 11 PERCENT OF CLASS REPRESENTED BY AMOUNT "
+        "IN ROW (9) 5.2% 12 TYPE OF REPORTING PERSON IA",
+        "Item 1: Reporting Person - Acme Capital LLC Item 4: Delaware Item 5: 10",        # a block cut short
+        "The Reporting Person - as defined in Item 2 - holds no shares. Item 4: Ownership Item 5: Not applicable",
+    ])
+    def test_any_other_text_comes_back_as_it_is(self, text):
+        assert sec_13dg_text._plain_text(text) == text
