@@ -1383,4 +1383,30 @@ def _stamp_person_cik(session, person_id: str, sec_cik: str | None) -> str:
     session.run("MATCH (p:Person {id: $id}) SET p.sec_cik = COALESCE(p.sec_cik, $cik), "
                 "p.last_scraped_at = $now",
                 id=person_id, cik=normalize_cik(sec_cik), now=_now_iso())
+    register_is_the_source(session, person_id)
     return key_on_learning(session, "Person", person_id) if sec_cik else person_id
+
+
+def register_is_the_source(session, person_id: str) -> None:
+    """A person a knowledge base wrote first is the register's once the
+    register's id is on them: `source_id` goes from Wikidata's to the SEC's
+    where the person carries an SEC CIK (findings item 279).
+
+    The field said who wrote FIRST, and that is the order of the scrapes: Elon
+    Musk was `sec-edgar` in one rebuild and `wikidata` in the next with no
+    line of his code paths changed, and of dev's 152 `sec:` persons with a
+    Wikidata item 51 read one way and 101 the other. A CIK is only ever
+    written from an SEC filing, so with one on the node the register has
+    written it, whoever came first — as an entity's register writes and
+    Wikidata points.
+
+    The NAME stays: a person with a Wikidata item shows the item's label on
+    every path ("Tim Cook", EDGAR's "Timothy D. Cook" an alias) — the person
+    dedup keeps the Wikidata node on purpose. Called where a person can gain
+    a CIK: the stamp of a name match or a seat holder's own Form 4, and the
+    merge of two records (`routers.persons.merge_person_records`). Another
+    register's person (Companies House) keeps its source."""
+    from app.scraper.sources import KNOWN_SOURCES
+    session.run("MATCH (p:Person {id: $id}) WHERE p.sec_cik IS NOT NULL AND p.source_id = $kb "
+                "SET p.source_id = $register",
+                id=person_id, kb=KNOWN_SOURCES["wikidata"]["id"], register=KNOWN_SOURCES["sec_edgar"]["id"])

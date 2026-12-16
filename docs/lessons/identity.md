@@ -541,3 +541,15 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       CIK (findings item 275). A node without a register id is not an answer to "who is
       this": ask the register for it as for a name the graph does not know, and compare a
       reordered pass by the nodes its rows land on, not by its counts alone.
+
+- [ ] **Read the merge log before saying which path wrote a node.**
+      Edward H. Bastian became "Ed Bastian" with source `wikidata` between two rebuilds.
+      The first analysis said the seat pass had stamped his CIK on Wikidata's person —
+      the timestamps fitted. The merge log said otherwise: the person dedup had merged
+      the SEC's record into Wikidata's, by its own rule ("keep the Wikidata node"), as
+      it had for 90 of the 101 such persons on dev; the fix first chosen would have
+      renamed Tim Cook to "Timothy D. Cook" (findings item 279). Only the `source_id`
+      depended on the order of the scrapes, and only that was changed: with a register's
+      id on the node, the register is the source. A field that records "who was first"
+      records the schedule — where it must be stable, derive it from what the node holds.
+
