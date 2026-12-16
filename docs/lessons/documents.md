@@ -492,3 +492,12 @@ a file to point at.
       the standard captions where the text is made plain, and every reader reads it. Look
       for it by counting what was NOT read per filer: one name behind most of the unread
       statements is a format, not noise (findings item 272).
+
+- [ ] **A pattern for a name must not stop at a character names contain.**
+      The filer's name on a filing's index page was read up to the first "(", because the
+      tag after it is "(Filed by)". "Caledonia (Private) Investments Pty Ltd" has one of
+      its own: no match, no filer, the statement dropped with no log line (findings item
+      273) — and `re.search` would have moved on to the next co-filer's block and called
+      it the filer. End a name at the delimiter itself (a tempered pattern), keep the id
+      inside the same block, and test with the punctuation real names carry: brackets,
+      "&amp;", commas, a slash.
