@@ -299,6 +299,17 @@ a file to point at.
       the stored documents: the guard read the 1,543 text covers behind dev's holdings and found the same
       misreading in four more statements (".89%" as 89, ".01%" as 1.0, ".2%" as 2.0).
 
+- [ ] **A caption is found by its words; the answer beside it has more than one place.**
+      The date of event was read only where it stood directly above its caption, as an
+      HTML cover prints it. A typed cover draws a rule between the answer and the caption
+      ("12/31/2014 - ------- (Date of Event …"), another writes the caption as a label
+      with the date after its colon — a third of the text covers behind dev's holdings
+      (511 of 1,543) gave no date, silently, and each statement counted by the day it was
+      filed: Janus Henderson's 13G on Access National, about 12/31/2018, as a holding
+      eleven days after the company's merger (findings item 271). A field that may be
+      `None` needs its `None`s counted over the stored documents once — a reader that
+      returns nothing for a third of them is not being careful, it is not reading.
+
 ## Statements by several parties
 
 - [ ] **One document can describe several people.** A joint SC 13D/G has one cover

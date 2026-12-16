@@ -1075,12 +1075,31 @@ def _event_date(value: str | None) -> str | None:
         return None
 
 
+_A_DATE = r"([A-Za-z]+\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}/\d{1,2}/\d{4})"
+_EVENT_CAPTION = r"Date\s+of\s+Event\s+which\s+Requires"
+#: the date, then its caption — with nothing between them but the rule a typed
+#: cover draws under each answer ("12/31/2014 - -------- (Date of Event …")
+_EVENT_ABOVE = re.compile(_A_DATE + r"[\s\-_=]*\(?\s*" + _EVENT_CAPTION, re.IGNORECASE)
+#: … or the caption as a label, the date after its colon ("Date of Event Which
+#: Requires Filing of this Statement: 12/31/2018")
+_EVENT_AFTER = re.compile(_EVENT_CAPTION + r"\s+Filing\s+of\s+this\s+Statement\s*\)?\s*:\s*" + _A_DATE,
+                          re.IGNORECASE)
+
+
 def _parse_event_date_from_text(text: str) -> str | None:
-    """The date printed above "(Date of Event Which Requires Filing of this
-    Statement)" on an HTML cover page."""
+    """The date of event a cover page states: printed above "(Date of Event
+    Which Requires Filing of this Statement)" — directly, or over the rule a
+    typed cover draws between an answer and its caption — or after the
+    caption where the cover is a list of "label: value" lines.
+
+    The two last were not read (findings item 247), and a statement without a
+    date of event counts by its filing date: Janus Henderson's 13G on Access
+    National, filed 2019-02-12 about 12/31/2018, read as a holding eleven days
+    after the company's merger of 2019-02-01, and BlackRock's on Apollo Asset
+    Management (filed 2022-02-04 about December 31, 2021) as one after its
+    class ended on 2022-01-03."""
     plain = _plain_text(text)
-    m = re.search(r"([A-Za-z]+\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}/\d{1,2}/\d{4})\s*\(?\s*"
-                  r"Date\s+of\s+Event\s+which\s+Requires", plain, re.IGNORECASE)
+    m = _EVENT_ABOVE.search(plain) or _EVENT_AFTER.search(plain)
     return _event_date(m.group(1)) if m else None
 
 
