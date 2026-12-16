@@ -1601,3 +1601,60 @@ class TestFidelitysShorthandCover:
     ])
     def test_any_other_text_comes_back_as_it_is(self, text):
         assert sec_13dg_text._plain_text(text) == text
+
+
+class TestTheFilerOfAnIndexPage:
+    """Findings item 273: the pattern for the filer's name stopped at the
+    first bracket, so a filer whose NAME holds one read as nobody and its
+    statement was dropped without a line in the log."""
+
+    # Zhaopin, SC 13G filed 2018 (0001352924-18-000008) — the blocks as EDGAR serves them
+    CALEDONIA = ('<div class="filerDiv"><div class="companyInfo"> <span class="companyName">Caledonia (Private) '
+                 'Investments Pty Ltd (Filed by) <acronym title="Central Index Key">CIK</acronym>: '
+                 '<a href="/cgi-bin/browse-edgar?CIK=0001352924&amp;action=getcompany">0001352924 (see all company '
+                 'filings)</a></span></div></div>')
+    SUBJECT = ('<div class="filerDiv"><div class="companyInfo"> <span class="companyName">Zhaopin Ltd (Subject) '
+               '<acronym title="Central Index Key">CIK</acronym>: <a href="/cgi-bin/browse-edgar?CIK=0001378564&amp;'
+               'action=getcompany">0001378564 (see all company filings)</a></span></div></div>')
+
+    @staticmethod
+    def _block(name, cik):
+        return (f'<div class="filerDiv"><span class="companyName">{name} (Filed by) <acronym>CIK</acronym>: '
+                f'<a href="/cgi-bin/browse-edgar?CIK={cik}&amp;action=getcompany">{cik}</a></span></div>')
+
+    def test_a_name_with_a_bracket_is_read_whole(self):
+        assert sec_13dg_text._index_filer(self.CALEDONIA + self.SUBJECT) == (
+            "Caledonia (Private) Investments Pty Ltd", "0001352924")
+
+    def test_whichever_block_comes_first(self):
+        assert sec_13dg_text._index_filer(self.SUBJECT + self.CALEDONIA) == (
+            "Caledonia (Private) Investments Pty Ltd", "0001352924")
+
+    @pytest.mark.parametrize("name", ["Abrdn (UK) Ltd", "Hillhouse (Cayman) L.P.", "Acme Holdings (No. 2) (Jersey) Ltd",
+                                      "Vanguard Group Inc", "AT&amp;T Inc."])
+    def test_names_as_filers_write_them(self, name):
+        import html
+        assert sec_13dg_text._index_filer(self._block(name, "0000001234")) == (html.unescape(name), "0000001234")
+
+    def test_the_first_filer_stays_the_filer_of_record_on_a_joint_filing(self):
+        # until the fix the bracketed first filer was passed over and its co-filer taken
+        page = self._block("Caledonia (Private) Investments Pty Ltd", "0001352924") + self._block("Will Vicars", "1700000")
+        assert sec_13dg_text._index_filer(page) == ("Caledonia (Private) Investments Pty Ltd", "0001352924")
+
+    def test_the_cik_is_the_blocks_own(self):
+        # a block without a CIK link does not borrow the next block's
+        page = ('<span class="companyName">Nobody (Filed by)</span>'
+                + self._block("Somebody (Holdings) Ltd", "0000005555"))
+        assert sec_13dg_text._index_filer(page) == ("Somebody (Holdings) Ltd", "0000005555")
+
+    def test_a_page_without_a_filer(self):
+        assert sec_13dg_text._index_filer(self.SUBJECT) == (None, None)
+
+    def test_the_cik_comes_back_in_ten_digits(self):
+        assert sec_13dg_text._index_filer(self._block("Acme (UK) Ltd", "1352924")) == ("Acme (UK) Ltd", "0001352924")
+
+    def test_the_index_fetch_hands_it_on(self):
+        from unittest.mock import patch
+        with patch("app.scraper.sec_client._get_text", return_value=self.CALEDONIA + self.SUBJECT):
+            name, cik, _doc = sec_13dg_text._fetch_filing_index("https://www.sec.gov/x-index.htm")
+        assert (name, cik) == ("Caledonia (Private) Investments Pty Ltd", "0001352924")

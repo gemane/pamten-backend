@@ -1103,18 +1103,27 @@ def _fetch_filing_index(index_url: str) -> tuple[str | None, str | None, str | N
         log.debug("SEC EDGAR: index fetch failed %s: %s", index_url, exc)
         return None, None, None
 
-    # Extract the first "(Filed by)" company name and its CIK
-    name = None
-    cik  = None
-    m = re.search(
-        r'class="companyName">\s*([^<(]+?)\s*\(Filed by\).*?CIK=(\d+)',
-        html, re.DOTALL | re.IGNORECASE,
-    )
-    if m:
-        name = html_lib.unescape(m.group(1).strip())
-        cik  = m.group(2).zfill(10)
-
+    name, cik = _index_filer(html)
     return name, cik, _primary_doc_url(html)
+
+
+#: The first "(Filed by)" block of an index page: the name up to that tag, and
+#: the CIK of the same block. The name may hold brackets of its own —
+#: "Caledonia (Private) Investments Pty Ltd", "… (UK) Ltd", "… (Cayman) L.P.".
+#: The pattern stopped at the first "(" until findings item 273: such a filer
+#: read as nobody and its statement was dropped without a line in the log, and
+#: on a joint filing the next co-filer's block was taken as the filer of record.
+_INDEX_FILER = re.compile(
+    r'class="companyName">\s*((?:(?!\(Filed by\))[^<])+?)\s*\(Filed by\)(?:(?!class="companyName").)*?CIK=(\d+)',
+    re.DOTALL | re.IGNORECASE)
+
+
+def _index_filer(index_html: str) -> tuple[str | None, str | None]:
+    """(name, 10-digit CIK) of the filer of record on a filing's index page."""
+    m = _INDEX_FILER.search(index_html)
+    if not m:
+        return None, None
+    return html_lib.unescape(m.group(1).strip()), m.group(2).zfill(10)
 
 
 def _primary_doc_url(index_html: str) -> str | None:
