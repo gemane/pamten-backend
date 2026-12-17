@@ -773,6 +773,58 @@ def _files_something_read(match: dict, name: str, how: str) -> bool:
     return False
 
 
+def _bore_the_name_until(sub: dict, query: str) -> str:
+    """The last day the registrant carried the query's name, by its record's
+    list of former names (`_is_name_of`: words and form); "" when it never
+    did or the record gives no day."""
+    return max(((f.get("to") or "")[:10] for f in sub.get("formerNames") or []
+                if _is_name_of(query, f.get("name") or "")), default="")
+
+
+def _former_name_filer(name: str, registrants: list[tuple[str, str | None]], dormant: dict) -> dict | None:
+    """The listed registrant that BORE the name (EDGAR's own record of its
+    former names) and files what the scraper reads — asked when the registrant
+    carrying the name today (``dormant``) files nothing read, and taken only
+    when that one has not filed since the other gave the name up.
+
+    The name list holds former names beside current ones, and
+    `_exact_registrant` holds a hit against the CURRENT name, so a filer that
+    was renamed is dropped there. "Oppenheimer Funds Inc" lists two: CIK
+    0000728889, OPPENHEIMER FUNDS INC from 2002 to 2015 and OppenheimerFunds,
+    Inc. since (1,003 filings, 13G and 13F), and CIK 0000841068, which carries
+    the name today and filed four 40-6C/A, the last in 2003. The scrape target
+    of that spelling took the second from the live index and lost 25 of its 26
+    holdings (rebuild 2026-12-17, findings item 285); until then it had never
+    reached the name search, because an issuer's scrape wrote the node under
+    the old spelling first.
+
+    A holder of the name that still files is the company the name means now:
+    Wellington Management Co LLP (CIK 0001633863, 13F notices, last in 2026)
+    is not Wellington Management Group LLP, which bore the name until 2014
+    (guard on 1,325 names, 2026-12-17: taken for Oppenheimer, Janus Capital
+    Management LLC and CNH Partners LLC — whose namesakes last filed in 2003
+    and 2007 — and not for Wellington). Several such: the one that filed last."""
+    try:
+        last_under_the_name = _latest_filing(sec_client._submissions(dormant["cik"]))
+    except httpx.HTTPError:
+        return None
+    found: list[tuple[str, str, str]] = []
+    for cik, _ in registrants:
+        if cik == dormant["cik"]:
+            continue
+        registered, sub = _registrant(cik, None)
+        if not registered or sub is None or is_adr_listing(registered) or not _files_what_we_read(sub):
+            continue
+        if _bore_the_name_until(sub, name) > last_under_the_name:
+            found.append((_latest_filing(sub), cik, registered))
+    if not found:
+        return None
+    _, cik, registered = max(found)
+    log.info("SEC EDGAR: %r is a former name of %r (CIK %s), which files what the scraper reads — taken "
+             "instead of %r (CIK %s), which has not filed since", name, registered, cik, dormant["name"], dormant["cik"])
+    return {"cik": cik, "name": registered}
+
+
 def _exact_name_registrant(name: str) -> dict | None:
     """The registrant of exactly this name, whatever it files — the type-free
     pass of the name lookup, and the rule a proxy table's holder is found by
@@ -787,14 +839,19 @@ def _exact_name_registrant(name: str) -> dict | None:
     nothing read is left to the live index, asked as before the list: a fund
     that files Form D alone, a broker that files 13F notices, is still the
     holder a proxy names, and the live index's answer for the name as written
-    took 12 such of 752 holder names (guard 2026-11-24)."""
+    took 12 such of 752 holder names (guard 2026-11-24) — unless the list holds,
+    under the same name, a filer that BORE it and files what the scraper reads
+    (`_former_name_filer`, findings item 285)."""
     tried: set[str] = set()
     registrants, from_list = _named_registrants(name, name)
     if registrants:
         match = _exact_registrant(name, registrants)
         if match and from_list and not _files_something_read(match, name, "in the name list"):
-            live = _browse_index(name, "")
-            match = _exact_registrant(name, live) if live else None
+            dormant = match
+            match = _former_name_filer(name, registrants, dormant)
+            if not match:
+                live = _browse_index(name, "")
+                match = _exact_registrant(name, live) if live else None
         if match:
             return match
         tried = {cik for cik, _ in registrants}

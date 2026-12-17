@@ -263,6 +263,23 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       duplicate ranking. A record with nothing to read (YouTube Inc, REGDEX 2006) is no
       find (findings item 69, 2026-11-06).
 
+- [ ] **A name that reaches its company only through what another scrape wrote is not
+      resolved — run every target through the bare lookup.** "Oppenheimer Funds Inc" was a
+      scrape target for six rebuilds and never met the name search: two issuers' scrapes
+      wrote the holder's node first, under the spelling of its 2015 statement, and the
+      target matched that node. A better reading of the cover then took the 2016 statement,
+      which spells the filer "OppenheimerFunds, Inc." — and the target fell to the lookup,
+      which dropped the real filer (the spelling is its FORMER name, and a list hit is held
+      against the current one) and took a registrant of 2003 that carries the name today:
+      26 holdings became 1. A register's list of former names is the register's own word
+      that two names are one filer: when the holder of the name today files nothing you
+      read, ask the list for the one that bore it and does (findings item 285, 2026-12-17)
+      — unless today's holder has filed since the rename: the guard over 1,325 names showed
+      Wellington Management Co LLP, a living registrant, handed to the Group that bore its
+      name until 2014. A rule about a "dormant" record says what dormant means, in dates.
+      The check that finds the others: each target's stored id against a fresh lookup of
+      its name — ten more differed (item 287).
+
 - [ ] **A lookup by name answers with the company the name names, or with nothing.** A
       query written with its legal form is a whole legal name: a node whose name holds a word
       more, or ends in another form, is another company — however many of the query's words
