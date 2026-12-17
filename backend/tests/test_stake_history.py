@@ -108,6 +108,13 @@ class TestRowsFor:
         assert rows[0]["as_of"] == "2024-02-13"       # first_seen_at
         assert rows[1]["as_of"] == NOW[:10]           # nothing dated at all
 
+    def test_a_ceiling_is_kept_on_its_row(self):
+        # findings item 291: "Less than 5%" — the row says the number is a ceiling
+        rows = rows_for(claim(7.3), claim(5.0, source_date="2025-08-14", stake_is_upper_bound=True), had_history=False, now=NOW)
+        assert [(r["stake_percent"], r["stake_is_upper_bound"]) for r in rows] == [(7.3, None), (5.0, True)]
+        back = rows_for(claim(5.0, stake_is_upper_bound=True), claim(6.1, source_date="2025-08-14"), had_history=False, now=NOW)
+        assert [(r["stake_percent"], r["stake_is_upper_bound"]) for r in back] == [(5.0, True), (6.1, None)]
+
     def test_only_owns_claims(self):
         assert rows_for(claim(7.3, kind="role"), claim(9.0, kind="role"), had_history=False, now=NOW) == []
 
@@ -134,6 +141,19 @@ class TestCrossings:
 
     def test_exactly_five_counts_as_reached(self):
         assert crossings([row(5.0, 4.99, "2025-01-01")])[0]["crossing"] == "reached"
+
+    def test_less_than_five_is_below_the_line(self):
+        # findings item 291: Columbia Wanger's closing 13G/A on Pool says "Less than 5%"
+        bound = {**row(5.0, 7.3, "2015-02-10"), "stake_is_upper_bound": True}
+        assert [(c["as_of"], c["crossing"]) for c in crossings([row(7.3, None, "2014-02-11"), bound])] == [
+            ("2015-02-10", "dropped")]
+        assert crossings([row(7.3, None, "2014-02-11"), row(5.0, 7.3, "2015-02-10")]) == []     # 5.0 as a figure: still at it
+        # … and the next statement is measured from under the line
+        back = crossings([row(7.3, None, "2014-02-11"), bound, row(5.0, 5.0, "2016-02-10")])
+        assert [c["crossing"] for c in back] == ["dropped", "reached"]
+        # a ceiling above the line says nothing about the line
+        assert crossings([row(12.0, None, "2014-02-11"), {**row(10.0, 12.0, "2015-02-10"), "stake_is_upper_bound": True}]) == []
+        assert crossings([row(4.0, None, "2014-02-11"), {**row(5.0, 4.0, "2015-02-10"), "stake_is_upper_bound": True}]) == []
 
 
 class TestStakesAsOf:

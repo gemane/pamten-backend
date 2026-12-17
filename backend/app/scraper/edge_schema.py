@@ -200,6 +200,12 @@ OWNS_PROPS: tuple = (
     # does not say. Such a holding is shown with its label and is in no sum
     # of the company's owners.
     "security_kind",
+    # The statement gives its percentage as a CEILING — "Less than 5%" on a
+    # closing 13G/A (findings item 291). `stake_percent` keeps the number the
+    # filing wrote; this says the holding is under it: shown "< 5 %", under the
+    # 5 % line for every rule that asks, and in no sum. True or unset; set by
+    # the SEC writer with every write, never beside a recalculated stake.
+    "stake_is_upper_bound",
 )
 
 #: The mark a table's footnotes put on a holder's edge — one unit.

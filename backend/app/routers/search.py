@@ -900,13 +900,24 @@ def _ownership_summary(owners: list[dict], controlled: dict[str, set[str]] | Non
     other = sum(1 for o in owners if o["relationship"].get("security_kind"))
     owners = [o for o in owners if not o["relationship"].get("security_kind")]
     stale = [o["relationship"]["stake_percent"] for o in owners if _stale_stake(o)]
-    if not stale:
+    # A stake stated as a ceiling — "Less than 5 %" (`stake_is_upper_bound`,
+    # findings item 291) — is no figure to add: the holder is listed with its
+    # "< 5 %" and is in no sum. Like a stale holder it may still be there, so
+    # the free float is computed over it too, at its ceiling.
+    bound = [o for o in owners if _upper_bound_stake(o) and not _stale_stake(o)]
+    if not stale and not bound:
         return {**_sum_owners(owners, controlled), "stale_owners": 0, "stale_pct": 0.0,
-                "other_security_owners": other}
-    standing = _sum_owners([o for o in owners if not _stale_stake(o)], controlled)
+                "other_security_owners": other, "upper_bound_owners": 0}
+    standing = _sum_owners([o for o in owners if not _stale_stake(o) and not _upper_bound_stake(o)], controlled)
     return {**standing, "free_float_pct": _sum_owners(owners, controlled)["free_float_pct"],
             "stale_owners": len(stale), "stale_pct": round(sum(stale), 4),
-            "other_security_owners": other}
+            "other_security_owners": other, "upper_bound_owners": len(bound)}
+
+
+def _upper_bound_stake(owner: dict) -> bool:
+    """A holding whose percent the statement gives as a ceiling (item 291)."""
+    rel = owner["relationship"]
+    return bool(rel.get("stake_is_upper_bound")) and isinstance(rel.get("stake_percent"), (int, float))
 
 
 def _summary_with_views(owners: list[dict], controlled: dict[str, set[str]] | None, multi_class: bool) -> dict:

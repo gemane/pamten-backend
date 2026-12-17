@@ -2555,6 +2555,28 @@ class TestOnlyTheFilerSideDefersToARestatement:
         held = {(kw["owner_id"], kw["owned_id"]): (kw.get("held_shares"), kw.get("held_percent")) for kw in owns}
         assert held[("brk", "len")] == (20_000_000, 9.6)
 
+    def test_the_issuer_side_hands_on_a_percent_stated_as_a_ceiling(self):
+        """Findings item 291: "Less than 5%" reaches the writer with its word."""
+        from app.scraper.runner_sec import run_scrape_sec_edgar
+        ctx, _ = _make_session_mock()
+        owns: list[dict] = []
+        row = {"investor_cik": "0000000009", "form_type": "SC 13G/A", "filing_type": "13G/A", "stake_percent": 5.0,
+               "file_date": "2009-02-13", "is_individual": False}
+        data = {"cik": "0001329099", "name": "Baidu, Inc.", "executives": [], "holdings": [],
+                "ownership_filings": [{**row, "investor_name": "UBS AG", "stake_is_upper_bound": True},
+                                      {**row, "investor_name": "Some Fund", "investor_cik": "0000000010"}]}
+        with patch("app.scraper.runner.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner._ensure_source", return_value="sec"), \
+             patch("app.scraper.runner.db.get_session", ctx), \
+             patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
+             patch("app.scraper.graph_writer._upsert_entity_by_name", side_effect=lambda **kw: kw["name"]), \
+             patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
+             patch("app.scraper.runner.set_scrape_target"), \
+             patch("app.scraper.graph_writer.settings.SCRAPER_GEOCODE_ENABLED", False), \
+             patch("app.scraper.sec_writer.close_reported_by_parent", return_value=0):
+            run_scrape_sec_edgar("Baidu")
+        assert {kw["owner_id"]: kw["stake_is_upper_bound"] for kw in owns} == {"UBS AG": True, "Some Fund": False}
+
     def test_one_write_for_both_filer_side_runners(self):
         """Every field a filer-side holding carries reaches the writer (item 261:
         two runners each listed the arguments, and each missed some)."""
@@ -2564,7 +2586,8 @@ class TestOnlyTheFilerSideDefersToARestatement:
                    "share_class": "Common Stock", "shares": 18_745_855, "shares_outstanding": 46_982_093,
                    "held_shares": 16_852_372, "held_percent": 37.3761, "filing_type": "13G/A",
                    "event_date": "2026-05-01", "since": "2026-05-01", "since_basis": "amendment",
-                   "final_report": "2026-05-01", "co_filers": [{"name": "Renesas Electronics Corporation"}]}
+                   "final_report": "2026-05-01", "co_filers": [{"name": "Renesas Electronics Corporation"}],
+                   "stake_is_upper_bound": True}
         with patch("app.scraper.sec_writer._upsert_owns_sec") as write:
             sec_writer.upsert_filer_holding("rea", "wolf", "sec", holding)
         kw = write.call_args.kwargs

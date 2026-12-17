@@ -268,6 +268,10 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("OWNS", "security_kind",      "STRING"),
     ("OWNS", "credibility_score",  "INTEGER"),
     ("OWNS", "stale",              "BOOLEAN"),
+    # the stake is stated as a ceiling, "Less than 5 %" (findings item 291)
+    ("OWNS", "stake_is_upper_bound", "BOOLEAN"),
+    ("Claim", "stake_is_upper_bound", "BOOLEAN"),
+    ("StakeHistory", "stake_is_upper_bound", "BOOLEAN"),
     ("OWNS", "shortcut",           "BOOLEAN"),
     ("OWNS", "also_ultimate",      "BOOLEAN"),
     ("OWNS", "interest_types",     "LIST"),

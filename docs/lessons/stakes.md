@@ -360,3 +360,12 @@ a file to point at.
       (`security_kind`) beside the figure, show it, and keep such a holding out of every
       sum. When a title cannot tell, leave it: the wrong mark removes a real owner.
 
+- [ ] **A bound is not a figure: store what kind of number the source states.**
+      "Less than 5%" on a closing 13G/A was read as 5.0 and stored as a holding of
+      exactly 5 % — at the disclosure line, so under it for no rule: no drop on the
+      timeline, and a holder the issuer's table "contradicted" eleven years later
+      (findings item 291). Dropping the number would have kept the older, higher one.
+      Keep the number, store beside it that it is a ceiling (`stake_is_upper_bound`), and
+      make every comparison and every sum ask. The same goes for any "at least", "up to"
+      or "approximately" a source writes: decide what it is before it becomes a float.
+

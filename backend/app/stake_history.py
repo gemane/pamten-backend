@@ -93,11 +93,11 @@ TYPE = "StakeHistory"
 #: What the pre-read needs of a stored claim to decide whether a write changes it.
 _CLAIM_COLUMNS = ("claim_key, from_id, to_id, source_id, stake_percent, event_date, "
                   "source_date, denominator_date, filing_type, source_url, first_seen_at, "
-                  "shares_outstanding, share_class")
+                  "shares_outstanding, share_class, stake_is_upper_bound")
 
 _ROW_FIELDS = ("from_id", "to_id", "source_id", "stake_percent", "previous_percent",
                "as_of", "filing_type", "source_url", "recorded_at",
-               "restated", "shares_outstanding", "share_class")
+               "restated", "shares_outstanding", "share_class", "stake_is_upper_bound")
 
 #: The accession number in an SEC filing's URL: the statement itself, whichever
 #: party's folder the URL goes through.
@@ -193,6 +193,10 @@ def _row(claim: dict, stake, previous, as_of: str, recorded_at: str) -> dict:
         "restated": restated,
         "shares_outstanding": _pct(claim.get("shares_outstanding")) if restated else None,
         "share_class": claim.get("share_class") if restated else None,
+        # "Less than 5 %": the number is a ceiling (findings item 291) — the
+        # statement's own figure only, never a recalculated one
+        "stake_is_upper_bound": True if claim.get("stake_is_upper_bound") and not restated
+                                and _pct(stake) == _pct(claim.get("stake_percent")) else None,
     }
 
 
@@ -250,6 +254,14 @@ def _rows_step(old: dict | None, new: dict, had_history: bool, now: str | None) 
     return rows
 
 
+def _standing(row: dict) -> float | None:
+    """The number a row stands at against the 5 % line: its percent — just
+    under it where the statement gives a ceiling ("Less than 5 %" is below
+    5 %, findings item 291)."""
+    n = _pct(row.get("stake_percent"))
+    return n - 1e-9 if n and row.get("stake_is_upper_bound") else n
+
+
 def crossings(rows: list[dict]) -> list[dict]:
     """The rows where a holding crossed the 5 % line — reached it, or dropped
     below it. A statement with no previous number is not a crossing: before it
@@ -261,7 +273,7 @@ def crossings(rows: list[dict]) -> list[dict]:
     for r in _ordered(rows):
         if r.get("restated"):
             continue
-        key, n = _series_key(r), _pct(r.get("stake_percent"))
+        key, n = _series_key(r), _standing(r)
         p = filed[key] if key in filed else _pct(r.get("previous_percent"))
         filed[key] = n
         if p is None or n is None:

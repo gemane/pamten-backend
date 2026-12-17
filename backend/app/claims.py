@@ -167,6 +167,7 @@ def claim_props(
     until_source_url: str | None = None,
     until_read_from: str | None = None,
     co_filers: str | None = None,
+    stake_is_upper_bound: bool | None = None,
 ) -> dict:
     """The property bag for one claim, ready to UPSERT on `claim_key`.
 
@@ -182,6 +183,8 @@ def claim_props(
         "to_id": to_id,
         "source_id": source_id,
         "stake_percent": stake_percent,
+        # the statement gives that percent as a ceiling, "Less than 5%" (findings item 291)
+        "stake_is_upper_bound": stake_is_upper_bound,
         "voting_power_pct": voting_power_pct,
         "ownership_type": ownership_type,
         "role": role,

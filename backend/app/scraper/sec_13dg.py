@@ -141,6 +141,8 @@ class _Statement:
     pct: float | None = None
     voting: float | None = None
     reported: float | None = None  # row 13 as the filer stated it, before the split
+    #: the percent is stated as a ceiling — "Less than 5%" (findings item 291)
+    upper_bound: bool = False
     is_individual: bool | None = None
     share_class: str | None = None
     shares: int | None = None
@@ -350,6 +352,9 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         st.passive = not bloc
         st.voting_pact = sec_13dg_text._is_voting_pact(inv["form_type"], sec_13dg_text._cover_page_count(text), text)
         st.pct, st.voting = sec_13dg_text._own_stake_and_voting(cover, st.pct, document=text, in_group=bloc)
+        # a ceiling only where the stake IS the row's figure (a stake split off
+        # the power rows is a division of counts, no bound)
+        st.upper_bound = st.pct == st.reported and sec_13dg_text.percent_is_upper_bound(cover)
         st.is_individual = sec_13dg_text._parse_reporter_type_from_text(cover)
         st.share_class = sec_13dg_text._parse_class_title_from_text(text)
         st.event_date = sec_13dg_text._parse_event_date_from_text(text)
@@ -532,6 +537,8 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         # which reader the numbers came through (edge_schema.READ_GRADES)
         "read_from":        st.read_from,
         "stake_percent":    st.pct,
+        # "Less than 5%": the number is a ceiling (findings item 291)
+        "stake_is_upper_bound": st.upper_bound,
         # The bloc a group member votes within — see _own_stake_and_voting.
         # None for a lone filer, whose stake already is its whole position.
         "voting_power_pct": st.voting,
