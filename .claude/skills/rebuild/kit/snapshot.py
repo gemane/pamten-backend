@@ -31,6 +31,8 @@ def take(q, cy) -> dict:
     snap["owns_stale"] = by("SELECT stale AS r, count(*) AS n FROM OWNS GROUP BY stale", "r")
     # holdings stored as a share of the whole company (findings item 176)
     snap["owns_company_share"] = {"set": q("SELECT count(*) AS n FROM OWNS WHERE company_percent IS NOT NULL")[0]["n"]}
+    # holdings whose percentage is of another security than the company's shares (findings item 239)
+    snap["owns_security_kind"] = by("SELECT security_kind AS r, count(*) AS n FROM OWNS GROUP BY security_kind", "r")
     snap["role_by_source"] = by("SELECT source_id AS s, count(*) AS n FROM HAS_ROLE GROUP BY source_id", "s")
     snap["role_until_reason"] = by("SELECT until_reason AS r, count(*) AS n FROM HAS_ROLE GROUP BY until_reason", "r")
     snap["claims_by_source_kind"] = by("SELECT source_id AS s, kind AS k, count(*) AS n FROM Claim GROUP BY source_id, kind", "s", "k")
@@ -123,6 +125,8 @@ def take(q, cy) -> dict:
               "o.company_percent AS cp, "
               # the issued shares among a 13D/G's count: what the sum takes (item 253, option B)
               "o.held_shares AS hs, o.held_percent AS hp, o.shares AS sh, "
+              # a percentage of a fund series, a preferred issue or a note series: in no sum (item 239)
+              "o.security_kind AS sk, "
               # a holder the issuer's table counts in another's row (the footnote reader)
               "o.counted_in AS ci, o.counted_in_extent AS cx, o.counted_in_basis AS cb")
     snap["over_100"] = over_100(live)
@@ -190,7 +194,8 @@ def over_100(rows: list) -> list:
                                  "counted_in": o.get("ci"), "counted_in_extent": o.get("cx"),
                                  # a stale holding is listed, not added (item 171)
                                  "stale": o.get("st"), "company_percent": o.get("cp"),
-                                 "held_shares": o.get("hs"), "held_percent": o.get("hp"), "shares": o.get("sh")}}
+                                 "held_shares": o.get("hs"), "held_percent": o.get("hp"), "shares": o.get("sh"),
+                                 "security_kind": o.get("sk")}}
                for o in listed]
         rel = stake_views.as_read(rel, stake_views.OWNERSHIP, stake_views.is_multi_class(None, [r["relationship"] for r in rel]))
         listed = [{**o, "p": r["relationship"]["stake_percent"]} for o, r in zip(listed, rel)]
@@ -198,7 +203,8 @@ def over_100(rows: list) -> list:
         summary = _ownership_summary(rel, among)
         if summary.get("exceeds_100"):
             # as the summary does: the stale holdings out first, the rules over what stands
-            standing = [i for i, o in enumerate(listed) if not (o.get("st") and isinstance(o.get("p"), (int, float)))]
+            standing = [i for i, o in enumerate(listed)
+                        if not o.get("sk") and not (o.get("st") and isinstance(o.get("p"), (int, float)))]
             through = _looked_through([rel[i] for i in standing], among)
             added = [listed[i] for k, i in enumerate(standing) if k not in through]
             rows_ = sorted(([o["a"], o.get("an"), o["p"], o.get("f"), bool(o.get("st"))]

@@ -312,6 +312,15 @@ class TestOver100:
         as_filed = [{k: v for k, v in r.items() if k not in ("hs", "hp", "sh")} for r in rows]
         assert snapshot.over_100(as_filed)[0][2] == pytest.approx(107.81)
 
+    def test_a_percentage_of_another_security_is_not_added(self):
+        # findings item 239: 76.84 % of the fund's preferred shares beside its common holders
+        rows = [_o("x", "fund", 60.0, None, "13G"), {**_o("wells", "fund", 76.84, "Preferred Shares", "13G"), "sk": "preferred"}]
+        assert snapshot.over_100(rows) == []
+        # … and is not among the owners of a company that is over without it
+        rows = [_o("x", "fund", 60.0), _o("y", "fund", 55.0), {**_o("wells", "fund", 76.84), "sk": "preferred"}]
+        assert snapshot.over_100(rows) == [["fund", "FUND", 115.0, [["x", "X", 60.0, "13D/A", False],
+                                                                     ["y", "Y", 55.0, "13D/A", False]]]]
+
     def test_company_wide_shares_over_100_are_listed_with_those_numbers(self):
         rows = [{**_o("x", "co", 90.0, "Class A"), "cp": 70.0}, {**_o("y", "co", 80.0, "Class A"), "cp": 45.0}]
         assert snapshot.over_100(rows) == [["co", "CO", 115.0, [["x", "X", 70.0, "13D/A", False],

@@ -69,6 +69,8 @@ ANSWER_FIELDS: tuple = (
     "company_percent", "company_shares", "company_as_of",
     # the issued shares among that count (edge_schema.HELD): part of the same statement
     "held_shares", "held_percent",
+    # what that answer's percentage is of (item 239): read off its `share_class`
+    "security_kind",
     "until", "until_reason",
     "source_id", "credibility_score", "source_url", "source_date",
     "filing_type",

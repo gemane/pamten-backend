@@ -182,6 +182,9 @@ def test_claim_props_knows_every_fact_a_claim_should_record():
         # in the bucket (`statement_explanations`), not the cover's own number
         # (edge_schema.HELD)
         "held_shares", "held_percent",
+        # our reading of the class title the claim records (`share_class`) and
+        # of the issuer's name — not a second statement (item 239)
+        "security_kind",
         # the statement's own percent beside OUR recalculated one: the claim
         # hands it to the stake history and stores the one it states (item 250)
         "filed_stake_percent",

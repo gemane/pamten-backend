@@ -390,6 +390,7 @@ class TestConstraints:
         assert rules[("OWNS", "ownership_type", "REGEXP")] == "^(" + "|".join(e.value for e in OwnershipType) + ")$"
         assert rules[("OWNS", "read_from", "REGEXP")] == "^(" + "|".join(READ_GRADES) + ")$"
         assert rules[("Claim", "kind", "REGEXP")] == "^(owns|role|succession)$"
+        assert rules[("OWNS", "security_kind", "REGEXP")] == "^(fund_series|preferred|debt)$"
         assert rules[("Entity", "country", "REGEXP")] == "^[A-Z]{2}$"
         assert rules[("OWNS", "stake_percent", "MIN")] == "0" and rules[("OWNS", "stake_percent", "MAX")] == "100"
         assert rules[("OWNS", "stale", "DEFAULT")] == "false"
