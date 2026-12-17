@@ -186,6 +186,26 @@ item. One more browse request and one submissions request, never for a name that
 own base (findings item 69, 2026-11-06 rebuild; guard: Independent Franchise Partners and
 Perpetual Investment Management found, T. Rowe's duplicates refused).
 
+**A renamed filer under its old name.** The bulk name list holds former names beside
+current ones, and a hit is held against the registrant's CURRENT name, so a filer that was
+renamed is dropped — which is right while the name's holder of today is the company meant.
+When that holder files nothing the scraper reads, the list's other registrants of the name
+are asked before the live index: one that **bore the name** (EDGAR's own `formerNames`,
+words and legal form — `_bore_the_name`) **and files what the scraper reads** is taken, the
+one that filed last when there are several (`_former_name_filer`). "Oppenheimer Funds Inc"
+lists CIK 0000728889 — OPPENHEIMER FUNDS INC from 2002 to 2015, OppenheimerFunds, Inc.
+since, 1,003 filings — and CIK 0000841068, which carries the name today and filed four
+40-6C/A, the last in 2003; the live index hands back the second alone. The scrape target of
+that spelling wrote 1 holding instead of 26 in the rebuild of 2026-12-17 (findings item
+285). A holder of the name that files what is read keeps it, renamed namesake or not —
+and so does one that **has filed since the other gave the name up**: it is the company the
+name means now. Wellington Management Co LLP (CIK 0001633863, 13F notices, last in 2026) is
+not Wellington Management Group LLP, which bore the name until 2014. Guard on 1,325 names
+(the 190 scrape targets and every company holding a 13D/G, 13F or proxy-table position on
+dev, 2026-12-17): taken for Oppenheimer, Janus Capital Management LLC (→ Janus Henderson
+Investors US LLC; its namesake last filed in 2007) and CNH Partners LLC (→ AQR Arbitrage
+LLC; 2003), not for Wellington, nothing else changed.
+
 EDGAR answers a company search two ways, and every pass reads both
 (`_browse_registrants`): several matches come as a list of registrants (Atom
 entries whose `<id>` carries the CIK; the name is lost to a server-side bug and

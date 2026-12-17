@@ -282,6 +282,56 @@ class TestTheCompanyLookupAsksTheListFirst:
             "0000000501": self.sub("AMGEN INC /DE/", forms=("REGDEX",))})
         assert found == {"cik": "0000318154", "name": "AMGEN INC"}
 
+    # findings item 285: "Oppenheimer Funds Inc" is listed twice — the 13G filer that
+    # bore the name until 2015, and a registrant of 2003 that carries it today
+    DORMANT = "0000000501"
+    RENAMED = "0000318154"
+
+    def renamed(self, forms=("SC 13G/A", "13F-HR"), former="AMGEN INC", until="2015-12-03T00:00:00.000Z"):
+        return {**self.sub("AmgenBio, Inc.", forms=forms),
+                "formerNames": [{"name": former, "from": "2002-03-13T00:00:00.000Z", "to": until}] if former else []}
+
+    @staticmethod
+    def namesake(forms=("40-6C/A",), last="2003-02-06"):
+        return {"name": "AMGEN INC", "filings": {"recent": {"form": list(forms), "filingDate": [last] * len(forms)}}}
+
+    def test_a_renamed_filer_is_taken_before_the_dormant_holder_of_its_old_name(self, companies):
+        found, _, live = self.run("Amgen Inc.", companies, {
+            self.RENAMED: self.renamed(), self.DORMANT: self.namesake()},
+            listed_live=[(self.DORMANT, "AMGEN INC")])
+        assert found == {"cik": self.RENAMED, "name": "AmgenBio, Inc."}
+        live.assert_not_called()
+
+    @pytest.mark.parametrize("other", [
+        {"forms": ("40-6C/A",)},            # bore the name, files nothing read either
+        {"former": None},                   # files, but was never called so: a former name of the LIST's, long gone
+        {"former": "AMGEN LLC"},            # bore the words under another form
+        {"until": "2002-12-31T00:00:00.000Z"},   # gave the name up before its holder of today last filed:
+                                                 # that one is the company the name means now (Wellington)
+        {"until": None},                    # a record that gives no day says nothing
+    ])
+    def test_only_a_filer_that_bore_the_name_and_files_what_is_read(self, companies, other):
+        found, _, live = self.run("Amgen Inc.", companies, {
+            self.RENAMED: self.renamed(**other), self.DORMANT: self.namesake()},
+            listed_live=[(self.DORMANT, "AMGEN INC")])
+        assert found == {"cik": self.DORMANT, "name": "AMGEN INC"}         # the live index, as before
+        live.assert_called_once_with("Amgen Inc.", "")
+
+    def test_the_holder_of_the_name_today_keeps_it_when_it_files_what_is_read(self, companies):
+        found, _, _ = self.run("Amgen Inc.", companies, {
+            self.RENAMED: self.renamed(), self.DORMANT: self.namesake(forms=("4",))})
+        assert found == {"cik": self.DORMANT, "name": "AMGEN INC"}
+
+    def test_of_two_renamed_filers_the_one_that_filed_last(self, companies):
+        older = {**self.renamed(), "name": "Amgen Old, Inc."}
+        older["filings"] = {"recent": {"form": ["SC 13G"], "filingDate": ["2019-01-02"]}}
+        with patch.object(sec_lookup, "_named_registrants",
+                          return_value=([("0000000777", None), (self.RENAMED, None), (self.DORMANT, None)], True)):
+            found, _, _ = self.run("Amgen Inc.", companies, {
+                "0000000777": older, self.RENAMED: self.renamed(),
+                self.DORMANT: self.namesake()})
+        assert found == {"cik": self.RENAMED, "name": "AmgenBio, Inc."}
+
     def test_another_form_word_is_found_by_the_base_words(self, companies):
         found, _, _ = self.run("Walmart Corporation", companies, {"0000104169": self.sub("Walmart Inc.")})
         assert found == {"cik": "0000104169", "name": "Walmart Inc."}
