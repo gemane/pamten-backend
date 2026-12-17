@@ -962,7 +962,8 @@ def _args_close_absent_from_table(subparsers):
 
 
 def cmd_proxy_footnotes(args):
-    """Ask the footnote model about the ownership tables one class of which adds up past 100 %
+    """Ask the footnote model about the ownership tables one class of which adds up past 100 %, or shows a
+    sign of overlap under it (the same share count on two rows, one footnote naming both — findings item 174)
     (app/scraper/proxy_footnotes.py) — the only place a model is asked; answers are kept in the bucket."""
     _apply_direct_db_url(args)
     from app.config import settings
@@ -981,11 +982,13 @@ def cmd_proxy_footnotes(args):
     for line in res["lines"]:
         print(f"  {line}")
     if args.dry_run:
-        print(f"{res['over_100']} of {res['tables']} tables add up past 100 % in a class (dry run: nobody was asked)")
+        print(f"{res['over_100']} of {res['tables']} tables add up past 100 % in a class, {res['signs']} more show a sign "
+              "of overlap under it (dry run: nobody was asked)")
         print(f"  {res['to_ask']} request(s) to {model} are open: at most {res['worst_case']:,} tokens "
               "(the text sent, and the longest answer allowed — a real answer is far shorter)")
     else:
-        print(f"{res['over_100']} of {res['tables']} tables add up past 100 % in a class: {model} was asked "
+        print(f"{res['over_100']} of {res['tables']} tables add up past 100 % in a class, {res['signs']} more show a sign "
+              f"of overlap under it: {model} was asked "
               f"{res['asked']} time(s) ({res['kept']} answered before), {res['relations']} relation(s) stand, "
               f"{res['rejected']} dropped by the check; {res['input_tokens']:,} tokens in, {res['output_tokens']:,} out")
     _say_tokens()

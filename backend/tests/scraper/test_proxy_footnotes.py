@@ -125,7 +125,7 @@ class TestTheRecord:
 
 class TestOver100:
     def test_a_class_over_100_is_asked_about_largest_row_first(self):
-        assert pf.over_100(ROWS) == [{"share_class": "Class B", "sum": 232.4, "rows": [
+        assert pf.over_100(ROWS) == [{"share_class": "Class B", "sum": 232.4, "trigger": "over_100", "rows": [
             ("Len Blavatnik", 99.8), ("AI Entertainment Holdings LLC", 99.3), ("Entertainment Holdings II LLC", 33.3)]}]
 
     def test_under_100_a_single_row_and_other_classes_are_not(self):
@@ -142,6 +142,149 @@ class TestOver100:
         # … one company among people (Skydance): the company's row is written, and is one row under 100
         rows[1]["name"] = "David Ellison"
         assert pf.over_100(rows) == []
+
+
+SIGN_HTML = """<html><body>
+<table>
+<tr><th>Name of Beneficial Owner</th><th>Shares</th><th>Percent</th></tr>
+<tr><td>Eric S. Yuan (1)</td><td>22,500,000</td><td>10.0%</td></tr>
+<tr><td>Yuan Family Trust (1)</td><td>22,500,000</td><td>10.0%</td></tr>
+<tr><td>The Vanguard Group (2)</td><td>13,000,000</td><td>5.8%</td></tr>
+<tr><td>BlackRock, Inc. (3)</td><td>13,050,000</td><td>5.8%</td></tr>
+<tr><td>Emergence Capital Partners LP (4)</td><td>18,000,000</td><td>8.0%</td></tr>
+<tr><td>Santiago Subotovsky (4)</td><td>18,100,000</td><td>8.1%</td></tr>
+<tr><td>Round Number LLC (5)</td><td>5,000</td><td>6.0%</td></tr>
+<tr><td>Other Round LLC (6)</td><td>5,000</td><td>6.1%</td></tr>
+</table>
+<p>(1) Consists of shares held of record by the Yuan Family Trust, of which Mr. Yuan is trustee.</p>
+<p>(2) Based on a Schedule 13G/A filed by The Vanguard Group.</p>
+<p>(3) Based on a Schedule 13G/A filed by BlackRock, Inc.</p>
+<p>(4) Mr. Subotovsky is a managing member of the general partner of Emergence Capital Partners LP and may
+be deemed to share voting power over the shares it holds.</p>
+<p>(5) The address of Round Number LLC is 1 Main Street.</p>
+<p>(6) The address of Other Round LLC is 2 Main Street.</p>
+</body></html>"""
+YUAN, TRUST_ROW, EMERGENCE, SANTIAGO = "Eric S. Yuan", "Yuan Family Trust", "Emergence Capital Partners LP", "Santiago Subotovsky"
+SIGN_ROWS = [{"name": n, "stake_pct": p, "share_class": None} for n, p in (
+    (YUAN, 10.0), (TRUST_ROW, 10.0), ("The Vanguard Group", 5.8), ("BlackRock, Inc.", 5.8),
+    (EMERGENCE, 8.0), (SANTIAGO, 8.1), ("Round Number LLC", 6.0), ("Other Round LLC", 6.1))]
+
+
+def _sign_record(rows=None, html=SIGN_HTML, **over):
+    tables, notes = pf.extract(html)
+    return {"v": pf.RECORD_VERSION, "url": URL, "rows": SIGN_ROWS if rows is None else rows, "tables": tables, "notes": notes,
+            "answers": [], **over}
+
+
+class TestASignOfOverlapUnder100:
+    """Findings item 174: a class under 100 % is asked about when two of its
+    rows show a sign of being one block."""
+
+    def test_the_same_share_count_and_one_footnote_naming_both(self):
+        [g] = pf.signs(_sign_record())
+        assert (g["share_class"], g["sum"], g["trigger"]) == (None, 59.8, "sign")
+        assert g["signs"] == [(YUAN, TRUST_ROW, "count"), (EMERGENCE, SANTIAGO, "footnote")]
+        # the rows of the pairs, largest first — not the table's other holders
+        assert g["rows"] == [(YUAN, 10.0), (TRUST_ROW, 10.0), (SANTIAGO, 8.1), (EMERGENCE, 8.0)]
+
+    def test_the_same_percent_is_no_sign(self):
+        rows = [r for r in SIGN_ROWS if r["name"] in ("The Vanguard Group", "BlackRock, Inc.")]
+        assert pf.signs(_sign_record(rows)) == []
+
+    def test_a_small_equal_count_is_a_round_number(self):
+        rows = [r for r in SIGN_ROWS if "Round" in r["name"]]
+        assert pf.signs(_sign_record(rows)) == []
+
+    def test_a_footnote_names_a_person_by_title_and_surname_and_a_company_by_its_first_two_words(self):
+        html = SIGN_HTML.replace("Emergence Capital Partners LP and may", "Emergence Capital and may")
+        rows = [r for r in SIGN_ROWS if r["name"] in (EMERGENCE, SANTIAGO)]
+        assert [g["signs"] for g in pf.signs(_sign_record(rows, html))] == [[(EMERGENCE, SANTIAGO, "footnote")]]
+        # … and one word of a name names nobody
+        html = SIGN_HTML.replace("Emergence Capital Partners LP and may", "Emergence and may")
+        assert pf.signs(_sign_record(rows, html)) == []
+
+    def test_two_footnotes_each_naming_one_are_no_sign(self):
+        html = SIGN_HTML.replace("general partner of Emergence Capital Partners LP and may",
+                                 "general partner.</p><p>(7) Emergence Capital Partners LP may")
+        rows = [r for r in SIGN_ROWS if r["name"] in (EMERGENCE, SANTIAGO)]
+        assert pf.signs(_sign_record(rows, html)) == []
+
+    def test_rows_under_five_percent_and_other_classes_are_not_paired(self):
+        rows = [{**r, "stake_pct": 4.9} if r["name"] == TRUST_ROW else r for r in SIGN_ROWS[:2]]
+        assert pf.signs(_sign_record(rows)) == []
+        rows = [{**r, "share_class": "Class B"} if r["name"] == TRUST_ROW else {**r, "share_class": "Class A"}
+                for r in SIGN_ROWS[:2]]
+        assert pf.signs(_sign_record(rows)) == []
+
+    def test_a_row_the_tables_text_does_not_show_has_no_count(self):
+        rec = _sign_record(SIGN_ROWS[:2], tables="Somebody Else | 22,500,000 | 10.0%\n", notes="")
+        assert pf.signs(rec) == []
+
+    def test_a_class_over_100_is_asked_as_before_not_for_a_sign(self):
+        rec = _record()
+        assert pf.signs(rec) == [] and [g["trigger"] for g in pf.in_question(rec)] == ["over_100"]
+        both = _sign_record(SIGN_ROWS + ROWS, tables=pf.extract(SIGN_HTML)[0] + pf.extract(HTML)[0],
+                            notes=pf.extract(SIGN_HTML)[1])
+        assert [(g["share_class"], g["trigger"]) for g in pf.in_question(both)] == [("Class B", "over_100"), (None, "sign")]
+
+    def test_a_class_over_100_with_equal_counts_is_one_question_not_two(self):
+        rows = [{**SIGN_ROWS[0], "stake_pct": 60.0}, {**SIGN_ROWS[1], "stake_pct": 60.1}]
+        rec = _sign_record(rows)
+        assert pf.signs(rec) == [] and [g["trigger"] for g in pf.in_question(rec)] == ["over_100"]
+
+    def test_no_record_no_sign(self):
+        assert pf.signs(None) == [] and pf.in_question(None) == [] and pf.signs({"rows": SIGN_ROWS}) == []
+
+    def test_the_model_is_told_which_rows_and_why_with_the_prompt_for_a_sign(self, bucket, monkeypatch):
+        sent = []
+        reply = {"relations": [{"inner": TRUST_ROW, "outer": YUAN, "extent": "full", "basis": "stated",
+                                "quote": "Consists of shares held of record by the Yuan Family Trust, of which Mr. Yuan is trustee."}],
+                 "not_a_holder": [], "independent": False, "model": "claude-fable-5-2", "input_tokens": 4000, "output_tokens": 200}
+        monkeypatch.setattr(footnote_model, "ask", lambda case, model, prompt: sent.append((case, prompt)) or reply)
+        rec = _sign_record()
+        assert pf.ask("Zoom Communications Inc", rec)["relations"] == 1
+        [(case, prompt)] = sent
+        assert prompt == pf.SIGN_PROMPT and "more than 100 %" not in prompt and "The sign is a reason to look" in prompt
+        assert f"THE SIGNS:\n- {YUAN} / {TRUST_ROW}: the same share count\n- {EMERGENCE} / {SANTIAGO}: one footnote names both" in case
+        assert "- The Vanguard Group" not in case.split("=== OWNERSHIP TABLE")[0]
+        [a] = json.loads(bucket[pf.key_for(URL)])["answers"]
+        assert (a["trigger"], a["prompt"], a["signs"][0]) == ("sign", pf.SIGN_PROMPT_VERSION, [YUAN, TRUST_ROW, "count"])
+        [r] = pf.relations_for(rec)
+        assert (r["inner"], r["outer"], r["share_class"]) == (TRUST_ROW, YUAN, None)
+        assert pf.counted_in(rec, {TRUST_ROW: "t", YUAN: "p"})["t"]["counted_in"] == "p"
+        assert pf.ask("Zoom Communications Inc", rec) == {**dict.fromkeys(("asked", "relations", "rejected", "input_tokens", "output_tokens"), 0), "kept": 1}
+
+    def test_an_answer_to_the_other_question_is_not_in_force(self):
+        g = pf.signs(_sign_record())[0]
+        old = {"model": "claude-fable-5-2", "prompt": pf.PROMPT_VERSION, "share_class": None, "relations": []}
+        assert pf.answer_for(_sign_record(answers=[old]), g) is None              # asked when the class was "over 100"
+        # … whatever the two prompts' version counts happen to be
+        assert pf.answer_for(_sign_record(answers=[{**old, "prompt": pf.SIGN_PROMPT_VERSION}]), g) is None
+        assert pf.answer_for(_record(answers=[{**old, "share_class": "Class B", "trigger": "sign"}]), "Class B") is None
+        mine = {**old, "trigger": "sign", "prompt": pf.SIGN_PROMPT_VERSION}
+        assert pf.answer_for(_sign_record(answers=[mine]), g) == mine
+        assert pf.answer_for(_sign_record(answers=[{**mine, "prompt": pf.SIGN_PROMPT_VERSION + 1}]), g) is None
+        assert pf.answer_for(_record(answers=[{**mine, "share_class": "Class B"}]), "Class B") is None
+        assert pf.prompt_of(g) == (pf.SIGN_PROMPT_VERSION, pf.SIGN_PROMPT) and pf.prompt_of(_group()) == (pf.PROMPT_VERSION, pf.PROMPT)
+
+    def test_the_manual_pass_lists_them_apart_and_counts_their_tokens_with_their_prompt(self, monkeypatch):
+        monkeypatch.setattr(pf, "tables_in_graph", lambda: [{"id": "sec:1", "name": "Warner", "url": "w"},
+                                                            {"id": "sec:2", "name": "Zoom", "url": "z"},
+                                                            {"id": "sec:3", "name": "Plain", "url": "p"}])
+        records = {"w": _record(), "z": _sign_record(), "p": _sign_record(SIGN_ROWS[2:4])}
+        monkeypatch.setattr(pf, "_record_of", lambda url: records[url])
+        res = pf.read_tables(dry_run=True)
+        assert (res["tables"], res["over_100"], res["signs"], res["to_ask"]) == (3, 1, 1, 2)
+        assert res["lines"][1] == (f"Zoom — class not named: 4 rows, 59.8 %, a sign of overlap: {YUAN} / {TRUST_ROW} (same share count); "
+                                   f"{EMERGENCE} / {SANTIAGO} (one footnote names both) (no answer yet)")
+        g = pf.signs(records["z"])[0]
+        assert res["worst_case"] == (footnote_model.worst_case(pf.case_text("Warner", _group(), records["w"]))
+                                     + footnote_model.worst_case(pf.case_text("Zoom", g, records["z"]), pf.SIGN_PROMPT))
+        assert pf.read_tables(dry_run=True, limit=1)["signs"] == 0                # the limit counts both kinds
+        monkeypatch.setattr(pf, "tables_in_graph", lambda: [{"id": "sec:2", "name": "Zoom", "url": "z"},
+                                                            {"id": "sec:1", "name": "Warner", "url": "w"}])
+        res = pf.read_tables(dry_run=True, limit=1)
+        assert (res["signs"], res["over_100"]) == (1, 0)
 
 
 class TestTheCheck:

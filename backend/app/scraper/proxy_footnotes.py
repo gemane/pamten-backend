@@ -25,7 +25,13 @@ So a model reads the footnotes — behind three locks (the user, 2026-11-28):
 A relation is ``stated`` (a footnote says it outright) or ``inferred`` (the
 model joined a footnote with a matching number or percent) — the grade is
 stored and shown. The model is asked by `manage.py proxy-footnotes` only, for
-the tables one class of which adds up past 100 % (`over_100`).
+the tables one class of which adds up past 100 % (`over_100`) — and, since
+findings item 174, for a class UNDER 100 % two of whose rows show a sign of
+being one block (`signs`): the same share count on both, or one footnote that
+names both. A table at 60 % with one 10 % block on two rows was never read,
+and its total counted the block twice. Not every table: reading all of them
+is four times the tokens, more names sent to the model, and more chances of
+a wrong mark (`in_question`).
 
 What the answers DO: the table pass puts the relations in force on the
 holders' edges (`counted_in`, `sec_writer.mark_counted_in` — the `counted_in*`
@@ -105,6 +111,40 @@ holders at all (a "Total" line, "All directors and officers as a group") go \
 into not_a_holder. independent is true when you found no overlap at all among \
 the rows in question.
 """
+
+#: why a class of a table is asked about (`in_question`): its rows pass 100 %,
+#: or two of them show a sign of being one block. An answer records it.
+OVER_100, SIGN = "over_100", "sign"
+#: bump with every change of `SIGN_PROMPT` — its own count, so that a change
+#: here does not put the answers about the tables over 100 % out of force
+SIGN_PROMPT_VERSION = 1
+
+SIGN_PROMPT = PROMPT.replace(
+    """a short list "ROWS IN QUESTION" — holders \
+whose percentages of one share class add up to more than 100 %.
+
+Percentages can pass 100 % for two reasons:
+1. Overlap: the same shares are counted in two rows""",
+    """a short list "ROWS IN QUESTION" — holders \
+of one share class two or more of whose rows show a sign of reporting the \
+same shares: the same share count on both rows, or one footnote that names \
+both. The sign is a reason to look, not a finding.
+
+There are two possibilities:
+1. Overlap: the same shares are counted in two rows""").replace(
+    """2. No overlap: each row counts its own options or convertible securities in \
+its own denominator, or the rows belong to different classes. Then the rows \
+are independent and nothing is to report.""",
+    """2. No overlap: two holders happen to hold the same number of shares, or a \
+footnote names both for another reason (a shared address, a list of filers, \
+a definition). Then the rows are independent and nothing is to report.""")
+assert SIGN_PROMPT != PROMPT and "more than 100 %" not in SIGN_PROMPT and "happen to hold" in SIGN_PROMPT
+
+
+def prompt_of(group: dict) -> tuple[int, str]:
+    """(version, text) of the prompt a class in question is asked with."""
+    return (SIGN_PROMPT_VERSION, SIGN_PROMPT) if group.get("trigger") == SIGN else (PROMPT_VERSION, PROMPT)
+
 
 # ── which model may speak ─────────────────────────────────────────────────────
 
@@ -250,16 +290,141 @@ def over_100(rows: list[dict]) -> list[dict]:
     for cls, group in by_class.items():
         total = sum(r["stake_pct"] for r in group)
         if total > 100 and len(group) > 1:
-            out.append({"share_class": cls, "sum": round(total, 2),
+            out.append({"share_class": cls, "sum": round(total, 2), "trigger": OVER_100,
                         "rows": [(r["name"], r["stake_pct"]) for r in sorted(group, key=lambda r: -r["stake_pct"])]})
     return out
 
 
+#: a share count as a table prints it: at least four digits, grouped or not
+_COUNT_RE = re.compile(r"(?<![\w.,$%])(\d{1,3}(?:,\d{3})+|\d{4,})(?![\w%]|[.,]\d)")
+#: where a footnote starts in the text after the table: "(1)", "1.", "1)", "*", "†" at the start of a line
+_NOTE_START_RE = re.compile(r"(?m)^\s*(?:\(\s*\d{1,3}\s*\)|\d{1,3}\s*[.)]|[*†‡§]+)\s*")
+_TITLES = ("mr", "ms", "mrs", "dr", "messrs")
+_NAME_TAILS = frozenset("inc incorporated corp corporation co company llc lp llp ltd limited plc sa ag nv jr sr ii iii iv "
+                        "md phd esq trust".split())
+
+
+def _plain(text: str | None) -> str:
+    """Letters and digits, one space between: what two spellings of a name share."""
+    return " ".join(re.findall(r"[a-z0-9]+", (text or "").casefold().replace("'", "").replace("’", "")))
+
+
+def _count_of(names: list[str], lines: list[tuple[str, str]]) -> int | None:
+    """The share count of a holder's row in the table's text: the first count
+    on the line that starts with one of the holder's names. None when no line
+    does, or two lines disagree — a row we cannot find proves nothing."""
+    found: set[int] = set()
+    for name in names:
+        want = _plain(name)
+        if not want:
+            continue
+        for plain, raw in lines:
+            if plain == want or plain.startswith(want + " "):
+                cells = raw.split(" | ")[1:]
+                m = next((m for c in cells for m in [_COUNT_RE.search(c)] if m), None)
+                if m:
+                    found.add(int(m.group(1).replace(",", "")))
+    return found.pop() if len(found) == 1 else None
+
+
+def _mentions(row: dict) -> list[str]:
+    """How a footnote may name a holder: its name(s) as the row has them, "Mr.
+    / Ms. Surname" for a person, the first two words for a company — each as
+    plain words, at least two of them (one word, "Capital", names nobody)."""
+    from app.scraper.mapper import has_entity_suffix
+    out: list[str] = []
+    for name in row.get("names") or [row["name"]]:
+        words = _plain(name).split()
+        while len(words) > 1 and words[-1] in _NAME_TAILS:
+            words.pop()
+        if len(words) >= 2:
+            out.append(" ".join(words))
+        if has_entity_suffix(name):
+            if len(words) >= 2:
+                out.append(" ".join(words[:2]))
+        elif words and len(words[-1]) > 2:
+            out.extend(f"{t} {words[-1]}" for t in _TITLES)
+    return list(dict.fromkeys(out))
+
+
+def _footnotes(notes: str | None) -> list[str]:
+    """The text after the table cut into its footnotes, as plain words. Only
+    what stands behind a footnote mark: the sections after the last footnote
+    belong to the last one, so that one is cut at `_NOTE_MAX` characters."""
+    text = notes or ""
+    starts = [m.start() for m in _NOTE_START_RE.finditer(text)]
+    return [" " + _plain(text[a:b][:_NOTE_MAX]) + " " for a, b in zip(starts, starts[1:] + [len(text)])]
+
+
+#: the longest a single footnote is taken to be — the last one runs on into
+#: whatever section follows the table
+_NOTE_MAX = 2_500
+#: below this a matching count is a round number two holders may share by chance
+_COUNT_MIN = 10_000
+
+
+def signs(record: dict | None) -> list[dict]:
+    """The share classes of a table UNDER 100 % two of whose 5 % rows show a
+    sign of being one block (findings item 174):
+    [{"share_class", "sum", "trigger": "sign", "signs": [(row, row, kind)…],
+    "rows": [(name, percent), …]}] — the rows of the pairs, largest first.
+
+    * ``count``: both rows state the same share count (Zoom's founder and his
+      trust, Atlassian's two founders' vehicles);
+    * ``footnote``: one footnote names both rows.
+
+    The same PERCENT is no sign: Vanguard and BlackRock both at 5.8 % of
+    Lumentum is two holders. A class over 100 % is `over_100`'s."""
+    from app.scraper.sec_writer import TABLE_HOLDER_MIN_PCT, _shared_blocks
+    record = record or {}
+    rows = [{**r, "names": r.get("names") or [r["name"]]} for r in record.get("rows") or []
+            if (r.get("stake_pct") or 0) >= TABLE_HOLDER_MIN_PCT]
+    shared = _shared_blocks(rows)
+    over = {g["share_class"] for g in over_100(record.get("rows") or [])}
+    lines = [(_plain(raw.split(" | ")[0]), raw) for raw in (record.get("tables") or "").splitlines() if " | " in raw]
+    notes = _footnotes(record.get("notes"))
+    by_class: dict = {}
+    for r in rows:
+        if r["name"] not in shared and r.get("share_class") not in over:
+            by_class.setdefault(r.get("share_class"), []).append(r)
+    out = []
+    for cls, group in by_class.items():
+        counts = {r["name"]: _count_of(r["names"], lines) for r in group}
+        said = {r["name"]: _mentions(r) for r in group}
+        pairs = []
+        for i, a in enumerate(group):
+            for b in group[i + 1:]:
+                ca, cb = counts[a["name"]], counts[b["name"]]
+                if ca and ca == cb and ca >= _COUNT_MIN:
+                    pairs.append((a["name"], b["name"], "count"))
+                elif any(any(f" {x} " in n for x in said[a["name"]]) and any(f" {y} " in n for y in said[b["name"]])
+                         for n in notes):
+                    pairs.append((a["name"], b["name"], "footnote"))
+        if pairs:
+            named = {n for a, b, _ in pairs for n in (a, b)}
+            out.append({"share_class": cls, "sum": round(sum(r["stake_pct"] for r in group), 2), "trigger": SIGN,
+                        "signs": pairs,
+                        "rows": [(r["name"], r["stake_pct"]) for r in sorted(group, key=lambda r: -r["stake_pct"])
+                                 if r["name"] in named]})
+    return out
+
+
+def in_question(record: dict | None) -> list[dict]:
+    """Every class of a table a model is asked about: those over 100 %
+    (`over_100`), then those under it with a sign of overlap (`signs`)."""
+    return over_100((record or {}).get("rows") or []) + signs(record)
+
+
 def case_text(company: str, group: dict, record: dict) -> str:
     """What the model is given for one class of one table."""
+    why = ""
+    if group.get("trigger") == SIGN:
+        why = "\nTHE SIGNS:\n" + "\n".join(
+            f"- {a} / {b}: " + ("the same share count" if kind == "count" else "one footnote names both")
+            for a, b, kind in group.get("signs") or [])
     return (f"COMPANY: {company}\nSHARE CLASS IN QUESTION: {group.get('share_class') or 'not named'}\n"
             "ROWS IN QUESTION (holder, percent of the class):\n"
-            + "\n".join(f"- {name} : {pct}" for name, pct in group["rows"])
+            + "\n".join(f"- {name} : {pct}" for name, pct in group["rows"]) + why
             + "\n\n=== OWNERSHIP TABLE(S) AS TEXT ===\n" + record["tables"]
             + "\n=== TEXT AFTER THE TABLE (footnotes) ===\n" + record["notes"])
 
@@ -311,13 +476,28 @@ def check(answer: dict, group: dict, record: dict) -> tuple[list[dict], list[dic
 
 # ── asking, and what is used ──────────────────────────────────────────────────
 
-def answer_for(record: dict | None, share_class: str | None) -> dict | None:
+def _answers(record: dict | None, group: dict) -> list[dict]:
+    """The answers a record holds to the question `group` is: its class, its
+    trigger (an answer without one is from before item 174: over 100 %) and
+    the current version of that trigger's prompt."""
+    version, _ = prompt_of(group)
+    trigger = group.get("trigger") or OVER_100
+    return [a for a in (record or {}).get("answers") or []
+            if a.get("share_class") == group.get("share_class") and (a.get("trigger") or OVER_100) == trigger
+            and a.get("prompt") == version]
+
+
+def answer_for(record: dict | None, group: dict | str | None) -> dict | None:
     """The answer in force for one class of a table: of the answers to the
     CURRENT prompt by a model that meets the minimum, the most capable
-    model's, the newest of those. None when nobody qualified has been asked."""
+    model's, the newest of those. None when nobody qualified has been asked.
+    ``group``: the class in question (`in_question`); a bare class title
+    stands for that class over 100 %."""
+    if not isinstance(group, dict):
+        group = {"share_class": group, "trigger": OVER_100}
     best = None
-    for a in (record or {}).get("answers") or []:
-        if a.get("share_class") != share_class or a.get("prompt") != PROMPT_VERSION or not meets_minimum(a.get("model")):
+    for a in _answers(record, group):
+        if not meets_minimum(a.get("model")):
             continue
         rank = (model_rank(a["model"]), a.get("asked_at") or "")
         if best is None or rank >= best[0]:
@@ -326,10 +506,10 @@ def answer_for(record: dict | None, share_class: str | None) -> dict | None:
 
 
 def relations_for(record: dict | None) -> list[dict]:
-    """Every relation in force for a filing, over all its classes over 100 %."""
+    """Every relation in force for a filing, over all its classes in question."""
     out = []
-    for group in over_100((record or {}).get("rows") or []):
-        a = answer_for(record, group["share_class"])
+    for group in in_question(record):
+        a = answer_for(record, group)
         for r in (a or {}).get("relations") or []:
             out.append({**r, "share_class": group["share_class"], "model": a["model"], "url": record["url"]})
     return out
@@ -383,7 +563,7 @@ def counted_in(record: dict | None, holders: dict[str, str]) -> dict[str, dict]:
 
 
 def ask(company: str, record: dict, model: str | None = None, by: str = "operator", again: bool = False) -> dict:
-    """Ask the model about every class of the table over 100 % that has no
+    """Ask the model about every class of the table in question (`in_question`) that has no
     answer by this model to this prompt yet (``again``: ask anyway), check the
     answers and store them. Returns {"asked", "kept", "relations", "rejected",
     "input_tokens", "output_tokens"}. Raises `footnote_model.Unavailable` when
@@ -393,14 +573,16 @@ def ask(company: str, record: dict, model: str | None = None, by: str = "operato
     if not meets_minimum(model):
         raise footnote_model.Unavailable(f"{model} is below the minimum model {settings.FOOTNOTE_MIN_MODEL}")
     out = {"asked": 0, "kept": 0, "relations": 0, "rejected": 0, "input_tokens": 0, "output_tokens": 0}
-    for group in over_100(record.get("rows") or []):
-        have = [a for a in record.get("answers") or [] if a.get("share_class") == group["share_class"]
-                and a.get("prompt") == PROMPT_VERSION and a.get("model") == model]
+    for group in in_question(record):
+        version, prompt = prompt_of(group)
+        have = [a for a in _answers(record, group) if a.get("model") == model]
         if have and not again:
             out["kept"] += 1
             continue
         try:
-            reply = footnote_model.ask(case_text(company, group, record), model)
+            case = case_text(company, group, record)
+            # the table reader's own prompt is the model module's default
+            reply = footnote_model.ask(case, model, prompt) if group["trigger"] == SIGN else footnote_model.ask(case, model)
         except footnote_model.Unavailable:
             if out["asked"]:
                 save(record)        # the classes answered before this one were paid for
@@ -408,8 +590,10 @@ def ask(company: str, record: dict, model: str | None = None, by: str = "operato
         good, bad = check(reply, group, record)
         record.setdefault("answers", []).append({
             # the model asked for ranks the answer; the id the API reports is kept beside it
-            "model": model, "served_by": reply.get("model"), "prompt": PROMPT_VERSION, "by": by,
+            "model": model, "served_by": reply.get("model"), "prompt": version, "by": by,
             "asked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            # why the class was asked about, and for a sign the pairs that showed it
+            "trigger": group["trigger"], **({"signs": [list(x) for x in group["signs"]]} if group["trigger"] == SIGN else {}),
             "share_class": group["share_class"], "rows": [list(x) for x in group["rows"]],
             "relations": good, "rejected": bad,
             "not_a_holder": reply.get("not_a_holder") or [], "independent": bool(reply.get("independent")),
@@ -454,22 +638,23 @@ def _record_of(url: str) -> dict | None:
 def read_tables(company: str | None = None, limit: int | None = None, dry_run: bool = False,
                 model: str | None = None, again: bool = False) -> dict:
     """Ask the model about every table in the graph one class of which adds
-    up past 100 % and that has no answer yet. ``dry_run``: say what would be
+    up past 100 %, or shows a sign of overlap under it (`in_question`), and
+    that has no answer yet. ``dry_run``: say what would be
     asked, ask nobody. Stops at the first `Unavailable` — a missing key or a
     refused request will not get better at the next table, and a token limit
     (`footnote_model.OverBudget`) is there to be stopped at.
-    Returns {"tables", "over_100", "asked", "kept", "relations", "rejected",
+    Returns {"tables", "over_100", "signs" (tables asked about for a sign alone), "asked", "kept", "relations", "rejected",
     "input_tokens", "output_tokens", "to_ask", "worst_case", "stopped", "lines"} —
     ``to_ask``/``worst_case``: the requests still open when the pass looked, and
     the most tokens they can take (what a dry run is for)."""
     from app.scraper import footnote_model
-    out = {"tables": 0, "over_100": 0, "asked": 0, "kept": 0, "relations": 0, "rejected": 0,
+    out = {"tables": 0, "over_100": 0, "signs": 0, "asked": 0, "kept": 0, "relations": 0, "rejected": 0,
            "input_tokens": 0, "output_tokens": 0, "to_ask": 0, "worst_case": 0, "stopped": None, "lines": []}
     asked_model = model or settings.FOOTNOTE_MODEL
     for t in tables_in_graph():
         if company and company.casefold() not in (t["name"] or "").casefold() and company != t["id"]:
             continue
-        if limit and out["over_100"] >= limit:
+        if limit and out["over_100"] + out["signs"] >= limit:
             break
         out["tables"] += 1
         try:
@@ -477,18 +662,23 @@ def read_tables(company: str | None = None, limit: int | None = None, dry_run: b
         except Exception as exc:  # noqa: BLE001 - one filing that cannot be read
             out["lines"].append(f"{t['name']}: the filing could not be read ({exc})")
             continue
-        groups = over_100((record or {}).get("rows") or [])
+        groups = in_question(record)
         if not groups:
             continue
-        out["over_100"] += 1
+        out["over_100" if any(g["trigger"] == OVER_100 for g in groups) else "signs"] += 1
         for g in groups:
-            have = answer_for(record, g["share_class"])
+            have = answer_for(record, g)
+            why = (f"{g['sum']} %" if g["trigger"] == OVER_100 else
+                   f"{g['sum']} %, a sign of overlap: " + "; ".join(
+                       f"{a} / {b} ({'same share count' if kind == 'count' else 'one footnote names both'})"
+                       for a, b, kind in g["signs"]))
             out["lines"].append(f"{t['name']} — {g['share_class'] or 'class not named'}: {len(g['rows'])} rows, "
-                                f"{g['sum']} % ({'answered by ' + have['model'] if have else 'no answer yet'})")
-            if again or not any(a.get("share_class") == g["share_class"] and a.get("prompt") == PROMPT_VERSION
-                                and a.get("model") == asked_model for a in record.get("answers") or []):
+                                f"{why} ({'answered by ' + have['model'] if have else 'no answer yet'})")
+            if again or not any(a.get("model") == asked_model for a in _answers(record, g)):
                 out["to_ask"] += 1
-                out["worst_case"] += footnote_model.worst_case(case_text(t["name"] or t["id"], g, record))
+                version, prompt = prompt_of(g)
+                out["worst_case"] += footnote_model.worst_case(case_text(t["name"] or t["id"], g, record),
+                                                               prompt if g["trigger"] == SIGN else None)
         if dry_run:
             continue
         try:

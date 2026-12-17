@@ -274,3 +274,14 @@ a file to point at.
       agreement counts, ask whether a disagreement was possible: bound the width of what
       each side allows by the difference the check is meant to detect.
 
+- [ ] **A check that fires only on an impossible result misses every wrong result that is
+      possible.**
+      The footnote reader was asked only about ownership tables adding up past 100 %:
+      the total could not be right, so somebody had to look. A table at 60 % with one
+      10 % block listed on two rows is just as wrong and nobody looked (findings item
+      174). When the trigger is "the sum cannot be", ask what the same defect looks like
+      where the sum can be, and find a sign of the defect itself — here the same share
+      count on two rows, or one footnote naming both. Measure the signs on the stored
+      records before choosing them: the same percent looked like a sign and was
+      coincidence.
+
