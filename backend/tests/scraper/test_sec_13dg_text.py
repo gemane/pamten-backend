@@ -1547,6 +1547,11 @@ class TestTheRowsOwnValue:
         ("less than 5%", 5.0),            # no value opens the cell: the first percentage inside it
         ("Approximately 6.1%", 6.1),
         ("6.1 percent", 6.1),
+        ("4. 95 % ---------------", 4.95),   # Mirae on Baidu 0001171520-09-000115: typed apart — stored as 95 %
+        ("0. 5%", 0.5),
+        ("11. 5 %", 5.0),                 # … never behind the row's own number: row 11 states 5 %
+        ("13. 5 %", 5.0),
+        ("11. 5.2%", 5.2),
     ])
     def test_the_value_that_opens_the_cell_is_the_rows(self, written, read):
         assert sec_13dg_text._parse_percent_from_text(self.ROW + written + self.NEXT) == read
