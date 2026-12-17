@@ -40,6 +40,47 @@ from contextlib import contextmanager  # noqa: E402
 from unittest.mock import patch  # noqa: E402
 
 
+def import_the_app() -> list[str]:
+    """Import every module of `app` before the first test (findings item 293).
+
+    Most modules bind what they use when they are imported (`from
+    app.db.arcadedb import run_sql`). A module imported for the FIRST time
+    inside a test's `patch("app.db.arcadedb.run_sql")` binds the stub, and
+    keeps it when the patch ends: `maintenance` did, in the securities bridge's
+    tests, and the integration tests that ran after them in one process asked
+    the stub instead of the database. Which test imports a module first
+    depends on the files run and their order — so none does: the app is whole
+    before any patch exists."""
+    import importlib
+    import pkgutil
+
+    import app
+    names = [m.name for m in pkgutil.walk_packages(app.__path__, "app.")]
+    for name in names:
+        importlib.import_module(name)
+    return names
+
+
+APP_MODULES = import_the_app()
+
+
+def stubs_left_in(modules) -> list[str]:
+    """The module-level names of `modules` that are a mock — what a patch that
+    was never undone, or a module first imported under one, leaves behind."""
+    from unittest.mock import NonCallableMock
+    return sorted(f"{mod.__name__}.{name}" for mod in modules
+                  for name, value in list(vars(mod).items()) if isinstance(value, NonCallableMock))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_stub_outlives_the_run():
+    """After the last test no module of the app holds a mock (item 293)."""
+    yield
+    import sys
+    left = stubs_left_in([m for n, m in list(sys.modules.items()) if n == "app" or n.startswith("app.")])
+    assert not left, f"a test's stub is still bound in the app after the run: {left}"
+
+
 @pytest.fixture(autouse=True)
 def scraper_env(monkeypatch):
     """Re-apply test env vars per-test so individual tests can override them."""

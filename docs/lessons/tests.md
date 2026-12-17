@@ -112,3 +112,17 @@ a file to point at.
       `app.scraper.sec_writer._upsert_owns_sec`. When moving patch targets, prove they
       still bite — disable the call on the old and the new tree and compare the number
       of failing tests (11 and 11, 8 and 8 for the two write calls checked).
+
+- [ ] **A module imported for the first time under a patch keeps the stub.**
+      `maintenance.py` binds `run_sql` when it is imported. The securities bridge's unit
+      tests patched `app.db.arcadedb.run_sql` and, inside the patch, ran code that
+      imports `maintenance` — for the first time in that process when the file ran
+      alone. The module bound the stub and kept it after the patch ended; four
+      integration tests run after it in the same process asked the stub, not the
+      database (findings item 293). The whole suite passed, because another test
+      imported the module first: the result hung on the order of files. `tests/conftest.py`
+      now imports every module of the app before the first test (`import_the_app`) and
+      fails the run when a module still holds a mock at its end
+      (`no_stub_outlives_the_run`). When a test passes alone and fails in company, or the
+      reverse, look at what was imported, and when, before looking at the data.
+
