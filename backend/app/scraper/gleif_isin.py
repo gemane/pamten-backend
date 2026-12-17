@@ -37,8 +37,11 @@ no LEI:
 - the node's own CUSIP maps to nothing → the other securities its holders'
   13D/G covers state are asked (`_other_covers`, findings item 228): a company
   that changed its security keeps the first one read, which GLEIF's file no
-  longer maps. Taken only when they name ONE LEI whose record carries the
-  registrant's own name (`_names_the_registrant`) — else reported.
+  longer maps. Taken only when they name ONE LEI — else reported;
+- whatever security named it, the LEI's record must be the registrant's by
+  name (`_names_the_registrant`, findings items 228 and 240): GLEIF's file
+  maps a listed parent's share to its operating subsidiary (Wendy's Co →
+  WENDY'S INTERNATIONAL, LLC) — else a contradiction, reported.
 
 A node that already holds an LEI is only checked: the same LEI is confirmed, a
 different one reported. Nothing is written in a dry run. Manual command first
@@ -229,6 +232,7 @@ def plan(mapping: MappingFile, kept_separate: set | None = None) -> Plan:
     from app.scraper.maintenance import _not_duplicate_pairs, one_owns_the_other
     kept_separate = _not_duplicate_pairs() if kept_separate is None else kept_separate
     nodes = _nodes_with_cusips()
+    _RECORDS.clear()                    # this run's records only
     # the other securities a registrant's holders state, for a node without an
     # LEI — asked only where its own CUSIP maps to nothing (findings item 228)
     others = _other_covers([n for n in nodes if not n.get("lei_id") and n.get("sec_cik")])
@@ -254,9 +258,12 @@ def plan(mapping: MappingFile, kept_separate: set | None = None) -> Plan:
         row["lei"] = lei
         row["isin"] = sorted(i for i, ls in found.items() if lei in ls)[0]
         if widened:
-            # not the node's own CUSIP but one its holders state: the security
-            # alone is not enough (Sirius XM, Core Scientific — see the veto)
+            # not the node's own CUSIP but one its holders state
             row["through"] = "a holder's cover"
+        if n.get("sec_cik") and n.get("lei_id") != lei:
+            # the security alone is not enough, the node's own included: the
+            # record must be the registrant's by name (Sirius XM, Core
+            # Scientific, Wendy's — `_names_the_registrant`, items 228, 240)
             if (why := _names_the_registrant(lei, n["sec_cik"])):
                 out.contradictions.append({**row, "why": why})
                 continue
@@ -330,6 +337,13 @@ def _other_covers(nodes: list[dict]) -> dict[str, list[str]]:
 _FORM_SPELLINGS = {"corporation": "corp", "company": "co", "incorporated": "inc", "limited": "ltd"}
 
 
+#: EDGAR writes a filer's state behind the form without its slashes ("RENT A
+#: CENTER INC DE") — read only there, so "Bank of DE" keeps its word
+_US_STATES = frozenset("al ak az ar ca co ct de dc fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj "
+                       "nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy".split())
+_BEFORE_A_STATE = frozenset({"inc", "corp", "co", "ltd", "llc", "lp", "plc"})
+
+
 def _registered_key(name: str | None) -> str:
     """A registered name for an exact comparison across two registers. Aside:
     EDGAR's tag, case, accents, punctuation, a leading article, the spelling of
@@ -337,6 +351,9 @@ def _registered_key(name: str | None) -> str:
     GROUP, INC." to "PRICE T ROWE GROUP INC", "Domino's" to "DOMINOS", "L.P."
     to "LP". Not `normalize_entity_name`, which drops the form and "Holdings"
     — the very words that tell a parent from the subsidiary it was renamed to.
+    Also aside, as EDGAR's own additions: a state behind the form ("RENT A
+    CENTER INC DE") and the "ET AL" of a filer that files for a group ("GAMCO
+    INVESTORS, INC. ET AL") — findings item 240.
 
     Measured on the 608 links dev's nodes hold by their own CUSIP: 49 names
     differed before the spellings above were set aside, about half of them by
@@ -351,6 +368,10 @@ def _registered_key(name: str | None) -> str:
     words = [_FORM_SPELLINGS.get(w, w) for w in re.findall(r"[a-z0-9]+", bare)]
     if words[:1] == ["the"]:
         words = words[1:]
+    if words[-2:] == ["et", "al"] and len(words) > 2:
+        words = words[:-2]
+    if len(words) > 2 and words[-1] in _US_STATES and words[-2] in _BEFORE_A_STATE:
+        words = words[:-1]
     out: list[str] = []
     for w in words:                      # "l p" is "lp", "s a" is "sa", "c r" is "cr"
         if len(w) == 1 and out and out[-1].startswith("\0"):
@@ -360,32 +381,97 @@ def _registered_key(name: str | None) -> str:
     return " ".join(sorted(w.lstrip("\0") for w in out))
 
 
+#: what others file ABOUT a registrant — a holder's statement, an insider's
+#: form, a bidder's offer — and EDGAR lists among its filings all the same
+_FILED_BY_OTHERS = re.compile(r"^(?:SC 13[DG]|SCHEDULE 13[DG]|SC TO-T|SC14D1|144|[345])(?:/A)?$", re.IGNORECASE)
+
+#: GLEIF's records read in this run, by LEI: the name check reads the record
+#: the attach then writes from
+_RECORDS: dict[str, dict | None] = {}
+
+
+def _gleif_record(lei: str) -> dict | None:
+    """GLEIF's record of ``lei`` (golden-copy shape), asked once per run; None
+    when GLEIF does not know it. A failure to ask raises and is not kept."""
+    from app.scraper.register_pointer import fetch_gleif_record
+    if lei not in _RECORDS:
+        _RECORDS[lei] = fetch_gleif_record(lei)
+    return _RECORDS[lei]
+
+
+def _own_last_filed(sub: dict) -> tuple[str, str] | None:
+    """(day, form) of the newest filing the registrant made ITSELF. EDGAR's
+    list of a company's filings also holds what others filed about it:
+    Splunk's own last filing is the Form 15 of 2024-03-28, the newest row a
+    holder's SC 13G/A of 2024-11-12."""
+    recent = (sub.get("filings") or {}).get("recent") or {}
+    own = [(str(d)[:10], f) for f, d in zip(recent.get("form") or [], recent.get("filingDate") or [])
+           if d and f and not _FILED_BY_OTHERS.match(f.strip())]
+    return max(own) if own else None
+
+
 def _names_the_registrant(lei: str, cik: str) -> str | None:
     """Why GLEIF's record ``lei`` is NOT taken as the registrant ``cik`` on
-    the word of a security its holders state; None when it is (item 228).
+    the word of a security; None when it is (findings items 228 and 240).
 
-    The record must carry a name the registrant has or had on EDGAR as its
-    CURRENT legal name. GLEIF's file maps a security to the record that once
-    was the listed company and has since been renamed to its subsidiary:
-    Sirius XM's newest CUSIP to "SIRIUS XM INC." (previously "Sirius XM
-    Holdings Inc."), Core Scientific's old one to "CORE SCIENTIFIC OPERATING
-    COMPANY" (previously "Core Scientific, Inc."). Neither the age of the
-    security nor the record's status tells them apart — six of dev's 19 good
-    links are lapsed records too; the current name does. A register that
-    cannot be asked proves nothing: reported, asked again next run."""
+    GLEIF's file maps a security to a record, and the record is not always
+    the listed company's:
+
+    - it maps the listed parent's share to its operating subsidiary — Wendy's
+      Co to "WENDY'S INTERNATIONAL, LLC", Mid Penn Bancorp to "Mid Penn Bank",
+      MDU Resources to "MONTANA-DAKOTA UTILITIES CO." (item 240);
+    - the record once was the listed company and has been renamed to its
+      subsidiary when a new parent took the name: Sirius XM's newest CUSIP to
+      "SIRIUS XM INC." (previously "Sirius XM Holdings Inc."), Core
+      Scientific's old one to "CORE SCIENTIFIC OPERATING COMPANY" (item 228).
+
+    So the record must carry, as a CURRENT legal name, a name the registrant
+    has or had on EDGAR. Neither the age of the security nor the record's
+    status tells them apart — six of dev's 19 good links are lapsed records
+    too; the name does.
+
+    One more record is the registrant's: the company itself, renamed AFTER it
+    stopped filing. Splunk Inc. filed its Form 15 on 2024-03-28 and became
+    "SPLUNK LLC" on 2024-09-23; Just Eat Takeaway.com N.V. left EDGAR in 2023
+    and is a B.V. since 2025-11-28. Its PREVIOUS name is the registrant's, and
+    the rename — GLEIF's dated CHANGE_LEGAL_NAME event — is not older than the
+    registrant's own last filing (`_own_last_filed`). Sirius XM Holdings files
+    on, years after the record lost its name: another entity. A rename GLEIF
+    does not date proves nothing (its last update moves with every renewal).
+
+    A register that cannot be asked proves nothing either: reported, asked
+    again next run."""
     from app.scraper import sec_client
-    from app.scraper.register_pointer import _record_legal_names
+    from app.scraper.gleif_lei_cdf import _name_change_day, _other_names
     try:
         sub = sec_client._submissions(cik)
     except Exception as exc:  # noqa: BLE001 — reported in the plan, the run goes on
         return f"EDGAR's names for CIK {cik} could not be read ({type(exc).__name__})"
     ours = {_registered_key(n) for n in [sub.get("name"), *[f.get("name") for f in sub.get("formerNames") or []]]} - {""}
-    theirs = _record_legal_names(lei)
-    if not theirs:
+    try:
+        rec = _gleif_record(lei)
+    except Exception as exc:  # noqa: BLE001 — reported in the plan, the run goes on
+        log.warning("GLEIF record %s unreadable for the name check: %s", lei, exc)
+        return f"GLEIF's record {lei} could not be read ({type(exc).__name__})"
+    if rec is None:
+        return f"GLEIF does not know the LEI {lei}"
+    entity = rec.get("Entity") or {}
+    legal = (entity.get("LegalName") or {}).get("$")
+    if not legal:
         return f"GLEIF's record {lei} could not be read"
-    if ours & {_registered_key(n) for n in theirs}:
+    current, previous, _trading = _other_names(entity, legal)
+    if ours & {_registered_key(n) for n in [legal, *current]}:
         return None
-    return (f"GLEIF's record {lei} is named {theirs[0]!r}, no name CIK {cik} has or had on EDGAR "
+    if ours & {_registered_key(n) for n in previous}:
+        renamed, own = _name_change_day(entity), _own_last_filed(sub)
+        if renamed and (own is None or own[0] <= renamed):
+            return None                     # the company itself, renamed after it left EDGAR
+        if renamed:
+            return (f"GLEIF's record {lei} was renamed {legal!r} on {renamed} and CIK {cik} filed its own "
+                    f"{own[1]} on {own[0]}, after it — another entity bears the registrant's name now")
+        return (f"GLEIF's record {lei} is named {legal!r} now and bore the registrant's name before, "
+                "GLEIF does not say until when — a record renamed to a subsidiary?")
+    return (f"GLEIF's record {lei} is named {legal!r}, no name CIK {cik} has or had on EDGAR "
             "— a record renamed to a subsidiary?")
 
 
@@ -517,7 +603,7 @@ def apply(p: Plan, kept_separate: set | None = None) -> dict:
             done["skipped"].append({**row, "why": f"CIK {other} holds LEI {row['lei']} now"})
             continue
         # GLEIF's record first, written on its own (no name join: the ISIN decides)
-        if not write_from_gleif(row["lei"], by_name=False):
+        if not write_from_gleif(row["lei"], by_name=False, record=_RECORDS.get(row["lei"])):
             done["skipped"].append({**row, "why": "GLEIF does not know the LEI"})
             continue
         if not _stamp(row["id"], row["lei"], _evidence(row, p.file)):

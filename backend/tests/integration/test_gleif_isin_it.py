@@ -24,11 +24,15 @@ def mapping(tmp_path):
     return gi.local_file(str(path))
 
 
-def _gleif_record(lei, name):
+def _gleif_record(lei, name, previous=(), renamed=None):
     from app.scraper.register_pointer import golden_copy_record
     return golden_copy_record({
         "lei": lei,
         "entity": {"legalName": {"name": name}, "jurisdiction": "US-DE", "status": "ACTIVE",
+                   "otherNames": [{"name": n, "type": "PREVIOUS_LEGAL_NAME"} for n in previous],
+                   "eventGroups": [{"groupType": "STANDALONE", "events": [
+                       {"type": "CHANGE_LEGAL_NAME", "status": "COMPLETED", "effectiveDate": f"{renamed}T00:00:00Z"}]}]
+                   if renamed else [],
                    "legalAddress": {"addressLines": ["1221 Avenue of the Americas"], "city": "New York",
                                     "country": "US", "postalCode": "10020", "region": "US-NY"},
                    "registeredAt": {"id": "RA000602"}, "registeredAs": "7718237",
@@ -42,7 +46,9 @@ def _gleif():
     with patch("app.scraper.register_pointer._gleif_enabled", return_value=True), \
          patch("app.scraper.register_pointer.fetch_gleif_record",
                side_effect=lambda lei: _gleif_record(lei, "SIRIUS XM INC.") if lei == LEI else None), \
-         patch("app.scraper.maintenance._sec_lei_check_enabled", return_value=False):
+         patch("app.scraper.maintenance._sec_lei_check_enabled", return_value=False), \
+         patch("app.scraper.sec_client._submissions",        # the record is the registrant's by name (item 240)
+               return_value={"name": "Sirius XM Inc", "formerNames": []}):
         yield
 
 
@@ -98,8 +104,9 @@ def test_an_lei_gleif_does_not_know_writes_nothing(it_db, tmp_path):
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("lei-isin.csv", f"LEI,ISIN\n{other},{ISIN}\n")
     _filer(it_db)
-    done = gi.apply(gi.plan(gi.local_file(str(path))))
-    assert done["skipped"][0]["why"] == "GLEIF does not know the LEI"
+    p = gi.plan(gi.local_file(str(path)))
+    assert p.attaches == [] and [c["why"] for c in p.contradictions] == [f"GLEIF does not know the LEI {other}"]
+    assert gi.apply(p) == {"joined": [], "attached": [], "skipped": []}
     [n] = _nodes()
     assert n["id"] == f"sec:{CIK}" and n.get("lei_id") is None
 
@@ -283,6 +290,53 @@ def test_a_record_renamed_to_the_subsidiary_is_not_linked(it_db, mapping):
         p = gi.plan(mapping)
         assert p.attaches == [] and "is named 'SIRIUS XM INC.'" in p.contradictions[0]["why"]
         assert gi.apply(p) == {"joined": [], "attached": [], "skipped": []}
+    assert {n["id"]: n["lei_id"] for n in _nodes()}[f"sec:{CIK}"] is None
+
+
+def test_a_parents_own_share_mapped_to_its_subsidiary_is_not_linked(it_db, mapping):
+    """Findings item 240: GLEIF's file maps the listed parent's share to its
+    operating subsidiary (Wendy's Co → WENDY'S INTERNATIONAL, LLC). The node's
+    own CUSIP is no proof: nothing is attached, and nothing joined when the
+    subsidiary's node stands on the graph."""
+    _filer(it_db, name="Wendys Co")
+    with _edgar("Wendy's Co", former=["WENDY'S/ARBY'S GROUP, INC."]):
+        p = gi.plan(mapping)
+        assert p.attaches == [] and "is named 'SIRIUS XM INC.'" in p.contradictions[0]["why"]
+        assert gi.apply(p) == {"joined": [], "attached": [], "skipped": []}
+        _gleif_node(it_db)
+        p = gi.plan(mapping)
+        assert p.joins == [] and len(p.contradictions) == 1
+    assert {n["id"]: n["lei_id"] for n in _nodes()}[f"sec:{CIK}"] is None
+
+
+def test_a_company_renamed_after_it_left_edgar_is_linked(it_db, mapping):
+    """The record bears the registrant's name as a PREVIOUS one and was renamed
+    after the registrant's own last filing (Splunk Inc. → SPLUNK LLC): the same
+    company. GLEIF is asked for the record once — the attach writes from it."""
+    _filer(it_db, name="SPLUNK INC")
+    edgar = {"name": "SPLUNK INC", "formerNames": [],
+             "filings": {"recent": {"form": ["SC 13G/A", "15-12G"], "filingDate": ["2024-11-12", "2024-03-28"]}}}
+    record = _gleif_record(LEI, "SPLUNK LLC", previous=["SPLUNK INC."], renamed="2024-09-23")
+    with patch("app.scraper.sec_client._submissions", return_value=edgar), \
+         patch("app.scraper.register_pointer.fetch_gleif_record", return_value=record) as fetch:
+        p = gi.plan(mapping)
+        assert [a["lei"] for a in p.attaches] == [LEI]
+        done = gi.apply(p)
+    fetch.assert_called_once_with(LEI)
+    assert [x["id"] for x in done["attached"]] == [f"sec:{CIK}"]
+    linked = {n["id"]: n for n in _nodes()}[f"lei:{LEI}"]
+    assert (linked["sec_cik"], linked["lei_source"]) == (CIK, f"isin:{ISIN}@2026-11-06")
+
+
+def test_a_registrant_filing_on_under_the_name_the_record_lost_is_not_linked(it_db, mapping):
+    _filer(it_db)
+    edgar = {"name": "SIRIUS XM HOLDINGS INC.", "formerNames": [],
+             "filings": {"recent": {"form": ["4", "10-Q"], "filingDate": ["2026-12-09", "2026-10-30"]}}}
+    record = _gleif_record(LEI, "SIRIUS XM INC.", previous=["Sirius XM Holdings Inc."], renamed="2024-09-09")
+    with patch("app.scraper.sec_client._submissions", return_value=edgar), \
+         patch("app.scraper.register_pointer.fetch_gleif_record", return_value=record):
+        p = gi.plan(mapping)
+        assert p.attaches == [] and "its own 10-Q on 2026-10-30, after it" in p.contradictions[0]["why"]
     assert {n["id"]: n["lei_id"] for n in _nodes()}[f"sec:{CIK}"] is None
 
 

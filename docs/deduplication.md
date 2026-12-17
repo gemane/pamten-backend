@@ -2022,13 +2022,66 @@ reported.
   accents, punctuation, the order of the words and the spelling of a legal form aside
   (`_registered_key`: EDGAR writes "PRICE T ROWE GROUP INC", "DOMINOS PIZZA INC",
   "ONEOK Partners LP"), "Holdings" kept: it is what tells the parent from the subsidiary.
-- The check errs towards refusing. Replayed over the 608 links dev's nodes hold by
-  their own CUSIP (where it is NOT applied), it would refuse 32: subsidiaries' records
-  (Wendy's International, LLC; Mid Penn Bank; Splunk LLC — findings item 240), and good
-  links it cannot read — a name GLEIF holds in another script (Konami) or without its
-  form (ANHEUSER-BUSCH INBEV, NANOBIOTIX), one EDGAR translated (Fomento Económico
-  Mexicano as "MEXICAN ECONOMIC DEVELOPMENT INC"). A refused good link costs the link,
-  never a wrong one; none of the 19 is refused.
+- The check errs towards refusing: a refused good link costs the link, never a wrong one.
+
+**The node's own security is no proof either** (findings item 240, 2026-12-17).
+
+- Until then the name check was asked only for a security the node does not carry
+  itself. Replayed over the links dev's nodes hold by their OWN CUSIP, it found GLEIF's
+  file mapping a listed parent's share to its operating subsidiary:
+
+  | Registrant | GLEIF's record for its share |
+  |---|---|
+  | Wendy's Co | WENDY'S INTERNATIONAL, LLC (whose GLEIF parent is THE WENDY'S COMPANY) |
+  | Mid Penn Bancorp, Inc. | Mid Penn Bank |
+  | ServisFirst Bancshares | ServisFirst Bank |
+  | City National Corp | City National Bank |
+  | Otter Tail Corp | Otter Tail Power Company |
+  | MDU Resources Group | MONTANA-DAKOTA UTILITIES CO. |
+  | Cogent Communications Holdings | COGENT COMMUNICATIONS GROUP, LLC |
+
+  The parent's node carried its subsidiary's LEI and name. For five of them GLEIF holds
+  no record of the parent at all.
+- The check is now asked for **every link the bridge would write** (`plan`: a node with
+  a CIK that does not hold the LEI yet); a refusal is a contradiction, reported.
+- **A date tells a renamed company from a renamed record.** A record that bears the
+  registrant's name only as a PREVIOUS one is either the company itself, renamed after
+  it left EDGAR, or the old company turned subsidiary when a new parent took its name:
+
+  | Registrant | its own last filing | GLEIF's record renamed | |
+  |---|---|---|---|
+  | SPLUNK INC | 15-12G, 2024-03-28 | SPLUNK LLC, 2024-09-23 | the same company: linked |
+  | Just Eat Takeaway.com N.V. | 2023-06-12 | … B.V., 2025-11-28 | linked |
+  | Sirius XM Holdings Inc. | files on | SIRIUS XM INC. | another entity: refused |
+
+  The rename is GLEIF's dated CHANGE_LEGAL_NAME event (`gleif_lei_cdf._name_change_day`);
+  the link is taken when the registrant's own last filing is not after it.
+  - The registrant's **own** filings (`_own_last_filed`): EDGAR lists under a company
+    what others file about it too. Splunk's newest row is a holder's SC 13G/A of
+    2024-11-12, seven weeks after the rename. Statements of holders, insiders' forms,
+    Form 144 and a bidder's offer are left out.
+  - A rename GLEIF does not date proves nothing — its last update moves with every
+    renewal — and is refused (GW Pharmaceuticals plc → LIMITED, Shaw Group → CB&I Group).
+- Two of EDGAR's own additions to a name are set aside (`_registered_key`): the state
+  behind the form ("RENT A CENTER INC DE", read only behind a form) and the "ET AL" of a
+  filer that files for a group ("GAMCO INVESTORS, INC. ET AL").
+- The record the check read is the one an attach writes from (`_RECORDS`,
+  `write_from_gleif(record=)`): GLEIF is asked once per link, as before. EDGAR is asked
+  for one filer record per link more — about 550 in a rebuild.
+- Guard on dev (556 links by a security, develop's check against this one): **21 would
+  not be written in a rebuild.**
+  - 12 wrong ones: the seven above, SLM Corp → NAVIENT CORPORATION, Chord Energy (once
+    Oasis) → WHITING PETROLEUM, Office Properties Income Trust → Select Income REIT, USA
+    Rare Earth → TEXAS MINERAL RESOURCES, Cover-All Technologies → MAJESCO.
+  - 9 that are right or cannot be told: GW Pharmaceuticals and Shaw Group (undated
+    renames), Texas Pacific Land Corp (the Trust it succeeded), Corebridge ("Mountain
+    Holding, Inc."), Infinity Natural Resources ("INR NewCo, Inc."), Angel Oak (GLEIF's
+    older name), Nanobiotix (GLEIF gives no form and its code no abbreviation), and two
+    EDGAR translated: Fomento Económico Mexicano as "MEXICAN ECONOMIC DEVELOPMENT INC",
+    Telefonaktiebolaget LM Ericsson as "ERICSSON LM TELEPHONE CO".
+  - 8 the plain name check refused and this one links: Splunk, Just Eat Takeaway,
+    CommerceHub (→ Rithum), Chaparral Energy (→ Canvas), AveXis, Nuveen Quality Municipal
+    Income Fund by the date; Upbound and GAMCO by the spelling. None newly refused.
 - A refusal is reported as a contradiction, never written. A register that cannot be
   asked proves nothing: reported, asked again at the next run.
 - It needs EDGAR (the registrant's names): the rebuild's finishing step runs the bridge
