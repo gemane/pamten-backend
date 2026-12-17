@@ -154,8 +154,8 @@ class TestTheWholeDatabase:
                          "sec_cik": "0000217410"},
                         {"id": "sec:0000320193", "name": "Apple Inc.", "name_normalized": "apple",
                          "sec_cik": "0000320193"}]
-            if "CONTAINSTEXT" in q:
-                return []                               # no partner by another name
+            if "CONTAINSTEXT" in q or "name_normalized >= :a" in q:
+                return []                               # no partner by another name or a form written out
             assert params == {"nn": "unilever"} or params == {"nn": "apple"}
             return [members()[0]] if params["nn"] == "unilever" else []
         with patch.object(maintenance, "run_sql", side_effect=sql), \
@@ -184,36 +184,61 @@ class TestTheWholeDatabase:
             maintenance.bridge_sec_lei_pairs(set())
         assert [m["id"] for m in seen[0]] == ["sec:0001293451", "lei:254900N4SLUMW4XUYY11"]
 
-    def test_a_partner_whose_name_writes_the_form_out(self, flags_on):
-        # findings item 267: EDGAR's "INVESTOR AB", GLEIF's "Investor Aktiebolag" (ELF XJHM)
-        asked = []
-
+    @staticmethod
+    def _form_sql(filers, nodes, ranges):
         def sql(q, params=None):
             if "sec_cik IS NOT NULL AND lei_id IS NULL" in q:
-                return [{"id": "sec:0000889232", "name": "INVESTOR AB", "name_normalized": "investor ab",
-                         "sec_cik": "0000889232"}]
-            if "legal_form_code = :code" in q:
-                asked.append((params["nn"], params["code"]))
-                return [{"id": "lei:549300VEBQPHRZBKUX38", "name": "Investor Aktiebolag",
-                         "lei_id": "549300VEBQPHRZBKUX38", "sec_cik": None}] if params["code"] == "XJHM" else []
+                return filers
+            if "name_normalized >= :a" in q:
+                ranges.append((params["a"], params["b"]))
+                return [dict(n) for n in nodes if params["a"] <= n["name_normalized"] < params["b"]]
             return []
-        seen = []
-        with patch.object(maintenance, "run_sql", side_effect=sql), \
+        return sql
+
+    @pytest.mark.parametrize("edgar, key, gleif, gleif_key, code", [
+        # findings item 267: the key keeps a Swedish "ab"
+        ("INVESTOR AB", "investor ab", "Investor Aktiebolag", "investor aktiebolag", "XJHM"),
+        # findings item 292: the key drops "gmbh", "ag" — the form is read off the name as written
+        ("Robert Bosch GmbH", "robert bosch", "Robert Bosch Gesellschaft mit beschränkter Haftung",
+         "robert bosch gesellschaft mit beschrankter haftung", "2HBR"),
+        ("MUSTER AG", "muster", "Muster Aktiengesellschaft", "muster aktiengesellschaft", "6QQB"),
+        ("Muster, A.G.", "muster", "Muster Aktiengesellschaft", "muster aktiengesellschaft", "6QQB"),
+    ])
+    def test_a_partner_whose_name_writes_the_form_out(self, flags_on, edgar, key, gleif, gleif_key, code):
+        filers = [{"id": "sec:1", "name": edgar, "name_normalized": key, "sec_cik": "1"}]
+        nodes = [{"id": "lei:A", "name": gleif, "lei_id": "A", "sec_cik": None, "name_normalized": gleif_key,
+                  "legal_form_code": code},
+                 # the same words under a code the abbreviation does not stand for
+                 {"id": "lei:B", "name": gleif, "lei_id": "B", "sec_cik": None, "name_normalized": gleif_key,
+                  "legal_form_code": "XTIQ"},
+                 # a longer name that only begins alike
+                 {"id": "lei:C", "name": gleif.replace(" ", " Holding ", 1), "lei_id": "C", "sec_cik": None,
+                  "name_normalized": gleif_key.replace(" ", " holding ", 1), "legal_form_code": code}]
+        seen, ranges = [], []
+        with patch.object(maintenance, "run_sql", side_effect=self._form_sql(filers, nodes, ranges)), \
              patch.object(maintenance, "_bridge_sec_lei", side_effect=lambda m, k: seen.append(m) or []):
             maintenance.bridge_sec_lei_pairs(set())
-        assert ("investor aktiebolag", "XJHM") in asked
-        assert [m["id"] for m in seen[0]] == ["sec:0000889232", "lei:549300VEBQPHRZBKUX38"]
+        [(low, high)] = ranges                                     # one lookup, whatever the forms
+        assert low.endswith(" ") and high == low[:-1] + "!"        # the keys that begin with the name, no others
+        assert [m["id"] for m in seen[0]] == ["sec:1", "lei:A"]
+        assert set(seen[0][1]) == {"id", "name", "lei_id", "sec_cik"}
 
-    def test_a_name_of_one_word_or_no_form_asks_for_no_written_out_form(self, flags_on):
-        def sql(q, params=None):
-            if "sec_cik IS NOT NULL AND lei_id IS NULL" in q:
-                return [{"id": "sec:1", "name": "AB", "name_normalized": "ab", "sec_cik": "1"},
-                        {"id": "sec:2", "name": "Investor Holdings", "name_normalized": "investor holdings",
-                         "sec_cik": "2"}]
-            assert "legal_form_code" not in q
-            return []
-        with patch.object(maintenance, "run_sql", side_effect=sql):
+    @pytest.mark.parametrize("edgar, key", [("AB", "ab"), ("Investor Holdings", "investor holdings"),
+                                            ("Investor", "investor")])
+    def test_a_name_that_ends_in_no_form_asks_for_none(self, flags_on, edgar, key):
+        filers = [{"id": "sec:1", "name": edgar, "name_normalized": key, "sec_cik": "1"}]
+        ranges = []
+        with patch.object(maintenance, "run_sql", side_effect=self._form_sql(filers, [], ranges)):
             assert maintenance.bridge_sec_lei_pairs(set()) == []
+        assert ranges == []
+
+    def test_a_node_already_paired_by_its_name_is_not_paired_twice(self, flags_on):
+        filer = {"id": "sec:1", "name": "INVESTOR AB", "name_normalized": "investor ab", "sec_cik": "1"}
+        node = {"id": "lei:A", "name": "Investor Aktiebolag", "lei_id": "A", "sec_cik": None,
+                "name_normalized": "investor aktiebolag", "legal_form_code": "XJHM"}
+        with patch.object(maintenance, "run_sql", side_effect=self._form_sql([filer], [node], [])):
+            assert maintenance._partners_by_form_name(filer, {"lei:A"}) == []
+            assert [p["id"] for p in maintenance._partners_by_form_name(filer, set())] == ["lei:A"]
 
     def test_scraping_off_reads_nothing(self):
         with patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", False), \
