@@ -728,9 +728,29 @@ The model writes no holder, no percent and no edge.
   characters of what follows them, and every answer — **whether or not a model is ever
   asked** (a better model can read them later).
 - A rebuild reads the bucket and spends no token.
-- The model is asked by `manage.py proxy-footnotes` only, and only about a table one
-  class of which adds up past 100 % (`over_100`, over the rows the writer would write)
-  that has no answer by that model to the current prompt.
+- The model is asked by `manage.py proxy-footnotes` only, and only about a class of a
+  table that is in question (`in_question`) and has no answer by that model to the
+  current prompt:
+  - one that adds up past 100 % (`over_100`, over the rows the writer would write);
+  - since findings item 174 (2026-12-17), one UNDER 100 % two of whose 5 % rows show a
+    sign of being one block (`signs`). A table at 60 % with one 10 % block on two rows
+    was never read, and the company's total counted the block twice.
+    - **The same share count** on both rows (at least 10,000 — two holders of 5,000
+      shares share a round number), read from the table's text.
+    - **One footnote names both rows** — by the row's name, "Mr./Ms. Surname" for a
+      person, a company's first two words; never one word alone.
+    - The same PERCENT is no sign: Vanguard and BlackRock both at 5.8 % of Lumentum
+      are two holders.
+    - Only the rows of the pairs are put in question, with the sign named
+      ("THE SIGNS" in the case). The prompt is its own (`SIGN_PROMPT`, its own version
+      count): it says the sign is a reason to look, not a finding — and a change to it
+      leaves the answers about the tables over 100 % in force. An answer records its
+      `trigger` and the pairs.
+    - Not every table: reading all of them is about four times the tokens, more names
+      sent to the model and more chances of a wrong mark.
+  - On dev's 34 stored tables (2026-12-17, no model asked): 4 over 100 %, 11 more with a
+    sign (12 classes; 2 by the share count, 10 by a footnote) — at most 337,000 tokens
+    for the 12 requests, the answers' upper limit included.
 
 #### 4. A token budget
 
