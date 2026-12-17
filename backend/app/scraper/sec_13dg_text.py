@@ -80,6 +80,40 @@ _POWER_ROWS = {
 }
 
 
+#: A share count as a cover writes it: digits grouped by commas — typed apart
+#: on some ("1, 258 , 920", Mirae on Baidu, 0001171520-09-000115) — or plain.
+_COUNT = r'\d{1,3}(?:\s?,\s?\d{3})+(?!\d)|[\d,]+'
+
+#: The words of the cover's side caption, "NUMBER OF SHARES BENEFICIALLY OWNED
+#: BY EACH REPORTING PERSON WITH", which a table set in plain text breaks over
+#: the power rows: "SOLE DISPOSITIVE POWER 7 REPORTING 1,010,800 PERSON".
+_SIDE_CAPTION = r'(?:number\s+of|shares|beneficially|owned\s+by|each|reporting|person|with)\b:?'
+
+#: After a row's own NUMBER: the side caption's words, then the cell's value
+#: if it has one.
+_AFTER_ROW_NUMBER = re.compile(
+    r'\.?\s*(?P<side>(?:' + _SIDE_CAPTION + r'\s*)*)(?P<val>' + _ZERO_WORDS + r'|' + _COUNT + r')?', re.IGNORECASE)
+
+#: The numbers a cover gives its power rows (5–8 on a 13G, 7–10 on a 13D) and
+#: the rows around them.
+_ROW_NUMBERS = range(5, 15)
+
+#: A number that is a percentage, not a count: "Less than 5%", "7.25%
+#: Convertible Notes which are convertible into …".
+_IS_A_PERCENT = re.compile(r'(?:\.\d+)?\s?%')
+
+#: A cell that refers elsewhere or states a bound instead of a count: "See
+#: Item 4", "Less than 1% (See Item 5)".
+_NOT_A_COUNT = re.compile(r'\bitem\b|\bless\s+than\b', re.IGNORECASE)
+
+
+def _count(val: str) -> int | None:
+    try:
+        return int(re.sub(r'[\s,]', '', val))
+    except ValueError:
+        return None
+
+
 def _parse_power_rows(text: str) -> dict:
     """Share counts from the cover page's four power rows.
 
@@ -102,30 +136,43 @@ def _parse_power_rows(text: str) -> dict:
     out: dict = {}
     deferred: dict = {}
     for key, label in _POWER_ROWS.items():
-        m = re.search(label + r'(?P<gap>[^0-9]{0,60}?)(?P<val>' + _ZERO_WORDS + r'|[\d,]+)',
+        m = re.search(label + r'(?P<gap>[^0-9]{0,60}?)(?P<val>' + _ZERO_WORDS + r'|' + _COUNT + r')',
                       plain, re.IGNORECASE)
         if not m:
             continue
-        gap, val = m.group("gap"), m.group("val")
+        gap, val, end = m.group("gap"), m.group("val"), m.end()
         if re.search(r'\brow\b', gap, re.IGNORECASE):
             # "See Row 6 above." — the value lives in another row; copy it
             # once every row has been read.
             deferred[key] = int(val) if val.isdigit() else None
             continue
-        if re.fullmatch(r'\d{1,2}', val) and int(val) >= 5 \
-                and _NEXT_ROW_LABEL.match(plain, m.end()):
+        if _NOT_A_COUNT.search(gap):
+            # "See Item 4" is no count of 4 (Chevron on ARKHAN Corp, stored
+            # as 4 shares), nor "Less than 5%" one of 5 (findings item 288).
+            continue
+        if _is_a_row_number(val, plain, end):
             # An empty cell: the digits are the NEXT row's number ("SOLE VOTING
             # POWER 6 SHARED VOTING POWER …"). Berkshire's Activision 13G read
             # as 8 shares this way. Absent, not a count. Rows are numbered 5–13,
             # so a "0" before the next label is a real zero.
             continue
+        after = _AFTER_ROW_NUMBER.match(plain, end) if _may_be_a_row_number(val) else None
+        if after and (after.group("side") or after.group("val")):
+            # The row's OWN number, set before its cell: "SOLE DISPOSITIVE POWER
+            # 7 REPORTING 1,010,800 PERSON", "SHARED DISPOSITIVE POWER WITH: 8
+            # -0-". Microsoft's 13Gs of 2001–02 were stored with 15 shares, rows
+            # 7 + 8 (findings item 288). The value is what follows the number —
+            # absent when nothing does.
+            val, end = after.group("val"), after.end()
+            if val is None or _is_a_row_number(val, plain, end):
+                continue
+        if _IS_A_PERCENT.match(plain, end):
+            continue
         if re.fullmatch(_ZERO_WORDS, val, re.IGNORECASE):
             out[key] = 0
             continue
-        try:
-            out[key] = int(val.replace(",", ""))
-        except ValueError:
-            continue
+        if (n := _count(val)) is not None:
+            out[key] = n
     for key, row_no in deferred.items():
         ref = _row_key(plain, row_no) if row_no else None
         if ref in out:
@@ -137,7 +184,18 @@ def _parse_power_rows(text: str) -> dict:
 #: number from "6" a share count. Row 9/10 labels vary, so the list is the
 #: words that open rows 5–13 on both schedules.
 _NEXT_ROW_LABEL = re.compile(
-    r'\.?\s*\(?\s*(?:sole|shared|aggregate|check|percent|type)\b', re.IGNORECASE)
+    # … behind the rule a plain-text table draws under an empty cell ("WITH 8
+    # ------ AGGREGATE AMOUNT …")
+    r'\.?[\s\-_=]*\(?\s*(?:sole|shared|aggregate|check|percent|type)\b', re.IGNORECASE)
+
+
+def _may_be_a_row_number(val: str) -> bool:
+    return bool(re.fullmatch(r'\d{1,2}', val)) and int(val) in _ROW_NUMBERS
+
+
+def _is_a_row_number(val: str, plain: str, end: int) -> bool:
+    """The digits are the NEXT row's number: its label follows them."""
+    return _may_be_a_row_number(val) and bool(_NEXT_ROW_LABEL.match(plain, end))
 
 
 def _row_key(plain: str, row_no: int) -> str | None:
@@ -1211,14 +1269,12 @@ def _parse_event_date_from_text(text: str) -> str | None:
 def _parse_aggregate_from_text(text: str) -> int | None:
     """Row 11, "Aggregate Amount Beneficially Owned" — the count the cover's
     percent-of-class is a percentage of."""
-    m = re.search(r'Aggregate Amount Beneficially Owned[^0-9]{0,60}([\d,]{4,})',
+    # the row's own number may stand before the count ("… REPORTING PERSON 9
+    # 1,010,800"): one or two digits, then the count (findings item 288)
+    m = re.search(r'Aggregate Amount Beneficially Owned[^0-9]{0,60}(?:\d{1,2}\.?\s+(?=\d))?'
+                  r'(\d{1,3}(?:\s?,\s?\d{3})+(?!\d)|[\d,]{4,})',
                   _plain_text(text), re.IGNORECASE)
-    if not m:
-        return None
-    try:
-        return int(m.group(1).replace(",", ""))
-    except ValueError:
-        return None
+    return _count(m.group(1)) if m else None
 
 
 def _same_filer_name(block_name: str, edgar_name: str) -> bool:

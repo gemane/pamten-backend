@@ -770,6 +770,80 @@ class TestOldCoverPagesWriteZeroInWords:
                                                  "shared_dispositive": 1_234_567}
 
 
+class TestACoverCellHoldsItsCountOrNone:
+    """Findings item 288: 13 holdings stored a row number, an item number or a
+    percentage as their share count. Texts are the real covers, condensed."""
+
+    #: Microsoft on FairMarket, 0001032210-02-000214: a table in plain text sets each
+    #: row's NUMBER under its label, behind a word of the side caption — 15 shares
+    #: were stored, rows 7 + 8, and no aggregate
+    MICROSOFT = ("SOLE VOTING POWER 5 NUMBER OF 1,010,800 SHARES ----------- SHARED VOTING POWER BENEFICIALLY 6 "
+                 "OWNED BY -0- ----------- EACH SOLE DISPOSITIVE POWER 7 REPORTING 1,010,800 PERSON ----------- "
+                 "SHARED DISPOSITIVE POWER WITH: 8 -0- ----------- AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH "
+                 "REPORTING PERSON 9 1,010,800 ----------- CHECK IF THE AGGREGATE AMOUNT IN ROW (9) EXCLUDES "
+                 "CERTAIN SHARES 10 [_] ----------- PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW (9) 11 3.48%")
+    #: … and on Thomson Multimedia, 0001032210-02-000209: the last cell empty, a rule under it
+    THOMSON = ("Sole Voting Power 5 Number of 11,935,330 Shares ----------- Shared Voting Power Beneficially 6 "
+               "Owned by -0- ----------- Each Sole Dispositive Power 7 Reporting 11,935,330 Person ----------- "
+               "Shared Dispositive Power With 8 ------------------------ Aggregate Amount Beneficially Owned by "
+               "Each Reporting Person 9 11,935,330 -----------")
+    #: … and on Korea Thrunet, 0001032210-01-500077: the numbers with a dot
+    THRUNET = ("Sole Dispositive Power 7. Reporting 7,542,858 Person ----------- Shared Dispositive Power With: 8. -0- "
+               "----------- Aggregate Amount Beneficially Owned by Each Reporting Person 9. 7,542,858 -----------")
+    #: Chevron on ARKHAN Corp, 0000950123-11-019806: 4 shares were stored
+    CHEVRON = ("7 SOLE VOTING POWER NUMBER OF See Item 4 SHARES 8 SHARED VOTING POWER BENEFICIALLY OWNED BY 0 EACH "
+               "9 SOLE DISPOSITIVE POWER REPORTING PERSON See Item 4 WITH 10 SHARED DISPOSITIVE POWER 0 "
+               "11 AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON See Item 4 "
+               "12 CHECK IF THE AGGREGATE AMOUNT IN ROW (11) EXCLUDES CERTAIN SHARES o")
+    #: AXA Financial on AllianceBernstein Holding, 0001193125-18-129393: 5 shares beside an aggregate
+    AXA = ("7 SOLE VOTING POWER See Item 5 8 SHARED VOTING POWER 9 SOLE DISPOSITIVE POWER See Item 5 "
+           "10 SHARED DISPOSITIVE POWER 11 AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON "
+           "1,444,356 - See Item 5 12 CHECK IF THE AGGREGATE AMOUNT IN ROW (11) EXCLUDES CERTAIN SHARES")
+    #: UBS on Baidu, 0001362310-09-001998: 5 shares
+    UBS = ("5 SOLE VOTING POWER Less than 5% 6 SHARED VOTING POWER 0 7 SOLE DISPOSITIVE POWER REPORTING PERSON "
+           "Less than 5% WITH: 8 SHARED DISPOSITIVE POWER 0 9 AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH "
+           "REPORTING PERSON Less than 5% 10 CHECK IF THE AGGREGATE AMOUNT IN ROW (9) EXCLUDES CERTAIN SHARES")
+    #: CNH Partners on Sierra Pacific Resources, 0001085146-06-000047: 7 shares
+    CNH = ("6. Shared Voting Power 7.25% Convertible Notes which are convertible into 1,376,847 shares of Common "
+           "Stock 7. Sole Dispositive Power 8. Shared Dispositive Power 7.25% Convertible Notes which are "
+           "convertible into 1,376,847 shares 9. Aggregate Amount Beneficially Owned by Each Reporting Person "
+           "7.25% Convertible Notes which are convertible into 1,376,847 shares of Common Stock")
+    #: Mirae on Baidu, 0001171520-09-000115: the digits typed apart — 1 share
+    MIRAE = ("7 SOLE DISPOSITIVE POWER REPORTING PERSON WITH ----------- 8 SHARED DISPOSITIVE POWER 1, 258 , 920 "
+             "----------- 9 AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON 1, 258 , 920 -----------")
+
+    @pytest.mark.parametrize("cover, rows, aggregate", [
+        (MICROSOFT, {"sole_voting": 1_010_800, "shared_voting": 0, "sole_dispositive": 1_010_800,
+                     "shared_dispositive": 0}, 1_010_800),
+        (THOMSON, {"sole_voting": 11_935_330, "shared_voting": 0, "sole_dispositive": 11_935_330}, 11_935_330),
+        (THRUNET, {"sole_dispositive": 7_542_858, "shared_dispositive": 0}, 7_542_858),
+        (CHEVRON, {"shared_voting": 0, "shared_dispositive": 0}, None),
+        (AXA, {}, 1_444_356),
+        (UBS, {"shared_voting": 0, "shared_dispositive": 0}, None),
+        (CNH, {}, None),
+        (MIRAE, {"shared_dispositive": 1_258_920}, 1_258_920),
+    ])
+    def test_the_cell_is_read_not_what_stands_before_it(self, cover, rows, aggregate):
+        from app.scraper.sec_13dg_text import _parse_aggregate_from_text, _parse_power_rows
+        assert _parse_power_rows(cover) == rows
+        assert _parse_aggregate_from_text(cover) == aggregate
+
+    def test_the_count_that_is_stored(self):
+        from app.scraper.sec_13dg_text import _parse_aggregate_from_text, _parse_power_rows
+        from app.scraper.sec_13dg_xml import _shares_held
+        for cover, shares in ((self.MICROSOFT, 1_010_800), (self.AXA, 1_444_356), (self.CHEVRON, None), (self.CNH, None)):
+            assert _shares_held(_parse_power_rows(cover), _parse_aggregate_from_text(cover), in_group=False) == shares
+
+    def test_a_small_count_in_its_cell_stays_a_count(self):
+        # three auction-rate preferred shares are three shares; a number below the
+        # rows' own (5–14) is never a row number
+        from app.scraper.sec_13dg_text import _parse_power_rows
+        assert _parse_power_rows("6 SHARED VOTING POWER 3 7 SOLE DISPOSITIVE POWER 0 8 SHARED DISPOSITIVE POWER 3 "
+                                 "9 AGGREGATE AMOUNT") == {"shared_voting": 3, "sole_dispositive": 0, "shared_dispositive": 3}
+        # … and a count of 25 shares behind its row number is 25
+        assert _parse_power_rows("SOLE VOTING POWER 5 NUMBER OF 25 SHARES --- SHARED VOTING POWER") == {"sole_voting": 25}
+
+
 class TestTypeCodes:
     """Findings item 21 (c): HC is a holding company or a control person."""
 
