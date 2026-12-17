@@ -585,6 +585,43 @@ class TestJointFilingCoverPages:
         assert page == sec_13dg_text._plain_text(self.BOZANO)
         assert sec_13dg_text._parse_percent_from_text(page) == 10.4
 
+    #: Putnam's joint 13G/A on Sierra Pacific Resources, 0000766524-05-000143, condensed
+    PUTNAM = ("1. NAME OF REPORTING PERSON Marsh & McLennan Companies, Inc. S.S. OR I.R.S. IDENTIFICATION NO. 36-2668272 "
+              "9. AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON NONE 11. PERCENT OF CLASS REPRESENTED BY "
+              "AMOUNT IN ROW 9 NONE 12. TYPE OF REPORTING PERSON HC "
+              "1. NAME OF REPORTING PERSON Putnam, LLC. d/b/a/ Putnam Investments S.S. OR I.R.S. IDENTIFICATION NO. 04-3542621 "
+              "9. AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON 7,922,599 11. PERCENT OF CLASS REPRESENTED BY "
+              "AMOUNT IN ROW 9 4.3% 12. TYPE OF REPORTING PERSON HC "
+              "1. NAME OF REPORTING PERSON Putnam Investment Management, LLC. S.S. OR I.R.S. IDENTIFICATION NO. 04-2471937 "
+              "9. AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON 6,762,050 11. PERCENT OF CLASS REPRESENTED BY "
+              "AMOUNT IN ROW 9 3.7% 12. TYPE OF REPORTING PERSON IA "
+              "1. NAME OF REPORTING PERSON The Putnam Advisory Company, LLC. S.S. OR I.R.S. IDENTIFICATION NO. 04-6187127 "
+              "9. AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON 1,160,549 11. PERCENT OF CLASS REPRESENTED BY "
+              "AMOUNT IN ROW 9 0.6% 12. TYPE OF REPORTING PERSON IA")
+
+    def test_the_page_headed_with_the_filers_very_name_is_the_filers(self):
+        """Findings item 281: 'Putnam LLC' shares its one word with three pages,
+        and its own, "Putnam, LLC. d/b/a/ Putnam Investments", lost to the
+        shortest other name — The Putnam Advisory Company — by the share of its
+        words: 0.6 % was stored for the filer's own 4.3 %."""
+        page = sec_13dg_text._cover_page_for(self.PUTNAM, "Putnam LLC")
+        assert sec_13dg_text._parse_percent_from_text(page) == 4.3
+        assert sec_13dg_text._parse_aggregate_from_text(page) == 7_922_599
+        # the trade name behind "d/b/a" is not part of the name, for a co-filer's page either
+        assert "4.3%" in sec_13dg_text._own_cover_page(self.PUTNAM, "PUTNAM LLC")
+        # … and each other page is still its own
+        advisory = sec_13dg_text._cover_page_for(self.PUTNAM, "PUTNAM ADVISORY CO LLC")
+        assert sec_13dg_text._parse_percent_from_text(advisory) == 0.6
+        management = sec_13dg_text._cover_page_for(self.PUTNAM, "Putnam Investment Management LLC")
+        assert sec_13dg_text._parse_percent_from_text(management) == 3.7
+
+    def test_the_very_name_wins_wherever_its_page_stands(self):
+        swapped = self.PUTNAM.replace("Putnam, LLC. d/b/a/ Putnam Investments", "X1").replace(
+            "The Putnam Advisory Company, LLC.", "Putnam, LLC. d/b/a/ Putnam Investments").replace(
+            "X1", "The Putnam Advisory Company, LLC.")
+        assert sec_13dg_text._parse_percent_from_text(sec_13dg_text._cover_page_for(swapped, "Putnam LLC")) == 0.6
+
+
     def test_end_to_end_the_holding_company_is_a_company_with_its_own_stake(self):
         from unittest.mock import patch
         from app.scraper import sec_13dg, sec_client, sec_filer
