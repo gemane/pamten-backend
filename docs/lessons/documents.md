@@ -484,6 +484,18 @@ a file to point at.
       the unread ones are found in a sample of statements that were NOT written (findings
       item 272).
 
+- [ ] **A stored number far outside what the field can hold is a reader's mistake — query
+      for the absurd.** 13 holdings carried between 1 and 19 shares beside stakes of 1–100 %:
+      the row's own number ("SOLE DISPOSITIVE POWER 7 REPORTING 1,010,800"), an item
+      number ("See Item 4"), a percentage ("Less than 5%", "7.25% Convertible Notes") or
+      the first group of digits typed apart ("1, 258 , 920"). Nobody had looked, because
+      the percentage beside each was right. One query — a count below 100 on a 13D/G —
+      found them all, and telling them from what IS small (a 13F position of one Berkshire
+      class A share, three auction-rate preferred) took reading fifteen covers. A cell's
+      value is the cell's: know what may stand before it (the row number, the side
+      caption) and what is no value at all (a reference, a bound, a percentage) (findings
+      item 288).
+
 - [ ] **A big filer's house form is a format of its own — translate it once, at the door.**
       Fidelity's 13G cover has no captions ("Item 11: 3.945%"), so every reader of a
       cover found nothing and every FMR statement before the structured schedules was
