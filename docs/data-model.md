@@ -818,6 +818,14 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
   the statement's explanation (`statement_explanations`), never estimated; unset where
   nobody read it or the check refused. The ownership reading adds a company's holders
   up with these ([13dg.md](sec-edgar/13dg.md#the-shares-that-are-held)).
+- **`security_kind`** — what the percentage is a percentage OF, where it is not the
+  company's own shares: `fund_series` (one fund of an umbrella trust), `preferred`,
+  `debt`. Read off `share_class` — and the issuer's name, for a fund — by the SEC writer
+  with every write (`app/scraper/security_kind.py`); unset for ordinary shares and for a
+  title that does not say. A vocabulary the database enforces. Such a holder is listed
+  with its label and is in no figure of the ownership summary, which counts them in
+  `other_security_owners`
+  ([13dg.md](sec-edgar/13dg.md#a-percentage-of-another-security)).
 - **`event_date`** — the day a 13D/G cover states its numbers as of: the *date of
   event*, not the filing date `source_date`.
 - **`cover_cusip`** — the issuer's CUSIP as THIS 13D/G statement's cover states it: the

@@ -603,6 +603,22 @@ class TestStaleHoldingsAreNotAdded:
     def _o(stake, stale=False, **rel):
         return {"owner": {"id": f"o{stake}"}, "relationship": {"stake_percent": stake, "stale": stale, **rel}}
 
+    def test_a_percentage_of_another_security_is_in_no_figure(self):
+        # findings item 239: Wells Fargo holds 76.84 % of the fund's PREFERRED shares
+        s = _ownership_summary([self._o(12.0), self._o(6.5), self._o(76.84, security_kind="preferred",
+                                                                      share_class="MuniFund Preferred Shares")])
+        assert (s["disclosed_pct"], s["free_float_pct"], s["exceeds_100"]) == (18.5, 81.5, False)
+        assert (s["other_security_owners"], s["known_owners"] if "known_owners" in s else 2) == (1, 2)
+        assert all(b["share_class"] != "MuniFund Preferred Shares" for b in s.get("by_class") or [])
+
+    def test_and_a_stale_one_is_not_counted_as_a_stale_holder_either(self):
+        s = _ownership_summary([self._o(60.0), self._o(47.4, True, security_kind="fund_series")])
+        assert (s["disclosed_pct"], s["stale_owners"], s["stale_pct"], s["other_security_owners"]) == (60.0, 0, 0.0, 1)
+
+    def test_without_such_a_holder_the_count_is_zero(self):
+        assert _ownership_summary([self._o(60.0)])["other_security_owners"] == 0
+        assert _ownership_summary([self._o(60.0), self._o(5.0, True)])["other_security_owners"] == 0
+
     def test_dicks_reads_its_current_statements(self):
         s = _ownership_summary([self._o(60.0), self._o(29.4), self._o(4.87, True), self._o(20.15, True)])
         assert (s["disclosed_pct"], s["exceeds_100"], s["stale_owners"], s["stale_pct"]) == (89.4, False, 2, 25.02)

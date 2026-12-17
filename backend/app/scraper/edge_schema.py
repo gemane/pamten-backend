@@ -192,6 +192,14 @@ OWNS_PROPS: tuple = (
     # by the SEC writer with the statement and cleared by its next one.
     "held_shares",
     "held_percent",
+    # What the percentage is a percentage OF, where it is not the company's
+    # own shares (findings item 239, app/scraper/security_kind.py):
+    # `fund_series` (one fund of an umbrella trust), `preferred`, `debt`.
+    # Read off `share_class` — and the issuer's name, for a fund — by the SEC
+    # writer with every write; unset for ordinary shares and for a title that
+    # does not say. Such a holding is shown with its label and is in no sum
+    # of the company's owners.
+    "security_kind",
 )
 
 #: The mark a table's footnotes put on a holder's edge — one unit.

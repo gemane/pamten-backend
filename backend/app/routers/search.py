@@ -891,12 +891,22 @@ def _ownership_summary(owners: list[dict], controlled: dict[str, set[str]] | Non
     through and is not what another is counted in: the rules above run over
     the holdings that stand.
     """
+    # A percentage of another security — one fund of an umbrella trust, a
+    # preferred issue, a note series (`security_kind`, findings item 239) — is
+    # no share of the company: such a holder is listed with what it holds and
+    # is in no figure here, the free float included. Wells Fargo's 76.84 % of
+    # Nuveen Municipal High Income's preferred shares says nothing about who
+    # owns the fund.
+    other = sum(1 for o in owners if o["relationship"].get("security_kind"))
+    owners = [o for o in owners if not o["relationship"].get("security_kind")]
     stale = [o["relationship"]["stake_percent"] for o in owners if _stale_stake(o)]
     if not stale:
-        return {**_sum_owners(owners, controlled), "stale_owners": 0, "stale_pct": 0.0}
+        return {**_sum_owners(owners, controlled), "stale_owners": 0, "stale_pct": 0.0,
+                "other_security_owners": other}
     standing = _sum_owners([o for o in owners if not _stale_stake(o)], controlled)
     return {**standing, "free_float_pct": _sum_owners(owners, controlled)["free_float_pct"],
-            "stale_owners": len(stale), "stale_pct": round(sum(stale), 4)}
+            "stale_owners": len(stale), "stale_pct": round(sum(stale), 4),
+            "other_security_owners": other}
 
 
 def _summary_with_views(owners: list[dict], controlled: dict[str, set[str]] | None, multi_class: bool) -> dict:

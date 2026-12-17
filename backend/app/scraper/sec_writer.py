@@ -384,6 +384,8 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             r.ownership_type   = $otype,
             r.voting_power_pct = $vote,
             r.share_class      = $sclass,
+            // what the percentage is of: this statement's class, or the company's shares
+            r.security_kind    = $skind,
             r.shares           = COALESCE($shares, r.shares),
             // derived from the count just replaced: the finishing step sets
             // it again (company_share.mark_all, findings item 176)
@@ -417,7 +419,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         oid=owner_id, nid=owned_id, sid=bag["source_id"], now=bag["last_scraped_at"],
         surl=bag["source_url"], sdate=bag["source_date"], until=bag["until"],
         stake=bag["stake_percent"], otype=bag["ownership_type"],
-        vote=bag["voting_power_pct"], sclass=bag["share_class"],
+        vote=bag["voting_power_pct"], sclass=bag["share_class"], skind=bag["security_kind"],
         shares=bag["shares"], shtotal=bag["shares_outstanding"], vshares=bag["voting_shares"],
         ddate=bag["denominator_date"], edate=bag["event_date"], cof=bag["co_filers"],
         filed=bag["filed_stake_percent"],
@@ -478,6 +480,19 @@ def _kept_restatement(owner_label: str, owner_id: str, owned_id: str, source_id:
     log.info("SEC: %s -> %s keeps its restated %s %% (against the %s total) over the filed figure",
              owner_id, owned_id, row["stake_percent"], row["denominator_date"])
     return row
+
+
+def _security_kind(share_class: str | None, owned_id: str) -> str | None:
+    """What the statement's percentage is of, where not the company's own
+    shares (`security_kind.kind`, findings item 239). A title that names a
+    fund is read beside the issuer's name — one lookup, for those titles only."""
+    from app.scraper import security_kind
+    said = security_kind.kind(share_class)                 # preferred, debt: the title alone says it
+    if said or security_kind.kind(share_class, "?") is None:   # … or it names no fund at all
+        return said
+    from app.db.arcadedb import run_sql
+    rows = run_sql("SELECT name FROM Entity WHERE id = :id LIMIT 1", {"id": owned_id})
+    return security_kind.kind(share_class, rows[0].get("name") if rows else None)
 
 
 def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
@@ -643,6 +658,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         read_from=read_from, stale=False,
         co_filers=co_filers_text(co_filers),
         held_shares=held_shares, held_percent=held_percent if held_shares is not None else None,
+        security_kind=_security_kind(share_class, owned_id),
     )
     create_clause = edge_create_clause(OWNS_PROPS)
     with db.get_session() as session:

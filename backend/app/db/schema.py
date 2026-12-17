@@ -264,6 +264,8 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     # the issued shares among a 13D/G's count (item 253, option B)
     ("OWNS", "held_shares",        "DOUBLE"),
     ("OWNS", "held_percent",       "DOUBLE"),
+    # what the percentage is of, where not the company's own shares (item 239)
+    ("OWNS", "security_kind",      "STRING"),
     ("OWNS", "credibility_score",  "INTEGER"),
     ("OWNS", "stale",              "BOOLEAN"),
     ("OWNS", "shortcut",           "BOOLEAN"),
@@ -583,6 +585,7 @@ def constraints() -> list[tuple[str, str, str, str]]:
     so a heal runs before its rule, never after (2026-10-25). A rule leaves a
     null alone (`notnull` is the one that does not)."""
     from app.claims import KIND_OWNS, KIND_ROLE, KIND_SUCCESSION
+    from app.scraper.security_kind import KINDS as SECURITY_KINDS
     from app.models.entity import EntityType
     from app.models.relationship import OwnershipType
     from app.scraper.edge_schema import READ_GRADES
@@ -606,6 +609,8 @@ def constraints() -> list[tuple[str, str, str, str]]:
         ("Entity", "hq_country", "REGEXP", _ISO2),
         ("OWNS", "ownership_type", "REGEXP", _vocab(OwnershipType)),
         ("OWNS", "read_from", "REGEXP", grades),
+        # what a percentage is of, where not the company's own shares (item 239)
+        ("OWNS", "security_kind", "REGEXP", _vocab(SECURITY_KINDS)),
         ("Claim", "read_from", "REGEXP", grades),
         ("HAS_ROLE", "read_from", "REGEXP", grades),
         ("Claim", "until_read_from", "REGEXP", grades),

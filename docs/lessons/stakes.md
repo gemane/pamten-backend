@@ -351,3 +351,12 @@ a file to point at.
       And when two readings of one figure exist, a rule that needs certainty asks both:
       judged by the filed percent alone, the same pass then closed three holdings that
       filed 5.1–6.1 % and hold under 5 % of today's shares (findings item 265).
+
+- [ ] **Ask what a percentage is a percentage OF before adding it to anything.**
+      A 13D/G is filed on a class of securities, and the registrant is only who issued
+      it: 47.4 % of one ETF of an umbrella trust, 76.84 % of a closed-end fund's
+      preferred shares, 5.28 % of a bank's note series were each stored as a stake in
+      the registrant (findings item 239). The class title says which — store that
+      (`security_kind`) beside the figure, show it, and keep such a holding out of every
+      sum. When a title cannot tell, leave it: the wrong mark removes a real owner.
+
