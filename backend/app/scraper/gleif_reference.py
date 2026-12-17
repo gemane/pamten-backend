@@ -58,6 +58,26 @@ def legal_form_abbreviations(code: str | None) -> list[str]:
     return list(_load("gleif_elf_abbr.json").get(code) or []) if code else []
 
 
+@functools.lru_cache(maxsize=1)
+def _forms_by_abbreviation() -> dict[str, tuple]:
+    out: dict[str, list] = {}
+    names = _load("gleif_elf.json")
+    for code, abbreviations in _load("gleif_elf_abbr.json").items():
+        for a in abbreviations or []:
+            key = re.sub(r"[^a-z0-9]", "", str(a).casefold())
+            if key and names.get(code) and (code, names[code]) not in out.setdefault(key, []):
+                out[key].append((code, names[code]))
+    return {k: tuple(v) for k, v in out.items()}
+
+
+def legal_forms_abbreviated(abbreviation: str | None) -> tuple:
+    """An abbreviation → the legal forms it stands for, as (ELF code, name):
+    "AB" → Sweden's Aktiebolag, Finland's Osakeyhtiö, Lithuania's Akcinės
+    bendrovės. () for one no code lists."""
+    key = re.sub(r"[^a-z0-9]", "", (abbreviation or "").casefold())
+    return _forms_by_abbreviation().get(key, ()) if key else ()
+
+
 def registration_authority_name(code: str | None) -> str | None:
     """Registration Authority code → register name, or None if unknown/empty."""
     entry = _load("gleif_ra.json").get(code) if code else None

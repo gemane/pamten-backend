@@ -94,6 +94,33 @@ class TestTheFormFromGleifsCode:
         assert same_legal_entity(node, DOMINOS, today=TODAY, evidence=fake())[0] == REFUSE
 
 
+class TestTheFormWrittenOut:
+    """GLEIF writes the form out, as its code names it, where EDGAR abbreviates
+    it (findings item 267): "Investor Aktiebolag", XJHM, is "INVESTOR AB"."""
+    INVESTOR = {"name": "Investor Aktiebolag", "lei_id": "549300VEBQPHRZBKUX38", "legal_form_code": "XJHM",
+                "country": "SE", "jurisdiction_code": "SE", "gleif_registration_status": "ISSUED",
+                "validation_sources": "FULLY_CORROBORATED", "gleif_last_update": "2026-06-01"}
+
+    @pytest.mark.parametrize("edgar", ["INVESTOR AB", "Investor A.B."])
+    def test_the_codes_abbreviation_names_the_form_written_out(self, edgar):
+        assert same_legal_entity(self.INVESTOR, Filer("0000889232", edgar, home="SE"),
+                                 today=TODAY, evidence=fake()) == (JOIN, "name(form XJHM)+place")
+
+    @pytest.mark.parametrize("edgar", ["INVESTOR AG", "INVESTOR HOLDING AB", "INVESTOR"])
+    def test_another_form_or_word_is_another_name(self, edgar):
+        verdict, why = same_legal_entity(self.INVESTOR, Filer("1", edgar, home="SE"), today=TODAY, evidence=fake())
+        assert verdict == REFUSE and "legal name differs" in why
+
+    def test_the_form_is_the_codes_and_no_other(self):
+        # Finland's DKUW is "Osakeyhtiö", abbreviated AB too: "Aktiebolag" stays part of that name
+        node = {**self.INVESTOR, "legal_form_code": "DKUW"}
+        assert same_legal_entity(node, Filer("1", "INVESTOR AB", home="SE"), today=TODAY, evidence=fake())[0] == REFUSE
+
+    def test_a_name_that_is_only_the_form_is_no_name(self):
+        node = {**self.INVESTOR, "name": "Aktiebolag"}
+        assert same_legal_entity(node, Filer("1", "AB", home="SE"), today=TODAY, evidence=fake())[0] == REFUSE
+
+
 class TestTheExhibitAtD:
     """The list a filer held on D: the report covering D, else the newest filed
     by D. A maintained record's D is today, which no report covers yet; until

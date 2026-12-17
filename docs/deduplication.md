@@ -1600,6 +1600,11 @@ former name in force on the reference day `D`.
   `gleif_reference.legal_form_abbreviations`, the bundle `gleif_elf_abbr.json` built by
   `scripts/build_gleif_elf_abbr_bundle.py` from GLEIF's CC0 ELF list; evidence
   "name(form R85P)+place".)
+- **A GLEIF name that writes the form out is read the same way.** GLEIF's "Investor
+  Aktiebolag" carries code XJHM, which GLEIF's list names "Aktiebolag" and abbreviates
+  AB: with the code's own name cut from its end, the record is EDGAR's "INVESTOR AB"
+  (`_without_form_name`; findings item 267). The form still comes from the code — under
+  Finland's DKUW ("Osakeyhtiö", AB too) "Aktiebolag" stays a word of the name.
 - **GLEIF's current names only.** Its previous legal names live in `gleif_former_names`
   since findings item 16a (docs/sec-edgar/cik.md, "Former names").
 
@@ -1738,6 +1743,24 @@ and no second node exists.
 The bridge of the section above, when no filing confirms the LEI. Its candidates include
 LEI-only nodes one of whose other names keys as the filer's (`_partners_by_other_name`,
 through the full-text index).
+
+They also include the LEI-only nodes whose legal name writes out the form the filer's
+abbreviates (`_partners_by_form_name`, findings item 267):
+
+- The name key keeps a Swedish "ab", so EDGAR's "INVESTOR AB" (`investor ab`) and GLEIF's
+  "Investor Aktiebolag" (`investor aktiebolag`) were never a pair. They stood as two nodes,
+  the Wikidata item on the filer's and the group's 31 GLEIF holdings on the other.
+- For the last word of the filer's name the bridge asks GLEIF's list which legal forms it
+  abbreviates (`gleif_reference.legal_forms_abbreviated`: "AB" is Sweden's Aktiebolag,
+  Finland's Osakeyhtiö, Lithuania's Akcinės bendrovės) and looks up the name with each
+  form written out — an indexed lookup, held to nodes carrying that very legal-form code.
+- Whether the pair is one legal entity is still step 1–5's to say; the evidence reads
+  "name(form XJHM)+place".
+- Guard on dev (1,905 filers without an LEI, the whole bridge dry, old code against new):
+  one pair more, Investor AB.
+- What it does not join: Mitsubishi Corp and GLEIF's "三菱商事株式会社" are paired already
+  (the other name "MITSUBISHI CORPORATION") and refused — EDGAR states no place of
+  incorporation and another building, so nothing confirms the weak record.
 
 #### The Wikidata writer, the searched company
 

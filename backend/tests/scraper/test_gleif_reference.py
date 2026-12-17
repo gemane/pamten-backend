@@ -24,6 +24,12 @@ class TestLegalFormAbbreviations:
         from app.scraper.gleif_reference import legal_form_abbreviations
         assert legal_form_abbreviations("R85P") == ["AG", "NV", "SA"]        # Belgium, three languages
 
+    def test_an_abbreviation_names_the_forms_it_stands_for(self):
+        from app.scraper.gleif_reference import legal_forms_abbreviated
+        assert ("XJHM", "Aktiebolag") in legal_forms_abbreviated("AB")       # Sweden; Finland and Lithuania too
+        assert legal_forms_abbreviated("A.B.") == legal_forms_abbreviated("ab")
+        assert legal_forms_abbreviated("zzzz") == legal_forms_abbreviated(None) == legal_forms_abbreviated("") == ()
+
     def test_unknown_empty_or_without_abbreviations(self):
         from app.scraper.gleif_reference import legal_form_abbreviations
         assert legal_form_abbreviations("ZZZZ") == legal_form_abbreviations(None) == []

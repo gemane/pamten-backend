@@ -15,6 +15,9 @@ one name key and one street — so `same_legal_entity` asks four things:
    name without its form takes the form from its legal-form code: EDGAR's
    "Anheuser-Busch InBev SA/NV" is GLEIF's "ANHEUSER-BUSCH INBEV" with code
    R85P, whose abbreviations are NV, SA and AG (`gleif_elf_abbr.json`).
+   A GLEIF name with its form written out is read the same way: "Investor
+   Aktiebolag" with code XJHM ("Aktiebolag", abbreviation AB) is EDGAR's
+   "INVESTOR AB" (findings item 267).
 2. **The same place of registration**: GLEIF's jurisdiction ("US-DE", "KY")
    against where the filer is incorporated (`sec_filer.incorporation_place`:
    its newest tagged cover first (10-K/20-F/40-F/10-Q/8-K), EDGAR's header field — wrong for
@@ -186,6 +189,16 @@ def _without_form(name: str, forms: set[str]) -> str | None:
     return rest if cut and rest else None
 
 
+def _without_form_name(name: str, form: str | None) -> str | None:
+    """``name`` without the legal form written out at its end, word for word
+    as the legal-form code names it ("Investor Aktiebolag" with "Aktiebolag" →
+    "Investor"); None when it does not end in it."""
+    words, tail = name.split(), (form or "").split()
+    if not tail or len(words) <= len(tail) or [_compact(w) for w in words[-len(tail):]] != [_compact(w) for w in tail]:
+        return None
+    return " ".join(words[:-len(tail)]).rstrip(" ,") or None
+
+
 def _same_name_by_form_code(node: dict, filer_names: list[str]) -> bool:
     """GLEIF's legal name gives no form and its legal-form code does: the
     filer's name, with a form at its end that is one of the code's
@@ -193,12 +206,18 @@ def _same_name_by_form_code(node: dict, filer_names: list[str]) -> bool:
     ELF code R85P (Belgian NV/SA/AG), EDGAR "Anheuser-Busch InBev SA/NV"
     (findings item 19, 2026-10-30). The form is still compared — it comes
     from the code: "Anheuser-Busch InBev Inc." would not pass."""
-    from app.scraper.gleif_reference import legal_form_abbreviations
+    from app.scraper.gleif_reference import legal_form_abbreviations, legal_form_name
     from app.scraper.sec_ex21 import legal_name_key
-    forms = {_compact(a) for a in legal_form_abbreviations(node.get("legal_form_code"))} - {""}
+    code = node.get("legal_form_code")
+    forms = {_compact(a) for a in legal_form_abbreviations(code)} - {""}
     if not forms:
         return False
     gleif = {legal_name_key(n) for n in _gleif_names(node)} - {""}
+    # … or GLEIF writes the form out, as its code names it: "Investor
+    # Aktiebolag" with code XJHM ("Aktiebolag", abbreviation AB) is EDGAR's
+    # "INVESTOR AB" (findings item 267)
+    gleif |= {legal_name_key(rest) for n in _gleif_names(node)
+              if (rest := _without_form_name(n, legal_form_name(code)))} - {""}
     return any((rest := _without_form(n, forms)) and legal_name_key(rest) in gleif for n in filer_names if n)
 
 

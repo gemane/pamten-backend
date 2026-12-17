@@ -184,6 +184,37 @@ class TestTheWholeDatabase:
             maintenance.bridge_sec_lei_pairs(set())
         assert [m["id"] for m in seen[0]] == ["sec:0001293451", "lei:254900N4SLUMW4XUYY11"]
 
+    def test_a_partner_whose_name_writes_the_form_out(self, flags_on):
+        # findings item 267: EDGAR's "INVESTOR AB", GLEIF's "Investor Aktiebolag" (ELF XJHM)
+        asked = []
+
+        def sql(q, params=None):
+            if "sec_cik IS NOT NULL AND lei_id IS NULL" in q:
+                return [{"id": "sec:0000889232", "name": "INVESTOR AB", "name_normalized": "investor ab",
+                         "sec_cik": "0000889232"}]
+            if "legal_form_code = :code" in q:
+                asked.append((params["nn"], params["code"]))
+                return [{"id": "lei:549300VEBQPHRZBKUX38", "name": "Investor Aktiebolag",
+                         "lei_id": "549300VEBQPHRZBKUX38", "sec_cik": None}] if params["code"] == "XJHM" else []
+            return []
+        seen = []
+        with patch.object(maintenance, "run_sql", side_effect=sql), \
+             patch.object(maintenance, "_bridge_sec_lei", side_effect=lambda m, k: seen.append(m) or []):
+            maintenance.bridge_sec_lei_pairs(set())
+        assert ("investor aktiebolag", "XJHM") in asked
+        assert [m["id"] for m in seen[0]] == ["sec:0000889232", "lei:549300VEBQPHRZBKUX38"]
+
+    def test_a_name_of_one_word_or_no_form_asks_for_no_written_out_form(self, flags_on):
+        def sql(q, params=None):
+            if "sec_cik IS NOT NULL AND lei_id IS NULL" in q:
+                return [{"id": "sec:1", "name": "AB", "name_normalized": "ab", "sec_cik": "1"},
+                        {"id": "sec:2", "name": "Investor Holdings", "name_normalized": "investor holdings",
+                         "sec_cik": "2"}]
+            assert "legal_form_code" not in q
+            return []
+        with patch.object(maintenance, "run_sql", side_effect=sql):
+            assert maintenance.bridge_sec_lei_pairs(set()) == []
+
     def test_scraping_off_reads_nothing(self):
         with patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", False), \
              patch.object(maintenance, "run_sql") as sql:
