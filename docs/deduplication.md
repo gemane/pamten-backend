@@ -1745,22 +1745,33 @@ LEI-only nodes one of whose other names keys as the filer's (`_partners_by_other
 through the full-text index).
 
 They also include the LEI-only nodes whose legal name writes out the form the filer's
-abbreviates (`_partners_by_form_name`, findings item 267):
+abbreviates (`_partners_by_form_name`, findings items 267 and 292):
 
-- The name key keeps a Swedish "ab", so EDGAR's "INVESTOR AB" (`investor ab`) and GLEIF's
-  "Investor Aktiebolag" (`investor aktiebolag`) were never a pair. They stood as two nodes,
-  the Wikidata item on the filer's and the group's 31 GLEIF holdings on the other.
-- For the last word of the filer's name the bridge asks GLEIF's list which legal forms it
-  abbreviates (`gleif_reference.legal_forms_abbreviated`: "AB" is Sweden's Aktiebolag,
-  Finland's Osakeyhtiö, Lithuania's Akcinės bendrovės) and looks up the name with each
-  form written out — an indexed lookup, held to nodes carrying that very legal-form code.
+- The name key treats forms unevenly: it keeps a Swedish "ab" (`investor ab`) and drops
+  "gmbh", "ag", "sa" and "nv" (`robert bosch`), while a form written out stays in the key
+  either way (`investor aktiebolag`, `robert bosch gesellschaft mit beschrankter haftung`).
+  So EDGAR's "INVESTOR AB" never met GLEIF's "Investor Aktiebolag", nor "Robert Bosch GmbH"
+  its "Robert Bosch Gesellschaft mit beschränkter Haftung": two nodes each.
+- The form is read off the filer's name **as written** — its last word, after a space,
+  a comma or a slash — and GLEIF's list says which legal forms that word abbreviates
+  (`gleif_reference.legal_forms_abbreviated`: "AB" is Sweden's Aktiebolag, Finland's
+  Osakeyhtiö, Lithuania's Akcinės bendrovės; "Inc" stands for 124 forms).
+- One range lookup per filer on the name key's index: the nodes whose key begins with the
+  name before its form. A node is a candidate when its own legal-form code is one the
+  abbreviation stands for **and** the filer's name with that code's form written out keys
+  exactly as the node does. (The first version, item 267, read the form off the key — so
+  it saw only the forms the key keeps — and a lookup per form would have been 66,000
+  lookups on dev's 1,905 filers.)
 - Whether the pair is one legal entity is still step 1–5's to say; the evidence reads
   "name(form XJHM)+place".
-- Guard on dev (1,905 filers without an LEI, the whole bridge dry, old code against new):
-  one pair more, Investor AB.
+- Guard on dev (the whole bridge dry, old code against new): Investor AB with item 267,
+  Robert Bosch GmbH with item 292; no other verdict changes.
+- Not covered: a form in front of the name ("AB Volvo"), a form written otherwise than
+  GLEIF's list names it ("Aktiebolaget"), and a code the list gives no abbreviation.
 - What it does not join: Mitsubishi Corp and GLEIF's "三菱商事株式会社" are paired already
   (the other name "MITSUBISHI CORPORATION") and refused — EDGAR states no place of
-  incorporation and another building, so nothing confirms the weak record.
+  incorporation and another building, so nothing confirms the weak record. The two nodes
+  are accepted (the user, 2026-12-17): Wikidata's item is no bridge.
 
 #### The Wikidata writer, the searched company
 

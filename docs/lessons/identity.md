@@ -580,3 +580,13 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       candidate search and the comparison are two places with the same blind spot — fix
       both, and hold the candidate to the code so that the wider search asks nothing the
       comparison would not accept.
+
+- [ ] **Try a rule on a second case before calling it general — and take what it reads
+      from the source, not from a derived key.**
+      Item 267's pairing was built on one case, Investor AB, and read the legal form off
+      the name key. Asked whether it was general, a try with AG, SA and NV showed the key
+      drops those forms: the rule covered the three forms the key happens to keep. Read
+      off the name as written, the same dev replay found a second real pair the first
+      guard had called absent (Robert Bosch GmbH, findings item 292). A guard that finds
+      "only the one expected change" proves the change is safe, not that it is complete.
+

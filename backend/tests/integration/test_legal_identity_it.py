@@ -20,7 +20,10 @@ SB_LEI, SB_CIK = "5493003BZYYYCDIO0R13", "0001065521"
 OKE_LEI, OKE_CIK = "2T3D6M0JSY48PSZI1Q41", "0001039684"
 #: Investor AB (item 267): GLEIF writes the form out, EDGAR abbreviates it
 INV_LEI, INV_CIK = "549300VEBQPHRZBKUX38", "0000889232"
-FILERS = {INV_CIK: Filer(INV_CIK, "INVESTOR AB", home="SE", street="ARSENALSGATAN 8C SE-103 32", city="STOCKHOLM"),
+#: Robert Bosch (item 292): the name key drops "gmbh", so the form is read off the written name
+BOSCH_LEI, BOSCH_CIK = "529900F0LT5OP4SV6122", "0001882360"
+FILERS = {BOSCH_CIK: Filer(BOSCH_CIK, "Robert Bosch GmbH", home="DE"),
+          INV_CIK: Filer(INV_CIK, "INVESTOR AB", home="SE", street="ARSENALSGATAN 8C SE-103 32", city="STOCKHOLM"),
           "0000071691": Filer("0000071691", "NEW YORK TIMES CO", home="US-NY",
                               street="620 EIGHTH AVENUE", city="NEW YORK"),
           "0001286681": Filer("0001286681", "DOMINOS PIZZA INC", home="US-DE"),
@@ -72,6 +75,8 @@ RECORDS = {
                                  "postalCode": "105-7537"}),
 }
 RECORDS[INV_LEI] = _record(INV_LEI, "Investor Aktiebolag", "SE", "Arsenalsgatan 8C", "Stockholm", form="XJHM")
+RECORDS[BOSCH_LEI] = _record(BOSCH_LEI, "Robert Bosch Gesellschaft mit beschränkter Haftung", "DE",
+                             "Robert-Bosch-Platz 1", "Gerlingen", form="2HBR")
 RECORDS[OKE_LEI] = _record(OKE_LEI, "ONEOK, INC.", "US-OK", "100 West 5th Street", "Tulsa", status="RETIRED",
                            updated="2026-09-29T11:33:22Z", entity_status="INACTIVE",
                            events=(("DISSOLUTION", "2026-08-13"),))
@@ -214,6 +219,31 @@ def test_the_bridge_finds_investor_ab_by_the_form_gleif_writes_out(it_db):
                          {"l": INV_LEI, "c": INV_CIK})
     assert [(r["id"], r["lei_id"], r["sec_cik"], r["wikidata_id"]) for r in rows] == [
         (f"lei:{INV_LEI}", INV_LEI, INV_CIK, "Q1671804")]
+
+
+def test_the_bridge_finds_bosch_though_the_name_key_drops_its_form(it_db):
+    """Findings item 292: 'Robert Bosch GmbH' keys as 'robert bosch', GLEIF's
+    'Robert Bosch Gesellschaft mit beschränkter Haftung' with every word —
+    the form is read off the filer's name as written, by one range lookup on
+    the real index."""
+    from app.scraper import maintenance
+    with patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", False):
+        _gleif(BOSCH_LEI)
+    it_db.run_command("CREATE (:Entity {id: 'sec:0001882360', name: 'Robert Bosch GmbH', "
+                      "name_normalized: 'robert bosch', search_text: 'Robert Bosch GmbH', type: 'company', "
+                      "sec_cik: '0001882360', country: 'DE', name_credibility: 98})")
+    # a sister of a longer name begins alike and is no candidate
+    it_db.run_command("CREATE (:Entity {id: 'lei:BOSCHSISTER000000000', name: 'Robert Bosch Stiftung Gesellschaft mit "
+                      "beschränkter Haftung', name_normalized: 'robert bosch stiftung gesellschaft mit beschrankter "
+                      "haftung', legal_form_code: '2HBR', lei_id: 'BOSCHSISTER000000000', type: 'company', "
+                      "country: 'DE'})")
+    with patch("app.scraper.sec_lei.confirm_filer_lei", return_value=None):
+        out = maintenance.deduplicate_entities(limit=None)
+    assert [(b["cik_id"], b["lei_id"], b["evidence"]) for b in out["lei_bridged"]] == [
+        ("sec:0001882360", BOSCH_LEI, "name(form 2HBR)+place")]
+    rows = it_db.run_sql("SELECT id, lei_id, sec_cik FROM Entity WHERE lei_id = :l OR sec_cik = :c",
+                         {"l": BOSCH_LEI, "c": BOSCH_CIK})
+    assert [(r["id"], r["lei_id"], r["sec_cik"]) for r in rows] == [(f"lei:{BOSCH_LEI}", BOSCH_LEI, BOSCH_CIK)]
 
 
 #: EDGAR's submissions for NV Energy, as `write_from_edgar` reads them (2026-10-30)

@@ -5,6 +5,7 @@ the endpoints stay thin. Behaviour is unchanged from the previous inline
 implementations.
 """
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -1561,30 +1562,43 @@ def _partners_by_other_name(filer: dict, seen: set) -> list[dict]:
     return out
 
 
+#: the last word of a name as written, after a space, comma or the slash of "SA/NV"
+_NAME_TAIL = re.compile(r"[\s,/]+([^\s,/]+)\s*$")
+
+
 def _partners_by_form_name(filer: dict, seen: set) -> list[dict]:
     """LEI-only nodes whose legal name writes out the form the filer's
     abbreviates: EDGAR's "INVESTOR AB" and GLEIF's "Investor Aktiebolag" key
-    differently (the name key keeps a Swedish "ab") and stood as two nodes,
-    the Wikidata id on the one, the group's GLEIF tree on the other (findings
-    item 267). The candidates are the name with each form the abbreviation
-    stands for, held to the node's own legal-form code; whether the pair is
-    one entity is still `legal_identity`'s to say."""
+    differently and stood as two nodes, the Wikidata id on the one, the
+    group's GLEIF tree on the other (findings item 267). The form is read off
+    the filer's name as written, not off its key: the key keeps a Swedish
+    "ab" but drops "ag", "sa" and "nv", so "MUSTER AG" would never have met
+    "Muster Aktiengesellschaft" (findings item 292).
+
+    One range lookup per filer — the nodes whose key begins with the name
+    before its form; "Inc" stands for 124 forms, and a lookup per form was
+    66,000 of them on dev. A node is a candidate when its own legal-form
+    code is one the abbreviation stands for and the filer's name with that
+    code's form written out keys as the node does. Whether the pair is one
+    entity is still `legal_identity`'s to say."""
     from app.scraper.gleif_reference import legal_forms_abbreviated
     from app.scraper.mapper import normalize_entity_name
-    words = (filer.get("name_normalized") or "").split()
-    if len(words) < 2:
+    name = (filer.get("name") or "").strip()
+    tail = _NAME_TAIL.search(name)
+    rest = name[:tail.start()].strip() if tail else ""
+    forms = dict(legal_forms_abbreviated(tail.group(1))) if rest else {}
+    stem = normalize_entity_name(rest) if forms else ""
+    if not stem:
         return []
-    out = []
-    for code, form in legal_forms_abbreviated(words[-1]):
-        nn = normalize_entity_name(" ".join(words[:-1]) + " " + form)
-        if not nn or nn == filer.get("name_normalized"):
-            continue
-        for r in run_sql("SELECT id, name, lei_id, sec_cik FROM Entity WHERE name_normalized = :nn "
-                         "AND legal_form_code = :code AND lei_id IS NOT NULL AND sec_cik IS NULL LIMIT 10",
-                         {"nn": nn, "code": code}):
-            r = {k: v for k, v in dict(r).items() if not k.startswith("@")}
-            if r["id"] not in seen and r["id"] not in {o["id"] for o in out}:
-                out.append(r)
+    out: list[dict] = []
+    for r in run_sql("SELECT id, name, lei_id, sec_cik, name_normalized, legal_form_code FROM Entity "
+                     "WHERE name_normalized >= :a AND name_normalized < :b "
+                     "AND lei_id IS NOT NULL AND sec_cik IS NULL LIMIT 50",
+                     {"a": stem + " ", "b": stem + "!"}):           # "!" follows the space
+        r = {k: v for k, v in dict(r).items() if not k.startswith("@")}
+        nn, form = r.pop("name_normalized", None), forms.get(r.pop("legal_form_code", None))
+        if form and r["id"] not in seen and nn == normalize_entity_name(f"{rest} {form}"):
+            out.append(r)
     return out
 
 
