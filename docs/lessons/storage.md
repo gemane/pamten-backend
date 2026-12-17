@@ -149,6 +149,10 @@ parser. Anything that does not map is either a new property (document it) or noi
       outside the writers counts too**: the dissolution rule set `OWNS.until_source_url`
       for three days before the 2026-10-28 rebuild's audit named it, because no writer's
       property list carried it — the test now runs the end rules and checks what they set.
+      **And the test must write the property with a value**: Cypher drops a key whose value
+      is null, so the audit test's person, written without a `name_basis`, stayed clean while
+      1,412 rebuilt persons carried the undeclared property (findings item 284). A new
+      optional property goes into the audit test's write with a value, in the same change.
 
 - [ ] **The database refuses what breaks a rule — add the value to the enum, not a
       workaround.** `Entity.type`, `OWNS.ownership_type`, `read_from` and a claim's `kind`

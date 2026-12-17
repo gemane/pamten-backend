@@ -13,7 +13,12 @@ pytestmark = pytest.mark.integration
 def test_a_fresh_database_written_by_the_writers_has_no_undeclared_property(it_db):
     from app.db.schema import undeclared_properties
     from app.scraper import runner
-    person = graph_writer._upsert_person_by_name("Tim Cook", source_id="sec-edgar")
+    # with every optional property SET: Cypher drops a key whose value is null, so a
+    # person written without a basis hid that `name_basis` was undeclared (findings item 284)
+    person = graph_writer._upsert_person_by_name("Tim Cook", source_id="sec-edgar", sec_cik="0001214156",
+                                                 name_basis="record")
+    graph_writer._upsert_person_by_name("Timothy D. Cook", source_id="sec-edgar", sec_cik="0001214156",
+                                        name_basis="document")           # the rename path sets it too
     entity = graph_writer._upsert_entity_by_name(name="Apple Inc.", entity_type="company", source_id="sec-edgar")
     runner._upsert_role(person, entity, "CEO", "sec-edgar", since="2011-08-24")
     assert undeclared_properties() == {}
