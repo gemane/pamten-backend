@@ -365,3 +365,11 @@ a file to point at.
       settle a tie by a fixed order, so that reading the same documents in another
       order gives the same node (findings item 238; 9 of 167 persons with several forms).
 
+- [ ] **A name compared by its share of words must not carry words that are no part of it.**
+      A joint cover's page for "Putnam LLC" is headed "Putnam, LLC. d/b/a/ Putnam
+      Investments"; with the trade name counted, its one shared word was one of five, and
+      The Putnam Advisory Company's page — one of two — was taken for the filer's: 0.6 %
+      stored for 4.3 %. Whatever a score divides by (a header, a title, a row) is cut to the
+      name first: the trade name behind a "d/b/a", an I.R.S. line, boilerplate (findings
+      item 281; the first try added an exact-match pass, which a mutant showed to be
+      redundant once the name was cut).

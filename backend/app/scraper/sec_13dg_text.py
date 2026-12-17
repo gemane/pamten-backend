@@ -944,6 +944,18 @@ def _named_in(name: str | None, stated: list[str]) -> bool:
     return bool(name) and any(_same_filer_name(n, name) for n in stated)
 
 
+#: A trade name behind the legal one: "Putnam, LLC. d/b/a/ Putnam Investments".
+_TRADING_AS = re.compile(r"[\s,.]+(?:d\s*/\s*b\s*/\s*a\b\s*/?|dba\b|doing\s+business\s+as\b).*$", re.IGNORECASE | re.DOTALL)
+
+
+def _page_name_tokens(page: str) -> set:
+    """The words of the name a cover page is headed with — what follows the
+    row label up to the next row, the trade name behind a "d/b/a" aside: it is
+    how the filer is known, not what it is called."""
+    name = _page_name(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1))
+    return _significant_tokens(_TRADING_AS.sub("", name))
+
+
 def _cover_page_for(text: str, filer_name: str | None) -> str:
     """The cover page belonging to `filer_name` in a joint 13D/G, as plain text.
 
@@ -968,15 +980,20 @@ def _cover_page_for(text: str, filer_name: str | None) -> str:
     wanted = _significant_tokens(filer_name)
     if not wanted:
         return plain
+    pages = [plain[start:end] for start, end in zip(starts, starts[1:] + [len(plain)])]
+    # The name is what follows the row label up to the next row — the
+    # S.S./I.R.S. line, "(see instructions)" or row 2. Nothing after that
+    # may count: a shorter name lets more boilerplate into a fixed window,
+    # which is how "Berkshire Hathaway International Insurance Ltd." outscored
+    # "Berkshire Hathaway Inc." for the filer Berkshire Hathaway Inc.
+    headers = [_page_name_tokens(page) for page in pages]
+    # … nor the trade name behind a "d/b/a" (`_page_name_tokens`): for "Putnam
+    # LLC" the page of The Putnam Advisory Company (one word of two) outscored
+    # "Putnam, LLC. d/b/a/ Putnam Investments" (one of five), and the filer was
+    # stored with the subsidiary's 0.6 % for its own 4.3 %
+    # (0000766524-05-000143, findings item 281).
     best, best_score = None, (0, 0.0)
-    for start, end in zip(starts, starts[1:] + [len(plain)]):
-        page = plain[start:end]
-        # The name is what follows the row label up to the next row — the
-        # S.S./I.R.S. line, "(see instructions)" or row 2. Nothing after that
-        # may count: a shorter name lets more boilerplate into a fixed window,
-        # which is how "Berkshire Hathaway International Insurance Ltd." outscored
-        # "Berkshire Hathaway Inc." for the filer Berkshire Hathaway Inc.
-        header = _significant_tokens(_page_name(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1)))
+    for page, header in zip(pages, headers):
         overlap = len(wanted & header)
         # Most shared tokens wins; the share of the name they cover breaks
         # ties — "Bozano" alone matches both Bozano pages, "Cia. Bozano" only one.
@@ -1001,7 +1018,7 @@ def _own_cover_page(text: str, name: str | None) -> str | None:
     starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
     for start, end in zip(starts, starts[1:] + [len(plain)]):
         page = plain[start:end]
-        if _significant_tokens(_page_name(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1))) == wanted:
+        if _page_name_tokens(page) == wanted:
             return page
     return None
 
