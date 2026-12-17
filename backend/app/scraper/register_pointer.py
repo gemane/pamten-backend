@@ -140,7 +140,7 @@ def _sec_enabled() -> bool:
 
 
 def write_from_gleif(lei: str, candidates: list[str] | None = None, by_name: bool = True,
-                     _hops: int = 1) -> str | None:
+                     _hops: int = 1, record: dict | None = None) -> str | None:
     """The node GLEIF states for this LEI, written by the GLEIF importer's own
     reading of the record; its id, or None when GLEIF does not know the LEI.
     A node merged away answers with its survivor, which already exists.
@@ -154,7 +154,10 @@ def write_from_gleif(lei: str, candidates: list[str] | None = None, by_name: boo
     ``by_name=False`` weighs only them.
 
     A DUPLICATE or ANNULLED registration is no entity's record (findings item
-    91): the pointer follows its SuccessorLEI, the live record, once."""
+    91): the pointer follows its SuccessorLEI, the live record, once.
+
+    ``record``: the LEI's record when the caller has just read it (the
+    securities bridge reads it for its name check) — not asked for again."""
     from app.merged_ids import canonical_id
     from app.scraper.bulk_import import _BatchWriter
     from app.scraper.gleif_lei_cdf import _entity_props, hold_end_of_live_filer, not_an_entity
@@ -164,7 +167,7 @@ def write_from_gleif(lei: str, candidates: list[str] | None = None, by_name: boo
     survivor = canonical_id(f"lei:{lei}")
     if survivor != f"lei:{lei}":
         return survivor
-    rec = fetch_gleif_record(lei)
+    rec = record or fetch_gleif_record(lei)
     if not rec:
         log.info("GLEIF does not know the LEI %s a knowledge base pointed at", lei)
         return None

@@ -269,7 +269,7 @@ class TestTheOtherSecuritiesAHolderStates:
     def test_a_node_whose_own_cusip_maps_is_not_asked_about_the_others(self, mapping):
         # Barclays, Core Scientific: one cover names a subsidiary's security — two LEIs, a link lost
         node = {**self.OLD, "cusip": SIRIUS_CUSIP}
-        p = _plan(mapping, [node], {}, others={node["id"]: ["US6410694060"]}, veto="never asked")
+        p = _plan(mapping, [node], {}, others={node["id"]: ["US6410694060"]})
         [a] = p.attaches
         assert a["lei"] == SIRIUS_LEI and "through" not in a
 
@@ -345,17 +345,40 @@ class TestTheOtherSecuritiesAHolderStates:
         ("SIRIUS XM HOLDINGS INC.", "SIRIUS XM INC.", False),
         ("Core Scientific, Inc./tx", "CORE SCIENTIFIC OPERATING COMPANY", False),
         ("BARCLAYS PLC", "BARCLAYS BANK PLC", False),
+        # EDGAR's own additions (item 240): the state behind the form, a group's "ET AL"
+        ("RENT A CENTER INC DE", "Rent-A-Center, Inc.", True),
+        ("GAMCO INVESTORS, INC. ET AL", "GAMCO INVESTORS, INC.", True),
+        ("BANK OF DE", "Bank of", False),                       # a state is read only behind a form
+        ("FIRST CO", "First", False),                           # "co" behind no form is the form itself
+        ("ET AL", "", False),
     ])
     def test_a_registered_name_across_the_two_registers(self, a, b, same):
         assert (gi._registered_key(a) == gi._registered_key(b)) is same
 
-    def _veto(self, edgar, gleif):
+    @staticmethod
+    def _record(names, previous=(), renamed=None):
+        from app.scraper.register_pointer import golden_copy_record
+        if not names:
+            return None
+        return golden_copy_record({
+            "lei": "LEI",
+            "entity": {"legalName": {"name": names[0]}, "jurisdiction": "US-DE", "status": "ACTIVE",
+                       "legalAddress": {"addressLines": ["1 Main St"], "city": "X", "country": "US", "postalCode": "1"},
+                       "otherNames": [*[{"name": n, "type": "ALTERNATIVE_LANGUAGE_LEGAL_NAME"} for n in names[1:]],
+                                      *[{"name": n, "type": "PREVIOUS_LEGAL_NAME"} for n in previous]],
+                       "eventGroups": [{"groupType": "STANDALONE", "events": [
+                           {"type": "CHANGE_LEGAL_NAME", "status": "COMPLETED", "effectiveDate": f"{renamed}T00:00:00Z"}]}]
+                       if renamed else []},
+            "registration": {"status": "ISSUED", "corroborationLevel": "FULLY_CORROBORATED",
+                             "lastUpdateDate": "2026-02-11T00:00:00Z", "initialRegistrationDate": "2013-10-25T00:00:00Z"}})
+
+    def _veto(self, edgar, gleif, previous=(), renamed=None):
         def sub(cik):
             if isinstance(edgar, Exception):
                 raise edgar
             return edgar
         with patch("app.scraper.sec_client._submissions", side_effect=sub), \
-             patch("app.scraper.register_pointer._record_legal_names", return_value=gleif):
+             patch.object(gi, "_gleif_record", return_value=self._record(gleif, previous, renamed)):
             return gi._names_the_registrant("LEI", "0001075531")
 
     def test_the_record_carries_the_registrants_current_name(self):
@@ -367,14 +390,129 @@ class TestTheOtherSecuritiesAHolderStates:
         assert self._veto({"name": "Kartoon Studios, Inc.", "formerNames": [{"name": "Genius Brands International, Inc."}]},
                           ["GENIUS BRANDS INTERNATIONAL, INC."]) is None
 
+    def test_or_another_current_name_of_the_record(self):
+        assert self._veto({"name": "Tencent Holdings Ltd"}, ["騰訊控股有限公司", "Tencent Holdings Limited"]) is None
+
     def test_a_record_renamed_to_the_subsidiary_is_refused(self):
         why = self._veto({"name": "SIRIUS XM HOLDINGS INC.", "formerNames": [{"name": "SIRIUS XM RADIO INC."}]},
                          ["SIRIUS XM INC."])
         assert "is named 'SIRIUS XM INC.'" in why and "0001075531" in why
 
+    def test_a_parents_share_mapped_to_its_subsidiary_is_refused(self):
+        # findings item 240: the two never shared a name
+        why = self._veto({"name": "Wendy's Co", "formerNames": [{"name": "WENDY'S/ARBY'S GROUP, INC."}]},
+                         ["WENDY'S INTERNATIONAL, LLC"], previous=["WENDY'S INTERNATIONAL, INC."])
+        assert "no name CIK 0001075531 has or had on EDGAR" in why
+
+    #: Splunk's filings as EDGAR lists them: its own Form 15, then a holder's statement about it
+    SPLUNK = {"name": "SPLUNK INC", "formerNames": [],
+              "filings": {"recent": {"form": ["SC 13G/A", "15-12G", "4", "8-K"],
+                                     "filingDate": ["2024-11-12", "2024-03-28", "2024-03-20", "2024-03-18"]}}}
+
+    def test_the_company_itself_renamed_after_it_left_edgar_is_the_registrant(self):
+        # the record's PREVIOUS name is the registrant's, and it was renamed after the registrant's own last filing
+        assert self._veto(self.SPLUNK, ["SPLUNK LLC"], previous=["SPLUNK INC."], renamed="2024-09-23") is None
+
+    def test_renamed_on_the_day_of_its_last_filing_is_still_the_registrant(self):
+        assert self._veto(self.SPLUNK, ["SPLUNK LLC"], previous=["SPLUNK INC."], renamed="2024-03-28") is None
+
+    def test_a_registrant_with_no_filing_of_its_own_listed_left_before_the_rename(self):
+        edgar = {"name": "SPLUNK INC", "filings": {"recent": {"form": ["SC 13G/A"], "filingDate": ["2024-11-12"]}}}
+        assert self._veto(edgar, ["SPLUNK LLC"], previous=["SPLUNK INC."], renamed="2024-09-23") is None
+
+    def test_a_registrant_that_files_on_under_the_name_the_record_lost_is_another_entity(self):
+        # Sirius XM Holdings: a new parent took the name; the record is its subsidiary now
+        edgar = {"name": "SIRIUS XM HOLDINGS INC.",
+                 "filings": {"recent": {"form": ["4", "8-K"], "filingDate": ["2026-12-09", "2026-10-30"]}}}
+        why = self._veto(edgar, ["SIRIUS XM INC."], previous=["Sirius XM Holdings Inc."], renamed="2024-09-09")
+        assert "was renamed 'SIRIUS XM INC.' on 2024-09-09" in why and "its own 8-K on 2026-10-30, after it" in why
+
+    def test_a_rename_gleif_does_not_date_proves_nothing(self):
+        # the last update moves with every renewal: it is not the day of the rename
+        why = self._veto(self.SPLUNK, ["SPLUNK LLC"], previous=["SPLUNK INC."])
+        assert "bore the registrant's name before, GLEIF does not say until when" in why
+
+    @pytest.mark.parametrize("forms, days, own", [
+        (["SC 13G/A", "15-12G"], ["2024-11-12", "2024-03-28"], ("2024-03-28", "15-12G")),
+        (["SCHEDULE 13D/A", "4", "144", "3/A", "SC TO-T", "10-K"],
+         ["2026-06-01", "2026-05-01", "2026-04-01", "2026-03-01", "2026-02-01", "2026-01-15"], ("2026-01-15", "10-K")),
+        (["8-K", "10-Q"], ["2026-01-02", "2026-03-04"], ("2026-03-04", "10-Q")),     # the newest, not the first row
+        (["SC 14D9", "425"], ["2026-02-02", "2026-01-01"], ("2026-02-02", "SC 14D9")),   # the target's own answer
+        (["4", "SC 13G"], ["2026-01-02", "2026-01-01"], None),
+        ([], [], None),
+    ])
+    def test_the_registrants_own_newest_filing(self, forms, days, own):
+        assert gi._own_last_filed({"filings": {"recent": {"form": forms, "filingDate": days}}}) == own
+        assert gi._own_last_filed({}) is None
+
     def test_a_register_that_cannot_be_asked_proves_nothing(self):
         assert "could not be read" in self._veto(RuntimeError("503"), ["X INC"])
-        assert "could not be read" in self._veto({"name": "X INC"}, [])
+        assert self._veto({"name": "X INC"}, []) == "GLEIF does not know the LEI LEI"
+        with patch("app.scraper.sec_client._submissions", return_value={"name": "X INC"}), \
+             patch.object(gi, "_gleif_record", side_effect=RuntimeError("502")):
+            assert "could not be read" in gi._names_the_registrant("LEI", "1")
+
+    def test_a_record_is_asked_for_once_a_run(self):
+        gi._RECORDS.clear()
+        with patch("app.scraper.register_pointer.fetch_gleif_record", return_value={"Entity": {}}) as fetch:
+            assert gi._gleif_record("A") == gi._gleif_record("A") == {"Entity": {}}
+        fetch.assert_called_once_with("A")
+        gi._RECORDS.clear()
+
+
+class TestTheNodesOwnSecurity:
+    """findings item 240: the name check is asked for every link the bridge
+    would write, the node's own CUSIP included."""
+    WENDYS = {"id": "sec:0000030697", "name": "Wendy's Co", "sec_cik": "0000030697", "lei_id": None,
+              "cusips": [SIRIUS_CUSIP]}
+
+    def _asked(self, mapping, nodes, holders, veto=None):
+        with patch.object(gi, "_names_the_registrant", return_value=veto) as check:
+            def sql(q, params=None):
+                return holders.get(params["l"], [])
+            with patch.object(gi, "_nodes_with_cusips", return_value=nodes), \
+                 patch.object(gi, "_other_covers", return_value={}), \
+                 patch.object(gi, "_holders_stating", return_value=0), \
+                 patch("app.db.arcadedb.run_sql", side_effect=sql), \
+                 patch("app.scraper.maintenance.one_owns_the_other", return_value=False):
+                return gi.plan(mapping, kept_separate=set()), check
+
+    def test_a_record_that_is_not_the_registrants_is_reported_not_attached(self, mapping):
+        p, check = self._asked(mapping, [self.WENDYS], {}, veto="GLEIF's record … is named …")
+        assert p.attaches == [] and p.joins == []
+        [c] = p.contradictions
+        assert c["why"] == "GLEIF's record … is named …" and "through" not in c
+        check.assert_called_once_with(SIRIUS_LEI, "0000030697")
+
+    def test_nor_joined_to_the_records_node(self, mapping):
+        p, _ = self._asked(mapping, [self.WENDYS], {SIRIUS_LEI: [{"id": f"lei:{SIRIUS_LEI}", "name": "X", "sec_cik": None}]},
+                           veto="no")
+        assert p.joins == [] and [c["why"] for c in p.contradictions] == ["no"]
+
+    def test_a_record_that_is_the_registrants_is_attached(self, mapping):
+        p, check = self._asked(mapping, [self.WENDYS], {})
+        assert [a["lei"] for a in p.attaches] == [SIRIUS_LEI]
+        check.assert_called_once()
+
+    def test_a_node_that_holds_the_lei_already_is_not_asked(self, mapping):
+        p, check = self._asked(mapping, [{**self.WENDYS, "lei_id": SIRIUS_LEI}], {}, veto="no")
+        assert len(p.confirmed) == 1 and p.contradictions == []
+        check.assert_not_called()
+
+    def test_a_node_without_a_cik_has_no_registrant_to_ask_about(self, mapping):
+        p, check = self._asked(mapping, [{**self.WENDYS, "sec_cik": None}], {}, veto="no")
+        assert len(p.attaches) == 1
+        check.assert_not_called()
+
+    def test_the_attach_writes_from_the_record_the_check_read(self, mapping):
+        p, _ = self._asked(mapping, [self.WENDYS], {})
+        record = {"Entity": {"LegalName": {"$": "Wendy's Co"}}}
+        with patch.dict(gi._RECORDS, {SIRIUS_LEI: record}, clear=True), \
+             patch.object(gi, "_another_registrant_holds", return_value=None), \
+             patch("app.scraper.register_pointer.write_from_gleif", return_value=f"lei:{SIRIUS_LEI}") as write, \
+             patch.object(gi, "_stamp", return_value=True), patch.object(gi, "_merge_lei_group", return_value=[]):
+            gi.apply(p, kept_separate=set())
+        write.assert_called_once_with(SIRIUS_LEI, by_name=False, record=record)
 
 
 class TestTheGates:
@@ -408,6 +546,7 @@ class TestTheGates:
              patch("app.scraper.run_log.record_run", fake_run), \
              patch.object(gi, "_nodes_with_cusips", return_value=[TestThePlan.SIRIUS]), \
              patch.object(gi, "_other_covers", return_value={}), \
+             patch.object(gi, "_names_the_registrant", return_value=None), \
              patch("app.db.arcadedb.run_sql", return_value=[]), \
              patch("app.scraper.maintenance._not_duplicate_pairs", return_value=set()), \
              patch.object(gi, "apply") as write:

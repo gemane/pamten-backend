@@ -580,3 +580,20 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       candidate search and the comparison are two places with the same blind spot — fix
       both, and hold the candidate to the code so that the wider search asks nothing the
       comparison would not accept.
+
+- [ ] **A check built for the risky path belongs on the safe-looking one too — replay it
+      there before deciding it does not.**
+      The name check of item 228 guarded links through a security a HOLDER states; a
+      node's own CUSIP was trusted. Replayed over those 556 links it found twelve wrong
+      ones: GLEIF's ISIN file maps a listed parent's share to its operating subsidiary
+      (Wendy's Co → WENDY'S INTERNATIONAL, LLC; Mid Penn Bancorp → Mid Penn Bank). The
+      source of an identifier says nothing about what the identifier maps to.
+- [ ] **When two names differ, ask when.** "Previous name = the registrant's" described
+      both Splunk (the company, renamed after it left EDGAR — the same entity) and Sirius
+      XM (a record renamed when a new parent took its name — another entity). The name
+      alone refused both; the date of the rename against the registrant's last filing
+      tells them apart (findings item 240, on the user's question). Two traps on the way:
+      a register's "last filed" counts what others file ABOUT the company (a holder's
+      13G seven weeks after Splunk's rename), and a "last update" is not the day of a
+      change — use a dated event or refuse.
+
