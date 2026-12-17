@@ -826,6 +826,14 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
   with its label and is in no figure of the ownership summary, which counts them in
   `other_security_owners`
   ([13dg.md](sec-edgar/13dg.md#a-percentage-of-another-security)).
+- **`stake_is_upper_bound`** — the statement gives its percentage as a CEILING: "Less
+  than 5%" on a closing 13G/A. `stake_percent` keeps the number the filing wrote; this
+  says the holding is under it. True or unset; set by the SEC writer with every write of
+  the holding (a later statement with a figure, a Form 4 or the issuer's table clears it),
+  never beside a recalculated stake. On the claim and on the `StakeHistory` row too. Such
+  a holder is shown "< 5 %", is under the 5 % line for every rule that asks, and is in no
+  figure of the ownership summary, which counts them in `upper_bound_owners`
+  ([13dg.md](sec-edgar/13dg.md#a-percentage-stated-as-a-ceiling)).
 - **`event_date`** — the day a 13D/G cover states its numbers as of: the *date of
   event*, not the filing date `source_date`.
 - **`cover_cusip`** — the issuer's CUSIP as THIS 13D/G statement's cover states it: the

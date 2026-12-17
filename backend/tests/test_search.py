@@ -615,6 +615,19 @@ class TestStaleHoldingsAreNotAdded:
         s = _ownership_summary([self._o(60.0), self._o(47.4, True, security_kind="fund_series")])
         assert (s["disclosed_pct"], s["stale_owners"], s["stale_pct"], s["other_security_owners"]) == (60.0, 0, 0.0, 1)
 
+    def test_a_ceiling_is_listed_and_not_added(self):
+        # findings item 291: "Less than 5%" is no figure to add; the float is what is left at most
+        s = _ownership_summary([self._o(60.0), self._o(5.0, stake_is_upper_bound=True)])
+        assert (s["disclosed_pct"], s["upper_bound_owners"], s["stale_owners"], s["free_float_pct"]) == (60.0, 1, 0, 35.0)
+        assert _ownership_summary([self._o(60.0), self._o(5.0)])["disclosed_pct"] == 65.0
+        assert _ownership_summary([self._o(60.0), self._o(5.0)])["upper_bound_owners"] == 0
+        # a stale one is counted as stale, once
+        s = _ownership_summary([self._o(60.0), self._o(5.0, True, stake_is_upper_bound=True)])
+        assert (s["disclosed_pct"], s["upper_bound_owners"], s["stale_owners"], s["stale_pct"]) == (60.0, 0, 1, 5.0)
+        # … and two that would pass 100 % as figures do not
+        s = _ownership_summary([self._o(97.0), self._o(5.0, stake_is_upper_bound=True)])
+        assert (s["disclosed_pct"], s["exceeds_100"]) == (97.0, False)
+
     def test_without_such_a_holder_the_count_is_zero(self):
         assert _ownership_summary([self._o(60.0)])["other_security_owners"] == 0
         assert _ownership_summary([self._o(60.0), self._o(5.0, True)])["other_security_owners"] == 0

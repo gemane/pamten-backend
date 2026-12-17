@@ -33,6 +33,8 @@ def take(q, cy) -> dict:
     snap["owns_company_share"] = {"set": q("SELECT count(*) AS n FROM OWNS WHERE company_percent IS NOT NULL")[0]["n"]}
     # holdings whose percentage is of another security than the company's shares (findings item 239)
     snap["owns_security_kind"] = by("SELECT security_kind AS r, count(*) AS n FROM OWNS GROUP BY security_kind", "r")
+    # holdings whose percent the statement gives as a ceiling, "Less than 5 %" (findings item 291)
+    snap["owns_upper_bound"] = {"set": q("SELECT count(*) AS n FROM OWNS WHERE stake_is_upper_bound = true")[0]["n"]}
     snap["role_by_source"] = by("SELECT source_id AS s, count(*) AS n FROM HAS_ROLE GROUP BY source_id", "s")
     snap["role_until_reason"] = by("SELECT until_reason AS r, count(*) AS n FROM HAS_ROLE GROUP BY until_reason", "r")
     snap["claims_by_source_kind"] = by("SELECT source_id AS s, kind AS k, count(*) AS n FROM Claim GROUP BY source_id, kind", "s", "k")
@@ -127,6 +129,8 @@ def take(q, cy) -> dict:
               "o.held_shares AS hs, o.held_percent AS hp, o.shares AS sh, "
               # a percentage of a fund series, a preferred issue or a note series: in no sum (item 239)
               "o.security_kind AS sk, "
+              # a percent stated as a ceiling, "Less than 5 %": in no sum (item 291)
+              "o.stake_is_upper_bound AS ub, "
               # a holder the issuer's table counts in another's row (the footnote reader)
               "o.counted_in AS ci, o.counted_in_extent AS cx, o.counted_in_basis AS cb")
     snap["over_100"] = over_100(live)
@@ -195,7 +199,7 @@ def over_100(rows: list) -> list:
                                  # a stale holding is listed, not added (item 171)
                                  "stale": o.get("st"), "company_percent": o.get("cp"),
                                  "held_shares": o.get("hs"), "held_percent": o.get("hp"), "shares": o.get("sh"),
-                                 "security_kind": o.get("sk")}}
+                                 "security_kind": o.get("sk"), "stake_is_upper_bound": o.get("ub")}}
                for o in listed]
         rel = stake_views.as_read(rel, stake_views.OWNERSHIP, stake_views.is_multi_class(None, [r["relationship"] for r in rel]))
         listed = [{**o, "p": r["relationship"]["stake_percent"]} for o, r in zip(listed, rel)]
@@ -204,7 +208,8 @@ def over_100(rows: list) -> list:
         if summary.get("exceeds_100"):
             # as the summary does: the stale holdings out first, the rules over what stands
             standing = [i for i, o in enumerate(listed)
-                        if not o.get("sk") and not (o.get("st") and isinstance(o.get("p"), (int, float)))]
+                        if not o.get("sk") and not o.get("ub")
+                        and not (o.get("st") and isinstance(o.get("p"), (int, float)))]
             through = _looked_through([rel[i] for i in standing], among)
             added = [listed[i] for k, i in enumerate(standing) if k not in through]
             rows_ = sorted(([o["a"], o.get("an"), o["p"], o.get("f"), bool(o.get("st"))]

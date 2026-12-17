@@ -72,6 +72,11 @@ _CELL_BARE = re.compile(r'((?<!\d)\d{1,3}\.\d+|(?<!\d)\.\d+|0)(?![\d,.])')
 #: 11 stating 5 %.
 _CELL_APART = re.compile(r'(?<!\d)(?!1[13]\s?\.)(\d{1,2})\s?\.\s(\d{1,2})\s?%')
 
+#: The words that make a percentage a ceiling, directly before its number:
+#: "Less than 5%", "less than 0.1% (see Item 4)". Only what stands right before
+#: the figure — "(see below) 6.1%" is no bound.
+_BOUND_BEFORE = re.compile(r'(?:less\s+than|fewer\s+than|not\s+more\s+than|no\s+more\s+than|<)\s*$', re.IGNORECASE)
+
 _PERCENT_PATTERNS = [
     # Item 13 label followed by the value (some filings use "Item 13" as the header)
     r'item\s*13\.?\s*percent\s+of\s+class[^\n]*?\n[^\n]*?' + _PERCENT_NUMBER + r'\s*%',
@@ -622,7 +627,22 @@ def _individual_by_code(code: str | None) -> bool | None:
     return bool(codes & _INDIVIDUAL_CODES)
 
 def _row_percent(plain: str) -> float | None:
-    """The percentage a cover's own row states, read where it stands (findings
+    return _row_percent_read(plain)[0]
+
+
+def percent_is_upper_bound(text: str | None) -> bool:
+    """Whether the cover's percentage row states a ceiling, not a figure:
+    "Less than 5%" (findings item 291). UBS's closing 13G/A on Baidu
+    (0001362310-09-001998) and Columbia Wanger's on Pool ("Less than 5%
+    (closing filing)") were stored as holdings of exactly 5.0 % — at the 13D/G
+    line, so under it for no rule. The number stays the filing's; this says
+    what kind of number it is."""
+    return bool(text) and _row_percent_read(_plain_text(text))[1]
+
+
+def _row_percent_read(plain: str) -> tuple[float | None, bool]:
+    """(the percentage a cover's own row states, whether it is stated as an
+    upper bound). The percentage, read where it stands (findings
     item 272): the cell between the row's caption and the next row's.
 
     The value that opens the cell is the row's — a zero word ("-0-", "None":
@@ -642,15 +662,16 @@ def _row_percent(plain: str) -> float | None:
         cell = rest[:end.start()] if end else rest
         at = _CELL_LEAD.match(cell).end()
         if _CELL_ZERO.match(cell, at):
-            return 0.0
+            return 0.0, False
         if apart := _CELL_APART.match(cell, at):
-            return float(f"{apart.group(1)}.{apart.group(2)}")
+            return float(f"{apart.group(1)}.{apart.group(2)}"), False
         m = _PERCENT_SIGNED.match(cell, at) or _CELL_BARE.match(cell, at) or _PERCENT_SIGNED.search(cell, at)
         if m and 0 <= (val := float(m.group(1))) <= 100:
             # 0 is a statement (the filer holds nothing — an exit); only an
-            # unreadable or impossible figure is none
-            return val
-    return None
+            # unreadable or impossible figure is none. "Less than N %" is N,
+            # marked as a ceiling (item 291) — never of 0: "less than 0 %" says nothing
+            return val, bool(val and _BOUND_BEFORE.search(cell[at:m.start(1)]))
+    return None, False
 
 
 def _parse_percent_from_text(text: str) -> float | None:

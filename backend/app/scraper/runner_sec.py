@@ -574,6 +574,8 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             final_report=filing.get("final_report"),
             # a joint 13G's other reporting persons, on the one holding (item 241)
             co_filers=filing.get("co_filers"),
+            # "Less than 5%": the stake is a ceiling (item 291)
+            stake_is_upper_bound=bool(filing.get("stake_is_upper_bound")),
             owner_label="Person" if is_individual else "Entity",
         )
         _keep_cover_cusip(target_id, filing.get("issuer_cusip"), owner_id=investor_node_id,

@@ -381,6 +381,8 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             r.stale       = false, r.stale_since = null,
             r.stale_reason = null, r.stale_source_url = null,
             r.stake_percent    = $stake,
+            // "Less than 5 %": this statement's word about its number, or none
+            r.stake_is_upper_bound = $bound,
             r.ownership_type   = $otype,
             r.voting_power_pct = $vote,
             r.share_class      = $sclass,
@@ -418,7 +420,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         """,
         oid=owner_id, nid=owned_id, sid=bag["source_id"], now=bag["last_scraped_at"],
         surl=bag["source_url"], sdate=bag["source_date"], until=bag["until"],
-        stake=bag["stake_percent"], otype=bag["ownership_type"],
+        stake=bag["stake_percent"], bound=bag["stake_is_upper_bound"], otype=bag["ownership_type"],
         vote=bag["voting_power_pct"], sclass=bag["share_class"], skind=bag["security_kind"],
         shares=bag["shares"], shtotal=bag["shares_outstanding"], vshares=bag["voting_shares"],
         ddate=bag["denominator_date"], edate=bag["event_date"], cof=bag["co_filers"],
@@ -519,8 +521,16 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                      filed_stake_percent: float | None = None,
                      co_filers: list | None = None,
                      held_shares: int | None = None,
-                     held_percent: float | None = None):
+                     held_percent: float | None = None,
+                     stake_is_upper_bound: bool = False):
     """Create or update an OWNS edge with SEC EDGAR attribution.
+
+    ``stake_is_upper_bound``: the statement gives the percent as a ceiling,
+    "Less than 5%" (findings item 291). The statement's own word about its
+    number, so it is written with it and goes with it: every write sets it,
+    and one that has none (a later statement with a figure, a Form 4, the
+    issuer's table) clears it. Never beside a recalculated stake — a count
+    divided by a total is a figure.
 
     ``co_filers``: the other reporting persons of a joint 13G
     (`app.co_filers`, findings item 241) — the statement's own words about
@@ -609,6 +619,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
             # the figure this side read IS what the statement filed
             filed_stake_percent = stake_percent
             stake_percent = kept["stake_percent"]
+            stake_is_upper_bound = False
             shares_outstanding = kept["shares_outstanding"]
             denominator_date = kept["denominator_date"]
         if held_shares is not None:
@@ -617,6 +628,8 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
             was = _kept_held(label_or_entity(owner_label), owner_id, owned_id, source_id, source_url, shares, held_shares)
             held_percent = was if was is not None else held_percent
     ownership_type = coherent_ownership_type(stake_percent, ownership_type)
+    # true or absent, as the other marks of a holding are (never false)
+    upper_bound = True if stake_is_upper_bound and stake_percent and not denominator_date else None
     if since_date:
         since, basis = since_date, since_basis
     else:
@@ -632,6 +645,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                  filing_type=filing_type, structure_basis=structure_basis,
                  read_from=read_from, since_source_url=since_source_url,
                  co_filers=co_filers_text(co_filers),
+                 stake_is_upper_bound=upper_bound,
                  filed_stake_percent=filed_stake_percent if denominator_date else None)
     # Claims-only sources assert but do not draw (see sources.edge_writes_suppressed).
     from app.scraper.sources import edge_writes_suppressed
@@ -657,6 +671,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         direct_or_indirect=direct_or_indirect, structure_basis=structure_basis,
         read_from=read_from, stale=False,
         co_filers=co_filers_text(co_filers),
+        stake_is_upper_bound=upper_bound,
         held_shares=held_shares, held_percent=held_percent if held_shares is not None else None,
         security_kind=_security_kind(share_class, owned_id),
     )
@@ -749,6 +764,7 @@ def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: 
         since_date=holding.get("since"), since_basis=holding.get("since_basis"),
         final_report=holding.get("final_report"),     # the filer's last report (item 35)
         co_filers=holding.get("co_filers"),           # a joint 13G's other reporting persons (item 241)
+        stake_is_upper_bound=bool(holding.get("stake_is_upper_bound")),   # "Less than 5%" (item 291)
     )
 
 
@@ -1356,7 +1372,7 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     names = [r["name"] for r in rows]
     closed = 0
     for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, filing_type, source_date, "
-                     "since, stake_percent, filed_stake_percent, source_url FROM OWNS "
+                     "since, stake_percent, filed_stake_percent, stake_is_upper_bound, source_url FROM OWNS "
                      "WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.id = :id",
                      {"id": owned_id}) or []:
         if is_table_filing(e.get("filing_type")):
@@ -1384,6 +1400,9 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
         # it (findings item 265).
         if any(isinstance(p, (int, float)) and p < 5
                for p in (e.get("filed_stake_percent"), e.get("stake_percent"))):
+            continue
+        if e.get("stake_is_upper_bound") and (e.get("stake_percent") or 0) <= 5:
+            # "Less than 5 %" is under 5 % as filed (findings item 291)
             continue
         day = _statement_day(e) or str(e.get("since") or "")[:10]
         if not day or day >= cutoff:

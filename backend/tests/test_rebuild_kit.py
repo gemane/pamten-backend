@@ -321,6 +321,14 @@ class TestOver100:
         assert snapshot.over_100(rows) == [["fund", "FUND", 115.0, [["x", "X", 60.0, "13D/A", False],
                                                                      ["y", "Y", 55.0, "13D/A", False]]]]
 
+    def test_a_percent_stated_as_a_ceiling_is_not_added(self):
+        # findings item 291: "Less than 5%" beside 97 % of figures
+        rows = [_o("x", "co", 97.0), {**_o("ubs", "co", 5.0, None, "13G/A"), "ub": True}]
+        assert snapshot.over_100(rows) == []
+        assert snapshot.over_100([_o("x", "co", 97.0), _o("ubs", "co", 5.0, None, "13G/A")])[0][2] == 102.0
+        rows = [_o("x", "co", 60.0), _o("y", "co", 55.0), {**_o("ubs", "co", 5.0), "ub": True}]
+        assert [o[0] for o in snapshot.over_100(rows)[0][3]] == ["x", "y"]
+
     def test_company_wide_shares_over_100_are_listed_with_those_numbers(self):
         rows = [{**_o("x", "co", 90.0, "Class A"), "cp": 70.0}, {**_o("y", "co", 80.0, "Class A"), "cp": 45.0}]
         assert snapshot.over_100(rows) == [["co", "CO", 115.0, [["x", "X", 70.0, "13D/A", False],

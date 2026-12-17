@@ -161,6 +161,11 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   marks a holding whose class is one fund of an umbrella trust, preferred shares or debt (`security_kind`); the
   snapshot counts them (`owns_security_kind`: about 50 — preferred 30, fund_series 19, debt 1 on the 12-17 graph)
   and the over-100 check leaves them out. Rebuilds before it have no such count.
+- **A percent stated as a ceiling** (findings item 291, since the rebuild after 2026-12-17): a text cover's
+  "Less than 5%" is stored with `stake_is_upper_bound` on the holding, its claim and its history row; the snapshot
+  counts them (`owns_upper_bound`: 7 expected on the 12-17 graph — UBS and SAC on Baidu, Columbia Wanger on Cogent
+  and Pool, SAC on Domino's, Citadel on Great Basin, Athena on Delta) and the over-100 check leaves them out.
+  Columbia Wanger → Pool is under 5 % as filed now, so the table pass no longer closes it: it stays open.
 - **The table's voting power** (findings item 176, since 2026-12-02): step 7's table pass keeps the voting power
   an issuer's table states for a holder with a 13D/G of its own — per issuer "N holder(s) of a 13D/G carry the
   voting power its DEF 14A … states", and in the summary "N holder(s) with a 13D/G of their own carry the voting

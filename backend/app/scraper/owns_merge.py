@@ -71,6 +71,8 @@ ANSWER_FIELDS: tuple = (
     "held_shares", "held_percent",
     # what that answer's percentage is of (item 239): read off its `share_class`
     "security_kind",
+    # that answer's percent is a ceiling (item 291): the statement's word about its number
+    "stake_is_upper_bound",
     "until", "until_reason",
     "source_id", "credibility_score", "source_url", "source_date",
     "filing_type",

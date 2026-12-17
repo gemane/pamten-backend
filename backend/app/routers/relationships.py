@@ -740,6 +740,8 @@ def _stake_crossing_events(entity_id: str) -> list[dict]:
             "until": None,
             "active": None,
             "stake_percent": r.get("stake_percent"),
+            # "dropped below 5 %" on a statement that says "Less than 5 %" (item 291)
+            "stake_is_upper_bound": bool(r.get("stake_is_upper_bound")),
             "previous_percent": r.get("previous_percent"),
             "source_id": r.get("source_id"),
             "filing_type": r.get("filing_type"),

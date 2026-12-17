@@ -131,6 +131,28 @@ def test_a_holder_is_closed_only_when_over_5_percent_by_both_figures(it_db):
     assert (owners[over]["until"], owners[over]["why"]) == ("2026-04-10", "not_in_issuer_table")   # 6.2 % filed, 5.9 % now
 
 
+def test_less_than_5_percent_is_under_5_percent_as_filed(it_db):
+    """Findings item 291: Columbia Wanger's closing 13G/A on Pool says "Less
+    than 5%". Stored as 5.0 it was a 5 % holder the table of 2026 contradicted;
+    it is under 5 %, which no table lists."""
+    from app.scraper.sec_writer import _upsert_owns_sec
+    _seed(it_db)
+    bound, figure = "sec:0000000881", "sec:0000000882"
+    for eid, name, is_bound in ((bound, "Columbia Wanger Asset Management", True), (figure, "Exactly Five Partners", False)):
+        it_db.run_command(f"CREATE (:Entity {{id: '{eid}', name: '{name}', type: 'company'}})")
+        _upsert_owns_sec(owner_id=eid, owned_id=SIRIUS, source_id=SID, ownership_type="minority",
+                         file_date="2015-02-10", stake_percent=5.0, stake_is_upper_bound=is_bound, filing_type="13G/A",
+                         since_date="2014-12-31", since_basis="first_reported", source_url=_url(eid))
+        PERSONS[eid] = [name]
+    try:
+        _close()
+        owners = _owners(it_db)
+    finally:
+        PERSONS.pop(bound), PERSONS.pop(figure)
+    assert owners[bound]["until"] is None
+    assert (owners[figure]["until"], owners[figure]["why"]) == ("2026-04-10", "not_in_issuer_table")
+
+
 def test_a_table_without_a_5_percent_holder_is_no_evidence(it_db):
     _seed(it_db)
     n, read = _close([{"name": "Gregory B. Maffei", "percents": [2.29]}])

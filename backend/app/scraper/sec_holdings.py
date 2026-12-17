@@ -215,6 +215,8 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
                final_report=sec_13dg_text._parse_final_report_from_text(text),
                subject_cusip=sec_13dg_text._parse_cusip_from_text(text),
                share_class=sec_13dg_text._parse_class_title_from_text(text),
+               # "Less than 5%": a ceiling, as the issuer side reads the same cover (item 291)
+               upper_bound=stake == percent and sec_13dg_text.percent_is_upper_bound(cover),
                # the other reporting persons of a joint 13G (findings item 241)
                co_filers=sec_13dg_text._co_filers_from_covers(text, filer_name, form_type or "13D"))
     return row
@@ -369,6 +371,8 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
             "subject_cusip": parsed.get("subject_cusip"),
             # the statement's other reporting persons, for the holding (item 241)
             "co_filers":     parsed.get("co_filers") or [],
+            # the percent is stated as a ceiling, "Less than 5%" (item 291)
+            "stake_is_upper_bound": bool(parsed.get("upper_bound")),
             # the class the percentage is of — the panel adds only percentages
             # of one security (findings items 110, 157)
             "share_class":   parsed.get("share_class"),
