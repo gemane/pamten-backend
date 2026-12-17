@@ -570,3 +570,13 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       id on the node, the register is the source. A field that records "who was first"
       records the schedule — where it must be stable, derive it from what the node holds.
 
+
+- [ ] **A rule that reads a legal form off a code must read every way the register writes
+      it: left out, abbreviated, written out.**
+      The identity check knew GLEIF's "ANHEUSER-BUSCH INBEV" (no form, code R85P) as
+      EDGAR's "… SA/NV". GLEIF's "Investor Aktiebolag" writes the form out, EDGAR's
+      "INVESTOR AB" abbreviates it, and the name key keeps a Swedish "ab": the two were
+      never even compared, and one company stood as two nodes (findings item 267). The
+      candidate search and the comparison are two places with the same blind spot — fix
+      both, and hold the candidate to the code so that the wider search asks nothing the
+      comparison would not accept.

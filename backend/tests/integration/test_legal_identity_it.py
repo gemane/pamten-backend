@@ -18,7 +18,10 @@ ABI_LEI, ABI_CIK = "5493008H3828EMEXB082", "0001668717"
 SB_LEI, SB_CIK = "5493003BZYYYCDIO0R13", "0001065521"
 #: ONEOK's legacy LEI (retired 2026, the entity merged away) and the successor issuer's CIK (item 84)
 OKE_LEI, OKE_CIK = "2T3D6M0JSY48PSZI1Q41", "0001039684"
-FILERS = {"0000071691": Filer("0000071691", "NEW YORK TIMES CO", home="US-NY",
+#: Investor AB (item 267): GLEIF writes the form out, EDGAR abbreviates it
+INV_LEI, INV_CIK = "549300VEBQPHRZBKUX38", "0000889232"
+FILERS = {INV_CIK: Filer(INV_CIK, "INVESTOR AB", home="SE", street="ARSENALSGATAN 8C SE-103 32", city="STOCKHOLM"),
+          "0000071691": Filer("0000071691", "NEW YORK TIMES CO", home="US-NY",
                               street="620 EIGHTH AVENUE", city="NEW YORK"),
           "0001286681": Filer("0001286681", "DOMINOS PIZZA INC", home="US-DE"),
           "0001293451": Filer("0001293451", "Tencent Holdings Ltd", home="KY"),
@@ -68,6 +71,7 @@ RECORDS = {
                     "Tokyo", hq={"addressLines": ["海岸一丁目７番１号"], "city": "東京都 港区",
                                  "postalCode": "105-7537"}),
 }
+RECORDS[INV_LEI] = _record(INV_LEI, "Investor Aktiebolag", "SE", "Arsenalsgatan 8C", "Stockholm", form="XJHM")
 RECORDS[OKE_LEI] = _record(OKE_LEI, "ONEOK, INC.", "US-OK", "100 West 5th Street", "Tulsa", status="RETIRED",
                            updated="2026-09-29T11:33:22Z", entity_status="INACTIVE",
                            events=(("DISSOLUTION", "2026-08-13"),))
@@ -186,6 +190,30 @@ def test_the_bridge_finds_tencent_by_its_transliterated_name(it_db):
         joined = maintenance.bridge_sec_lei_pairs(set())
     assert [(j["cik_id"], j["lei_id"], j["evidence"]) for j in joined] == [
         ("sec:0001293451", TENCENT_LEI, "name+place")]
+
+
+def test_the_bridge_finds_investor_ab_by_the_form_gleif_writes_out(it_db):
+    """Findings item 267: 'INVESTOR AB' and 'Investor Aktiebolag' key
+    differently and stood as two nodes; the bridge pairs them by the form the
+    abbreviation stands for, the registers confirm, the dedup folds them."""
+    from app.scraper import maintenance
+    with patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", False):
+        _gleif(INV_LEI)
+    it_db.run_command("CREATE (:Entity {id: 'sec:0000889232', name: 'INVESTOR AB', name_normalized: 'investor ab', "
+                      "search_text: 'INVESTOR AB', type: 'company', sec_cik: '0000889232', country: 'SE', "
+                      "wikidata_id: 'Q1671804', name_credibility: 98})")
+    # a Finnish namesake of the same words is another form's: never a candidate
+    it_db.run_command("CREATE (:Entity {id: 'lei:FINNISHNAMESAKE00000', name: 'Investor Osakeyhtiö', "
+                      "name_normalized: 'investor aktiebolag', legal_form_code: 'DKUW', lei_id: 'FINNISHNAMESAKE00000', "
+                      "type: 'company', country: 'FI'})")
+    with patch("app.scraper.sec_lei.confirm_filer_lei", return_value=None):
+        out = maintenance.deduplicate_entities(limit=None)
+    assert [(b["cik_id"], b["lei_id"], b["evidence"]) for b in out["lei_bridged"]] == [
+        ("sec:0000889232", INV_LEI, "name(form XJHM)+place")]
+    rows = it_db.run_sql("SELECT id, name, lei_id, sec_cik, wikidata_id FROM Entity WHERE lei_id = :l OR sec_cik = :c",
+                         {"l": INV_LEI, "c": INV_CIK})
+    assert [(r["id"], r["lei_id"], r["sec_cik"], r["wikidata_id"]) for r in rows] == [
+        (f"lei:{INV_LEI}", INV_LEI, INV_CIK, "Q1671804")]
 
 
 #: EDGAR's submissions for NV Energy, as `write_from_edgar` reads them (2026-10-30)

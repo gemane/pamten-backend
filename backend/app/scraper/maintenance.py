@@ -1561,6 +1561,33 @@ def _partners_by_other_name(filer: dict, seen: set) -> list[dict]:
     return out
 
 
+def _partners_by_form_name(filer: dict, seen: set) -> list[dict]:
+    """LEI-only nodes whose legal name writes out the form the filer's
+    abbreviates: EDGAR's "INVESTOR AB" and GLEIF's "Investor Aktiebolag" key
+    differently (the name key keeps a Swedish "ab") and stood as two nodes,
+    the Wikidata id on the one, the group's GLEIF tree on the other (findings
+    item 267). The candidates are the name with each form the abbreviation
+    stands for, held to the node's own legal-form code; whether the pair is
+    one entity is still `legal_identity`'s to say."""
+    from app.scraper.gleif_reference import legal_forms_abbreviated
+    from app.scraper.mapper import normalize_entity_name
+    words = (filer.get("name_normalized") or "").split()
+    if len(words) < 2:
+        return []
+    out = []
+    for code, form in legal_forms_abbreviated(words[-1]):
+        nn = normalize_entity_name(" ".join(words[:-1]) + " " + form)
+        if not nn or nn == filer.get("name_normalized"):
+            continue
+        for r in run_sql("SELECT id, name, lei_id, sec_cik FROM Entity WHERE name_normalized = :nn "
+                         "AND legal_form_code = :code AND lei_id IS NOT NULL AND sec_cik IS NULL LIMIT 10",
+                         {"nn": nn, "code": code}):
+            r = {k: v for k, v in dict(r).items() if not k.startswith("@")}
+            if r["id"] not in seen and r["id"] not in {o["id"] for o in out}:
+                out.append(r)
+    return out
+
+
 def bridge_sec_lei_pairs(kept_separate: set | None = None) -> list[dict]:
     """`_bridge_sec_lei` across the database: every EDGAR filer node without
     an LEI against the LEI-only nodes of its name. Bounded by the filers (a
@@ -1580,6 +1607,7 @@ def bridge_sec_lei_pairs(kept_separate: set | None = None) -> list[dict]:
                            {"nn": filer["name_normalized"]})
         partners = [{k: v for k, v in dict(p).items() if not k.startswith("@")} for p in partners]
         partners += _partners_by_other_name(filer, {p["id"] for p in partners})
+        partners += _partners_by_form_name(filer, {p["id"] for p in partners})
         if partners:
             joined += _bridge_sec_lei([filer, *partners], kept_separate)
     return joined
