@@ -65,6 +65,13 @@ _PERCENT_SIGNED = re.compile(_PERCENT_NUMBER + r'\s*(?:\(\s*\w{1,2}\s*\)|\*{1,3}
 _CELL_ZERO = re.compile(r'(?:' + _ZERO_WORDS + r'|zero\b)', re.IGNORECASE)
 _CELL_BARE = re.compile(r'((?<!\d)\d{1,3}\.\d+|(?<!\d)\.\d+|0)(?![\d,.])')
 
+#: A decimal typed apart, opening the cell: "4. 95 %" is 4.95 (Mirae on Baidu,
+#: 0001171520-09-000115, whose counts read "1, 258 , 920") — it was read from
+#: its decimals on, as a stake of 95 % (findings item 290). Never behind the
+#: percentage row's own number, 11 on a 13G and 13 on a 13D: "11. 5 %" is row
+#: 11 stating 5 %.
+_CELL_APART = re.compile(r'(?<!\d)(?!1[13]\s?\.)(\d{1,2})\s?\.\s(\d{1,2})\s?%')
+
 _PERCENT_PATTERNS = [
     # Item 13 label followed by the value (some filings use "Item 13" as the header)
     r'item\s*13\.?\s*percent\s+of\s+class[^\n]*?\n[^\n]*?' + _PERCENT_NUMBER + r'\s*%',
@@ -627,7 +634,8 @@ def _row_percent(plain: str) -> float | None:
     10.3 % was a footnote's "transferred its 10.3% interest", after the next
     row; Marsico's "4.9 3 %" on Youku Tudou (0001398344-12-000078) read as its
     footnote mark, 3 %; and a value with no sign read as no percentage, so
-    Zhaopin's, Anaren's and Merix's exits were none."""
+    Zhaopin's, Anaren's and Merix's exits were none. A decimal typed apart
+    ("4. 95 %") is one number (`_CELL_APART`, item 290)."""
     for caption in _PERCENT_ROW_CAPTION.finditer(plain):
         rest = plain[caption.end():caption.end() + _PERCENT_CELL]
         end = _AFTER_PERCENT_ROW.search(rest)
@@ -635,6 +643,8 @@ def _row_percent(plain: str) -> float | None:
         at = _CELL_LEAD.match(cell).end()
         if _CELL_ZERO.match(cell, at):
             return 0.0
+        if apart := _CELL_APART.match(cell, at):
+            return float(f"{apart.group(1)}.{apart.group(2)}")
         m = _PERCENT_SIGNED.match(cell, at) or _CELL_BARE.match(cell, at) or _PERCENT_SIGNED.search(cell, at)
         if m and 0 <= (val := float(m.group(1))) <= 100:
             # 0 is a statement (the filer holds nothing — an exit); only an

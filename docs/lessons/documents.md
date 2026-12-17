@@ -495,6 +495,9 @@ a file to point at.
       value is the cell's: know what may stand before it (the row number, the side
       caption) and what is no value at all (a reference, a bound, a percentage) (findings
       item 288).
+      The same query on the other field found the worse one: Mirae → Baidu at **95 %**,
+      from "4. 95 %" — a typist's space inside every number of that cover. A misreading in
+      one field of a document is a reason to read its other fields (findings item 290).
 
 - [ ] **A big filer's house form is a format of its own — translate it once, at the door.**
       Fidelity's 13G cover has no captions ("Item 11: 3.945%"), so every reader of a
