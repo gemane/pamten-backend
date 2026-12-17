@@ -99,3 +99,5 @@ def test_a_two_word_name_met_in_the_other_order_is_left(it_db):
 def test_a_new_person_is_written_with_the_basis_of_the_name(it_db):
     row = _read(it_db, _write(("Rachel de Oliveira Maia", "document")))
     assert (row["name"], row["basis"], row["aliases"]) == ("Rachel de Oliveira Maia", "document", [])
+    from app.db.schema import undeclared_properties
+    assert undeclared_properties() == {}                     # the basis is a declared property (item 284)
