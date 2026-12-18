@@ -563,6 +563,11 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       CIK (findings item 275). A node without a register id is not an answer to "who is
       this": ask the register for it as for a name the graph does not know, and compare a
       reordered pass by the nodes its rows land on, not by its counts alone.
+      The same held where the node is minted: a 13D group's member the SGML header names
+      without a CIK was written by name alone, 169 of them registrants EDGAR knows by
+      exactly that name (findings item 280). Every path that writes a company by a name
+      asks the same register question before it writes — the table's holder and the group's
+      member alike.
 
 - [ ] **Read the merge log before saying which path wrote a node.**
       Edward H. Bastian became "Ed Bastian" with source `wikidata` between two rebuilds.

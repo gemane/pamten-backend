@@ -33,6 +33,18 @@ def _roster(*parties):
     return [_member_key(n, c) for n, c in parties]
 
 
+def _no_registrant_unless_patched():
+    """EDGAR knows none of the members a test names without a CIK (the
+    member lookup of findings item 280 is the outside world here), unless the
+    test answers the lookup itself."""
+    from unittest.mock import patch
+    from app.scraper import sec_lookup
+    if hasattr(sec_lookup._exact_name_registrant, "side_effect"):
+        from contextlib import nullcontext
+        return nullcontext()
+    return patch.object(sec_lookup, "_exact_name_registrant", return_value=None)
+
+
 ABI_ROSTER = (("BRC S.a R.L.", "1301486"), ("Stichting Anheuser-Busch InBev", None),
               ("Eugenie Patri Sebastien S.A.", None), ("Rayvax", None),
               ("Jorge Paulo Lemann", None))
@@ -361,7 +373,8 @@ class TestTheWholeScrapeWritesTheGroup:
              patch.object(sec_filer, "fetch_filer_headquarters", return_value=None), \
              patch.object(runner, "get_source_enabled", return_value=True), \
              patch.object(runner.settings, "SCRAPER_ENABLED", True), \
-             patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
+             patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
+             _no_registrant_unless_patched():
             return runner_sec.run_scrape_sec_edgar("Anheuser-Busch InBev")
 
     def test_a_header_member_is_what_its_cover_page_says(self, graph):
@@ -381,6 +394,67 @@ class TestTheWholeScrapeWritesTheGroup:
         assert {m["n"]: m["label"] for m in members} == {
             "BRC S.a R.L.": "Entity", "SANDS FAMILY FOUNDATION": "Entity",
             "ABIGAIL BENNETT": "Person", "YAKUTUGOL JSHC": "Person"}
+
+    def _scrape_with_registrants(self, graph, filing, registrants):
+        """The scrape with EDGAR's exact-name lookup answering from
+        ``registrants`` (name -> CIK); returns the names it was asked."""
+        from unittest.mock import patch
+        from app.scraper import sec_lookup
+        asked = []
+
+        def lookup(name):
+            asked.append(name)
+            cik = registrants.get(name)
+            return {"cik": cik, "name": name} if cik else None
+
+        with patch.object(sec_lookup, "_exact_name_registrant", side_effect=lookup):
+            self._scrape(graph, filing)
+        return asked
+
+    SGML_ICAHN = [
+        {"name": "Icahn Partners LP", "cik": None, "source": "sgml", "type_code": "PN"},
+        {"name": "Fonds Baillet Latour CV", "cik": None, "source": "sgml", "type_code": "CO"},
+        {"name": "Carl C. Icahn", "cik": None, "source": "sgml", "type_code": "IN"},
+        {"name": "IPH GP LLC", "cik": "0001412091", "source": "xml", "type_code": "OO"},
+    ]
+
+    def test_a_header_member_edgar_knows_is_written_by_its_cik(self, graph):
+        """Findings item 280. An SGML header names a group member without a
+        CIK; a company EDGAR knows under exactly that name is written on its
+        registrant's node, not on a node with no id."""
+        filing = dict(self.FILING, group_members=self.SGML_ICAHN)
+        asked = self._scrape_with_registrants(graph, filing, {"Icahn Partners LP": "0001313666"})
+        rows = graph.run_command(
+            "MATCH (m:Entity)-[:MEMBER_OF]->(g:VotingGroup) WHERE m.name = 'Icahn Partners LP' "
+            "RETURN m.id AS id, m.sec_cik AS cik")
+        assert rows == [{"id": "sec:0001313666", "cik": "0001313666"}]
+        # the roster carries the CIK too, so a later XML filing finds the member by it
+        keys = graph.run_command("MATCH (g:VotingGroup) RETURN g.member_keys AS k")[0]["k"]
+        assert any(k.startswith("0001313666|") for k in keys)
+        # only the companies without a CIK are asked: no person, no member the XML gave a CIK
+        assert sorted(asked) == ["Fonds Baillet Latour CV", "Icahn Partners LP"]
+
+    def test_a_header_member_edgar_does_not_know_keeps_its_name_node(self, graph):
+        filing = dict(self.FILING, group_members=self.SGML_ICAHN)
+        self._scrape_with_registrants(graph, filing, {})
+        rows = graph.run_command(
+            "MATCH (m:Entity)-[:MEMBER_OF]->(g:VotingGroup) WHERE m.name = 'Fonds Baillet Latour CV' "
+            "RETURN m.id AS id, m.sec_cik AS cik")
+        assert len(rows) == 1 and rows[0]["cik"] is None
+        people = graph.run_command(
+            "MATCH (p:Person)-[:MEMBER_OF]->(g:VotingGroup) RETURN p.full_name AS n, p.sec_cik AS cik")
+        assert people == [{"n": "Carl C. Icahn", "cik": None}]
+
+    def test_a_name_node_the_graph_holds_learns_the_cik(self, graph):
+        """A member an earlier statement wrote by name alone is the node the
+        CIK lands on — one node, not a twin beside it."""
+        graph.run_command("CREATE (e:Entity {id:'5e61a273-55d1-4041-9560-1357cc4fa44c', "
+                          "name:'Icahn Partners LP', type:'company', name_normalized:'icahn partners'})")
+        filing = dict(self.FILING, group_members=self.SGML_ICAHN[:1])
+        self._scrape_with_registrants(graph, filing, {"Icahn Partners LP": "0001313666"})
+        rows = graph.run_command(
+            "MATCH (m:Entity) WHERE m.name = 'Icahn Partners LP' RETURN m.sec_cik AS cik")
+        assert rows == [{"cik": "0001313666"}]
 
     def test_the_bloc_becomes_a_group_and_the_filer_becomes_a_member(self, graph):
         self._scrape(graph, self.FILING)
