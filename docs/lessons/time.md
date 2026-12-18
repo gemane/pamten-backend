@@ -134,6 +134,20 @@ a file to point at.
       issuer's 13D/G feed: 80 requests), look for the index that lists the answer in
       one (`efts search-index?ciks=…&forms=…`).
 
+- [ ] **A rule keyed on "newer than the reference document" changes what it covers the
+      day that document is replaced — run it on both sides of the date.** The table pass
+      read every 13D/G filed since an issuer's proxy with no name check, and an older one
+      only when EDGAR's index named its filer as a row of the table does. The Dolby
+      family's joint 13D/A of 2026-02-13 was read for ten months; on 2026-12-17 Dolby
+      filed its next proxy, the statement became "older", the index's one party ("Dolby
+      Dagmar", her own row 1.2 %) matched none of the family's rows, and the rebuild lost
+      the voting group and the company's controlling holder. 126 of dev's 191 voting
+      groups stood on the same side of that date (findings item 296). Two rules for one
+      kind of document, split by a date that moves, must give the same answer for a
+      document just before and just after it — test the pair. And an index that lists
+      ONE party of a joint filing is a way to find the filing, never to decide by name
+      who it speaks for: read the cover.
+
 ## As of a day
 
 - [ ] **A list is not a start date.** A document that lists holdings *as of* a date (an

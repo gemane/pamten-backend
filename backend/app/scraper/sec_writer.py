@@ -1122,7 +1122,7 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
             if before:
                 out["older"] += before
                 out["lines"].append(f"{name}: {before} statement holders written — their newest 13D/G, filed before "
-                                    f"its {res['filing']['form']} of {res['filing']['date']}, which names them")
+                                    f"its {res['filing']['form']} of {res['filing']['date']}")
             replaced = res.get("by_parent") or 0
             if replaced:
                 out["by_parent"] += replaced
@@ -1550,7 +1550,7 @@ def write_table_statements(limit: int | None = None) -> dict:
             if older.get("written"):
                 out["older"] += older["written"]
                 out["lines"].append(f"{name}: {older['written']} statement holders written — their newest 13D/G, "
-                                    f"filed before its {filing['form']} of {filing['date']}, which names them")
+                                    f"filed before its {filing['form']} of {filing['date']}")
             if not older.get("lost"):
                 kept[str(cik)] = {"table": filing["url"],
                                   "exited": list(dict.fromkeys([*(since.get("exited") or []),
@@ -2059,11 +2059,43 @@ def recent_exits(exits, table_day: str) -> list[str]:
     return list(dict.fromkeys(n for n, day in exits or [] if n and str(day)[:10] >= since))
 
 
+def _older_entries(filers: list[dict], known: set, open_names: list[str], table_day: str) -> tuple[list[dict], set]:
+    """Which of an issuer's 13D/G filers (`_statement_filers`) the pass reads
+    the newest statement of, filed up to the table's day and not held (``known``,
+    the filers' CIKs): (entries, by_cover).
+
+    - One of the `EXIT_WEIGHT_DAYS` before the table — every one, whatever the
+      table calls its holder, as one filed since the table is read.
+    - An older one whose filer EDGAR's index names as an uncovered row of the
+      table does (``open_names``, `_same_holder`).
+    - An older Schedule 13D while a row is uncovered, `OLDER_13D_MAX` at the
+      most: a 13D is amended on a material change, not every year, and the
+      index names ONE of its reporting persons. ``by_cover`` holds their
+      CIKs — what they report is written only when the cover names the row's
+      holder (`_older_statements_to_write`)."""
+    from datetime import date, timedelta
+    try:
+        recent_from = (date.fromisoformat(table_day) - timedelta(days=EXIT_WEIGHT_DAYS)).isoformat()
+    except ValueError:
+        recent_from = table_day
+    entries: list[dict] = []
+    by_cover: set = set()
+    for f in filers:
+        if f["file_date"] > table_day or f["cik"] in known:
+            continue
+        if f["file_date"] >= recent_from or any(_same_holder(f["name"], n) for n in open_names):
+            entries.append(f)
+        elif open_names and "13D" in str(f.get("form_type") or "") and len(by_cover) < OLDER_13D_MAX:
+            by_cover.add(f["cik"])
+            entries.append(f)
+    return entries, by_cover
+
+
 def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, table: dict,
                            source_id: str, beside: list | None = None) -> dict:
-    """Read and write the newest Schedule 13D/G of every holder the issuer's
-    table names that has one the graph does not hold (findings item 157) — for
-    a company nobody scraped. `write_statements_since` reads what was filed
+    """Read and write the newest Schedule 13D/G, filed before the issuer's
+    table, of the holders the graph holds no statement of (findings item 157)
+    — for a company nobody scraped. `write_statements_since` reads what was filed
     AFTER the table; but a holder's yearly 13G/A is due in February and the
     proxy follows in March or April, so its newest statement is as a rule a
     few weeks OLDER than the table: of 521 holdings the pass had written from
@@ -2074,10 +2106,14 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     Group Management (100 %) stood side by side, 199 % of the class, where
     Cantor's 13D/A names CF Group Management as its co-filer.
 
-    One request to the index of the issuer's 13D/G filers (`_statement_filers`)
-    — not made when every row of the table is covered by a statement the graph
-    holds — then one or two per holder found there. A holder is matched by its
-    whole name (`_same_holder`), a statement filed after the table is
+    One request to the index of the issuer's 13D/G filers (`_statement_filers`),
+    then one or two per statement read. Which filers' newest statement is read
+    is `_older_entries`' to say, what of it is written
+    `_older_statements_to_write`'s (findings item 296): the index names ONE
+    party of a joint filing and a table names whom it likes, so a match of the
+    two names alone dropped the Dolby family's 13D/A — indexed under "Dolby
+    Dagmar", her row 1.2 %, the block on her trust's row — the day Dolby's next
+    proxy made it the older document. A statement filed after the table is
     `write_statements_since`'s, and one the graph holds (by the filer's CIK)
     is not read again.
 
@@ -2113,29 +2149,64 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     # the rows the table writer will find uncovered (`covers_row`, item 214) —
     # the same rule, or a row it writes "in no 13D/G" was never looked up here
     open_rows = [r for r in rows if not covers_row(aliases, r["names"])]
-    if not open_rows:
-        return out
     out["asked"] = True
     filers = _statement_filers(cik)
     if filers is None:
         out["lost"] = True
         return out
     known = {sec_client._cik10(e["ocik"]) for e in held if e.get("ocik")}
-    entries = [f for f in filers
-               if f["file_date"] <= table_day and f["cik"] not in known
-               and any(_same_holder(f["name"], n) for r in open_rows for n in r["names"])]
+    entries, by_cover = _older_entries(filers, known, [n for r in open_rows for n in r["names"]], table_day)
     if not entries:
         return out
     exits: list[tuple[str, str]] = []
-    filings = sec_13dg.fetch_ownership_filings(name, cik, entries=entries, exit_days=exits, beside=beside)
+    filings = sec_13dg.fetch_ownership_filings(name, cik, limit=max(20, len(entries)), entries=entries,
+                                                exit_days=exits, beside=beside)
+    filings = _older_statements_to_write(filings, by_cover, [r["names"] for r in open_rows])
     _write_ownership_filings(owned_id, name, filings, source_id, [])
     out["written"] = len(filings)
     out["exited"] = recent_exits(exits, table_day)
     for f in filings:
-        log.info("SEC: %r's %s of %s on %s written — named in its %s of %s, filed before it",
+        log.info("SEC: %r's %s of %s on %s written — filed before its %s of %s",
                  f.get("investor_name"), f.get("filing_type"), f.get("file_date"), owned_id,
                  filing["form"], filing["date"])
     return out
+
+
+#: older Schedule 13Ds of one issuer read for their covers, at most: the index
+#: lists every filer the issuer ever had, and a cover is one or two requests
+OLDER_13D_MAX = 10
+
+
+def _statement_names(f: dict) -> list[str]:
+    """Every reporting person of a statement as read: the filer, the members
+    of its group, the co-filers of a joint 13G."""
+    names = [f.get("investor_name")]
+    for key in ("group_members", "co_filers"):
+        names += [m.get("name") if isinstance(m, dict) else m for m in f.get(key) or []]
+    return [n for n in dict.fromkeys(names) if n]
+
+
+def _older_statements_to_write(filings: list[dict], by_cover: set, open_rows: list[list[str]]) -> list[dict]:
+    """Of the statements `write_older_statements` read, those to write. One
+    read for its cover (``by_cover``, the filers' CIKs — an older Schedule
+    13D EDGAR's index lists under a name the table does not bear) is written
+    only when one of its reporting persons is the holder of a row no statement
+    covers (``open_rows``, each row's names; `covers_row`) — and no newer
+    statement of the call covers that row already: Ray Dolby's 13D/A of 2013
+    answers Dolby's family rows too, which Dagmar Dolby's of 2026 speaks for
+    now (findings item 296)."""
+    left = list(open_rows)
+    kept: list[dict] = []
+    for f in sorted(filings, key=lambda f: str(f.get("file_date") or ""), reverse=True):
+        names = _statement_names(f)
+        mine = [r for r in left if covers_row(names, r)]
+        if f.get("investor_cik") in by_cover and not mine:
+            log.info("SEC: %r's %s of %s names no holder of a table row still uncovered — not written",
+                     f.get("investor_name"), f.get("filing_type"), f.get("file_date"))
+            continue
+        left = [r for r in left if not any(r is m for m in mine)]
+        kept.append(f)
+    return [f for f in filings if any(f is k for k in kept)]
 
 
 def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str,

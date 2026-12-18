@@ -612,9 +612,10 @@ def _cantor_statement():
                         person("Brandon G. Lutnick", None, "IN")]}
 
 
-def _index_entry(day="2025-10-06", name="CANTOR FITZGERALD, L. P.", cik="0001024896", accession=CANTOR_13D):
+def _index_entry(day="2025-10-06", name="CANTOR FITZGERALD, L. P.", cik="0001024896", accession=CANTOR_13D,
+                 form="SCHEDULE 13D/A"):
     from app.scraper import sec_client
-    return {"cik": cik, "name": name, "file_date": day, "form_type": "SCHEDULE 13D/A", "accession": accession,
+    return {"cik": cik, "name": name, "file_date": day, "form_type": form, "accession": accession,
             "index_url": sec_client._filing_index_url(NEWMARK, accession)}
 
 
@@ -655,9 +656,10 @@ def test_a_table_holder_is_written_from_its_own_older_statement(it_db, filer_ind
     written side by side, 199 % of the class."""
     table, subs = _newmark(it_db)
     filer_index.return_value = [_index_entry(),
-                                _index_entry(name="VANGUARD GROUP INC", cik="0000102909", accession="0000102909-25-000077")]
+                                _index_entry(day="2024-02-13", name="VANGUARD GROUP INC", cik="0000102909",
+                                             accession="0000102909-24-000077", form="SC 13G/A")]
     res, opened = _read_newmark(table, subs)
-    assert opened == [CANTOR_13D]                              # the holder the table names — not Vanguard's
+    assert opened == [CANTOR_13D]                # the holder the table names — not Vanguard's 13G/A of two years before
     assert res["older"] == {"written": 1, "asked": True, "lost": False, "exited": []}
     edges = _newmark_edges(it_db)
     assert ("BlackRock, Inc.", "DEF 14A", "Class A") in edges  # no statement of its own: from the table, as before
@@ -683,22 +685,70 @@ def test_a_statement_filed_after_the_table_is_not_read_here(it_db, filer_index):
     assert opened == []
 
 
-def test_a_filer_of_another_name_is_not_read(it_db, filer_index):
+def test_an_older_13g_of_a_filer_of_another_name_is_not_read(it_db, filer_index):
     table, subs = _newmark(it_db)
-    filer_index.return_value = [_index_entry(name="CANTOR FITZGERALD SECURITIES", cik="0000017018")]
+    filer_index.return_value = [_index_entry(day="2024-02-13", name="CANTOR FITZGERALD SECURITIES", cik="0000017018",
+                                             form="SC 13G/A")]
     _, opened = _read_newmark(table, subs, persons=())
     assert opened == []
 
 
-def test_the_index_is_not_asked_when_statements_cover_every_row(it_db, filer_index):
+OTHER_13D = "0000017018-26-000003"
+
+
+def _joint_statement():
+    """A joint 13D/A EDGAR's index lists under ONE of its reporting persons —
+    the Dolby family's, under "Dolby Dagmar" (findings item 296): Cantor's
+    block, filed here by its securities arm."""
+    st = _cantor_statement()
+    filer = {**st["persons"][0], "name": "Cantor Fitzgerald Securities", "cik": "0000017018", "type_code": "BD"}
+    return {**st, "filer_cik": "0000017018", "persons": [filer, *st["persons"]]}
+
+
+def test_a_statement_of_the_year_before_the_table_is_written_under_whatever_name_the_index_has(it_db, filer_index):
+    """Findings item 296: the index names the filer, the table the holder — a
+    co-filer on the cover. The statement was read only when filed AFTER the
+    table; a new proxy then dropped the family's group from the graph."""
+    table, subs = _newmark(it_db)
+    filer_index.return_value = [_index_entry(name="CANTOR FITZGERALD SECURITIES", cik="0000017018", accession=OTHER_13D)]
+    res, opened = _read_newmark(table, subs, statement=_joint_statement())
+    assert opened == [OTHER_13D] and res["older"]["written"] == 1
+    edges = _newmark_edges(it_db)
+    assert [e[1] for e in edges if e[0] != "BlackRock, Inc."] == ["13D/A"], edges      # the group, no table row beside it
+    assert it_db.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(:Entity {id: 'sec:0001690680'}) RETURN count(r) AS c")[0]["c"] == 1
+
+
+def test_an_older_13d_is_written_when_its_cover_names_a_row_no_statement_covers(it_db, filer_index):
+    table, subs = _newmark(it_db)
+    filer_index.return_value = [_index_entry(day="2023-05-02", name="CANTOR FITZGERALD SECURITIES", cik="0000017018",
+                                             accession=OTHER_13D)]
+    res, opened = _read_newmark(table, subs, statement=_joint_statement())
+    assert opened == [OTHER_13D] and res["older"]["written"] == 1
+    assert [e[1] for e in _newmark_edges(it_db) if e[0] != "BlackRock, Inc."] == ["13D/A"]
+
+
+def test_an_older_13d_whose_cover_names_no_row_is_read_and_not_written(it_db, filer_index):
+    table, subs = _newmark(it_db)
+    table["rows"] = [_row("Harbor Lights Entertainment, Inc.", 82.6, "Class B")]
+    filer_index.return_value = [_index_entry(day="2023-05-02", name="CANTOR FITZGERALD SECURITIES", cik="0000017018",
+                                             accession=OTHER_13D)]
+    res, opened = _read_newmark(table, subs, statement=_joint_statement(), persons=())
+    assert opened == [OTHER_13D] and res["older"]["written"] == 0
+    assert _newmark_edges(it_db) == []
+
+
+def test_with_every_row_covered_the_index_is_asked_for_the_year_before_only(it_db, filer_index):
     from app.scraper.sec_writer import _upsert_owns_sec
     table, subs = _newmark(it_db)
     table["rows"] = [_row("BlackRock, Inc.", 6.6, "Class A")]
     _upsert_owns_sec(BLK, "sec:0001690680", SID, ownership_type="minority", file_date="2026-02-01", stake_percent=6.6,
                      filing_type="13G/A", source_url="https://www.sec.gov/blk-index.htm")
-    res, _ = _read_newmark(table, subs, persons=())
-    filer_index.assert_not_called()
-    assert res["older"] == {"written": 0, "asked": False, "lost": False, "exited": []}
+    filer_index.return_value = [_index_entry(day="2023-05-02", name="CANTOR FITZGERALD SECURITIES", cik="0000017018",
+                                             accession=OTHER_13D)]
+    res, opened = _read_newmark(table, subs, persons=())
+    filer_index.assert_called_once()
+    assert opened == []                                    # no row waits for a statement: the 13D of 2023 is not read
+    assert res["older"] == {"written": 0, "asked": True, "lost": False, "exited": []}
 
 
 def test_the_issuers_own_scrape_does_not_ask_the_index(it_db, filer_index):
@@ -753,7 +803,7 @@ def test_the_pass_counts_and_says_the_older_statements_it_wrote(it_db, filer_ind
     res = _newmark_pass(it_db)
     assert (res["older"], res["lost"], res["written"], res["statements"]) == (1, 0, 0, 0)
     assert res["lines"] == ["Newmark Group Inc: 1 statement holders written — their newest 13D/G, filed before its "
-                            "DEF 14A of 2026-04-10, which names them"]
+                            "DEF 14A of 2026-04-10"]
 
 
 def test_the_pass_reads_the_table_again_when_the_index_answers_later(it_db, filer_index):
@@ -868,22 +918,46 @@ def test_a_row_is_not_covered_by_a_word_that_names_nobody(it_db, named_by):
     assert edges[BLK]["ft"] == "13G"
 
 
-def test_the_index_is_asked_for_a_row_only_a_shared_word_covered(it_db, filer_index):
+def test_a_row_only_a_shared_word_covered_is_still_looked_up(it_db, filer_index):
     """The pass that looks a row's holder up in EDGAR's index of the issuer's
     13D/G filers judges "covered" as the writer does (item 214): a row the
-    writer finds uncovered was looked up first."""
-    from app.scraper.sec_writer import _upsert_owns_sec, write_older_statements
+    writer finds uncovered was looked up first — by the index's name, whatever
+    the statement's age."""
+    from app.scraper.sec_writer import _older_entries, _upsert_owns_sec, write_older_statements
     _seed(it_db)
     it_db.run_command("CREATE (:Entity {id: 'sec:skyline', name: 'Skyline Entertainment LLC', type: 'company', "
                       "name_normalized: 'skyline entertainment'})")
     _upsert_owns_sec("sec:skyline", ISSUER, SID, owner_label="Entity", ownership_type="minority", file_date="2026-02-01",
                      stake_percent=6.0, filing_type="13G", source_url="https://www.sec.gov/sky-13g-index.htm")
+    harbor = {"cik": "0000000077", "name": "HARBOR LIGHTS ENTERTAINMENT INC", "file_date": "2021-02-10",
+              "form_type": "SC 13G", "accession": "0000000077-21-000001", "index_url": "https://www.sec.gov/h-index.htm"}
+    filer_index.return_value = [harbor]
+    seen = []
+
+    def entries(filers, known, open_names, table_day):
+        seen.append(list(open_names))
+        return _older_entries(filers, known, open_names, table_day)
     covered = {"as_of": "2026-02-20", "rows": [_row("Skyline Entertainment", 6.0, "Class A")]}
-    assert write_older_statements(ISSUER, "Skydance Corp", "0002041610", FILING, covered, SID)["asked"] is False
-    filer_index.assert_not_called()
     table = {"as_of": "2026-02-20", "rows": [*covered["rows"], _row("Harbor Lights Entertainment, Inc.", 82.6, "Class B")]}
-    assert write_older_statements(ISSUER, "Skydance Corp", "0002041610", FILING, table, SID)["asked"] is True
-    filer_index.assert_called_once()
+    with patch("app.scraper.sec_writer._older_entries", side_effect=entries), \
+         patch("app.scraper.sec_13dg.fetch_ownership_filings", return_value=[]) as read:
+        write_older_statements(ISSUER, "Skydance Corp", "0002041610", FILING, covered, SID)
+        read.assert_not_called()                           # Skyline's row is covered: nothing to look up
+        write_older_statements(ISSUER, "Skydance Corp", "0002041610", FILING, table, SID)
+    assert seen == [[], ["Harbor Lights Entertainment, Inc."]]
+    assert [f["cik"] for f in read.call_args.kwargs["entries"]] == ["0000000077"]
+
+
+def test_every_statement_of_the_year_before_is_read_however_many(it_db, filer_index):
+    # the reader stops at 20 holders unless told: a company with 25 filers in the year would lose five
+    from app.scraper.sec_writer import write_older_statements
+    _seed(it_db)
+    filer_index.return_value = [{"cik": f"{n:010d}", "name": f"Holder {n} LLC", "file_date": "2026-02-10",
+                                 "form_type": "SCHEDULE 13G/A", "accession": f"{n:010d}-26-000001",
+                                 "index_url": "https://www.sec.gov/x-index.htm"} for n in range(1, 26)]
+    with patch("app.scraper.sec_13dg.fetch_ownership_filings", return_value=[]) as read:
+        write_older_statements(ISSUER, "Skydance Corp", "0002041610", FILING, {"as_of": None, "rows": []}, SID)
+    assert len(read.call_args.kwargs["entries"]) == 25 and read.call_args.kwargs["limit"] == 25
 
 
 # ── The older statements are restated beside the newer ones (findings item 248) ──
