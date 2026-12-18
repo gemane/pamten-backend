@@ -206,6 +206,31 @@ dev, 2026-12-17): taken for Oppenheimer, Janus Capital Management LLC (→ Janus
 Investors US LLC; its namesake last filed in 2007) and CNH Partners LLC (→ AQR Arbitrage
 LLC; 2003), not for Wellington, nothing else changed.
 
+**A renamed filer nobody succeeded in the name.** When every registrant the list gives
+for a name carries ANOTHER name today, one of them was renamed: the one that bore the name
+(words, legal form and a dated span) and files what the scraper reads is taken
+(`_former_name_filer` without a holder of today; findings item 287). Magellan Asset
+Management Ltd (CIK 0001536105, Barrenjoey Investment Management Ltd since 2026-08-27),
+UBS Global Asset Management Americas Inc (CIK 0000861177, "UBS AM, a distinct business unit
+of UBS ASSET MANAGEMENT AMERICAS LLC") and Europacific Growth Fund (CIK 0000719603, EUPAC
+FUND since 2025-05-01) were scrape targets that reached their filer only through the node
+an issuer's scrape had written under the old spelling; a fresh lookup found nothing. Only
+from the bulk list — the live index lists names as they are today. Guard on 1,333 names
+(the 190 targets and every company holding a 13D/G, 13F or proxy-table position on dev,
+2026-12-18): 47 answers changed, every one to the CIK dev already holds for that name — 5
+targets (the three above, A I M Management Group Inc /De/ → Invesco Management Group,
+Franklin Resources Inc → FRANKLIN TEMPLETON INC), 28 former names kept as aliases
+(Philip Morris Companies → Altria, Northeast Utilities → Eversource, Qurate Retail → Old
+QVC Group …) and 14 node names. In four the base-word pass had taken a namesake of
+the name before (Harris Corp /De/: HARRIS CORP, CIK 0000216374, not L3Harris; Amvescap
+Plc/London/, Smith Donald & Co Inc /Nj/, BlackRock Funding, Inc. /DE).
+
+T. Rowe Price Associates, Inc. and Wellington Management Co Llp stay apart: EDGAR conforms
+the first surname first (PRICE T ROWE ASSOCIATES INC /MD/, which no prefix query of the
+natural spelling reaches; the list has only a dormant T ROWE PRICE ASSOCIATES INC of 2015),
+and the second is a living registrant of its own (13F notices). Their scrape targets are
+spelled as EDGAR spells the 13G filers (scripts repo, 2026-12-18).
+
 EDGAR answers a company search two ways, and every pass reads both
 (`_browse_registrants`): several matches come as a list of registrants (Atom
 entries whose `<id>` carries the CIK; the name is lost to a server-side bug and

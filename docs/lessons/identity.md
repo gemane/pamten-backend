@@ -278,7 +278,12 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       Wellington Management Co LLP, a living registrant, handed to the Group that bore its
       name until 2014. A rule about a "dormant" record says what dormant means, in dates.
       The check that finds the others: each target's stored id against a fresh lookup of
-      its name — ten more differed (item 287).
+      its name — ten more differed (item 287): three were renamed and nobody bears the old
+      name today, so the hold against the current name refused the only registrant the
+      list gave. A rule written for the case "the holder of the name today is dormant"
+      missed the case "nobody holds it" — when you add a rule for one shape of a register
+      record, list the neighbouring shapes and test each (item 287, 2026-12-18: 47 of 1,333
+      names changed, all to the CIK dev held for them already).
 
 - [ ] **A lookup by name answers with the company the name names, or with nothing.** A
       query written with its legal form is a whole legal name: a node whose name holds a word

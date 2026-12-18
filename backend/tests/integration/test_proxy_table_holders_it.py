@@ -159,6 +159,30 @@ def test_with_the_bulk_name_list_a_holder_is_found_without_a_search(it_db, tmp_p
     assert out["written"] == 1
 
 
+def test_a_holder_under_its_former_name_is_written_on_the_renamed_registrant(it_db, tmp_path):
+    """Findings item 287: a table names its holder as it was called — Magellan
+    Asset Management Ltd, Barrenjoey Investment Management Ltd since 2026-08-27.
+    The list holds the old name, nobody carries it today, and the filer's own
+    record says it bore it: the row lands on that registrant, by its CIK."""
+    from app.scraper import sec_client, sec_lookup, sec_names
+    from app.scraper.sec_writer import write_table_holders
+    _seed(it_db)
+    raw = b"AMGEN INC:0000318154:\n" + b"".join(b"ZZ FILLER %04d INC:%010d:\n" % (i, i) for i in range(1100))
+    index = sec_names.index_path(str(tmp_path), download=lambda: raw)
+    record = {"name": "AmgenBio, Inc.", "filings": {"recent": {"form": ["SC 13G"], "filingDate": ["2026-02-10"]}},
+              "formerNames": [{"name": "AMGEN INC", "from": "2002-03-13T00:00:00.000Z", "to": "2026-01-05T00:00:00.000Z"}]}
+    with patch.object(sec_names, "index_path", return_value=index), \
+         patch.object(sec_lookup, "_browse_index") as live, \
+         patch.object(sec_client, "_submissions", return_value=record), \
+         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+        out = write_table_holders(ISSUER, FILING, {"as_of": None, "rows": [_row("Amgen Inc.", 9.6, "Class A")]}, SID,
+                                  {"filings": {"recent": {"form": ["10-K", "10-K/A"]}}})
+    live.assert_not_called()
+    node = it_db.run_command("MATCH (e:Entity {sec_cik: '0000318154'}) RETURN e.id AS id")
+    assert len(node) == 1 and node[0]["id"] in _edges(it_db)
+    assert out["written"] == 1
+
+
 def test_over_a_form4_count_the_table_wins_and_the_form4_reader_yields(it_db):
     from app.scraper.sec_writer import _upsert_owns_sec, stated_by_13dg
     _seed(it_db)

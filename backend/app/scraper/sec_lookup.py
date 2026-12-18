@@ -781,11 +781,20 @@ def _bore_the_name_until(sub: dict, query: str) -> str:
                 if _is_name_of(query, f.get("name") or "")), default="")
 
 
-def _former_name_filer(name: str, registrants: list[tuple[str, str | None]], dormant: dict) -> dict | None:
+def _former_name_filer(name: str, registrants: list[tuple[str, str | None]], dormant: dict | None) -> dict | None:
     """The listed registrant that BORE the name (EDGAR's own record of its
     former names) and files what the scraper reads — asked when the registrant
     carrying the name today (``dormant``) files nothing read, and taken only
-    when that one has not filed since the other gave the name up.
+    when that one has not filed since the other gave the name up; and asked
+    when NO listed registrant carries the name today (``dormant`` None), the
+    list having found it under a former name alone (findings item 287).
+    Magellan Asset Management Ltd has been Barrenjoey Investment Management
+    Ltd since 2026-08-27, UBS Global Asset Management Americas Inc is "UBS AM,
+    a distinct business unit of UBS ASSET MANAGEMENT AMERICAS LLC", Europacific
+    Growth Fund is EUPAC FUND: each the one registrant the list gives for the
+    name, each dropped by the hold against the current name, and each a scrape
+    target that reached its filer only through the node another scrape had
+    written under the old spelling.
 
     The name list holds former names beside current ones, and
     `_exact_registrant` holds a hit against the CURRENT name, so a filer that
@@ -804,13 +813,15 @@ def _former_name_filer(name: str, registrants: list[tuple[str, str | None]], dor
     (guard on 1,325 names, 2026-12-17: taken for Oppenheimer, Janus Capital
     Management LLC and CNH Partners LLC — whose namesakes last filed in 2003
     and 2007 — and not for Wellington). Several such: the one that filed last."""
-    try:
-        last_under_the_name = _latest_filing(sec_client._submissions(dormant["cik"]))
-    except httpx.HTTPError:
-        return None
+    last_under_the_name = ""
+    if dormant:
+        try:
+            last_under_the_name = _latest_filing(sec_client._submissions(dormant["cik"]))
+        except httpx.HTTPError:
+            return None
     found: list[tuple[str, str, str]] = []
     for cik, _ in registrants:
-        if cik == dormant["cik"]:
+        if dormant and cik == dormant["cik"]:
             continue
         registered, sub = _registrant(cik, None)
         if not registered or sub is None or is_adr_listing(registered) or not _files_what_we_read(sub):
@@ -820,8 +831,12 @@ def _former_name_filer(name: str, registrants: list[tuple[str, str | None]], dor
     if not found:
         return None
     _, cik, registered = max(found)
-    log.info("SEC EDGAR: %r is a former name of %r (CIK %s), which files what the scraper reads — taken "
-             "instead of %r (CIK %s), which has not filed since", name, registered, cik, dormant["name"], dormant["cik"])
+    if dormant:
+        log.info("SEC EDGAR: %r is a former name of %r (CIK %s), which files what the scraper reads — taken "
+                 "instead of %r (CIK %s), which has not filed since", name, registered, cik, dormant["name"], dormant["cik"])
+    else:
+        log.info("SEC EDGAR: %r is a former name of %r (CIK %s), which files what the scraper reads — taken; "
+                 "no registrant carries the name today", name, registered, cik)
     return {"cik": cik, "name": registered}
 
 
@@ -841,7 +856,9 @@ def _exact_name_registrant(name: str) -> dict | None:
     holder a proxy names, and the live index's answer for the name as written
     took 12 such of 752 holder names (guard 2026-11-24) — unless the list holds,
     under the same name, a filer that BORE it and files what the scraper reads
-    (`_former_name_filer`, findings item 285)."""
+    (`_former_name_filer`, findings item 285). A name the list gives only
+    registrants of another name for today is taken by the one of them that
+    bore it and files what the scraper reads (findings item 287)."""
     tried: set[str] = set()
     registrants, from_list = _named_registrants(name, name)
     if registrants:
@@ -852,6 +869,10 @@ def _exact_name_registrant(name: str) -> dict | None:
             if not match:
                 live = _browse_index(name, "")
                 match = _exact_registrant(name, live) if live else None
+        elif not match and from_list:
+            # the list found the name, and every registrant it gives carries
+            # another name today: one of them was renamed (findings item 287)
+            match = _former_name_filer(name, registrants, None)
         if match:
             return match
         tried = {cik for cik, _ in registrants}

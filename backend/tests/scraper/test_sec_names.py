@@ -254,11 +254,43 @@ class TestTheCompanyLookupAsksTheListFirst:
         live.assert_not_called()
 
     def test_a_former_name_is_not_taken(self, companies):
-        # the list holds FRANKLIN RESOURCES INC; the filer's record says what it is called today
+        # the list holds FRANKLIN RESOURCES INC; the filer's record says what it is called
+        # today and lists no former name: the list's entry is nothing the record bears out
         found, asked, _ = self.run("Franklin Resources, Inc.", companies,
                                    {"0000038777": self.sub("FRANKLIN TEMPLETON INC")})
         assert found is None
-        assert asked == ["0000038777"]                  # held against the name once, not again by its base words
+        # held against the name, then its former names asked — not again by its base words
+        assert asked == ["0000038777", "0000038777"]
+
+    # findings item 287: Magellan Asset Management Ltd has been Barrenjoey Investment
+    # Management Ltd since 2026-08-27 — the one registrant the list gives for the name,
+    # and nobody carries the name today
+    @staticmethod
+    def franklin(forms=("SC 13G/A", "13F-HR"), former="FRANKLIN RESOURCES INC", until="2026-08-27T00:00:00.000Z"):
+        return {"name": "FRANKLIN TEMPLETON INC",
+                "filings": {"recent": {"form": list(forms), "filingDate": ["2026-11-16"] * len(forms)}},
+                "formerNames": [{"name": former, "from": "2012-05-22T00:00:00.000Z", "to": until}]}
+
+    def test_a_renamed_filer_nobody_succeeded_in_the_name_is_taken(self, companies):
+        found, _, live = self.run("Franklin Resources, Inc.", companies, {"0000038777": self.franklin()})
+        assert found == {"cik": "0000038777", "name": "FRANKLIN TEMPLETON INC"}
+        live.assert_not_called()
+
+    @pytest.mark.parametrize("other", [
+        {"forms": ("40-6C/A",)},                 # bore the name, files nothing read
+        {"former": "FRANKLIN RESOURCES LLC"},    # bore the words under another form
+        {"until": None},                         # a record that gives no day says nothing
+    ])
+    def test_a_renamed_filer_only_when_it_bore_the_name_and_files_what_is_read(self, companies, other):
+        found, _, _ = self.run("Franklin Resources, Inc.", companies, {"0000038777": self.franklin(**other)})
+        assert found is None
+
+    def test_without_the_list_a_registrant_of_another_name_stays_refused(self, companies):
+        # the live index lists names as they are today: one of another name is not the query's
+        with patch.object(sec_names, "registrants_named", return_value=None):
+            found, _, _ = self.run("Franklin Resources, Inc.", companies, {"0000038777": self.franklin()},
+                                   listed_live=[("0000038777", "FRANKLIN TEMPLETON INC")])
+        assert found is None
 
     def test_a_dormant_duplicate_the_list_reaches_is_not_taken(self, companies):
         # item 59: five no-action letters, not the filer (PRICE T ROWE GROUP INC);
