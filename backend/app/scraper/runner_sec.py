@@ -480,6 +480,15 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             # with its affiliates filing together — Berkshire, Buffett, National
             # Indemnity, GEICO on DaVita — a "Joint filing".
             pact = bool(filing.get("voting_pact"))
+            # Whether a member is a person is decided by what the filing gives
+            # for it; a company it names without a CIK (an SGML header's GROUP
+            # MEMBERS line) takes the CIK of the registrant of exactly its name,
+            # before the roster is keyed, so the member is written by its hard
+            # id (findings item 280)
+            members = [dict(m, individual=_is_individual(m["name"], sec_13dg_text._individual_by_code(m.get("type_code")),
+                                                         m.get("cik"))) for m in members]
+            members = [m if m["individual"] or m.get("cik") else dict(m, cik=sec_writer._group_member_cik(m["name"]))
+                       for m in members]
             roster = [sec_writer._member_key(investor_name, filing.get("investor_cik"))]
             roster += [sec_writer._member_key(m["name"], m.get("cik")) for m in members]
             group_id = sec_writer._upsert_voting_group(
@@ -492,8 +501,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                                      "Person" if is_individual else "Entity", source_id)
             joined = {investor_node_id}
             for m in members:
-                m_individual = _is_individual(m["name"], sec_13dg_text._individual_by_code(m.get("type_code")),
-                                              m.get("cik"))
+                m_individual = m["individual"]
                 if m_individual:
                     mid = graph_writer._upsert_person_by_name(m["name"], source_id=source_id,
                                                 sec_cik=m.get("cik"))

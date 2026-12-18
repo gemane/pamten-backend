@@ -217,7 +217,9 @@ def _write_issuer_side(it_db, filings, holdings=None):
          patch("app.scraper.sec_filer.fetch_filer_country", return_value="US"), \
          patch("app.scraper.sec_filer.fetch_filer_headquarters", return_value=None), \
          patch.object(runner.settings, "SCRAPER_ENABLED", True), \
-         patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
+         patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
+         patch("app.scraper.sec_lookup._exact_name_registrant", return_value=None):
+        # a group member without a CIK is looked up at EDGAR (findings item 280)
         return runner_sec.run_scrape_sec_edgar("Apple Inc")
 
 

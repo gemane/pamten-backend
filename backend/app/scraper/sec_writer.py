@@ -1828,6 +1828,35 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool) -> tuple[st
     return _upsert_entity_by_name(name, cik=match["cik"], source_id=source_id), "Entity"
 
 
+def _group_member_cik(name: str) -> str | None:
+    """The CIK of the EDGAR registrant of exactly this name, for a company a
+    13D group names without one — `_table_holder_node`'s strict rule (item 275).
+
+    A statement filed before 2024 names its group members in the SGML header's
+    GROUP MEMBERS lines, by name alone, and a member written so was a node with
+    no hard id although EDGAR knows the company under exactly that legal name:
+    313 such members on dev 2026-12-18, 169 of them registrants — Icahn
+    Partners LP, the Sands family vehicles, Artal International S.C.A. (findings
+    item 280). Such a node had no former names and no industry, and became a
+    twin the day a statement or a scrape wrote the company by its CIK, as
+    Leonard Green & Partners did on Clarivate (item 275).
+
+    No legal-form gate, unlike a table row: a cover names the member by its
+    full legal name, and the caller asks only for a member it took for no
+    individual. None when EDGAR knows no registrant of exactly the name, or when
+    the search was lost to the network (said in the log: the member is then
+    written by its name, as before)."""
+    from app.scraper import sec_client, sec_lookup
+    with sec_client.collect_lost_requests() as lost:
+        match = sec_lookup._exact_name_registrant(name)
+    if match:
+        return match["cik"]
+    if lost:
+        log.warning("SEC: group member %r not looked up — the name search was lost to the network; "
+                    "written by its name", name)
+    return None
+
+
 def _shared_blocks(rows: list[dict]) -> set[str]:
     """The rows that report one block between them: the same percent of the
     same class on several rows adding up to more than 100 % — Skydance's
