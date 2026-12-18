@@ -166,6 +166,14 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   counts them (`owns_upper_bound`: 7 expected on the 12-17 graph — UBS and SAC on Baidu, Columbia Wanger on Cogent
   and Pool, SAC on Domino's, Citadel on Great Basin, Athena on Delta) and the over-100 check leaves them out.
   Columbia Wanger → Pool is under 5 % as filed now, so the table pass no longer closes it: it stays open.
+- **The statements older than the table** (findings item 296, since the rebuild after 2026-12-18): `table statements`
+  reads the newest 13D/G of EVERY filer of the 410 days before an issuer's table, not only of those EDGAR's index
+  names as the table does, and an older Schedule 13D when its cover names the holder of an uncovered row — so the
+  "… filed before its …" count grows (about 700 more holders on the 12-17b graph by a read-only replay, ~/.cache/findings-296/guard.jsonl: 460 of them under 5 % as filed, 50 the table pass then ends, 31 from an older 13D; about 1,500 statements and 400 index requests more) and the index is asked for every table. A voting group or a
+  13D holder that was "filed since" the last table must still be there after the issuer's next proxy: Dolby's
+  family group (Dagmar Dolby and 9 affiliates, lost in 12-17b) is back, First Trust Portfolios' 13G on Dolby is a
+  statement again, not a table row of "First Trust Advisors". What the table does not name, the table pass ends
+  (`not_in_issuer_table` grows with it). The log lines no longer end in ", which names them".
 - **The table's voting power** (findings item 176, since 2026-12-02): step 7's table pass keeps the voting power
   an issuer's table states for a holder with a 13D/G of its own — per issuer "N holder(s) of a 13D/G carry the
   voting power its DEF 14A … states", and in the summary "N holder(s) with a 13D/G of their own carry the voting

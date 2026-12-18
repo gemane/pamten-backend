@@ -892,7 +892,7 @@ def cmd_write_table_statements(args):
     for line in res["lines"]:
         print(f"  {line}")
     print(f"Wrote {res['statements']} holders of 13D/G statements filed since their issuer's table and "
-          f"{res['older']} of statements filed before it by holders it names "
+          f"{res['older']} of statements filed before it "
           f"({res['tables']} tables of {res['read']} companies read, {res['failed']} failed); "
           "the table pass (`close-absent-from-table`) writes the tables' own rows and closes")
 
@@ -929,7 +929,7 @@ def cmd_close_absent_from_table(args):
     print(f"Closed {res['closed']} 13D/G holdings their issuer's table no longer names, wrote "
           f"{res['written']} holders it names and no 13D/G covers, {res['statements']} holders of "
           f"13D/G statements filed since the tables and {res.get('older', 0)} of statements filed before "
-          f"them by holders they name; {res['exited']} table holders reported no position "
+          f"them; {res['exited']} table holders reported no position "
           f"since and were not written "
           f"({res['tables']} tables of {res['read']} companies read, {res['failed']} failed)")
     if res.get("counted_in"):

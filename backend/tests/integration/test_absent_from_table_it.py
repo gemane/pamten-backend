@@ -202,8 +202,10 @@ def test_the_whole_graph_pass(it_db):
          patch("app.scraper.proxy_statement.latest_table_filing", return_value=FILING), \
          patch("app.scraper.sec_client._get_text", return_value="<html></html>"), \
          patch("app.scraper.proxy_statement.read_holder_rows", return_value=ROWS), \
-         patch("app.scraper.sec_writer.statement_persons", side_effect=_persons):
+         patch("app.scraper.sec_writer.statement_persons", side_effect=_persons), \
+         patch("app.scraper.sec_writer._statement_filers", return_value=[]) as index:
         res = close_absent_from_tables()
+    index.assert_called_once()        # asked for every table since item 296, covered rows or not
     assert (res["companies"], res["tables"], res["read"], res["failed"], res["closed"]) == (1, 1, 1, 0, 2)
     # … and the pass runs the parent rule (findings item 211): National Indemnity's
     # 13G of 2024 is replaced by its parent Berkshire's 13G/A of 2025-09-30

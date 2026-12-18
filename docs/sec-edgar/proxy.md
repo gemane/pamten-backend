@@ -574,12 +574,71 @@ What the code does: before the table's rows are written, `write_older_statements
   `efts search-index?ciks=<issuer>&forms=SC 13D,SC 13G,SCHEDULE 13D,SCHEDULE 13G`), which
   lists each filing with every party's CIK and name. The 13D/G feed names no filer, and
   reading an issuer's whole feed costs about 80 requests.
-- Each holder the table names that is found there (by its whole name, `_same_holder`)
-  has its newest statement read and written as a scrape of the issuer would. The row is
-  then covered, and a co-filer's row with it.
-- Not asked when statements the graph holds cover every row, and not by the issuer's own
-  scrape, which has read its statements.
-- A statement filed after the table stays `write_statements_since`'s.
+- Which filers have their newest statement read (`_older_entries`) — see
+  [Which older statements are read](#which-older-statements-are-read) below. What is
+  written is written as a scrape of the issuer would; a row is then covered, and a
+  co-filer's row with it.
+- Not asked by the issuer's own scrape, which has read its statements.
+- A statement filed after the table stays `write_statements_since`'s, and one the graph
+  holds (by the filer's CIK) is not read again.
+
+##### Which older statements are read
+
+Findings item 296.
+
+Until 2026-12-18 a filer was read only when **the index's name for it** was a 5 % row of
+the table. The index names ONE party of a joint filing, and a table names whom it
+likes:
+
+| Issuer | The index says | The table says |
+|---|---|---|
+| Dolby Laboratories | `Dolby Dagmar` (13D/A of 2026-02-13, ten reporting persons) | her trust 83.9 % of Class B, "David Dolby" 97.8 %; her own row 1.2 % |
+| Dolby Laboratories | `FIRST TRUST PORTFOLIOS LP` (13G of 2026-10-27) | "First Trust Advisors", a co-reporting person |
+| Republic Services | `CASCADE INVESTMENT, L.L.C.` | "William H. Gates III Cascade Investment, L.L.C." |
+| Corebridge Financial | `NIPPON LIFE INSURANCE CO` | "Nippon" |
+
+Nobody noticed while the statement was newer than the table: one filed *since* the table
+is read with no name check. Dolby filed its next proxy on 2026-12-17; the family's 13D/A
+was now *older* than the table, matched no row, and the rebuild of that night lost the
+voting group, ten nodes and the company's controlling holder. On dev 169 open 13D
+holdings of never-scraped companies stood only on "filed since the table" — 126 of the
+191 voting groups.
+
+What is read now, of the filers the graph holds no statement of:
+
+1. **Every statement of the 410 days before the table** (`EXIT_WEIGHT_DAYS`, the span a
+   yearly 13G/A and an exit are weighed by) — whatever the table calls its holder, as one
+   filed since the table is. What the table does not name, `close_absent_from_table` ends
+   as it ends any other statement: a holder of 5 % or more, filed 60 days before the
+   table, named by none of its reporting persons.
+2. **An older statement whose filer the index names as an uncovered row does** — the rule
+   of item 157, unchanged.
+3. **An older Schedule 13D while a row is uncovered**, ten per issuer at the most
+   (`OLDER_13D_MAX`). A 13D is amended on a material change, not every year, so a family's
+   may be years old and still its word. Its **cover** decides
+   (`_older_statements_to_write`): it is written when one of its reporting persons is the
+   holder of a row no statement covers (`covers_row`, the table writer's own rule) — and
+   no newer statement of the call speaks for that row already. Ray Dolby's 13D/A of 2013
+   answers the family's rows too; Dagmar Dolby's of 2026 holds them, so his is read and
+   not written.
+
+An older 13G that names no row is not read: it was due again every February, and one
+that was not filed again is no holder's word.
+
+The index is now asked for every table (before: only when a row was uncovered).
+
+Measured by a read-only replay over dev's 938 table issuers (2026-12-18, 642 tables):
+
+| | |
+|---|---|
+| Statements read | 1,502 (before: 33 — dev already held what the old rule found) |
+| Holders written that were not | 736 |
+| … of a joint filing | 404 |
+| … under 5 % as filed | 460 — a holder's last word, kept as any statement under 5 % is |
+| … of 5 % or more | 157, of which the table names 83; 24 of the others are the old BlackRock, Inc., which `close-reported-by-parent` ends |
+| … from an older 13D's cover | 31 (224 more were read and not written) |
+| … that the table pass then ends | 50 |
+| Index requests | 642 (before 246) |
 
 **The base forms only.** The index answers a form with its amendments, and a list naming
 `SC 13G/A` beside `SC 13G` returns the amendments alone. So every holder whose newest
