@@ -2007,6 +2007,15 @@ reported.
 - Two kinds of cover are left out: one another registrant's statements state more often
   (a typo, item 178), and one no statement still open states (Core Scientific's
   pre-bankruptcy share, on a closed 13D/A alone).
+- **Several LEIs, one of them the registrant's** (`_the_registrants_own`, findings item
+  299, 2026-12-19). One holder's typo names a second LEI: Armistice Capital's 13G/A about
+  Kartoon Studios (once Genius Brands) states Rekor Systems' CUSIP, three other holders the
+  company's own. Rekor is not on the graph, so the "stated more often elsewhere" rule
+  cannot see the typo, and two LEIs read as an umbrella — the company lost the link it had
+  the day an older statement was written (item 296). The name check settles it: when ONE
+  record alone bears a name the registrant has or had, its securities are taken and the
+  rest dropped. None, or two, stay an umbrella with every LEI named. Only for the
+  securities holders state — a node's own CUSIPs naming several LEIs are a fund family.
 - **The name must agree** (`_names_the_registrant`): GLEIF's record has to carry, as its
   current legal name, a name the registrant has or had on EDGAR. GLEIF's file maps a
   security to the record that once was the listed company and has since been renamed

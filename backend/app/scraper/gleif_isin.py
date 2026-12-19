@@ -37,7 +37,9 @@ no LEI:
 - the node's own CUSIP maps to nothing → the other securities its holders'
   13D/G covers state are asked (`_other_covers`, findings item 228): a company
   that changed its security keeps the first one read, which GLEIF's file no
-  longer maps. Taken only when they name ONE LEI — else reported;
+  longer maps. Taken only when they name ONE LEI — or several of which one
+  record alone is the registrant's by name, the rest a holder's typo
+  (`_the_registrants_own`, item 299) — else reported;
 - whatever security named it, the LEI's record must be the registrant's by
   name (`_names_the_registrant`, findings items 228 and 240): GLEIF's file
   maps a listed parent's share to its operating subsidiary (Wendy's Co →
@@ -246,6 +248,8 @@ def plan(mapping: MappingFile, kept_separate: set | None = None) -> Plan:
             found = {i: mapped[i] for i in others[n["id"]] if i in mapped}
             widened = bool(found)
         leis = set().union(*found.values()) if found else set()
+        if widened and len(leis) > 1:
+            found, leis = _the_registrants_own(found, n["sec_cik"])
         row = {"id": n["id"], "name": n.get("name"), "sec_cik": n.get("sec_cik"),
                "isins": sorted(found), "leis": sorted(leis)}
         if not leis:
@@ -291,6 +295,27 @@ def plan(mapping: MappingFile, kept_separate: set | None = None) -> Plan:
             out.attaches.append(row)
     _refuse_rival_registrants(out)
     return out
+
+
+def _the_registrants_own(found: dict[str, set[str]], cik: str) -> tuple[dict[str, set[str]], set[str]]:
+    """Of the securities a registrant's holders state that name SEVERAL LEIs,
+    those of the one record that is the registrant's by name — with their
+    LEIs; everything, unchanged, when no single record is (findings item 299).
+
+    One holder's typo is enough to name a second LEI: Armistice Capital's
+    13G/A about Kartoon Studios (CIK 1355848, once Genius Brands) states
+    Rekor Systems' CUSIP 759419104, three other holders the company's own
+    37229T509. `_other_covers` leaves a typo out only when the security's own
+    registrant stands on the graph with more holders stating it, and Rekor does
+    not: two LEIs, read as an umbrella, and the link the node had was lost the
+    day an older statement was written (item 296). The name check every such
+    link must pass anyway settles it: Rekor's record bears no name the
+    registrant has or had. Two records that both do stay an umbrella."""
+    leis = set().union(*found.values())
+    own = {lei for lei in sorted(leis) if _names_the_registrant(lei, cik) is None}
+    if len(own) != 1:
+        return found, leis
+    return {i: ls & own for i, ls in found.items() if ls & own}, own
 
 
 def _other_covers(nodes: list[dict]) -> dict[str, list[str]]:
