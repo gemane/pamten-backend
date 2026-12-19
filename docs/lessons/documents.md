@@ -516,3 +516,13 @@ a file to point at.
       it the filer. End a name at the delimiter itself (a tempered pattern), keep the id
       inside the same block, and test with the punctuation real names carry: brackets,
       "&amp;", commas, a slash.
+
+- [ ] **A form type says what a filing may carry, not what it does.**
+      "The newest DEF 14A or 10-K/A" was the ownership table's filing: a 10-K/A's Part III
+      stands in for a proxy. A 10-K/A is also how a company corrects anything else in its
+      annual report — LENSAR's Amendment No. 2 restated Item 8 for an audit report — and
+      that one, newer than the proxy, became "the table": no rows, nothing filed since it,
+      and the company's 54.7 % holder went with the next rebuild. 8 of the 14 issuers whose
+      newest such filing was a 10-K/A had one without a table. Where a form is only
+      sometimes the document, read it before it replaces an older one that is, and fall
+      back to that one (findings item 298).

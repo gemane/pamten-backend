@@ -108,6 +108,33 @@ def test_the_statement_half_writes_the_statements_and_nothing_of_the_table(it_db
     assert "The Vanguard Group" in kept[GCI]["exited"]
 
 
+def test_an_amended_annual_report_without_a_table_is_not_the_table(it_db):
+    """Findings item 298: a 10-K/A filed after the proxy for something else
+    (LENSAR's corrected audit report) carries no table. The statements are read
+    around the proxy, as before the amendment was filed — Cox's 13D of August
+    is one filed SINCE the table, not one older than a table of December."""
+    from app.scraper import sec_client
+    from app.scraper.sec_writer import write_table_statements
+    _seed(it_db)
+    recent = SUBS["filings"]["recent"]
+    subs = {"cik": GCI, "filings": {"recent": {
+        "form": ["10-K/A", *recent["form"]], "filingDate": ["2026-12-18", *recent["filingDate"]],
+        "accessionNumber": ["0002057463-26-000009", *recent["accessionNumber"]],
+        "primaryDocument": ["amendment2.htm", *recent["primaryDocument"]]}}}
+    rows = [{"name": r["name"], "percents": [r["stake_pct"]]} for r in TABLE["rows"]]
+    with _edgar(), \
+         patch.object(sec_client, "_submissions", return_value=subs), \
+         patch.object(sec_client, "_get_text",
+                      side_effect=lambda url, *a, **k: "amendment" if url.endswith("amendment2.htm") else "proxy"), \
+         patch("app.scraper.proxy_statement.read_holder_table",
+               side_effect=lambda html: TABLE if html == "proxy" else {"rows": []}), \
+         patch("app.scraper.proxy_statement.read_holder_rows", side_effect=lambda html: rows if html == "proxy" else []):
+        res = write_table_statements()
+    assert res["lines"] == ["GCI Liberty Inc: 1 statement holders written — 13D/G filed since its DEF 14A of 2026-03-12"]
+    assert _open(it_db) == {"Cox Enterprises, Inc.": (28.7, "13D"), "BlackRock, Inc.": (6.9, "13G/A")}
+    assert _kept(it_db)[GCI]["table"].endswith("def14a.htm")
+
+
 def test_the_table_half_takes_over_what_the_statement_half_read(it_db):
     from app.scraper.sec_writer import close_absent_from_tables, write_table_statements
     _seed(it_db)

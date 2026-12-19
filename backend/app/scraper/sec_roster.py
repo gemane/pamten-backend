@@ -326,13 +326,14 @@ def roster_insiders(cik: str, executives: list[dict], submissions: dict | None =
     or when EDGAR cannot be read (the insiders section is marked failed, as
     for the window)."""
     from app.scraper import sec_client, sec_insiders, sec_lookup
-    from app.scraper.proxy_statement import latest_table_filing
+    from app.scraper.proxy_statement import latest_table
     try:
         subs = submissions if submissions is not None else sec_client._submissions(cik)
-        filing = latest_table_filing(subs)
-        if not filing:
+        found = latest_table(subs)      # a 10-K/A without Part III names nobody (findings item 298)
+        if not found:
             return []
-        people = roster_people(sec_client._get_text(filing["url"]))
+        filing, html = found
+        people = roster_people(html)
         missing = [p for p in people if not has_seat(p, executives)]
         if not missing:
             return []
