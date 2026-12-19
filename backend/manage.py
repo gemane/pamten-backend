@@ -1207,6 +1207,41 @@ def _args_mark_company_shares(subparsers):
     p_cs.set_defaults(func=cmd_mark_company_shares)
 
 
+def cmd_mark_share_deals(args):
+    """Store what a company reported as completed where its share total rose by a quarter or more above its
+    holders' statements (app/scraper/sec_deals.py, findings item 257). Reads EDGAR's index of the issuers' filings."""
+    _apply_direct_db_url(args)
+    from app.config import settings
+    if not (settings.SCRAPER_ENABLED and settings.SCRAPER_SEC_EDGAR_ENABLED):
+        print("The SEC EDGAR scraper is disabled (SCRAPER_ENABLED, SCRAPER_SEC_EDGAR_ENABLED): nothing read, nothing changed")
+        return
+    from app.scraper import sec_client, sec_deals
+    with sec_client.filer_records_for_a_pass():
+        res = sec_deals.mark_all(dry_run=args.dry_run, only=args.only)
+    for line in res["lines"]:
+        print(f"  {line}")
+    print(f"{res['issuers']} issuer(s) with recalculated holdings, {res['risen']} whose share total rose by a quarter "
+          f"or more: {res['mergers']} share merger(s) with the other company named, {res['completions']} other "
+          f"completion(s) reported; {res['set']} issuer(s) written, {res['kept']} unchanged, {res['cleared']} cleared; "
+          f"{res['failed']} issuer(s) not read"
+          f"{' — dry run, nothing written' if args.dry_run else ''}")
+
+
+def _args_mark_share_deals(subparsers):
+    """The arguments of `manage.py mark-share-deals`."""
+    p_sd = subparsers.add_parser(
+        'mark-share-deals',
+        help="For a company whose share total rose by a quarter or more above what its holders' statements divided "
+             "by, store the deals it reported as completed in between (8-K Item 2.01; the other company where a "
+             "Form 425 names it) on its node (sec_deals) — the timeline tells them beside the new total. Reads "
+             "EDGAR's index of the issuers' filings — a finishing step")
+    p_sd.add_argument('--dry-run', action='store_true', help='Say what would be written and cleared; write nothing')
+    p_sd.add_argument('--only', help='One issuer id (e.g. sec:0000004127)')
+    p_sd.add_argument('--db-url',
+                      help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
+    p_sd.set_defaults(func=cmd_mark_share_deals)
+
+
 def cmd_close_reported_by_parent(args):
     """End every subsidiary 13D/G holding its parent's newer statement replaces
     (findings item 34) — the whole graph, for a rebuild where a parent link
@@ -2339,6 +2374,7 @@ COMMANDS = (
     _args_close_held_by_subsidiary,
     _args_mark_stale,
     _args_mark_company_shares,
+    _args_mark_share_deals,
     _args_quality_report,
     _args_weekly_report,
     _args_source_calls,

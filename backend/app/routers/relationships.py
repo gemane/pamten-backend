@@ -17,7 +17,7 @@ from app.suppressions import load_keys, is_suppressed, load_suppressed_nodes
 from app.pins import load_pins, apply_pin
 from app.claims import ACQUISITION_FILING_TYPES, KIND_OWNS, record_claim
 from app.former_names import of_node, rename_events
-from app import co_filers, legal_events, stake_views
+from app import co_filers, legal_events, share_deals, stake_views
 from app.routers.search import _NOT_A_SHORTCUT
 from app.scraper.owns_merge import started_by_clause
 
@@ -696,6 +696,18 @@ def _nodes_by_id(ids: set[str]) -> dict[str, dict]:
     return out
 
 
+def _reported_deals(entity_id: str) -> list[str]:
+    """The node's `sec_deals` entries (app.share_deals) — empty for a node
+    without, and when the read fails: the timeline keeps its total."""
+    from app.db.arcadedb import run_sql
+    try:
+        rows = run_sql("SELECT sec_deals FROM Entity WHERE id = :id", {"id": entity_id})
+    except Exception as exc:  # noqa: BLE001
+        log.warning("reported deals unreadable for %s, left out: %s", entity_id, exc)
+        return []
+    return list((rows[0].get("sec_deals") if rows else None) or [])
+
+
 def _stake_crossing_events(entity_id: str) -> list[dict]:
     """Timeline entries for every 5 % crossing about this entity: a holder
     reaching the line (`stake_reached`) or dropping below it (`stake_dropped`),
@@ -704,13 +716,19 @@ def _stake_crossing_events(entity_id: str) -> list[dict]:
     statements. And the company's own entry for each new total of its shares
     its holders' stakes were recalculated against (`share_total`, findings
     item 213): one row for the total, none for the percentages that follow
-    from it."""
+    from it. A total a quarter or more above what those holders' statements
+    divided by says so (`rise_percent`, `statements_from`) and names the
+    deals the company reported as completed in between (`deals`, from
+    `Entity.sec_deals` — app.share_deals, findings item 257): two dated facts
+    side by side, no statement that one caused the other."""
     from app.stake_history import crossings, history_for_entity, share_totals
     try:
         history = history_for_entity(entity_id)
     except Exception as exc:  # noqa: BLE001 - the timeline must not fall with its garnish
         log.warning("stake history unreadable for %s, crossings left out: %s", entity_id, exc)
         return []
+    totals = share_totals(history, entity_id)
+    reported = _reported_deals(entity_id) if any(t.get("rise_percent") is not None for t in totals) else []
     events = [{
         "kind": "share_total",
         "direction": None,
@@ -723,7 +741,11 @@ def _stake_crossing_events(entity_id: str) -> list[dict]:
         "share_class": t.get("share_class"),
         "holders": t["holders"],
         "source_id": t.get("source_id"),
-    } for t in share_totals(history, entity_id)]
+        "rise_percent": t.get("rise_percent"),
+        "statements_from": t.get("statements_from"),
+        # no window without a notable rise: `statements_from` is unset then
+        "deals": share_deals.between(reported, t.get("statements_from"), t["as_of"]),
+    } for t in totals]
     rows = crossings(history)
     if not rows:
         return events
