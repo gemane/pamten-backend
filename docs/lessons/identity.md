@@ -247,6 +247,12 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       its legal form is asked only after that, and held to a name's standard: the record's
       own label reduces to the same words, two or more, one candidate ("Inter & Co" → "inter"
       → Inter Milan).
+      And the weaker search is for an id that names NOTHING, never for one that could not be
+      asked: "too busy" on TSMC's CIK was caught as "the lookup only saves a search", the name
+      found another item of that name (Q131633633 for Q713418), the node took it, its chairman
+      and founder went — and the scrape said "ok", so no retry ran. 30 lookups in 14 of 51
+      rebuilds fell through this way. A failed request on the strong path fails the step, as
+      it does on the weak one (findings item 302).
 
 - [ ] **A name search must find every registrant of the name, whatever it files — and read
       every shape the index answers in.** A lookup filtered to the forms the issuers file

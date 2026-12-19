@@ -645,6 +645,23 @@ class TestRunScrapeWikidata:
         assert scrape.call_args.args[0] == "Q744149"
         assert result["wikidata_id"] == "Q744149"
 
+    def test_an_id_lookup_wikidata_refused_fails_the_scrape_and_asks_no_name(self):
+        """Findings item 302: the node holds a CIK, Wikidata is too busy to say
+        which item states it — the scrape fails (and is retried), the name is
+        not searched: it found another company's item for TSMC."""
+        with patch.object(settings, "SCRAPER_ENABLED", True), \
+             patch("app.scraper.runner.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner_sec._stored_entity", return_value={"id": "lei:X", "sec_cik": "0001046179"}), \
+             patch("app.scraper.runner.search_by_statement", side_effect=RuntimeError("Search is currently too busy")), \
+             patch("app.scraper.runner.search_entity") as by_name, \
+             patch("app.scraper.runner._item_by_plain_name") as plain, \
+             patch("app.scraper.runner._scrape_node") as scrape:
+            with pytest.raises(RuntimeError, match="too busy"):
+                run_scrape("Taiwan Semiconductor Manufacturing Co Ltd", depth=1)
+        by_name.assert_not_called()
+        plain.assert_not_called()
+        scrape.assert_not_called()
+
     def _ctx(self):
         return _make_session_mock()[0]
 
@@ -2211,11 +2228,26 @@ class TestStoredWikidataItem:
                            company=lambda hits, kind: None)
         assert qid is None
 
-    def test_a_failed_lookup_falls_back_to_the_name(self):
+    def test_a_lookup_that_could_not_be_asked_is_not_left_to_the_name(self):
+        # findings item 302: "too busy" on TSMC's CIK, and the name found another item
         from app.scraper.runner import _stored_wikidata_item
         with patch("app.scraper.runner_sec._stored_entity", return_value={"id": "sec:1", "sec_cik": "0000000001"}), \
-             patch("app.scraper.runner.search_by_statement", side_effect=RuntimeError("too busy")):
-            assert _stored_wikidata_item("X") is None
+             patch("app.scraper.runner.search_by_statement", side_effect=RuntimeError("too busy")), \
+             pytest.raises(RuntimeError, match="too busy"):
+            _stored_wikidata_item("X")
+
+    def test_nor_when_the_cik_named_nothing_and_the_lei_could_not_be_asked(self):
+        from app.scraper.runner import _stored_wikidata_item
+
+        def statement(prop, value):
+            if prop == "P1278":
+                raise RuntimeError("too busy")
+            return []
+        with patch("app.scraper.runner_sec._stored_entity",
+                   return_value={"id": "lei:L", "sec_cik": "0000000001", "lei_id": "529900VBK42Y5HHRMD23"}), \
+             patch("app.scraper.runner.search_by_statement", side_effect=statement), \
+             pytest.raises(RuntimeError):
+            _stored_wikidata_item("X")
 
 
 # ── A name without its legal form, held to a name's standard (item 7) ────────
