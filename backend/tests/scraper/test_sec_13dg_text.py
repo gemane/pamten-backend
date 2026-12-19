@@ -444,6 +444,30 @@ class TestTheFinalReport:
             "the fact that, as of the date of this report, the reporting person(s) has (have) ceased to be "
             "the beneficial owner of more than five percent of the class of securities. Item 6: …") is True
 
+    @pytest.mark.parametrize("item5, final", [
+        # findings item 308: T. Rowe's template prints both lines, the X says which
+        ("X Not Applicable. This statement is being filed to report the fact that, as of the date of this "
+         "report, the reporting person(s) has (have) ceased to be the beneficial owner", None),      # Barclays 2011, 6.0 %
+        ("[X] Not Applicable. This statement is being filed to report the fact that the reporting person has ceased", None),
+        ("__X__ Not Applicable. This statement is being filed to report the fact that the reporting person has ceased", None),
+        ("Not Applicable. X This statement is being filed to report the fact that, as of the date of this "
+         "report, the reporting person(s) has (have) ceased to be the beneficial owner", True),      # DaVita 2008
+        ("Not Applicable. __X __ This statement is being filed to report the fact that the reporting "
+         "person(s) has (have) ceased", True),                                                       # Cogent 2011
+        ("This statement is being filed to report the fact that the reporting person has ceased", True),
+        # only a mark on the line right before the sentence takes it back: one elsewhere …
+        ("This statement is being filed to report the fact that the reporting person has ceased. "
+         "Dissolution of group: X Not Applicable", True),
+        # … and both lines printed with no mark at all read as before (no such cover seen)
+        ("Not Applicable. This statement is being filed to report the fact that the reporting person has ceased", True),
+        # a ticked box stands whatever is not applicable beside it
+        ("check the following [X]. Not Applicable. This statement is being filed to report the fact that it has ceased", True),
+    ])
+    def test_the_mark_says_which_of_two_printed_lines_is_meant(self, item5, final):
+        from app.scraper.sec_13dg_text import _parse_final_report_from_text
+        text = f"Item 5 Ownership of Five Percent or Less of a Class. {item5} to be more than five percent. Item 6 Ownership"
+        assert _parse_final_report_from_text(text) is final
+
     def test_the_day_a_final_report_speaks_for(self):
         from app.scraper.sec_13dg_text import _final_since
         assert _final_since(True, "2026-09-30", "2026-10-27") == "2026-09-30"
