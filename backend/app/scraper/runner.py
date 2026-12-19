@@ -969,7 +969,8 @@ def _stored_wikidata_item(query: str, country: str | None = None) -> str | None:
     """The Wikidata item for the node the database already holds for the
     query, read by id before any name search: the node's own QID, else the
     item stating its CIK (P5531), else its LEI (P1278). None means the name
-    search, as before.
+    search, as before — an id that names no item, never one Wikidata could not
+    be asked about: that raises (findings item 302).
 
     A label search takes the name as written, and the names a scrape is asked
     for are often EDGAR's: "Wells Fargo & Company/Mn", "ONEOK INC /NEW/",
@@ -994,9 +995,17 @@ def _stored_wikidata_item(query: str, country: str | None = None) -> str | None:
             hits = search_by_statement(prop, value)
             if not hits and prop == "P5531" and value.lstrip("0") != value:
                 hits = search_by_statement(prop, value.lstrip("0"))     # a few items drop the padding
-        except Exception as exc:  # noqa: BLE001 — the lookup only saves a search
+        except Exception as exc:
+            # Not "the name search, then": an id that could not be ASKED is no
+            # id that names nothing. TSMC's lookup by CIK was answered "search
+            # is too busy" once (rebuild 2026-12-19); the name search that took
+            # over found another item of that name, Q131633633, where the CIK
+            # names Q713418 — the node took the wrong item, its chairman and
+            # founder went, and the scrape said "ok", so nothing retried it.
+            # The scrape fails instead, as it does when the name search itself
+            # is refused, and is run again (findings item 302).
             log.warning("Wikidata: %s=%s lookup failed for %r: %s", prop, value, query, exc)
-            return None
+            raise
         if len(hits) == 1:
             return pick_candidate(hits, "company")
         if hits:
