@@ -535,3 +535,11 @@ a file to point at.
       of the ownership sum. Of ten such holdings five were joint, four a filer's slip, one
       our misread. A filing-wide flag applies to a holder only where the holder's own
       figures do not contradict it (findings item 306).
+
+- [ ] **A sentence a template prints is not what the filer says — find the mark that picks
+      it.** T. Rowe Price's old 13G cover prints "Not Applicable." and "This statement is
+      being filed to report the fact that … has ceased" one after the other, with an X
+      before the line that applies. The reader took the sentence as "stated outright" and
+      dimmed a 6.0 % holding of Barclays as a last report ("X Not Applicable. This statement
+      …"). When a form lists alternatives, read which one is marked, and test both
+      positions of the mark (findings item 308).

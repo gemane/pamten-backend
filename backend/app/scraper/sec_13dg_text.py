@@ -1544,6 +1544,13 @@ _TICKED = re.compile(r"check\s+the\s+following[\s:.]*(?:box)?[\s:.]*[\[(]?\s*(?:
 #: report the fact that … has ceased to be …" (T. Rowe Price's covers)
 _STATED = re.compile(r"(?<![Ii]f )\bthis\s+statement\s+is\s+being\s+filed\s+to\s+report\s+the\s+fact\s+that.{0,160}?"
                      r"(?:has|have)\s*(?:\(have\)\s*)?ceased", re.IGNORECASE)
+#: … unless the cover marks the line before it: T. Rowe Price's template prints
+#: "Not Applicable." AND the sentence, with the X before the one that is meant —
+#: "X Not Applicable. This statement is being filed …" says it has NOT ceased
+#: (its 13G on Barclays of 2011, 6.0 %; findings item 308), "Not Applicable. X This
+#: statement …" that it has
+_NOT_APPLICABLE_MARKED = re.compile(r"(?<![a-z])[\[(_]*\s*x\s*[\])_]*\s*not\s+applicable\.?\s*this\s+statement",
+                                    re.IGNORECASE)
 
 
 def _parse_final_report_from_text(text: str) -> bool | None:
@@ -1552,7 +1559,12 @@ def _parse_final_report_from_text(text: str) -> bool | None:
     import html as _html
     flat = re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", text or "")))
     m = _ITEM5_TEXT.search(flat)
-    return True if m and (_TICKED.search(m.group(1)) or _STATED.search(m.group(1))) else None
+    if not m:
+        return None
+    item5 = m.group(1)
+    if _TICKED.search(item5):
+        return True
+    return True if _STATED.search(item5) and not _NOT_APPLICABLE_MARKED.search(item5) else None
 
 
 #: "Ownership of 5 percent or less of a class": above this a statement cannot be
