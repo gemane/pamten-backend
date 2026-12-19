@@ -503,7 +503,7 @@ Two things EDGAR has say who sits on the board, and neither does alone:
 
 | Source | What it gives | What it lacks |
 |---|---|---|
-| **The proxy's ownership table** (the newest DEF 14A or 10-K/A, `proxy_statement.latest_table_filing`) | every director, nominee and named executive officer as of its record date | by name only |
+| **The proxy's ownership table** (the newest DEF 14A, or 10-K/A that carries the table — `proxy_statement.latest_table`) | every director, nominee and named executive officer as of its record date | by name only |
 | **The issuer's reporting owners** (`cgi-bin/own-disp?action=getissuer&CIK=…`, one request; `issuer_owners`) | everyone who ever filed a Form 3/4/5 about the company, with the person's CIK and a "Type of Owner" (director / officer: title / 10 percent owner) | Berkshire's 23 include Bill Gates, David Gottesman and Thomas Murphy sr., long gone: leaving a board needs no filing |
 
 A person the proxy names **and** the owner list holds as a director who is no officer

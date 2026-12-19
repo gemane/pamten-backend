@@ -47,6 +47,7 @@ HTML structure varies widely across issuers; the reader is tested against the
 Microsoft, Ford, Nike and Comcast (tests/scraper/fixtures/def14a_*.html).
 """
 
+import logging
 import re
 import warnings
 from datetime import date
@@ -58,6 +59,8 @@ warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
 SUBMISSIONS_URL = "https://data.sec.gov/submissions"
 ARCHIVES_URL    = "https://www.sec.gov/Archives/edgar/data"
+
+log = logging.getLogger(__name__)
 
 
 
@@ -864,19 +867,72 @@ TABLE_FORMS = ("DEF 14A", "10-K/A")
 TABLE_MAX_AGE_DAYS = 550
 
 
-def latest_table_filing(submissions: dict, today: date | None = None) -> dict | None:
-    """The newest DEF 14A (or 10-K/A) on a submissions document filed within
-    TABLE_MAX_AGE_DAYS: {"form", "date", "url"} or None."""
+def table_filings(submissions: dict, today: date | None = None) -> list[dict]:
+    """Every DEF 14A and 10-K/A on a submissions document filed within
+    TABLE_MAX_AGE_DAYS, newest first: [{"form", "date", "url"}]."""
     from datetime import timedelta
     cik = str(submissions.get("cik") or "").lstrip("0")
     recent = (submissions.get("filings") or {}).get("recent") or {}
     oldest = ((today or date.today()) - timedelta(days=TABLE_MAX_AGE_DAYS)).isoformat()
-    for form, acc, doc, filed in zip(recent.get("form") or [], recent.get("accessionNumber") or [],
-                                     recent.get("primaryDocument") or [], recent.get("filingDate") or []):
-        if form in TABLE_FORMS and doc and filed >= oldest and cik:
-            return {"form": form, "date": filed,
-                    "url": f"{ARCHIVES_URL}/{cik}/{acc.replace('-', '')}/{doc}"}
+    return [{"form": form, "date": filed, "url": f"{ARCHIVES_URL}/{cik}/{acc.replace('-', '')}/{doc}"}
+            for form, acc, doc, filed in zip(recent.get("form") or [], recent.get("accessionNumber") or [],
+                                             recent.get("primaryDocument") or [], recent.get("filingDate") or [])
+            if form in TABLE_FORMS and doc and filed >= oldest and cik]
+
+
+def latest_table_filing(submissions: dict, today: date | None = None) -> dict | None:
+    """The newest DEF 14A (or 10-K/A) on a submissions document filed within
+    TABLE_MAX_AGE_DAYS: {"form", "date", "url"} or None — by its form alone;
+    whether it carries the table is `latest_table`'s to say."""
+    return next(iter(table_filings(submissions, today)), None)
+
+
+#: the form that carries the table only sometimes: an amendment of the annual
+#: report is filed for its Part III — or for anything else
+_AMENDED_ANNUAL_REPORT = "10-K/A"
+
+
+def latest_table(submissions: dict, today: date | None = None) -> tuple[dict, str] | None:
+    """The newest filing that CARRIES the ownership table, with its document:
+    (filing, html) — or None (findings item 298).
+
+    A proxy carries it. A 10-K/A does when it is filed for Part III; it is
+    also filed to correct anything else. LENSAR's Amendment No. 2 of
+    2026-12-18 restates Item 8 for an audit report that had omitted a critical
+    audit matter, and has no table: taken as "the newest table" by its form,
+    it replaced the proxy of 2026-06-23 — nothing was filed since it, the
+    statements of the year before it alone were read, no row was matched, and
+    North Run's 54.7 % group and Nicholas Curtis's 9 % were gone. Eight of the
+    14 issuers on dev whose newest such filing is a 10-K/A are of this kind
+    (Cadiz, Adicet Bio, Albemarle, Altria, Biglari Holdings, Planet Labs,
+    Satellogic). So a 10-K/A counts only when the table readers find a holder
+    in it; else the next older filing is asked, and with none there is no
+    table."""
+    from app.scraper import sec_client
+    first = latest_table_filing(submissions, today)
+    if not first:
+        return None
+    html = sec_client._get_text(first["url"])
+    if _carries_the_table(first, html):
+        return first, html
+    older = table_filings(submissions, today)
+    for filing in older[older.index(first) + 1:] if first in older else older:
+        html = sec_client._get_text(filing["url"])
+        if _carries_the_table(filing, html):
+            log.info("SEC: the %s of %s carries no ownership table — the %s of %s is read",
+                     first["form"], first["date"], filing["form"], filing["date"])
+            return filing, html
+    log.info("SEC: the %s of %s carries no ownership table, and no older filing does", first["form"], first["date"])
     return None
+
+
+def _carries_the_table(filing: dict, html: str) -> bool:
+    """A proxy does, by its form; an amended annual report when a holder is
+    read from it (either reader: the rows the closing rule compares, or the
+    table the writer takes its holders from)."""
+    if filing.get("form") != _AMENDED_ANNUAL_REPORT:
+        return True
+    return bool(read_holder_rows(html) or read_holder_table(html).get("rows"))
 
 
 # ── Public API ─────────────────────────────────────────────────────────────────

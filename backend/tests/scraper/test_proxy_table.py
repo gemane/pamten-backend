@@ -4,6 +4,7 @@ Fixtures: the ownership tables of the real 2026 proxies of Sirius XM, Occidental
 and DaVita (the tables only, cut from the filings)."""
 import pathlib
 from datetime import date
+from unittest.mock import patch
 
 import pytest
 
@@ -87,6 +88,66 @@ class TestLatestTableFiling:
         assert ps.latest_table_filing(_subs([("DEF 14A", "2025-04-01", "1", "d.htm")]), self.TODAY) is None
         assert ps.latest_table_filing(_subs([("DEFA14A", "2026-04-01", "1", "d.htm")]), self.TODAY) is None
         assert ps.latest_table_filing({}, self.TODAY) is None
+
+
+class TestTheFilingThatCarriesTheTable:
+    """findings item 298: a 10-K/A is filed for Part III — or for anything
+    else; LENSAR's Amendment No. 2 corrects an audit report and has no table."""
+    TODAY = date(2026, 12, 19)
+    WITH = ("<html><table><tr><td>Name of Beneficial Owner</td><td>Shares</td><td>Percent</td></tr>"
+            "<tr><td>North Run Capital, LP</td><td>9,000,000</td><td>54.7%</td></tr>"
+            "<tr><td>Nicholas T. Curtis</td><td>1,500,000</td><td>9.0%</td></tr></table></html>")
+    WITHOUT = "<html><p>EXPLANATORY NOTE</p><table><tr><td>Revenue</td><td>12</td></tr></table></html>"
+    SUBS = _subs([("10-K/A", "2026-12-18", "0001193125-26-503186", "amendment2.htm"),
+                  ("8-K", "2026-11-01", "1-26-9", "8k.htm"),
+                  ("DEF 14A", "2026-06-23", "0001193125-26-279484", "proxy.htm"),
+                  ("10-K/A", "2026-04-30", "0001193125-26-197477", "amendment1.htm")], cik="1320350")
+
+    def _latest(self, subs, pages):
+        asked = []
+
+        def get(url):
+            asked.append(url.rsplit("/", 1)[-1])
+            return pages[asked[-1]]
+        with patch("app.scraper.sec_client._get_text", side_effect=get):
+            return ps.latest_table(subs, self.TODAY), asked
+
+    def test_the_rows_are_read_from_the_fixture(self):
+        assert ps.read_holder_rows(self.WITH) and not ps.read_holder_rows(self.WITHOUT)
+
+    def test_an_amended_annual_report_without_a_table_gives_way_to_the_proxy_before_it(self):
+        (filing, html), asked = self._latest(self.SUBS, {"amendment2.htm": self.WITHOUT, "proxy.htm": self.WITH})
+        assert (filing["form"], filing["date"], html) == ("DEF 14A", "2026-06-23", self.WITH)
+        assert asked == ["amendment2.htm", "proxy.htm"]
+
+    def test_one_with_its_part_iii_is_the_table(self):
+        (filing, html), asked = self._latest(self.SUBS, {"amendment2.htm": self.WITH})
+        assert (filing["form"], filing["date"], html) == ("10-K/A", "2026-12-18", self.WITH)
+        assert asked == ["amendment2.htm"]
+
+    def test_a_proxy_is_the_table_by_its_form(self):
+        # a table the reader cannot find is still the newest proxy's: nothing older is asked
+        subs = _subs([("DEF 14A", "2026-06-23", "1-26-1", "proxy.htm"), ("10-K/A", "2026-04-30", "1-26-2", "a1.htm")])
+        (filing, html), asked = self._latest(subs, {"proxy.htm": self.WITHOUT})
+        assert (filing["form"], html, asked) == ("DEF 14A", self.WITHOUT, ["proxy.htm"])
+
+    def test_two_empty_amendments_reach_the_older_one_with_a_table(self):
+        subs = _subs([("10-K/A", "2026-12-18", "1-26-3", "a2.htm"), ("10-K/A", "2026-08-01", "1-26-2", "a1b.htm"),
+                      ("10-K/A", "2026-04-30", "1-26-1", "a1.htm")])
+        (filing, _), asked = self._latest(subs, {"a2.htm": self.WITHOUT, "a1b.htm": self.WITHOUT, "a1.htm": self.WITH})
+        assert filing["date"] == "2026-04-30" and asked == ["a2.htm", "a1b.htm", "a1.htm"]
+
+    def test_no_filing_carries_one_no_table(self):
+        subs = _subs([("10-K/A", "2026-12-18", "1-26-3", "a2.htm")])
+        found, asked = self._latest(subs, {"a2.htm": self.WITHOUT})
+        assert found is None and asked == ["a2.htm"]
+
+    def test_nothing_filed_asks_nothing(self):
+        assert self._latest(_subs([("10-Q", "2026-10-29", "1-26-1", "q.htm")]), {}) == (None, [])
+
+    def test_every_candidate_newest_first(self):
+        assert [(f["form"], f["date"]) for f in ps.table_filings(self.SUBS, self.TODAY)] == [
+            ("10-K/A", "2026-12-18"), ("DEF 14A", "2026-06-23"), ("10-K/A", "2026-04-30")]
 
 
 TABLE = ["Berkshire Hathaway Inc.", "The Vanguard Group", "John C. Malone", "Warren E. Buffett",

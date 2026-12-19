@@ -134,6 +134,23 @@ def _roster(people, window, form3=None, owners=BERKSHIRE, filing=FILING):
     return out, asked, f3
 
 
+def test_the_roster_is_read_from_the_filing_that_carries_the_table():
+    """Findings item 298: an amended annual report without Part III names
+    nobody — the proxy before it does."""
+    amendment = {"form": "10-K/A", "date": "2026-12-18", "url": "https://www.sec.gov/Archives/edgar/data/1067983/y/a2.htm"}
+    pages = {amendment["url"]: "amendment", FILING["url"]: "proxy"}
+    with patch("app.scraper.proxy_statement.latest_table_filing", return_value=amendment), \
+         patch("app.scraper.proxy_statement.table_filings", return_value=[amendment, FILING]), \
+         patch("app.scraper.proxy_statement.read_holder_rows", side_effect=lambda html: [{"name": "x"}] if html == "proxy" else []), \
+         patch("app.scraper.proxy_statement.read_holder_table", return_value={"rows": []}), \
+         patch.object(sec_client, "_get_text", side_effect=pages.__getitem__), \
+         patch.object(sec_roster, "roster_people", side_effect=lambda html: ["Kenneth I. Chenault"] if html == "proxy" else []), \
+         patch.object(sec_roster, "issuer_owners", return_value=BERKSHIRE), \
+         patch.object(sec_roster, "own_form3", return_value=dict(FORM3)):
+        out = roster_insiders("0001067983", [], {"cik": "1067983"})
+    assert [(r["name"], r["roster"]) for r in out] == [("Kenneth I Chenault", FILING["url"])]
+
+
 def test_a_proxy_named_director_outside_the_window_gets_the_seat_from_the_form_3():
     out, _, _ = _roster(["Warren E. Buffett", "Kenneth I. Chenault", "Wallace R. Weitz"],
                         [{"name": "Warren E Buffett", "person_cik": "0000315090"}], FORM3)

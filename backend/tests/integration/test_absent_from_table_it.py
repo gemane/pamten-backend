@@ -216,6 +216,32 @@ def test_the_whole_graph_pass(it_db):
                             "SIRIUS XM HOLDINGS INC.: 2 closed — not in its DEF 14A of 2026-04-10 (5 holders listed)"]
 
 
+def test_an_amended_annual_report_without_a_table_does_not_replace_the_proxy(it_db):
+    """Findings item 298: LENSAR's 10-K/A of 2026-12-18 corrects an audit report
+    and carries no table. Taken as the newest table it left nothing to compare;
+    the pass reads the proxy before it, as if the amendment were not there."""
+    _seed(it_db)
+    from app.scraper.sec_writer import close_absent_from_tables
+    amendment = {"form": "10-K/A", "date": "2026-12-18",
+                 "url": "https://www.sec.gov/Archives/edgar/data/908937/000119312526503186/amendment2.htm"}
+    pages = {amendment["url"]: "<html><p>EXPLANATORY NOTE</p></html>", FILING["url"]: "<html><p>proxy</p></html>"}
+    with patch("app.scraper.sec_client._submissions", return_value={"cik": "908937"}), \
+         patch("app.scraper.proxy_statement.latest_table_filing", return_value=amendment), \
+         patch("app.scraper.proxy_statement.table_filings", return_value=[amendment, FILING]), \
+         patch("app.scraper.sec_client._get_text", side_effect=lambda url, *a, **k: pages.get(url, "<html></html>")) as read, \
+         patch("app.scraper.proxy_statement.read_holder_rows",
+               side_effect=lambda html: ROWS if "proxy" in html else []), \
+         patch("app.scraper.sec_writer.statement_persons", side_effect=_persons), \
+         patch("app.scraper.sec_writer._statement_filers", return_value=[]):
+        res = close_absent_from_tables()
+    assert [c.args[0] for c in read.call_args_list][:2] == [amendment["url"], FILING["url"]]
+    assert (res["tables"], res["failed"], res["closed"]) == (1, 0, 2)
+    assert res["lines"][-1] == "SIRIUS XM HOLDINGS INC.: 2 closed — not in its DEF 14A of 2026-04-10 (5 holders listed)"
+    owners = _owners(it_db)
+    assert (owners[APOLLO]["until"], owners[APOLLO]["why"]) == ("2026-04-10", "not_in_issuer_table")
+    assert owners[BRK]["until"] is None
+
+
 def test_a_table_of_the_companys_own_directors_is_no_evidence(it_db):
     # Berkshire's 2026 proxy lists Buffett (38.4 %) and its board — not the funds
     # that hold its Class B stock — so BlackRock's 13G/A is not contradicted

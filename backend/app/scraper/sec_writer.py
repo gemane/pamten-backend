@@ -1517,7 +1517,7 @@ def write_table_statements(limit: int | None = None) -> dict:
     Returns {companies, tables, read, failed, statements, older, lines}."""
     from app.scraper import sec_client
     from app.scraper.graph_writer import _ensure_source
-    from app.scraper.proxy_statement import latest_table_filing, read_holder_table
+    from app.scraper.proxy_statement import latest_table, read_holder_table
     from app.scraper.runner import SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL
     from app.scraper.sec_client import filer_records_for_a_pass
     source_id = _ensure_source(SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL, SEC_EDGAR_CREDIBILITY)
@@ -1529,11 +1529,11 @@ def write_table_statements(limit: int | None = None) -> dict:
         for eid, cik, name in issuers:
             try:
                 subs = sec_client._submissions(cik)
-                filing = latest_table_filing(subs)
-                if not filing or is_registered_fund(subs):
+                found = None if is_registered_fund(subs) else latest_table(subs)
+                if not found:
                     out["read"] += 1
                     continue
-                html = sec_client._get_text(filing["url"])
+                filing, html = found
                 _keep_footnotes(filing, html)
                 since, older = _write_statements_around(eid, name, cik, filing, read_holder_table(html),
                                                         source_id, subs)
@@ -1595,13 +1595,13 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     are not read a second time; the parent rule and everything after it run
     as they did."""
     from app.scraper import sec_client
-    from app.scraper.proxy_statement import latest_table_filing, read_holder_rows, read_holder_table
+    from app.scraper.proxy_statement import latest_table, read_holder_rows, read_holder_table
     subs = submissions if submissions is not None else sec_client._submissions(cik)
-    filing = latest_table_filing(subs)
-    if not filing:
+    found = latest_table(subs)
+    if not found:
         return {"filing": None, "rows": 0, "closed": 0, "written": None, "statements": None, "older": None,
                 "by_parent": 0}
-    html = sec_client._get_text(filing["url"])
+    filing, html = found
     rows = read_holder_rows(html)
     written = since = older = None
     by_parent = 0
