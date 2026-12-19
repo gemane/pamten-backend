@@ -404,8 +404,9 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
             "read_from":     parsed["read_from"],
             "until":         closed_since.get(sid),
             # the filer's last report: open, but dimmed from this day (item 35)
+            # — unless the filer's own cover states more than 5 % (item 306)
             "final_report":  sec_13dg_text._final_since(parsed.get("final_report"), parsed.get("event_date"),
-                                          filing["date"]),
+                                          filing["date"], parsed.get("percent")),
             "source_url":    sec_client._filing_index_url(cik, filing["accession"]),
         })
 
