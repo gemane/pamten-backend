@@ -118,6 +118,13 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       is. Where the other node is not on the graph there is no edge to ask, so ask the
       two registers for their names and compare them whole: "Holdings" is the difference
       (findings item 228).
+      The same check picks among several: evidence gathered from many filers carries one
+      filer's typo sooner or later, and "more than one answer → none" then loses a link that
+      was right. One holder typed Rekor Systems' CUSIP on a statement about Kartoon Studios;
+      two LEIs, an umbrella, the LEI gone — the rebuild after item 296 wrote that older
+      statement. Ask each candidate the question the winner has to pass anyway (does the
+      record bear the registrant's name?) and take the one that does, when it is one
+      (findings item 299).
 
 - [ ] **Compare ids in their normal form on both sides.** The guard compared the
       write's padded CIK with a node's bare one and read the same filer as another

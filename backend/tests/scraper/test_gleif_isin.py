@@ -118,14 +118,16 @@ def _plan(mapping, nodes, holders, kept=frozenset(), owners=(), stating=None, ot
     """`plan` over fake nodes; ``holders``: LEI → the rows `SELECT … WHERE lei_id` answers;
     ``owners``: the pairs an OWNS edge joins; ``stating``: node id → how many holders'
     13D/G covers state the node's security; ``others``: node id → the ISINs of the other
-    securities its holders state; ``veto``: what the name check says of such a security."""
+    securities its holders state; ``veto``: what the name check says of such a security
+    (one answer for every record, or LEI → answer)."""
     def sql(q, params=None):
         assert "lei_id = :l" in q
         return holders.get(params["l"], [])
     with patch.object(gi, "_nodes_with_cusips", return_value=nodes), \
          patch.object(gi, "_other_covers", side_effect=lambda asked: {
              k: v for k, v in (others or {}).items() if k in {n["id"] for n in asked}}), \
-         patch.object(gi, "_names_the_registrant", return_value=veto), \
+         patch.object(gi, "_names_the_registrant",
+                      side_effect=lambda lei, cik: veto.get(lei) if isinstance(veto, dict) else veto), \
          patch.object(gi, "_holders_stating", side_effect=lambda node, cusip: (stating or {}).get(node, 0)), \
          patch("app.db.arcadedb.run_sql", side_effect=sql), \
          patch("app.scraper.maintenance.one_owns_the_other",
@@ -276,6 +278,32 @@ class TestTheOtherSecuritiesAHolderStates:
     def test_others_that_name_several_leis_are_an_umbrella(self, mapping):
         p = _plan(mapping, [self.OLD], {}, others={self.OLD["id"]: [SIRIUS_ISIN, "US6410694060"]})
         assert p.attaches == [] and [u["id"] for u in p.umbrellas] == [self.OLD["id"]]
+
+    def test_of_several_leis_the_one_record_that_is_the_registrants_is_taken(self, mapping):
+        # findings item 299: Armistice typed Rekor Systems' CUSIP on a statement about Kartoon Studios
+        p = _plan(mapping, [self.OLD], {}, others={self.OLD["id"]: [SIRIUS_ISIN, "US6410694060"]},
+                  veto={NESTLE_LEI: "GLEIF's record … is named …"})
+        assert p.umbrellas == [] and p.contradictions == []
+        [a] = p.attaches
+        assert (a["lei"], a["isin"], a["isins"], a["leis"], a["through"]) == (
+            SIRIUS_LEI, SIRIUS_ISIN, [SIRIUS_ISIN], [SIRIUS_LEI], "a holder's cover")
+
+    def test_several_leis_none_of_them_the_registrants_stay_an_umbrella(self, mapping):
+        p = _plan(mapping, [self.OLD], {}, others={self.OLD["id"]: [SIRIUS_ISIN, "US6410694060"]}, veto="not its name")
+        assert p.attaches == [] and p.contradictions == [] and [u["id"] for u in p.umbrellas] == [self.OLD["id"]]
+        assert p.umbrellas[0]["leis"] == sorted([SIRIUS_LEI, NESTLE_LEI])
+
+    def test_two_records_that_are_the_registrants_stay_an_umbrella_of_everything_named(self, mapping):
+        p = _plan(mapping, [self.OLD], {}, others={self.OLD["id"]: [SIRIUS_ISIN, "US6410694060", "US4642872000"]},
+                  veto={"549300X7CW3B8850WA94": "not its name"})
+        assert p.attaches == []
+        assert p.umbrellas[0]["leis"] == sorted([SIRIUS_LEI, NESTLE_LEI, "549300X7CW3B8850WA94"])
+
+    def test_the_nodes_own_cusips_naming_several_leis_are_not_asked_by_name(self, mapping):
+        # a fund family's own CUSIPs (iShares): an umbrella, whatever a record is called
+        node = {**self.OLD, "cusip": None, "cusips": [SIRIUS_CUSIP, "641069406"]}
+        p = _plan(mapping, [node], {}, veto={NESTLE_LEI: "not its name"})
+        assert p.attaches == [] and [u["id"] for u in p.umbrellas] == [node["id"]]
 
     def test_others_that_map_to_nothing_leave_the_node_unmapped(self, mapping):
         p = _plan(mapping, [self.OLD], {}, others={self.OLD["id"]: ["US0000000000"]})

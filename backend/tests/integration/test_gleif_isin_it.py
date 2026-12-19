@@ -282,6 +282,43 @@ def test_a_registrant_is_linked_through_the_security_its_holders_state(it_db, ma
     assert (linked["sec_cik"], linked["lei_source"]) == (CIK, f"isin:{ISIN}@2026-11-06")
 
 
+TYPO_CUSIP, TYPO_LEI = "464287200", "549300X7CW3B8850WA94"      # another company's security, which the file maps
+
+
+def test_a_holders_typo_naming_a_second_lei_does_not_cost_the_link(it_db, mapping):
+    """Findings item 299: three holders state Kartoon Studios' own security, one
+    typed Rekor Systems' — two LEIs. The record that bears the registrant's
+    name is the registrant's; the other is the typo."""
+    _filer(it_db, cusips=f"['{OLD_CUSIP}']", name="SIRIUS XM RADIO INC.")
+    _stated_by_a_holder(it_db)
+    _stated_by_a_holder(it_db, cusip=TYPO_CUSIP, holder="sec:0001601086")
+    records = {LEI: _gleif_record(LEI, "SIRIUS XM INC."), TYPO_LEI: _gleif_record(TYPO_LEI, "REKOR SYSTEMS, INC.")}
+    with _edgar_on(), _edgar("Sirius XM Inc", former=["SIRIUS XM RADIO INC."]), \
+         patch("app.scraper.register_pointer.fetch_gleif_record", side_effect=records.get):
+        p = gi.plan(mapping)
+        assert p.umbrellas == []
+        [a] = p.attaches
+        assert (a["lei"], a["isin"], a["leis"], a["through"]) == (LEI, ISIN, [LEI], "a holder's cover")
+        done = gi.apply(p)
+    assert [x["id"] for x in done["attached"]] == [f"sec:{CIK}"]
+    linked = {n["id"]: n for n in _nodes()}[f"lei:{LEI}"]
+    assert (linked["sec_cik"], linked["lei_source"]) == (CIK, f"isin:{ISIN}@2026-11-06")
+
+
+def test_two_records_neither_the_registrants_stay_an_umbrella(it_db, mapping):
+    _filer(it_db, cusips=f"['{OLD_CUSIP}']")
+    _stated_by_a_holder(it_db)
+    _stated_by_a_holder(it_db, cusip=TYPO_CUSIP, holder="sec:0001601086")
+    records = {LEI: _gleif_record(LEI, "SIRIUS XM INC."), TYPO_LEI: _gleif_record(TYPO_LEI, "REKOR SYSTEMS, INC.")}
+    with _edgar_on(), _edgar("SIRIUS XM HOLDINGS INC."), \
+         patch("app.scraper.register_pointer.fetch_gleif_record", side_effect=records.get):
+        p = gi.plan(mapping)
+        assert p.attaches == [] and p.contradictions == []
+        assert [(u["id"], u["leis"]) for u in p.umbrellas] == [(f"sec:{CIK}", sorted([LEI, TYPO_LEI]))]
+        assert gi.apply(p) == {"joined": [], "attached": [], "skipped": []}
+    assert {n["id"]: n["lei_id"] for n in _nodes()}[f"sec:{CIK}"] is None
+
+
 def test_a_record_renamed_to_the_subsidiary_is_not_linked(it_db, mapping):
     # GLEIF's record is "SIRIUS XM INC."; the registrant is, and was, somebody else
     _filer(it_db, cusips=f"['{OLD_CUSIP}']")
