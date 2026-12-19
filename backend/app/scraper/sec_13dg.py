@@ -567,7 +567,9 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         "until":            until,
         # The filer's last report — Item 5 ticked, "5 percent or less": the
         # holding stays, dimmed from this day, never closed (findings item 35)
-        "final_report":     sec_13dg_text._final_since(st.final, st.event_date, inv["file_date"]),
+        # — unless this holder's own cover states more than 5 % (item 306)
+        "final_report":     sec_13dg_text._final_since(st.final, st.event_date, inv["file_date"],
+                                                       st.reported if st.reported is not None else st.pct),
         # Provenance: the filing index page (readable), with the primary doc
         # as a fallback. file_date is the filing's date.
         "source_url":       inv.get("index_url") or inv.get("primary_url"),

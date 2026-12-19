@@ -526,3 +526,12 @@ a file to point at.
       newest such filing was a 10-K/A had one without a table. Where a form is only
       sometimes the document, read it before it replaces an older one that is, and fall
       back to that one (findings item 298).
+
+- [ ] **A box on a joint statement is not every holder's box — check it against what that
+      holder's own page states.** A 13G has one Item 5 tick ("5 percent or less") for the
+      whole filing and one cover page per holder. Access Industries' statement on Warner
+      Music ticked it for five co-filers and stated 72 % for Access; the rule "the box
+      decides, never the percentage" dimmed the 72 % owner as a last report and took it out
+      of the ownership sum. Of ten such holdings five were joint, four a filer's slip, one
+      our misread. A filing-wide flag applies to a holder only where the holder's own
+      figures do not contradict it (findings item 306).

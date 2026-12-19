@@ -180,6 +180,17 @@ class TestFetchFilerHoldings:
             rows = fetch_filer_holdings("0002012383")
         assert [(r["stake_percent"], r["until"], r["final_report"]) for r in rows] == [(4.96, None, "2026-09-30")]
 
+    def test_a_ticked_box_over_five_percent_is_no_final_report(self):
+        """Findings item 306: the filer's own cover states more than 5 %."""
+        import pathlib
+        real = (pathlib.Path(__file__).parent / "fixtures" / "13ga_blackrock_tesla_final.xml").read_text()
+        subs = _subs([("SCHEDULE 13G/A", "a-1", "2026-10-27")])
+        big = real.replace("<classPercent>4.96</classPercent>", "<classPercent>8.02</classPercent>")
+        with patch("app.scraper.sec_client._get", return_value=subs), \
+             patch("app.scraper.sec_client._get_text", side_effect=_doc_for({"a-1": big})):
+            rows = fetch_filer_holdings("0002012383")
+        assert [(r["stake_percent"], r["until"], r["final_report"]) for r in rows] == [(8.02, None, None)]
+
     def test_a_live_holding_is_no_final_report(self):
         subs = _subs([("SCHEDULE 13G", "a-1", "2026-04-30")])
         docs = {"a-1": XML.format(cik="0000105770", name="West Pharmaceutical", pct="7.48")}

@@ -451,6 +451,38 @@ class TestTheFinalReport:
         assert _final_since("2026-03-15", "2026-03-20", "2026-03-25") == "2026-03-15"
         assert _final_since(None, "2026-09-30", "2026-10-27") is None
 
+    @pytest.mark.parametrize("final, percent, since", [
+        # findings item 306: the box is one for all holders of a joint statement,
+        # and filers tick it by mistake — over 5 % the holder's own percent wins
+        (True, 72.0, None),                    # Access Industries on Warner Music, the box is its co-filers'
+        (True, 8.02, None),                    # Burgundy on Cable One, alone
+        (True, 5.01, None),
+        ("2026-11-17", 5.01, None),            # Polymeropoulos: the day he CROSSED 5 % as the day of ceasing
+        (True, 5.0, "2026-09-30"),             # Columbia Wanger ticks it at 5.0 %: the box decides
+        (True, 4.96, "2026-09-30"),
+        (True, 0.0, "2026-09-30"),
+        (True, None, "2026-09-30"),            # no percent read: the box is all there is
+        ("2026-03-15", 4.4, "2026-03-15"),
+        (None, 72.0, None),
+    ])
+    def test_over_five_percent_is_no_last_report(self, final, percent, since):
+        from app.scraper.sec_13dg_text import _final_since
+        assert _final_since(final, "2026-09-30", "2026-10-27", percent) == since
+
+    def test_a_ticked_box_over_five_percent_is_a_live_holding_of_the_issuer(self):
+        """Through the whole issuer-side read: the same statement with the
+        holder's cover at 72 % is no last report."""
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client, sec_filer
+        xml = _fixture("13ga_blackrock_tesla_final.xml")
+        big = xml.replace("<classPercent>4.96</classPercent>", "<classPercent>72.0</classPercent>")
+        atom = test_sec_13dg.TestAnExitIsNotAZeroPercentHolding._atom(None, ("0002012383-26-003852", "2026-10-27"))
+        with patch.object(sec_client, "_get_text", side_effect=_serve(atom, {self.TESLA_XML: big})), \
+             patch.object(sec_filer, "fetch_former_names", return_value=[]), \
+             patch.object(sec_filer, "fetch_filer_name", return_value="BlackRock, Inc."):
+            res = sec_13dg.fetch_ownership_filings("Tesla, Inc.", "0001318605")
+        assert [(r["stake_percent"], r["until"], r["final_report"]) for r in res] == [(72.0, None, None)]
+
     def test_the_owners_reader_carries_it(self):
         from unittest.mock import patch
         from app.scraper import sec_13dg, sec_client, sec_filer

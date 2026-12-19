@@ -1555,9 +1555,25 @@ def _parse_final_report_from_text(text: str) -> bool | None:
     return True if m and (_TICKED.search(m.group(1)) or _STATED.search(m.group(1))) else None
 
 
-def _final_since(final, event_date: str | None, file_date: str | None) -> str | None:
+#: "Ownership of 5 percent or less of a class": above this a statement cannot be
+#: its holder's last report, whatever its box says
+LAST_REPORT_CEILING = 5.0
+
+
+def _final_since(final, event_date: str | None, file_date: str | None,
+                 percent: float | None = None) -> str | None:
     """The day a final report speaks for: a 13D's stated day of ceasing, else
-    the cover's date of event, else the filing date; None when not final."""
+    the cover's date of event, else the filing date; None when not final.
+
+    `percent` is what THIS holder's cover states. Over 5 % it is no last report
+    (findings item 306): a joint statement has one box for all its holders —
+    Access Industries' 13G/A on Warner Music ticks it for five co-filers at 5 %
+    or less and states 72 % for Access, which was dimmed with them — and filers
+    tick it by mistake (Burgundy on Cable One at 8.02 %; an original 13D with
+    the day it CROSSED 5 % typed as the day it ceased). At or below 5 % the box
+    still decides, never the percentage (item 35)."""
     if not final:
+        return None
+    if percent is not None and percent > LAST_REPORT_CEILING:
         return None
     return final if isinstance(final, str) else (event_date or file_date)
