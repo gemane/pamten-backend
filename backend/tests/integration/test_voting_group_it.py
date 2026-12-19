@@ -456,6 +456,80 @@ class TestTheWholeScrapeWritesTheGroup:
             "MATCH (m:Entity) WHERE m.name = 'Icahn Partners LP' RETURN m.sec_cik AS cik")
         assert rows == [{"cik": "0001313666"}]
 
+    # ── an older statement of the same group, filed under another CIK (item 304) ──
+
+    #: W. R. Berkley's family: July's 13D/A is indexed under the son and names
+    #: the father's estate, March's under the father himself
+    JULY = {"investor_name": "William R. Berkley Jr.", "investor_cik": "0001236253", "is_individual": True,
+            "form_type": "SCHEDULE 13D/A", "filing_type": "13D/A", "file_date": "2026-07-21",
+            "stake_percent": None, "voting_power_pct": 21.0, "ownership_type": "unknown",
+            "source_url": "https://sec.gov/july-index.htm",
+            "group_members": [
+                {"name": "Estate of William R. Berkley", "cik": None, "source": "xml", "type_code": "OO"},
+                {"name": "Marjorie J. Berkley", "cik": None, "source": "xml", "type_code": "IN"},
+                {"name": "WR Berkley & Others LLC", "cik": None, "source": "xml", "type_code": "OO"}]}
+    MARCH = {**JULY, "investor_name": "William R. Berkley", "investor_cik": "0000918186", "file_date": "2026-03-05",
+             "voting_power_pct": 22.5, "source_url": "https://sec.gov/march-index.htm",
+             "group_members": [
+                 {"name": "William R. Berkley Jr.", "cik": "0001236253", "source": "xml", "type_code": "IN"},
+                 {"name": "Marjorie J. Berkley", "cik": None, "source": "xml", "type_code": "IN"},
+                 {"name": "WR Berkley & Others LLC", "cik": None, "source": "xml", "type_code": "OO"}]}
+
+    def _group(self, graph):
+        [g] = graph.run_command(
+            "MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) RETURN g.id AS id, g.name AS name, "
+            "r.source_date AS day, r.voting_power_pct AS bloc, r.source_url AS url")
+        members = sorted(r["n"] for r in graph.run_command(
+            "MATCH (m)-[:MEMBER_OF]->(g:VotingGroup {id:$g}) RETURN coalesce(m.name, m.full_name) AS n", {"g": g["id"]}))
+        return g, members
+
+    def test_an_older_statement_does_not_replace_the_groups_newer_one(self, graph):
+        self._scrape(graph, self.JULY)
+        newest, roster = self._group(graph)
+        self._scrape(graph, self.MARCH)
+        g, members = self._group(graph)
+        assert (g["day"], g["bloc"], g["url"], g["name"]) == ("2026-07-21", 21.0, "https://sec.gov/july-index.htm",
+                                                             newest["name"])
+        assert members == roster and "Estate of William R. Berkley" in members
+        # … and the party only the older statement names is not written at all
+        assert graph.run_command("MATCH (p:Person) WHERE p.sec_cik = '0000918186' RETURN p.id AS id") == []
+
+    def test_read_oldest_first_the_newer_statement_takes_the_group_over(self, graph):
+        self._scrape(graph, self.MARCH)
+        self._scrape(graph, self.JULY)
+        g, members = self._group(graph)
+        assert (g["day"], g["bloc"]) == ("2026-07-21", 21.0)
+        assert "Estate of William R. Berkley" in members and "William R. Berkley" not in members
+
+    def test_a_statement_of_the_same_day_is_written(self, graph):
+        # an amendment filed the day of the original is the newer word
+        self._scrape(graph, self.JULY)
+        self._scrape(graph, {**self.MARCH, "file_date": "2026-07-21"})
+        g, members = self._group(graph)
+        assert g["bloc"] == 22.5 and "William R. Berkley" in members
+
+    def test_an_older_statement_of_another_group_is_its_own(self, graph):
+        self._scrape(graph, self.JULY)
+        self._scrape(graph, dict(self.FILING, file_date="2026-01-10"))
+        groups = graph.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e) RETURN r.source_date AS day ORDER BY day")
+        assert [g["day"] for g in groups] == ["2026-01-10", "2026-07-21"]
+
+    def test_only_the_groups_own_statement_counts_not_another_groups_newer_one(self, graph):
+        self._scrape(graph, self.MARCH)
+        self._scrape(graph, dict(self.FILING, file_date="2026-08-01"))        # another group, newer than both
+        self._scrape(graph, self.JULY)
+        days = sorted(r["day"] for r in graph.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e) RETURN r.source_date AS day"))
+        assert days == ["2026-07-21", "2026-08-01"]
+
+    def test_a_13g_naming_the_same_parties_is_a_holding_of_its_own(self, graph):
+        # only a 13D speaks for a group; a 13G of March beside the group's July statement is written
+        self._scrape(graph, self.JULY)
+        self._scrape(graph, {**self.MARCH, "form_type": "SCHEDULE 13G/A", "filing_type": "13G/A", "stake_percent": 6.5})
+        own = graph.run_command("MATCH (p:Person)-[r:OWNS]->(e:Entity) WHERE p.sec_cik = '0000918186' "
+                                "RETURN r.source_date AS day, r.filing_type AS ft")
+        assert own == [{"day": "2026-03-05", "ft": "13G/A"}]
+        assert self._group(graph)[0]["day"] == "2026-07-21"
+
     def test_the_bloc_becomes_a_group_and_the_filer_becomes_a_member(self, graph):
         self._scrape(graph, self.FILING)
 
