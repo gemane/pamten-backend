@@ -433,6 +433,20 @@ def _record_sec_industry(entity_id: str, cik: str | None, source_id: str) -> Non
                         source_date=datetime.now(timezone.utc).date().isoformat())
 
 
+def _group_statement_since(target_id: str, investor_name: str, filing: dict) -> str | None:
+    """The day of the newer statement the filing's group already carries over
+    the issuer (`sec_writer.newer_group_statement`), for a 13D naming a group;
+    None for every other filing and for the group's newest word. The roster is
+    keyed as the filing gives it — a member matches on its CIK or its name, so
+    the CIK a later step looks up (item 280) is not needed to find the group."""
+    members = filing.get("group_members") or []
+    if not members or not sec_writer._is_control_filing(filing.get("form_type")):
+        return None
+    roster = [sec_writer._member_key(investor_name, filing.get("investor_cik"))]
+    roster += [sec_writer._member_key(m["name"], m.get("cik")) for m in members]
+    return sec_writer.newer_group_statement(target_id, roster, filing.get("file_date"))
+
+
 def _write_ownership_filings(target_id: str, target_name: str, filings: list[dict], source_id: str,
                               scraped: list[dict]) -> None:
     """Write an issuer's 13D/G statements (`sec_13dg.fetch_ownership_filings`):
@@ -443,6 +457,13 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
     for filing in filings:
         investor_name = filing.get("investor_name", "").strip()
         if not investor_name:
+            continue
+        if (newer := _group_statement_since(target_id, investor_name, filing)):
+            # an older statement of a group whose newer one is written (findings
+            # item 304): before any node of it is written — its filer may be a
+            # party the newer statement no longer names
+            runner.log.info("SEC EDGAR: %r's %s of %s on %r not written — its group carries the statement of %s",
+                            investor_name, filing.get("filing_type"), filing.get("file_date"), target_name, newer)
             continue
 
         # Prefer the explicit Item 8 "Type of Reporting Person" field parsed

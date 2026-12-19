@@ -1595,6 +1595,14 @@ S.à r.l. for exactly that reason, when nine parties vote it and BRC merely file
   the count, and the membership lines of parties it no longer names are removed
   (`_prune_group_membership`, since 2026-10-26 — Symbotic's group was named for 8 and
   listed 12).
+- **An OLDER filing never does** (`sec_writer.newer_group_statement`, findings item 304).
+  A group is found by its roster, and one family files under more than one CIK: W. R.
+  Berkley's 13D/A of 2026-07-21 is indexed under the son and names the father's estate,
+  the one of 2026-03-05 under the father. The table pass read July's (filed since the
+  proxy) and then March's (filed in the year before it): the same group, so March's roster
+  replaced July's — the estate left, the dead man joined, the holding was dated March. A
+  13D whose group already carries a statement filed later is not written at all, its
+  parties included; a statement of the same day is.
 - **The filer's own bloc edge is retired** when the group is written — it is the same
   filing, not a second fact — but only the stakeless one, so a member that also reports
   a real holding keeps it.

@@ -129,6 +129,46 @@ def _voting_group_name(size: int, kind: str = VOTING_PACT, filer: str | None = N
     return f"Voting group · {size} parties" if size != 1 else "Voting group · 1 party"
 
 
+def _group_of_roster(session, subject_id: str, roster: list) -> tuple[str | None, str | None]:
+    """(id, day) of the group over ``subject_id`` that ``roster`` is — the one
+    sharing the most parties among those whose rosters match — and the filing
+    day of the newest statement its holding carries; (None, None) for none."""
+    best, best_shared, days = None, 0, {}
+    for row in session.run(
+            """MATCH (g:VotingGroup)-[r:OWNS]->(s:Entity {id: $sid})
+               RETURN g.id AS id, g.member_keys AS roster, r.source_date AS day""", sid=subject_id):
+        day = str(row.get("day") or "")[:10]
+        days[row["id"]] = max(days.get(row["id"], ""), day)
+        other = row["roster"] or []
+        if _rosters_match(roster, other):
+            shared = _roster_overlap(roster, other)
+            if shared > best_shared:
+                best, best_shared = row["id"], shared
+    return best, (days.get(best) or None) if best else None
+
+
+def newer_group_statement(subject_id: str, roster: list, file_date: str | None) -> str | None:
+    """The day of the statement the roster's group already carries, when it is
+    NEWER than a filing of ``file_date`` — which is then not written over it;
+    else None (findings item 304).
+
+    A group is found by its roster, not by a filer, and one family files under
+    more than one CIK. W. R. Berkley's holders: the 13D/A of 2026-07-21 is
+    indexed under William R. Berkley Jr. and names "Estate of William R.
+    Berkley"; the one of 2026-03-05 under William R. Berkley, who was alive.
+    The table pass wrote July's (filed since the proxy) and then March's
+    (filed in the year before it — every such statement since item 296, and a
+    group has no CIK to be "already held" by): the same group, so March's
+    roster replaced July's, the estate left, the dead man joined, and the
+    holding was dated March. A filing is the group's word only while none
+    newer is."""
+    if not file_date:
+        return None
+    with db.get_session() as session:
+        _gid, day = _group_of_roster(session, subject_id, roster)
+    return day if day and day > str(file_date)[:10] else None
+
+
 def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
                          source_id: str, kind: str = VOTING_PACT, filer: str | None = None) -> str:
     """The node standing for a 13D filing group, found by its roster.
@@ -140,18 +180,7 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
     """
     now = _now_iso()
     with db.get_session() as session:
-        existing = list(session.run(
-            """MATCH (g:VotingGroup)-[:OWNS]->(s:Entity {id: $sid})
-               RETURN g.id AS id, g.member_keys AS roster""",
-            sid=subject_id))
-
-        best, best_shared = None, 0
-        for row in existing:
-            other = row["roster"] or []
-            if _rosters_match(roster, other):
-                shared = _roster_overlap(roster, other)
-                if shared > best_shared:
-                    best, best_shared = row["id"], shared
+        best = _group_of_roster(session, subject_id, roster)[0]
 
         # Named for what it is and how big, not for the company it holds: the
         # panel already shows whose shares these are, and "Voting group —

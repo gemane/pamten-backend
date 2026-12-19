@@ -297,3 +297,13 @@ a file to point at.
           is what reads "Acquired … for $X bn".
       - **Test it**: one IT that writes the source's edges and reads the profile
         with an `as_of` before, inside and after the dated range.
+
+- [ ] **"The newer one replaces it" needs the dates compared, wherever the thing is found by
+      something other than its filer.** A holder's statements are read newest first per
+      filer CIK, so "one statement per filer" kept the newest. A 13D group is found by its
+      ROSTER, and a family files under several CIKs: W. R. Berkley's July statement (under
+      the son, naming the father's estate) was written, then March's (under the father) —
+      and the older roster replaced the newer: the estate out, the dead man in, the holding
+      dated March. Nothing compared the two filing days, because one filer never has two.
+      When identity is a set, a name or a match, an update must check it is not older than
+      what stands (findings item 304).
