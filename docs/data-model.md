@@ -372,6 +372,13 @@ How a rule behaves:
 - **`gleif_events`** — GLEIF's liquidation / bankruptcy / insolvency / arrangement
   events as `"TYPE|STATUS|effective|recorded"` entries (`app.legal_events`, item 85d):
   the dated states of a company that exists — timeline rows and the panel's Status.
+- **`sec_deals`** — the deals the company reported as completed between its holders'
+  statements and a share total a quarter or more above them, as
+  `"day|kind|other CIK|other name|8-K index URL"` entries (`app.share_deals`, findings
+  items 257 and 309): `share_merger` where a Form 425 names the other company and the
+  8-K Item 2.01 names it too, else `completion`. Written — and overwritten or cleared —
+  by the finishing step `mark-share-deals` alone; the timeline tells them beside the
+  new share total.
 - **`company_status`** — Companies House's `CompanyStatus` as the register words it:
   "Active", "Liquidation", "Active - Proposal to Strike off", "In Administration", ….
   The panel's Status row; the other registers state only `active`.
@@ -1321,6 +1328,31 @@ moved). The class is as the recalculation compares it (`sec_13dg._class_key`), s
 "Common Stock" and "COMMON STOCK, par value $0.001 per share" are one entry, shown in
 the wording most holders use (findings item 216).
 
+**A total a quarter or more above the statements says so, and what was completed in
+between** (findings item 257). Each holder's filed and recalculated percent are one
+count over two totals, so their ratio is how far the total moved; the entry carries the
+largest among its holders as `rise_percent` when that is 25 % or more
+(`share_deals.NOTABLE_RISE_PCT`), and `statements_from`, the earliest statement day of
+the holders it moved that far. The largest, not the median: the holders' statements are
+of different days and the one from before the jump is the one that matters — of
+MasterBrand's seven recalculated holders two had filed before its merger and five
+after it, and a median said nothing had happened at 50 of 61 issuers. On dev 119 open holdings of 60 issuers stand there:
+Skyworks' count went from 150,472,782 to 234,854,620 when it merged with Qorvo,
+MasterBrand's from 127,984,590 to 203,490,490 with American Woodmark.
+
+Recalculating across such a jump is still the better estimate — of 48 holders whose
+next statement gave the answer, 38 were nearer the recalculated number than the filed
+one (median error 0.92 against 2.10 points) — but it is an estimate with a known hole:
+a holder of BOTH companies received shares in the merger, and dividing its old count
+by the new total reads too low (BlackRock in MasterBrand: 9.5 % recalculated, about
+15 % in fact). The timeline cannot say what a holder owns now; it can say that the
+total rose by about 56 % and that the company reported a merger with Qorvo, Inc. as
+completed on 5 October, each with its filing. So the entry also lists the `deals`
+reported after `statements_from` and on or before the total's day — from the node's
+`sec_deals` ([the reported deals](sec-edgar/13dg.md#the-deals-beside-a-risen-share-total)).
+Two dated facts side by side: nothing says one caused the other, because nothing we
+read says so.
+
 #### Who reads the rows
 
 - **Time travel** — `full-profile?as_of=` shows the stake the source stated on that day:
@@ -1328,7 +1360,8 @@ the wording most holders use (findings item 216).
   before the table existed; `stake_as_of` says which.
 - **The timeline** — **only the two crossings**, `stake_reached` and `stake_dropped`,
   never the drift between, so a company with six quarterly filers does not drown its
-  real transitions; and a company's new share total, `share_total`.
+  real transitions; and a company's new share total, `share_total`, with the size of
+  a large rise and the deals completed before it.
 - **`/relationships/stake-history`** — the whole series behind a holding's row.
 - **The spreadsheet export** — its own sheet.
 - Not read by the subsidiary tree: its edges show the current stake at any date.

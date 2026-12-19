@@ -288,15 +288,23 @@ def crossings(rows: list[dict]) -> list[dict]:
 def share_totals(rows: list[dict], issuer_id: str) -> list[dict]:
     """The totals of a company's share classes its holders' stakes were
     recalculated against, one per day and class: [{as_of, share_class,
-    shares_outstanding, source_id, holders}] — what the company's timeline tells once,
-    where every holder's recalculated percent would be a row about nothing the
-    holder did (findings item 213).
+    shares_outstanding, source_id, holders, rise_percent, statements_from}] —
+    what the company's timeline tells once, where every holder's recalculated
+    percent would be a row about nothing the holder did (findings item 213).
+
+    `rise_percent` says by how much the total lies above what the oldest of
+    those holders' statements divided by — the largest rise among them, where
+    that is a quarter or more (`share_deals.rise_percent`) — and
+    `statements_from` the earliest day of the statements it moved that far:
+    a merger or a share sale lies in between, and the recalculated
+    percentages are an estimate across it (findings item 257).
 
     The class is the one the recalculation itself compares (`sec_13dg._class_key`),
     not each cover's wording: "Common Stock", "COMMON STOCK" and "Common Stock,
     par value $0.001 per share" are one total told once (findings item 216 —
     690 entries on dev where 541 totals were). Shown is the wording most
     holders use, the shortest among equals."""
+    from app import share_deals
     from app.scraper.sec_13dg import _class_key
     totals: dict[tuple, dict] = {}
     for r in rows:
@@ -304,16 +312,33 @@ def share_totals(rows: list[dict], issuer_id: str) -> list[dict]:
             continue
         key = (r["as_of"], _class_key(r.get("share_class")), r["shares_outstanding"])
         t = totals.setdefault(key, {"as_of": r["as_of"], "shares_outstanding": r["shares_outstanding"],
-                                    "source_id": r.get("source_id"), "_holders": set(), "_wordings": {}})
+                                    "source_id": r.get("source_id"), "_holders": set(), "_wordings": {},
+                                    "_pairs": []})
         t["_holders"].add(r.get("from_id"))
+        filed = _filed_before(rows, r)
+        t["_pairs"].append((_pct(filed.get("stake_percent")) if filed else _pct(r.get("previous_percent")),
+                            _pct(r.get("stake_percent")), filed.get("as_of") if filed else None))
         if r.get("share_class"):
             t["_wordings"][r["share_class"]] = t["_wordings"].get(r["share_class"], 0) + 1
     out = []
     for _, t in sorted(totals.items(), key=lambda kv: kv[0][:2]):
         wording = min(t["_wordings"], key=lambda w: (-t["_wordings"][w], len(w), w)) if t["_wordings"] else None
+        rise = share_deals.rise_percent([(filed, now) for filed, now, _ in t["_pairs"]])
+        # the statements the rise is measured from: of the holders it moved
+        days = [day for filed, now, day in t["_pairs"]
+                if day and share_deals.rise_percent([(filed, now)]) is not None] if rise is not None else []
         out.append({"as_of": t["as_of"], "share_class": wording, "shares_outstanding": t["shares_outstanding"],
-                    "source_id": t["source_id"], "holders": len(t["_holders"])})
+                    "source_id": t["source_id"], "holders": len(t["_holders"]),
+                    "rise_percent": rise, "statements_from": min(days) if days else None})
     return out
+
+
+def _filed_before(rows: list[dict], restated: dict) -> dict | None:
+    """The holder's own statement a recalculated row stands on: the newest
+    row of its series that is no recalculation, not after it."""
+    key, day = _series_key(restated), restated.get("as_of") or ""
+    own = [r for r in rows if not r.get("restated") and _series_key(r) == key and (r.get("as_of") or "") <= day]
+    return max(own, key=lambda r: (r.get("as_of") or "", r.get("recorded_at") or ""), default=None)
 
 
 def _series_key(r: dict) -> tuple:

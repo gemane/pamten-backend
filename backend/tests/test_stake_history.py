@@ -707,10 +707,36 @@ class TestShareTotals:
                 rrow(40.0, 41.0, "2026-11-16", total=9.0e6, cls="Class B", frm="founder"),
                 # what this company holds of another is that company's total
                 rrow(8.0, 8.1, "2026-10-01", total=1.0e8, frm="ms", to="li")]
+        quiet = {"rise_percent": None, "statements_from": None}
         assert share_totals(rows, "ms") == [
-            {"as_of": "2026-11-16", "share_class": "Class B", "shares_outstanding": 9.0e6, "source_id": "sec", "holders": 1},
+            {"as_of": "2026-11-16", "share_class": "Class B", "shares_outstanding": 9.0e6, "source_id": "sec", "holders": 1,
+             **quiet},
             {"as_of": "2026-11-16", "share_class": "Common Stock", "shares_outstanding": 5.2e7, "source_id": "sec",
-             "holders": 2}]
+             "holders": 2, **quiet}]
+
+    def test_a_total_a_quarter_above_the_statements_says_so(self):
+        # findings item 257 — Skyworks after Qorvo: 150,472,782 shares → 234,854,620
+        from app.stake_history import share_totals
+        rows = [rrow(7.0, None, "2026-09-30"), rrow(4.485, 7.0, "2026-10-30", total=2.3485e8, cls="Common Stock"),
+                rrow(9.9, None, "2026-06-30", frm="b"), rrow(6.343, 9.9, "2026-10-30", total=2.3485e8, cls="Common Stock", frm="b"),
+                # a holder the total hardly moved is not what the rise is measured from, however old its statement
+                rrow(5.2, None, "2026-05-01", frm="c"), rrow(5.1, 5.2, "2026-10-30", total=2.3485e8, cls="Common Stock", frm="c")]
+        (total,) = share_totals(rows, "ms")
+        assert total["rise_percent"] == 56.1 and total["statements_from"] == "2026-06-30" and total["holders"] == 3
+
+    def test_the_rise_is_measured_from_what_the_holder_filed_not_from_an_earlier_recalculation(self):
+        from app.stake_history import share_totals
+        rows = [rrow(8.0, None, "2026-03-31"), rrow(7.0, 8.0, "2026-06-30", total=1.1e8, cls="Common Stock"),
+                rrow(5.0, 7.0, "2026-10-30", total=1.6e8, cls="Common Stock")]
+        by_day = {t["as_of"]: t for t in share_totals(rows, "ms")}
+        assert by_day["2026-06-30"]["rise_percent"] is None                      # + 14 %
+        assert by_day["2026-10-30"]["rise_percent"] == 60.0                      # 8.0 filed, 5.0 now — not 7.0 → 5.0
+        assert by_day["2026-10-30"]["statements_from"] == "2026-03-31"
+
+    def test_a_row_whose_statement_is_not_in_the_series_is_measured_from_its_previous_number(self):
+        from app.stake_history import share_totals
+        (total,) = share_totals([rrow(4.0, 6.0, "2026-10-30", total=1.5e8, cls="Common Stock")], "ms")
+        assert total["rise_percent"] == 50.0 and total["statements_from"] is None
 
     def test_one_class_in_several_wordings_is_one_entry(self):
         # findings item 216: HubSpot's total stood twice, once per cover's wording
@@ -739,8 +765,32 @@ class TestShareTotals:
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [
             rrow(5.5, None, "2026-09-30"), rrow(3.93, 5.5, "2026-11-16", total=1.4e8, cls="Common Stock"),
             rrow(6.0, None, "2026-09-30", frm="other"), rrow(4.3, 6.0, "2026-11-16", total=1.4e8, cls="Common Stock", frm="other")])
+        monkeypatch.setattr("app.routers.relationships._reported_deals", lambda eid: [])
         events = client.get("/v1/relationships/history/ms").json()
         assert not [e for e in events if e["kind"].startswith("stake_")]
         totals = [e for e in events if e["kind"] == "share_total"]
         assert [(e["since"], e["shares_outstanding"], e["share_class"], e["holders"], e["party"]) for e in totals] == \
             [("2026-11-16", 1.4e8, "Common Stock", 2, None)]
+        # + 40 %: the size is said; no deal is stored for this company
+        assert (totals[0]["rise_percent"], totals[0]["statements_from"], totals[0]["deals"]) == (39.9, "2026-09-30", [])
+
+    def test_the_timeline_names_the_deals_completed_between_the_statements_and_the_total(self, client, fake_db, monkeypatch):
+        fake_db.queue([], [], [])
+        monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [
+            rrow(7.0, None, "2026-09-30"), rrow(4.485, 7.0, "2026-10-30", total=2.3485e8, cls="Common Stock")])
+        monkeypatch.setattr("app.routers.relationships._reported_deals", lambda eid: [
+            "2026-10-05|share_merger|0001604778|Qorvo, Inc.|https://www.sec.gov/x-index.htm",
+            "2025-02-01|completion|||https://www.sec.gov/old-index.htm"])            # before the statements
+        (total,) = [e for e in client.get("/v1/relationships/history/ms").json() if e["kind"] == "share_total"]
+        assert total["rise_percent"] == 56.1
+        assert total["deals"] == [{"day": "2026-10-05", "kind": "share_merger", "other_cik": "0001604778",
+                                   "other_name": "Qorvo, Inc.", "source_url": "https://www.sec.gov/x-index.htm"}]
+
+    def test_a_total_that_hardly_moved_asks_for_no_deals(self, client, fake_db, monkeypatch):
+        fake_db.queue([], [], [])
+        monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [
+            rrow(7.3, None, "2026-09-30"), rrow(7.1, 7.3, "2026-11-16", total=5.2e7, cls="Common Stock")])
+        monkeypatch.setattr("app.routers.relationships._reported_deals",
+                            lambda eid: pytest.fail("no rise, nothing to read"))
+        (total,) = [e for e in client.get("/v1/relationships/history/ms").json() if e["kind"] == "share_total"]
+        assert (total["rise_percent"], total["deals"]) == (None, [])

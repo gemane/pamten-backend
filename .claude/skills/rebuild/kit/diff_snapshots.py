@@ -208,6 +208,15 @@ def _print_checks(P: dict, N: dict) -> None:
         for sign, rows in (("-", ia - ib), ("+", ib - ia)):
             for owner, issuer, other, extent, basis in sorted(rows, key=str):
                 print(f"  {sign} {owner} in {other} at {issuer} ({extent}, {basis})")
+    if "sec_deals" in N:
+        # what a company reported as completed between its holders' statements and a share total a
+        # quarter above them (mark-share-deals, findings item 257): EDGAR's index, so it repeats
+        da, db = {tuple(r) for r in P.get("sec_deals") or []}, {tuple(r) for r in N["sec_deals"]}
+        print(f"\n== reported deals beside a risen share total: {len(da) if 'sec_deals' in P else '-'} -> {len(db)}; "
+              f"gone {len(da - db)}, new {len(db - da)}")
+        for sign, rows in (("-", da - db), ("+", db - da)):
+            for name, deal in sorted(rows, key=str):
+                print(f"  {sign} {name}: {deal}")
     ca = {tuple(sorted(str(mp.get(i, i)) for i in c)) for c in P.get("cycles") or []}
     cb = {tuple(sorted(str(mn.get(i, i)) for i in c)) for c in N.get("cycles") or []}
     print(f"\n== ownership cycles: {len(ca) if had else '-'} -> {len(cb)}; gone {len(ca - cb)}, new {len(cb - ca)}")
