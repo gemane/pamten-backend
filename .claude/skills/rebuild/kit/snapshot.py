@@ -31,6 +31,13 @@ def take(q, cy) -> dict:
     snap["owns_stale"] = by("SELECT stale AS r, count(*) AS n FROM OWNS GROUP BY stale", "r")
     # holdings stored as a share of the whole company (findings item 176)
     snap["owns_company_share"] = {"set": q("SELECT count(*) AS n FROM OWNS WHERE company_percent IS NOT NULL")[0]["n"]}
+    # the holdings given an estimate across a share merger — a holder of both companies (findings item 309)
+    snap["merger_estimates"] = sorted(
+        [r.get("holder"), r.get("issuer"), r.get("now"), r.get("estimate"), r.get("target"), r.get("target_pct"), r.get("day")]
+        for r in cy("MATCH (h)-[m:OWNS]->(e:Entity) WHERE m.merger_percent IS NOT NULL "
+                    "RETURN coalesce(h.name, h.full_name) AS holder, e.name AS issuer, m.stake_percent AS now, "
+                    "m.merger_percent AS estimate, m.merger_target_name AS target, m.merger_target_percent AS target_pct, "
+                    "m.merger_day AS day"))
     # the deals a company reported as completed where its share total rose by a tenth (findings item 257)
     snap["sec_deals"] = sorted([r.get("name"), d] for r in q("SELECT name, sec_deals FROM Entity WHERE sec_deals IS NOT NULL")
                                for d in r.get("sec_deals") or [])
@@ -128,6 +135,8 @@ def take(q, cy) -> dict:
               "o.direct_or_indirect AS d, o.source_id AS s, o.ownership_type AS ot, o.voting_power_pct AS v, "
               # the holding as a share of the whole company, where the issuer has several classes (item 176)
               "o.company_percent AS cp, "
+              # an estimate across a share merger: what the ownership reading shows and adds (item 309)
+              "o.merger_percent AS mp, "
               # the issued shares among a 13D/G's count: what the sum takes (item 253, option B)
               "o.held_shares AS hs, o.held_percent AS hp, o.shares AS sh, "
               # a percentage of a fund series, a preferred issue or a note series: in no sum (item 239)
@@ -201,6 +210,7 @@ def over_100(rows: list) -> list:
                                  "counted_in": o.get("ci"), "counted_in_extent": o.get("cx"),
                                  # a stale holding is listed, not added (item 171)
                                  "stale": o.get("st"), "company_percent": o.get("cp"),
+                                 "merger_percent": o.get("mp"),
                                  "held_shares": o.get("hs"), "held_percent": o.get("hp"), "shares": o.get("sh"),
                                  "security_kind": o.get("sk"), "stake_is_upper_bound": o.get("ub")}}
                for o in listed]

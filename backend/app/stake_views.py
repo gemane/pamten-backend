@@ -15,10 +15,16 @@ An edge states several numbers and none of them is "the" stake everywhere:
   states it (`sec_writer.write_table_voting_power`), a register states it (UK
   PSC's voting-rights band), and for a member of a 13D bloc it is the bloc's.
 
+* `merger_percent` is an ESTIMATE of what a holder of both companies of a
+  share merger holds of the merged one, where its statement is from before
+  the closing (`app/scraper/merger_share.py`, findings item 309): the
+  recalculated percentage plus its part of the shares issued for the target.
+
 `views(rel, multi_class)` gives one percentage per reading, with what it
 stands on and the ownership type that percentage makes:
 
-    ownership  company_percent, else the filed percentage        basis company | filed
+    ownership  company_percent, else the merger estimate,        basis company | merger | filed
+               else the filed percentage
     voting     the stated voting power; for an issuer with ONE   basis stated | ownership
                class the ownership percentage (one share, one
                vote); for an issuer with several classes and
@@ -50,6 +56,15 @@ findings item 253), the ownership reading carries them beside the filed
 figure (`"held": {"pct", "shares"}`) and the SUM takes the held shares:
 Renesas is shown with its filed 39.9 % and added with 31.5 %. The summary
 says how many holders it counted so (`held_owners`).
+
+Across a share merger the recalculated percentage of a holder of both
+companies is too low — it received shares for its target shares — and the
+back-test put the estimate nearer the holder's next statement than either
+filed number (median 1.03 points against 1.96). So the ownership reading
+shows and adds the estimate, marked `"basis": "merger"`, with what it stands
+on beside it (`"merger": {"recalculated", "target_pct", "target_name", "day",
+"source_url"}`); the summary says how many holders it counted so
+(`merger_owners`). `stake_percent` stays the recalculated number.
 
 On a past date (`stake_as_of`, time travel) the edge's filed percentage is the
 one that source stated that day, and `company_percent` — today's count over
@@ -88,8 +103,10 @@ def views(rel: dict, multi_class: bool) -> dict:
     ``multi_class``: does the ISSUER have several classes of shares?"""
     filed = _num(rel.get("stake_percent"))
     company = None if rel.get("stake_as_of") else _num(rel.get("company_percent"))
-    own = company if company is not None else filed
-    own_basis = "company" if company is not None else ("filed" if filed is not None else None)
+    merger = None if rel.get("stake_as_of") or company is not None or filed is None else _num(rel.get("merger_percent"))
+    own = company if company is not None else merger if merger is not None else filed
+    own_basis = ("company" if company is not None else "merger" if merger is not None
+                 else "filed" if filed is not None else None)
     stated = _num(rel.get("voting_power_pct"))
     if stated is not None:
         vote, vote_basis = stated, "stated"
@@ -101,6 +118,11 @@ def views(rel: dict, multi_class: bool) -> dict:
     held = _held(rel)
     if held is not None and own is not None:
         ownership["held"] = held
+    if merger is not None:
+        # what the estimate stands on, for the row that shows it
+        ownership["merger"] = {"recalculated": filed, "target_pct": _num(rel.get("merger_target_percent")),
+                               "target_name": rel.get("merger_target_name"), "day": rel.get("merger_day"),
+                               "source_url": rel.get("merger_source_url")}
     return {OWNERSHIP: ownership,
             VOTING: {"pct": vote, "basis": vote_basis, "type": _type_for(rel, vote)}}
 
@@ -194,6 +216,10 @@ def summaries(owners: list[dict], controlled: dict | None, multi_class: bool, su
             s["exceeds_class"] = None     # the reading's own total, not one security's
         s.pop("by_class", None)
         if view == OWNERSHIP:
+            # how many holders the sum counts with an estimate across a share merger (item 309)
+            s["merger_owners"] = sum(
+                1 for o in owners
+                if (o["relationship"].get("views") or views(o["relationship"], multi_class))[OWNERSHIP]["basis"] == "merger")
             # how many holders the sum counts with their held shares, not the filed percentage
             s["held_owners"] = sum(
                 1 for o in owners

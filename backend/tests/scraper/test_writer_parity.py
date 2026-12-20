@@ -178,6 +178,10 @@ def test_claim_props_knows_every_fact_a_claim_should_record():
         # our division of the holder's count by the ISSUER's cover counts, not
         # the holder's statement (edge_schema.COMPANY_SHARE)
         "company_percent", "company_shares", "company_as_of",
+        # our estimate from this statement, the ISSUER's counts and the holder's
+        # statement about ANOTHER company — no assertion of this one's
+        # (edge_schema.MERGER_ESTIMATE)
+        "merger_percent", "merger_target_percent", "merger_target_name", "merger_day", "merger_source_url",
         # a checked reading of the statement's explanation, kept with its case
         # in the bucket (`statement_explanations`), not the cover's own number
         # (edge_schema.HELD)

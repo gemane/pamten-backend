@@ -180,6 +180,22 @@ OWNS_PROPS: tuple = (
     "company_percent",
     "company_shares",
     "company_as_of",
+    # An ESTIMATE of what a holder of both companies of a share merger holds of
+    # the merged one, where its 13D/G statement is from before the closing
+    # (findings item 309, app/scraper/merger_share.py): the recalculated
+    # `stake_percent` plus its part of the shares the acquirer issued —
+    # `merger_target_percent` of the target (`merger_target_name`), as its
+    # last statement about it said (`merger_source_url`), across the merger
+    # closed on `merger_day`. Derived, never a source's statement — set and
+    # cleared together (MERGER_ESTIMATE) by the finishing step
+    # `mark-merger-estimates`, cleared by the SEC writer with every rewrite of
+    # the holding: the holder's next statement is the answer. Shown and added
+    # in the ownership reading (`stake_views`), marked as an estimate.
+    "merger_percent",
+    "merger_target_percent",
+    "merger_target_name",
+    "merger_day",
+    "merger_source_url",
     # Of a 13D/G's count, the shares the holder HOLDS — issued shares, without
     # the warrants, options and notes its beneficial ownership counts as well
     # (findings item 253, option B): `held_shares`, and `held_percent` — them
@@ -217,6 +233,10 @@ HELD: tuple = ("held_shares", "held_percent")
 
 #: The holding as a share of the whole company — one unit (company_share.PROPS).
 COMPANY_SHARE: tuple = ("company_percent", "company_shares", "company_as_of")
+
+#: The estimate across a share merger — one unit (merger_share.PROPS).
+MERGER_ESTIMATE: tuple = ("merger_percent", "merger_target_percent", "merger_target_name", "merger_day",
+                          "merger_source_url")
 
 ROLE_PROPS: tuple = (
     "role",

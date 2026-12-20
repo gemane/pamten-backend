@@ -421,6 +421,10 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             // derived from the count just replaced: the finishing step sets
             // it again (company_share.mark_all, findings item 176)
             r.company_percent = null, r.company_shares = null, r.company_as_of = null,
+            // an estimate across a share merger stood in for this statement
+            // (merger_share.mark_all, findings item 309)
+            r.merger_percent = null, r.merger_target_percent = null, r.merger_target_name = null,
+            r.merger_day = null, r.merger_source_url = null,
             r.shares_outstanding = COALESCE($shtotal, r.shares_outstanding),
             r.denominator_date   = $ddate,
             // what the statement filed, beside a recalculated stake: this write's, or none

@@ -61,6 +61,18 @@ def _fake_cypher(cy):
 
 
 class TestSnapshot:
+    def test_the_holdings_with_an_estimate_across_a_share_merger_are_listed(self):
+        def cy(q):
+            if "[m:OWNS]" in q:
+                assert "m.merger_percent IS NOT NULL" in q
+                return [{"holder": "BlackRock, Inc.", "issuer": "MasterBrand, Inc.", "now": 9.5105, "estimate": 15.08,
+                         "target": "AMERICAN WOODMARK CORP", "target_pct": 15.0, "day": "2026-05-28"}]
+            return _fake_cypher(q)
+        snap = snapshot.take(_fake_sql, cy)
+        assert snap["merger_estimates"] == [["BlackRock, Inc.", "MasterBrand, Inc.", 9.5105, 15.08,
+                                             "AMERICAN WOODMARK CORP", 15.0, "2026-05-28"]]
+        assert snapshot.take(_fake_sql, _fake_cypher)["merger_estimates"] == []
+
     def test_every_owns_row_carries_its_filing_type(self):
         snap = snapshot.take(_fake_sql, _fake_cypher)
         assert snap["owns_edges"] == [[GROUP, BRK, "sec-edgar", None, "13D"],
@@ -302,6 +314,13 @@ class TestOver100:
         assert snapshot.over_100(rows) == []
         assert snapshot.over_100([{k: v for k, v in r.items() if k != "cp"} for r in rows])[0][2] == 128.6
 
+    def test_a_holder_of_both_companies_of_a_share_merger_is_added_with_its_estimate(self):
+        # findings item 309: BlackRock's 9.51 % of MasterBrand is about 15.08 % with its American Woodmark shares
+        rows = [{**_o("blackrock", "mbc", 9.5105, "Common Stock", "13G/A"), "mp": 15.08},
+                _o("others", "mbc", 88.0, "Common Stock", "13G")]
+        assert snapshot.over_100(rows)[0][2] == pytest.approx(103.08)
+        assert snapshot.over_100([{k: v for k, v in r.items() if k != "mp"} for r in rows]) == []
+
     def test_holders_are_added_with_the_shares_they_hold(self):
         """Findings item 253, option B — Wolfspeed stood on the list at 108 % as
         filed: Renesas's 39.9 % counts the shares its notes may still become."""
@@ -461,6 +480,20 @@ class TestChecksDiff:
         out = capsys.readouterr().out
         assert "counted in another holder's row: 2 -> 2; gone 1, new 1" in out
         assert "- sec:T in sec:C at lei:S (same_block, inferred)" in out and "+ sec:T in sec:C at lei:S (full, stated)" in out
+
+    def test_the_estimates_across_a_share_merger_are_compared(self, capsys):
+        # findings item 309: an estimate goes when the holder files again
+        row = ["BlackRock, Inc.", "MasterBrand, Inc.", 9.5105, 15.08, "AMERICAN WOODMARK CORP", 15.0, "2026-05-28"]
+        new = ["BlackRock, Inc.", "SKYWORKS SOLUTIONS INC", 4.4783, 8.29, "Qorvo, Inc.", 10.6, "2026-10-05"]
+        diff._print_checks({**self._s([], []), "merger_estimates": [row]}, {**self._s([], []), "merger_estimates": [new]})
+        out = capsys.readouterr().out
+        assert "estimates across a share merger: 1 -> 1; gone 1, new 1" in out
+        assert "- BlackRock, Inc. → MasterBrand, Inc.: 9.5105 % recalculated, about 15.08 % with 15.0 % of AMERICAN WOODMARK CORP (2026-05-28)" in out
+        assert "+ BlackRock, Inc. → SKYWORKS SOLUTIONS INC: 4.4783 % recalculated, about 8.29 %" in out
+        diff._print_checks(self._s([], []), {**self._s([], []), "merger_estimates": [row]})
+        assert "estimates across a share merger: - -> 1; gone 0, new 1" in capsys.readouterr().out
+        diff._print_checks(self._s([], []), self._s([], []))
+        assert "estimates across a share merger" not in capsys.readouterr().out      # a kit from before them
 
     def test_a_previous_snapshot_from_before_the_marks(self, capsys):
         diff._print_checks(self._s([], []), {**self._s([], []), "counted_in": []})

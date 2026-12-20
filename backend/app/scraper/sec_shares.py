@@ -212,6 +212,33 @@ class SharesOverTime:
             return detail
         return SharesOutstanding(detail.total, detail.as_of, detail.by_class, underlying=True, foreign=True)
 
+    def first_from(self, day: str | None, within_days: int = 200) -> "SharesOutstanding | None":
+        """The first count the issuer reported dated on ``day`` or after it,
+        within ``within_days`` — the other side of an event from `at`, which
+        answers for the day before: a merger's share issue is what the two
+        differ by (`merger_share.issued`, findings item 309). The plain-tag
+        series alone: a cover per class is no single count to take a
+        difference of. None where the issuer has reported none since."""
+        day = (day or "")[:10]
+        if not day:
+            return None
+        try:
+            ceiling = (datetime.strptime(day, "%Y-%m-%d") + timedelta(days=within_days)).strftime("%Y-%m-%d")
+        except ValueError:
+            return None
+        for concept in _COUNT_CONCEPTS:
+            if concept not in self._series:
+                self._series[concept] = _concept_series(self.cik, concept)
+            later = [d for d in self._series[concept] if day <= d[0][:10] <= ceiling]
+            if not later:
+                continue
+            end, val, form = later[0]
+            try:
+                return SharesOutstanding(float(val), end[:10], {}, foreign=form.startswith("20-F"))
+            except (TypeError, ValueError):
+                continue
+        return None
+
 
 def fetch_shares_outstanding_detail(cik: str, on: str | None = None,
                                     f6: dict | None = None) -> "SharesOutstanding | None":
