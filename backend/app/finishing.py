@@ -86,6 +86,8 @@ STEPS: dict[str, Step] = {s.name: s for s in (
     Step("mark-statement-overlaps", "mark-statement-overlaps", ("mark-statement-overlaps",)),
     # a holding as a share of the whole company where the issuer has several classes (item 176)
     Step("mark-company-shares", "mark-company-shares", ("mark-company-shares",)),
+    # what a company reported as completed where its share total rose by a quarter (item 257)
+    Step("mark-share-deals", "mark-share-deals", ("mark-share-deals",)),
 )}
 
 PROFILES: dict[str, tuple[Use, ...]] = {
@@ -133,6 +135,7 @@ PROFILES: dict[str, tuple[Use, ...]] = {
         Use("mark-stale"),
         Use("mark-statement-overlaps"),
         Use("mark-company-shares", flags=SEC),
+        Use("mark-share-deals", flags=SEC),
     ),
 }
 
@@ -180,6 +183,10 @@ RULES: tuple[tuple[str, str, str], ...] = (
     ("close-absent-from-table", "mark-company-shares", "it writes holdings, and every write clears the value"),
     ("close-held-by-subsidiary", "mark-company-shares", "a closed holding has no share of the company"),
     ("mark-stale", "mark-company-shares", "a stale holding gets none: an old count may predate a split"),
+    ("table-statements", "mark-share-deals", "it writes the recalculated statements the rise is read from"),
+    ("close-absent-from-table", "mark-share-deals", "it writes recalculated statements too"),
+    ("entity-dedup", "mark-share-deals", "the list is written on the issuer that stays"),
+    ("securities-bridge", "mark-share-deals", "a join re-keys the issuer the list is written on"),
 )
 
 

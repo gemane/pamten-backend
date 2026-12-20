@@ -369,3 +369,15 @@ a file to point at.
       make every comparison and every sum ask. The same goes for any "at least", "up to"
       or "approximately" a source writes: decide what it is before it becomes a float.
 
+- [ ] **A figure worked out across an event the source did not know of: say the event,
+      beside the figure.** A holder's percent re-divided by a newer share count is right
+      while the count drifts, and an estimate once it jumps: Skyworks' count rose 56 %
+      when it merged with Qorvo, and a holder of both companies — which received shares —
+      read 4.5 % where it holds about 8.5 (findings items 257, 309). Back-test before
+      deciding: not recalculating was worse (38 of 48 holders' next statements lay nearer
+      the recalculated number). What the reader needs is the dated fact that explains the
+      jump, from the source that states it (the issuer's 8-K Item 2.01, the Form 425's
+      index for the other party) — placed beside the figure, never worded as its cause.
+      And join two index facts by something the document itself says (the 8-K names the
+      other party), not by their dates: a company closes a cash purchase in the month
+      its share merger is pending.
