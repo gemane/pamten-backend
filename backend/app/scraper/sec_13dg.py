@@ -16,7 +16,7 @@ from datetime import date, timedelta
 import xml.etree.ElementTree as ET
 
 import httpx
-from app import co_filers, former_names
+from app import co_filers, former_names, share_deals
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix
 from app.scraper import company_share, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup, sec_names, sec_shares
@@ -878,7 +878,7 @@ def _total_range(f: dict) -> tuple[float, float]:
     pct, count = f.get("stake_percent"), f.get("shares")
     if f.get("total_stated") or not pct or not count:
         return total, total
-    half = 0.5 if float(pct).is_integer() else 0.5 * 10 ** -len(repr(float(pct)).split(".")[1])
+    half = share_deals.rounding_half(pct)
     return count / (pct + half) * 100, (count / (pct - half) * 100 if pct > half else float("inf"))
 
 

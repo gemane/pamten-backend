@@ -389,6 +389,14 @@ a file to point at.
       against 38 and 10 above a quarter — a holder's own trading outweighs a small rise.
       And 13 holdings had fallen under 5 % in that band with nothing said. The limit
       is a tenth since (findings item 257, 2026-12-20).
+- [ ] **A ratio of two percentages is only as exact as the coarser of them: before a
+      ratio crosses a limit, ask whether rounding alone could carry it there.** The rise
+      of a share total was read off filed ÷ recalculated. A holder that filed "0.1 %" and
+      is recalculated to 0.0718 % gave "+ 39 %" — the count had moved 3 %, and the filed
+      number allowed anything from 0.05 to 0.15. 25 of the 113 risen issuers on dev were
+      risen inside that rounding alone, and the deals pass asked EDGAR about each. Judge
+      the pair at the end of its rounding band that speaks against the claim; tell the
+      best estimate only once the claim stands there (findings item 317).
 - [ ] **A back-test on the cases at hand is a pilot, not a verdict: when the sample is a
       handful, widen it to the whole source before deciding either way.** The merger
       estimate was tested on dev's own mergers first — six holders — and came out no

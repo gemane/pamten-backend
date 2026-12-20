@@ -183,6 +183,9 @@ class TestTheHoldingsWindows:
                 {"id": "sec:1", "filed": 6.0, "now": 4.0, "event_day": None, "filed_day": "2025-11-14T00:00:00", "total_day": "2026-10-20"},
                 {"id": "sec:1", "filed": 7.0, "now": 5.0, "event_day": "2026-06-30", "filed_day": None, "total_day": "2026-10-25"},
                 {"id": "sec:1", "filed": 5.0, "now": 4.9, "event_day": "2024-01-01", "filed_day": None, "total_day": "2026-12-01"},   # + 2 %
-                {"id": "sec:2", "filed": 9.0, "now": 5.0, "event_day": None, "filed_day": None, "total_day": "2026-11-04"}]           # undated
+                {"id": "sec:2", "filed": 9.0, "now": 5.0, "event_day": None, "filed_day": None, "total_day": "2026-11-04"},           # undated
+                # "0.1 %" may have been 0.05: no rise, and no issuer to ask EDGAR about (findings item 317)
+                {"id": "sec:1", "filed": 0.1, "now": 0.0718, "event_day": "2023-01-01", "filed_day": None, "total_day": "2026-12-20"},
+                {"id": "sec:3", "filed": 0.3, "now": 0.2491, "event_day": "2026-06-30", "filed_day": None, "total_day": "2026-11-02"}]
         monkeypatch.setattr("app.db.arcadedb.run_query", lambda q, p: rows)
         assert sec_deals._holding_windows() == {"sec:1": ("2025-11-14", "2026-11-04")}

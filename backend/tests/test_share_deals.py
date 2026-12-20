@@ -54,14 +54,34 @@ class TestTheRise:
         # MasterBrand: two holders filed before the merger, five after it — a median says nothing happened
         assert sd.rise_percent([(10.0, 6.25), (10.0, 6.29), (5.0, 5.0), (6.0, 6.0), (7.0, 7.0), (8.0, 8.0), (9.0, 9.0)]) == 60.0
 
-    @pytest.mark.parametrize("pairs", [[(5.4, 5.0)],             # + 8 %
+    @pytest.mark.parametrize("pairs", [[(5.44, 5.0)],            # + 8.8 %
                                        [(5.0, 5.5)],             # a buy-back
                                        [], [(None, 4.0)], [(5.0, 0.0)], [(5.0, None)]])
     def test_under_a_tenth_nothing_is_said(self, pairs):
         assert sd.rise_percent(pairs) is None
 
     def test_a_tenth_itself_is_said(self):
-        assert sd.rise_percent([(5.5, 5.0)]) == 10.0
+        assert sd.rise_percent([(5.505, 5.0)]) == 10.1            # 5.5045 at the least: a tenth
+
+    # ── findings item 317: a rise inside the filed percent's rounding ──
+
+    @pytest.mark.parametrize("percent, half", [(0.1, 0.05), (5.34, 0.005), (12.345, 0.0005), (4.0, 0.5), (7, 0.5),
+                                               (0.00001, 0.000005)])
+    def test_half_a_unit_of_the_last_digit(self, percent, half):
+        assert sd.rounding_half(percent) == pytest.approx(half)
+
+    @pytest.mark.parametrize("pair", [(0.1, 0.0718),             # ThredUp: "+ 39 %", 0.05 would do
+                                      (0.3, 0.2491),             # Amplitude: "+ 20 %"
+                                      (5.5, 5.0),                # 5.45 is + 9 %
+                                      (5.0, 4.4)])               # "5" may be 4.5
+    def test_a_rise_the_rounding_explains_is_none(self, pair):
+        assert sd.rise_percent([pair]) is None
+
+    def test_what_is_told_is_filed_over_recalculated(self):
+        # judged at 5.55 (+ 11 %), told as it is estimated
+        assert sd.rise_percent([(5.6, 5.0)]) == 12.0
+        # a vague holder beside one that says it: the vague one is not the largest
+        assert sd.rise_percent([(0.1, 0.05), (7.04, 6.0)]) == 17.3
 
     def test_between_a_tenth_and_a_quarter_is_said(self):
         # the user, 2026-12-20: 27 holdings on dev fell under 5 % on such a rise, with nothing said
