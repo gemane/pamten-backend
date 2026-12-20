@@ -273,6 +273,11 @@ a file to point at.
       were not asked, because one agreement was enough (findings item 282). Before an
       agreement counts, ask whether a disagreement was possible: bound the width of what
       each side allows by the difference the check is meant to detect.
+      And carry the rule to every place that asks the same question: the issuer's count
+      was borne out by "a holder's total agrees" in a second loop, written a week before
+      the rule and never given it — a "0.3 %" holder made Amplitude's two classes
+      together the total of its Class A, and a 6.0 % holder 4.90 % (findings item 318).
+      Grep for the comparison, not for the function the rule was added to.
 
 - [ ] **A check that fires only on an impossible result misses every wrong result that is
       possible.**
