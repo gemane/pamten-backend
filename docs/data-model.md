@@ -373,7 +373,7 @@ How a rule behaves:
   events as `"TYPE|STATUS|effective|recorded"` entries (`app.legal_events`, item 85d):
   the dated states of a company that exists — timeline rows and the panel's Status.
 - **`sec_deals`** — the deals the company reported as completed between its holders'
-  statements and a share total a quarter or more above them, as
+  statements and a share total a tenth or more above them, as
   `"day|kind|other CIK|other name|8-K index URL"` entries (`app.share_deals`, findings
   items 257 and 309): `share_merger` where a Form 425 names the other company and the
   8-K Item 2.01 names it too, else `completion`. Written — and overwritten or cleared —
@@ -1331,12 +1331,12 @@ the wording most holders use (findings item 216).
 **A total a quarter or more above the statements says so, and what was completed in
 between** (findings item 257). Each holder's filed and recalculated percent are one
 count over two totals, so their ratio is how far the total moved; the entry carries the
-largest among its holders as `rise_percent` when that is 25 % or more
+largest among its holders as `rise_percent` when that is 10 % or more
 (`share_deals.NOTABLE_RISE_PCT`), and `statements_from`, the earliest statement day of
 the holders it moved that far. The largest, not the median: the holders' statements are
 of different days and the one from before the jump is the one that matters — of
 MasterBrand's seven recalculated holders two had filed before its merger and five
-after it, and a median said nothing had happened at 50 of 61 issuers. On dev 119 open holdings of 60 issuers stand there:
+after it, and a median said nothing had happened at 50 of 61 issuers. On dev 115 issuers stand there, 61 of them a quarter or more above:
 Skyworks' count went from 150,472,782 to 234,854,620 when it merged with Qorvo,
 MasterBrand's from 127,984,590 to 203,490,490 with American Woodmark.
 

@@ -83,7 +83,7 @@ def test_a_list_whose_rise_is_gone_is_cleared(graph):
     run_sql("DELETE FROM StakeHistory WHERE to_id = :id", {"id": QUIET})        # found through its list alone
     res = sec_deals.mark_all()
     assert _stored(QUIET) is None and res["cleared"] == 1
-    assert "Quiet Corp: cleared, its share total no longer stands a quarter above" in res["lines"]
+    assert "Quiet Corp: cleared, its share total no longer stands a tenth above" in res["lines"]
 
 
 def test_an_issuer_edgar_does_not_answer_for_keeps_what_it_had(graph, monkeypatch):

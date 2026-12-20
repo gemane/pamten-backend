@@ -714,7 +714,7 @@ class TestShareTotals:
             {"as_of": "2026-11-16", "share_class": "Common Stock", "shares_outstanding": 5.2e7, "source_id": "sec",
              "holders": 2, **quiet}]
 
-    def test_a_total_a_quarter_above_the_statements_says_so(self):
+    def test_a_total_far_above_the_statements_says_so(self):
         # findings item 257 — Skyworks after Qorvo: 150,472,782 shares → 234,854,620
         from app.stake_history import share_totals
         rows = [rrow(7.0, None, "2026-09-30"), rrow(4.485, 7.0, "2026-10-30", total=2.3485e8, cls="Common Stock"),
@@ -726,11 +726,11 @@ class TestShareTotals:
 
     def test_the_rise_is_measured_from_what_the_holder_filed_not_from_an_earlier_recalculation(self):
         from app.stake_history import share_totals
-        rows = [rrow(8.0, None, "2026-03-31"), rrow(7.0, 8.0, "2026-06-30", total=1.1e8, cls="Common Stock"),
-                rrow(5.0, 7.0, "2026-10-30", total=1.6e8, cls="Common Stock")]
+        rows = [rrow(8.0, None, "2026-03-31"), rrow(7.5, 8.0, "2026-06-30", total=1.07e8, cls="Common Stock"),
+                rrow(5.0, 7.5, "2026-10-30", total=1.6e8, cls="Common Stock")]
         by_day = {t["as_of"]: t for t in share_totals(rows, "ms")}
-        assert by_day["2026-06-30"]["rise_percent"] is None                      # + 14 %
-        assert by_day["2026-10-30"]["rise_percent"] == 60.0                      # 8.0 filed, 5.0 now — not 7.0 → 5.0
+        assert by_day["2026-06-30"]["rise_percent"] is None                      # + 7 %
+        assert by_day["2026-10-30"]["rise_percent"] == 60.0                      # 8.0 filed, 5.0 now — not 7.5 → 5.0
         assert by_day["2026-10-30"]["statements_from"] == "2026-03-31"
 
     def test_a_row_whose_statement_is_not_in_the_series_is_measured_from_its_previous_number(self):

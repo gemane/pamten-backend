@@ -31,7 +31,7 @@ def take(q, cy) -> dict:
     snap["owns_stale"] = by("SELECT stale AS r, count(*) AS n FROM OWNS GROUP BY stale", "r")
     # holdings stored as a share of the whole company (findings item 176)
     snap["owns_company_share"] = {"set": q("SELECT count(*) AS n FROM OWNS WHERE company_percent IS NOT NULL")[0]["n"]}
-    # the deals a company reported as completed where its share total rose by a quarter (findings item 257)
+    # the deals a company reported as completed where its share total rose by a tenth (findings item 257)
     snap["sec_deals"] = sorted([r.get("name"), d] for r in q("SELECT name, sec_deals FROM Entity WHERE sec_deals IS NOT NULL")
                                for d in r.get("sec_deals") or [])
     # holdings whose percentage is of another security than the company's shares (findings item 239)

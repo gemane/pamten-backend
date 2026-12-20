@@ -86,7 +86,7 @@ STEPS: dict[str, Step] = {s.name: s for s in (
     Step("mark-statement-overlaps", "mark-statement-overlaps", ("mark-statement-overlaps",)),
     # a holding as a share of the whole company where the issuer has several classes (item 176)
     Step("mark-company-shares", "mark-company-shares", ("mark-company-shares",)),
-    # what a company reported as completed where its share total rose by a quarter (item 257)
+    # what a company reported as completed where its share total rose by a tenth (item 257)
     Step("mark-share-deals", "mark-share-deals", ("mark-share-deals",)),
 )}
 
