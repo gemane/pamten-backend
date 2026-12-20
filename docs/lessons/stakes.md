@@ -381,3 +381,11 @@ a file to point at.
       And join two index facts by something the document itself says (the 8-K names the
       other party), not by their dates: a company closes a cash purchase in the month
       its share merger is pending.
+- [ ] **A limit set from one band's evidence says nothing about the band below it:
+      test that band before defending the limit.** The rise told on the timeline began
+      at a quarter, and "below it the recalculated percent is simply right" was said
+      without a test. The back-test of 10–25 % (21 holders) showed the opposite: the
+      recalculated number was nearer the next filed one for 11 and the filed one for 10,
+      against 38 and 10 above a quarter — a holder's own trading outweighs a small rise.
+      And 27 holdings had fallen under 5 % in that band with nothing said. The limit
+      is a tenth since (findings item 257, 2026-12-20).

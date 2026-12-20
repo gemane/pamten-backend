@@ -1208,7 +1208,7 @@ def _args_mark_company_shares(subparsers):
 
 
 def cmd_mark_share_deals(args):
-    """Store what a company reported as completed where its share total rose by a quarter or more above its
+    """Store what a company reported as completed where its share total rose by a tenth or more above its
     holders' statements (app/scraper/sec_deals.py, findings item 257). Reads EDGAR's index of the issuers' filings."""
     _apply_direct_db_url(args)
     from app.config import settings
@@ -1220,7 +1220,7 @@ def cmd_mark_share_deals(args):
         res = sec_deals.mark_all(dry_run=args.dry_run, only=args.only)
     for line in res["lines"]:
         print(f"  {line}")
-    print(f"{res['issuers']} issuer(s) with recalculated holdings, {res['risen']} whose share total rose by a quarter "
+    print(f"{res['issuers']} issuer(s) with recalculated holdings, {res['risen']} whose share total rose by a tenth "
           f"or more: {res['mergers']} share merger(s) with the other company named, {res['completions']} other "
           f"completion(s) reported; {res['set']} issuer(s) written, {res['kept']} unchanged, {res['cleared']} cleared; "
           f"{res['failed']} issuer(s) not read"
@@ -1231,7 +1231,7 @@ def _args_mark_share_deals(subparsers):
     """The arguments of `manage.py mark-share-deals`."""
     p_sd = subparsers.add_parser(
         'mark-share-deals',
-        help="For a company whose share total rose by a quarter or more above what its holders' statements divided "
+        help="For a company whose share total rose by a tenth or more above what its holders' statements divided "
              "by, store the deals it reported as completed in between (8-K Item 2.01; the other company where a "
              "Form 425 names it) on its node (sec_deals) — the timeline tells them beside the new total. Reads "
              "EDGAR's index of the issuers' filings — a finishing step")

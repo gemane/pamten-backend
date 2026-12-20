@@ -4,8 +4,8 @@
 A holder's percentage is recalculated when the company counts more shares
 than the holder's statement divided by (`sec_13dg._restate_against_newest_denominator`),
 and the company's timeline tells the new total once (`stake_history.share_totals`).
-Where the count rose by a quarter or more, the reader asks what happened: on
-dev 61 issuers stood there — about a dozen had merged with another listed
+Where the count rose by a tenth or more, the reader asks what happened: on
+dev 61 issuers stood a quarter or more above — about a dozen had merged with another listed
 company and paid in their own shares (Skyworks + Qorvo, 150 M → 235 M shares;
 MasterBrand + American Woodmark, 128 M → 203 M), the others had sold shares.
 For a holder of the acquirer alone the recalculated number is the better
@@ -45,10 +45,14 @@ _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 #: A share count this much above what the holders' statements divided by is
 #: told on the timeline with its size, and the deals completed in between
-#: with it. A quarter: below it the recalculated percentage moves a holder by
-#: less than the reporting steps of a 13G, and on dev 119 open holdings of 60
-#: issuers lie above it.
-NOTABLE_RISE_PCT = 25.0
+#: with it. A tenth (the user, 2026-12-20; a quarter before): between a tenth
+#: and a quarter stand 52 more issuers on dev, and as many holdings fall under
+#: 5 % there as above a quarter (27 and 23) — with nothing said about them.
+#: The recalculated number is no surer there either: of 21 back-tested holders
+#: the next filed percentage was nearer it for 11 and nearer the filed one for
+#: 10 (above a quarter: 38 and 10), because a holder's own trading outweighs
+#: a rise that small. Below a tenth lies ordinary issuance.
+NOTABLE_RISE_PCT = 10.0
 
 
 def entry(day: str | None, kind: str, other_cik: str | None, other_name: str | None, url: str | None) -> str | None:

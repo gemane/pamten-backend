@@ -185,13 +185,13 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   value (`owns_company_share`). An issuer "of unequal weight" (Berkshire) gets none on purpose; "not read" above
   0 is the network — those issuers keep what they had, which after a rebuild is nothing.
 - **The deals beside a risen share total** (findings item 257, since the rebuild after 2026-12-19): the last
-  finishing step, `mark-share-deals`, asks EDGAR's index for every issuer whose share total stands a quarter or
-  more above what its holders' statements divided by (61 on the 12-19 graph; the filer record, an 8-K and up to
+  finishing step, `mark-share-deals`, asks EDGAR's index for every issuer whose share total stands a tenth or
+  more above what its holders' statements divided by (115 on the 12-19 graph — a quarter until 2026-12-20, then 61; the filer record, an 8-K and up to
   six index pages each) and prints one line per issuer it wrote and a summary ("N issuer(s) with recalculated
-  holdings, M whose share total rose by a quarter or more: K share merger(s) with the other company named, L other
-  completion(s) reported"). A dry run on the 12-19 graph: 584 issuers, 61 risen, 13 mergers (Skyworks + Qorvo,
-  MasterBrand + American Woodmark, Omnicom + Interpublic, Columbia Banking + Pacific Premier …) and 12 other
-  completions at 20 issuers (`~/.cache/findings-309/dryrun2.out`) — fewer where holders have filed anew since. The snapshot lists them (`sec_deals`) and the diff's section "reported deals beside a
+  holdings, M whose share total rose by a tenth or more: K share merger(s) with the other company named, L other
+  completion(s) reported"). A dry run on the 12-19 graph: 585 issuers, 115 risen, 15 mergers (Skyworks + Qorvo,
+  MasterBrand + American Woodmark, Omnicom + Interpublic, Columbia Banking + Pacific Premier …) and 21 other
+  completions at 29 issuers (`~/.cache/findings-309/dryrun3.out`) — fewer where holders have filed anew since. The snapshot lists them (`sec_deals`) and the diff's section "reported deals beside a
   risen share total" compares them. "not read" above 0 is the network: those issuers have no list after a rebuild.
 - **The two whole-graph checks** (findings item 97), printed by step 8's snapshot and kept
   in `after.json`: the companies whose disclosed stakes add up **over 100 %** (as the panel

@@ -294,7 +294,7 @@ def share_totals(rows: list[dict], issuer_id: str) -> list[dict]:
 
     `rise_percent` says by how much the total lies above what the oldest of
     those holders' statements divided by — the largest rise among them, where
-    that is a quarter or more (`share_deals.rise_percent`) — and
+    that is a tenth or more (`share_deals.rise_percent`) — and
     `statements_from` the earliest day of the statements it moved that far:
     a merger or a share sale lies in between, and the recalculated
     percentages are an estimate across it (findings item 257).

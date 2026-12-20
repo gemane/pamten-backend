@@ -716,7 +716,7 @@ def _stake_crossing_events(entity_id: str) -> list[dict]:
     statements. And the company's own entry for each new total of its shares
     its holders' stakes were recalculated against (`share_total`, findings
     item 213): one row for the total, none for the percentages that follow
-    from it. A total a quarter or more above what those holders' statements
+    from it. A total a tenth or more above what those holders' statements
     divided by says so (`rise_percent`, `statements_from`) and names the
     deals the company reported as completed in between (`deals`, from
     `Entity.sec_deals` — app.share_deals, findings item 257): two dated facts

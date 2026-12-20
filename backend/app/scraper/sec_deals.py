@@ -27,7 +27,7 @@ else on a Form 425: it stays a plain `completion` (findings item 312).
 
 Cost: the filer record (one request, kept for the pass), per completion its
 8-K and at most `MAX_INDEXES` index pages. Only issuers whose share total
-rose by `share_deals.NOTABLE_RISE_PCT` for one of its holders are asked — 61
+rose by `share_deals.NOTABLE_RISE_PCT` for one of its holders are asked — 115
 on dev.
 """
 from __future__ import annotations
@@ -190,7 +190,7 @@ def _day(value) -> str | None:
 
 def _holding_windows() -> dict[str, tuple[str, str]]:
     """Per issuer, from the earliest statement of an open recalculated
-    holding the total moved by a quarter or more to the last such total's
+    holding the total moved by a tenth or more to the last such total's
     day. The holdings themselves, not their history: a history row is written
     for a change at 5 % or more only, and a holder that filed 4.9 % is
     recalculated across a merger all the same — Omnicom, Columbia Banking and
@@ -212,7 +212,7 @@ def _holding_windows() -> dict[str, tuple[str, str]]:
 
 def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
     """The finishing step: for every issuer with an SEC number whose holders
-    were recalculated against a share total a quarter or more above their
+    were recalculated against a share total a tenth or more above their
     statements — as the open holdings say it (`_holding_windows`) or the
     stake history the timeline reads (`_window`) — the deals it reported as
     completed in between; and every issuer that carries a list from an
@@ -256,7 +256,7 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
         said = "; ".join(f"{p['day']} {'merger with ' + p['other_name'] if p['other_name'] else 'a completion'}"
                          for p in parsed) or "none any more"
         res["lines"].append(f"{node.get('name')}: {said} (statements from {window[0]}, total of {window[1]})"
-                            if window else f"{node.get('name')}: cleared, its share total no longer stands a quarter above")
+                            if window else f"{node.get('name')}: cleared, its share total no longer stands a tenth above")
         if not dry_run:
             run_sql("UPDATE Entity SET sec_deals = :v WHERE id = :id", {"v": deals or None, "id": issuer_id})
     return res

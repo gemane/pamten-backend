@@ -54,11 +54,15 @@ class TestTheRise:
         # MasterBrand: two holders filed before the merger, five after it — a median says nothing happened
         assert sd.rise_percent([(10.0, 6.25), (10.0, 6.29), (5.0, 5.0), (6.0, 6.0), (7.0, 7.0), (8.0, 8.0), (9.0, 9.0)]) == 60.0
 
-    @pytest.mark.parametrize("pairs", [[(5.5, 4.5)],             # + 22 %
+    @pytest.mark.parametrize("pairs", [[(5.4, 5.0)],             # + 8 %
                                        [(5.0, 5.5)],             # a buy-back
                                        [], [(None, 4.0)], [(5.0, 0.0)], [(5.0, None)]])
-    def test_under_a_quarter_nothing_is_said(self, pairs):
+    def test_under_a_tenth_nothing_is_said(self, pairs):
         assert sd.rise_percent(pairs) is None
 
-    def test_a_quarter_itself_is_said(self):
-        assert sd.rise_percent([(5.0, 4.0)]) == 25.0
+    def test_a_tenth_itself_is_said(self):
+        assert sd.rise_percent([(5.5, 5.0)]) == 10.0
+
+    def test_between_a_tenth_and_a_quarter_is_said(self):
+        # the user, 2026-12-20: 27 holdings on dev fell under 5 % on such a rise, with nothing said
+        assert sd.rise_percent([(5.5, 4.5)]) == 22.2
