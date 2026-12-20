@@ -1242,6 +1242,40 @@ def _args_mark_share_deals(subparsers):
     p_sd.set_defaults(func=cmd_mark_share_deals)
 
 
+def cmd_mark_merger_estimates(args):
+    """Store an estimate of what a holder of both companies of a share merger holds of the merged one, where its
+    statement is from before the closing (app/scraper/merger_share.py, findings item 309). Reads EDGAR."""
+    _apply_direct_db_url(args)
+    from app.config import settings
+    if not (settings.SCRAPER_ENABLED and settings.SCRAPER_SEC_EDGAR_ENABLED):
+        print("The SEC EDGAR scraper is disabled (SCRAPER_ENABLED, SCRAPER_SEC_EDGAR_ENABLED): nothing read, nothing changed")
+        return
+    from app.scraper import merger_share, sec_client
+    with sec_client.filer_records_for_a_pass():
+        res = merger_share.mark_all(dry_run=args.dry_run, only=args.only)
+    for line in res["lines"]:
+        print(f"  {line}")
+    print(f"{res['issuers']} issuer(s) with a reported deal or an estimate: {res['set']} holding(s) given an estimate "
+          f"across a share merger, {res['kept']} unchanged, {res['cleared']} cleared; {res['failed']} issuer(s) not read"
+          f"{' — dry run, nothing written' if args.dry_run else ''}")
+
+
+def _args_mark_merger_estimates(subparsers):
+    """The arguments of `manage.py mark-merger-estimates`."""
+    p_me = subparsers.add_parser(
+        'mark-merger-estimates',
+        help="For a holder with a 13D/G statement on both companies of a share merger (the issuer's sec_deals), "
+             "store an estimate of its holding of the merged company beside the recalculated percentage "
+             "(merger_percent): that percentage plus its part of the shares issued for the target; clears it where "
+             "it no longer holds. Reads the issuer's share counts and the target's statements from EDGAR — a "
+             "finishing step, after mark-share-deals")
+    p_me.add_argument('--dry-run', action='store_true', help='Say what would be set and cleared; write nothing')
+    p_me.add_argument('--only', help='One issuer id (e.g. sec:0001941365)')
+    p_me.add_argument('--db-url',
+                      help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
+    p_me.set_defaults(func=cmd_mark_merger_estimates)
+
+
 def cmd_close_reported_by_parent(args):
     """End every subsidiary 13D/G holding its parent's newer statement replaces
     (findings item 34) — the whole graph, for a rebuild where a parent link
@@ -2375,6 +2409,7 @@ COMMANDS = (
     _args_mark_stale,
     _args_mark_company_shares,
     _args_mark_share_deals,
+    _args_mark_merger_estimates,
     _args_quality_report,
     _args_weekly_report,
     _args_source_calls,

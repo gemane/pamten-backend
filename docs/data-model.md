@@ -819,6 +819,17 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
   one class. Unset for a one-class issuer, a holding without a count, a stale one, a
   count older than a split, classes of unequal weight — see `sec_edgar_scraper.md`, *The
   share of the whole company*.
+- **`merger_percent`** / **`merger_target_percent`** / **`merger_target_name`** /
+  **`merger_day`** / **`merger_source_url`** — an ESTIMATE of what a holder of both
+  companies of a share merger holds of the merged one, where its 13D/G statement is from
+  before the closing: the recalculated `stake_percent` plus its part of the shares the
+  acquirer issued — the percentage its last statement about the target gave
+  (`merger_target_percent`, with that statement's link), across the merger of
+  `merger_day`. Derived by the finishing step `mark-merger-estimates` from the issuer's
+  `sec_deals`, beside `stake_percent`, which stays the recalculated number; cleared by
+  the SEC writer with the holder's next statement. The ownership reading shows and adds
+  it, marked `basis: "merger"` — see `sec-edgar/13dg.md`, *The estimate across a share
+  merger* (findings item 309).
 - **`held_shares`** / **`held_percent`** — of a Schedule 13D/G's count, the shares the
   holder holds (issued shares, without the warrants, options and notes its beneficial
   ownership counts as well), and them over the class's total. From a checked reading of
@@ -1351,7 +1362,8 @@ completed on 5 October, each with its filing. So the entry also lists the `deals
 reported after `statements_from` and on or before the total's day — from the node's
 `sec_deals` ([the reported deals](sec-edgar/13dg.md#the-deals-beside-a-risen-share-total)).
 Two dated facts side by side: nothing says one caused the other, because nothing we
-read says so.
+read says so. What a holder of both companies holds now is estimated on its HOLDING, not
+on the timeline ([the estimate across a share merger](sec-edgar/13dg.md#the-estimate-across-a-share-merger)).
 
 #### Who reads the rows
 

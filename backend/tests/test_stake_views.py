@@ -227,3 +227,47 @@ class TestTheHeldSharesOfABeneficialCount:
         assert "held" not in sv.views(rel, False)[sv.OWNERSHIP]
         [o] = sv.as_read([_owner("a", rel)], sv.OWNERSHIP, False)
         assert o["relationship"]["stake_percent"] is None
+
+
+class TestTheEstimateAcrossAShareMerger:
+    """Findings item 309 — MasterBrand after American Woodmark: BlackRock's statement from before the merger reads
+    9.51 % of the merged company; with its 15.0 % of the target it holds about 15.08 %. Coliseum held the acquirer
+    alone and filed after the merger."""
+    BLACKROCK = _rel(9.5105, cls="Common Stock", merger_percent=15.08, merger_target_percent=15.0,
+                     merger_target_name="AMERICAN WOODMARK CORP", merger_day="2026-05-28",
+                     merger_source_url="https://www.sec.gov/amwd-index.htm")
+    COLISEUM = _rel(6.485, cls="Common Stock")
+
+    def _owners(self):
+        return [_owner("blackrock", dict(self.BLACKROCK)), _owner("coliseum", dict(self.COLISEUM)),
+                _owner("gates", _rel(8.4986, cls="Common Stock"))]
+
+    def test_the_ownership_reading_is_the_estimate_with_what_it_stands_on(self):
+        v = sv.views(self.BLACKROCK, False)[sv.OWNERSHIP]
+        assert (v["pct"], v["basis"], v["type"]) == (15.08, "merger", "minority")
+        assert v["merger"] == {"recalculated": 9.5105, "target_pct": 15.0, "target_name": "AMERICAN WOODMARK CORP",
+                               "day": "2026-05-28", "source_url": "https://www.sec.gov/amwd-index.htm"}
+        assert "merger" not in sv.views(self.COLISEUM, False)[sv.OWNERSHIP]
+
+    def test_with_one_class_the_vote_follows_the_estimate(self):
+        v = sv.views(self.BLACKROCK, False)[sv.VOTING]
+        assert (v["pct"], v["basis"]) == (15.08, "ownership") and "merger" not in v
+
+    def test_the_sum_takes_the_estimate_and_says_how_many(self):
+        s = _summary_with_views(self._owners(), None, False)
+        assert s["disclosed_pct"] == pytest.approx(9.5105 + 6.485 + 8.4986, abs=0.01)   # the stored numbers
+        own = s["views"][sv.OWNERSHIP]
+        assert own["disclosed_pct"] == pytest.approx(15.08 + 6.485 + 8.4986, abs=0.01) and own["merger_owners"] == 1
+        assert "merger_owners" not in s["views"][sv.VOTING]
+
+    def test_a_share_of_the_whole_company_stands_before_it(self):
+        v = sv.views(dict(self.BLACKROCK, company_percent=4.2), True)[sv.OWNERSHIP]
+        assert (v["pct"], v["basis"]) == (4.2, "company") and "merger" not in v
+
+    def test_on_a_past_date_nothing_is_estimated(self):
+        v = sv.views(dict(self.BLACKROCK, stake_as_of="2026-03-31"), False)[sv.OWNERSHIP]
+        assert (v["pct"], v["basis"]) == (9.5105, "filed") and "merger" not in v
+
+    def test_an_estimate_without_a_stored_percentage_is_not_shown(self):
+        v = sv.views(dict(self.BLACKROCK, stake_percent=None), False)[sv.OWNERSHIP]
+        assert (v["pct"], v["basis"]) == (None, None) and "merger" not in v

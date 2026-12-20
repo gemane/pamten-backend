@@ -67,6 +67,9 @@ ANSWER_FIELDS: tuple = (
     # that count over every ordinary share of the issuer (edge_schema.COMPANY_SHARE):
     # computed from this answer's `shares`, so it goes where the answer goes
     "company_percent", "company_shares", "company_as_of",
+    # the estimate across a share merger (edge_schema.MERGER_ESTIMATE): computed from this
+    # answer's statement and total, so it goes where the answer goes
+    "merger_percent", "merger_target_percent", "merger_target_name", "merger_day", "merger_source_url",
     # the issued shares among that count (edge_schema.HELD): part of the same statement
     "held_shares", "held_percent",
     # what that answer's percentage is of (item 239): read off its `share_class`

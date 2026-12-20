@@ -260,6 +260,12 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("Entity", "share_classes",      "INTEGER"),
     ("OWNS", "company_percent",    "DOUBLE"),
     ("OWNS", "company_shares",     "DOUBLE"),
+    # an estimate of a holding across a share merger, for a holder of both companies (item 309)
+    ("OWNS", "merger_percent",        "DOUBLE"),
+    ("OWNS", "merger_target_percent", "DOUBLE"),
+    ("OWNS", "merger_target_name",    "STRING"),
+    ("OWNS", "merger_day",            "STRING"),
+    ("OWNS", "merger_source_url",     "STRING"),
     # what a recalculated 13D/G statement filed (item 250)
     ("OWNS", "filed_stake_percent", "DOUBLE"),
     # the issued shares among a 13D/G's count (item 253, option B)

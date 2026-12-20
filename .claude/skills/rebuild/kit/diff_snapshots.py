@@ -217,6 +217,15 @@ def _print_checks(P: dict, N: dict) -> None:
         for sign, rows in (("-", da - db), ("+", db - da)):
             for name, deal in sorted(rows, key=str):
                 print(f"  {sign} {name}: {deal}")
+    if "merger_estimates" in N:
+        # a holder of both companies of a share merger, shown with an estimate until it files again
+        # (mark-merger-estimates, findings item 309): gone when the holder's next statement arrives
+        ea, eb = {tuple(r) for r in P.get("merger_estimates") or []}, {tuple(r) for r in N["merger_estimates"]}
+        print(f"\n== estimates across a share merger: {len(ea) if 'merger_estimates' in P else '-'} -> {len(eb)}; "
+              f"gone {len(ea - eb)}, new {len(eb - ea)}")
+        for sign, rows in (("-", ea - eb), ("+", eb - ea)):
+            for holder, issuer, now, estimate, target, target_pct, day in sorted(rows, key=str):
+                print(f"  {sign} {holder} → {issuer}: {now} % recalculated, about {estimate} % with {target_pct} % of {target} ({day})")
     ca = {tuple(sorted(str(mp.get(i, i)) for i in c)) for c in P.get("cycles") or []}
     cb = {tuple(sorted(str(mn.get(i, i)) for i in c)) for c in N.get("cycles") or []}
     print(f"\n== ownership cycles: {len(ca) if had else '-'} -> {len(cb)}; gone {len(ca - cb)}, new {len(cb - ca)}")

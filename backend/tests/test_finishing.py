@@ -61,6 +61,7 @@ class TestTheProfiles:
             "manage.py mark-statement-overlaps",
             sec + "manage.py mark-company-shares",
             sec + "manage.py mark-share-deals",
+            sec + "manage.py mark-merger-estimates",
         ]
 
     def test_the_import_runs_without_the_scraper_flags(self):
@@ -179,7 +180,8 @@ class TestARun:
                            "close-ended-classes": sorted(finishing.SEC),
                            "close-absent-from-table": sorted(finishing.SEC),
                            "mark-company-shares": sorted(finishing.SEC),
-                           "mark-share-deals": sorted(finishing.SEC)}
+                           "mark-share-deals": sorted(finishing.SEC),
+                           "mark-merger-estimates": sorted(finishing.SEC)}
         assert os.environ["SCRAPER_ENABLED"] == "false"            # the caller's own environment is untouched
 
     def test_only_runs_one_step_and_returns_its_exit_code(self):

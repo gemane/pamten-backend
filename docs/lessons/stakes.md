@@ -389,3 +389,14 @@ a file to point at.
       against 38 and 10 above a quarter — a holder's own trading outweighs a small rise.
       And 13 holdings had fallen under 5 % in that band with nothing said. The limit
       is a tenth since (findings item 257, 2026-12-20).
+- [ ] **A back-test on the cases at hand is a pilot, not a verdict: when the sample is a
+      handful, widen it to the whole source before deciding either way.** The merger
+      estimate was tested on dev's own mergers first — six holders — and came out no
+      better than the recalculation (median 1.61 points against 1.15). EDGAR-wide, 48
+      holders in 37 mergers, it was twice as near (1.03 against 1.96) and the
+      recalculation lay below the next filed percent for 45 of 48. Then split what
+      error is left by its parts before explaining it: here the holder's own trading
+      (1.09 points) against the share total (0.04) — not the deal's terms, which five
+      8-Ks read at random all state as a fixed ratio. And store an estimate as an
+      estimate, beside the number it adjusts, with what it stands on (findings item
+      309, 2026-12-20).

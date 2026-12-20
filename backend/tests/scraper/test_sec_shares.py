@@ -483,6 +483,29 @@ class TestTheCountAsOfADay:
             assert counts.at("2021-12-31") is None                         # before the first count
             assert counts.at("") is None and counts.at(None) is None
 
+    def test_the_first_count_from_a_day(self):
+        # findings item 309: the other side of a merger's closing from `at`
+        from app.scraper.sec_shares import SharesOutstanding
+        counts, got = self._over_time()
+        with got as get:
+            assert counts.first_from("2026-08-04") == SharesOutstanding(126_014_804.0, "2026-11-02", {})
+            assert counts.first_from("2026-08-03").total == 90_563_441.0       # the day itself counts
+            assert counts.first_from("2026-04-16").total == 90_563_441.0       # the first, not the newest
+            assert counts.first_from("2026-01-14") is None                     # more than 200 days on: another event's
+            assert counts.first_from("2026-01-15").total == 90_563_441.0       # 200 days, to the day
+            assert counts.first_from("2026-11-03") is None                     # none reported since
+            assert counts.first_from("") is None and counts.first_from(None) is None and counts.first_from("soon") is None
+            counts.at("2026-11-16")
+        assert get.call_count == 2                                             # each series once, shared with `at`
+
+    def test_the_first_count_from_a_day_in_the_second_series_and_of_a_20f_filer(self):
+        from app.scraper import sec_client, sec_shares
+        by_url = {"dei/EntityCommonStockSharesOutstanding": {"units": {"shares": [{"end": "2020-01-31", "val": 5}]}},
+                  "us-gaap/CommonStockSharesOutstanding": {"units": {"shares": [{"end": "2026-09-30", "val": 94_469_000, "form": "20-F"}]}}}
+        with patch.object(sec_client, "_get", side_effect=lambda url: next(v for k, v in by_url.items() if k in url)):
+            got = sec_shares.SharesOverTime("0001526119").first_from("2026-08-01")
+        assert got.total == 94_469_000.0 and got.foreign
+
     def test_the_series_is_read_once_for_every_day(self):
         counts, got = self._over_time()
         with got as get:
