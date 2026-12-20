@@ -387,5 +387,5 @@ a file to point at.
       without a test. The back-test of 10–25 % (21 holders) showed the opposite: the
       recalculated number was nearer the next filed one for 11 and the filed one for 10,
       against 38 and 10 above a quarter — a holder's own trading outweighs a small rise.
-      And 27 holdings had fallen under 5 % in that band with nothing said. The limit
+      And 13 holdings had fallen under 5 % in that band with nothing said. The limit
       is a tenth since (findings item 257, 2026-12-20).

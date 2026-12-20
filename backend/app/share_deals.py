@@ -46,8 +46,8 @@ _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 #: A share count this much above what the holders' statements divided by is
 #: told on the timeline with its size, and the deals completed in between
 #: with it. A tenth (the user, 2026-12-20; a quarter before): between a tenth
-#: and a quarter stand 52 more issuers on dev, and as many holdings fall under
-#: 5 % there as above a quarter (27 and 23) — with nothing said about them.
+#: and a quarter stand 52 more issuers on dev, and 13 holdings fall under 5 %
+#: there (23 above a quarter) — with nothing said about them.
 #: The recalculated number is no surer there either: of 21 back-tested holders
 #: the next filed percentage was nearer it for 11 and nearer the filed one for
 #: 10 (above a quarter: 38 and 10), because a holder's own trading outweighs
