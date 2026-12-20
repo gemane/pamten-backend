@@ -1919,6 +1919,24 @@ class TestTheIssuersOwnCount:
         got = self._run(self.symbotic(vanguard=True)[2:], ("2026-01-20", 200_000_000, {"": 131_000_000.0, "Golden": 12.0}))
         assert got["The"] == (pytest.approx(5.2917, abs=0.001), "2026-01-20")
 
+    # findings item 318: Amplitude's cover counts 104,103,514 Class A and 23,394,442 Class B shares
+
+    AMPLITUDE = ("2026-11-02", 127_497_956, {"A": 104_103_514.0, "B": 23_394_442.0})
+
+    def amplitude(self, witness):
+        return [_st("Vanguard Portfolio Management", "2026-11-10", 6.0, 6250330, 104172167, "2026-09-30"), witness]
+
+    def test_a_holder_whose_numbers_allow_any_total_does_not_bear_it_out(self):
+        # "0.3 %" of 317,600 shares is 90.7 M to 127.0 M: within the slack of the two classes together
+        vague = _st("AllianceBernstein L.P.", "2026-08-14", 0.3, 317600, 105866667, "2026-06-30")
+        got = self._run(self.amplitude(vague), self.AMPLITUDE)
+        assert got["Vanguard"] == (6.0, None) and got["AllianceBernstein"] == (0.3, None)       # not 4.90 %
+
+    def test_one_whose_numbers_say_a_total_does(self):
+        exact = _st("AllianceBernstein L.P.", "2026-08-14", 5.34, 5559000, 104101124, "2026-06-30")
+        got = self._run(self.amplitude(exact), self.AMPLITUDE)
+        assert got["Vanguard"] == (pytest.approx(6.0039, abs=0.001), "2026-11-02")               # of Class A
+
     def test_a_20f_filers_count_is_not_taken(self):
         def altria():
             return [_st("Altria Group, Inc.", "2026-02-09", 10.0, 1000000, 10000000, "2025-12-31",

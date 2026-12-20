@@ -998,7 +998,13 @@ def _issuer_count_of(detail, title: str | None, lettered: bool, plain: list[dict
     about the issuer does) or where the cover has classes and none is this
     one — is the class's only when a holder's own total agrees with it
     (`_SAME_TOTAL_SLACK`, `_AGREEING_TOTAL_DAYS`): then it is the same shares,
-    counted by the issuer to the share."""
+    counted by the issuer to the share.
+
+    The holder has to say a total at all (`_tells`), as a second holder does
+    for a worked-back one: AllianceBernstein's "0.3 %" of Amplitude allows
+    91 M to 127 M shares and so agreed with the 127.5 M of Class A and B
+    together, where Class A is 104.1 M — and Vanguard's 6.0 % read 4.90 %,
+    under the threshold it had reported crossing (findings item 318)."""
     letter = company_share.class_letter(title)
     if detail is None or detail.foreign or detail.underlying or letter is None:
         return None                      # a 20-F counts shares where the holders may count receipts
@@ -1012,7 +1018,7 @@ def _issuer_count_of(detail, title: str | None, lettered: bool, plain: list[dict
         for g in plain:
             days = _days_apart(g, at)
             if (_class_key(g.get("share_class")) == k and days is not None and days <= _AGREEING_TOTAL_DAYS
-                    and _gap(_total_range(g), (count, count)) <= _SAME_TOTAL_SLACK):
+                    and _tells(g) and _gap(_total_range(g), (count, count)) <= _SAME_TOTAL_SLACK):
                 return count
     return None
 
