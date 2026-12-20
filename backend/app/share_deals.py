@@ -36,6 +36,7 @@ EDGAR states today. No statement here says that a deal CAUSED a share count
 to rise: the timeline puts the two dated facts side by side.
 """
 import re
+from decimal import Decimal
 
 SEP = "|"
 SHARE_MERGER = "share_merger"
@@ -84,6 +85,15 @@ def between(entries: list[str] | None, after: str | None, until: str | None) -> 
     return sorted(deals, key=lambda d: (d["day"], d["kind"], d["other_name"] or ""))
 
 
+def rounding_half(percent: float) -> float:
+    """Half a unit of a filed percent's last digit — how far the number that
+    was rounded may lie from it: 0.005 for "5.34", 0.05 for "0.1". A percent
+    without decimals, or one that reads so ("4.0" — the stored number does not
+    keep the difference), leaves half a point either way."""
+    percent = float(percent)
+    return 0.5 if percent.is_integer() else 0.5 * 10 ** Decimal(repr(percent)).as_tuple().exponent
+
+
 def rise_percent(pairs: list[tuple[float | None, float | None]]) -> float | None:
     """By how much a share total lies above what its holders' statements
     divided by, in percent: from each holder's (filed, recalculated) pair —
@@ -93,9 +103,16 @@ def rise_percent(pairs: list[tuple[float | None, float | None]]) -> float | None
     recalculated holders two had filed before its merger (+ 59 %, + 60 %) and
     five after it (0 %) — a median says nothing happened, and did for 50 of
     the 61 issuers on dev. None below `NOTABLE_RISE_PCT`, and where no pair
-    says anything."""
-    rises = [(filed / now - 1) * 100 for filed, now in pairs if filed and now and filed > 0 and now > 0]
-    if not rises:
-        return None
-    rise = max(rises)
-    return round(rise, 1) if rise >= NOTABLE_RISE_PCT else None
+    says anything.
+
+    A pair says a rise only if the filed percent's rounding cannot explain it
+    (`rounding_half`): ThredUp's holder filed "0.1 %" — anything from 0.05 to
+    0.15 — and is recalculated to 0.0718 %, which read as a rise of 39 % where
+    the share count had moved by 3 %. So each pair is judged at the low end of
+    what was filed; the rise told is still filed ÷ recalculated, the best
+    estimate. On dev 25 of 113 risen issuers were risen inside the rounding
+    alone (findings item 317)."""
+    rises = [(filed / now - 1) * 100 for filed, now in pairs
+             if filed and now and filed > 0 and now > 0
+             and ((filed - rounding_half(filed)) / now - 1) * 100 >= NOTABLE_RISE_PCT]
+    return round(max(rises), 1) if rises else None

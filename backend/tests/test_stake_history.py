@@ -733,6 +733,21 @@ class TestShareTotals:
         assert by_day["2026-10-30"]["rise_percent"] == 60.0                      # 8.0 filed, 5.0 now — not 7.5 → 5.0
         assert by_day["2026-10-30"]["statements_from"] == "2026-03-31"
 
+    def test_a_rise_inside_the_filed_percents_rounding_is_none(self):
+        # findings item 317 — ThredUp: "0.1 %" filed, 0.0718 % of a total 3 % higher; a second holder says the 3 %
+        from app.stake_history import share_totals
+        rows = [rrow(0.1, None, "2026-02-13"), rrow(0.0718, 0.1, "2026-03-31", total=1.29e8, cls="Common Stock"),
+                rrow(8.12, None, "2026-02-10", frm="b"), rrow(7.88, 8.12, "2026-03-31", total=1.29e8, cls="Common Stock", frm="b")]
+        (total,) = share_totals(rows, "ms")
+        assert (total["rise_percent"], total["statements_from"], total["holders"]) == (None, None, 2)
+
+    def test_the_statements_a_rise_is_measured_from_leave_the_vague_holder_out(self):
+        from app.stake_history import share_totals
+        rows = [rrow(0.1, None, "2026-01-05"), rrow(0.06, 0.1, "2026-10-30", total=2.3e8, cls="Common Stock"),
+                rrow(7.0, None, "2026-09-30", frm="b"), rrow(4.485, 7.0, "2026-10-30", total=2.3e8, cls="Common Stock", frm="b")]
+        (total,) = share_totals(rows, "ms")
+        assert (total["rise_percent"], total["statements_from"]) == (56.1, "2026-09-30")       # not + 66.7 % since January
+
     def test_a_row_whose_statement_is_not_in_the_series_is_measured_from_its_previous_number(self):
         from app.stake_history import share_totals
         (total,) = share_totals([rrow(4.0, 6.0, "2026-10-30", total=1.5e8, cls="Common Stock")], "ms")

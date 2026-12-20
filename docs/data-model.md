@@ -1343,7 +1343,8 @@ the wording most holders use (findings item 216).
 between** (findings item 257). Each holder's filed and recalculated percent are one
 count over two totals, so their ratio is how far the total moved; the entry carries the
 largest among its holders as `rise_percent` when that is 10 % or more
-(`share_deals.NOTABLE_RISE_PCT`), and `statements_from`, the earliest statement day of
+(`share_deals.NOTABLE_RISE_PCT`) even at the low end of the filed percent's rounding
+("0.1 %" may have been 0.05 — findings item 317), and `statements_from`, the earliest statement day of
 the holders it moved that far. The largest, not the median: the holders' statements are
 of different days and the one from before the jump is the one that matters — of
 MasterBrand's seven recalculated holders two had filed before its merger and five
