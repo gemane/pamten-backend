@@ -168,6 +168,68 @@ class TestStructuredScrapeEndToEnd:
         assert seen["type"] == "SC", f"feed asked for {seen['type']!r}"
 
 
+class TestAStatementFiledThroughTheCompanysOwnAccount:
+    """Findings item 327. The feed lists a company's statements about others
+    beside the statements about it, and the cheap test for the first — the
+    accession number starts with the company's CIK — also dropped the
+    statements about it that its own filer account submitted: Norman D.
+    Schwartz's 13D/As on Bio-Rad, 0000012208-26-000073 and five more."""
+
+    BIO_RAD = "0000012208"
+
+    @staticmethod
+    def _atom(*entries):
+        rows = "".join(
+            f'<entry><category term="SCHEDULE 13D/A"/><content type="text/xml">'
+            f'<filing-href>https://x.test/{acc}.htm</filing-href><filing-date>{day}</filing-date>'
+            f'<accession-number>{acc}</accession-number></content></entry>' for acc, day in entries)
+        return f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">{rows}</feed>'
+
+    @staticmethod
+    def _hit(adsh, parties, file_num):
+        return {"_source": {"adsh": adsh, "ciks": parties, "file_num": [file_num], "file_date": "2026-12-16",
+                            "display_names": [f"X  (CIK {c})" for c in parties]}}
+
+    def _entries(self, atom, hits=None, error=None):
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client
+        search = {"side_effect": error} if error else {"return_value": {"hits": {"hits": hits or []}}}
+        with patch.object(sec_client, "_get_text", return_value=atom), \
+             patch.object(sec_client, "search", **search) as asked:
+            return [e["accession"] for e in sec_13dg._ownership_feed_entries(self.BIO_RAD)], asked
+
+    FEED = (("0000012208-26-000073", "2026-12-16"),      # Schwartz on Bio-Rad, through Bio-Rad's account
+            ("0000012208-26-000011", "2026-02-12"),      # Bio-Rad's own statement about Sartorius
+            ("0000940805-25-000007", "2025-10-30"))      # Schwartz, through his own
+    HITS = lambda self: [  # noqa: E731
+        self._hit("0000012208-26-000073", [self.BIO_RAD, "0000940805"], "005-12345"),
+        self._hit("0000940805-25-000007", [self.BIO_RAD, "0000940805"], "005-12345"),
+        self._hit("0000012208-26-000011", ["0001999999", self.BIO_RAD], "005-99999")]
+
+    def test_it_is_read_and_the_companys_own_about_others_is_not(self):
+        got, asked = self._entries(self._atom(*self.FEED), self.HITS())
+        assert got == ["0000012208-26-000073", "0000940805-25-000007"]
+        assert asked.call_count == 1, "one request for the whole feed"
+        assert asked.call_args.args[0]["ciks"] == self.BIO_RAD
+
+    def test_a_feed_without_such_an_entry_asks_nothing(self):
+        got, asked = self._entries(self._atom(("0000940805-25-000007", "2025-10-30")))
+        assert got == ["0000940805-25-000007"] and asked.call_count == 0
+
+    def test_an_index_that_does_not_answer_leaves_the_feed_as_it_was(self):
+        import httpx
+        got, _ = self._entries(self._atom(*self.FEED), error=httpx.ReadTimeout("stalled"))
+        assert got == ["0000940805-25-000007"]
+
+    def test_the_subject_is_told_by_its_file_number_not_by_the_order(self):
+        # the index lists the parties in the wrong order on a few hits in a hundred (item 166)
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client
+        hits = self.HITS() + [self._hit("0000012208-25-000083", ["0000940805", self.BIO_RAD], "005-12345")]
+        with patch.object(sec_client, "search", return_value={"hits": {"hits": hits}}):
+            assert sec_13dg._own_account_statements(self.BIO_RAD) == {"0000012208-26-000073", "0000012208-25-000083"}
+
+
 class TestAnExitIsNotAZeroPercentHolding:
     """The Vanguard Group's January-2026 realignment moved its holdings to
     subsidiaries that file separately, so its 13G/As report 0 in every power

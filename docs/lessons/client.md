@@ -200,6 +200,18 @@ a file to point at.
       (findings item 49). Page until the FILTERED list is long enough (or the feed ends),
       cap the pages, and keep a separate budget for the requests the items cost.
 
+- [ ] **A cheap filter stands for a question; check the cases where its answer and the
+      question's differ.** "The accession number starts with the company's CIK" stood
+      for "the company filed this about somebody else", and saved opening a bank's
+      hundred outbound filings. It is also true of a statement ABOUT the company that
+      the company's filer account submitted for a founder or a family: Norman D.
+      Schwartz's six 13D/As on Bio-Rad since 2025, none read, 111 statements at 39 of
+      dev's issuers (findings item 327). The accession prefix names the account that
+      SUBMITTED a filing, not who it is from or about. Found only because a second source
+      (EDGAR's full-text index) listed a statement the feed's reader never showed —
+      compare a filtered list with an independent listing of the same thing, and count
+      what the filter drops by kind before trusting it.
+
 ## A failure is not an empty answer
 
 - [ ] **A failed request is not an empty answer.** When a section of the scrape rests on one
