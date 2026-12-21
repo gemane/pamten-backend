@@ -457,27 +457,69 @@ def _class_key(member: str | None) -> str | None:
     return "" if _COMMON_MEMBER.search(name) else name
 
 
-def cover_counts(facts: dict[str, float], html: str) -> "SharesOutstanding | None":
-    """`SharesOutstanding` from a cover's facts (contextRef → count) and the
-    document the contexts are defined in. Pure, for the tests."""
-    if not facts:
-        return None
+#: The axes a cover fact's class of shares is named on: us-gaap's
+#: StatementClassOfStockAxis, IFRS's ClassesOfShareCapitalAxis and
+#: ClassesOfOrdinarySharesAxis, and the equity-components axes some filers use
+#: for the same thing (Mechel's preferred shares).
+_CLASS_AXIS = re.compile(r"Class(?:es)?Of(?:Stock|ShareCapital|OrdinaryShares)Axis$|(?:Equity)?ComponentsAxis$|ComponentsOfEquityAxis$")
+
+
+def _classes_from(facts: list[tuple[float, str | None, list[tuple[str, str]]]]) -> "SharesOutstanding | None":
+    """`SharesOutstanding` from a cover's share-count facts, each `(count,
+    the context's day, its (axis, member) pairs)`. Pure.
+
+    Only what counts a class of THIS issuer's shares is taken (findings item
+    329):
+
+    * a fact on another axis and on no class axis is somebody else's number —
+      Lamar Advertising files one report with its subsidiary Lamar Media, whose
+      100 shares stand on the cover under `srt:ConsolidatedEntitiesAxis` and
+      read as a third class of the parent; the utilities' co-registrants
+      (`dei:LegalEntityAxis`: PPL's three were 126 M shares on top of its own
+      752 M) and Service Corporation's count repeated as a subsequent event,
+      which doubled it;
+    * the total stated beside its classes is no class: ZKH states 4,528,133,584
+      Class A, 1,035,394,860 Class B and, as `us-gaap:CommonStockMember`, their
+      sum — added up, a company twice its size, and "the common share" was all
+      of it."""
+    kept: list[tuple[str, float, str | None]] = []
+    for val, day, dims in facts:
+        on_class = [m for axis, m in dims if _CLASS_AXIS.search(axis)]
+        if dims and not on_class:
+            continue
+        key = _class_key(on_class[0].split(":")[-1] if on_class else None)
+        if key is not None:
+            kept.append((key, val, day))
+    ordinary = [f for f in kept if len(f[0]) <= 1]
+
+    def is_the_total(f) -> bool:
+        parts = [g[1] for g in ordinary if g is not f and abs(g[1] - f[1]) > 0.5]
+        return f[0] == "" and abs(sum(parts) - f[1]) <= 0.5
+
     by_class: dict[str, float] = {}
     as_of: str | None = None
-    for ctx, val in facts.items():
-        block = re.search(r'<(?:xbrli:)?context id="%s"[^>]*>(.*?)</(?:xbrli:)?context>' % re.escape(ctx), html, re.S)
-        body = block.group(1) if block else ""
-        # us-gaap's StatementClassOfStockAxis, IFRS's ClassesOfShareCapitalAxis
-        member = re.search(r"Class(?:es)?Of(?:Stock|ShareCapital)Axis\"[^>]*>\s*[\w.-]+:(\w+)", body)
-        key = _class_key(member.group(1) if member else None)
-        if key is None:
+    for f in kept:
+        if is_the_total(f):
             continue
+        key, val, day = f
         by_class[key] = by_class.get(key, 0.0) + val
-        instant = re.search(r"<(?:xbrli:)?instant>(\d{4}-\d{2}-\d{2})", body)
-        if instant and (as_of is None or instant.group(1) > as_of):
-            as_of = instant.group(1)
+        if day and (as_of is None or day > as_of):
+            as_of = day
     total = sum(by_class.values())
     if not total:
         return None
     classes = dict(by_class) if len(by_class) > 1 else {}
     return SharesOutstanding(total, as_of, classes)
+
+
+def cover_counts(facts: dict[str, float], html: str) -> "SharesOutstanding | None":
+    """`SharesOutstanding` from a cover's facts (contextRef → count) and the
+    document the contexts are defined in. Pure, for the tests."""
+    read: list[tuple[float, str | None, list[tuple[str, str]]]] = []
+    for ctx, val in facts.items():
+        block = re.search(r'<(?:xbrli:)?context id="%s"[^>]*>(.*?)</(?:xbrli:)?context>' % re.escape(ctx), html, re.S)
+        body = block.group(1) if block else ""
+        instant = re.search(r"<(?:xbrli:)?instant>(\d{4}-\d{2}-\d{2})", body)
+        read.append((val, instant.group(1) if instant else None,
+                     re.findall(r'dimension="([^"]+)"[^>]*>\s*([\w.:-]+)', body)))
+    return _classes_from(read)

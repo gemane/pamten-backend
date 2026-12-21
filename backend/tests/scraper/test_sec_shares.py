@@ -108,6 +108,83 @@ def _fact(cid: str, figure: str) -> str:
     return f'<ix:nonFraction unitRef="shares" contextRef="{cid}" name="dei:EntityCommonStockSharesOutstanding">{figure}</ix:nonFraction>'
 
 
+class TestOnlyThisIssuersClasses:
+    """A cover fact counts when it is a class of this issuer's shares (findings
+    item 329). The contexts are the real covers': Lamar Advertising's 10-K of
+    2026-02-20, PPL's and Service Corporation's 10-Q of 2026-10, ZKH's, Baozun's
+    and Amer Sports' 20-F for 2025, Mechel's for 2021, Excelerate's 10-Q."""
+    US = "us-gaap:StatementClassOfStockAxis"
+
+    @staticmethod
+    def _counts(*facts):
+        from app.scraper.sec_shares import cover_counts, cover_facts
+        html = "".join(_ctx(f"c{i}", member, "2026-10-30", axis) + _fact(f"c{i}", figure)
+                       for i, (figure, axis, member) in enumerate(facts))
+        return cover_counts(cover_facts(html), html)
+
+    def test_a_co_registrants_shares_are_no_class_of_the_parent(self):
+        d = self._counts(("86,910,542", self.US, "us-gaap:CommonClassAMember"), ("14,420,085", self.US, "us-gaap:CommonClassBMember"),
+                         ("100", "srt:ConsolidatedEntitiesAxis", "lamr:LamarMediaCorporationAndSubsidiariesMember"))
+        assert d.by_class == {"A": 86_910_542.0, "B": 14_420_085.0} and d.total == 101_330_627.0
+
+    def test_the_subsidiaries_on_the_legal_entity_axis_are_not_added(self):
+        d = self._counts(("752,747,825", None, None), ("66,368,056", "dei:LegalEntityAxis", "ppl:PplElectricUtilitiesCorpMember"),
+                         ("21,294,223", "dei:LegalEntityAxis", "ppl:LouisvilleGasAndElectricCoMember"))
+        assert d.total == 752_747_825.0 and d.by_class == {}
+
+    def test_a_count_repeated_as_a_subsequent_event_is_not_a_second_one(self):
+        d = self._counts(("136,149,458", None, None), ("135,907,343", "us-gaap:SubsequentEventTypeAxis", "us-gaap:SubsequentEventMember"))
+        assert d.total == 136_149_458.0
+
+    def test_another_axis_beside_the_class_axis_is_still_the_class(self):
+        from app.scraper.sec_shares import _classes_from
+        d = _classes_from([(30_799_405.0, "2026-10-30", [(self.US, "us-gaap:CommonClassAMember"), ("srt:OwnershipAxis", "ee:ExcelerateEnergyIncMember")]),
+                           (82_021_389.0, "2026-10-30", [("srt:OwnershipAxis", "ee:ExcelerateEnergyIncMember"), (self.US, "us-gaap:CommonClassBMember")])])
+        assert d.by_class == {"A": 30_799_405.0, "B": 82_021_389.0}
+
+    def test_the_total_stated_beside_its_classes_is_no_class(self):
+        d = self._counts(("4,528,133,584", self.US, "us-gaap:CommonClassAMember"), ("1,035,394,860", self.US, "us-gaap:CommonClassBMember"),
+                         ("5,563,528,444", self.US, "us-gaap:CommonStockMember"))
+        assert d.by_class == {"A": 4_528_133_584.0, "B": 1_035_394_860.0} and d.total == 5_563_528_444.0
+
+    def test_nor_on_the_equity_components_axis_or_without_any(self):
+        d = self._counts(("174,316,616", "us-gaap:StatementEquityComponentsAxis", "us-gaap:CommonStockMember"), ("174,316,616", None, None),
+                         ("161,015,878", self.US, "us-gaap:CommonClassAMember"), ("13,300,738", self.US, "us-gaap:CommonClassBMember"))
+        assert d.by_class == {"A": 161_015_878.0, "B": 13_300_738.0}
+
+    def test_the_total_beside_an_unlettered_class_leaves_the_class(self):
+        # Amer Sports: the plain total, "Class ordinary shares" (its Class A) and Class B
+        axis = "ifrs-full:ClassesOfOrdinarySharesAxis"
+        d = self._counts(("471,376,257", None, None), ("435,143,020", axis, "ambr:ClassOrdinarySharesMember"),
+                         ("36,233,237", axis, "ambr:ClassBOrdinarySharesMember"))
+        assert d.by_class == {"": 435_143_020.0, "B": 36_233_237.0} and d.total == 471_376_257.0
+
+    def test_an_unlettered_class_that_is_not_the_sum_stays(self):
+        # Constellation Brands' Class 1 and TPG's non-voting shares are classes of their own
+        d = self._counts(("167,443,419", self.US, "us-gaap:CommonClassAMember"), ("6,605,963", self.US, "us-gaap:NonvotingCommonStockMember"),
+                         ("210,848,910", self.US, "us-gaap:CommonClassBMember"))
+        assert d.by_class == {"A": 167_443_419.0, "": 6_605_963.0, "B": 210_848_910.0}
+        # two classes of the same size: neither is the other's total
+        d = self._counts(("1,000", self.US, "us-gaap:CommonStockMember"), ("1,000", self.US, "us-gaap:CommonClassBMember"))
+        assert d.by_class == {"": 1_000.0, "B": 1_000.0}
+        # a lettered class as large as the others together is a class
+        d = self._counts(("2,000", self.US, "us-gaap:CommonClassAMember"), ("1,500", self.US, "us-gaap:NonvotingCommonStockMember"),
+                         ("500", self.US, "us-gaap:CommonClassBMember"))
+        assert d.by_class == {"A": 2_000.0, "": 1_500.0, "B": 500.0}
+
+    def test_the_total_is_of_the_ordinary_classes_not_of_the_preferred(self):
+        d = self._counts(("700", self.US, "us-gaap:CommonClassAMember"), ("300", self.US, "us-gaap:CommonClassBMember"),
+                         ("1,000", self.US, "us-gaap:CommonStockMember"), ("50", self.US, "us-gaap:SeriesAPreferredStockMember"))
+        assert d.by_class == {"A": 700.0, "B": 300.0, "SeriesAPreferredStock": 50.0}
+
+    def test_a_preferred_class_on_the_equity_axis_is_not_the_common_share(self):
+        d = self._counts(("416,270,745", None, None), ("138,756,915", "ifrs-full:ComponentsOfEquityAxis", "mtl:PreferredSharesMember"))
+        assert d.by_class == {"": 416_270_745.0, "PreferredShares": 138_756_915.0}
+
+    def test_a_cover_of_co_registrants_alone_has_no_count(self):
+        assert self._counts(("200", "dei:LegalEntityAxis", "ctva:EIDPMember")) is None
+
+
 class TestAForeignIssuersCover:
     """A 20-F cover counts the shares themselves (findings item 172). The
     contexts are the ones of the real covers: Vale's 20-F for 2025, Sony's for
