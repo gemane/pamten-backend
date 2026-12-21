@@ -145,17 +145,17 @@ def total_for_13f(detail: "SharesOutstanding | None", holding: dict) -> float | 
 _COUNT_CONCEPTS = ("dei/EntityCommonStockSharesOutstanding", "us-gaap/CommonStockSharesOutstanding")
 
 
-def _concept_series(cik: str, concept: str) -> list[tuple[str, float, str]]:
+def _concept_series(cik: str, concept: str) -> list[tuple]:
     """Every value the issuer reported under one plain tag, as `(period end,
-    count, form)`, most recent reporting period last. Empty when it reported
-    none or the request fails."""
+    count, form, accession number)`, most recent reporting period last. Empty
+    when it reported none or the request fails."""
     try:
         data = sec_client._get(f"{sec_client.COMPANYCONCEPT_URL}/CIK{cik}/{concept}.json")
     except httpx.HTTPError:
         return []
     units = data.get("units") or {}
     vals = units.get("shares") or (next(iter(units.values()), []) if units else [])
-    dated = [(v.get("end") or "", v.get("val"), v.get("form") or "") for v in vals if v.get("val")]
+    dated = [(v.get("end") or "", v.get("val"), v.get("form") or "", v.get("accn") or "") for v in vals if v.get("val")]
     dated.sort(key=lambda d: d[:2])
     return dated
 
@@ -196,11 +196,20 @@ class SharesOverTime:
             held = [d for d in self._series[concept] if floor <= d[0][:10] <= day]
             if not held:
                 continue
-            end, val, form = held[-1]
+            end, val, form = held[-1][:3]
+            if not form.startswith("20-F") and _stopped(self.cik, concept, self._series[concept], before=day):
+                newer = self._cover(day, max(floor, end[:10]))
+                if newer is not None and _ordinary_only(newer):
+                    return newer
             try:
                 return SharesOutstanding(float(val), end[:10], {}, foreign=form.startswith("20-F"))
             except (TypeError, ValueError):
                 continue
+        return self._cover(day, floor)
+
+    def _cover(self, day: str, floor: str) -> "SharesOutstanding | None":
+        """The counts on the cover of the report filed last before ``day``,
+        where they are dated from ``floor`` to that day."""
         report = _newest_report(self.cik, _COVER_FORMS, before=day, read=self._reports)
         if report is None:
             return None
@@ -232,7 +241,7 @@ class SharesOverTime:
             later = [d for d in self._series[concept] if day <= d[0][:10] <= ceiling]
             if not later:
                 continue
-            end, val, form = later[0]
+            end, val, form = later[0][:3]
             try:
                 return SharesOutstanding(float(val), end[:10], {}, foreign=form.startswith("20-F"))
             except (TypeError, ValueError):
@@ -280,11 +289,17 @@ def fetch_shares_outstanding_detail(cik: str, on: str | None = None,
     for concept in _COUNT_CONCEPTS:
         dated = _concept_series(cik, concept)
         if dated:
-            end, val, form = dated[-1]
+            end, val, form = dated[-1][:3]
             if end < _freshness_floor(on):
                 log.info("SEC EDGAR: %s for CIK %s ends %s — stopped, not current; reading the cover",
                          concept, cik, end)
                 continue
+            if not form.startswith("20-F") and _stopped(cik, concept, dated):
+                cover = _shares_outstanding_from_cover(cik, on, f6)
+                if cover is not None and cover.as_of and cover.as_of >= end[:10] and _ordinary_only(cover):
+                    log.info("SEC EDGAR: %s for CIK %s ends %s and the newest report's cover counts as of %s — the cover",
+                             concept, cik, end, cover.as_of)
+                    return cover
             try:
                 detail = SharesOutstanding(float(val), end or None, {})
             except (TypeError, ValueError):
@@ -307,6 +322,60 @@ def _freshness_floor(on: str | None) -> str:
 #: The reports whose cover states the share count. A 20-F's is of the
 #: underlying shares (`SharesOutstanding.underlying`).
 _COVER_FORMS = ("10-Q", "10-K", "20-F")
+
+
+def _newest_accession(cik: str, forms: tuple[str, ...], before: str | None = None) -> str | None:
+    """The accession number of the report `_newest_report` would read, from
+    the filer's record alone — no document is requested."""
+    try:
+        subs = sec_client._submissions(cik)
+    except httpx.HTTPError:
+        return None
+    rec = (subs.get("filings") or {}).get("recent") or {}
+    listed = rec.get("form") or []
+    days = [sec_client._iso_date(d) or "" for d in rec.get("filingDate") or []]
+    idx = next((i for i, f in enumerate(listed)
+                if f in forms and (before is None or (i < len(days) and days[i] and days[i] <= before))), None)
+    return None if idx is None else (rec.get("accessionNumber") or [None] * (idx + 1))[idx]
+
+
+def _stopped(cik: str, concept: str, series: list[tuple], before: str | None = None) -> bool:
+    """Whether the cover of the issuer's newest report has to be asked although
+    a plain tag still has a value young enough (findings item 329).
+
+    The age limit alone says a series has stopped fifteen months late. HMH
+    Holding's balance sheet counted the 1,000 shares of the shell it was until
+    its IPO; the reports since count 12,201,501 Class A and 31,891,652 Class B
+    shares on the cover, per class, which no plain series carries — and a
+    director's 500 shares were half the company. Ethos Technologies' eleven
+    insiders were divided by the 16,647,000 shares of December where Class A
+    is 41,983,603.
+
+    The cover's own plain fact is the `dei` series: where the newest report is
+    among the filings that series has a value from, the cover says nothing
+    else and is not read. The balance-sheet tag is another count — of the
+    quarter's end, and of all classes together where there are several
+    (Alphabet's 12,294,000,000) — so beside it the cover is always asked.
+    A series read without accession numbers cannot be told, and stands.
+
+    Two things stay as they were. A 20-F filer's plain value: its cover counts
+    the underlying shares and answers other questions (`underlying`). And a
+    cover one of whose classes is no ordinary share (`_ordinary_only`):
+    BlackRock's states its common stock, its exchangeable units and the two
+    together as "fully diluted", and the three added up are twice the company
+    — the plain value is the better total there until such covers are read
+    apart (findings item 330)."""
+    accessions = {d[3] for d in series if len(d) > 3 and d[3]}
+    if not accessions:
+        return False
+    newest = _newest_accession(cik, _COVER_FORMS, before)
+    return newest is not None and not (concept.startswith("dei/") and newest in accessions)
+
+
+def _ordinary_only(detail: "SharesOutstanding") -> bool:
+    """Whether every class the cover counts is an ordinary share: lettered, or
+    the unlettered common share (`_class_key`)."""
+    return all(k == "" or (len(k) == 1 and k.isalpha()) for k in detail.by_class)
 
 
 def _newest_report(cik: str, forms: tuple[str, ...], before: str | None = None,

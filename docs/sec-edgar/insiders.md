@@ -117,9 +117,30 @@ The issuer's counts come dated and per class (`SharesOutstanding`,
 `fetch_shares_outstanding_detail`):
 
 - the plain `dei:EntityCommonStockSharesOutstanding` series when its last value is no
-  older than fifteen months before the day of the scrape;
+  older than fifteen months before the day of the scrape AND the issuer's newest report
+  is one of the filings the series has a value from;
 - else the newest 10-Q/10-K cover, whose per-class facts are told apart by their XBRL
-  context (`us-gaap:CommonClassAMember`).
+  context (`us-gaap:CommonClassAMember`) — where it has counts dated no earlier than the
+  plain value;
+- else the plain value: the cover tag's, then the balance sheet's
+  (`us-gaap:CommonStockSharesOutstanding`).
+
+A young value is not a live series (`sec_shares._stopped`, findings item 329). A company
+that goes public, or adds a class, states its counts per class from then on, and no plain
+series carries those: the last plain value stays under fifteen months old for a year. HMH
+Holding's was the 1,000 shares of the shell before its IPO (cover: 12,201,501 Class A,
+31,891,652 Class B); Ethos Technologies' eleven insiders were divided by December's
+16,647,000 shares where Class A is 41,983,603. The balance-sheet tag is a different count
+even when it is current — the quarter's end, and all classes together where there are
+several (Alphabet's 12,294,000,000) — so beside it the cover is always asked. The check
+costs no request where the cover tag is live: the filer's record is the scrape's own.
+The count of a past day (`SharesOverTime.at`) asks the same of the report filed last
+before that day.
+
+Two things stay on the plain value: a 20-F filer's count (its cover counts the underlying
+shares, `underlying`), and an issuer whose cover counts a class that is no ordinary share
+(`_ordinary_only`) — BlackRock's states its common stock, its exchangeable units and the
+two together as "fully diluted", three numbers that add up to twice the company.
 
 Only a fact that counts a class of the issuer's own shares is taken from a cover
 (`sec_shares._classes_from`, findings item 329):

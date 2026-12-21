@@ -661,3 +661,133 @@ class TestTheCountAsOfADay:
             assert sec_shares._newest_report("0001920406", ("10-Q", "10-K"), before="2026-11-04")[:2] == ("10-Q", "2026-08-06")
             assert sec_shares._newest_report("0001920406", ("10-Q", "10-K"), before="2026-02-26") is None
         assert text.call_count == 2
+
+
+class TestAStoppedSeriesYieldsToTheNewerCover:
+    """Findings item 329: a plain tag's value can be young enough and still
+    not the count — HMH Holding's balance sheet of March 2026 counted the
+    1,000 shares of the shell before its IPO, the 10-Q of November counts
+    12,201,501 Class A and 31,891,652 Class B shares on its cover."""
+    RECORD = {"filings": {"recent": {"form": ["8-K", "10-Q", "10-Q"], "filingDate": ["2026-11-10", "2026-11-04", "2026-05-06"],
+                                     "accessionNumber": ["0001-26-000009", "0001-26-000007", "0001-26-000003"],
+                                     "primaryDocument": ["k.htm", "q3.htm", "q1.htm"]}}}
+    SHELL = [{"end": "2025-12-31", "val": 1000, "form": "10-Q", "accn": "0001-26-000003"},
+             {"end": "2026-03-31", "val": 1000, "form": "10-Q", "accn": "0001-26-000003"}]
+    LIVE = SHELL + [{"end": "2026-09-30", "val": 44_000_000, "form": "10-Q", "accn": "0001-26-000007"}]
+
+    @staticmethod
+    def _cover(as_of="2026-10-31"):
+        from app.scraper.sec_shares import SharesOutstanding
+        return SharesOutstanding(44_093_153.0, as_of, {"A": 12_201_501.0, "B": 31_891_652.0})
+
+    def _detail(self, dei=(), usgaap=(), cover=None, on="2026-12-21"):
+        from app.scraper import sec_client, sec_shares
+        by_url = {"dei/": {"units": {"shares": list(dei)}}, "us-gaap/": {"units": {"shares": list(usgaap)}}}
+        with patch.object(sec_client, "_get", side_effect=lambda url: next(v for k, v in by_url.items() if k in url)), \
+             patch.object(sec_client, "_submissions", return_value=self.RECORD), \
+             patch.object(sec_shares, "_shares_outstanding_from_cover", return_value=cover) as fromcover:
+            return sec_shares.fetch_shares_outstanding_detail("0002021880", on=on), fromcover.called
+
+    def test_the_balance_sheet_of_the_shell_is_not_todays_count(self):
+        d, asked = self._detail(usgaap=self.SHELL, cover=self._cover())
+        assert asked and d.by_class == {"A": 12_201_501.0, "B": 31_891_652.0} and d.as_of == "2026-10-31"
+
+    def test_a_cover_tag_the_newest_report_no_longer_carries_has_stopped(self):
+        d, asked = self._detail(dei=self.SHELL, cover=self._cover())
+        assert asked and d.total == 44_093_153.0
+
+    def test_the_cover_tag_of_the_newest_report_is_the_cover(self):
+        d, asked = self._detail(dei=self.LIVE, cover=self._cover())
+        assert not asked and (d.total, d.as_of, d.by_class) == (44_000_000.0, "2026-09-30", {})
+
+    def test_beside_the_balance_sheet_tag_the_cover_is_always_asked(self):
+        # Alphabet: the balance sheet's 12,294,000,000 is all classes together, the cover counts each
+        d, asked = self._detail(usgaap=self.LIVE, cover=self._cover())
+        assert asked and d.by_class == {"A": 12_201_501.0, "B": 31_891_652.0}
+
+    def test_a_cover_without_counts_or_an_older_one_leaves_the_value(self):
+        d, asked = self._detail(usgaap=self.SHELL, cover=None)
+        assert asked and d.total == 1000.0
+        d, _ = self._detail(usgaap=self.SHELL, cover=self._cover("2026-03-30"))
+        assert d.total == 1000.0
+        d, _ = self._detail(usgaap=self.SHELL, cover=self._cover("2026-03-31"))      # the same day: the cover, per class
+        assert d.total == 44_093_153.0
+
+    def test_a_cover_with_a_class_that_is_no_ordinary_share_leaves_the_value(self):
+        # BlackRock's cover: common stock, exchangeable units and "fully diluted" — added up, twice the company
+        from app.scraper.sec_shares import SharesOutstanding
+        mixed = SharesOutstanding(324_060_696.0, "2026-10-31", {"": 154_423_421.0, "FullyDilutedShares": 162_030_348.0,
+                                                                "ExchangeableUnits": 7_606_927.0})
+        d, asked = self._detail(usgaap=self.LIVE, cover=mixed)
+        assert asked and (d.total, d.by_class) == (44_000_000.0, {})
+        got, = self._at(["2026-11-16"], usgaap=self.LIVE, covers={"2026-11-04": mixed})
+        assert (got.total, got.by_class) == (44_000_000.0, {})
+
+    def test_a_20f_filers_value_stands(self):
+        annual = [{"end": "2025-12-31", "val": 790_812_316, "form": "20-F", "accn": "0001-26-000003"}]
+        d, asked = self._detail(usgaap=annual, cover=self._cover())
+        assert not asked and d.total == 790_812_316.0 and d.foreign
+        got, = self._at(["2026-11-16"], usgaap=annual)
+        assert got.total == 790_812_316.0 and got.foreign
+
+    def test_a_series_without_accession_numbers_stands(self):
+        bare = [{"end": "2026-03-31", "val": 1000, "form": "10-Q"}]
+        d, asked = self._detail(usgaap=bare, cover=self._cover())
+        assert not asked and d.total == 1000.0
+
+    def test_no_report_no_question(self):
+        import httpx
+        from app.scraper import sec_client, sec_shares
+        series = [("2026-03-31", 1000, "10-Q", "0001-26-000003")]
+        empty = {"filings": {"recent": {"form": ["8-K"], "filingDate": ["2026-11-10"], "accessionNumber": ["x"], "primaryDocument": ["k.htm"]}}}
+        with patch.object(sec_client, "_submissions", return_value=empty):
+            assert not sec_shares._stopped("0002021880", "us-gaap/CommonStockSharesOutstanding", series)
+        with patch.object(sec_client, "_submissions", side_effect=httpx.ConnectError("down")):
+            assert not sec_shares._stopped("0002021880", "us-gaap/CommonStockSharesOutstanding", series)
+
+    # ── the count of a day ───────────────────────────────────────────
+
+    def _at(self, days, dei=(), usgaap=(), covers=None):
+        from app.scraper import sec_client, sec_shares
+        by_url = {"dei/": {"units": {"shares": list(dei)}}, "us-gaap/": {"units": {"shares": list(usgaap)}}}
+        covers = covers or {"2026-11-04": self._cover(), "2026-05-06": None}
+
+        def newest(cik, forms, before=None, read=None):
+            filed = next(d for d in ("2026-11-04", "2026-05-06") if d <= before)
+            return ("10-Q", filed, filed)
+
+        def counts(facts, html):
+            return covers[html]
+        with patch.object(sec_client, "_get", side_effect=lambda url: next(v for k, v in by_url.items() if k in url)), \
+             patch.object(sec_client, "_submissions", return_value=self.RECORD), \
+             patch.object(sec_shares, "_newest_report", side_effect=newest), \
+             patch.object(sec_shares, "cover_facts", side_effect=lambda html: {}), \
+             patch.object(sec_shares, "cover_counts", side_effect=counts):
+            over = sec_shares.SharesOverTime("0002021880")
+            return [over.at(day) for day in days]
+
+    def test_the_count_of_a_day_is_the_covers_once_the_report_is_filed(self):
+        before, after = self._at(["2026-11-03", "2026-11-16"], dei=self.SHELL)
+        assert (before.total, before.as_of) == (1000.0, "2026-03-31")          # the report of May carried the tag
+        assert after.by_class == {"A": 12_201_501.0, "B": 31_891_652.0} and after.as_of == "2026-10-31"
+
+    def test_a_days_cover_is_never_dated_before_the_value_it_replaces(self):
+        got, = self._at(["2026-11-16"], usgaap=self.SHELL, covers={"2026-11-04": self._cover("2026-03-30")})
+        assert got.total == 1000.0
+
+    def test_a_live_cover_tag_reads_no_document(self):
+        from app.scraper import sec_client, sec_shares
+        with patch.object(sec_client, "_get", return_value={"units": {"shares": self.LIVE}}), \
+             patch.object(sec_client, "_submissions", return_value=self.RECORD), \
+             patch.object(sec_shares, "_newest_report") as newest:
+            assert sec_shares.SharesOverTime("0002021880").at("2026-11-16").total == 44_000_000.0
+        assert not newest.called
+
+    def test_the_report_asked_about_is_the_one_of_the_day(self):
+        # in June the newest report was May's, which carried the tag: nothing to read
+        from app.scraper import sec_client, sec_shares
+        with patch.object(sec_client, "_get", return_value={"units": {"shares": self.SHELL}}), \
+             patch.object(sec_client, "_submissions", return_value=self.RECORD), \
+             patch.object(sec_shares, "_newest_report") as newest:
+            assert sec_shares.SharesOverTime("0002021880").at("2026-06-01").total == 1000.0
+        assert not newest.called
