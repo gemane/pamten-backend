@@ -1948,7 +1948,8 @@ def _statements_since(cik: str, day: str, submissions: dict | None) -> list[dict
     lists the filings a company is the subject of beside its own — when its
     recent list reaches back to `day`; else from the feed (a bank's thousand
     newest filings span a few days). The issuer's own filings about others
-    (its CIK opens the accession) are left out."""
+    (its CIK opens the accession) are left out, the statements about it that
+    its own filer account submitted are not (`sec_13dg._own_account_statements`)."""
     from app.scraper import sec_13dg, sec_client, sec_holdings
     recent = ((submissions or {}).get("filings") or {}).get("recent") or {}
     dates = [str(d)[:10] for d in recent.get("filingDate") or []]
@@ -1956,8 +1957,13 @@ def _statements_since(cik: str, day: str, submissions: dict | None) -> list[dict
         own = sec_client._cik10(cik)
         rows = [{"index_url": sec_client._filing_index_url(cik, a), "form_type": form, "file_date": d, "accession": a}
                 for form, d, a in zip(recent.get("form") or [], dates, recent.get("accessionNumber") or [])
-                if d > day and any(form.startswith(p) for p in sec_holdings._HOLDING_FORMS)
-                and a.replace("-", "")[:10] != own]
+                if d > day and any(form.startswith(p) for p in sec_holdings._HOLDING_FORMS)]
+        # … except a statement about the issuer that went in through its own
+        # filer account, which the index tells apart — asked only when the
+        # list has such a filing (findings item 327, as the feed does)
+        if any(r["accession"].replace("-", "")[:10] == own for r in rows):
+            about = sec_13dg._own_account_statements(own)
+            rows = [r for r in rows if r["accession"].replace("-", "")[:10] != own or r["accession"] in about]
         return sorted(rows, key=lambda r: r["file_date"], reverse=True)
     out = []
     for entry in sec_13dg._ownership_feed_entries(cik):

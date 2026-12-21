@@ -11,6 +11,7 @@ page of the issuer's own filings.
 from unittest.mock import patch
 
 import httpx
+import pytest
 
 from app.scraper import sec_13dg, sec_13dg_text, sec_client, sec_filer
 
@@ -19,6 +20,16 @@ ZERO_XML = ("https://www.sec.gov/Archives/edgar/data/2057463/"
             "000010290926000394/primary_doc.xml")
 HELD_XML = ("https://www.sec.gov/Archives/edgar/data/2057463/"
             "000010290926000024/primary_doc.xml")
+
+
+@pytest.fixture(autouse=True)
+def _none_of_the_issuers_own_is_about_it():
+    """The index is asked which of the issuer's own-prefixed filings are
+    statements ABOUT it (findings item 327): here none — they are what a bank
+    files about its portfolio — and it is asked once however long the feed."""
+    with patch.object(sec_client, "search", return_value={"hits": {"hits": []}}) as index:
+        yield index
+    assert index.call_count <= 1
 
 
 def _fixture(name: str) -> str:

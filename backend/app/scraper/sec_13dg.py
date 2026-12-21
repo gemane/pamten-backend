@@ -59,6 +59,7 @@ def _ownership_feed_entries(company_cik: str):
     ns = {"a": "http://www.w3.org/2005/Atom"}
     # Normalise company CIK to 10-digit zero-padded form for comparisons
     norm_company_cik = company_cik.zfill(10)
+    own_account: set[str] | None = None     # asked once, on the first entry that needs it
     for page in range(OWNERSHIP_FEED_MAX_PAGES):
         try:
             atom_text = sec_client._get_text(sec_client.BROWSE_URL, {
@@ -117,10 +118,17 @@ def _ownership_feed_entries(company_cik: str):
 
             # Skip filings submitted BY this company (outbound) — filer CIK is the
             # first 10 digits of the accession number (after stripping dashes).
+            # Except a statement ABOUT the company that went in through the
+            # company's own filer account, as a founder's or a family's often
+            # does (findings item 327): the full-text index says which those
+            # are, and it is asked only when the feed has such an entry.
             if accession:
                 filer_cik = accession.replace("-", "")[:10].zfill(10)
                 if filer_cik == norm_company_cik:
-                    continue
+                    if own_account is None:
+                        own_account = _own_account_statements(norm_company_cik)
+                    if accession not in own_account:
+                        continue
 
             yield {
                 "index_url": index_url,
@@ -132,6 +140,44 @@ def _ownership_feed_entries(company_cik: str):
             return          # the last page: the feed has nothing older
     log.info("SEC EDGAR: 13D/G feed for CIK=%s cut at %d pages", company_cik,
              OWNERSHIP_FEED_MAX_PAGES)
+
+
+#: the forms of the full-text index that are Schedule 13D/G statements, in
+#: both eras' names (`sec_writer._STATEMENT_FORMS`)
+_INDEX_FORMS = "SC 13D,SC 13G,SCHEDULE 13D,SCHEDULE 13G"
+
+
+def _own_account_statements(company_cik: str) -> set[str]:
+    """The accession numbers of the 13D/G statements ABOUT a company that were
+    submitted through the company's own filer account — which the feed's
+    cheap test (the accession number starts with the company's CIK) takes for
+    the company's statements about others and drops.
+
+    Norman D. Schwartz's 13D/As on Bio-Rad go in through Bio-Rad's account:
+    0000012208-26-000073 of 2026-12-16 and five more since 2025, none read,
+    while the one his own account filed (0000940805-25-000007) was — the
+    family's group stood dated 2025-10-30 on dev. So do William P. Stiritz's on
+    Post Holdings, Wesley Edens's on New Fortress Energy, William P. Foley's
+    on Cannae, Ernest Garcia III's on Carvana: 111 statements at 39 of the 1,188 of dev's
+    issuers whose index answered, 15 of them with one since 2024 (findings item
+    327, 2026-12-21).
+
+    One request to EDGAR's full-text index, its 100 newest statements with
+    the company as a party; which are about it is `sec_writer._hits_about`'s
+    to say (the subject's file number, item 166) — at the banks none of 750
+    own-account hits was. Older ones than the page are not reached: a bank's
+    page is its own statements about others. An index that does not answer
+    leaves the feed as it was (the request is logged and counted as lost)."""
+    from app.scraper import sec_writer
+    try:
+        res = sec_client.search({"ciks": company_cik, "forms": _INDEX_FORMS, "from": 0})
+    except httpx.HTTPError as exc:
+        log.warning("SEC EDGAR: the index of 13D/G statements of CIK %s did not answer (%s) — the statements "
+                    "about it filed through its own account are not read", company_cik, exc)
+        return set()
+    hits = (res.get("hits") or {}).get("hits") or []
+    about = {(h.get("_source") or {}).get("adsh") for h in sec_writer._hits_about(hits, company_cik)}
+    return {a for a in about if a and a.replace("-", "")[:10].zfill(10) == company_cik}
 
 
 @dataclass

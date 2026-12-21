@@ -283,11 +283,13 @@ def _submissions(*filings):
                                    "accessionNumber": [a for _, _, a in filings]}}}
 
 
-def _since(submissions, feed=(), day="2026-08-21"):
+def _since(submissions, feed=(), day="2026-08-21", own_account=()):
     from app.scraper import sec_13dg
     from app.scraper.sec_writer import _statements_since
-    with patch.object(sec_13dg, "_ownership_feed_entries", return_value=iter(feed)) as asked:
+    with patch.object(sec_13dg, "_ownership_feed_entries", return_value=iter(feed)) as asked, \
+         patch.object(sec_13dg, "_own_account_statements", return_value=set(own_account)) as index:
         out = _statements_since(MINIMED, day, submissions)
+    _since.index_asked = index.call_count
     return out, asked.called
 
 
@@ -304,6 +306,21 @@ def test_the_statements_since_the_table_come_from_the_submissions_already_read()
         ("2026-11-06", "SCHEDULE 13G", "0000315066-26-002944"), ("2026-10-16", "SCHEDULE 13G/A", "0001999371-26-022971")]
     assert out[1]["index_url"].endswith("/2062583/000199937126022971/0001999371-26-022971-index.htm")
     assert not asked
+
+
+def test_a_statement_about_the_issuer_filed_through_its_own_account_is_one_of_them():
+    """Findings item 327: a founder's 13D/A often goes in through the company's
+    filer account, so the company's CIK opens its accession number — as it
+    opens the company's own statements about others. The index tells them
+    apart, and is asked once, only when the list has such a filing."""
+    founder, outbound = "0002062583-26-000009", "0002062583-26-000001"
+    subs = _submissions(("SCHEDULE 13D/A", "2026-11-20", founder), ("SCHEDULE 13G", "2026-09-30", outbound),
+                        ("SCHEDULE 13G/A", "2026-10-16", "0001999371-26-022971"), ("DEF 14A", "2026-08-21", "x"))
+    out, _ = _since(subs, own_account={founder})
+    assert [e["accession"] for e in out] == [founder, "0001999371-26-022971"]
+    assert _since.index_asked == 1
+    out, _ = _since(_submissions(("SCHEDULE 13G/A", "2026-10-16", "0001999371-26-022971"), ("DEF 14A", "2026-08-21", "x")))
+    assert len(out) == 1 and _since.index_asked == 0, "no own-account filing, no request"
 
 
 def test_a_recent_list_that_does_not_reach_the_table_falls_back_to_the_feed():
