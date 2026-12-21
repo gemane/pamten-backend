@@ -1101,12 +1101,23 @@ def _issuer_count_of(detail, title: str | None, lettered: bool, plain: list[dict
     together, where Class A is 104.1 M — and Vanguard's 6.0 % read 4.90 %,
     under the threshold it had reported crossing (findings item 318). Or, of
     several counts, to be in reach of this one alone (`_tells_apart`, item
-    322)."""
+    322).
+
+    An unlettered count beside a Class A is not what "Common Stock" names
+    (findings item 329; `sec_insiders.stake_for` has refused it since
+    Constellation's Class 1): it is one more count a holder's total may agree
+    with, like the others."""
     letter = company_share.class_letter(title)
     if detail is None or detail.foreign or detail.underlying or letter is None:
         return None                      # a 20-F counts shares where the holders may count receipts
     by = {k: v for k, v in (detail.by_class or {}).items() if v}
-    if by.get(letter):
+    # The unlettered count is "the common stock" only where the cover has no
+    # Class A beside it: TPG counts 167,443,419 Class A shares and, without a
+    # letter, its 6,605,963 non-voting ones; Constellation Brands 25,733 of
+    # Class 1; Arxis one convertible share. A holder's "Common Stock" there
+    # is the listed class, which a holder's own total has to say (below).
+    # Astronics counts "Common Stock" and Class B: there the title is the count.
+    if by.get(letter) and (letter or "A" not in by):
         return by[letter]
     if not by and not lettered:
         return detail.total
