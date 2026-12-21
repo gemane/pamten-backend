@@ -268,6 +268,55 @@ class TestAnExitIsNotAZeroPercentHolding:
         assert [(r["investor_name"], r["stake_percent"]) for r in res] == \
                [("Vanguard Capital Management", 7.48)]
 
+    # ── an exit from another class, filed beside the statement (item 325) ──
+
+    def _pair(self, exit_class, held_class, exit_day="2026-01-07", held_day="2026-01-07", **more):
+        """The exit and the 10.84 % statement of one filer, each with its class
+        title and filing day; the exit listed first, as the feed lists it."""
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client, sec_filer
+        atom = self._atom(("0000102909-26-000394", exit_day), ("0000102909-26-000024", held_day))
+
+        def titled(name, title):
+            return _fixture(name).replace("<securitiesClassTitle>Common Stock",
+                                          f"<securitiesClassTitle>{title}")
+        pages = {self.ZERO_XML: titled("13ga_vanguard_exit.xml", exit_class),
+                 self.HELD_XML: titled("13ga_vanguard_held.xml", held_class)}
+        with patch.object(sec_client, "_get_text", side_effect=_serve(atom, pages)), \
+             patch.object(sec_filer, "fetch_former_names", return_value=[]):
+            return sec_13dg.fetch_ownership_filings("GCI Liberty Inc", "0002057463", **more)
+
+    def test_an_exit_from_another_class_filed_the_same_day_ends_nothing(self):
+        # John C. Malone on Liberty Media, 2026-11-05: 0 % of Series B beside 3.5 % of Series A
+        exits, days = [], []
+        res = self._pair("Series B common stock, par value $0.01 per share",
+                         "Series A common stock, par value $0.01 per share", exits=exits, exit_days=days)
+        assert [(r["stake_percent"], r["until"]) for r in res] == [(10.84, None)]
+        assert exits == [] and days == [], "a holder of the other class has not left"
+
+    def test_the_same_class_filed_the_same_day_is_an_exit(self):
+        # Capital International on Astronics: a 13G and its exit amendment of one day
+        exits = []
+        res = self._pair("Common Stock", "Common Stock, par value $0.01 per share", exits=exits)
+        assert res[0]["until"] == "2026-03-13" and len(exits) == 1
+
+    def test_another_wording_on_a_later_day_is_an_exit(self):
+        # Steadfast on Strive: the 13G says Class B, the exit amendment months later Class A —
+        # one schedule across a merger; and "Common Stock" for "Class A Common Stock" at 21 issuers
+        res = self._pair("Class A Common Stock", "Class B Common Stock", exit_day="2026-03-26")
+        assert res[0]["until"] == "2026-03-13"
+
+    def test_an_unnamed_class_tells_nothing_apart(self):
+        assert self._pair("", "Series A common stock")[0]["until"] == "2026-03-13"
+
+    def test_a_later_exit_still_ends_a_holding_an_exit_beside_it_did_not(self):
+        from app.scraper.sec_13dg import _Exit, _another_schedule
+        beside = _Exit(day="2026-11-04", filed="2026-11-05", share_class="Series B common stock", names=("John C. Malone",))
+        later = _Exit(day="2027-02-01", filed="2027-02-03", share_class="Series A common stock", names=("John C. Malone",))
+        assert _another_schedule(beside, "Series A common stock", "2026-11-05") is True
+        assert _another_schedule(later, "Series A common stock", "2026-11-05") is False
+        assert _another_schedule(beside, "Series B Common Stock, par value $0.01", "2026-11-05") is False
+
     def test_a_live_holding_carries_no_until(self):
         from unittest.mock import patch
         from app.scraper import sec_13dg, sec_client, sec_filer
