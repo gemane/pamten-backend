@@ -203,6 +203,16 @@ a file to point at.
       filed instead — the registration statement, the incorporation filing — read it
       only until the first regular one exists, and date it by its own filing.
 
+- [ ] **"Young enough" does not mean "still reported".** An age limit tells that a series
+      has stopped only once the limit has passed. A company that goes public or adds a
+      share class stops reporting one plain count and starts counting per class on the
+      cover; its last plain value is then served for fifteen more months. HMH Holding's
+      was the 1,000 shares of the shell before its IPO, so 500 shares would have been half
+      the company; Ethos Technologies' eleven insiders read two and a half times too high
+      (findings item 329). Where the source names the filing each value came from, ask
+      whether the newest filing is among them — a stopped series is known the day its
+      successor is filed, at no request.
+
 ## Time travel
 
 - [ ] **Make it work for time travel.** The graph and the panel can be shown *as of*
