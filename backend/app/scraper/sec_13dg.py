@@ -830,6 +830,17 @@ def _class_key(title: str | None) -> str:
     Citadel's "Common Stock, par value $0.001 per share", BlackRock's "Common
     Stock". Read as two classes, Weiss's newer total never reached the other
     two — on dev 373 keys stood for 236 classes.
+
+    So are the words for the shares themselves (findings item 324): "Common
+    Shares" is "Common Stock", "Ordinary Shares" the same in a foreign
+    issuer's words, and a lettered class is its letter — BlackRock covers
+    "Class A Stock" where every other holder writes "Class A Common Stock",
+    one writes "Class A Ordinary Shares", "Common Stock, Class B" or a bare
+    "Class A". On dev such a statement stood alone at 139 of 1,200 issuers:
+    it gave its total to nobody, took nobody's and bore no other holder out
+    (Amplitude: BlackRock's 7.6 % against the count of May where FMR's stood
+    against August's). What names another security stays in the key — a
+    second letter, "preferred", "series", "units", "depositary".
     """
     t = (title or "").lower()
     t = re.split(r"\s+and\s+american\s+depositary", t)[0]
@@ -837,8 +848,17 @@ def _class_key(title: str | None) -> str:
     t = _PAR_VALUE_AFTER.sub(" ", t)
     t = _PAR_VALUE_BEFORE.sub(" ", t)
     t = _PAR_VALUE_WORDS.sub(" ", t)
-    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+    key = " ".join(_SHARE_WORDS.get(w, w) for w in re.sub(r"[^a-z0-9]+", " ", t).split())
+    lettered = _LETTERED_CLASS.search(key)
+    if lettered and set(key.replace(lettered.group(0), " ").split()) <= {"common", "stock"}:
+        return f"class {lettered.group(1)} stock"
+    return key
 
+
+#: The words a cover uses for the shares themselves, read as one (`_class_key`).
+_SHARE_WORDS = {"share": "stock", "shares": "stock", "stocks": "stock", "ordinary": "common"}
+#: … and the letter (or number) of a lettered class: "class a", "class 1".
+_LETTERED_CLASS = re.compile(r"\bclass ([a-z]|\d+)\b")
 
 #: A newer total this far from the old one is not the same shares any more —
 #: a split or a reverse split makes an old share count meaningless.

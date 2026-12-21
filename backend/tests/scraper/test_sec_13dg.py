@@ -343,7 +343,7 @@ class TestNewestDenominator:
 
     def test_the_class_key_sees_through_the_wording(self):
         from app.scraper.sec_13dg import _class_key
-        assert _class_key(self.ORD) == _class_key(self.ORD_ADS) == "ordinary shares"
+        assert _class_key(self.ORD) == _class_key(self.ORD_ADS) == "common stock"
         assert _class_key("Common Stock, par value $0.001 per share") == "common stock"
         assert _class_key("Class A Common Stock") != _class_key("Class B Common Stock")
         assert _class_key(None) == ""
@@ -357,13 +357,13 @@ class TestNewestDenominator:
         ("Common Stock, Par Value, $0.01 Per Share", "common stock"),
         ("Common Stock, par value of $0.001 per share", "common stock"),
         ("Common Stock, no par value per share", "common stock"),
-        ("Class A Ordinary Shares, US$0.0001 par value per share", "class a ordinary shares"),
-        ("Class A ordinary shares, par value US$0.0000001 per share", "class a ordinary shares"),
-        ("Ordinary Shares, par value NIS 0.10 per share", "ordinary shares"),
-        ("Ordinary shares, par value Euro 0.20 per share", "ordinary shares"),
-        ("Ordinary Shares, nominal value 25p per share", "ordinary shares"),
-        ("Ordinary shares, nominal value €0.04 per share", "ordinary shares"),
-        ("Common Shares, without par value", "common shares"),
+        ("Class A Ordinary Shares, US$0.0001 par value per share", "class a stock"),
+        ("Class A ordinary shares, par value US$0.0000001 per share", "class a stock"),
+        ("Ordinary Shares, par value NIS 0.10 per share", "common stock"),
+        ("Ordinary shares, par value Euro 0.20 per share", "common stock"),
+        ("Ordinary Shares, nominal value 25p per share", "common stock"),
+        ("Ordinary shares, nominal value €0.04 per share", "common stock"),
+        ("Common Shares, without par value", "common stock"),
     ])
     def test_the_par_value_is_wording_in_either_order(self, title, key):
         from app.scraper.sec_13dg import _class_key
@@ -374,17 +374,54 @@ class TestNewestDenominator:
         ("Class A Common Stock, $0.01 par value per share Class B Common Stock, $0.01 par value per share",
          "class a common stock class b common stock"),
         ("Class A Ordinary Shares, par value US$0.0001 per share Class B Ordinary Shares",
-         "class a ordinary shares class b ordinary shares"),
+         "class a common stock class b common stock"),
         ("Common Stock, par value $0.00001 per share, and Depositary Shares representing Preferred Stock",
-         "common stock and depositary shares representing preferred stock"),
+         "common stock and depositary stock representing preferred stock"),
         # a number that is no par value belongs to the name
         ("8.0% Series A Cumulative Redeemable Preferred Stock", "8 0 series a cumulative redeemable preferred stock"),
-        ("Series 2025 Preferred Shares", "series 2025 preferred shares"),
-        ("Class B Common Stock, par value $1.00 per share", "class b common stock"),
+        ("Series 2025 Preferred Shares", "series 2025 preferred stock"),
+        ("Class B Common Stock, par value $1.00 per share", "class b stock"),
     ])
     def test_what_names_the_class_stays(self, title, key):
         from app.scraper.sec_13dg import _class_key
         assert _class_key(title) == key
+
+    @pytest.mark.parametrize("titles", [
+        # the wordings dev's holders use for one class (findings item 324), each row one class
+        ("Class A Common Stock", "Class A Stock", "Class A", "CLASS A COMMON STOCK", "Common Class A",
+         "Class A Ordinary Shares", "Class A ordinary share", "Class A Common Shares",
+         "Class A Common Stock, par value $0.00001 per share"),
+        ("Class B Common Stock", "Class B Stock", "Common Stock, Class B", "Class B"),
+        ("Common Stock", "Common Shares", "Common Stocks", "Ordinary Shares", "COMMON STOCK"),
+        ("Preferred Stock", "Preferred Shares"),
+        ("Class 1 Common Stock", "Class 1 Stock"),
+    ])
+    def test_the_words_for_the_shares_are_wording(self, titles):
+        from app.scraper.sec_13dg import _class_key
+        assert len({_class_key(t) for t in titles}) == 1, {t: _class_key(t) for t in titles}
+
+    def test_what_names_another_security_keeps_its_own_key(self):
+        from app.scraper.sec_13dg import _class_key
+        titles = ["Common Stock", "Class A Common Stock", "Class B Common Stock", "Class A Preferred Stock",
+                  "Preferred Stock", "Series A Preferred Stock", "Class A Units", "Class A-1 Common Stock",
+                  "American Depositary Shares", "Class A Common Stock and Class B Common Stock",
+                  "Class 2 Common Stock", "Warrants to purchase Class A Common Stock"]
+        assert len({_class_key(t) for t in titles}) == len(titles), {t: _class_key(t) for t in titles}
+
+    def test_a_total_reaches_the_holder_who_words_the_class_alone(self):
+        # Amplitude (findings item 324): BlackRock covers "Class A Stock", FMR "CLASS A COMMON
+        # STOCK" — one class, so the total FMR's newer statement writes is BlackRock's too
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        blackrock = {"investor_name": "BlackRock, Inc.", "investor_cik": "0002012383", "file_date": "2026-07-27",
+                     "stake_percent": 7.6, "voting_power_pct": None, "shares": 7935962,
+                     "shares_outstanding": 104420553, "share_class": "Class A Stock", "until": None}
+        fmr = {"investor_name": "FMR LLC", "investor_cik": "0000315066", "file_date": "2026-08-06",
+               "stake_percent": 5.9, "voting_power_pct": None, "shares": 5979436, "total_stated": True,
+               "shares_outstanding": 101261624, "share_class": "CLASS A COMMON STOCK", "until": None}
+        _restate_against_newest_denominator([blackrock, fmr])
+        assert blackrock["denominator_date"] == "2026-08-06" and blackrock["shares_outstanding"] == 101261624
+        assert blackrock["filed_stake_percent"] == 7.6 and blackrock["stake_percent"] == pytest.approx(7.837, abs=0.001)
+        assert fmr["denominator_date"] is None
 
     def test_a_total_reaches_every_spelling_of_its_class(self):
         # Semler Scientific (findings item 242): Weiss's 13G of February 2026 wrote the par
