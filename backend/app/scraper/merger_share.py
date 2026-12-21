@@ -142,7 +142,7 @@ def _target_entries(target_cik: str) -> dict[str, list[dict]] | None:
     hits: list[dict] = []
     try:
         while len(hits) < INDEX_SCAN:
-            res = sec_client._get(sec_client.SEARCH_URL, {"ciks": own, "forms": sec_writer._STATEMENT_FORMS, "from": len(hits)})
+            res = sec_client.search({"ciks": own, "forms": sec_writer._STATEMENT_FORMS, "from": len(hits)})
             page = (res.get("hits") or {}).get("hits") or []
             hits += page
             if not page or len(hits) >= (((res.get("hits") or {}).get("total") or {}).get("value") or 0):

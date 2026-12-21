@@ -147,6 +147,21 @@ def test_an_index_that_does_not_answer_is_not_nobody_filed():
         assert sec_writer._statement_filers(NEWMARK) is None
 
 
+def test_an_error_sent_as_an_answer_is_not_nobody_filed():
+    # findings item 320: the index's gateway answers 200 with its own error and no hits —
+    # read as an empty list, the table pass was told "asked, nobody filed" and did not ask again
+    error = {"errorType": "ConnectionError", "errorMessage": "getaddrinfo EBUSY vpc-efts.es.amazonaws.com"}
+    with patch.object(sec_client, "_get", return_value=error), patch("time.sleep"):
+        assert sec_writer._statement_filers(NEWMARK) is None
+
+
+def test_a_search_that_timed_out_is_not_nobody_filed():
+    partial = {"timed_out": True, "_shards": {"total": 50, "successful": 50, "skipped": 0, "failed": 0},
+               "hits": {"total": {"value": 0}, "hits": []}}
+    with patch.object(sec_client, "_get", return_value=partial), patch("time.sleep"):
+        assert sec_writer._statement_filers(NEWMARK) is None
+
+
 def test_a_hit_without_a_date_or_an_accession_is_passed_over():
     bad = {"_source": {"form": "SC 13G", "ciks": [NEWMARK, "0000000007"], "display_names": ["x", "y"]}}
     got, _ = _filers(_page([bad, _hit("2025-10-06", "SC 13G", "0000000008", "Good", "a-8")]))

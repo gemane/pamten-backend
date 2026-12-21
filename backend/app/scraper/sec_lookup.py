@@ -981,7 +981,7 @@ def search_company(name: str) -> dict | None:
     log.info("SEC EDGAR: browse-edgar miss for %r, falling back to EFTS full-text search", name)
     for forms in ("10-K", "DEF 14A"):
         try:
-            data = sec_client._get(sec_client.SEARCH_URL, {"q": f'"{name}"', "forms": forms})
+            data = sec_client.search({"q": f'"{name}"', "forms": forms})
             hits = data.get("hits", {}).get("hits", [])
             if not hits:
                 continue
