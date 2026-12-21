@@ -159,6 +159,19 @@ a file to point at.
       Mobility since 2019. Found by comparing each open group's date with EDGAR's index
       of the issuer's filers, not by any test (findings item 307, 2026-12-21).
 
+- [ ] **An ending is matched to what ended, not only to who reported it.** The reader
+      ended a filer's statement with the filer's newer "no position" — keyed by the
+      filer. A filer with two classes files two schedules the same day: John C. Malone's
+      0 % of Liberty Media's Series B ended his 3.5 % of Series A, on the day before
+      both were filed. The obvious key, the class title, is wrong the other way: an
+      exit amendment words the class otherwise than the statement it ends at 21 of 161
+      multi-class issuers on dev (23 statements), and a strict match would have left
+      those open.
+      What separates the two is time: a statement is never ended by an exit filed the
+      same day about other shares. Scan the real feeds for the rule you are about to
+      write before writing it — the first rule thought of here failed that scan
+      (findings item 325, 2026-12-21).
+
 ## As of a day
 
 - [ ] **A list is not a start date.** A document that lists holdings *as of* a date (an

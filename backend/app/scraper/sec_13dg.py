@@ -519,6 +519,34 @@ def _listed_surname_first_only(name: str) -> bool:
     return sec_names.lists_exactly(" ".join([words[-1], *words[:-1]])) is False
 
 
+@dataclass(frozen=True)
+class _Exit:
+    """A statement that reports no position: the day the position ended (its
+    date of event, else its filing day), and what tells whose and which."""
+    day: str
+    filed: str
+    share_class: str | None
+    names: tuple
+
+
+def _another_schedule(exit_: _Exit, share_class: str | None, file_date) -> bool:
+    """Whether an exit and a statement of the same filer are two schedules
+    side by side, not one position that ended: filed the same day, each
+    naming a class, and not the same one.
+
+    John C. Malone filed two 13D/As on Liberty Media on 2026-11-05: 3.5 % of
+    the Series A common stock and 0 % of the Series B. An exit was matched
+    by the filer alone, so the Series B one ended his Series A holding on the
+    day before (findings item 325). The class alone cannot decide — an exit
+    amendment often words the class otherwise than the statement it ends
+    ("Common Stock" for "Class A Common Stock" at 21 of 161 issuers with
+    several classes; Steadfast's exit from Strive says Class A where its 13G
+    said Class B, one schedule across a merger) — but a statement is never
+    ended by an exit of the very day it was filed on about other shares."""
+    mine, theirs = _class_key(share_class), _class_key(exit_.share_class)
+    return bool(mine and theirs and mine != theirs and str(file_date)[:10] == exit_.filed)
+
+
 def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | None, until: str | None) -> dict:
     """One holder of the issuer, as `fetch_ownership_filings` returns it."""
     name, name_basis = _shown_name_and_basis(inv, st)
@@ -660,7 +688,7 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     # Group's January-2026 realignment put eighteen of those in the graph at once:
     # its 13G/As report 0 for every power row because the holdings moved to
     # subsidiaries that now file separately. Newest zero wins (feed order).
-    closed_since: dict[str, str] = {}
+    closed_since: dict[str, list[_Exit]] = {}
 
     # One statement, newest wins (findings item 93). A passive schedule names
     # every reporting person of the SAME shares — Berkshire's 13G/As on Sirius
@@ -762,7 +790,9 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
             # is read before it, so the last one assigned is the oldest: the
             # day the position actually ended (the cover's date of event when
             # it states one), not a later repetition of the exit.
-            closed_since[inv["investor_cik"]] = st.event_date or inv["file_date"]
+            closed_since.setdefault(inv["investor_cik"], []).append(_Exit(
+                day=st.event_date or inv["file_date"], filed=str(inv["file_date"])[:10],
+                share_class=st.share_class, names=tuple(st.names or [inv["investor_name"]])))
             if exits is not None:
                 exits.extend(st.names or [inv["investor_name"]])
             if exit_days is not None:
@@ -781,7 +811,20 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
             stated_by.extend(sec_13dg_text._co_filer_names(st.names, inv["investor_name"]))
         # A newer exit of the same statement filed under another member's CIK
         # closes this one; the oldest such exit is the last one recorded.
-        until = closed_since.get(inv["investor_cik"])
+        mine = closed_since.get(inv["investor_cik"]) or []
+        beside_it = [e for e in mine if _another_schedule(e, st.share_class, inv["file_date"])]
+        until = next((e.day for e in reversed(mine) if e not in beside_it), None)
+        if beside_it and until is None:
+            # still a holder: the exit was from another class, so the callers
+            # that leave an exited holder out (`exits`, `exit_days`) do not
+            # hear of it either
+            gone = {n for e in beside_it for n in e.names}
+            for heard in (exits, exit_days):
+                if heard is not None:
+                    heard[:] = [x for x in heard if (x[0] if isinstance(x, tuple) else x) not in gone]
+            log.info("SEC EDGAR: %r's exit of %s is from %r, filed the same day as its %s statement on %r — "
+                     "another schedule, the holding stays open (findings item 325)",
+                     inv["investor_name"], beside_it[0].filed, beside_it[0].share_class, st.pct, st.share_class)
         if until is None:
             until = next((d for n, d in reversed(group_closed)
                           if sec_13dg_text._named_in(inv["investor_name"], n)), None)
