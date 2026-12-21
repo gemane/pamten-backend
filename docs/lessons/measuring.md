@@ -278,6 +278,17 @@ a file to point at.
       the rule and never given it — a "0.3 %" holder made Amplitude's two classes
       together the total of its Class A, and a 6.0 % holder 4.90 % (findings item 318).
       Grep for the comparison, not for the function the rule was added to.
+      **And size the bound by the question asked, not by the first one it answered.**
+      "Which total is this?" needs a holder whose numbers pin one down to a tenth. "Which
+      of the issuer's three counts is this?" needs less: one count in reach and the
+      others a measure away. Vanguard's "6.0 %" of Amplitude allows 96 M to 114 M — no
+      total, but only Class A's 104.1 M of the counts 104.1, 23.4 and 127.5 M. Held to
+      the stricter bound, the count was taken only where an exact holder happened to be
+      read alongside: the issuer's whole feed had one, the table pass's six statements
+      had none, and one statement was stored at 6.004 % by the one reading and at 6.0 %
+      by the other (findings item 322). A rule whose answer depends on what else was
+      read in the same call gives two answers for one document; replay it on the
+      smallest set a caller reads, not only on the whole.
 
 - [ ] **A check that fires only on an impossible result misses every wrong result that is
       possible.**
