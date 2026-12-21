@@ -121,6 +121,22 @@ The issuer's counts come dated and per class (`SharesOutstanding`,
 - else the newest 10-Q/10-K cover, whose per-class facts are told apart by their XBRL
   context (`us-gaap:CommonClassAMember`).
 
+Only a fact that counts a class of the issuer's own shares is taken from a cover
+(`sec_shares._classes_from`, findings item 329):
+
+- A fact on another axis and on no class axis is somebody else's number: the shares of a
+  co-registrant (`dei:LegalEntityAxis`, `srt:ConsolidatedEntitiesAxis` — Lamar Media's 100
+  shares on Lamar Advertising's cover, the three utilities on PPL's), or the count repeated
+  as a subsequent event (Service Corporation).
+- The class axes are `StatementClassOfStockAxis`, IFRS's `ClassesOfShareCapitalAxis` and
+  `ClassesOfOrdinarySharesAxis`, and the equity-components axes some filers use for the
+  same thing.
+- The total stated beside its classes is no class. ZKH's cover states Class A, Class B and
+  their sum as `us-gaap:CommonStockMember`; Baozun states the sum on the equity-components
+  axis, Amer Sports without any. An unlettered count equal to the other ordinary classes
+  together is left out; one that is not (Constellation Brands' Class 1, TPG's non-voting
+  shares) is a class.
+
 What goes on the edge: the class with the largest percentage (`share_class`), the count
 of that class (`shares_outstanding`) and the cover's date (`denominator_date`).
 

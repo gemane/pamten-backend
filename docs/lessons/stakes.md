@@ -244,6 +244,16 @@ a file to point at.
       (the free float) is the other way round: computed after every holder known, confirmed or
       not. Replay a change to a sum over every company of the dev database, old against new.
 
+- [ ] **A tagged number is the one you want only on the axes you expect.** The cover's
+      share-count tag is one concept, and a filer puts every share count it has under it:
+      its classes, their sum, a co-registrant subsidiary's shares, the same count once more
+      as a subsequent event. Read without looking at the axis, Lamar Advertising had a
+      third class of 100 shares (its subsidiary's), PPL 126 M shares too many and ZKH,
+      Baozun and eight more 20-F filers twice their size (findings item 329). Take a fact
+      for what its context says it is — and scan every document on hand for the axes and
+      members that occur before deciding which ones mean what: of 1,153 covers, 23 read
+      differently.
+
 - [ ] **A derived field follows the figure the edge states, not the one it was read
       beside.** A voting group's edge states the bloc's voting power and no stake, but
       its `ownership_type` came from the filer's own percentage: 106 of 180 group edges
