@@ -10,6 +10,7 @@ from app.database import db
 from app.db.arcadedb import run_sql
 from app.db.anchors import label_or_entity
 from app.roles import canonical_role
+from app.share_class import same_security_words, without_par_value
 from app.scraper.mapper import legal_form_of, normalize_entity_name, states_legal_form
 from app.suppressions import load_keys, is_suppressed, load_suppressed_nodes
 from app.pins import load_pins, apply_pin
@@ -634,7 +635,7 @@ def _attach_corroboration(rel: dict, claims: dict[tuple, list[str]],
 #: "Series A Shares" and "CPOs" are two.
 _CLASS_NOISE = re.compile(
     r"(,?\s*(without|with)\s+(a\s+)?(nominal|par)\s+value[^,;]*)"
-    r"|(,?\s*(\$|usd|eur)?\s*[\d.]+\s*(par\s+value|per\s+share)[^,;]*)"
+    r"|(,?\s*((us)?\$|usd|eur)?\s*[\d.]+\s*(par\s+value|per\s+share)[^,;]*)"
     r"|(,?\s*par\s+value[^,;]*)",
     re.IGNORECASE,
 )
@@ -654,16 +655,34 @@ def _class_key(title: str | None) -> str | None:
     """
     if not title or not title.strip():
         return None
-    key = title
+    key = title.lower()
     key = re.sub(r"\([^)]*\)", " ", key)            # parenthetical glosses: ("A Shares")
-    key = re.sub(r",\s*(which|each)\b.*$", "", key, flags=re.IGNORECASE)  # trailing prose
-    key = _CLASS_NOISE.sub("", key)
+    key = re.sub(r",\s*(which|each)\b.*$", "", key)  # trailing prose
+    # The par value: this function's own patterns, which cut a tail up to the
+    # next comma, then the 13D/G reader's for what they leave (findings item
+    # 326) — "no" of "Common Stock, no par value" and "nominal value 25p per
+    # share" of a British title stood as a second security of the list, at 22
+    # companies on dev with one class in two sums.
+    key = re.sub(r"\b(?:without|no)\s+(?:par|nominal)\s+value\b", " ", key)
+    key = without_par_value(_CLASS_NOISE.sub("", key))
+
+    def words(text):
+        return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
+    # The words for the shares themselves are read as the recalculation reads
+    # them (`share_class.same_security_words`): "Common Shares" and "Ordinary
+    # Shares" are "Common Stock", "Class A Stock" is "Class A Common Stock".
+    # Kept apart, one class's holders stood in two sums at 131 companies on
+    # dev, and 44 with one class showed no total at all, as if their
+    # percentages had different denominators.
+    whole = same_security_words(words(key))
+    if _ONE_LETTERED_CLASS.fullmatch(whole):
+        return whole                                 # "Common Stock, Class B": one class, not a list of two
     # A title is often a LIST of securities, and two filers list the same ones
     # in different order with different separators. Compare the set of parts,
     # not the sentence: "Series A Shares; Series B Shares" and "Series A Shares
     # ("A Shares"), Series B Shares ("B Shares")" name one denominator.
-    parts = re.split(r"[;,]|\band\b", key, flags=re.IGNORECASE)
-    cleaned = sorted({re.sub(r"[^a-z0-9]+", " ", p.lower()).strip() for p in parts} - {""})
+    parts = re.split(r"[;,]|\band\b", key)
+    cleaned = sorted({same_security_words(words(p)) for p in parts} - {""})
     return " | ".join(cleaned) or None
 
 
@@ -812,6 +831,9 @@ def _counted_in_another(owners: list[dict]) -> set[int]:
     """The positions of the owners whose stake is counted in another listed
     owner's (`_looked_through`, third rule)."""
     return set(_counted_inside(owners))
+
+#: A whole title that names one lettered class and nothing else.
+_ONE_LETTERED_CLASS = re.compile(r"class ([a-z]|\d+) stock")
 
 
 def _counted_inside(owners: list[dict]) -> dict[int, int]:

@@ -224,6 +224,49 @@ class TestShareClassIdentity:
             "Certificados de Participacion Ordinarios (CPOs)")
         assert _class_key("Common Stock") != _class_key("Global Depositary Shares")
 
+    @pytest.mark.parametrize("one, other", [
+        ("Common Stock", "Common Shares"),
+        ("Common Stock", "Ordinary Shares, nominal value 25p per share"),
+        ("Common Stock", "Common Stocks"),
+        ("Class A Common Stock", "Class A Stock"),                     # BlackRock's wording
+        ("Class A Common Stock", "Class A Ordinary Shares"),
+        ("Class A Common Stock", "Class A"),
+        ("Class B Stock", "Common Stock, Class B"),
+        ("Series A Shares; Common Shares", "Common Stock and Series A Stock"),
+        # the par value in the forms this key left a word of: "no", "us", "nominal value 25p per share"
+        ("Common Stock", "Common Stock, no par value"),
+        ("Common Shares", "Common Shares, without par value"),
+        ("Class A Ordinary Shares", "Class A Ordinary Shares, US$0.0001 par value per share"),
+        ("Class A Ordinary Shares", "Class A ordinary shares, par value of US$0.00001 per share"),
+        ("Ordinary Shares", "Ordinary Shares, EUR 0.05 par value per share"),
+        ("Ordinary Shares", "Ordinary Shares, nominal value 0.025 euros per share"),
+        ("Common Stock", "Common Stock, par value $0.001 per shares"),
+        ("Class A Common Stock", "Class A common stock, $0.0001 per share"),
+    ])
+    def test_the_words_for_the_shares_do_not_make_a_new_class(self, one, other):
+        # findings item 326: one class's holders stood in two sums at 131 companies on dev
+        assert _class_key(one) == _class_key(other)
+
+    @pytest.mark.parametrize("one, other", [
+        ("Class A Common Stock", "Class B Common Stock"),
+        ("Class A Common Stock", "Common Stock"),
+        ("Class A Common Stock", "Class V-1 Common Stock"),
+        ("Common Stock", "Preferred Stock"),
+        ("Common Stock", "Series A Common Stock"),
+        ("Class A Common Stock", "Class A Preferred Stock"),
+        ("Ordinary Shares", "American Depositary Shares"),
+        ("Common Stock", "Common Units"),
+    ])
+    def test_what_names_another_security_keeps_its_key(self, one, other):
+        assert _class_key(one) != _class_key(other)
+
+    def test_the_key_is_the_recalculations_for_the_same_title(self):
+        # one rule (`share_class.same_security_words`), two readers: they once disagreed
+        from app.scraper.sec_13dg import _class_key as restated
+        for title in ("Common Shares", "Class A Stock", "Class A Ordinary Shares", "Common Stock, Class B",
+                      "Ordinary Shares", "Class V-1 Common Stock", "Series A Preferred Stock"):
+            assert _class_key(title) == restated(title), title
+
     def test_an_unstated_class_is_none(self):
         assert _class_key(None) is None
         assert _class_key("   ") is None
@@ -236,6 +279,18 @@ class TestClassAwareSummary:
         assert s["disclosed_pct"] == 12.0
         assert s["free_float_pct"] == 88.0
         assert s["multi_class"] is False
+
+    def test_one_class_in_two_wordings_has_a_total(self):
+        # item 326: "Common Shares" beside "Common Stock" read as two securities — no total, no free float
+        s = _ownership_summary([_owner(7.0, "Common Stock"), _owner(5.0, "Common Shares"),
+                                _owner(6.0, "Ordinary Shares")])
+        assert s["multi_class"] is False
+        assert (s["disclosed_pct"], s["free_float_pct"]) == (18.0, 82.0)
+
+    def test_a_lettered_class_in_two_wordings_is_one_sum(self):
+        s = _ownership_summary([_owner(60.0, "Class A Common Stock"), _owner(45.0, "Class A Stock"),
+                                _owner(3.0, "Class B Common Stock")])
+        assert s["multi_class"] is True and s["exceeds_100"] is True and s["exceeds_pct"] == 105.0
 
     def test_unnamed_classes_do_not_trigger_a_split(self):
         # Every pre-2024 filing lacks a class title; those can't contradict
