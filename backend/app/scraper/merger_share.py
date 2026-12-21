@@ -211,6 +211,7 @@ def eligible(edge: dict, mergers: list[dict]) -> dict | None:
     if edge.get("until") or edge.get("stale") or not _STATEMENT.search(str(edge.get("filing_type") or "")):
         return None
     if (edge.get("held_shares") is not None or edge.get("stake_is_upper_bound") or edge.get("security_kind")
+            or edge.get("count_contradicts_percent")       # no figure to estimate from (item 289)
             or edge.get("company_percent") is not None):
         return None
     statement, total_day = _day(edge.get("event_date")) or _day(edge.get("source_date")), _day(edge.get("denominator_date"))
@@ -232,7 +233,7 @@ def mark_issuer(owned_id: str, cik: str, deals: list[str] | None, dry_run: bool 
                if m and m["kind"] == share_deals.SHARE_MERGER and m.get("other_cik")]
     edges = run_sql(
         "SELECT @rid AS rid, stake_percent, shares_outstanding, denominator_date, event_date, source_date, filing_type, "
-        "until, stale, held_shares, stake_is_upper_bound, security_kind, company_percent, "
+        "until, stale, held_shares, stake_is_upper_bound, count_contradicts_percent, security_kind, company_percent, "
         f"@out.sec_cik AS holder_cik, @out.id AS holder_id, @out.name AS holder_name, {', '.join(PROPS)} "
         "FROM OWNS WHERE @in.id = :i AND source_id = 'sec-edgar'", {"i": owned_id})
     counts = counts or sec_shares.SharesOverTime(sec_client._cik10(cik))

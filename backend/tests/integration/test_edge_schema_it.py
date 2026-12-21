@@ -52,6 +52,7 @@ _SAMPLE = {
     "merger_day": "2026-05-28", "merger_source_url": "https://sec.example.test/amwd-13g",
     "held_shares": 16852372, "held_percent": 31.4516, "filed_stake_percent": 39.9, "security_kind": "preferred",
     "stake_is_upper_bound": True,
+    "count_contradicts_percent": True,
     "validation_sources": "FULLY_CORROBORATED", "validation_documents": "ACCOUNTS_FILING",
     "role": "CEO", "relation": "group_member",
     "until_source_url": "https://sec.example.test/8k-item-502",

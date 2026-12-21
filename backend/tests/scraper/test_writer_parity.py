@@ -195,6 +195,9 @@ def test_claim_props_knows_every_fact_a_claim_should_record():
         # the cover's word about the ISSUER's security, kept as evidence for
         # the issuer node's `cusip` — not a fact of this holding (findings item 178)
         "cover_cusip",
+        # our verdict on the statement's two numbers, by the ISSUER's count and a
+        # second holder — the claim records the numbers as filed (item 289)
+        "count_contradicts_percent",
     }
     missing = factual - claim_fields
     assert not missing, (f"claim_props lacks {sorted(missing)} — a claim that "

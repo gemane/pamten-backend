@@ -76,6 +76,8 @@ ANSWER_FIELDS: tuple = (
     "security_kind",
     # that answer's percent is a ceiling (item 291): the statement's word about its number
     "stake_is_upper_bound",
+    # that answer's count contradicts its percent (item 289): a verdict on its numbers
+    "count_contradicts_percent",
     "until", "until_reason",
     "source_id", "credibility_score", "source_url", "source_date",
     "filing_type",

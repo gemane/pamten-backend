@@ -852,6 +852,16 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
   a holder is shown "< 5 %", is under the 5 % line for every rule that asks, and is in no
   figure of the ownership summary, which counts them in `upper_bound_owners`
   ([13dg.md](sec-edgar/13dg.md#a-percentage-stated-as-a-ceiling)).
+- **`count_contradicts_percent`** — the statement's share count and its percentage cannot
+  both be true: together they give the class a hundred times the shares its issuer counted
+  at the time, or a hundredth, and another holder's numbers bear the issuer's count out. A
+  slip of the filer's, and the filing does not say in which of the two numbers, so both
+  stay as filed. True or unset; a verdict on one statement and its count — every later SEC
+  write of the same two keeps it, the next statement gets its own. On the holding only.
+  Such a holder is shown dimmed with the word "numbers disagree", gets no share of the
+  whole company and no merger estimate, and is in no figure of the ownership summary,
+  which counts them in `contradicted_owners`
+  ([13dg.md](sec-edgar/13dg.md#a-count-its-own-percent-contradicts)).
 - **`event_date`** — the day a 13D/G cover states its numbers as of: the *date of
   event*, not the filing date `source_date`.
 - **`cover_cusip`** — the issuer's CUSIP as THIS 13D/G statement's cover states it: the

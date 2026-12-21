@@ -2598,7 +2598,8 @@ class TestOnlyTheFilerSideDefersToARestatement:
                "file_date": "2009-02-13", "is_individual": False}
         data = {"cik": "0001329099", "name": "Baidu, Inc.", "executives": [], "holdings": [],
                 "ownership_filings": [{**row, "investor_name": "UBS AG", "stake_is_upper_bound": True},
-                                      {**row, "investor_name": "Some Fund", "investor_cik": "0000000010"}]}
+                                      {**row, "investor_name": "Some Fund", "investor_cik": "0000000010",
+                                       "count_contradicts_percent": True}]}
         with patch("app.scraper.runner.get_source_enabled", return_value=True), \
              patch("app.scraper.runner._ensure_source", return_value="sec"), \
              patch("app.scraper.runner.db.get_session", ctx), \
@@ -2610,6 +2611,8 @@ class TestOnlyTheFilerSideDefersToARestatement:
              patch("app.scraper.sec_writer.close_reported_by_parent", return_value=0):
             run_scrape_sec_edgar("Baidu")
         assert {kw["owner_id"]: kw["stake_is_upper_bound"] for kw in owns} == {"UBS AG": True, "Some Fund": False}
+        # … and the reader's verdict on a count its percent contradicts (item 289)
+        assert {kw["owner_id"]: kw["count_contradicts_percent"] for kw in owns} == {"UBS AG": False, "Some Fund": True}
 
     def test_one_write_for_both_filer_side_runners(self):
         """Every field a filer-side holding carries reaches the writer (item 261:
@@ -2621,7 +2624,7 @@ class TestOnlyTheFilerSideDefersToARestatement:
                    "held_shares": 16_852_372, "held_percent": 37.3761, "filing_type": "13G/A",
                    "event_date": "2026-05-01", "since": "2026-05-01", "since_basis": "amendment",
                    "final_report": "2026-05-01", "co_filers": [{"name": "Renesas Electronics Corporation"}],
-                   "stake_is_upper_bound": True}
+                   "stake_is_upper_bound": True, "count_contradicts_percent": True}
         with patch("app.scraper.sec_writer._upsert_owns_sec") as write:
             sec_writer.upsert_filer_holding("rea", "wolf", "sec", holding)
         kw = write.call_args.kwargs

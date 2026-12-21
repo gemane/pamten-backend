@@ -166,6 +166,14 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   marks a holding whose class is one fund of an umbrella trust, preferred shares or debt (`security_kind`); the
   snapshot counts them (`owns_security_kind`: about 50 — preferred 30, fund_series 19, debt 1 on the 12-17 graph)
   and the over-100 check leaves them out. Rebuilds before it have no such count.
+- **A count its own percent contradicts** (findings item 289, since the rebuild after 2026-12-21): the 13D/G
+  reader marks a statement whose count and percent lie a hundred times or more from the issuer's own count of the
+  class, where another holder bears that count out (`count_contradicts_percent`; the log line "… which the issuer's
+  own count of the class contradicts; stored as filed and marked"). The snapshot counts them
+  (`owns_count_contradicts`: 4 expected — Link Co → Kraft Heinz, San Bernardino County Employees → Kayne Anderson
+  BDC, Richard F. Bunch III → TWFG, Ranger Investment Management → Excelerate Energy) and the over-100 check leaves
+  them out. Stakes do not change; Kraft Heinz's total falls
+  by Link Co's 10 %. A holding marked by the replay and written again by the table pass keeps its mark.
 - **A percent stated as a ceiling** (findings item 291, since the rebuild after 2026-12-17): a text cover's
   "Less than 5%" is stored with `stake_is_upper_bound` on the holding, its claim and its history row; the snapshot
   counts them (`owns_upper_bound`: 7 expected on the 12-17 graph — UBS and SAC on Baidu, Columbia Wanger on Cogent

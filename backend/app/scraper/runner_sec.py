@@ -613,6 +613,8 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             co_filers=filing.get("co_filers"),
             # "Less than 5%": the stake is a ceiling (item 291)
             stake_is_upper_bound=bool(filing.get("stake_is_upper_bound")),
+            # the count and the percent cannot both be true (item 289)
+            count_contradicts_percent=bool(filing.get("count_contradicts_percent")),
             owner_label="Person" if is_individual else "Entity",
         )
         _keep_cover_cusip(target_id, filing.get("issuer_cusip"), owner_id=investor_node_id,

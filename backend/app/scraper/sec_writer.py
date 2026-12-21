@@ -412,6 +412,8 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             r.stake_percent    = $stake,
             // "Less than 5 %": this statement's word about its number, or none
             r.stake_is_upper_bound = $bound,
+            // the count against the percent, by the issuer's count: this write's verdict, or none
+            r.count_contradicts_percent = $contra,
             r.ownership_type   = $otype,
             r.voting_power_pct = $vote,
             r.share_class      = $sclass,
@@ -454,6 +456,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         oid=owner_id, nid=owned_id, sid=bag["source_id"], now=bag["last_scraped_at"],
         surl=bag["source_url"], sdate=bag["source_date"], until=bag["until"],
         stake=bag["stake_percent"], bound=bag["stake_is_upper_bound"], otype=bag["ownership_type"],
+        contra=bag["count_contradicts_percent"],
         vote=bag["voting_power_pct"], sclass=bag["share_class"], skind=bag["security_kind"],
         shares=bag["shares"], shtotal=bag["shares_outstanding"], vshares=bag["voting_shares"],
         ddate=bag["denominator_date"], edate=bag["event_date"], cof=bag["co_filers"],
@@ -555,8 +558,19 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                      co_filers: list | None = None,
                      held_shares: int | None = None,
                      held_percent: float | None = None,
-                     stake_is_upper_bound: bool = False):
+                     stake_is_upper_bound: bool = False,
+                     count_contradicts_percent: bool = False):
     """Create or update an OWNS edge with SEC EDGAR attribution.
+
+    ``count_contradicts_percent``: the statement's count and its percent
+    cannot both be true, by the issuer's own count of the class
+    (`sec_13dg._count_contradicts_percent`, findings item 289). The
+    statement stays as filed and the holding carries the mark. A verdict on
+    one statement's two numbers, reached by a reading that had the issuer's
+    count and a second holder at hand: a later write of the same statement
+    and count keeps it (`_kept_contradiction`) — the holder's own scrape,
+    which reads one statement, and the table pass, which reads a handful —
+    and another statement or another count gets its own.
 
     ``stake_is_upper_bound``: the statement gives the percent as a ceiling,
     "Less than 5%" (findings item 291). The statement's own word about its
@@ -660,9 +674,14 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
             # knowledge too (HELD below), kept for the same statement and count
             was = _kept_held(label_or_entity(owner_label), owner_id, owned_id, source_id, source_url, shares, held_shares)
             held_percent = was if was is not None else held_percent
+    if not count_contradicts_percent and shares and stake_percent is not None and until is None:
+        # a verdict on THIS statement and count stays with them, whoever writes them again
+        count_contradicts_percent = _kept_contradiction(
+            label_or_entity(owner_label), owner_id, owned_id, source_id, source_url, shares)
     ownership_type = coherent_ownership_type(stake_percent, ownership_type)
     # true or absent, as the other marks of a holding are (never false)
     upper_bound = True if stake_is_upper_bound and stake_percent and not denominator_date else None
+    contradicts = True if count_contradicts_percent and until is None else None
     if since_date:
         since, basis = since_date, since_basis
     else:
@@ -705,6 +724,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         read_from=read_from, stale=False,
         co_filers=co_filers_text(co_filers),
         stake_is_upper_bound=upper_bound,
+        count_contradicts_percent=contradicts,
         held_shares=held_shares, held_percent=held_percent if held_shares is not None else None,
         security_kind=_security_kind(share_class, owned_id),
     )
@@ -798,6 +818,8 @@ def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: 
         final_report=holding.get("final_report"),     # the filer's last report (item 35)
         co_filers=holding.get("co_filers"),           # a joint 13G's other reporting persons (item 241)
         stake_is_upper_bound=bool(holding.get("stake_is_upper_bound")),   # "Less than 5%" (item 291)
+        # the issuer side's verdict where the holding comes from its reading (item 289)
+        count_contradicts_percent=bool(holding.get("count_contradicts_percent")),
     )
 
 
@@ -826,6 +848,33 @@ def _kept_held(owner_label: str, owner_id: str, owned_id: str, source_id: str,
     if _same_count(rec.get("shares"), shares) and _same_count(rec.get("held_shares"), held_shares):
         return rec.get("held_percent")
     return None
+
+
+def _kept_contradiction(owner_label: str, owner_id: str, owned_id: str, source_id: str,
+                        source_url: str | None, shares) -> bool:
+    """Whether the open edge carries `count_contradicts_percent` for THIS
+    statement and count. The verdict needs the issuer's own share counts and
+    a second holder of the class (`sec_13dg._count_contradicts_percent`): the
+    issuer's full scrape has both, the holder's own scrape reads one
+    statement and the table pass the few filed since the table
+    (`_kept_restatement` is the same for the stake). Without it the mark went
+    with whichever wrote last (findings item 289; item 322 was the same
+    statement stored two ways by two readings)."""
+    acc = statement_accession(source_url)
+    if not acc:
+        return False
+    try:
+        with db.get_session() as session:
+            rec = session.run(
+                f"""MATCH (a:{owner_label} {{id: $oid}})-[r:OWNS]->(b:Entity {{id: $nid}})
+                    WHERE r.source_id = $sid AND r.count_contradicts_percent = true
+                    RETURN r.shares AS shares, r.source_url AS source_url LIMIT 1""",
+                oid=owner_id, nid=owned_id, sid=source_id).single()
+    except Exception as exc:
+        log.debug("SEC: the mark on %s → %s could not be read: %s", owner_id, owned_id, exc)
+        return False
+    return bool(rec and statement_accession(rec.get("source_url")) == acc
+                and _same_count(rec.get("shares"), shares))
 
 
 def _same_count(a, b) -> bool:
