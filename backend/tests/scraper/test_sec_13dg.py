@@ -2067,6 +2067,35 @@ class TestTheIssuersOwnCount:
         got = self._run(self.symbotic(vanguard=True)[2:], ("2026-01-20", 200_000_000, {"": 131_000_000.0, "Golden": 12.0}))
         assert got["The"] == (pytest.approx(5.2917, abs=0.001), "2026-01-20")
 
+    # findings item 329: TPG's cover counts Class A, Class B and, without a letter, its non-voting shares
+
+    TPG = ("2026-10-30", 384_898_292, {"A": 167_443_419.0, "": 6_605_963.0, "B": 210_848_910.0})
+
+    def test_the_unlettered_count_beside_a_class_a_is_not_the_common_stock(self):
+        from app.scraper.sec_13dg import _issuer_count_of
+        at = _counts(self.TPG)
+        assert _issuer_count_of(at("2026-11-16"), "Common Stock", True, []) is None          # not the 6,605,963
+        assert _issuer_count_of(at("2026-11-16"), "Class A Common Stock", True, []) == 167_443_419.0
+        # a holder alone whose total is none of the issuer's counts stays as filed — before, 77 %
+        lone = [_st("Capital International Investors", "2026-05-14", 3.3, 5_107_347, 154_768_091, "2026-03-31")]
+        assert self._run(lone, self.TPG)["Capital"] == (3.3, None)
+        # one whose total IS the non-voting count holds that class
+        lone = [_st("Capital International Investors", "2026-11-13", 1.9, 125_000, 6_578_947, "2026-09-30")]
+        assert self._run(lone, self.TPG)["Capital"] == (pytest.approx(1.8922, abs=0.001), "2026-10-30")
+
+    def test_there_a_holders_own_total_says_which_count_it_is(self):
+        # Wellington's "Common Stock" total agrees with Class A's count: the same shares
+        fs = [_st("Wellington Management Group LLP", "2026-11-16", 12.5, 20_930_000, 167_440_000, "2026-10-31"),
+              _st("Capital International Investors", "2026-05-14", 3.3, 5_107_347, 154_768_091, "2026-03-31")]
+        got = self._run(fs, self.TPG)
+        assert got["Capital"] == (pytest.approx(3.0502, abs=0.001), "2026-10-30")
+
+    def test_without_a_class_a_the_unlettered_count_is_the_common_stock(self):
+        # Astronics counts "Common Stock" and Class B
+        astronics = ("2026-11-05", 43_126_709, {"": 37_622_640.0, "B": 5_504_069.0})
+        lone = [_st("BlackRock Inc.", "2026-11-12", 7.1, 2_600_000, 36_619_718, "2026-09-30")]
+        assert self._run(lone, astronics)["BlackRock"] == (pytest.approx(6.9107, abs=0.001), "2026-11-05")
+
     # findings item 318: Amplitude's cover counts 104,103,514 Class A and 23,394,442 Class B shares
 
     AMPLITUDE = ("2026-11-02", 127_497_956, {"A": 104_103_514.0, "B": 23_394_442.0})

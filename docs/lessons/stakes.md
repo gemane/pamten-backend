@@ -254,6 +254,14 @@ a file to point at.
       members that occur before deciding which ones mean what: of 1,153 covers, 23 read
       differently.
 
+- [ ] **A rule one reader learned belongs to every reader of the same number.** The
+      Form 4 reader has refused to take a cover's unlettered count for "Common Stock"
+      beside lettered classes since Constellation Brands' 25,733 Class 1 shares; the
+      13D/G reader, written later against the same `SharesOutstanding`, took it — TPG's
+      6.6 M non-voting shares for its 167 M Class A, so three of TPG's nine holders were
+      never recalculated (findings item 329). When a guard is added where a shared
+      structure is read, grep for its other readers.
+
 - [ ] **A derived field follows the figure the edge states, not the one it was read
       beside.** A voting group's edge states the bloc's voting power and no stake, but
       its `ownership_type` came from the filer's own percentage: 106 of 180 group edges
