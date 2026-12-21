@@ -103,6 +103,14 @@ a file to point at.
       classes. Dump the distinct values of the field, group them by the key and read
       the groups — both for spellings that still split and for lists of two
       securities a wider pattern would fold into one.
+      **And do it again after the fix, on the whole field, not on the spellings the
+      case showed.** Item 242 listed the par values and stopped there: "Class A Stock"
+      beside "Class A Common Stock" (one large filer's wording), "Common Shares" beside
+      "Common Stock" and "Ordinary Shares" beside both still split one class at 139 of
+      dev's 1,200 issuers — each such statement a class of its own, restated beside
+      nobody and no witness for anybody (findings item 324, 2026-12-21). A key is
+      checked by counting, per issuer, the groups it makes against the classes the
+      issuer has.
       **The count must be the whole holding** before anything divides it again: a filer
       alone holds its sole AND its shared rows (SoftBank's Alibaba stake is 3.8 M sole
       + 627 M through subsidiaries; the sole row alone became 0.02 %) — and never
