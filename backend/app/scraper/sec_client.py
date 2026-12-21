@@ -178,7 +178,13 @@ def _request_lost(url: str, params: dict | None, exc: BaseException, retried: bo
         bucket.append(shown)
 
 
+#: Whether the request `_response` answered last had to be asked twice — what
+#: `search` weighs an empty answer by (findings item 320).
+_retried: contextvars.ContextVar[bool] = contextvars.ContextVar("sec_request_retried", default=False)
+
+
 def _response(url: str, params: dict | None) -> httpx.Response:
+    _retried.set(False)
     # Filings are immutable, so an Archives file is served from the on-disk
     # cache when SEC_CACHE_DIR is set; searches and listings never are — see
     # sec_cache.cacheable for the line, and why it is drawn there.
@@ -218,12 +224,79 @@ def _response(url: str, params: dict | None) -> httpx.Response:
         raise
     if key:
         sec_cache.store(key, r.content)
+    _retried.set(retried)
     time.sleep(REQUEST_DELAY)
     return r
 
 
 def _get(url: str, params: dict | None = None) -> dict:
     return _response(url, params).json()
+
+
+# ── The full-text index answers completely or not at all (findings item 320) ──
+#
+# EDGAR's full-text search is an Elasticsearch index behind a gateway: every
+# answer says whether the search ran out of time (`timed_out`) and how many of
+# its shards answered (`_shards`: 50 of 50), and a search that did not finish
+# still comes back 200, with the hits it had — or none. The callers read "no
+# hits" as "nothing filed": the index of an issuer's 13D/G filers
+# (`sec_writer._statement_filers`), a holder's statements about a merger's
+# target, the 13F searches, a company's name, an LEI in a filing.
+#
+# The rebuild of 2026-12-20 lost the statements filed before the ownership
+# table at three issuers that way — Wealthfront (3 holders), USA Rare Earth (4),
+# Freshpet (3; and BlackRock's row was then written from the table, "in no
+# 13D/G"). Three searches timed out in that step, each was answered on the
+# retry, nothing was logged as lost, and the pass replayed the next morning
+# wrote all ten. What the retried answers held was not recorded — but asked
+# again on 2026-12-21, the index answered one of those very requests with
+# HTTP 200 and its own error as the body ({"errorType": "ConnectionError",
+# "errorMessage": "getaddrinfo EBUSY …"}, no "hits"), which every caller read
+# as "no hits". So none of these is taken for an answer: an error object or
+# an answer without hits at all, one that says it is partial, and an empty
+# one to a request that had to be retried.
+# Each is asked once more; then it is a lost request like any other — logged,
+# counted (`collect_lost_requests`) and raised, so "not answered" stays apart
+# from "nothing there".
+class PartialAnswer(httpx.HTTPError):
+    """EDGAR's full-text index answered 200 without having searched it all."""
+
+
+def _partial(data: dict) -> str | None:
+    """Why a full-text answer is not the whole answer, in its own words; None
+    for a complete one."""
+    if data.get("errorType") or data.get("errorMessage") or not isinstance(data.get("hits"), dict):
+        # the gateway's own failure, sent as 200: {"errorType": "ConnectionError",
+        # "errorMessage": "getaddrinfo EBUSY vpc-efts-…es.amazonaws.com", "trace": […]}
+        # — seen 2026-12-21 for Freshpet's index of filers; it has no "hits" at all
+        said = " ".join(str(data.get(k) or "") for k in ("errorType", "errorMessage")).strip()
+        return f"an error instead of hits: {said[:120] or 'no hits object'}"
+    if data.get("timed_out"):
+        return "the search timed out"
+    shards = data.get("_shards") or {}
+    failed, total, ok = shards.get("failed") or 0, shards.get("total"), shards.get("successful")
+    if failed or (total is not None and ok is not None and ok + (shards.get("skipped") or 0) < total):
+        return f"{ok} of {total} shards answered"
+    return None
+
+
+def search(params: dict) -> dict:
+    """One page of EDGAR's full-text index (`SEARCH_URL`), complete — or
+    `PartialAnswer`, an `httpx.HTTPError` like every lost request."""
+    why = None
+    for last in (False, True):
+        data = _get(SEARCH_URL, params)
+        hits = (data.get("hits") or {}).get("hits") or []
+        why = _partial(data) or ("no hits to a request that had to be retried" if _retried.get() and not hits
+                                 else None)
+        if why is None:
+            return data
+        if not last:
+            log.warning("SEC EDGAR: the full-text index answered without an answer (%s); asking once more", why)
+            time.sleep(REQUEST_DELAY)
+    exc = PartialAnswer(why)
+    _request_lost(SEARCH_URL, params, exc, retried=True)
+    raise exc
 
 
 # ── Sections a scrape lost to the network (findings item 41) ──────────────────

@@ -574,6 +574,13 @@ What the code does: before the table's rows are written, `write_older_statements
   `efts search-index?ciks=<issuer>&forms=SC 13D,SC 13G,SCHEDULE 13D,SCHEDULE 13G`), which
   lists each filing with every party's CIK and name. The 13D/G feed names no filer, and
   reading an issuer's whole feed costs about 80 requests.
+- The index is read through `sec_client.search`, which takes an answer only when the
+  index says it searched everything (findings item 320): its gateway sends its own error
+  as HTTP 200 without any hits, and an answer can say `timed_out` or count missing
+  shards. Such an answer, and an empty one to a request that had to be retried, is asked
+  once more and then counts as a lost request — the index "did not answer", and the
+  table pass asks again — where it used to read as "nobody filed" (Wealthfront, USA Rare
+  Earth and Freshpet in the rebuild of 2026-12-20).
 - Which filers have their newest statement read (`_older_entries`) — see
   [Which older statements are read](#which-older-statements-are-read) below. What is
   written is written as a scrape of the issuer would; a row is then covered, and a

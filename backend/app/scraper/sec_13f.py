@@ -188,7 +188,7 @@ def _13f_priority_filings(queries: list[str], window_days: int,
             offset = 0
             while True:
                 try:
-                    data = sec_client._get(sec_client.SEARCH_URL, {**params, "from": offset})
+                    data = sec_client.search({**params, "from": offset})
                 except httpx.HTTPError as exc:
                     log.warning("SEC EDGAR: 13F search %r by %d CIKs failed (%s)",
                                 query, len(batch), exc)
@@ -259,7 +259,7 @@ def _13f_filings_for(queries: list[str], limit: int,
       offset = 0
       while offset < discover_cap:
         try:
-            data = sec_client._get(sec_client.SEARCH_URL, {**params, "from": offset})
+            data = sec_client.search({**params, "from": offset})
         except httpx.HTTPStatusError as exc:
             # EFTS 500s deterministically on deep pagination for some queries
             # (SpaceX's page at from=30 fails every time). A failed LATER page

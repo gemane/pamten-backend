@@ -277,6 +277,23 @@ a file to point at.
       2026-11-01). Search a register in the register's own name order, and check a fallback's
       hit rate on real inputs when the path in front of it shrinks.
 
+- [ ] **A 200 is not an answer until its body says so: read the source's own "did I finish"
+      fields, and treat a body without the expected object as a failure.** EDGAR's
+      full-text index is a search cluster behind a gateway. It answers 200 with its own
+      error as the body (`{"errorType": "ConnectionError", "errorMessage": "getaddrinfo
+      EBUSY …"}`, no `hits`), and every answer carries `timed_out` and `_shards` (50 of
+      50). The callers read `hits.hits or []`, so each of these was "nothing filed". The
+      rebuild of 2026-12-20 lost the statements filed before the ownership table at
+      Wealthfront, USA Rare Earth and Freshpet; three searches had timed out in that
+      step, each "answered" on the retry, nothing was logged as lost, and the step
+      reported 0 failed. The error body was caught live the next day by printing a raw
+      answer instead of the parsed one. One reader for the index now (`sec_client.search`):
+      an error body, a search that timed out, missing shards, and no hits to a request
+      that had to be retried are each asked once more and then raised as a lost request,
+      so "not answered" reaches the caller's existing handler (findings item 320,
+      2026-12-21). When a source is asked through one helper per call site, the check
+      belongs in the helper: six call sites read this index.
+
 ## Watching the source
 
 - [ ] **A probe for every endpoint the source's scraper depends on**

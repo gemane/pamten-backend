@@ -186,3 +186,116 @@ class TestBrowsePageSize:
             list(sec_13dg._ownership_feed_entries("0000320193"))
         assert sent[0]["count"] in self.ALLOWED
         assert sent[0]["count"] == str(sec_13dg.OWNERSHIP_FEED_PAGE)   # the step and the page agree
+
+
+class TestTheFullTextIndexAnswersCompletelyOrNotAtAll:
+    """Findings item 320. EDGAR's full-text index answers 200 also when it did
+    not search: with its own error as the body, with `timed_out`, with shards
+    missing — and "no hits" read as "nothing filed" lost three issuers' older
+    statements in the rebuild of 2026-12-20."""
+
+    FULL = {"took": 21, "timed_out": False, "_shards": {"total": 50, "successful": 50, "skipped": 0, "failed": 0}}
+    #: what the index sent for Freshpet's filers on 2026-12-21, as 200
+    GATEWAY_ERROR = {"errorType": "ConnectionError",
+                     "errorMessage": "getaddrinfo EBUSY vpc-efts-prodmod-opensearch.us-east-1.es.amazonaws.com",
+                     "trace": ["ConnectionError: getaddrinfo EBUSY"]}
+
+    @classmethod
+    def _answer(cls, hits=1, **over):
+        return {**cls.FULL, "hits": {"total": {"value": hits}, "hits": [{"_source": {}}] * hits}, **over}
+
+    @staticmethod
+    def _search(*answers, retried=()):
+        """`search` over ``answers``; ``retried``: the (0-based) requests the
+        client had to ask twice. Returns (result, requests asked, lost)."""
+        from app.scraper import sec_client
+        asked = []
+
+        def get(url, params=None):
+            sec_client._retried.set(len(asked) in retried)
+            asked.append(dict(params or {}))
+            a = answers[len(asked) - 1]
+            if isinstance(a, Exception):
+                raise a
+            return a
+        with patch.object(sec_client, "_get", side_effect=get), patch("time.sleep"), \
+             sec_client.collect_lost_requests() as lost:
+            try:
+                return sec_client.search({"ciks": "0001611647"}), asked, lost
+            except sec_client.PartialAnswer as exc:
+                return exc, asked, lost
+
+    def test_a_complete_answer_is_returned_as_it_is(self):
+        full = self._answer(3)
+        got, asked, lost = self._search(full)
+        assert got is full and len(asked) == 1 and lost == []
+
+    def test_nothing_filed_is_an_answer(self):
+        # an empty page of a search that ran: no second request
+        got, asked, lost = self._search(self._answer(0))
+        assert got["hits"]["hits"] == [] and len(asked) == 1 and lost == []
+
+    @pytest.mark.parametrize("bad", [
+        GATEWAY_ERROR,
+        {"message": "Internal server error"},                      # no hits object at all
+        {**FULL, "timed_out": True, "hits": {"total": {"value": 0}, "hits": []}},
+        {**FULL, "_shards": {"total": 50, "successful": 47, "skipped": 0, "failed": 3},
+         "hits": {"total": {"value": 9}, "hits": [{"_source": {}}]}},
+        {**FULL, "_shards": {"total": 50, "successful": 48, "skipped": 0, "failed": 0},
+         "hits": {"total": {"value": 9}, "hits": [{"_source": {}}]}},
+        {**FULL, "_shards": {"failed": 2}, "hits": {"total": {"value": 9}, "hits": [{"_source": {}}]}},
+    ])
+    def test_what_is_no_answer_is_asked_once_more(self, bad):
+        full = self._answer(2)
+        got, asked, lost = self._search(bad, full)
+        assert got is full and len(asked) == 2 and lost == []
+
+    @pytest.mark.parametrize("bad", [GATEWAY_ERROR, {**FULL, "timed_out": True, "hits": {"hits": []}}])
+    def test_twice_no_answer_is_a_lost_request(self, bad, caplog):
+        import httpx
+        got, asked, lost = self._search(bad, bad)
+        assert isinstance(got, httpx.HTTPError), "every caller's handler for a lost request must catch it"
+        assert len(asked) == 2 and len(lost) == 1 and "ciks=0001611647" in lost[0]
+        assert "request lost (PartialAnswer, after the retry)" in caplog.text
+
+    def test_skipped_shards_are_not_missing_ones(self):
+        ok = self._answer(1, _shards={"total": 50, "successful": 12, "skipped": 38, "failed": 0})
+        got, asked, _ = self._search(ok)
+        assert got is ok and len(asked) == 1
+
+    def test_no_hits_to_a_request_that_had_to_be_retried_is_asked_again(self):
+        # the index was too slow a moment ago; "nothing" right after is not believed
+        full = self._answer(4)
+        got, asked, lost = self._search(self._answer(0), full, retried={0})
+        assert got is full and len(asked) == 2 and lost == []
+
+    def test_no_hits_asked_again_without_a_stall_is_nothing_filed(self):
+        got, asked, lost = self._search(self._answer(0), self._answer(0), retried={0})
+        assert got["hits"]["hits"] == [] and len(asked) == 2 and lost == []
+
+    def test_no_hits_to_two_retried_requests_is_a_lost_request(self):
+        from app.scraper import sec_client
+        got, asked, lost = self._search(self._answer(0), self._answer(0), retried={0, 1})
+        assert isinstance(got, sec_client.PartialAnswer) and len(lost) == 1
+
+    def test_hits_to_a_retried_request_are_an_answer(self):
+        full = self._answer(2)
+        got, asked, _ = self._search(full, retried={0})
+        assert got is full and len(asked) == 1
+
+    def test_a_request_that_fails_outright_raises_as_before(self):
+        import httpx
+        from app.scraper import sec_client
+        with patch.object(sec_client, "_get", side_effect=httpx.ReadTimeout("stalled")), \
+             pytest.raises(httpx.ReadTimeout):
+            sec_client.search({"ciks": "1"})
+
+    def test_the_client_says_whether_it_had_to_ask_twice(self):
+        import httpx
+        from app.scraper import sec_client
+        client, _ = TestStallRetry._client(httpx.ReadTimeout("stalled"), "{}", "{}")
+        with patch.object(sec_client, "_get_client", return_value=client), patch("time.sleep"):
+            sec_client._get("https://efts.sec.gov/LATEST/search-index", {"q": "x"})
+            assert sec_client._retried.get() is True
+            sec_client._get("https://efts.sec.gov/LATEST/search-index", {"q": "x"})
+            assert sec_client._retried.get() is False

@@ -143,13 +143,13 @@ def confirm_filer_lei(cik: str, lei: str, names: list[str],
     unreachable — never evidence that the two are different companies."""
     from app.scraper.mapper import normalize_cik
     from app.scraper.sec_13dg_text import _plain_text
-    from app.scraper.sec_client import SEARCH_URL, _get, _get_text
+    from app.scraper.sec_client import _get_text, search
     cik = normalize_cik(cik)
     lei = (lei or "").strip().upper()
     if not cik or not lei_checksum_ok(lei):
         return None
     try:
-        data = _get(SEARCH_URL, {"q": f'"{lei}"', "ciks": cik})
+        data = search({"q": f'"{lei}"', "ciks": cik})
     except (httpx.HTTPError, ValueError) as exc:
         log.warning("SEC LEI: search for %s under CIK %s failed: %s", lei, cik, exc)
         return None

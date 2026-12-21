@@ -126,6 +126,11 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
 - Single requests lost to the network (findings item 45): `grep -c "request lost" <kit>/rebuild.log`,
   and the per-target `lost N` in the replay lines; a target whose count dropped next to a
   `lost N` is the network, not the code — say so in the verify.
+- Answers of EDGAR's full-text index that were none (findings item 320, since the rebuild after 2026-12-21):
+  `grep -c "answered without an answer" <kit>/rebuild.log` — an error sent as 200, a search that timed out,
+  missing shards, or no hits to a request that had to be retried; each is asked once more, and one that fails
+  twice is a `request lost (PartialAnswer …)` — for the index of an issuer's 13D/G filers the table pass then
+  asks again (item 155's path). Before it, such an answer read as "nobody filed" and the step said 0 failed.
 - Table holders nobody looked up (findings item 155): `grep "not looked up" <kit>/rebuild.log` — step 7's
   table pass reads a table again whose holder's name search was lost, and says what the second reading
   wrote; `STILL NOT LOOKED UP` (and the `!` line under the command's summary) means a real holder is
