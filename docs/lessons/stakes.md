@@ -427,3 +427,19 @@ a file to point at.
       8-Ks read at random all state as a fixed ratio. And store an estimate as an
       estimate, beside the number it adjusts, with what it stands on (findings item
       309, 2026-12-20).
+- [ ] **A filing's two numbers about one thing are a check on each other — but the third
+      number that judges them can be the wrong one: take two witnesses, and measure the
+      whole population before trusting the rule.** A 13D/G states a share count and a
+      percent; the issuer states how many shares there are. 'Link Co' filed 1 share of
+      Kraft Heinz as 10 %, a pension fund its count a thousand times too high, a founder
+      34 M of 13 M shares as "0.7 %", an adviser the percent in the count's box — each
+      stored as a holder like any other. The plan was "mark what is a thousand times off
+      the issuer's count". Run over all 4,348 holdings with such a count, that marked 21
+      at twenty-fold, and 13 of them were right: the *issuer's* count was the odd number
+      (Lamar read as 100 shares, Constellation as 26,197, AuthenTec in thousands). What
+      told them apart is whether any second holder agrees with the issuer. And the line
+      came from the data, not from a round number: the worst holding that is right lies
+      32-fold off, the mildest slip 351-fold — "a thousand" would have missed two of the
+      four. The filing does not say which number is the slip, so neither is corrected
+      and nothing is dropped: the holding is marked (`count_contradicts_percent`), shown
+      as filed with a hint, and left out of every sum (findings item 289, 2026-12-21).

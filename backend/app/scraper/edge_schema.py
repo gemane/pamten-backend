@@ -222,6 +222,15 @@ OWNS_PROPS: tuple = (
     # 5 % line for every rule that asks, and in no sum. True or unset; set by
     # the SEC writer with every write, never beside a recalculated stake.
     "stake_is_upper_bound",
+    # The statement's count and its percent cannot both be true: together they
+    # give the class a hundred times the shares its issuer counted then, or a
+    # hundredth, and another holder bears the issuer's count out
+    # (`sec_13dg._count_contradicts_percent`, findings item 289) — a slip of
+    # the filer's, and the filing does not say in which of the two. Both stay
+    # as filed; the holding is shown with a hint and is in no sum. True or
+    # unset; a verdict on one statement and count, kept by every later write
+    # of the same two and replaced by the next statement's.
+    "count_contradicts_percent",
 )
 
 #: The mark a table's footnotes put on a holder's edge — one unit.

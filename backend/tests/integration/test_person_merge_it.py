@@ -122,7 +122,8 @@ def test_a_person_merge_carries_every_owns_property(it_db):
               "merger_percent": 0.05, "merger_target_percent": 0.04, "merger_target_name": "Target Corp",
               "merger_day": "2026-05-28", "merger_source_url": "https://sec.example.test/target-13g",
               "held_shares": 410000, "held_percent": 0.0292, "filed_stake_percent": 0.03,
-              "security_kind": "preferred", "stake_is_upper_bound": True}
+              "security_kind": "preferred", "stake_is_upper_bound": True,
+              "count_contradicts_percent": True}
     assert set(sample) == set(OWNS_PROPS), "keep the fixture in step with the schema"
 
     it_db.run_command("CREATE (:Person {id:'keep', full_name:'Warren Buffett', aliases: []})")

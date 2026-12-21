@@ -165,13 +165,14 @@ def mark_issuer(owned_id: str, classes: dict[str, float], as_of: str | None, dry
     from app.db.arcadedb import run_sql
     out = {"set": 0, "cleared": 0, "kept": 0, "unequal": False}
     edges = run_sql(f"SELECT @rid AS rid, shares, stake_percent, shares_outstanding, share_class, until, stale, "
-                    f"value_usd, {', '.join(PROPS)} FROM OWNS WHERE @in.id = :i AND source_id = 'sec-edgar'",
+                    f"count_contradicts_percent, value_usd, {', '.join(PROPS)} FROM OWNS WHERE @in.id = :i AND source_id = 'sec-edgar'",
                     {"i": owned_id})
     if classes and unequal_classes([e for e in edges if not e.get("until")]):
         out["unequal"], classes = True, {}
     total = sum(classes.values()) if classes else None
     for e in edges:
-        pct = None if e.get("until") or e.get("stale") else company_percent(
+        # a count its own percent contradicts is no count to divide (findings item 289)
+        pct = None if e.get("until") or e.get("stale") or e.get("count_contradicts_percent") else company_percent(
             e.get("shares"), e.get("stake_percent"), e.get("shares_outstanding"), e.get("share_class"), classes)
         new = ({"company_percent": pct, "company_shares": total, "company_as_of": as_of} if pct is not None
                else dict.fromkeys(PROPS))

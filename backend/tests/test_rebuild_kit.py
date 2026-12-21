@@ -348,6 +348,14 @@ class TestOver100:
         rows = [_o("x", "co", 60.0), _o("y", "co", 55.0), {**_o("ubs", "co", 5.0), "ub": True}]
         assert [o[0] for o in snapshot.over_100(rows)[0][3]] == ["x", "y"]
 
+    def test_a_count_its_percent_contradicts_is_not_added(self):
+        # findings item 289: 'Link Co', 1 share of Kraft Heinz filed as 10 %, beside 95 % of figures
+        rows = [_o("x", "co", 95.0), {**_o("link", "co", 10.0, None, "13D"), "ccp": True}]
+        assert snapshot.over_100(rows) == []
+        assert snapshot.over_100([_o("x", "co", 95.0), _o("link", "co", 10.0, None, "13D")])[0][2] == 105.0
+        rows = [_o("x", "co", 60.0), _o("y", "co", 55.0), {**_o("link", "co", 10.0), "ccp": True}]
+        assert [o[0] for o in snapshot.over_100(rows)[0][3]] == ["x", "y"]
+
     def test_company_wide_shares_over_100_are_listed_with_those_numbers(self):
         rows = [{**_o("x", "co", 90.0, "Class A"), "cp": 70.0}, {**_o("y", "co", 80.0, "Class A"), "cp": 45.0}]
         assert snapshot.over_100(rows) == [["co", "CO", 115.0, [["x", "X", 70.0, "13D/A", False],

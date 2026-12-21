@@ -20,7 +20,7 @@ from app import co_filers, former_names, share_deals
 from app.share_class import same_security_words, without_par_value
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix
-from app.scraper import company_share, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup, sec_names, sec_shares
+from app.scraper import company_share, security_kind, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup, sec_names, sec_shares
 
 log = logging.getLogger(__name__)
 
@@ -885,7 +885,7 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     # copies: the other call's holders are judged with, never changed
     _restate_against_newest_denominator(
         results + copy.deepcopy(list(beside or [])),
-        count_at=_issuer_counts(company_cik) if company_cik else None)
+        count_at=_issuer_counts(company_cik) if company_cik else None, issuer=company_name)
     log.info("SEC EDGAR: found %d investors for CIK=%s", len(results), company_cik)
     return results
 
@@ -954,6 +954,15 @@ _TELLING_RANGE = _OTHER_TOTAL_GAP
 #: The issuer's next report with a share count follows a statement within
 #: about a quarter.
 _NEXT_REPORT_DAYS = 100
+#: A count and a percent that, taken together, give the class this many times
+#: the shares its issuer counted then — or this small a part of them — cannot
+#: both be what the holder holds: one of the two is a slip of the filer's
+#: (findings item 289). Beyond what a split, a depositary ratio or shares
+#: still to be issued explain (the largest such distance on dev is 32-fold),
+#: and under the mildest slip there: 351-fold, a percent typed as a fraction.
+_CONTRADICTION_FACTOR = 100
+#: A holder of this much of a class holds all of it, and says what it is.
+_ALL_OF_IT = 99.5
 
 
 def _total_range(f: dict) -> tuple[float, float]:
@@ -1182,6 +1191,79 @@ def _another_measure(f: dict, plain: list[dict], count_on, lettered: bool) -> bo
     return _gap(_total_range(f), (min(known), max(known))) > _OTHER_TOTAL_GAP
 
 
+def _times_off(f: dict, known: list[float]) -> float:
+    """How many times the total a statement's numbers imply (`_total_range`)
+    lies above the largest of the issuer's counts ``known``, or the smallest
+    of them above it; 1.0 where it lies among them."""
+    lo, hi = _total_range(f)
+    if lo > max(known):
+        return lo / max(known)
+    return min(known) / hi if 0 < hi < min(known) else 1.0
+
+
+def _count_contradicts_percent(f: dict, plain: list[dict], count_on, lettered: bool, issuer: str | None = None) -> bool:
+    """Whether a statement's count and its percent cannot both be true
+    (findings item 289): the total the two imply lies `_CONTRADICTION_FACTOR`
+    times off the issuer's own count of that class at the time — and another
+    holder of the class bears the issuer's count out.
+
+    The statement is stored as filed all the same — which of its two numbers
+    is the slip the filing does not say — and the holding carries the mark
+    (`count_contradicts_percent`): listed with a hint, in no sum.
+
+    'Link Co' filed a Schedule 13D on Kraft Heinz for 1 share, "10.0 %", where
+    the company counts 1.21 bn; San Bernardino County's pension fund
+    4,784,006,000 shares of Kayne Anderson BDC as 7.2 % (4,784,006.000 without
+    its point: the company has 65.8 M); Richard Bunch 34,276,133 Class A
+    shares of TWFG as "0.7 %" (of 13 M: the percent is the slip); Ranger 3.89
+    shares of Excelerate as 3.9 % (the percent in the count's box).
+
+    The second holder is what tells a filer's slip from OURS, or the
+    issuer's: of 21 holdings on dev that far from their issuer's count, 13
+    were right and the count was not the class's — Lamar Advertising's read
+    as 100 (its subsidiary's shares), Constellation Brands' as 26,197 (its
+    Class 1), AuthenTec's reported in thousands — and there every holder
+    agrees with every other. So the issuer's count judges a statement only
+    where some other holder's numbers come to it (`_DENOMINATOR_DRIFT`); a
+    lone holder is not judged. The other holders are asked first and the
+    issuer only for a statement far from one of them: no request for nearly
+    every reading.
+
+    Only by the count of THAT class (`_issuer_count_of`): 182,140 Class A
+    shares are 38.4 % of Berkshire, whatever its Class B counts. Not for a
+    holder of all of it, who says what the class is — Roche's 101 shares are
+    100 % of Foundation Medicine since the merger. Not for a percentage of
+    another security (a fund of an umbrella trust, a preferred issue), nor
+    for a foreign issuer, where the holders may count receipts and the issuer
+    shares. Not for an ended holding, which states no position."""
+    def judged(g: dict) -> bool:
+        return bool(not g.get("until") and g.get("shares") and g.get("stake_percent")
+                    and g.get("shares_outstanding") and g.get("file_date"))
+
+    if not judged(f) or f["stake_percent"] >= _ALL_OF_IT or security_kind.kind(f.get("share_class"), issuer or "?"):
+        return False
+    k, mine = _class_key(f.get("share_class")), _total_range(f)
+    # another holder's numbers first: no slip is told without one, and none costs a request
+    others = [g for g in plain if g is not f and judged(g) and _class_key(g.get("share_class")) == k]
+    far = _CONTRADICTION_FACTOR / _DENOMINATOR_DRIFT
+    if not any(_gap(mine, _total_range(g)) >= far - 1 for g in others):
+        return False
+
+    def known(g: dict) -> list[float]:
+        filed = str(g.get("file_date") or "")[:10]
+        try:
+            after = (date.fromisoformat(filed) + timedelta(days=_NEXT_REPORT_DAYS)).isoformat()
+        except ValueError:
+            after = ""
+        return [c for c in (_issuer_count_of(count_on(day), g.get("share_class"), lettered, plain)
+                            for day in sorted({_as_of(g), filed, after}) if day) if c]
+
+    counts = known(f)
+    if not counts or _times_off(f, counts) < _CONTRADICTION_FACTOR:
+        return False
+    return any(c and _times_off(g, c) <= _DENOMINATOR_DRIFT for g in others for c in [known(g)])
+
+
 def _held_percent(count, pct, held, total: int | None = None) -> float | None:
     """The shares a holder HOLDS as a percent of its class — of ``total``, or
     of the class total the statement's own percent is of: count ÷ percent less
@@ -1236,7 +1318,7 @@ def _on_own_basis(f: dict, day: str, total: int, by_issuer: bool) -> tuple[float
     return sec_13dg_text._pct_of(count, total + unissued), total + unissued
 
 
-def _restate_against_newest_denominator(filings: list[dict], count_at=None) -> None:
+def _restate_against_newest_denominator(filings: list[dict], count_at=None, issuer: str | None = None) -> None:
     """Re-divide each holder's count by the newest total its class has.
 
     A stake is `shares / shares_outstanding`, and only the first of the two is
@@ -1279,6 +1361,25 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None) -> N
     plain = [f for f in filings
              if f.get("shares_outstanding") and f.get("file_date")
              and not f.get("own_conversion") and not f.get("unissued_shares")]
+    asked: dict[str, object] = {}
+
+    def count_on(day: str):
+        if count_at is None or not day:
+            return None
+        if day not in asked:
+            asked[day] = count_at(day)
+        return asked[day]
+
+    lettered = any(company_share.names_a_class(f.get("share_class")) for f in filings)
+    # A count the issuer's own contradicts by orders of magnitude (item 289)
+    # says no total: the statement neither gives one nor takes one.
+    for f in filings:
+        f["count_contradicts_percent"] = _count_contradicts_percent(f, plain, count_on, lettered, issuer)
+        if f["count_contradicts_percent"]:
+            log.info("SEC EDGAR: %r files %s shares as %s%%, which the issuer's own count of the class "
+                     "contradicts; stored as filed and marked", f.get("investor_name"), f.get("shares"),
+                     f.get("stake_percent"))
+    plain = [f for f in plain if not f["count_contradicts_percent"]]
     newest: dict[str, tuple[str, int]] = {}
     stated_as_of: dict[str, str] = {}
     for f in sorted(plain, key=lambda f: f["file_date"], reverse=True):   # stable: the feed's order within a day
@@ -1291,16 +1392,6 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None) -> N
         else:
             log.info("SEC EDGAR: %r's total of %s is worked back from its own numbers and no other "
                      "holder's agrees; not the class's total", f.get("investor_name"), f["shares_outstanding"])
-    asked: dict[str, object] = {}
-
-    def count_on(day: str):
-        if count_at is None or not day:
-            return None
-        if day not in asked:
-            asked[day] = count_at(day)
-        return asked[day]
-
-    lettered = any(company_share.names_a_class(f.get("share_class")) for f in filings)
     by_issuer = set()
     for k, (day, count) in _issuer_totals(filings, plain, count_on, lettered).items():
         if k in newest and stated_as_of[k] >= day:

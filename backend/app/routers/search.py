@@ -921,6 +921,13 @@ def _ownership_summary(owners: list[dict], controlled: dict[str, set[str]] | Non
     # owns the fund.
     other = sum(1 for o in owners if o["relationship"].get("security_kind"))
     owners = [o for o in owners if not o["relationship"].get("security_kind")]
+    # A statement whose count and percent cannot both be true
+    # (`count_contradicts_percent`, findings item 289) states no figure to
+    # build on: 'Link Co' filed 1 share of Kraft Heinz as 10 %. The holder is
+    # listed with what it filed and a hint, and is in no figure here either —
+    # not in the free float, which a slip of the pen does not shrink.
+    contradicted = sum(1 for o in owners if o["relationship"].get("count_contradicts_percent"))
+    owners = [o for o in owners if not o["relationship"].get("count_contradicts_percent")]
     stale = [o["relationship"]["stake_percent"] for o in owners if _stale_stake(o)]
     # A stake stated as a ceiling — "Less than 5 %" (`stake_is_upper_bound`,
     # findings item 291) — is no figure to add: the holder is listed with its
@@ -929,11 +936,13 @@ def _ownership_summary(owners: list[dict], controlled: dict[str, set[str]] | Non
     bound = [o for o in owners if _upper_bound_stake(o) and not _stale_stake(o)]
     if not stale and not bound:
         return {**_sum_owners(owners, controlled), "stale_owners": 0, "stale_pct": 0.0,
-                "other_security_owners": other, "upper_bound_owners": 0}
+                "other_security_owners": other, "upper_bound_owners": 0,
+                "contradicted_owners": contradicted}
     standing = _sum_owners([o for o in owners if not _stale_stake(o) and not _upper_bound_stake(o)], controlled)
     return {**standing, "free_float_pct": _sum_owners(owners, controlled)["free_float_pct"],
             "stale_owners": len(stale), "stale_pct": round(sum(stale), 4),
-            "other_security_owners": other, "upper_bound_owners": len(bound)}
+            "other_security_owners": other, "upper_bound_owners": len(bound),
+            "contradicted_owners": contradicted}
 
 
 def _upper_bound_stake(owner: dict) -> bool:

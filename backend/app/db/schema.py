@@ -277,6 +277,8 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("OWNS", "stale",              "BOOLEAN"),
     # the stake is stated as a ceiling, "Less than 5 %" (findings item 291)
     ("OWNS", "stake_is_upper_bound", "BOOLEAN"),
+    # the count and the percent of the statement cannot both be true (findings item 289)
+    ("OWNS", "count_contradicts_percent", "BOOLEAN"),
     ("Claim", "stake_is_upper_bound", "BOOLEAN"),
     ("StakeHistory", "stake_is_upper_bound", "BOOLEAN"),
     ("OWNS", "shortcut",           "BOOLEAN"),

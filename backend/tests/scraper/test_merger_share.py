@@ -94,7 +94,7 @@ class TestWhichHoldingGetsOne:
     @pytest.mark.parametrize("change", [
         {"until": "2026-09-30"}, {"stale": True},
         {"filing_type": "DEF 14A"}, {"filing_type": "13F-HR"}, {"filing_type": None},
-        {"held_shares": 0.0}, {"stake_is_upper_bound": True}, {"security_kind": "preferred"}, {"company_percent": 4.2},
+        {"held_shares": 0.0}, {"stake_is_upper_bound": True}, {"count_contradicts_percent": True}, {"security_kind": "preferred"}, {"company_percent": 4.2},
         {"event_date": "2026-06-30"},                          # filed after the merger: it is the answer
         {"event_date": DAY},                                   # as of the closing day itself
         {"denominator_date": "2026-05-04"},                    # not recalculated across it
