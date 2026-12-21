@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 
 import httpx
 from app import co_filers, former_names, share_deals
+from app.share_class import same_security_words, without_par_value
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix
 from app.scraper import company_share, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup, sec_names, sec_shares
@@ -800,19 +801,6 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     return results
 
 
-#: The par value a cover's title carries, in whichever order the filer wrote it:
-#: "par value $0.001 per share", "$0.001 par value per share", "par value NIS 0.10
-#: per share", "nominal value 25p per share". Only the amount and its "per share"
-#: go — what follows may be a second security ("… per share Class B Common Stock").
-#: The amount's leading word is its currency ("NIS", "US", "Euro") — or the "of" of
-#: "par value of $0.001".
-_AMOUNT = r"(?:[a-z]{1,4}\s?)?[$€£]{0,2}\s?\d*[.,]?\d[\d.,]*(?:\s?(?:p|pence|cents?|euros?)\b)?"
-_PER_SHARE = r"(?:\s+(?:per|each)\s+share|\s+each)?"
-_PAR_VALUE_AFTER = re.compile(
-    rf"(?:par|nominal)\s+value\s*,?\s*{_AMOUNT}{_PER_SHARE}")
-_PAR_VALUE_BEFORE = re.compile(rf"(?:[a-z]{{0,4}}[$€£])?\s?\d*[.,]?\d[\d.,]*\s+(?:par|nominal)\s+value{_PER_SHARE}")
-_PAR_VALUE_WORDS = re.compile(r"(?:(?:without|no)\s+)?(?:par|nominal)\s+value|\bper\s+share\b")
-
 
 def _class_key(title: str | None) -> str:
     """The share class a cover's title names, without the wording around it.
@@ -845,20 +833,9 @@ def _class_key(title: str | None) -> str:
     t = (title or "").lower()
     t = re.split(r"\s+and\s+american\s+depositary", t)[0]
     t = re.sub(r"\([^)]*\)", " ", t)
-    t = _PAR_VALUE_AFTER.sub(" ", t)
-    t = _PAR_VALUE_BEFORE.sub(" ", t)
-    t = _PAR_VALUE_WORDS.sub(" ", t)
-    key = " ".join(_SHARE_WORDS.get(w, w) for w in re.sub(r"[^a-z0-9]+", " ", t).split())
-    lettered = _LETTERED_CLASS.search(key)
-    if lettered and set(key.replace(lettered.group(0), " ").split()) <= {"common", "stock"}:
-        return f"class {lettered.group(1)} stock"
-    return key
-
-
-#: The words a cover uses for the shares themselves, read as one (`_class_key`).
-_SHARE_WORDS = {"share": "stock", "shares": "stock", "stocks": "stock", "ordinary": "common"}
-#: … and the letter (or number) of a lettered class: "class a", "class 1".
-_LETTERED_CLASS = re.compile(r"\bclass ([a-z]|\d+)\b")
+    t = without_par_value(t)
+    # the words for the shares themselves: one rule with the panel's key (item 326)
+    return same_security_words(" ".join(re.sub(r"[^a-z0-9]+", " ", t).split()))
 
 #: A newer total this far from the old one is not the same shares any more —
 #: a split or a reverse split makes an old share count meaningless.

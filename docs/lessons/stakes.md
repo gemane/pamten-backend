@@ -111,6 +111,17 @@ a file to point at.
       nobody and no witness for anybody (findings item 324, 2026-12-21). A key is
       checked by counting, per issuer, the groups it makes against the classes the
       issuer has.
+      **And a rule about what the same thing is called has one home.** Two functions
+      named `_class_key` answered "is this the same share class": the recalculation's
+      and the ownership panel's. Item 324 taught the first the words; the second kept
+      "Common Shares" beside "Common Stock" as two securities, so on dev 148 of 931
+      companies had one class in two sums and 57 with a single class showed no total
+      at all — and it had its own par-value patterns, which left "no" of "no par
+      value" and "us" of "US$0.0001" standing as a second security (findings item
+      326). The words and the par value now live in `app/share_class.py`, used by
+      both, and a test holds the two keys against each other. When a fix teaches one
+      function a vocabulary, grep for every function with the same job (here: the
+      same name) before closing it.
       **The count must be the whole holding** before anything divides it again: a filer
       alone holds its sole AND its shared rows (SoftBank's Alibaba stake is 3.8 M sole
       + 627 M through subsidiaries; the sole row alone became 0.02 %) — and never
