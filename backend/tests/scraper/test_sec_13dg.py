@@ -1963,11 +1963,35 @@ class TestTheIssuersOwnCount:
     def amplitude(self, witness):
         return [_st("Vanguard Portfolio Management", "2026-11-10", 6.0, 6250330, 104172167, "2026-09-30"), witness]
 
+    VAGUE = ("AllianceBernstein L.P.", "2026-08-14", 0.3, 317600, 105866667, "2026-06-30")
+
     def test_a_holder_whose_numbers_allow_any_total_does_not_bear_it_out(self):
-        # "0.3 %" of 317,600 shares is 90.7 M to 127.0 M: within the slack of the two classes together
-        vague = _st("AllianceBernstein L.P.", "2026-08-14", 0.3, 317600, 105866667, "2026-06-30")
-        got = self._run(self.amplitude(vague), self.AMPLITUDE)
-        assert got["Vanguard"] == (6.0, None) and got["AllianceBernstein"] == (0.3, None)       # not 4.90 %
+        # "0.3 %" of 317,600 shares is 90.7 M to 127.0 M: within the slack of the two classes together —
+        # and "0.4 %" of 460,000 is 102 M to 131 M: neither says which count it is of
+        fs = [_st(*self.VAGUE), _st("Wellington Management Group LLP", "2026-11-10", 0.4, 460000, 115000000, "2026-09-30")]
+        got = self._run(fs, self.AMPLITUDE)
+        assert got["AllianceBernstein"] == (0.3, None) and got["Wellington"] == (0.4, None)     # not 0.25 %
+
+    def test_a_vague_holder_in_reach_of_one_count_alone_says_which(self):
+        # findings item 322: "6.0 %" of 6,250,330 is 96 M to 114 M — no total, but of the issuer's
+        # three counts only Class A's 104.1 M; the table pass reads no holder with an exact percent
+        got = self._run(self.amplitude(_st(*self.VAGUE)), self.AMPLITUDE)
+        assert got["Vanguard"] == (pytest.approx(6.0039, abs=0.001), "2026-11-02")
+        assert got["AllianceBernstein"] == (pytest.approx(0.3051, abs=0.001), "2026-11-02")     # the same title
+
+    def test_a_count_within_a_tenth_of_another_is_not_told_apart(self):
+        # the two classes together only 6 % above Class A: "6.0 %" is in reach of A alone by a
+        # margin no rounding should decide
+        near = ("2026-11-02", 121_000_000, {"A": 104_103_514.0, "B": 16_896_486.0})
+        got = self._run(self.amplitude(_st(*self.VAGUE)), near)
+        assert got["Vanguard"] == (6.0, None)
+
+    def test_one_count_has_nothing_to_be_told_apart_from(self):
+        # a lettered class elsewhere on the issuer, a report with one number (Symbotic's 604,999,625):
+        # a vague holder agrees with anything (item 282) and bears nothing out
+        fs = self.amplitude(_st("Battery Ventures", "2026-08-14", 1.6, 1587632, 99227000, "2026-06-30",
+                                cls="Class B Common Stock"))
+        assert self._run(fs, ("2026-11-02", 104_103_514))["Vanguard"] == (6.0, None)
 
     def test_one_whose_numbers_say_a_total_does(self):
         exact = _st("AllianceBernstein L.P.", "2026-08-14", 5.34, 5559000, 104101124, "2026-06-30")

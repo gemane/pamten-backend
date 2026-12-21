@@ -1024,7 +1024,9 @@ def _issuer_count_of(detail, title: str | None, lettered: bool, plain: list[dict
     for a worked-back one: AllianceBernstein's "0.3 %" of Amplitude allows
     91 M to 127 M shares and so agreed with the 127.5 M of Class A and B
     together, where Class A is 104.1 M — and Vanguard's 6.0 % read 4.90 %,
-    under the threshold it had reported crossing (findings item 318)."""
+    under the threshold it had reported crossing (findings item 318). Or, of
+    several counts, to be in reach of this one alone (`_tells_apart`, item
+    322)."""
     letter = company_share.class_letter(title)
     if detail is None or detail.foreign or detail.underlying or letter is None:
         return None                      # a 20-F counts shares where the holders may count receipts
@@ -1034,13 +1036,36 @@ def _issuer_count_of(detail, title: str | None, lettered: bool, plain: list[dict
     if not by and not lettered:
         return detail.total
     k, at = _class_key(title), {"file_date": detail.as_of}
-    for count in (detail.total, *by.values()):
+    counts = (detail.total, *by.values())
+    for count in counts:
         for g in plain:
             days = _days_apart(g, at)
             if (_class_key(g.get("share_class")) == k and days is not None and days <= _AGREEING_TOTAL_DAYS
-                    and _tells(g) and _gap(_total_range(g), (count, count)) <= _SAME_TOTAL_SLACK):
+                    and _gap(_total_range(g), (count, count)) <= _SAME_TOTAL_SLACK
+                    and (_tells(g) or _tells_apart(g, count, counts))):
                 return count
     return None
+
+
+def _tells_apart(g: dict, count: float, counts) -> bool:
+    """Whether a holder's numbers, too vague to pin a total down (`_tells`),
+    still say WHICH of the issuer's counts they are of: ``count`` and none of
+    the others, each of which lies another measure away (`_OTHER_TOTAL_GAP`).
+
+    Vanguard Portfolio Management's "6.0 %" of Amplitude allows 96 M to 114 M
+    shares — wider than a tenth, so it tells no total; but the issuer counts
+    104.1 M of Class A, 23.4 M of Class B and 127.5 M together, and only the
+    first is in reach. AllianceBernstein's "0.3 %" allows 91 M to 127 M: Class
+    A and, by a hair, both classes together — it tells nothing, as before
+    (item 318). Without this the count was taken only where a holder with an
+    exact percent stood in the same reading: the issuer's own scrape had one
+    (The Vanguard Group's 10.44 %), the table pass's handful of statements
+    had none, and the same statement was stored recalculated by the one and
+    as filed by the other (findings item 322). A single count has nothing to
+    be told apart from: there a vague holder agrees with anything (item 282)."""
+    mine = _total_range(g)
+    others = {c for c in counts if c and c != count}
+    return bool(others) and all(_gap(mine, (c, c)) > _OTHER_TOTAL_GAP for c in others)
 
 
 def _issuer_totals(filings: list[dict], plain: list[dict], count_on, lettered: bool) -> dict[str, tuple[str, int]]:
