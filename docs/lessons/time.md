@@ -148,6 +148,17 @@ a file to point at.
       ONE party of a joint filing is a way to find the filing, never to decide by name
       who it speaks for: read the cover.
 
+- [ ] **An ending the reader gives is written by every branch of the writer — grep the
+      field in each call that writes the same edge.** The 13D/G reader ends a statement
+      the day its filer's newer one reports no position (`until`). The writer passed it
+      on for a single holder and not for a group: its call for the group's edge names
+      each field, and `until` was not among them. Six groups that had filed their exit
+      stood open on dev — 5AM Ventures on Avenzo (13D/A of 2026-05-06), American
+      Industrial Partners on V2X, Viking Cake on Black Rock Coffee, JLL and Warburg
+      Pincus on Builders FirstSource since 2017 and 2016, Gores Sponsor II on Verra
+      Mobility since 2019. Found by comparing each open group's date with EDGAR's index
+      of the issuer's filers, not by any test (findings item 307, 2026-12-21).
+
 ## As of a day
 
 - [ ] **A list is not a start date.** A document that lists holdings *as of* a date (an

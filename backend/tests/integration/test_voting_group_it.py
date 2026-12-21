@@ -521,6 +521,30 @@ class TestTheWholeScrapeWritesTheGroup:
         days = sorted(r["day"] for r in graph.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e) RETURN r.source_date AS day"))
         assert days == ["2026-07-21", "2026-08-01"]
 
+    # ── a group whose newer statement reported no position (item 307) ──
+
+    def _group_edges(self, graph):
+        return graph.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) "
+                                 "RETURN r.source_date AS day, r.until AS until ORDER BY day")
+
+    def test_a_groups_statement_that_ended_is_written_ended(self, graph):
+        """Findings item 307. The reader gives a statement the day its filer's
+        newer one reported no position (`until`); the group's holding ends
+        that day, as a single holder's does — 5AM Ventures and six affiliates
+        on Avenzo, whose 13D/A of 2026-05-06 reports nothing held."""
+        self._scrape(graph, {**self.JULY, "until": "2026-09-30"})
+        assert self._group_edges(graph) == [{"day": "2026-07-21", "until": "2026-09-30"}]
+
+    def test_an_open_group_holding_is_closed_when_the_exit_is_read(self, graph):
+        self._scrape(graph, self.JULY)
+        assert self._group_edges(graph) == [{"day": "2026-07-21", "until": None}]
+        self._scrape(graph, {**self.JULY, "until": "2026-09-30"})
+        assert self._group_edges(graph) == [{"day": "2026-07-21", "until": "2026-09-30"}]
+
+    def test_a_group_statement_without_an_end_stays_open(self, graph):
+        self._scrape(graph, self.JULY)
+        assert [e["until"] for e in self._group_edges(graph)] == [None]
+
     def test_a_13g_naming_the_same_parties_is_a_holding_of_its_own(self, graph):
         # only a 13D speaks for a group; a 13G of March beside the group's July statement is written
         self._scrape(graph, self.JULY)

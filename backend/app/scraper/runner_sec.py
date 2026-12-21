@@ -560,6 +560,14 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 source_url=filing.get("source_url"),
                 event_date=filing.get("event_date"),
                 since_date=filing.get("since"), since_basis=filing.get("since_basis"),
+                # A newer statement of the group reported no position: its
+                # holding is history, as a single holder's is below. Left out
+                # here, six groups that had filed their exit stood open on dev
+                # — 5AM Ventures on Avenzo (exit of 2026-05-06), American
+                # Industrial Partners on V2X, Viking Cake on Black Rock Coffee,
+                # JLL and Warburg Pincus on Builders FirstSource since 2017 and
+                # 2016 (findings item 307).
+                until=filing.get("until"),
                 final_report=filing.get("final_report"),   # the group's last report
             )
             # Retire the edge this filing used to produce. Before groups existed
