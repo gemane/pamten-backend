@@ -175,10 +175,12 @@ def _group_of_roster(session, subject_id: str, roster: list, file_date: str | No
     return best, (days.get(best) or None) if best else None
 
 
-def newer_group_statement(subject_id: str, roster: list, file_date: str | None) -> str | None:
-    """The day of the statement the roster's group already carries, when it is
-    NEWER than a filing of ``file_date`` — which is then not written over it;
-    else None (findings item 304).
+def newer_group_of(subject_id: str, roster: list, file_date: str | None) -> tuple[str, str] | None:
+    """(id, day) of the roster's group when the statement it already carries is
+    NEWER than a filing of ``file_date`` — which is then not the group's word:
+    its roster, name and holding stay the newer statement's (findings item
+    304), and the filing's parties are written as the members they were on
+    its day (`_settle_group_membership`, item 339). Else None.
 
     A group is found by its roster, not by a filer, and one family files under
     more than one CIK. W. R. Berkley's holders: the 13D/A of 2026-07-21 is
@@ -194,8 +196,14 @@ def newer_group_statement(subject_id: str, roster: list, file_date: str | None) 
         return None
     with db.get_session() as session:
         # … or by its schedule: a statement the group's own names among those it continues (item 335)
-        _gid, day = _group_of_roster(session, subject_id, roster, file_date=file_date)
-    return day if day and day > str(file_date)[:10] else None
+        gid, day = _group_of_roster(session, subject_id, roster, file_date=file_date)
+    return (gid, day) if gid and day and day > str(file_date)[:10] else None
+
+
+def newer_group_statement(subject_id: str, roster: list, file_date: str | None) -> str | None:
+    """The day of the newer statement the roster's group carries (`newer_group_of`), or None."""
+    found = newer_group_of(subject_id, roster, file_date)
+    return found[1] if found else None
 
 
 def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
@@ -264,38 +272,102 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
         return gid
 
 
+#: `since_basis` of a membership (the bases of `owns_merge`, read by the same
+#: as-of clause): the oldest statement of the group that was read names the
+#: party — "a member since at least" — or an older one was read and does not,
+#: which the product treats as the day the party joined.
+MEMBER_SINCE_OLDEST_STATEMENT = "oldest_statement"
+MEMBER_SINCE_JOINED = "newly_listed"
+
+
 def _upsert_group_membership(member_id: str, group_id: str, member_label: str,
-                             source_id: str) -> None:
+                             source_id: str, day: str | None = None) -> None:
     """A party belongs to a filing group: `MEMBER_OF`, its own edge type
     since 2026-10-26 (RELATED_TO {relation: 'group_member'} before, beside
-    the 13F affiliates). NOT ownership — the bloc's holding is the group's."""
+    the 13F affiliates). NOT ownership — the bloc's holding is the group's.
+
+    ``day`` is the filing day of the statement naming the party (findings item
+    339): the edge keeps the oldest such day as `since` and the newest as
+    `source_date`, whatever order the statements are read in. One edge per
+    party and group — a party that left and came back is one membership."""
+    day = str(day)[:10] if day else None
     with db.get_session() as session:
+        had = session.run(
+            f"""MATCH (m:{member_label} {{id: $mid}})-[r:MEMBER_OF]->(g:VotingGroup {{id: $gid}})
+                RETURN r.since AS since, r.source_date AS last LIMIT 1""",
+            mid=member_id, gid=group_id).single()
+        since = min((d for d in ((had or {}).get("since"), day) if d), default=None)
+        last = max((d for d in ((had or {}).get("last"), day) if d), default=None)
+        dated = ", r.since = $since, r.source_date = $last" if day else ""
         session.run(
             f"""MATCH (m:{member_label} {{id: $mid}}), (g:VotingGroup {{id: $gid}})
                 MERGE (m)-[r:MEMBER_OF]->(g)
-                SET r.source_id = $src, r.last_scraped_at = $now""",
-            mid=member_id, gid=group_id, src=source_id, now=_now_iso())
+                SET r.source_id = $src, r.last_scraped_at = $now{dated}""",
+            mid=member_id, gid=group_id, src=source_id, now=_now_iso(),
+            **({"since": since, "last": last} if day else {}))
 
 
-def _prune_group_membership(group_id: str, keep_ids: set[str]) -> int:
-    """Drop the membership of every party a newer filing no longer names.
-    `_upsert_voting_group` replaces the roster (and the name, "8 parties")
-    with the filing's, but the lines of parties who left stayed: Symbotic's
-    group was named for 8 and listed 12 (2026-10-26). `keep_ids` are the
-    nodes this filing joined to the group. Returns the lines removed."""
-    removed = 0
+def _settle_group_membership(group_id: str, day: str | None, named_ids: set[str] | None = None) -> int:
+    """Date every membership of a group after a statement of ``day`` was
+    written to it (findings item 339); returns the memberships it ended or
+    removed.
+
+    Until 2026-12-22 a party a newer statement no longer named lost its line,
+    and an older statement read later was not written at all — so Bio-Rad's
+    group, Norman D. Schwartz's since Amendment No. 9, kept no trace that
+    Alice N. Schwartz led it until she died. A membership now ENDS: the group
+    keeps the filing days of the statements read for it (`statement_days`),
+    each edge the oldest and the newest day a statement names its party
+    (`since`, `source_date`), and from those, in whatever order the statements
+    come:
+
+    - `until` is the day of the first statement after the last one naming the
+      party — the statement that no longer names it; none while the newest does;
+    - `since_basis` says what `since` is: the group's oldest statement read
+      names the party (a lower bound — it may have been a party before), or an
+      older one does not (it joined; `newly_listed`, a start for time travel).
+
+    ``named_ids`` are the nodes the statement names when it is the group's
+    newest word: a party it does not name is ended on ``day`` even where the
+    days alone cannot say so — a line written before memberships were dated,
+    or by another statement of the same day. An older statement (the group
+    carries a newer one, `newer_group_of`) passes none: it adds members of its
+    day and ends nobody the newer one names.
+
+    A statement without a filing day dates nothing: the parties it does not
+    name are removed, as before."""
+    day = str(day)[:10] if day else None
+    changed = 0
     with db.get_session() as session:
         rows = list(session.run(
             """MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup {id: $gid})
-               RETURN m.id AS mid, labels(m)[0] AS mlabel""", gid=group_id))
+               RETURN m.id AS mid, labels(m)[0] AS mlabel, r.since AS since,
+                      r.source_date AS last, r.until AS until""", gid=group_id))
+        if not day:
+            for r in rows:
+                if named_ids is not None and r["mid"] not in named_ids:
+                    session.run(f"""MATCH (m:{label_or_entity(r.get("mlabel"))} {{id: $mid}})
+                                           -[r:MEMBER_OF]->(g:VotingGroup {{id: $gid}}) DELETE r""",
+                                mid=r["mid"], gid=group_id)
+                    changed += 1
+            return changed
+        head = session.run("MATCH (g:VotingGroup {id: $gid}) RETURN g.statement_days AS days", gid=group_id).single()
+        days = sorted({str(d)[:10] for d in (head or {}).get("days") or []} | {day})
+        session.run("MATCH (g:VotingGroup {id: $gid}) SET g.statement_days = $days", gid=group_id, days=days)
         for r in rows:
-            if r["mid"] in keep_ids:
-                continue
+            last = str(r.get("last") or "")[:10]
+            until = next((d for d in days if d > last), None)
+            if until is None and named_ids is not None and r["mid"] not in named_ids:
+                until = day
+            since = r.get("since")
+            basis = None if not since else (MEMBER_SINCE_OLDEST_STATEMENT if str(since)[:10] <= days[0]
+                                            else MEMBER_SINCE_JOINED)
             session.run(f"""MATCH (m:{label_or_entity(r.get("mlabel"))} {{id: $mid}})
-                                   -[r:MEMBER_OF]->(g:VotingGroup {{id: $gid}}) DELETE r""",
-                        mid=r["mid"], gid=group_id)
-            removed += 1
-    return removed
+                                   -[r:MEMBER_OF]->(g:VotingGroup {{id: $gid}})
+                            SET r.until = $until, r.since_basis = $basis""",
+                        mid=r["mid"], gid=group_id, until=until, basis=basis)
+            changed += bool(until) and not r.get("until")
+    return changed
 
 
 def _retire_superseded_bloc_edge(filer_id: str, subject_id: str, source_id: str,

@@ -686,7 +686,7 @@ def _class_key(title: str | None) -> str | None:
     return " | ".join(cleaned) or None
 
 
-def _voting_groups_of(session, node_id: str, hidden: set, label: str) -> list[dict]:
+def _voting_groups_of(session, node_id: str, hidden: set, label: str, as_of: str | None = None) -> list[dict]:
     """The filing groups a node is a party to.
 
     Needed on every profile, not just an entity's: a bloc's members are as often
@@ -697,15 +697,57 @@ def _voting_groups_of(session, node_id: str, hidden: set, label: str) -> list[di
     it: unlabelled, `MATCH (m {id})` scans every vertex — >400 s on the full
     import, and every company profile answered 500 at the timeout because of
     this one query (see app/db/anchors.py).
+
+    The memberships in force (findings item 339): a party a newer statement no
+    longer names has left its group, and on ``as_of`` the groups it was a party
+    to then are listed (`_active_clause`).
     """
     out = []
     for g in session.run(
             f"""MATCH (m:{label_or_entity(label)} {{id: $id}})-[r:MEMBER_OF]->(g:VotingGroup)
-               RETURN g""", id=node_id):
+               WHERE {_active_clause("r", as_of)}
+               RETURN g""", **_as_of_params(node_id, as_of)):
         node = dict(g["g"])
         if node.get("id") not in hidden:
             out.append({"group": node, "holds": _group_holdings(session, node["id"], hidden)})
     return out
+
+
+#: What a party's line in its group says of the membership (findings item 339)
+_MEMBERSHIP_FIELDS = ("since", "since_basis", "until", "source_date")
+
+
+def _group_parties(session, group_id: str, hidden: set, as_of: str | None) -> tuple[list[dict], list[dict]]:
+    """(members, former members) of a filing group, each `{party, kind,
+    membership}` — the parties in force today or on ``as_of``
+    (`_active_clause`), by name, and those whose membership had ended by then,
+    the last to leave first (findings item 339). A party that joined after
+    ``as_of`` is in neither: it was not yet one.
+
+    Two reads, the first with the edges' own as-of rule: what is not in force
+    and has ended by the date is former; a group has a few dozen parties."""
+    def rows(where: str) -> list[dict]:
+        out = []
+        for m in session.run(
+                f"""MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup {{id: $id}})
+                    WHERE {where}
+                    RETURN m, labels(m)[0] AS label, r""", **_as_of_params(group_id, as_of)):
+            node, line = dict(m["m"]), dict(m["r"])
+            if node.get("id") not in hidden:
+                out.append({"party": node, "kind": m["label"].lower(),
+                            "membership": {f: line.get(f) for f in _MEMBERSHIP_FIELDS}})
+        return out
+
+    members = rows(_active_clause("r", as_of))
+    former = rows("r.until IS NOT NULL" + (" AND r.until <= $as_of" if as_of else ""))
+
+    def name(x):
+        return x["party"].get("name") or x["party"].get("full_name") or ""
+
+    members.sort(key=name)
+    former.sort(key=name)
+    former.sort(key=lambda x: str(x["membership"]["until"]), reverse=True)
+    return members, former
 
 
 def _group_holdings(session, group_id: str, hidden: set) -> list[dict]:
@@ -1369,23 +1411,15 @@ def get_full_profile(
         # The parties to a filing group. They join by MEMBER_OF, not OWNS —
         # membership is not ownership — so nothing in the owners query above can
         # see them, and the group's panel would otherwise list nobody.
-        group_members = []
+        group_members, former_members = [], []
         if label == "VotingGroup":
-            for m in session.run(
-                    """MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup {id: $id})
-                       RETURN m, labels(m)[0] AS label""", id=entity_id):
-                node = dict(m["m"])
-                if node.get("id") in hidden:
-                    continue
-                group_members.append({"party": node, "kind": m["label"].lower()})
-            group_members.sort(key=lambda x: (x["party"].get("name")
-                                              or x["party"].get("full_name") or ""))
+            group_members, former_members = _group_parties(session, entity_id, hidden, as_of)
 
         # …and the groups this entity is a party TO. The mirror of the above:
         # without it a member's profile has no idea it belongs to a bloc, so
         # centring Altria could never draw the agreement it votes in — the
         # payload simply lacked the fact.
-        voting_groups = _voting_groups_of(session, entity_id, hidden, label)
+        voting_groups = _voting_groups_of(session, entity_id, hidden, label, as_of)
 
         return {
             "entity": dict(record["e"]),
@@ -1393,6 +1427,7 @@ def get_full_profile(
             "industry": industry.profile_for(entity_id, dict(record["e"]).get("nace_code"),
                                              _source_names()),
             "group_members": group_members,
+            "former_members": former_members,
             "voting_groups": voting_groups,
             # True totals, independent of the per-section row limit above.
             "counts": counts,

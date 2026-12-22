@@ -308,6 +308,7 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     # happened to carry; a declaration pins them)
     ("VotingGroup",  "member_keys",       "LIST"),      # the group's roster (cik|name per party)
     ("VotingGroup",  "continued_days",    "LIST"),      # the statements its own continues, by filing day (item 335)
+    ("VotingGroup",  "statement_days",    "LIST"),      # the filing days of the statements read for it (item 339)
     ("Person",       "scrape_depth",      "INTEGER"),
     ("Person",       "on_demand_scraped", "BOOLEAN"),
     ("Pin",          "stake_percent",     "DOUBLE"),
@@ -418,7 +419,9 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
     "RELATED_TO": ("relation", "source_id", "source_url", "source_date", "last_scraped_at"),
     # A party of a 13D filing group pointing at the group (2026-10-26; was
     # RELATED_TO {relation: group_member})
-    "MEMBER_OF": ("source_id", "last_scraped_at"),
+    # Dated since findings item 339: the oldest and newest statement naming the
+    # party (`since`, `source_date`), the one that no longer does (`until`)
+    "MEMBER_OF": ("since", "since_basis", "until", "source_id", "source_date", "last_scraped_at"),
     # A 13D filing group. `type` is always `voting_group`: the API's node
     # kind, which the client reads off every node it draws — the vertex type
     # says the same thing to the database
@@ -543,6 +546,7 @@ _DATES: list[tuple[str, str]] = [
     ("OWNS", "source_date"), ("OWNS", "event_date"), ("OWNS", "denominator_date"),
     ("OWNS", "stale_since"),
     ("HAS_ROLE", "since"), ("HAS_ROLE", "until"), ("HAS_ROLE", "source_date"),
+    ("MEMBER_OF", "since"), ("MEMBER_OF", "until"), ("MEMBER_OF", "source_date"),
     ("Claim", "since"), ("Claim", "until"), ("Claim", "source_date"),
     ("Claim", "event_date"), ("Claim", "denominator_date"),
     ("StakeHistory", "as_of"),

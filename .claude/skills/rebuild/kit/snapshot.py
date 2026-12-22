@@ -3,6 +3,7 @@ Usage: snapshot.py <out.json>   (read-only)
 
 `take(q, cy)` builds the snapshot from a SQL and a Cypher runner, so a test can
 hand it fakes; `main()` runs it against the dev database."""
+import collections
 import json
 import os
 import sys
@@ -108,10 +109,18 @@ def take(q, cy) -> dict:
     # 37 "new" at every verify. Its identity is the issuer plus the roster (the
     # writer matches groups by roster overlap; one issuer can carry several
     # blocs — 24 distinct name keys for 37 groups on dev), so the members go in.
-    snap["voting_groups"] = sorted(([r["id"], r.get("name"), r.get("nn"), sorted(m for m in (r.get("members") or []) if m)]
-                                    for r in cy("MATCH (g:VotingGroup) OPTIONAL MATCH (m)-[:MEMBER_OF]->(g) "
-                                                "RETURN g.id AS id, g.name AS name, g.name_normalized AS nn, "
-                                                "collect(coalesce(m.name, m.full_name)) AS members")),
+    # The roster is the memberships in force: a party a newer statement no
+    # longer names keeps its line, ended (`until`, findings item 339), and goes
+    # into a fifth field, [name, until] — older snapshots carry four.
+    lines = collections.defaultdict(list)
+    for r in cy("MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup) "
+                "RETURN g.id AS id, coalesce(m.name, m.full_name) AS member, r.until AS until"):
+        lines[r["id"]].append((r.get("member"), r.get("until")))
+    snap["voting_groups"] = sorted(([r["id"], r.get("name"), r.get("nn"),
+                                     sorted(m for m, u in lines[r["id"]] if m and not u),
+                                     sorted([m, str(u)[:10]] for m, u in lines[r["id"]] if m and u)]
+                                    for r in cy("MATCH (g:VotingGroup) "
+                                                "RETURN g.id AS id, g.name AS name, g.name_normalized AS nn")),
                                    key=lambda x: x[0])
     # Every StakeHistory row (findings item 202): the 12-03 verify had only the
     # count (222 -> 207) and could not say whose rows went. [holder, issuer,

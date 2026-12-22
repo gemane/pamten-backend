@@ -86,10 +86,10 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
   `calls.tsv` in the kit folder ("step, source[/request type], calls"). The log prints one line per
   step and a table at the end; `after.json` keeps the rows and the diff compares them.
 - `snapshot.py` — counts per type/source/filing/reason, entities and persons by id, the
-  13D voting groups with their members, every OWNS edge with its source, `until` and
+  13D voting groups with their members (those in force; the former ones with the day they left in a fifth field, findings item 339), every OWNS edge with its source, `until` and
   filing type, every SUCCEEDED_BY edge (item 89: the 11-08b verify had the count alone), every StakeHistory row (item 202: the 12-03 verify had only 222 → 207), the run log. `diff_snapshots.py <previous after.json> <new after.json>` —
   the verify's diff: counts, hard-id nodes gone and new, uuid nodes by name, voting groups
-  by issuer + roster (their uuid is re-minted by every rebuild, findings item 56; the members' names in one casing, item 182), OWNS
+  by issuer + roster (their uuid is re-minted by every rebuild, findings item 56; the members' names in one casing, item 182), the former members of a group by issuer, party and day (item 339), OWNS
   edges by a stable key; a 13F edge that came or went WITH its filer node is listed apart
   as the relevance sample's churn (findings item 51); the succession links gone and new by name, a
   self-loop called out (item 88); the StakeHistory rows gone and new per holding, with their dates and percentages (item 202), counted — a recalculated row is marked, and the holdings whose new rows are one statement's two numbers (as filed, then recalculated against a newer share total — about a thousand a rebuild since item 213) are counted in one line, not listed; a row there twice is called out with "!" (item 208: a set hid Berkshire → Lennar's duplicate); the companies over 100 % and the ownership cycles,
@@ -158,6 +158,13 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   "N case(s) in the bucket: M holding(s) counted in another holder's statement"). It asks no model and reads no
   filing. A holder that filed a newer statement since the case was asked loses its mark until
   `manage.py statement-overlaps` is run again (manual, spends tokens) — say so in the verify, it is no finding.
+- **The members a group had** (findings item 339, since the rebuild after 2026-12-22): a party a newer 13D of its
+  group no longer names keeps its line, ended on that statement's day, and an older statement of a group writes its
+  parties as members of its day (the log line "is an older statement of its group, which carries the one of … — its
+  parties written as members of that day, nothing else", where rebuilds before said "not written — its group carries
+  the statement"; INFO, so only in a log that shows it). The diff's line "former members of a group" lists them by
+  issuer, party and day: Bio-Rad's Alice N. Schwartz until 2026-12-16 is expected, and the person and company nodes
+  of such parties are new. The rosters (in force) and the groups' holdings do not change by it.
 - **The table pass in two steps** (findings item 249, since the rebuild after 2026-12-16): step 7 opens with
   `table statements` (`write-table-statements`), whose lines are the "N statement holders written — 13D/G filed
   since its …" and "… filed before its …" ones and whose summary reads "Wrote N holders of 13D/G statements filed

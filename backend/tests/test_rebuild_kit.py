@@ -52,11 +52,14 @@ def _fake_cypher(cy):
                 {"a": GROUP, "b": BRK, "s": "sec-edgar", "u": None, "f": "13D"}]
     if "[r:SUCCEEDED_BY]" in cy:
         return [{"a": OLD, "b": NEW, "s": "gleif"}]
+    if "[r:MEMBER_OF]" in cy:
+        # one row per line, in storage order, with a None for a party whose
+        # node has neither name nor full_name; an ended line carries its day
+        return [{"id": GROUP, "member": m, "until": u} for m, u in (
+            ("Warren Buffett", None), ("GEICO Corporation", None), (None, None),
+            ("BNSF Master Retirement Trust", None), ("General Re Corporation", "2026-02-17T00:00:00"))]
     if "VotingGroup" in cy:
-        # collect() gives the members in storage order, with a None for a party
-        # whose node has neither name nor full_name
-        return [{"id": GROUP, "name": "Voting group · 3 parties", "nn": "voting group berkshire hathaway",
-                 "members": ["Warren Buffett", "GEICO Corporation", None, "BNSF Master Retirement Trust"]}]
+        return [{"id": GROUP, "name": "Voting group · 3 parties", "nn": "voting group berkshire hathaway"}]
     return []
 
 
@@ -94,7 +97,13 @@ class TestSnapshot:
         # identity is the issuer (in the name key) and the roster
         snap = snapshot.take(_fake_sql, _fake_cypher)
         assert snap["voting_groups"] == [[GROUP, "Voting group · 3 parties", "voting group berkshire hathaway",
-                                         ["BNSF Master Retirement Trust", "GEICO Corporation", "Warren Buffett"]]]
+                                         ["BNSF Master Retirement Trust", "GEICO Corporation", "Warren Buffett"],
+                                         [["General Re Corporation", "2026-02-17"]]]]
+
+    def test_a_party_whose_membership_ended_is_not_in_the_roster(self):
+        # findings item 339: the line stays, ended — the roster is who is in the group
+        snap = snapshot.take(_fake_sql, _fake_cypher)
+        assert "General Re Corporation" not in snap["voting_groups"][0][3]
 
     def test_the_group_cypher_reads_the_members_through_member_of(self):
         asked = []
@@ -102,8 +111,8 @@ class TestSnapshot:
             asked.append(q)
             return _fake_cypher(q)
         snapshot.take(_fake_sql, cy)
-        groups = next(q for q in asked if "VotingGroup" in q)
-        assert "OPTIONAL MATCH (m)-[:MEMBER_OF]->(g)" in groups and "coalesce(m.name, m.full_name)" in groups
+        lines = next(q for q in asked if "MEMBER_OF" in q)
+        assert "coalesce(m.name, m.full_name)" in lines and "r.until AS until" in lines
 
 
 def _snap(entities, edges, groups=None):
@@ -167,6 +176,25 @@ ROSTER_B = ["Berkshire Hathaway Consolidated Pension Plan Master Trust", "GEICO 
 
 def _group(gid, roster, nn="voting group berkshire hathaway"):
     return [gid, f"Voting group · {len(roster)} parties", nn, roster]
+
+
+class TestDiffFormerMembers:
+    def test_a_membership_that_ended_is_listed_by_issuer_party_and_day(self):
+        group = _group(G1, ROSTER_A) + [[["Alice N. Schwartz", "2026-12-16"]]]
+        assert diff.former_members(_snap([ISSUER], [], [group])) == {
+            ("voting group berkshire hathaway", "alice n. schwartz", "2026-12-16")}
+
+    def test_a_snapshot_from_before_item_339_lists_none(self):
+        assert diff.former_members(_snap([ISSUER], [], [_group(G1, ROSTER_A)])) == set()
+        assert diff.former_members(_snap([ISSUER], [])) == set()
+
+    def test_the_diff_prints_the_ones_gone_and_new(self, capsys):
+        prev = _snap([ISSUER], [], [_group(G1, ROSTER_A) + [[["Old Party", "2025-01-02"]]]])
+        new = _snap([ISSUER], [], [_group(G2, ROSTER_A) + [[["New Party", "2026-12-16"]]]])
+        diff._print_nodes(prev, new)
+        out = capsys.readouterr().out
+        assert "former members of a group (findings item 339): 1 -> 1" in out
+        assert "old party" in out and "new party" in out
 
 
 class TestDiffVotingGroups:

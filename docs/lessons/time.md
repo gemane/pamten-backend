@@ -341,3 +341,15 @@ a file to point at.
       dated March. Nothing compared the two filing days, because one filer never has two.
       When identity is a set, a name or a match, an update must check it is not older than
       what stands (findings item 304).
+
+- [ ] **"Replace" loses the history twice: once by deleting, once by skipping.** A 13D
+      group's newer statement replaced its roster, and the lines of the parties who left
+      were deleted; an older statement met afterwards was skipped whole, so that it could
+      not undo the newer one (item 304). Both were right for the present and together left
+      no past: Bio-Rad's group showed Norman D. Schwartz and nothing of Alice N. Schwartz,
+      who led it until 2026. A relation a source restates as a list has a period like any
+      other — end what the newer list drops instead of deleting it, and let an older list
+      add what was true on its day without touching what is true now. Keep what the order
+      of reading must not change (the days of the lists read) so that oldest-first and
+      newest-first give the same lines; test both orders and one read between two
+      (findings item 339).

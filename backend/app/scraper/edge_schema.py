@@ -321,8 +321,16 @@ DUAL_LISTED_PROPS: tuple = (
 
 #: A party of a 13D filing group pointing at its VotingGroup (2026-10-26;
 #: membership was RELATED_TO {relation: 'group_member'} before)
+#: Dated since findings item 339 (`sec_writer._settle_group_membership`):
+#: `since` / `source_date` the oldest and the newest filing day of a statement
+#: naming the party, `until` the day of the statement that no longer does,
+#: `since_basis` whether `since` is a lower bound or the day the party joined.
 MEMBER_OF_PROPS: tuple = (
+    "since",
+    "since_basis",
+    "until",
     "source_id",
+    "source_date",
     "last_scraped_at",
 )
 

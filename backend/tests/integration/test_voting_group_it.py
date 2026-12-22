@@ -479,9 +479,17 @@ class TestTheWholeScrapeWritesTheGroup:
         [g] = graph.run_command(
             "MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) RETURN g.id AS id, g.name AS name, "
             "r.source_date AS day, r.voting_power_pct AS bloc, r.source_url AS url")
+        # the parties in force: a line a newer statement ended stays, with its `until` (item 339)
         members = sorted(r["n"] for r in graph.run_command(
-            "MATCH (m)-[:MEMBER_OF]->(g:VotingGroup {id:$g}) RETURN coalesce(m.name, m.full_name) AS n", {"g": g["id"]}))
+            "MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup {id:$g}) WHERE r.until IS NULL "
+            "RETURN coalesce(m.name, m.full_name) AS n", {"g": g["id"]}))
         return g, members
+
+    def _lines(self, graph):
+        """party -> (since, source_date, until, since_basis) over every group"""
+        return {r["n"]: (r["since"], r["last"], r["until"], r["basis"]) for r in graph.run_command(
+            "MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup) RETURN coalesce(m.name, m.full_name) AS n, r.since AS since, "
+            "r.source_date AS last, r.until AS until, r.since_basis AS basis")}
 
     def test_an_older_statement_does_not_replace_the_groups_newer_one(self, graph):
         self._scrape(graph, self.JULY)
@@ -491,8 +499,8 @@ class TestTheWholeScrapeWritesTheGroup:
         assert (g["day"], g["bloc"], g["url"], g["name"]) == ("2026-07-21", 21.0, "https://sec.gov/july-index.htm",
                                                              newest["name"])
         assert members == roster and "Estate of William R. Berkley" in members
-        # … and the party only the older statement names is not written at all
-        assert graph.run_command("MATCH (p:Person) WHERE p.sec_cik = '0000918186' RETURN p.id AS id") == []
+        # … and the party only the older statement names was a member until the newer one (item 339)
+        assert self._lines(graph)["William R. Berkley"] == ("2026-03-05", "2026-03-05", "2026-07-21", "oldest_statement")
 
     def test_read_oldest_first_the_newer_statement_takes_the_group_over(self, graph):
         self._scrape(graph, self.MARCH)
@@ -507,6 +515,9 @@ class TestTheWholeScrapeWritesTheGroup:
         self._scrape(graph, {**self.MARCH, "file_date": "2026-07-21"})
         g, members = self._group(graph)
         assert g["bloc"] == 22.5 and "William R. Berkley" in members
+        # … and whom it does not name has left on that day, though no later day says so (item 339)
+        assert "Estate of William R. Berkley" not in members
+        assert self._lines(graph)["Estate of William R. Berkley"][2] == "2026-07-21"
 
     def test_an_older_statement_of_another_group_is_its_own(self, graph):
         self._scrape(graph, self.JULY)
@@ -559,14 +570,14 @@ class TestTheWholeScrapeWritesTheGroup:
                                 "RETURN g.kind AS kind, g.name AS name, r.source_date AS day")
         assert g == {"kind": "voting_pact", "name": "Voting group · 2 parties", "day": "2026-12-16"}
 
-    def test_the_older_statement_read_afterwards_is_not_written(self, graph):
+    def test_the_older_statement_read_afterwards_does_not_replace_it(self, graph):
         self._scrape(graph, self.NORMAN)
         self._scrape(graph, self.ALICE)
         [g] = self._groups(graph)
         assert (g["day"], g["bloc"]) == ("2026-12-16", 10.5)
         assert g["chain"] == ["1982-02-16", "2017-06-29", "2025-07-18", "2025-10-30"]
-        # … nor is the party only the older statement names
-        assert graph.run_command("MATCH (p:Person) WHERE p.sec_cik = '0001248076' RETURN p.id AS id") == []
+        # … and its lead is the member she was until the newer one (item 339)
+        assert self._lines(graph)["Alice N. Schwartz"][2] == "2026-12-16"
 
     def test_the_days_alone_do_not_join_two_schedules(self, graph):
         # Symbotic: Richard B. Cohen's amendment lists the days of Janet L. Cohen's — a family
@@ -613,6 +624,133 @@ class TestTheWholeScrapeWritesTheGroup:
         self._scrape(graph, {**self.NORMAN, "file_date": "2027-01-10", "continues": ["2026-12-16"]})
         [g] = self._groups(graph)
         assert (g["day"], g["chain"]) == ("2027-01-10", ["2026-12-16"])
+
+    # ── the members a group had (item 339) ──
+
+    #: what Bio-Rad's lines say once both statements are read, in either order
+    BIO_RAD = {"Alice N. Schwartz": ("2025-07-18", "2025-07-18", "2026-12-16", "oldest_statement"),
+               "Alice N. Schwartz Revocable Trust": ("2025-07-18", "2026-12-16", None, "oldest_statement"),
+               "Norman D. Schwartz": ("2026-12-16", "2026-12-16", None, "newly_listed")}
+
+    def test_a_party_a_newer_statement_drops_is_ended_on_its_day(self, graph):
+        self._scrape(graph, self.ALICE)
+        assert self._lines(graph) == {
+            "Alice N. Schwartz": ("2025-07-18", "2025-07-18", None, "oldest_statement"),
+            "Alice N. Schwartz Revocable Trust": ("2025-07-18", "2025-07-18", None, "oldest_statement")}
+        self._scrape(graph, self.NORMAN)
+        assert self._lines(graph) == self.BIO_RAD
+
+    def test_the_older_statement_read_afterwards_gives_the_same_lines(self, graph):
+        self._scrape(graph, self.NORMAN)
+        assert self._lines(graph)["Norman D. Schwartz"] == ("2026-12-16", "2026-12-16", None, "oldest_statement")
+        self._scrape(graph, self.ALICE)
+        assert self._lines(graph) == self.BIO_RAD
+        # … and reading either again changes nothing
+        self._scrape(graph, self.ALICE)
+        self._scrape(graph, self.NORMAN)
+        assert self._lines(graph) == self.BIO_RAD
+
+    def test_the_group_keeps_the_days_of_the_statements_read_for_it(self, graph):
+        self._scrape(graph, self.NORMAN)
+        self._scrape(graph, self.ALICE)
+        assert graph.run_command("MATCH (g:VotingGroup) RETURN g.statement_days AS days") == [
+            {"days": ["2025-07-18", "2026-12-16"]}]
+
+    def test_a_statement_read_between_two_moves_the_end_to_its_day(self, graph):
+        # newest, oldest, then the one between: Alice left with the FIRST statement not naming her
+        self._scrape(graph, self.NORMAN)
+        self._scrape(graph, self.ALICE)
+        self._scrape(graph, {**self.NORMAN, "file_date": "2025-10-30", "continues": ["2025-07-18"]})
+        lines = self._lines(graph)
+        assert lines["Alice N. Schwartz"] == ("2025-07-18", "2025-07-18", "2025-10-30", "oldest_statement")
+        assert lines["Norman D. Schwartz"] == ("2025-10-30", "2026-12-16", None, "newly_listed")
+
+    def test_a_party_named_again_is_a_member_again(self, graph):
+        self._scrape(graph, self.ALICE)
+        self._scrape(graph, self.NORMAN)
+        back = {**self.NORMAN, "file_date": "2027-02-01", "continues": ["2026-12-16"], "group_members":
+                self.NORMAN["group_members"] + [{"name": "Alice N. Schwartz", "cik": "0001248076",
+                                                 "source": "xml", "type_code": "IN"}]}
+        self._scrape(graph, back)
+        assert self._lines(graph)["Alice N. Schwartz"] == ("2025-07-18", "2027-02-01", None, "oldest_statement")
+
+    def test_the_older_statement_writes_members_and_nothing_else(self, graph):
+        self._scrape(graph, self.NORMAN)
+        [before] = graph.run_command("MATCH (g:VotingGroup) RETURN g.name AS name, g.member_keys AS roster")
+        self._scrape(graph, self.ALICE)
+        assert graph.run_command("MATCH (g:VotingGroup) RETURN g.name AS name, g.member_keys AS roster") == [before]
+        # no holding of her own, and no second edge from the group
+        assert graph.run_command("MATCH (p:Person)-[r:OWNS]->(e) WHERE p.sec_cik = '0001248076' RETURN r.source_date AS d") == []
+        assert len(graph.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e) RETURN r.source_date AS d")) == 1
+
+    def test_a_line_written_before_memberships_were_dated_is_ended_too(self, graph):
+        from app.scraper.sec_writer import _upsert_group_membership
+        self._scrape(graph, self.ALICE)
+        graph.run_command("MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup) SET r.since = null, r.source_date = null, "
+                          "r.since_basis = null")
+        [g] = graph.run_command("MATCH (g:VotingGroup) RETURN g.id AS id")
+        graph.run_command("MATCH (g:VotingGroup) SET g.statement_days = null")
+        _upsert_group_membership("stichting", g["id"], "Entity", "sec")        # an undated line, as before the item
+        self._scrape(graph, self.NORMAN)
+        lines = self._lines(graph)
+        assert lines["Alice N. Schwartz"] == (None, None, "2026-12-16", None)
+        assert lines["Stichting Anheuser-Busch InBev"] == (None, None, "2026-12-16", None)
+        assert lines["Alice N. Schwartz Revocable Trust"] == ("2026-12-16", "2026-12-16", None, "oldest_statement")
+
+    def test_a_statement_without_a_day_removes_the_lines_it_does_not_name(self, graph):
+        # nothing to date an end with: as before the item
+        self._scrape(graph, self.ALICE)
+        self._scrape(graph, {**self.NORMAN, "file_date": None})
+        assert sorted(self._lines(graph)) == ["Alice N. Schwartz Revocable Trust", "Norman D. Schwartz"]
+
+    def test_the_groups_panel_lists_who_is_in_it_and_who_was(self, graph):
+        from app.routers.search import get_full_profile
+        self._scrape(graph, self.NORMAN)
+        self._scrape(graph, self.ALICE)
+        [g] = graph.run_command("MATCH (g:VotingGroup) RETURN g.id AS id")
+        def names(rows):
+            return [r["party"].get("name") or r["party"].get("full_name") for r in rows]
+        now = get_full_profile(g["id"], limit=50, as_of=None)
+        assert names(now["group_members"]) == ["Alice N. Schwartz Revocable Trust", "Norman D. Schwartz"]
+        assert names(now["former_members"]) == ["Alice N. Schwartz"]
+        assert now["former_members"][0]["membership"] == {
+            "since": "2025-07-18", "since_basis": "oldest_statement", "until": "2026-12-16", "source_date": "2025-07-18"}
+        assert now["former_members"][0]["kind"] == "person"
+        # the year before: she leads it, he has not joined, nobody has left
+        then = get_full_profile(g["id"], limit=50, as_of="2026-01-01")
+        assert names(then["group_members"]) == ["Alice N. Schwartz", "Alice N. Schwartz Revocable Trust"]
+        assert then["former_members"] == []
+        # before the oldest statement read: its parties, a lower bound — never an empty group
+        early = get_full_profile(g["id"], limit=50, as_of="2020-01-01")
+        assert names(early["group_members"]) == ["Alice N. Schwartz", "Alice N. Schwartz Revocable Trust"]
+        # on the day itself the newer statement is in force
+        assert names(get_full_profile(g["id"], limit=50, as_of="2026-12-16")["group_members"]) == names(now["group_members"])
+
+    def test_the_last_to_leave_is_listed_first(self, graph):
+        from app.routers.search import get_full_profile
+        self._scrape(graph, self.ALICE)
+        self._scrape(graph, self.NORMAN)
+        self._scrape(graph, {**self.NORMAN, "file_date": "2027-02-01", "continues": ["2026-12-16"], "group_members": [
+            {"name": "Norman D. Schwartz Family Trust", "cik": None, "source": "xml", "type_code": "OO"}]})
+        [g] = graph.run_command("MATCH (g:VotingGroup) RETURN g.id AS id")
+        former = get_full_profile(g["id"], limit=50, as_of=None)["former_members"]
+        assert [(r["party"].get("name") or r["party"].get("full_name"), r["membership"]["until"]) for r in former] == [
+            ("Alice N. Schwartz Revocable Trust", "2027-02-01"), ("Alice N. Schwartz", "2026-12-16")]
+
+    def test_a_former_members_own_page_no_longer_lists_the_group(self, graph):
+        from app.routers.search import get_full_profile, get_person_profile
+        self._scrape(graph, self.ALICE)
+        self._scrape(graph, self.NORMAN)
+        ids = {r["cik"]: r["id"] for r in graph.run_command("MATCH (p:Person) RETURN p.sec_cik AS cik, p.id AS id")}
+        assert get_person_profile(ids["0001248076"])["voting_groups"] == []
+        assert len(get_person_profile(ids["0000940805"])["voting_groups"]) == 1
+        # a company's page follows the date asked for
+        later = {**self.NORMAN, "file_date": "2027-02-01", "continues": ["2026-12-16"], "group_members": [
+            {"name": "Norman D. Schwartz Family Trust", "cik": None, "source": "xml", "type_code": "OO"}]}
+        self._scrape(graph, later)
+        [trust] = graph.run_command("MATCH (e:Entity {name: 'Alice N. Schwartz Revocable Trust'}) RETURN e.id AS id")
+        assert get_full_profile(trust["id"], limit=50, as_of=None)["voting_groups"] == []
+        assert len(get_full_profile(trust["id"], limit=50, as_of="2026-12-31")["voting_groups"]) == 1
 
     # ── a group whose newer statement reported no position (item 307) ──
 
@@ -894,6 +1032,46 @@ class TestAMergeDoesNotLoseMembership:
             "MATCH (m {id:'stichting'})-[r:MEMBER_OF]->(g {id:$g}) RETURN r", {"g": gid})
         assert len(rows) == 1
 
+    def _line(self, graph, gid):
+        [r] = graph.run_command("MATCH (m {id:'stichting'})-[r:MEMBER_OF]->(g {id:$g}) RETURN r.since AS since, "
+                                "r.source_date AS last, r.until AS until, r.since_basis AS basis", {"g": gid})
+        return r["since"], r["last"], r["until"], r["basis"]
+
+    def test_the_dates_of_the_membership_follow_it(self, graph):
+        # findings item 339: a membership is dated, and a merge must not undate it
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership, _settle_group_membership
+        gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
+        graph.run_command("CREATE (e:Entity {id:'dupe', name:'Dupe'})")
+        _upsert_group_membership("dupe", gid, "Entity", "sec", "2025-03-01")
+        _settle_group_membership(gid, "2025-03-01", {"dupe"})
+        _settle_group_membership(gid, "2026-03-01", set())
+        self._merge("dupe", "stichting")
+        assert self._line(graph, gid) == ("2025-03-01", "2025-03-01", "2026-03-01", "oldest_statement")
+
+    def test_two_lines_of_one_party_become_one_membership(self, graph):
+        # the twin was named by the older statement, the survivor by the newer: one party, still in the group
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership, _settle_group_membership
+        gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
+        graph.run_command("CREATE (e:Entity {id:'dupe', name:'Dupe'})")
+        _upsert_group_membership("dupe", gid, "Entity", "sec", "2025-03-01")
+        _settle_group_membership(gid, "2025-03-01", {"dupe"})
+        _upsert_group_membership("stichting", gid, "Entity", "sec", "2026-03-01")
+        _settle_group_membership(gid, "2026-03-01", {"stichting"})
+        self._merge("dupe", "stichting")
+        assert self._line(graph, gid) == ("2025-03-01", "2026-03-01", None, "oldest_statement")
+
+    def test_two_ended_lines_end_with_the_later(self, graph):
+        from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership, _settle_group_membership
+        gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
+        graph.run_command("CREATE (e:Entity {id:'dupe', name:'Dupe'})")
+        _upsert_group_membership("dupe", gid, "Entity", "sec", "2025-03-01")
+        _settle_group_membership(gid, "2025-03-01", {"dupe"})
+        _upsert_group_membership("stichting", gid, "Entity", "sec", "2026-03-01")
+        _settle_group_membership(gid, "2026-03-01", {"stichting"})
+        _settle_group_membership(gid, "2027-03-01", set())
+        self._merge("dupe", "stichting")
+        assert self._line(graph, gid) == ("2025-03-01", "2026-03-01", "2027-03-01", "oldest_statement")
+
 
 def test_a_merge_keeps_the_share_counts(graph):
     """The docstring warns that an OWNS edge is RECREATED, so every property
@@ -991,14 +1169,18 @@ class TestARosterThatShrinks:
     the newer filing replaced the roster and the name, but the four parties
     who left kept their membership lines."""
 
-    def test_a_newer_filing_without_a_party_removes_its_line(self, graph):
+    def test_a_newer_filing_without_a_party_ends_its_line(self, graph):
         filing = TestTheWholeScrapeWritesTheGroup.FILING
         TestTheWholeScrapeWritesTheGroup()._scrape(graph, filing)
         later = {**filing, "file_date": "2026-08-01",
                  "group_members": [m for m in filing["group_members"] if m["name"] != "Jorge Paulo Lemann"]}
         TestTheWholeScrapeWritesTheGroup()._scrape(graph, later)
         [g] = graph.run_command("MATCH (g:VotingGroup) RETURN g.id AS id, g.name AS name")
-        members = sorted(r["n"] for r in graph.run_command(
-            "MATCH (m)-[:MEMBER_OF]->(g:VotingGroup {id:$g}) RETURN coalesce(m.name, m.full_name) AS n", {"g": g["id"]}))
+        lines = {r["n"]: r["until"] for r in graph.run_command(
+            "MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup {id:$g}) RETURN coalesce(m.name, m.full_name) AS n, r.until AS until",
+            {"g": g["id"]})}
+        members = sorted(n for n, until in lines.items() if not until)
         assert g["name"] == "Voting group · 3 parties"
         assert len(members) == 3 and "Jorge Paulo Lemann" not in members
+        # the line is ended on the newer filing's day, not removed (findings item 339)
+        assert lines["Jorge Paulo Lemann"] == "2026-08-01"

@@ -583,6 +583,9 @@ scan.
   note lists them). How an older statement of the same schedule, filed by another lead,
   is known as this group's (findings item 335); empty for an original schedule and on a
   node written before 2026-12-22.
+- **`statement_days[]`** — the filing days of the statements read for the group, the
+  newest and every older one met. What a membership's `until` and `since_basis` are worked
+  out from (findings item 339, *Voting groups → Membership over time*).
 - **`source_id`**, **`created_at`**, **`last_scraped_at`**.
 
 ### Source
@@ -1030,7 +1033,7 @@ excepted; the company's `end_kind` picks the word.
 
 | Pattern | Properties |
 |---|---|
-| `(Entity\|Person)-[:MEMBER_OF]->(VotingGroup)` | `source_id`, `last_scraped_at` — a party of a 13D filing group pointing at the group that holds the bloc (`sec_writer._upsert_group_membership`; 244 on dev, 201 from entities and 43 from persons). Its own edge type since 2026-10-26 (RELATED_TO {relation: group_member} before); a merge carries it (`maintenance._migrate_membership`), one edge per group |
+| `(Entity\|Person)-[:MEMBER_OF]->(VotingGroup)` | `since`, `since_basis`, `until`, `source_id`, `source_date`, `last_scraped_at` — a party of a 13D filing group pointing at the group that holds the bloc (`sec_writer._upsert_group_membership`). Dated since findings item 339: `since` and `source_date` are the filing days of the oldest and the newest statement read that names the party, `until` the day of the first statement after that one — the one that no longer names it; null while the group's newest statement does. `since_basis` is `oldest_statement` (a lower bound: the oldest statement read for the group names the party) or `newly_listed` (an older one was read and does not — the party joined). See *Voting groups → Membership over time*. Its own edge type since 2026-10-26 (RELATED_TO {relation: group_member} before); a merge carries it (`maintenance._migrate_membership`), one edge per group, the two lines of one party folded into one membership |
 | `(Entity)-[:RELATED_TO]->(Entity)` | `relation` (the one value left is `affiliate`: two managers named on one 13F cover page, `runner_sec_filings._upsert_affiliate` — "reports 13F holdings alongside", never ownership), `source_id`, `source_url`, `source_date`, `last_scraped_at`. No person-to-person relation is drawn by anything |
 | `(Person)-[:NOT_DUPLICATE]->(Person)`<br>`(Entity)-[:NOT_DUPLICATE]->(Entity)` | `at` — marks two nodes confirmed to be *different* (keep-separate). The entity dedup checks these **per pair**, not per group: a third same-named company must not drag a node someone explicitly separated into a destructive auto-merge |
 | `(Entity)-[:DUAL_LISTED_WITH]->(Entity)` | links share classes of a dual-listed company |
@@ -1652,18 +1655,19 @@ S.à r.l. for exactly that reason, when nine parties vote it and BRC merely file
 - **The group's OWNS edge carries a null stake.** Its members hold the shares
   individually; adding a bloc percentage to theirs is what put companies over 100% of
   themselves. The edge is written with `owner_label="VotingGroup"`.
-- **A newer filing's roster replaces the old one, members included.** The name follows
-  the count, and the membership lines of parties it no longer names are removed
-  (`_prune_group_membership`, since 2026-10-26 — Symbotic's group was named for 8 and
-  listed 12).
-- **An OLDER filing never does** (`sec_writer.newer_group_statement`, findings item 304).
+- **A newer filing's roster replaces the old one.** The name follows the count, and a
+  party it no longer names has left: its membership line is ENDED on the filing's day
+  (`_settle_group_membership`, findings item 339 — until 2026-12-22 the line was removed;
+  before 2026-10-26 it stayed open, and Symbotic's group was named for 8 and listed 12).
+- **An OLDER filing never does** (`sec_writer.newer_group_of`, findings item 304).
   A group is found by its roster, and one family files under more than one CIK: W. R.
   Berkley's 13D/A of 2026-07-21 is indexed under the son and names the father's estate,
   the one of 2026-03-05 under the father. The table pass read July's (filed since the
   proxy) and then March's (filed in the year before it): the same group, so March's roster
   replaced July's — the estate left, the dead man joined, the holding was dated March. A
-  13D whose group already carries a statement filed later is not written at all, its
-  parties included; a statement of the same day is.
+  13D whose group already carries a statement filed later changes neither the roster, the
+  name nor the holding; its parties are written as the members they were on its day
+  (*Membership over time* below). A statement of the same day is the group's word.
 - **The filer's own bloc edge is retired** when the group is written — it is the same
   filing, not a second fact — but only the stakeless one, so a member that also reports
   a real holding keeps it.
@@ -1701,7 +1705,8 @@ filing's `continues`).
   she died, and No. 9 is Norman D. Schwartz's — one party shared of two. Symbotic's No. 3
   was Janet L. Cohen's, No. 4 is her co-trustee David A. Ladensohn's — one shared of three.
 - The other way round — the older statement read after the newer — the group's
-  `continued_days` name it, and it is not written (item 304's rule).
+  `continued_days` name it: it is that group's older statement (item 304's rule), and
+  gives the group the members it had then.
 - **They must share a party as well.** The days are read from prose, and holders of one
   company file on the same days: Richard B. Cohen's amendment lists the days of Janet L.
   Cohen's, the investors of an IPO all file on its day (Sionna, Life Time). Read over dev's
@@ -1711,6 +1716,44 @@ filing's `continues`).
   been): MetHol reports in Irina Zyuzina's 13D of 2014 and in Ksenia Zyuzina's amendment
   of another schedule on Mechel.
 - An amendment whose note names no days (3 of dev's 248) is found by its roster only.
+
+### Membership over time
+
+A group keeps the parties it had (findings item 339, the user's option A of 2026-12-22).
+Until then a party a newer statement dropped lost its line and an older statement was not
+written at all, so Bio-Rad's group — Norman D. Schwartz's since Amendment No. 9 — kept no
+trace that Alice N. Schwartz led it until she died.
+
+- The group keeps the filing days of the statements read for it (`statement_days`), each
+  line the oldest and the newest day a statement names its party (`since`,
+  `source_date`). From those, in whatever order the statements are read
+  (`_settle_group_membership`):
+  - `until` is the day of the first statement after the last one naming the party;
+  - `since_basis` says what `since` is — `oldest_statement`, a lower bound, where the
+    oldest statement read names the party; `newly_listed` where an older one does not.
+- **The group's newest statement ends whom it does not name on its own day** even where
+  the days cannot say so: a line written before memberships were dated, or by another
+  statement of the same day.
+- **An older statement adds members and ends nobody the newer one names.** It writes the
+  nodes of its parties and their lines — no holding, no roster, no name.
+- **One line per party and group.** A party that left and is named again is a member
+  again from its first day: the gap is not kept.
+- **A statement without a filing day dates nothing**; the lines it does not name are
+  removed, as before.
+- **Only as deep as the statements a scrape meets.** A run reads each filer's newest
+  statement, so an older one is met where another lead filed it (Bio-Rad, Symbotic, W. R.
+  Berkley) or where the table pass reads the year before a proxy — usually one step back.
+  The whole amendment chain is not read (the item's option B: about 2,000 statements on
+  dev).
+- **Reads**: the profile of a group gives `group_members` (in force today, or on `as_of`
+  by the edges' own rule, `_active_clause`) and `former_members` (ended by then, the last
+  to leave first), each with its `membership` — `since`, `since_basis`, `until`,
+  `source_date`. A member's own profile lists the groups it is a party to on that date, so
+  a former member's page no longer draws the group. A joined party (`newly_listed`) is
+  hidden before its day; a lower bound never hides.
+- **Personal data**: the parties are often people, and a former member stays in the graph
+  with the day the public filing stopped naming it. Erasure and suppression work on the
+  node as for any person (`hidden`).
 
 **A voting group is not a legal entity:** it holds no LEI and has no country.
 
