@@ -115,6 +115,9 @@ STRUCTURAL_FIELDS: tuple = (
 #:                    company incorporated before it: declared on its first
 #:                    confirmation statement, held by then (companies_house_psc)
 #:   first_reported — the earliest 13F quarter a manager reported the holding in
+#:   oldest_statement — on MEMBER_OF: the oldest statement read for a 13D group
+#:                    names the party (`sec_writer._settle_group_membership`);
+#:                    `newly_listed` there means an older one does not
 #:   gleif_registration_day — a GLEIF start that is only the child's LEI
 #:                    registration day (gleif_rr.REGISTRATION_DAY)
 #:   gleif_first_seen — the oldest archived GLEIF golden copy listing the

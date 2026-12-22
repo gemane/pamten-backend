@@ -433,18 +433,19 @@ def _record_sec_industry(entity_id: str, cik: str | None, source_id: str) -> Non
                         source_date=datetime.now(timezone.utc).date().isoformat())
 
 
-def _group_statement_since(target_id: str, investor_name: str, filing: dict) -> str | None:
-    """The day of the newer statement the filing's group already carries over
-    the issuer (`sec_writer.newer_group_statement`), for a 13D naming a group;
-    None for every other filing and for the group's newest word. The roster is
-    keyed as the filing gives it — a member matches on its CIK or its name, so
-    the CIK a later step looks up (item 280) is not needed to find the group."""
+def _group_carrying_newer(target_id: str, investor_name: str, filing: dict) -> tuple[str, str] | None:
+    """(id, day) of the group the filing belongs to when that group already
+    carries a NEWER statement over the issuer (`sec_writer.newer_group_of`),
+    for a 13D naming a group; None for every other filing and for the group's
+    newest word. The roster is keyed as the filing gives it — a member matches
+    on its CIK or its name, so the CIK a later step looks up (item 280) is not
+    needed to find the group."""
     members = filing.get("group_members") or []
     if not members or not sec_writer._is_control_filing(filing.get("form_type")):
         return None
     roster = [sec_writer._member_key(investor_name, filing.get("investor_cik"))]
     roster += [sec_writer._member_key(m["name"], m.get("cik")) for m in members]
-    return sec_writer.newer_group_statement(target_id, roster, filing.get("file_date"))
+    return sec_writer.newer_group_of(target_id, roster, filing.get("file_date"))
 
 
 def _write_ownership_filings(target_id: str, target_name: str, filings: list[dict], source_id: str,
@@ -458,13 +459,10 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
         investor_name = filing.get("investor_name", "").strip()
         if not investor_name:
             continue
-        if (newer := _group_statement_since(target_id, investor_name, filing)):
-            # an older statement of a group whose newer one is written (findings
-            # item 304): before any node of it is written — its filer may be a
-            # party the newer statement no longer names
-            runner.log.info("SEC EDGAR: %r's %s of %s on %r not written — its group carries the statement of %s",
-                            investor_name, filing.get("filing_type"), filing.get("file_date"), target_name, newer)
-            continue
+        # an older statement of a group whose newer one is written (findings
+        # item 304): the group's roster, name and holding stay the newer one's,
+        # and this one's parties are the members they were on its day (item 339)
+        older = _group_carrying_newer(target_id, investor_name, filing)
 
         # Prefer the explicit Item 8 "Type of Reporting Person" field parsed
         # from the SC 13D/13G filing (is_individual=True → IN code).
@@ -512,15 +510,16 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                        for m in members]
             roster = [sec_writer._member_key(investor_name, filing.get("investor_cik"))]
             roster += [sec_writer._member_key(m["name"], m.get("cik")) for m in members]
-            group_id = sec_writer._upsert_voting_group(
+            group_id = older[0] if older else sec_writer._upsert_voting_group(
                 subject_id=target_id, subject_name=target_name, roster=roster,
                 source_id=source_id, kind=sec_writer.VOTING_PACT if pact else sec_writer.JOINT_FILING, filer=investor_name,
                 continues=filing.get("continues"))
+            day = filing.get("file_date")
 
             # The filer joins as a member like everybody else; it gets no edge
             # of its own, or the company would list both it and the group.
             sec_writer._upsert_group_membership(investor_node_id, group_id,
-                                     "Person" if is_individual else "Entity", source_id)
+                                     "Person" if is_individual else "Entity", source_id, day)
             joined = {investor_node_id}
             for m in members:
                 m_individual = m["individual"]
@@ -533,10 +532,16 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                                                  cik=m.get("cik"), source_id=source_id)
                     scraped.append({"type": "entity", "name": m["name"], "role": "group member"})
                 sec_writer._upsert_group_membership(mid, group_id,
-                                         "Person" if m_individual else "Entity", source_id)
+                                         "Person" if m_individual else "Entity", source_id, day)
                 joined.add(mid)
-            # the roster is this filing's now: who it no longer names has left
-            sec_writer._prune_group_membership(group_id, joined)
+            if older:
+                sec_writer._settle_group_membership(group_id, day)
+                runner.log.info("SEC EDGAR: %r's %s of %s on %r is an older statement of its group, which carries "
+                                "the one of %s — its parties written as members of that day, nothing else",
+                                investor_name, filing.get("filing_type"), day, target_name, older[1])
+                continue
+            # the roster is this filing's now: who it no longer names has left, on its day
+            sec_writer._settle_group_membership(group_id, day, joined)
 
             bloc = filing.get("voting_power_pct") or filing.get("stake_percent")
             sec_writer._upsert_owns_sec(

@@ -466,7 +466,9 @@ def _carry_seat(src: str, tgt: str, params: dict, e: dict) -> bool:
 def _migrate_membership(dead_id: str, keep_id: str, label: str) -> int:
     """A party's place in its 13D filing groups follows the surviving node
     (MEMBER_OF, 2026-10-26 — RELATED_TO {group_member} before): one edge per
-    group, so a membership the survivor already holds is dropped."""
+    group. Where the survivor is a party of the same group, the two lines are
+    one membership (findings item 339): from the oldest day either was named
+    to the newest, open while either is."""
     from app.scraper.edge_schema import MEMBER_OF_PROPS, edge_return_clause, edge_create_clause, edge_params
     moved = 0
     for e in run_query(
@@ -474,8 +476,21 @@ def _migrate_membership(dead_id: str, keep_id: str, label: str) -> int:
             RETURN g.id AS gid, {edge_return_clause('r', MEMBER_OF_PROPS)}""",
         {"id": dead_id},
     ):
-        if run_query(f"MATCH (m:{label} {{id: $k}})-[r:MEMBER_OF]->(g:VotingGroup {{id: $gid}}) RETURN r LIMIT 1",
-                     {"k": keep_id, "gid": e["gid"]}):
+        kept = run_query(
+            f"""MATCH (m:{label} {{id: $k}})-[r:MEMBER_OF]->(g:VotingGroup {{id: $gid}})
+                RETURN {edge_return_clause('r', MEMBER_OF_PROPS)} LIMIT 1""",
+            {"k": keep_id, "gid": e["gid"]})
+        if kept:
+            k = kept[0]
+            first = min((x for x in (k, e) if x.get("since")), key=lambda x: x["since"], default=None)
+            run_command(
+                f"""MATCH (m:{label} {{id: $k}})-[r:MEMBER_OF]->(g:VotingGroup {{id: $gid}})
+                    SET r.since = $since, r.since_basis = $basis, r.source_date = $last, r.until = $until""",
+                {"k": keep_id, "gid": e["gid"],
+                 "since": first["since"] if first else None,
+                 "basis": first.get("since_basis") if first else None,
+                 "last": max((x["source_date"] for x in (k, e) if x.get("source_date")), default=None),
+                 "until": max(k["until"], e["until"]) if k.get("until") and e.get("until") else None})
             continue
         run_command(
             f"""MATCH (m:{label} {{id: $k}}), (g:VotingGroup {{id: $gid}})

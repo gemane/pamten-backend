@@ -535,6 +535,7 @@ class TestTheLedger:
         assert ("VotingGroup", "search_text") in schema._FULLTEXT_INDEXES
         assert ("VotingGroup", "member_keys", "LIST") in schema._TYPED_PROPERTIES
         assert ("VotingGroup", "continued_days", "LIST") in schema._TYPED_PROPERTIES
+        assert ("VotingGroup", "statement_days", "LIST") in schema._TYPED_PROPERTIES
         bag = claims.claim_props(kind="owns", from_id="a", to_id="b", source_id="s")
         for prop in list(bag) + ["first_seen_at"]:
             assert ("Claim", prop) in ledger, prop
@@ -543,6 +544,11 @@ class TestTheLedger:
         row = industry.statement_props("e", "uk-sic", "62012", None, source_id="s")
         for prop in list(row) + ["first_seen_at"]:
             assert ("IndustryCode", prop) in ledger, prop
+
+    def test_a_membership_is_dated_like_every_edge_with_a_period(self):
+        # findings item 339: since / until / source_date of MEMBER_OF, each under the date rule
+        assert {"since", "since_basis", "until", "source_date"} <= set(schema._STRING_PROPERTIES["MEMBER_OF"])
+        assert {("MEMBER_OF", "since"), ("MEMBER_OF", "until"), ("MEMBER_OF", "source_date")} <= set(schema._DATES)
 
     def test_the_end_rules_write_only_declared_properties(self):
         """The dissolution and death rules close edges with a bare UPDATE, so

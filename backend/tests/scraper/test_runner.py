@@ -2463,7 +2463,7 @@ class TestTheFinalReportReachesTheWriter:
              patch("app.scraper.sec_writer._upsert_voting_group", return_value="grp"), \
              patch("app.scraper.sec_writer._group_member_cik", return_value=None), \
              patch("app.scraper.sec_writer._upsert_group_membership"), \
-             patch("app.scraper.sec_writer._prune_group_membership"), \
+             patch("app.scraper.sec_writer._settle_group_membership"), \
              patch("app.scraper.sec_writer._retire_superseded_bloc_edge"), \
              patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
              patch("app.scraper.runner.set_scrape_target"), \
@@ -2526,7 +2526,7 @@ class TestTheGroupsEdgeIsTypedByItsBloc:
              patch("app.scraper.sec_writer._upsert_voting_group", return_value="grp"), \
              patch("app.scraper.sec_writer._group_member_cik", return_value=None), \
              patch("app.scraper.sec_writer._upsert_group_membership"), \
-             patch("app.scraper.sec_writer._prune_group_membership"), \
+             patch("app.scraper.sec_writer._settle_group_membership"), \
              patch("app.scraper.sec_writer._retire_superseded_bloc_edge"), \
              patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owns.append(kw)), \
              patch("app.scraper.runner.set_scrape_target"), \

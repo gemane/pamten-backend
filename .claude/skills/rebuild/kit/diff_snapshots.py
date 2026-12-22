@@ -38,6 +38,14 @@ def group_key(row: list) -> str:
     return f"{row[2]} [{', '.join(sorted(m.casefold() for m in row[3]))}]"
 
 
+def former_members(snap: dict) -> set:
+    """(group's name key, party, day it ended) for every membership a newer
+    statement of the group ended (findings item 339). The key is the issuer's
+    alone, not the roster's: the roster is what changed. A snapshot from
+    before the item lists none."""
+    return {(r[2], m.casefold(), until) for r in snap.get("voting_groups", []) if len(r) > 4 for m, until in r[4]}
+
+
 def names(snap: dict) -> dict:
     """node id → the key an edge end is named by: a hard id as it is, a uuid by
     its name, a VotingGroup (a uuid re-minted by every rebuild) by its issuer
@@ -115,6 +123,10 @@ def _print_nodes(P: dict, N: dict) -> None:
     print(f"\n== voting groups: {sum(ga.values())} -> {sum(gb.values())}")
     for k, n in sorted((ga - gb).items()): print("  -", k, n)
     for k, n in sorted((gb - ga).items()): print("  +", k, n)
+    fa, fb = former_members(P), former_members(N)
+    print(f"== former members of a group (findings item 339): {len(fa)} -> {len(fb)}")
+    for k in sorted(fa - fb): print("  -", k)
+    for k in sorted(fb - fa): print("  +", k)
 
 
 def _print_edges(P: dict, N: dict) -> None:
