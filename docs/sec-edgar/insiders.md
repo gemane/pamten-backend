@@ -138,9 +138,9 @@ The count of a past day (`SharesOverTime.at`) asks the same of the report filed 
 before that day.
 
 Two things stay on the plain value: a 20-F filer's count (its cover counts the underlying
-shares, `underlying`), and an issuer whose cover counts a class that is no ordinary share
-(`_ordinary_only`) — BlackRock's states its common stock, its exchangeable units and the
-two together as "fully diluted", three numbers that add up to twice the company.
+shares, `underlying`), and an issuer whose cover counts a class under a name of its own
+that nobody can say is part of the ordinary shares or beside them (`_ordinary_only`) —
+Sunoco's 136,896,738 "SUN" units beside 67,927,978 unnamed ones.
 
 Only a fact that counts a class of the issuer's own shares is taken from a cover
 (`sec_shares._classes_from`, findings item 329):
@@ -157,6 +157,17 @@ Only a fact that counts a class of the issuer's own shares is taken from a cover
   axis, Amer Sports without any. An unlettered count equal to the other ordinary classes
   together is left out; one that is not (Constellation Brands' Class 1, TPG's non-voting
   shares) is a class.
+
+- What is no share is no class (`sec_shares._class_key`, findings item 330): warrants,
+  exchangeable units, the general partner's units and a "fully diluted" sum. BlackRock's
+  cover states 154,423,421 shares, a subsidiary's 7,606,927 exchangeable units and the two
+  together as 162,030,348 — 324 M added up, twice the company; Restaurant Brands' its
+  102,926,279 partnership exchangeable units beside 348,350,731 shares.
+- A domestic filer's preferred stock (a 10-Q or 10-K cover) is another security, not a
+  class of its shares: USA Rare Earth's 1,224,351 Series A preferred beside 375,319,930
+  common. A 20-F filer's preference share stays a class of its own — it can be the share
+  that is listed and that holders report on (Brazil), and the name alone does not say.
+  So do the classes whose names say nothing: special, golden and series shares.
 
 What goes on the edge: the class with the largest percentage (`share_class`), the count
 of that class (`shares_outstanding`) and the cover's date (`denominator_date`).
