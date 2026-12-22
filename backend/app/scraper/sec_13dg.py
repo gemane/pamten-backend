@@ -885,7 +885,8 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     # copies: the other call's holders are judged with, never changed
     _restate_against_newest_denominator(
         results + copy.deepcopy(list(beside or [])),
-        count_at=_issuer_counts(company_cik) if company_cik else None, issuer=company_name)
+        count_at=_issuer_counts(company_cik) if company_cik else None, issuer=company_name,
+        rights_changed=_rights_changes(company_cik) if company_cik else None)
     log.info("SEC EDGAR: found %d investors for CIK=%s", len(results), company_cik)
     return results
 
@@ -1072,6 +1073,76 @@ def _issuer_counts(cik: str):
     (`sec_shares.SharesOverTime`): one or two requests to EDGAR for all the
     days of one reading."""
     return sec_shares.SharesOverTime(sec_client._cik10(cik)).at
+
+
+#: A total that fell by this share of a statement's own, with a change to the
+#: holders' rights reported in between, may be a reverse split (item 332) …
+_REVERSE_SPLIT_FALL = 0.25
+_RIGHTS_ITEM = "3.03"                  # 8-K: Material Modification to Rights of Security Holders
+
+
+def _rights_changes(cik: str):
+    """(after, until) → the day the issuer filed an 8-K with item 3.03 after
+    ``after`` and on or before ``until``, else None. A reverse split is
+    reported under that item. The filer record is read when first asked, once
+    — the one the scrape has read already (`sec_client._submissions`); its
+    recent list is what is known, and a record that does not answer says
+    nothing (None)."""
+    days: list[str] | None = None
+
+    def between(after: str, until: str) -> str | None:
+        nonlocal days
+        if days is None:
+            try:
+                recent = (sec_client._submissions(sec_client._cik10(cik)).get("filings") or {}).get("recent") or {}
+            except httpx.HTTPError as e:
+                log.warning("SEC EDGAR: the filer record of CIK %s did not answer (%s); no 8-K read for a "
+                            "reverse split", cik, e)
+                recent = {}
+            days = sorted(d for form, d, items in zip(recent.get("form") or [], recent.get("filingDate") or [],
+                                                      recent.get("items") or [])
+                          if form in ("8-K", "8-K/A") and _RIGHTS_ITEM in str(items or "").split(","))
+        return next((d for d in days if after < d <= until), None)
+    return between
+
+
+#: … when the statement whose total fell is of the year before that 8-K: over
+#: a decade a buy-back does take a quarter of the shares (VeriSign's holders of
+#: 2012 and 2014 beside its charter amendment of 2025)
+_REVERSE_SPLIT_WITHIN_DAYS = 365
+
+
+def _reverse_split_reported(statements: list[tuple[str, float]], day: str, total: float, rights_changed) -> str | None:
+    """The day of the issuer's 8-K that may report a reverse split before a
+    class's newest total, else None (findings item 332). ``statements``: the
+    class's plain statements older than the total, (the day each is of, its
+    own total).
+
+    A reverse split with shares issued beside it hides from the
+    `_DENOMINATOR_DRIFT` rule: Fulcrum Therapeutics, 76,381,948 shares,
+    reversed 1-for-30 on 2026-12-14 and issued 48,330,710 new shares to the
+    holders of Slate Medicines four days later — 50,878,942 after it, two
+    thirds of the old count. EcoR1's 6,803,785 shares of before the split
+    (226,793 after it, 0.45 %) were divided by the new total: 13.34 %.
+
+    The split is told by its 8-K alone, and item 3.03 between a statement
+    and the newer total is no proof of one — 40 of 41 issuers on dev with such
+    an 8-K had none: preferred issues, charter amendments, mergers. So only
+    beside a total that FELL by a quarter or more since a statement of the year
+    before that 8-K, which a buy-back does not do. Then EVERY statement from
+    before the 8-K stays as filed, also one whose own total is nearer the new
+    one — Adage's of 2025, 54.0 M then: its shares are the old shares all the
+    same. True on its day, and not thirty times too large."""
+    if rights_changed is None:
+        return None
+    reported = None
+    for own_day, old in statements:
+        if not old or total > old * (1 - _REVERSE_SPLIT_FALL):
+            continue
+        d = rights_changed(own_day, day)
+        if d and (date.fromisoformat(d) - date.fromisoformat(own_day[:10])).days <= _REVERSE_SPLIT_WITHIN_DAYS:
+            reported = max(reported or "", d)
+    return reported
 
 
 def _as_of(f: dict) -> str:
@@ -1291,7 +1362,7 @@ def _held_percent(count, pct, held, total: int | None = None) -> float | None:
     return sec_13dg_text._pct_of(held, total) if held and total > 0 else None
 
 
-def _held_against(f: dict, day: str, total: int, by_issuer: bool) -> float | None:
+def _held_against(f: dict, day: str, total: int, by_issuer: bool, split_day: str | None = None) -> float | None:
     """The held shares of a statement against the class's newest total — on the
     terms a split is restated on (`_on_own_basis`): the statement is older than
     the total, and its own class total is not a split of the stock away."""
@@ -1302,10 +1373,12 @@ def _held_against(f: dict, day: str, total: int, by_issuer: bool) -> float | Non
     own_class = count / pct * 100 - (count - held)
     if own_day >= day or own_class <= 0 or max(total, own_class) / min(total, own_class) > _DENOMINATOR_DRIFT:
         return None
+    if split_day and own_day < split_day:
+        return None                    # a reverse split may stand between them (item 332)
     return _held_percent(count, pct, held, total)
 
 
-def _on_own_basis(f: dict, day: str, total: int, by_issuer: bool) -> tuple[float, int] | None:
+def _on_own_basis(f: dict, day: str, total: int, by_issuer: bool, split_day: str | None = None) -> tuple[float, int] | None:
     """A statement whose count holds a KNOWN number of shares still to be
     issued, against the class's newest total: (percent, its denominator) — the
     count over the class plus this holder's own unissued shares, as Rule
@@ -1326,10 +1399,13 @@ def _on_own_basis(f: dict, day: str, total: int, by_issuer: bool) -> tuple[float
     own_class = count / pct * 100 - unissued          # the class total its own percent is of
     if own_day >= day or own_class <= 0 or max(total, own_class) / min(total, own_class) > _DENOMINATOR_DRIFT:
         return None
+    if split_day and own_day < split_day:
+        return None                    # a reverse split may stand between them (item 332)
     return sec_13dg_text._pct_of(count, total + unissued), total + unissued
 
 
-def _restate_against_newest_denominator(filings: list[dict], count_at=None, issuer: str | None = None) -> None:
+def _restate_against_newest_denominator(filings: list[dict], count_at=None, issuer: str | None = None,
+                                        rights_changed=None) -> None:
     """Re-divide each holder's count by the newest total its class has.
 
     A stake is `shares / shares_outstanding`, and only the first of the two is
@@ -1344,7 +1420,11 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
     every older filing with a count of its own (not a bloc-only row, not an
     ended one) is restated against it, `denominator_date` saying where the
     total comes from. A total that moved more than `_DENOMINATOR_DRIFT`-fold
-    is a split, not the same shares, and is left alone.
+    is a split, not the same shares, and is left alone — and so is one that
+    fell by a quarter or more with an 8-K item 3.03 of the issuer between the
+    statement and the total (``rights_changed``, `_rights_changes`): a reverse
+    split with shares issued beside it (`_reverse_split_reported`); then no
+    statement from before that 8-K is restated.
 
     The issuer counts its own shares, to the share and every quarter
     (``count_at``: a day → its `SharesOutstanding` as of that day; findings
@@ -1410,6 +1490,20 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
         log.info("SEC EDGAR: the issuer counts %s shares of %r as of %s; the class's total", count, k, day)
         newest[k] = (day, count)
         by_issuer.add(k)
+    split_days: dict[str, str | None] = {}
+
+    def split_day_of(k: str) -> str | None:
+        if k not in split_days:
+            day, total = newest[k]
+            split_days[k] = _reverse_split_reported(
+                [(_as_of(f) if k in by_issuer else f["file_date"], f["shares_outstanding"])
+                 for f in plain if _class_key(f.get("share_class")) == k], day, total, rights_changed)
+            if split_days[k]:
+                log.info("SEC EDGAR: the total of %r fell by a quarter or more and the issuer's 8-K of %s reports "
+                         "a change to its holders' rights; no statement from before it is restated — a reverse "
+                         "split may stand between them", k, split_days[k])
+        return split_days[k]
+
     changes, held = [], []
     for f in filings:
         f.setdefault("denominator_date", None)
@@ -1420,11 +1514,11 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
         if f.get("held_shares") is not None:
             # the held shares are a count of issued shares: against the newest
             # total also where the percent stays as filed behind a cap
-            against = _held_against(f, day, total, k in by_issuer)
+            against = _held_against(f, day, total, k in by_issuer, split_day_of(k))
             if against is not None:
                 held.append((f, against))
         if f.get("own_conversion") or f.get("unissued_shares"):
-            on_own_basis = _on_own_basis(f, day, total, k in by_issuer)
+            on_own_basis = _on_own_basis(f, day, total, k in by_issuer, split_day_of(k))
             if on_own_basis:
                 changes.append((f, *on_own_basis, day))
             else:
@@ -1462,6 +1556,10 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
         if max(total, old) / min(total, old) > _DENOMINATOR_DRIFT:
             log.info("SEC EDGAR: %r's total moved %s → %s; not restating across a split",
                      f.get("investor_name"), old, total)
+            continue
+        if (split_day_of(k) or "") > own_day:
+            log.info("SEC EDGAR: %r's statement is from before the 8-K of %s; not restating across what may "
+                     "be a reverse split", f.get("investor_name"), split_day_of(k))
             continue
         changes.append((f, sec_13dg_text._pct_of(f["shares"], total), total, day))
     # every decision above is taken on the numbers as filed; only then are they changed

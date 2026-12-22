@@ -95,6 +95,14 @@ a file to point at.
       came from (`denominator_date`), never across a split (a total that moved more than
       2×), and compare share classes by what they are, not by their wording (ADSs "each
       representing one ordinary share" are the ordinary shares).
+      **A split can hide inside the band that says "same shares".** The two-fold rule
+      catches a split alone. Fulcrum reversed 1-for-30 and, in the same week, issued twice
+      its remaining shares in a merger: the total went from 76.4 M to 51.0 M, and seven
+      holders' old counts were divided by it — 13.3 % for a holder of 0.45 % (findings
+      item 332). A ratio of two totals cannot tell a split with an issue from a buy-back;
+      the issuer's own report can. And measure a tell-tale before trusting it: "an 8-K
+      item 3.03 lies between" looked like the sign of a split and was one at 1 issuer of
+      41 — it carries the rule only together with a fall no buy-back makes in a year.
       **List the source's real spellings before trusting a key that "sees through the
       wording".** The class key dropped "par value $0.001 per share" and kept "$0.001
       par value per share", so one class was two and the newest total reached half

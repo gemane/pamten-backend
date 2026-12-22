@@ -2218,3 +2218,160 @@ class TestTheReaderAsksTheIssuer:
         monkeypatch.setattr(sec_shares.SharesOverTime, "__init__", lambda self, cik: made.append(cik))
         at = sec_13dg._issuer_counts("895419")
         assert made == ["0000895419"] and at.__func__ is sec_shares.SharesOverTime.at
+
+
+class TestAReverseSplitMaskedByAnIssue:
+    """Findings item 332: Fulcrum Therapeutics reversed its shares 1-for-30 on
+    2026-12-14 and issued 48.3 M new ones four days later — 76.4 M before,
+    51.0 M after, two thirds of the old count and inside the two-fold rule.
+    Its holders of before the split were divided by the new total: EcoR1's
+    8.9 % read 13.34 % and is 0.45 %. The statements as filed."""
+
+    def _fulcrum(self):
+        return [_st("Foresite Capital Fund VI LP", "2026-12-21", 9.2, 4691584, 50995478, total_stated=True),
+                _st("EcoR1 Capital, LLC", "2026-11-16", 8.9, 6803785, 76447022),
+                _st("Nantahala Capital Management, LLC", "2026-11-13", 8.62, 6575352, 76280186),
+                _st("BlackRock, Inc.", "2026-07-28", 7.2, 4802880, 66706667),
+                _st("Adage Capital Management, L.P.", "2025-11-13", 4.5, 2432000, 54044444)]
+
+    @staticmethod
+    def _reported(*days):
+        return lambda after, until: next((d for d in sorted(days) if after < d <= until), None)
+
+    def _restate(self, filings, *days, **kwargs):
+        from app.scraper import sec_13dg
+        sec_13dg._restate_against_newest_denominator(filings, rights_changed=self._reported(*days), **kwargs)
+        return {f["investor_name"].split()[0]: (f["stake_percent"], f.get("denominator_date")) for f in filings}
+
+    def test_no_statement_from_before_the_8k_is_restated(self):
+        # also BlackRock's (the total fell by 23.6 % since) and Adage's (by 5.6 %): old shares all the same
+        assert self._restate(self._fulcrum(), "2026-12-18") == {
+            "Foresite": (9.2, None), "EcoR1": (8.9, None), "Nantahala": (8.62, None), "BlackRock,": (7.2, None),
+            "Adage": (4.5, None)}
+
+    def test_without_the_8k_the_fallen_total_is_a_buy_back(self):
+        got = self._restate(self._fulcrum())
+        assert got["EcoR1"] == (pytest.approx(13.3419, abs=0.001), "2026-12-21")
+        assert got["Adage"] == (pytest.approx(4.7691, abs=0.001), "2026-12-21")
+
+    def test_nobody_to_ask_is_as_before(self):
+        from app.scraper import sec_13dg
+        fs = self._fulcrum()
+        sec_13dg._restate_against_newest_denominator(fs)
+        assert fs[1]["stake_percent"] == pytest.approx(13.3419, abs=0.001)
+
+    def test_an_8k_beside_a_total_that_fell_by_less_than_a_quarter_is_none(self):
+        # Dine Brands: bought back a fifth, amended its charter in between
+        fs = self._fulcrum()[:1] + self._fulcrum()[3:]            # BlackRock (-23.6 %) and Adage only
+        got = self._restate(fs, "2026-12-18")
+        assert got["BlackRock,"] == (pytest.approx(9.4182, abs=0.001), "2026-12-21")
+        assert got["Adage"][1] == "2026-12-21"
+
+    def test_exactly_a_quarter_counts(self):
+        fs = [_st("Foresite Capital Fund VI LP", "2026-12-21", 9.2, 6900000, 75000000, total_stated=True),
+              _st("EcoR1 Capital, LLC", "2026-11-16", 8.9, 8900000, 100000000)]
+        assert self._restate(fs, "2026-12-18")["EcoR1"] == (8.9, None)
+
+    def test_a_fall_since_a_statement_of_long_before_the_8k_is_a_buy_back(self):
+        # VeriSign: Lone Pine's total of 2014 beside a charter amendment of 2025
+        fs = self._fulcrum()[:2]
+        fs[1]["file_date"] = "2025-12-17"                          # a year and a day before the 8-K
+        assert self._restate(fs, "2026-12-18")["EcoR1"][1] == "2026-12-21"
+        fs = self._fulcrum()[:2]
+        fs[1]["file_date"] = "2025-12-18"                          # a year
+        assert self._restate(fs, "2026-12-18")["EcoR1"] == (8.9, None)
+
+    def test_a_statement_filed_after_the_8k_counts_the_new_shares(self):
+        fs = self._fulcrum() + [_st("Tang Capital Management, LLC", "2026-12-19", 0.5, 243196, 48639200)]
+        got = self._restate(fs, "2026-12-18")
+        assert got["Tang"] == (pytest.approx(0.4769, abs=0.001), "2026-12-21") and got["EcoR1"] == (8.9, None)
+
+    def test_an_8k_filed_before_the_statement_or_after_the_total_is_not_between(self):
+        assert self._restate(self._fulcrum()[:2], "2026-11-16", "2026-12-22")["EcoR1"][1] == "2026-12-21"
+        assert self._restate(self._fulcrum()[:2], "2026-11-17")["EcoR1"] == (8.9, None)
+        assert self._restate(self._fulcrum()[:2], "2026-12-21")["EcoR1"] == (8.9, None)
+
+    def test_another_class_keeps_its_own_total(self):
+        fs = self._fulcrum()[:2] + [_st("A Holder", "2026-12-20", 10.0, 1000000, 10000000, cls="Class B Common Stock", total_stated=True),
+                                    _st("B Holder", "2026-11-16", 9.0, 990000, 11000000, cls="Class B Common Stock")]
+        got = self._restate(fs, "2026-12-18")
+        assert got["B"] == (pytest.approx(9.9, abs=0.001), "2026-12-20") and got["EcoR1"] == (8.9, None)
+
+    def test_the_held_shares_and_a_known_split_stay_too(self):
+        base = dict(unissued_shares=True, held_shares=6000000, held_percent=7.9)
+        fs = self._fulcrum()[:2] + [_st("Renesas", "2026-11-10", 8.9, 6803785, 76447022, **base),
+                                    _st("Wolf", "2026-11-10", 8.9, 6803785, 76447022, unissued_shares=True, unissued_count=803785)]
+        self._restate(fs, "2026-12-18")
+        assert fs[2]["held_percent"] == 7.9 and (fs[3]["stake_percent"], fs[3]["denominator_date"]) == (8.9, None)
+        fs = self._fulcrum()[:1] + [_st("Renesas", "2026-11-10", 8.9, 6803785, 76447022, **base),
+                                    _st("Wolf", "2026-11-10", 8.9, 6803785, 76447022, unissued_shares=True, unissued_count=803785)]
+        self._restate(fs, "2026-12-18")       # no plain statement shows the fall: as before
+        assert fs[1]["held_percent"] == pytest.approx(11.7658, abs=0.001) and fs[2]["denominator_date"] == "2026-12-21"
+
+    def test_the_issuers_own_count_is_a_total_like_any(self):
+        counts = (("2026-11-08", 76381948), ("2026-12-19", 50878942))
+        late = _st("Tang Capital Management, LLC", "2026-12-20", 0.5, 243196, 48639200)
+        got = self._restate([late] + self._fulcrum()[1:2], count_at=_counts(*counts))
+        assert got["EcoR1"] == (pytest.approx(13.3726, abs=0.001), "2026-12-19")       # the defect, by the issuer's count
+        got = self._restate([late] + self._fulcrum()[1:2], "2026-12-18", count_at=_counts(*counts))
+        assert got["EcoR1"] == (8.9, None)
+        # … and the issuer's count is of a day, so a statement is judged by the day ITS numbers are of:
+        # filed the day after the 8-K, as of 30 September, it still counts the old shares
+        slow = _st("EcoR1 Capital, LLC", "2026-12-19", 8.9, 6803785, 76447022, "2026-09-30")
+        counts = (("2026-06-30", 76000000), *counts)
+        assert self._restate([late, dict(slow)], count_at=_counts(*counts))["EcoR1"][1] == "2026-12-19"
+        assert self._restate([late, slow], "2026-12-18", count_at=_counts(*counts))["EcoR1"] == (8.9, None)
+
+
+class TestTheIssuers8KsOnItsHoldersRights:
+    """Findings item 332: the 8-Ks with item 3.03, from the filer record."""
+
+    RECORD = {"filings": {"recent": {
+        "form": ["8-K", "10-Q", "8-K", "8-K/A", "8-K", "4"],
+        "filingDate": ["2026-12-18", "2026-11-08", "2026-10-01", "2026-06-02", "2026-03-03", "2026-02-02"],
+        "items": ["1.01,2.01,3.03,5.03,9.01", "", "5.02,9.01", "3.03", "13.03,3.031", "3.03"]}}}
+
+    def _between(self, monkeypatch, record=None, asked=None):
+        from app.scraper import sec_13dg, sec_client
+        monkeypatch.undo()                                          # the conftest's stub of the function under test
+
+        def submissions(cik):
+            if asked is not None:
+                asked.append(cik)
+            if isinstance(record, Exception):
+                raise record
+            return self.RECORD if record is None else record
+        monkeypatch.setattr(sec_client, "_submissions", submissions)
+        return sec_13dg._rights_changes("1680581")
+
+    def test_the_day_of_an_8k_with_the_item_between_the_two_days(self, monkeypatch):
+        between = self._between(monkeypatch)
+        assert between("2026-11-16", "2026-12-21") == "2026-12-18"
+        assert between("2026-12-17", "2026-12-18") == "2026-12-18"   # on the total's day
+        assert between("2026-12-18", "2026-12-21") is None           # after it only
+        assert between("2026-06-02", "2026-12-17") is None           # other items, other forms, "13.03"
+        assert between("2026-01-01", "2026-12-17") == "2026-06-02"   # an amended 8-K is one
+
+    def test_the_record_is_read_once_and_only_when_asked(self, monkeypatch):
+        asked = []
+        between = self._between(monkeypatch, asked=asked)
+        assert asked == []
+        between("2026-11-16", "2026-12-21"), between("2026-01-01", "2026-12-21")
+        assert asked == ["0001680581"]
+
+    def test_a_record_that_does_not_answer_says_nothing(self, monkeypatch):
+        import httpx
+        between = self._between(monkeypatch, record=httpx.ReadTimeout("slow"))
+        assert between("2026-11-16", "2026-12-21") is None
+
+    def test_a_record_without_filings_says_nothing(self, monkeypatch):
+        assert self._between(monkeypatch, record={})("2026-11-16", "2026-12-21") is None
+
+    def test_the_reader_asks_for_the_issuers_8ks(self, monkeypatch):
+        from app.scraper import sec_13dg
+        asked = []
+        monkeypatch.setattr(sec_13dg, "_rights_changes",
+                            lambda cik: asked.append(cik) or TestAReverseSplitMaskedByAnIssue._reported("2026-12-18"))
+        res = TestStatementsReadInTwoCalls()._read(TestAReverseSplitMaskedByAnIssue()._fulcrum()[:2])
+        assert asked == ["0000895419"]
+        assert {f["investor_name"].split()[0]: f["stake_percent"] for f in res} == {"Foresite": 9.2, "EcoR1": 8.9}

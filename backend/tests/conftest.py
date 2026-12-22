@@ -200,6 +200,9 @@ def issuer_reports_no_share_count(monkeypatch):
     no count; a test of the count sets `sec_13dg._issuer_counts` itself."""
     from app.scraper import sec_13dg
     monkeypatch.setattr(sec_13dg, "_issuer_counts", lambda cik: lambda day: None)
+    # … and, where a total fell by a quarter, for the issuer's 8-Ks (findings
+    # item 332): none by default; a test of the rule sets `_rights_changes`
+    monkeypatch.setattr(sec_13dg, "_rights_changes", lambda cik: lambda after, until: None)
 
 
 @pytest.fixture(autouse=True)
