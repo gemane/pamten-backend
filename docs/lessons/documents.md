@@ -199,7 +199,11 @@ a file to point at.
       than the window read without a row asking (findings item 334, 2026-12-22). A reader
       that returns "no rows" for a document that has the thing is the same failure as a
       wrong row, only quieter: when a reader is replayed over every document held, list
-      the documents it reads nothing from and open a few.
+      the documents it reads nothing from and open a few (119 of 944 proxies here).
+      And widen a recogniser only under the replay: the first rule that read Franklin
+      Covey's table also took two equity-plan overhang tables ("Shares available for
+      awards — 8.07 %"), four funds' tables of what a trustee holds of other companies,
+      and two tables of preferred holders as if of the common stock.
 
 ## Fields, codes and captions
 

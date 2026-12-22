@@ -300,17 +300,32 @@ def _parse_pct(text: str | None) -> tuple[float | None, bool]:
 #: a percent column that says of what: "Percentage of Class", "% of Common
 #: Stock", "Percent of Shares Outstanding" — an ownership table's own words
 _OF_THE_CLASS = re.compile(r"(percent(age)?|%)\s+of\s+(the\s+)?(class|common|shares|outstanding)", re.IGNORECASE)
+#: … of the class by name. "Percentage of Shares Outstanding" also heads the
+#: overhang table of an equity-plan proposal ("Outstanding stock options",
+#: "Shares available for awards": Hain Celestial, Simulations Plus)
+_OF_THE_CLASS_BY_NAME = re.compile(r"(percent(age)?|%)\s+of\s+(the\s+)?(class|common\s+(stock|shares))", re.IGNORECASE)
+_HELD = re.compile(r"beneficial|\bowned\b", re.IGNORECASE)
 #: a column of share counts: "Number of Common Shares", "Shares"
 _SHARE_COUNT_HEADER = re.compile(r"\bshares\b", re.IGNORECASE)
 #: what heads a names column that does not say so: the table's day, alone
 _DAY_HEADER = re.compile(r"^\s*as\s+of\s+[A-Z][a-z]{2,8}\.?\s+\d{1,2},?\s+\d{4}\s*$", re.IGNORECASE)
 
 
+def _counts_and_percent_of_class(header: list) -> bool:
+    """A share-count column beside a percent column that says of what."""
+    return (any(_OF_THE_CLASS.search(c[2]) for c in header)
+            and any(_SHARE_COUNT_HEADER.search(c[2]) and not _PERCENT.search(c[2]) for c in header))
+
+
 def _says_ownership(header: list) -> bool:
     """The header's own words for an ownership table: "beneficial", "owned",
-    "outstanding" … — or a percent column that says it is of the class
-    (findings item 334)."""
-    return bool(_OWNED.search(" ".join(c[2] for c in header))) or any(_OF_THE_CLASS.search(c[2]) for c in header)
+    "outstanding" … — or a share count beside a percent that says it is of
+    the class (findings item 334): The New York Times' "Name and Address |
+    Shares of Class A Stock | Percent of Class A Stock" has none of the words.
+    The count is needed: a fund's "Name of Board Member | Companies | Title of
+    Class | Value of Securities | Percent of Class" lists what a trustee holds
+    of OTHER companies (Nuveen, Ellsworth)."""
+    return bool(_OWNED.search(" ".join(c[2] for c in header))) or _counts_and_percent_of_class(header)
 
 
 def _name_columns(header: list) -> list[tuple[int, int, str]]:
@@ -325,12 +340,20 @@ def _name_columns(header: list) -> list[tuple[int, int, str]]:
     that of 2026. Nothing was read, no row stood uncovered, and BlackRock (8.7 %
     in the table), whose newest statement was by then older than the 410 days
     the pass reads without a row asking, left the graph in the rebuild of
-    2026-12-22."""
+    2026-12-22. Humana's is "(nothing) | Number of Shares | Percent of Class
+    Outstanding", Activision's "(nothing) | Shares … Beneficially Owned |
+    Percent of Outstanding Shares".
+
+    Without a "Name" the percent must name the class ("of Class", "of Common
+    Stock"), or the header say "beneficially"/"owned": "Shares | Weighted
+    Average Exercise Price | Percentage of Shares Outstanding" is the overhang
+    table of an equity-plan proposal, its rows "Outstanding stock options"."""
     names = [c for c in header if _NAME_HEADER.search(c[2])]
     if names or not header:
         return names
-    if not (any(_OF_THE_CLASS.search(c[2]) for c in header)
-            and any(_SHARE_COUNT_HEADER.search(c[2]) and not _PERCENT.search(c[2]) for c in header)):
+    if not _counts_and_percent_of_class(header):
+        return []
+    if not (any(_OF_THE_CLASS_BY_NAME.search(c[2]) for c in header) or any(_HELD.search(c[2]) for c in header)):
         return []
     first = min(header, key=lambda c: c[0])
     if first[0] == 0:
@@ -589,6 +612,16 @@ def _holder_rows(table) -> list[dict] | None:
     # the class column's own cells are no heading of the percent columns
     above = [c for c in header if class_col is None or not _overlaps(c, class_col)]
     headers = {col: _column_header(above, col) for col in percents}
+    # the names column may be the only header to say which security the table
+    # is of — Kayne Anderson's "Name of Owner of Preferred Stock | Number of
+    # Shares | Percent of Class" under the fund's ticker (findings item 334)
+    of_names = _security(name_col[2])
+    # — a preferred only: under "… of Common Stock" a heading over the figures
+    # stays what it was (Kayne Anderson BDC's two companies side by side)
+    if (of_names and _PREFERRED.search(of_names) and not _COMMON.search(name_col[2])
+            and not any(_security(c[2]) for c in above if c is not name_col)):
+        headers = {col: f"{of_names} " + " ".join(c[2] for c in above if _overlaps(c, col) and _PERCENT.search(c[2]))
+                   for col in percents}
     securities = {_security(headers[c]) for c in percents if not _VOTING.search(c[2])}
     if class_col is not None:
         securities |= {t if t.startswith(_OTHER_SECURITY) else _security(t)
@@ -864,7 +897,13 @@ def holder_stake(columns: list[tuple[str, float]], several_classes: bool = False
     classes = [(p, h) for h, p in columns if not _VOTING.search(h)]
     pool = [c for c in classes if not _is_preferred(c[1])] or classes
     best = max(pool, key=lambda c: c[0]) if pool else None
-    named = (_security(best[1]) if several_classes else _share_class(best[1])) if best else None
+    # a table of its own for the preferred holders names its security too
+    # (findings item 334): Tortoise Energy's "Name and Address | Number of the
+    # Company Preferred Shares | Percent of Class" is one class, and Prudential's
+    # 82.9 % of it is no 82.9 % of the company
+    by_kind = several_classes or bool(best and _PREFERRED.search(best[1]) and not _COMMON.search(best[1])
+                                      and not best[1].startswith(_OTHER_SECURITY))
+    named = (_security(best[1]) if by_kind else _share_class(best[1])) if best else None
     return {"stake_pct": best[0] if best else None,
             "share_class": named,
             "voting_power_pct": max(voting) if voting else None}
