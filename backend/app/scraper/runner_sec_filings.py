@@ -908,6 +908,9 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
             data = {**data,
                     "filings_fetched": data.get("filings_fetched", 0) + second.get("filings_fetched", 0),
                     "filings_total": max(data.get("filings_total", 0), second.get("filings_total", 0)),
+                    # a search the second pass lost is a loss of the run too
+                    "priority_failed": data.get("priority_failed", 0) + second.get("priority_failed", 0),
+                    "searches_failed": data.get("searches_failed", 0) + second.get("searches_failed", 0),
                     "passes": 2}
 
         written = 0
@@ -938,17 +941,34 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                 source_url=h.get("source_url"))
             written += 1
 
+        # A search EDGAR's index did not answer is filers not seen (findings
+        # item 331): what was read is written — it is true — but the run is
+        # `partial`, as a company scrape that lost a section is (item 41). The
+        # rebuild of 2026-12-22 lost 15 searches for Berkshire's holders to
+        # HTTP 500s, wrote 278 holders where two days before it wrote 375, and
+        # said `ok`.
+        lost = data.get("searches_failed", 0)
+
         # Dim what this quarter did not confirm — only when the run actually
-        # ingested a period, so an empty refresh window dims nothing.
+        # ingested a period, so an empty refresh window dims nothing; and not
+        # after a lost search: "not confirmed" would then mean "not asked".
         stale_marked = 0
-        if written and data.get("period"):
+        if written and data.get("period") and not lost:
             stale_marked = mark_13f_stale(company_id, data["period"])
 
         # The quarterly gate's date — stamped only on a completed run, so a
-        # crashed run never counts as fresh.
-        with runner.db.get_session() as session:
-            session.run("MATCH (e:Entity {id: $id}) SET e.sec_13f_scraped_at = $now",
-                        id=company_id, now=datetime.now(timezone.utc).isoformat())
+        # crashed run never counts as fresh; nor does one that lost a search,
+        # which would otherwise stand as the quarter's reading until the next
+        # deadline.
+        if not lost:
+            with runner.db.get_session() as session:
+                session.run("MATCH (e:Entity {id: $id}) SET e.sec_13f_scraped_at = $now",
+                            id=company_id, now=datetime.now(timezone.utc).isoformat())
+        else:
+            run["status"] = "partial"
+            runner.log.error("SEC 13F: %r is partial — %d search(es) of EDGAR's full-text index "
+                             "were not answered; not marked as read for this quarter",
+                             company, lost)
 
         run["total"] = written
         # What was selected, in the run log (findings item 40): a rebuild that
@@ -956,7 +976,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         run["note"] = _13f_selection_note(data, extra_filers)
         runner.log.info("SEC 13F: %d holder edges for %r (%d/%d filings read)",
                  written, company, data["filings_fetched"], data["filings_total"])
-        return {"status": "ok", "company": company, "entity_id": company_id,
+        return {"status": "partial" if lost else "ok", "company": company, "entity_id": company_id,
                 "total": written, "stale_marked": stale_marked,
                 "cusip": data["cusip_seen"],
                 "period": data["period"], "shares_outstanding": outstanding,
@@ -965,7 +985,8 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                 "passes": data.get("passes", 1),
                 "priority_known": data.get("priority_known", 0),
                 "priority_found": data.get("priority_found", 0),
-                "priority_failed": data.get("priority_failed", 0)}
+                "priority_failed": data.get("priority_failed", 0),
+                "searches_failed": lost}
 
 
 def _13f_selection_note(data: dict, extra_filers: int = 0) -> str:
@@ -980,6 +1001,10 @@ def _13f_selection_note(data: dict, extra_filers: int = 0) -> str:
             f"{data.get('priority_known', 0)} found by CIK")
     if data.get("priority_failed"):
         note += f", {data['priority_failed']} CIK searches failed"
+    if data.get("searches_failed"):
+        # leads the note: it is why the row is `partial` (findings item 331)
+        note = (f"lost to the network: {data['searches_failed']} search(es) of the full-text index; "
+                + note)
     if extra_filers:
         note += f"; second pass +{extra_filers} filers"
     return note

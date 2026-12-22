@@ -213,8 +213,9 @@ def _13f_priority_filings(queries: list[str], window_days: int,
 
 
 def _13f_filings_for(queries: list[str], limit: int,
-                     window_days: int = _13F_WINDOW_DAYS) -> tuple[list[dict], int]:
-    """13F filings whose info table mentions ANY of `queries`, newest-per-filer.
+                     window_days: int = _13F_WINDOW_DAYS) -> tuple[list[dict], int, int]:
+    """13F filings whose info table mentions ANY of `queries`, newest-per-filer:
+    (filings, the largest search's total, pages the index did not answer).
 
     A list because one issuer circulates under several identifiers: SpaceX
     filers report CUSIPs 84615Q103 and 69608A108 side by side, and NVIDIA
@@ -242,6 +243,7 @@ def _13f_filings_for(queries: list[str], limit: int,
     seen_acc: set[str] = set()
     by_filer: dict[str, dict] = {}
     total = 0
+    failed = 0
     # Discovery sweeps WIDER than the fetch limit: EFTS pages carry ~100 hits
     # (documented 10 — measured, as ever), so surveying thousands of matching
     # filings costs a handful of requests. WHO gets fetched is decided later,
@@ -260,18 +262,24 @@ def _13f_filings_for(queries: list[str], limit: int,
       while offset < discover_cap:
         try:
             data = sec_client.search({**params, "from": offset})
-        except httpx.HTTPStatusError as exc:
-            # EFTS 500s deterministically on deep pagination for some queries
-            # (SpaceX's page at from=30 fails every time). A failed LATER page
-            # must not sink the holders already read; and with SEVERAL queries
-            # a failed FIRST page only kills ITS query — the others still run.
-            # "The search is down" is only the verdict when every query's
-            # first page failed and nothing at all was found.
+        except httpx.HTTPError as exc:
+            # A failed LATER page must not sink the holders already read; and
+            # with SEVERAL queries a failed FIRST page only kills ITS query —
+            # the others still run. "The search is down" is only the verdict
+            # when every query's first page failed and nothing at all was found.
+            # But a page not answered is filings not seen, so it is COUNTED
+            # (findings item 331): this branch used to log and go on, on the
+            # word that the index "500s deterministically on deep pagination"
+            # (SpaceX's page at from=30, months before) — on 2026-12-22 fifteen
+            # searches for Berkshire's holders failed in three minutes, 97
+            # holders went missing and the run said `ok`. Every one of those
+            # pages, and SpaceX's, answered when asked the next morning.
             if offset == 0 and len(queries) == 1 and not seen_acc:
                 raise
             log.warning("SEC EDGAR: 13F search %r offset %d failed (%s) — "
                         "continuing with %d filings", query, offset, exc,
                         len(seen_acc))
+            failed += 1
             break
         hits = data.get("hits", {}).get("hits", [])
         qtotal = data.get("hits", {}).get("total", {}).get("value", 0)
@@ -291,7 +299,7 @@ def _13f_filings_for(queries: list[str], limit: int,
         offset += max(len(hits), _13F_PAGE)
         if offset >= qtotal or len(seen_acc) >= discover_cap:
             break
-    return list(by_filer.values()), total
+    return list(by_filer.values()), total, failed
 
 
 def _13f_documents(filer_cik: str, accession: str) -> tuple[str | None, str | None]:
@@ -430,7 +438,7 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
     # The NAME is always among the queries: it is how brand-new CUSIPs are
     # discovered (a filer using a third identifier still spells some name).
     queries = [*dict.fromkeys([*(cusips or []), company_name])]
-    discovered, total = _13f_filings_for(queries, limit, window_days)
+    discovered, total, sweep_failed = _13f_filings_for(queries, limit, window_days)
     # WHO gets fetched: every filer the graph already knows, whatever its
     # relevance rank — a mega-filer's single SpaceX row among a thousand
     # positions ranks near the bottom of 5,000 hits, which is exactly how
@@ -535,4 +543,8 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
             # the selection, for the run log (findings item 40)
             "priority_known": len(prio), "priority_found": len(priority_filings),
             "priority_failed": prio_failed,
+            # every search the index did not answer, the relevance sweep's
+            # pages and the by-CIK batches: what makes the run `partial`
+            # (findings item 331)
+            "searches_failed": sweep_failed + prio_failed,
             "holders": holders}

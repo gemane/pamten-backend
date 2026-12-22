@@ -232,6 +232,15 @@ class TestSelectionNote:
         assert _13f_selection_note({**data, "priority_failed": 2}, 12).endswith(
             "found by CIK, 2 CIK searches failed; second pass +12 filers")
 
+    def test_a_partial_run_s_note_opens_with_what_it_lost(self):
+        # findings item 331: the row is `partial`, and its note says why first
+        from app.scraper.runner_sec_filings import _13f_selection_note
+        data = {"filings_fetched": 352, "filings_total": 7196, "priority_found": 64,
+                "priority_known": 1745, "priority_failed": 9, "searches_failed": 15}
+        assert _13f_selection_note(data) == (
+            "lost to the network: 15 search(es) of the full-text index; 352/7196 filings read; "
+            "known filers: 64 of 1745 found by CIK, 9 CIK searches failed")
+
     def test_two_passes_are_said(self):
         # findings item 57: the figures are both passes' once the CUSIP pass ran
         from app.scraper.runner_sec_filings import _13f_selection_note
@@ -503,7 +512,8 @@ class TestDiscoveryCap:
         g, asked = _serve_sweep({"A": 2600, "B": 9000, "X": 5000},
                                 {"A": _filers("1", 2600), "B": _filers("2", 300)})
         with g:
-            filings, total = sec_13f._13f_filings_for(["A", "B", "X"], 100)
+            filings, total, failed = sec_13f._13f_filings_for(["A", "B", "X"], 100)
+        assert failed == 0
         assert total == 9000, "the largest total of every query, not of the queries swept"
         assert asked["B"] == [0] and asked["X"] == [0], "one request each, no sweep"
         assert len(filings) == 2500 and not any(f["filer_cik"].startswith("2") for f in filings), \
@@ -512,14 +522,84 @@ class TestDiscoveryCap:
     def test_a_failed_total_read_keeps_the_count_already_known(self):
         g, asked = _serve_sweep({"A": 2600, "B": 9000}, {"A": _filers("1", 2600)}, fail={"B"})
         with g:
-            _, total = sec_13f._13f_filings_for(["A", "B"], 100)
+            _, total, failed = sec_13f._13f_filings_for(["A", "B"], 100)
         assert total == 2600 and asked["B"] == [0]
+        assert failed == 1, "a query nobody answered is counted (findings item 331)"
 
     def test_under_the_cap_every_query_still_feeds_the_pool(self):
         g, asked = _serve_sweep({"A": 50, "B": 60}, {"A": _filers("1", 50), "B": _filers("2", 60)})
         with g:
-            filings, total = sec_13f._13f_filings_for(["A", "B"], 100)
-        assert total == 60 and len(filings) == 110
+            filings, total, failed = sec_13f._13f_filings_for(["A", "B"], 100)
+        assert total == 60 and len(filings) == 110 and failed == 0
+
+
+class TestASearchNotAnsweredIsCounted:
+    """Findings item 331. On 2026-12-22 EDGAR's full-text index answered 500 to
+    fifteen searches for Berkshire's holders within three minutes: the sweep's
+    failed pages were logged and nothing else, the by-CIK batches went into a
+    note, and the run wrote 278 holders where it had written 375 and said ok."""
+
+    @staticmethod
+    def _sweep_failing_at(offset, error):
+        hits = _filers("1", 400)
+        asked = []
+
+        def _get(url, params=None):
+            frm = int((params or {}).get("from", 0))
+            asked.append(frm)
+            if frm == offset:
+                raise error
+            return {"hits": {"total": {"value": 400}, "hits": hits[frm:frm + 100]}}
+        return patch.object(sec_client, "_get", side_effect=_get), asked
+
+    def test_a_later_page_that_fails_keeps_what_was_read_and_is_counted(self):
+        import httpx
+        req = httpx.Request("GET", sec_client.SEARCH_URL)
+        g, asked = self._sweep_failing_at(200, httpx.HTTPStatusError(
+            "500", request=req, response=httpx.Response(500, request=req)))
+        with g:
+            filings, total, failed = sec_13f._13f_filings_for(["A"], 100)
+        assert (len(filings), total, failed) == (200, 400, 1) and asked == [0, 100, 200]
+
+    @pytest.mark.parametrize("error", ["ReadTimeout", "PartialAnswer"])
+    def test_a_page_lost_any_other_way_is_counted_too(self, error):
+        # a stall after the client's retry, an answer the index did not finish
+        # (item 320): before, either one ended the whole run without a holder
+        import httpx
+        exc = sec_client.PartialAnswer("the search timed out") if error == "PartialAnswer" else httpx.ReadTimeout("stalled")
+        g, _ = self._sweep_failing_at(100, exc)
+        with g:
+            filings, _, failed = sec_13f._13f_filings_for(["A"], 100)
+        assert len(filings) == 100 and failed == 1
+
+    def test_every_failed_page_of_every_query_is_one(self):
+        g, _ = _serve_sweep({"A": 50, "B": 60, "C": 70}, {"A": _filers("1", 50)}, fail={"B", "C"})
+        with g:
+            filings, _, failed = sec_13f._13f_filings_for(["A", "B", "C"], 100)
+        assert len(filings) == 50 and failed == 2
+
+    def test_the_only_query_s_first_page_failing_is_still_the_search_being_down(self):
+        import httpx
+        g, _ = _serve_sweep({"A": 50}, {}, fail={"A"})
+        with g, pytest.raises(httpx.HTTPStatusError):
+            sec_13f._13f_filings_for(["A"], 100)
+
+    def test_the_run_is_told_every_search_lost_sweep_and_by_cik(self):
+        small, docs = _small_filers(3)
+        g, t, _ = _serve_by_cik(small, [], docs, fail_cik_search=True)
+        with g, t:
+            out = fetch_13f_holders("X", known_names=["X"], limit=5, priority_ciks={"0000000042"})
+        assert out["searches_failed"] == 1 and out["priority_failed"] == 1
+
+    def test_the_sweep_s_lost_pages_reach_the_run(self):
+        with patch.object(sec_13f, "_13f_filings_for", return_value=([], 0, 3)):
+            assert fetch_13f_holders("X", known_names=["X"])["searches_failed"] == 3
+
+    def test_a_run_that_lost_nothing_says_zero(self):
+        small, docs = _small_filers(3)
+        g, t, _ = _serve_by_cik(small, [], docs)
+        with g, t:
+            assert fetch_13f_holders("X", known_names=["X"], limit=5)["searches_failed"] == 0
 
 
 class TestQuarterlyDeadlines:

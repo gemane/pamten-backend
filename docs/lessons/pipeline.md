@@ -81,6 +81,19 @@ a file to point at.
       not count as fresh), give it a `force` escape hatch, and shrink refresh windows to
       since-last-run — the already-ingested period re-read changes nothing.
 
+- [ ] **A run that lost part of what it asked for says so in its status, and does not
+      stamp the gate that would call it fresh.** Counting the loss in a note is not
+      enough: nobody reads the note of a row that says `ok`. The 13F run counted its
+      failed by-CIK searches into the note, did not count the failed pages of its
+      relevance sweep at all, returned `ok` and stamped `sec_13f_scraped_at` — so when
+      EDGAR's index answered 500 to fifteen searches on 2026-12-22, Berkshire kept 278
+      of 375 holders, the rebuild's phase said "0 failed", and outside a rebuild that
+      reading would have stood until the next quarter's deadline, with every holder
+      the lost searches hid dimmed as "not confirmed". The company scrape had this
+      rule since item 41 (`partial`, a retry phase); the 13F run was written before it
+      and never got it. A new status is added to every run of a source, not to the one
+      that taught it (findings item 331).
+
 - [ ] **A dry run writes nothing — not a run-log row, not a catalogue node.** The first
       `ch-officers --dry-run` wrote a `ScrapeRun` row to the shared database through
       `record_run`, and asking whether the source is switched on (`get_source_enabled`)
