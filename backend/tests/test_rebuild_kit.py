@@ -691,6 +691,73 @@ class TestTheReplayRetriesWhatALossLeftUnfound:
         assert {v[0] for v in visits} == {"A"}
 
 
+class TestAPartial13fRun:
+    """Findings item 331: on 2026-12-22 fifteen 13F searches for Berkshire's
+    holders got a 500 from EDGAR's index; the replay line read 'ok', nothing ran
+    again, and the diff filed the 88 holders gone under the sample's churn."""
+    SCRIPT = (KIT / "replay_scrapes.py").read_text()
+
+    def _replay(self, results):
+        """Phase E of the script against a stub: (visits, the printed rows)."""
+        visits, rows, answers = [], [], {k: list(v) for k, v in results.items()}
+
+        def phase(label, names, fn):
+            for name in names:
+                visits.append((label.split()[0], name))
+                rows.append(fn(name))
+        short = self.SCRIPT[self.SCRIPT.index("def short(res):"):self.SCRIPT.index("def timing(label")]
+        tail = self.SCRIPT[self.SCRIPT.index("F13_PARTIAL: list[str] = []"):self.SCRIPT.index('if "F" in steps:')]
+        ns = {"run_sec_13f": lambda name: answers[name].pop(0), "phase": phase, "steps": ["E"], "F13": list(results),
+              "time": type("T", (), {"sleep": staticmethod(lambda s: None)})()}
+        exec(short + tail, ns)                                            # noqa: S102 — the kit's own text
+        return visits, rows
+
+    def test_a_partial_run_is_read_once_more(self):
+        visits, rows = self._replay({
+            "BERKSHIRE": [{"status": "partial", "total": 278, "searches_failed": 15}, {"status": "ok", "total": 375}],
+            "YouTube": [{"status": "no_results", "total": 0}]})
+        assert visits == [("E", "BERKSHIRE"), ("E", "YouTube"), ("E2", "BERKSHIRE")]
+        assert rows[0] == {"status": "partial", "total": 278, "searches_failed": 15}, "the line shows what was lost"
+        assert rows[2] == {"status": "ok", "total": 375}
+
+    def test_once_only(self):
+        visits, _ = self._replay({"BERKSHIRE": [{"status": "partial", "searches_failed": 2}] * 2})
+        assert visits == [("E", "BERKSHIRE"), ("E2", "BERKSHIRE")]
+
+    def test_no_loss_no_second_visit(self):
+        visits, rows = self._replay({"BERKSHIRE": [{"status": "ok", "total": 375, "searches_failed": 0}]})
+        assert visits == [("E", "BERKSHIRE")] and "searches_failed" not in rows[0]
+
+    @staticmethod
+    def _runs(*rows):
+        return {"runs": [{"source": s, "target": t, "status": st} for s, t, st in rows]}
+
+    def test_the_diff_says_whose_churn_is_the_network(self):
+        [line] = diff.partial_13f(self._runs(("all", "BERKSHIRE", "partial"), ("sec-13f", "BERKSHIRE", "partial"),
+                                             ("sec-13f", "YouTube", "ok")))
+        assert line.startswith("  ! the 13F run for BERKSHIRE is partial")
+
+    def test_a_retry_that_read_it_all_clears_the_line(self):
+        assert diff.partial_13f(self._runs(("sec-13f", "BERKSHIRE", "partial"), ("sec-13f", "BERKSHIRE", "ok"))) == []
+
+    def test_a_retry_that_lost_again_keeps_it(self):
+        assert len(diff.partial_13f(self._runs(("sec-13f", "B", "ok"), ("sec-13f", "B", "partial")))) == 1
+
+    def test_a_snapshot_without_runs_prints_nothing(self):
+        assert diff.partial_13f({}) == []
+
+    @pytest.mark.parametrize("status", ["failed", "fresh", "running"])
+    def test_only_a_partial_run_is_named(self, status):
+        # a failed run wrote nothing and says so itself; this line is for the run that wrote a part
+        assert diff.partial_13f(self._runs(("sec-13f", "B", status))) == []
+
+    def test_the_edge_section_prints_it(self, capsys):
+        new = {**_snap([ISSUER], []), **self._runs(("sec-13f", "BERKSHIRE HATHAWAY INC.", "partial"))}
+        diff._print_edges(_snap([ISSUER, DIXON_NODE], [[DIXON, BRK, "sec-edgar", None, "13F"]]), new)
+        out = capsys.readouterr().out
+        assert "13F sample churn (expected): gone 1" in out and "! the 13F run for BERKSHIRE HATHAWAY INC. is partial" in out
+
+
 class TestStakeHistory:
     """Findings item 202: the 12-03 verify saw StakeHistory 222 -> 207 and could
     not say whose rows went; the snapshot lists them and the diff names them."""

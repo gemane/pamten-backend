@@ -145,6 +145,8 @@ user's word. Report and recommend the next open item. Stop.
    apart — a 13F holder that came or went together with its filer node — is the 100-filer
    relevance sample's boundary moving as filings arrive, not a finding (item 51: Dixon
    Financial, rank 100 of 100); a 13F edge lost by a filer the graph keeps IS one (item 40).
+   Not when the diff prints "! the 13F run for … is partial" under it: then searches were lost
+   to the network and the holders gone are neither churn nor a finding of their own (item 331).
 2. For each item marked "verify at the next rebuild", check the concrete expectation
    written in it (an id, a QID on a node, an edge, a count). Verified items are removed
    from the list, with one line under "Verified by rebuild <date>".

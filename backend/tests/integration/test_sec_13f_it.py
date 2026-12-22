@@ -358,6 +358,47 @@ def test_the_run_log_row_names_the_selection(it_db):
     assert rows == [{"status": "ok", "error": "2/91 filings read; known filers: 1 of 5 found by CIK"}]
 
 
+def test_a_run_that_lost_a_search_is_partial_and_not_the_quarter_s_reading(it_db):
+    """Findings item 331: fifteen searches for Berkshire's holders got a 500 on
+    2026-12-22; the run wrote what it had, said `ok`, stamped the quarterly gate
+    and would have dimmed every holder the lost searches hid."""
+    _company(it_db, cusip="84615Q103")
+    # an older quarter's holder the half-read quarter does not confirm
+    it_db.run_command("CREATE (:Entity {id:'old', name:'Old Holder LP', name_normalized:'old holder', "
+                      "sec_cik:'0000000077', type:'fund'})")
+    it_db.run_command("MATCH (a:Entity {id:'old'}), (b:Entity {id:'sx'}) CREATE (a)-[:OWNS {filing_type:'13F', "
+                      "source_date:'2026-03-31', stale:false, source_id:'sec-edgar'}]->(b)")
+    lost = {**HOLDERS, "priority_known": 5, "priority_found": 1, "priority_failed": 1, "searches_failed": 3}
+    res, _, _ = _run(it_db, holders=lost)
+    assert (res["status"], res["total"], res["searches_failed"], res["stale_marked"]) == ("partial", 2, 3, 0)
+    assert len([e for e in _edges(it_db) if e.get("source_date") == "2026-06-30"]) == 2, "what was read is written"
+    node = it_db.run_command("MATCH (e:Entity {id:'sx'}) RETURN e.sec_13f_scraped_at AS at")[0]
+    assert node["at"] is None, "not the quarter's reading: the next run must read again"
+    old = it_db.run_command("MATCH (:Entity {id:'old'})-[o:OWNS]->(:Entity {id:'sx'}) RETURN o.stale AS s")[0]
+    assert old["s"] is False, "'not confirmed' would mean 'not asked'"
+    [row] = it_db.run_sql("SELECT status, error FROM ScrapeRun WHERE source = 'sec-13f'")
+    assert row["status"] == "partial"
+    assert row["error"].startswith("lost to the network: 3 search(es) of the full-text index; 2/91 filings read")
+
+    # the next run is not `fresh`: it reads again, and a whole reading closes the quarter
+    res, fetched, _ = _run(it_db, holders={**lost, "priority_failed": 0, "searches_failed": 0})
+    assert fetched.call_count == 1 and (res["status"], res["stale_marked"]) == ("ok", 1)
+    node = it_db.run_command("MATCH (e:Entity {id:'sx'}) RETURN e.sec_13f_scraped_at AS at")[0]
+    assert node["at"], "a completed run stamps the gate"
+    assert _run(it_db)[0]["status"] == "fresh"
+
+
+def test_a_search_lost_in_the_second_pass_makes_the_run_partial(it_db):
+    _company(it_db)   # no cusip stored: the run learns it and searches again
+    second = {**HOLDERS, "priority_failed": 2, "searches_failed": 2}
+    with patch("app.scraper.sec_13f.fetch_13f_holders", side_effect=[HOLDERS, second]), \
+         patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", return_value=13_100_000_000), \
+         patch.object(runner.settings, "SCRAPER_ENABLED", True), \
+         patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
+        res = runner_sec_filings.run_sec_13f("SpaceX")
+    assert (res["status"], res["searches_failed"], res["priority_failed"]) == ("partial", 2, 2)
+
+
 def test_a_graph_known_filer_outside_the_relevance_sweep_lands(it_db):
     """Findings item 40 end to end: the graph's CIKs reach EFTS as `ciks=`,
     the known filer the relevance sweep never returns is fetched and written."""

@@ -138,8 +138,13 @@ def source_line(results: dict) -> dict:
 
 def short(res):
     # the 13F selection too (findings item 40): fetched/total and known filers found
-    return {k: res.get(k) for k in ("status", "total", "written", "enriched", "filings_fetched",
-                                    "filings_total", "priority_found", "priority_known") if k in res}
+    out = {k: res.get(k) for k in ("status", "total", "written", "enriched", "filings_fetched",
+                                   "filings_total", "priority_found", "priority_known") if k in res}
+    # the 13F searches EDGAR's index did not answer (findings item 331): the
+    # line of 2026-12-22 read {'status': 'ok', 'total': 278, …} with 15 lost
+    if res.get("searches_failed"):
+        out["searches_failed"] = res["searches_failed"]
+    return out
 
 
 def timing(label: str, seconds: float) -> None:
@@ -246,8 +251,27 @@ if "C2" in steps:
           lambda n: short(run_sec_ex21_history(n)))
 if "D" in steps:
     phase("D acquisitions", ACQ, lambda n: short(run_sec_acquisitions(n)))
+# A 13F run that lost a search of EDGAR's index is `partial` and not marked as
+# read for the quarter (findings item 331), so it can simply be run again: once,
+# as A3 does for a company scrape. On 2026-12-22 fifteen searches for Berkshire's
+# holders got a 500 in three minutes; all of them answered the next morning.
+F13_PARTIAL: list[str] = []
+
+
+def holders_13f(name):
+    res = run_sec_13f(name)
+    if res.get("status") == "partial":
+        F13_PARTIAL.append(name)
+    return short(res)
+
+
 if "E" in steps:
-    phase("E 13F holders", F13, lambda n: short(run_sec_13f(n)))
+    phase("E 13F holders", F13, holders_13f)
+    if F13_PARTIAL:
+        def retry_13f(name):
+            time.sleep(60)
+            return short(run_sec_13f(name))
+        phase("E2 13F retry for the partial runs", sorted(set(F13_PARTIAL)), retry_13f)
 if "F" in steps:
     print(f"\n=== F industry fill ({time.strftime('%H:%M:%S')})", flush=True)
     started = time.time()

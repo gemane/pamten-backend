@@ -78,7 +78,7 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
   SEC part came back `partial` (a section lost to the network, findings item 41), A4 one run-all retry for the companies of A the SEC part did not find — only when A2 or A3 had something to retry: a company can be findable only through the node an earlier company's lost section writes ("Brc S.A R.L." through Anheuser-Busch InBev's 13D group, findings item 263; about 27 companies, 3 min, most of them no registrants and not found again), C Exhibit 21, C2 its
   history ("owned since at least" for the companies C read a list for; item 96, since 2026-11-11 —
   rebuilds before it compare without those dates),
-  D acquisitions, E 13F, F industry fill. Its target lists are frozen so rebuilds compare; change them only on purpose and
+  D acquisitions, E 13F (and E2, one more reading of a company whose 13F run came back `partial` — a search EDGAR's index did not answer, findings item 331), F industry fill. Its target lists are frozen so rebuilds compare; change them only on purpose and
   say so in the verify.
 - `calls_by_step.py` — what each step asked of the outside sources (findings item 135): `rebuild.sh`
   calls it when a step closes (from 2a on) and after each command of step 7 that can ask a source,
@@ -123,6 +123,11 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
 - The replay's `failed` lines per phase, the A2 run-all retries, the A3 SEC retries and the A4
   retry of what was not found before them (`grep -E "partial|=== A3|=== A4" <kit>/rebuild.log`): a source that failed, or an SEC part still
   `partial` after A3, makes its counts not comparable — list it in the verify.
+- A 13F run that lost searches (findings item 331, since the rebuild after 2026-12-22): phase E's line shows
+  `'status': 'partial', … 'searches_failed': N`, phase E2 reads that company once more, and the diff prints
+  "! the 13F run for … is partial" under the edges when the second reading lost searches too — then its
+  holders gone are the network, not the sample's churn, and do not compare. On 2026-12-22 Berkshire lost 97
+  holders to fifteen HTTP 500s and the line said ok: `grep -c "13F search.*failed" <kit>/rebuild.log`.
 - Single requests lost to the network (findings item 45): `grep -c "request lost" <kit>/rebuild.log`,
   and the per-target `lost N` in the replay lines; a target whose count dropped next to a
   `lost N` is the network, not the code — say so in the verify.
