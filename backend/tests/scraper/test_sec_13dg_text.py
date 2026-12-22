@@ -1830,3 +1830,74 @@ class TestTheFilerOfAnIndexPage:
         with patch("app.scraper.sec_client._get_text", return_value=self.CALEDONIA + self.SUBJECT):
             name, cik, _doc = sec_13dg_text._fetch_filing_index("https://www.sec.gov/x-index.htm")
         assert (name, cik) == ("Caledonia (Private) Investments Pty Ltd", "0001352924")
+
+
+class TestTheStatementsAnAmendmentContinues:
+    """Findings item 335: a group is one Schedule 13D and its amendments,
+    whoever files them. The amendment names the statements it continues by
+    their filing days; the writer finds the group by them
+    (`sec_writer._group_of_roster`)."""
+
+    #: Bio-Rad, Norman D. Schwartz's Amendment No. 9 (0000012208-26-000073)
+    BIO_RAD = ('EXPLANATORY NOTE: This Amendment No. 9 to Schedule 13D (this "Amendment No. 9") amends and supplements '
+               'the Schedule 13D filed with the Securities and Exchange Commission (the "Commission") on February 16, '
+               '1982 by David Schwartz, as last amended by Amendment No. 3 to the statement on Schedule 13D filed with '
+               'the Commission on January 7, 1994 and revised on January 19, 1995 by David Schwartz, Amendment No. 4 to '
+               'the statement on Schedule 13D filed with the Commission on December 14, 2011, Amendment No. 5 to the '
+               'statement on Schedule 13D filed with the Commission on June 29, 2017, Amendment No. 6 to the statement '
+               'on Schedule 13D filed with the Commission on July 18, 2025')
+    #: Symbotic, David A. Ladensohn's Amendment No. 4 (0001193125-26-231421)
+    SYMBOTIC = ('This Amendment No. 4 (this "Schedule 13D Amendment") to the Schedule 13D originally filed with the U.S. '
+                'Securities and Exchange Commission (the "SEC") on June 17, 2022, as amended by Amendment No. 1 to the '
+                'Schedule 13D filed on July 21, 2022, Amendment No. 2 to the Schedule 13D filed on July 26, 2023, and '
+                'Amendment No. 3 to the Schedule 13D filed on February 23, 2024 (as amended by this Schedule 13D '
+                'Amendment, the "Schedule 13D"), is being filed on behalf (i) David A. Ladensohn')
+    #: Mechel, Ksenia I. Zyuzina's Amendment No. 26 (0001193125-22-122684)
+    MECHEL = ('Item 1. Security and Issuer This Amendment to Schedule 13D (the &#8220; Schedule 13D &#8221;) further '
+              'amends the Schedule 13D originally filed by the Reporting Persons on December 11, 2014 (the &#8220; '
+              'Original Schedule 13D &#8221;), as amended and restated on May 12, 2016, October 19, 2017, November 1, 2018')
+
+    def test_bio_rad_names_alices_amendment(self):
+        days = sec_13dg_text.continued_days("SCHEDULE 13D/A", self.BIO_RAD)
+        assert days == ["1982-02-16", "1994-01-07", "1995-01-19", "2011-12-14", "2017-06-29", "2025-07-18"]
+
+    def test_symbotic_names_janet_cohens(self):
+        assert sec_13dg_text.continued_days("SCHEDULE 13D/A", self.SYMBOTIC) == [
+            "2022-06-17", "2022-07-21", "2023-07-26", "2024-02-23"]
+
+    def test_days_listed_without_the_word_amendment(self):
+        assert sec_13dg_text.continued_days("SC 13D/A", self.MECHEL) == [
+            "2014-12-11", "2016-05-12", "2017-10-19", "2018-11-01"]
+
+    def test_the_text_of_a_structured_schedule_reads_the_same(self):
+        xml = f"<comments>{self.SYMBOTIC}</comments><dateOfEvent>05/15/2026</dateOfEvent>"
+        assert sec_13dg_text.continued_days("SCHEDULE 13D/A", xml)[-1] == "2024-02-23"
+
+    @pytest.mark.parametrize("form", ["SCHEDULE 13D", "SC 13D", "SCHEDULE 13G/A", "SC 13G", None, ""])
+    def test_only_a_13d_amendment_continues_anything(self, form):
+        # an original 13D that tells its history ("the Schedule 13D filed on … by the seller") starts a schedule
+        assert sec_13dg_text.continued_days(form, self.SYMBOTIC) == []
+
+    def test_a_day_before_the_sentence_is_not_taken(self):
+        text = "The merger closed on March 3, 2020. " + self.SYMBOTIC
+        assert "2020-03-03" not in sec_13dg_text.continued_days("SCHEDULE 13D/A", text)
+
+    def test_a_statement_without_such_a_sentence(self):
+        text = "The Reporting Persons acquired the shares on March 3, 2020 in a private placement."
+        assert sec_13dg_text.continued_days("SCHEDULE 13D/A", text) == []
+
+    def test_a_day_far_behind_the_sentence_is_not_taken(self):
+        text = self.SYMBOTIC + " x" * 2500 + " The shares were pledged on March 3, 2020."
+        assert "2020-03-03" not in sec_13dg_text.continued_days("SCHEDULE 13D/A", text)
+
+    def test_what_is_no_day_is_left_out(self):
+        text = "This Amendment No. 2 amends the Schedule 13D filed on Febtober 30, 2024 and on February 30, 2024."
+        assert sec_13dg_text.continued_days("SCHEDULE 13D/A", text) == []
+
+    def test_nothing_read(self):
+        assert sec_13dg_text.continued_days("SCHEDULE 13D/A", None) == []
+
+    def test_the_markup_of_an_old_cover_does_not_hide_a_day(self):
+        text = ("<p>This Amendment No.&#160;2 amends the Schedule&nbsp;13D filed on <font>February&#160;23,</font>\n"
+                "2024.</p>")
+        assert sec_13dg_text.continued_days("SC 13D/A", text) == ["2024-02-23"]

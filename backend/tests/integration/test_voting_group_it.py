@@ -521,6 +521,99 @@ class TestTheWholeScrapeWritesTheGroup:
         days = sorted(r["day"] for r in graph.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e) RETURN r.source_date AS day"))
         assert days == ["2026-07-21", "2026-08-01"]
 
+    # ── one schedule under two lead filers (item 335) ──
+
+    #: Bio-Rad's family block: Amendment No. 6 is Alice N. Schwartz's with her
+    #: trust; she died, and Amendment No. 9 is Norman D. Schwartz's, naming
+    #: No. 6 by its filing day — one party shared of two, no roster match
+    ALICE = {"investor_name": "Alice N. Schwartz", "investor_cik": "0001248076", "is_individual": True,
+             "form_type": "SCHEDULE 13D/A", "filing_type": "13D/A", "file_date": "2025-07-18",
+             "stake_percent": None, "voting_power_pct": 11.0, "ownership_type": "unknown",
+             "source_url": "https://sec.gov/alice-index.htm", "continues": ["1982-02-16", "2017-06-29"],
+             "group_members": [
+                 {"name": "Alice N. Schwartz Revocable Trust", "cik": None, "source": "xml", "type_code": "OO"}]}
+    NORMAN = {**ALICE, "investor_name": "Norman D. Schwartz", "investor_cik": "0000940805", "file_date": "2026-12-16",
+              "voting_power_pct": 10.5, "source_url": "https://sec.gov/norman-index.htm",
+              "continues": ["1982-02-16", "2017-06-29", "2025-07-18", "2025-10-30"]}
+
+    def _groups(self, graph):
+        return graph.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) RETURN g.id AS id, r.source_date AS day, "
+                                 "r.voting_power_pct AS bloc, g.continued_days AS chain ORDER BY day")
+
+    def test_an_amendment_naming_the_groups_statement_is_its_next_one(self, graph):
+        self._scrape(graph, self.ALICE)
+        [before] = self._groups(graph)
+        self._scrape(graph, self.NORMAN)
+        g, members = self._group(graph)
+        assert (g["id"], g["day"], g["bloc"], g["url"]) == (before["id"], "2026-12-16", 10.5,
+                                                             "https://sec.gov/norman-index.htm")
+        # the roster and the lead are the amendment's: who it no longer names has left
+        assert members == ["Alice N. Schwartz Revocable Trust", "Norman D. Schwartz"]
+        assert g["name"] == "Joint filing · Norman D. Schwartz and 1 affiliate"
+
+    def test_a_voting_pact_is_continued_the_same_way(self, graph):
+        # the rule asks for no kind: a pact's schedule changes its lead like a joint filing's
+        self._scrape(graph, {**self.ALICE, "voting_pact": True})
+        self._scrape(graph, {**self.NORMAN, "voting_pact": True})
+        [g] = graph.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) "
+                                "RETURN g.kind AS kind, g.name AS name, r.source_date AS day")
+        assert g == {"kind": "voting_pact", "name": "Voting group · 2 parties", "day": "2026-12-16"}
+
+    def test_the_older_statement_read_afterwards_is_not_written(self, graph):
+        self._scrape(graph, self.NORMAN)
+        self._scrape(graph, self.ALICE)
+        [g] = self._groups(graph)
+        assert (g["day"], g["bloc"]) == ("2026-12-16", 10.5)
+        assert g["chain"] == ["1982-02-16", "2017-06-29", "2025-07-18", "2025-10-30"]
+        # … nor is the party only the older statement names
+        assert graph.run_command("MATCH (p:Person) WHERE p.sec_cik = '0001248076' RETURN p.id AS id") == []
+
+    def test_the_days_alone_do_not_join_two_schedules(self, graph):
+        # Symbotic: Richard B. Cohen's amendment lists the days of Janet L. Cohen's — a family
+        # filing on the same days, each its own schedule; they share no party
+        self._scrape(graph, self.ALICE)
+        other = {**self.NORMAN, "group_members": [
+            {"name": "Norman D. Schwartz Family Trust", "cik": None, "source": "xml", "type_code": "OO"}]}
+        self._scrape(graph, other)
+        assert [g["day"] for g in self._groups(graph)] == ["2025-07-18", "2026-12-16"]
+
+    def test_a_shared_party_alone_does_not_join_them(self, graph):
+        # Mechel: MetHol reports in Irina Zyuzina's 13D and in Ksenia Zyuzina's amendment of another schedule
+        self._scrape(graph, self.ALICE)
+        self._scrape(graph, {**self.NORMAN, "continues": ["1982-02-16", "2017-06-29"]})
+        assert [g["day"] for g in self._groups(graph)] == ["2025-07-18", "2026-12-16"]
+        # … in either order
+        self._scrape(graph, self.ALICE)
+        assert [g["day"] for g in self._groups(graph)] == ["2025-07-18", "2026-12-16"]
+
+    def test_an_amendment_without_days_is_a_group_of_its_own_as_before(self, graph):
+        self._scrape(graph, self.ALICE)
+        self._scrape(graph, {k: v for k, v in self.NORMAN.items() if k != "continues"})
+        assert len(self._groups(graph)) == 2
+
+    def test_the_day_named_is_the_one_the_group_carries(self, graph):
+        # the schedule's older amendments are named too: only the statement the group holds counts
+        self._scrape(graph, {**self.ALICE, "file_date": "2025-07-19"})
+        self._scrape(graph, self.NORMAN)
+        assert len(self._groups(graph)) == 2
+
+    def test_a_roster_that_matches_comes_first(self, graph):
+        # two groups over the issuer: the amendment is the one whose roster it shares,
+        # though it names the other's day
+        self._scrape(graph, self.JULY)                                         # 2026-07-21, the Berkleys
+        self._scrape(graph, self.ALICE)
+        later = {**self.MARCH, "file_date": "2026-12-01", "voting_power_pct": 20.0, "continues": ["2025-07-18"],
+                 "group_members": self.MARCH["group_members"] + [
+                     {"name": "Alice N. Schwartz Revocable Trust", "cik": None, "source": "xml", "type_code": "OO"}]}
+        self._scrape(graph, later)
+        assert [(g["day"], g["bloc"]) for g in self._groups(graph)] == [("2025-07-18", 11.0), ("2026-12-01", 20.0)]
+
+    def test_the_chain_is_replaced_by_the_newer_statements(self, graph):
+        self._scrape(graph, self.NORMAN)
+        self._scrape(graph, {**self.NORMAN, "file_date": "2027-01-10", "continues": ["2026-12-16"]})
+        [g] = self._groups(graph)
+        assert (g["day"], g["chain"]) == ("2027-01-10", ["2026-12-16"])
+
     # ── a group whose newer statement reported no position (item 307) ──
 
     def _group_edges(self, graph):

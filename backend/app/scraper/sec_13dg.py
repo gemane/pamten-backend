@@ -224,6 +224,8 @@ class _Statement:
     signatures: list[str] = field(default_factory=list)  # who signed a structured schedule
     passive: bool = False  # co-filers who report the same shares (no bloc)
     voting_pact: bool = False  # co-filers who vote each other's shares (item 103)
+    #: the filing days of the statements a 13D amendment says it continues (item 335)
+    continues: list[str] = field(default_factory=list)
 
 
 def _filer_of(raw: dict, company_cik: str) -> dict | None:
@@ -367,6 +369,7 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
     # names an agreement over the votes (findings item 103)
     st.voting_pact = sec_13dg_text._is_voting_pact(xml.get("schedule") or "13D", len(xml.get("persons") or []),
                                     xml.get("raw_text"))
+    st.continues = sec_13dg_text.continued_days(inv.get("form_type"), xml.get("raw_text"))
     return st
 
 
@@ -398,6 +401,7 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         st.names = sec_13dg_text._cover_page_names(text) or [inv["investor_name"]]
         st.passive = not bloc
         st.voting_pact = sec_13dg_text._is_voting_pact(inv["form_type"], sec_13dg_text._cover_page_count(text), text)
+        st.continues = sec_13dg_text.continued_days(inv["form_type"], text)
         st.pct, st.voting = sec_13dg_text._own_stake_and_voting(cover, st.pct, document=text, in_group=bloc)
         # a ceiling only where the stake IS the row's figure (a stake split off
         # the power rows is a division of counts, no bound)
@@ -655,6 +659,9 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         # whether they form a voting pact — the only joint schedule the
         # issuer side draws as a group (findings item 103)
         "voting_pact":      st.voting_pact,
+        # the statements this amendment says it continues, by their filing
+        # days: how the writer knows a group whose lead filer changed (item 335)
+        "continues":        st.continues,
         # The other reporting persons of a joint 13G — a family, not a group:
         # written on the filer's holding as the statement's own words
         # (findings item 241)

@@ -514,7 +514,8 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             roster += [sec_writer._member_key(m["name"], m.get("cik")) for m in members]
             group_id = sec_writer._upsert_voting_group(
                 subject_id=target_id, subject_name=target_name, roster=roster,
-                source_id=source_id, kind=sec_writer.VOTING_PACT if pact else sec_writer.JOINT_FILING, filer=investor_name)
+                source_id=source_id, kind=sec_writer.VOTING_PACT if pact else sec_writer.JOINT_FILING, filer=investor_name,
+                continues=filing.get("continues"))
 
             # The filer joins as a member like everybody else; it gets no edge
             # of its own, or the company would list both it and the group.

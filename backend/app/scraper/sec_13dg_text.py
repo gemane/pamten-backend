@@ -477,6 +477,43 @@ def _is_voting_pact(form_type: str | None, reporting_persons: int, text: str | N
     return not (boxes and all(b == "b" for b in boxes))
 
 
+#: where a Schedule 13D amendment says which statements it continues: "This
+#: Amendment No. 9 … amends and supplements the Schedule 13D filed … on
+#: February 16, 1982 …, Amendment No. 6 … filed … on July 18, 2025" (Bio-Rad),
+#: "… the Schedule 13D originally filed … on June 17, 2022, as amended by
+#: Amendment No. 1 … filed on July 21, 2022" (Symbotic), "as amended and
+#: restated on May 12, 2016, October 19, 2017, …" (Mechel)
+_CONTINUES_START = re.compile(
+    r"Amendment\s+No\.?\s*\d+[^.]{0,400}?Schedule\s+13D|Schedule\s+13D[^.]{0,120}?(?:originally\s+)?filed"
+    r"|amends?[^.]{0,120}?Schedule\s+13D", re.IGNORECASE)
+#: how far such a sentence runs: Mechel's Amendment No. 54 lists 53 days
+_CONTINUES_SPAN = 4000
+_DAY_IN_WORDS = re.compile(r"\b([A-Z][a-z]+)\.?\s+(\d{1,2}),\s+(\d{4})\b")
+
+
+def continued_days(form_type: str | None, text: str | None) -> list[str]:
+    """The filing days of the statements a Schedule 13D amendment says it
+    continues — the original schedule and its earlier amendments, as its
+    explanatory note or Item 1 lists them (findings item 335). ISO days,
+    oldest first; [] for an original schedule, a 13G, or a note without days.
+
+    Every day written in words after such a sentence begins is taken: the
+    writer matches them against the day of a statement the graph holds on the
+    same issuer, of a group that shares a party with this one
+    (`sec_writer._group_of_roster`) — a date of another kind in the passage
+    finds no such statement."""
+    if "13D" not in (form_type or "").upper() or "/A" not in (form_type or "").upper():
+        return []
+    plain = _plain_text(text or "")
+    days: set[str] = set()
+    for m in _CONTINUES_START.finditer(plain):
+        for d in _DAY_IN_WORDS.finditer(plain[m.start(): m.start() + _CONTINUES_SPAN]):
+            day = _event_date(f"{d.group(1)} {d.group(2)}, {d.group(3)}")
+            if day:
+                days.add(day)
+    return sorted(days)
+
+
 def _lone_party_to_a_pact(rows: dict) -> bool:
     """Does a filer alone hold shares of its own and vote more than it can
     dispose of at all? Then its aggregate and percentage are a voting
