@@ -390,7 +390,7 @@ class TestSearchCompany:
     def test_full_text_fallback(self):
         """When tickers miss, falls back to EDGAR full-text search."""
         empty_tickers = {}
-        mock_response = MagicMock()
+        mock_response = MagicMock(status_code=200)
         mock_response.json.return_value = {
             "hits": {"hits": [{
                 "_source": {
@@ -412,7 +412,7 @@ class TestSearchCompany:
 
     def test_returns_none_when_not_found(self):
         empty_tickers = {}
-        mock_response = MagicMock()
+        mock_response = MagicMock(status_code=200)
         mock_response.json.return_value = {"hits": {"hits": []}}
         mock_response.raise_for_status = MagicMock()
 
@@ -428,7 +428,7 @@ class TestSearchCompany:
         """2026-10-29: the full-text hit for "Baillie Gifford & Co" (the 13F
         manager, CIK 0001088875) was the proxy of BAILLIE GIFFORD FUNDS, and the
         manager's node took the funds' CIK. Not found beats a wrong CIK."""
-        mock_response = MagicMock()
+        mock_response = MagicMock(status_code=200)
         mock_response.json.return_value = {"hits": {"hits": [{"_source": {
             "display_names": ["BAILLIE GIFFORD FUNDS  (CIK 0001120543)"],
             "ciks": ["1120543"], "adsh": "0001120543-25-000001"}}]}}
@@ -444,7 +444,7 @@ class TestSearchCompany:
     def test_the_full_text_hit_must_bear_the_form_the_name_states(self):
         # findings item 264: the similarity leaves the form aside on every vector
         from app.scraper import sec_client
-        mock_response = MagicMock()
+        mock_response = MagicMock(status_code=200)
         mock_response.json.return_value = {"hits": {"hits": [{"_source": {
             "display_names": ["PrivateCo Inc  (CIK 0009999999)"], "ciks": ["9999999"], "adsh": "0009999999-22-000001"}}]}}
         mock_response.raise_for_status = MagicMock()

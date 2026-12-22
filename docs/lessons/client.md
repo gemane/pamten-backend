@@ -306,6 +306,19 @@ a file to point at.
       2026-12-21). When a source is asked through one helper per call site, the check
       belongs in the helper: six call sites read this index.
 
+- [ ] **Which errors get the retry is decided per endpoint, by what was seen to pass on
+      a second asking, and a comment that calls an error "deterministic" carries its
+      date.** The SEC client asked again after a 429, a 503 and a stall, and passed a 500
+      straight to the caller. For the archive that is right. EDGAR's full-text index is a
+      gateway in front of a search cluster, and its 500 lasts minutes: in the rebuild of
+      2026-12-22 fifteen 13F searches for Berkshire's holders got one between 04:13 and
+      04:16, none was asked again, and the run wrote 278 holders where two days before
+      it wrote 375. Asked the next morning, every one of those pages answered, and a 500
+      met during that probe answered two seconds later. The 13F reader's own comment
+      said the index "500s deterministically on deep pagination" (SpaceX's page at
+      offset 30, measured months earlier); that page answers now. The index's 5xx gets
+      the one retry (`sec_client._asked_again`, findings item 331).
+
 ## Watching the source
 
 - [ ] **A probe for every endpoint the source's scraper depends on**

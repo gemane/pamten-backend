@@ -94,6 +94,21 @@ def close_client() -> None:
 _RETRY_STATUSES = (429, 503)
 _RETRY_AFTER_CAP = 30.0
 
+
+def _asked_again(url: str, status: int) -> bool:
+    """Whether an answer of ``status`` gets the one retry.
+
+    "Slow down" (429) and "not now" (503) from anywhere — and every 5xx of the
+    full-text index (findings item 331). That index is a gateway in front of a
+    search cluster, and its 500 is the cluster's bad moment, not a verdict on
+    the request: in the rebuild of 2026-12-22 fifteen 13F searches for
+    Berkshire's holders got a 500 within three minutes, none was asked again,
+    and the run wrote 278 holders where two days before it wrote 375. Every one
+    of those pages answered the next morning, and a 500 met then answered two
+    seconds later. A 500 from the archive or the filer records stays unretried:
+    none was ever seen to pass."""
+    return status in _RETRY_STATUSES or (url == SEARCH_URL and 500 <= status < 600)
+
 # A request sec.gov leaves hanging, or a connection it drops, gets the same one
 # retry (findings item 38). Measured 2026-11-02: 4 of 120 plain archive GETs hung
 # until the read timeout and some 503s took 24-27 s to arrive; the next request,
@@ -208,7 +223,7 @@ def _response(url: str, params: dict | None) -> httpx.Response:
             time.sleep(REQUEST_DELAY)
             r = _get_client().get(url, params=params)
         else:
-            if r.status_code in _RETRY_STATUSES:
+            if _asked_again(url, r.status_code):
                 try:
                     wait = min(float(r.headers.get("Retry-After", 2)), _RETRY_AFTER_CAP)
                 except ValueError:        # a date-formatted Retry-After — just pause briefly
