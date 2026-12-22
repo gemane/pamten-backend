@@ -551,6 +551,14 @@ class TestTheWholeScrapeWritesTheGroup:
         assert members == ["Alice N. Schwartz Revocable Trust", "Norman D. Schwartz"]
         assert g["name"] == "Joint filing · Norman D. Schwartz and 1 affiliate"
 
+    def test_a_voting_pact_is_continued_the_same_way(self, graph):
+        # the rule asks for no kind: a pact's schedule changes its lead like a joint filing's
+        self._scrape(graph, {**self.ALICE, "voting_pact": True})
+        self._scrape(graph, {**self.NORMAN, "voting_pact": True})
+        [g] = graph.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) "
+                                "RETURN g.kind AS kind, g.name AS name, r.source_date AS day")
+        assert g == {"kind": "voting_pact", "name": "Voting group · 2 parties", "day": "2026-12-16"}
+
     def test_the_older_statement_read_afterwards_is_not_written(self, graph):
         self._scrape(graph, self.NORMAN)
         self._scrape(graph, self.ALICE)
