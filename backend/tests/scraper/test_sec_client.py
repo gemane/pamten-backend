@@ -76,6 +76,41 @@ class TestStallRetry:
         with pytest.raises(httpx.HTTPStatusError):
             self._get_text(httpx.ReadTimeout("stalled"), 503, "never")
 
+    @pytest.mark.parametrize("status", [500, 502, 504])
+    def test_the_full_text_index_is_asked_again_after_its_own_error(self, status):
+        # findings item 331: fifteen 13F searches for Berkshire's holders got a
+        # 500 in three minutes and none was asked again
+        from app.scraper import sec_client
+        client, calls = self._client(status, '{"hits": {"hits": []}}')
+        with patch.object(sec_client, "_get_client", return_value=client), patch("time.sleep"), \
+             sec_client.collect_lost_requests() as lost:
+            assert sec_client._get(sec_client.SEARCH_URL, {"q": '"084670108"'}) == {"hits": {"hits": []}}
+            assert sec_client._retried.get() is True, "search() weighs an empty answer by it (item 320)"
+        assert len(calls) == 2 and lost == []
+
+    def test_the_index_failing_twice_is_one_lost_request(self):
+        import httpx
+        from app.scraper import sec_client
+        client, calls = self._client(500, 500, "never")
+        with patch.object(sec_client, "_get_client", return_value=client), patch("time.sleep"), \
+             sec_client.collect_lost_requests() as lost, pytest.raises(httpx.HTTPStatusError):
+            sec_client._get(sec_client.SEARCH_URL, {"q": "x"})
+        assert len(calls) == 2 and len(lost) == 1
+
+    def test_a_500_from_anywhere_else_is_not_asked_again(self):
+        import httpx
+        from app.scraper import sec_client
+        client, calls = self._client(500, "never")
+        with patch.object(sec_client, "_get_client", return_value=client), patch("time.sleep"), \
+             pytest.raises(httpx.HTTPStatusError):
+            sec_client._get("https://data.sec.gov/submissions/CIK0000320193.json")
+        assert len(calls) == 1
+
+    @pytest.mark.parametrize("status", [429, 503])
+    def test_slow_down_is_asked_again_everywhere(self, status):
+        text, calls = self._get_text(status, "ok")
+        assert text == "ok" and len(calls) == 2
+
     def test_a_connect_error_is_not_retried(self):
         # a refused or unroutable connection is not the stall this retry is for
         import httpx

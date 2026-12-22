@@ -88,8 +88,11 @@ answered in 0.1–0.2 s every time. So the read timeout is 10 s (`READ_TIMEOUT`;
 it is the gap between bytes, not the whole download, and the slowest normal
 answer measured begins in 0.63 s), and a `ReadTimeout`, a `ReadError` or a
 `RemoteProtocolError` gets **one** retry, the same single retry a 429 or 503
-gets (`Retry-After` honoured, capped at 30 s). One retry in all: a stall followed
-by a 503 raises. A connect error is not retried. Each retry logs a warning
+gets (`Retry-After` honoured, capped at 30 s). The full-text index gets it after
+any 5xx (`_asked_again`, findings item 331): its 500 is the search cluster's bad
+moment — fifteen 13F searches got one within three minutes of the rebuild of
+2026-12-22, and each of those pages answered the next morning. One retry in all:
+a stall followed by a 503 raises. A connect error is not retried. Each retry logs a warning
 (`SEC EDGAR: ReadTimeout on <url>, retrying once`), so a rebuild log counts the
 stalls. The DEF 14A reader (`proxy_statement.py`) goes through the same
 `_response` since findings item 42; it had its own `httpx.get`, without the
@@ -122,7 +125,7 @@ Form 4 stalled during Morgan Stanley's scrape, whose count was 70 against 75
 before; findings item 45). Now `_response` itself tells every request that
 ends in an error other than a 404 — a retry that failed too, a 429/503 that
 came back twice, and the errors it does not retry (a refused connection, a
-500, a 403):
+500 from anywhere but the full-text index, a 403):
 
     SEC EDGAR: request lost (ReadTimeout, after the retry) on <url>
 
