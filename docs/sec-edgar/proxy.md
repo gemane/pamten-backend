@@ -328,6 +328,20 @@ Beneficial Owner | Amount and Nature of Beneficial Ownership" over "3,720,220 | 
 no header cell, stated on two rows at least, is the percent of the class. Two such
 columns are not guessed.
 
+**No header cell that says "Name"** — Franklin Covey's table is headed "As of November 30,
+2026 | Number of Common Shares | Percentage of Class": no "Name", no "Beneficial Owner",
+and none of the words the reader knew an ownership table by. A table whose header has a
+percent column that says of what ("Percentage of Class", "% of Common Stock", "Percent of
+Shares Outstanding") beside a share-count column is an ownership table by those words, and
+its first column holds the names when it is headed by nothing or by the table's day alone
+(`_name_columns`, `_says_ownership`). A first column headed by anything else ("Fiscal
+Year") is not guessed, nor a bare "Percentage".
+
+Why (findings item 334, 2026-12-22): the table was read as no table in the proxies of 2025
+and of 2026. No row stood uncovered, so the statements pass read only the filers of the
+410 days before the table — and BlackRock, 8.7 % in the table, whose newest 13G/A was of
+April 2025, left the graph when the 2026 proxy became the newest.
+
 **The holder named above its address row** — "BlackRock, Inc." alone on a row, the
 figures on "50 Hudson Yards | 6,085,591 | 13.87%" below.
 

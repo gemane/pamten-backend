@@ -953,3 +953,67 @@ def test_a_middle_initial_tells_two_of_a_name_apart():
 
 def test_the_holder_of_exactly_the_name_wins_over_another_spelling():
     assert _pinned("Jeff Green", {"sec:a": ["Jeff Green"], "sec:b": ["Jeffrey Green"]}) == "sec:a"
+
+
+# ── a names column that does not say so (findings item 334) ────────────────
+
+def test_franklin_covey_a_table_headed_by_its_day_is_read():
+    """"As of November 30, 2026 | Number of Common Shares | Percentage of
+    Class": no "Name", none of the ownership words. Nothing was read from the
+    proxies of 2025 and 2026, so no row stood uncovered, and BlackRock — 8.7 %
+    in the table, its newest 13G/A older than the 410 days the pass reads
+    unasked — left the graph in the rebuild of 2026-12-22."""
+    table = _table("franklin_covey_def14a_2026.html")
+    assert table["as_of"] == "2026-11-30"
+    big = {r["names"][0]: r["stake_pct"] for r in table["rows"] if (r["stake_pct"] or 0) >= 5}
+    assert big == {"AllianceBernstein L.P.": 9.2, "BlackRock, Inc.": 8.7, "Royce & Associates LP": 8.3,
+                   "Robert A. Whitman": 5.9}
+    assert all(r["share_class"] is None for r in table["rows"]), "one class: the header names none"
+
+
+def test_the_voting_power_reader_reads_it_too():
+    from app.scraper.proxy_statement import read_ownership_tables
+    owners = read_ownership_tables((FIXTURES / "franklin_covey_def14a_2026.html").read_text())["owners"]
+    assert {"name": "BlackRock, Inc.", "voting_power_pct": 8.7, "below_one_percent": False} in owners
+
+
+_HOLDERS = (["Alpha Holdings LLC", "1,000,000", "12.5%"], ["Beta Insurance Company", "600,000", "7.5%"])
+
+
+def _stakes(header: list[str]) -> dict:
+    return {r["name"]: r["stake_pct"] for r in read_holder_table(_html(header, *_HOLDERS))["rows"]}
+
+
+def test_a_names_column_under_no_header_at_all_is_read():
+    html = ("<html><body><p>as of March 2, 2026</p><table><tr><td></td><td>Shares</td><td>Percent of Class</td></tr>"
+            + "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in _HOLDERS) + "</table></body></html>")
+    assert {r["name"]: r["stake_pct"] for r in read_holder_table(html)["rows"]} == {
+        "Alpha Holdings LLC": 12.5, "Beta Insurance Company": 7.5}
+
+
+def test_a_name_header_beside_a_percent_of_the_class_needs_no_other_word():
+    # "Name | Number of Shares | Percent of Class" says neither beneficial nor owned
+    assert _stakes(["Name", "Number of Shares", "Percent of Class"]) == {
+        "Alpha Holdings LLC": 12.5, "Beta Insurance Company": 7.5}
+
+
+@pytest.mark.parametrize("header", [
+    ["As of March 2, 2026", "Number of Common Shares", "Percentage of Class"],
+    ["As of Mar. 2, 2026", "Shares", "% of Common Stock"],
+    ["as of March 2 2026", "Shares Held", "Percent of Shares Outstanding"],
+])
+def test_the_day_over_the_names_beside_a_count_and_a_percent_of_the_class(header):
+    assert _stakes(header) == {"Alpha Holdings LLC": 12.5, "Beta Insurance Company": 7.5}
+
+
+@pytest.mark.parametrize("header", [
+    ["As of March 2, 2026", "Number of Common Shares", "Percentage"],             # a percent of what?
+    ["As of March 2, 2026", "Shares Owned", "Percent Vested"],                   # owned, but no percent of the class
+    ["As of March 2, 2026", "Fees", "Percentage of Class"],                       # no share count beside it
+    ["As of March 2, 2026", "Percent of Shares", "Percentage of Class"],          # two percents, no count
+    ["Fiscal Year", "Number of Common Shares", "Percentage of Class"],            # the first column is headed, and not by a day
+    ["Grants as of March 2, 2026 and later", "Number of Shares", "Percentage of Class"],
+    ["As of March 2, 2026", "Shares Voted", "Votes in Favor (%)"],                # NovaGold's kind
+])
+def test_what_does_not_say_all_of_it_is_no_ownership_table(header):
+    assert _stakes(header) == {}

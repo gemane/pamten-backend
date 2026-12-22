@@ -190,6 +190,16 @@ a file to point at.
       and his own row would have kept Qurate's old Liberty 13D on Sirius XM open. A
       wrong match keeps a statement open; a missed one ends a true holding (findings
       item 99).
+- [ ] **A table the reader does not recognise is silent — count the documents that gave
+      nothing.** The ownership-table reader knew a table by a header cell saying "Name" or
+      "Beneficial Owner". Franklin Covey heads its names column with the table's day ("As
+      of November 30, 2026 | Number of Common Shares | Percentage of Class"), so two
+      proxies in a row read as holding no table, nothing said so, and the 8.7 % holder the
+      table names fell out of the graph a year later, when its last statement grew older
+      than the window read without a row asking (findings item 334, 2026-12-22). A reader
+      that returns "no rows" for a document that has the thing is the same failure as a
+      wrong row, only quieter: when a reader is replayed over every document held, list
+      the documents it reads nothing from and open a few.
 
 ## Fields, codes and captions
 

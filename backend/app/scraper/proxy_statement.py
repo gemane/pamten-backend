@@ -297,6 +297,47 @@ def _parse_pct(text: str | None) -> tuple[float | None, bool]:
     return (round(value, 2) if 0.0 <= value <= 100.0 else None), False
 
 
+#: a percent column that says of what: "Percentage of Class", "% of Common
+#: Stock", "Percent of Shares Outstanding" — an ownership table's own words
+_OF_THE_CLASS = re.compile(r"(percent(age)?|%)\s+of\s+(the\s+)?(class|common|shares|outstanding)", re.IGNORECASE)
+#: a column of share counts: "Number of Common Shares", "Shares"
+_SHARE_COUNT_HEADER = re.compile(r"\bshares\b", re.IGNORECASE)
+#: what heads a names column that does not say so: the table's day, alone
+_DAY_HEADER = re.compile(r"^\s*as\s+of\s+[A-Z][a-z]{2,8}\.?\s+\d{1,2},?\s+\d{4}\s*$", re.IGNORECASE)
+
+
+def _says_ownership(header: list) -> bool:
+    """The header's own words for an ownership table: "beneficial", "owned",
+    "outstanding" … — or a percent column that says it is of the class
+    (findings item 334)."""
+    return bool(_OWNED.search(" ".join(c[2] for c in header))) or any(_OF_THE_CLASS.search(c[2]) for c in header)
+
+
+def _name_columns(header: list) -> list[tuple[int, int, str]]:
+    """The header cells over the holders' names: those that say "Name" or
+    "Beneficial Owner" — and, where none does, the first column of a table
+    whose other columns are a share count and a percent of the class, when
+    that column is headed by the table's day or by nothing (findings item 334).
+
+    Franklin Covey's table reads "As of November 30, 2026 | Number of Common
+    Shares | Percentage of Class": no "Name" and none of the ownership words,
+    so it was no ownership table to the reader — in the proxy of 2025 and in
+    that of 2026. Nothing was read, no row stood uncovered, and BlackRock (8.7 %
+    in the table), whose newest statement was by then older than the 410 days
+    the pass reads without a row asking, left the graph in the rebuild of
+    2026-12-22."""
+    names = [c for c in header if _NAME_HEADER.search(c[2])]
+    if names or not header:
+        return names
+    if not (any(_OF_THE_CLASS.search(c[2]) for c in header)
+            and any(_SHARE_COUNT_HEADER.search(c[2]) and not _PERCENT.search(c[2]) for c in header)):
+        return []
+    first = min(header, key=lambda c: c[0])
+    if first[0] == 0:
+        return [first] if _DAY_HEADER.match(first[2]) else []
+    return [(0, first[0], "")]            # nothing stands over the names
+
+
 def _first_data_row(grid) -> int | None:
     """Index of the first row with a name cell and a value right of it.
 
@@ -323,8 +364,7 @@ def _read_table(table, single_class: bool) -> dict | None:
     if first is None:
         return None
     header = [c for row in grid[:first] for c in row]
-    header_text = " ".join(c[2] for c in header)
-    names = [c for c in header if _NAME_HEADER.search(c[2])]
+    names = _name_columns(header)
     if not names:
         return None
     voting = [c for c in header if _VOTING.search(c[2])]
@@ -332,7 +372,7 @@ def _read_table(table, single_class: bool) -> dict | None:
     if voting:
         column = ([c for c in voting if _VOTING_TOTAL.search(c[2])] or voting)[0]
         basis = "voting power"
-    elif percent and single_class and _OWNED.search(header_text):
+    elif percent and single_class and _says_ownership(header):
         column, basis = percent[0], "percent of class (one voting class)"
     else:
         return None
@@ -517,8 +557,8 @@ def _holder_rows(table) -> list[dict] | None:
     if first is None:
         return None
     header = [c for row in grid[:first] for c in row]
-    names = [c for c in header if _NAME_HEADER.search(c[2])]
-    if not names or not _OWNED.search(" ".join(c[2] for c in header)):
+    names = _name_columns(header)
+    if not names or not _says_ownership(header):
         return None
     name_col = names[0]
     percents = _percent_columns(header, grid[first:], name_col)
