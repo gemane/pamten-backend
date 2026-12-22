@@ -116,11 +116,11 @@ class TestOnlyThisIssuersClasses:
     US = "us-gaap:StatementClassOfStockAxis"
 
     @staticmethod
-    def _counts(*facts):
+    def _counts(*facts, foreign=False):
         from app.scraper.sec_shares import cover_counts, cover_facts
         html = "".join(_ctx(f"c{i}", member, "2026-10-30", axis) + _fact(f"c{i}", figure)
                        for i, (figure, axis, member) in enumerate(facts))
-        return cover_counts(cover_facts(html), html)
+        return cover_counts(cover_facts(html), html, foreign=foreign)
 
     def test_a_co_registrants_shares_are_no_class_of_the_parent(self):
         d = self._counts(("86,910,542", self.US, "us-gaap:CommonClassAMember"), ("14,420,085", self.US, "us-gaap:CommonClassBMember"),
@@ -174,15 +174,104 @@ class TestOnlyThisIssuersClasses:
 
     def test_the_total_is_of_the_ordinary_classes_not_of_the_preferred(self):
         d = self._counts(("700", self.US, "us-gaap:CommonClassAMember"), ("300", self.US, "us-gaap:CommonClassBMember"),
-                         ("1,000", self.US, "us-gaap:CommonStockMember"), ("50", self.US, "us-gaap:SeriesAPreferredStockMember"))
+                         ("1,000", self.US, "us-gaap:CommonStockMember"), ("50", self.US, "us-gaap:SeriesAPreferredStockMember"),
+                         foreign=True)
         assert d.by_class == {"A": 700.0, "B": 300.0, "SeriesAPreferredStock": 50.0}
 
     def test_a_preferred_class_on_the_equity_axis_is_not_the_common_share(self):
-        d = self._counts(("416,270,745", None, None), ("138,756,915", "ifrs-full:ComponentsOfEquityAxis", "mtl:PreferredSharesMember"))
+        d = self._counts(("416,270,745", None, None), ("138,756,915", "ifrs-full:ComponentsOfEquityAxis", "mtl:PreferredSharesMember"),
+                         foreign=True)
         assert d.by_class == {"": 416_270_745.0, "PreferredShares": 138_756_915.0}
 
     def test_a_cover_of_co_registrants_alone_has_no_count(self):
         assert self._counts(("200", "dei:LegalEntityAxis", "ctva:EIDPMember")) is None
+
+
+class TestWhatIsNoShareIsNoClass:
+    """Findings item 330: a cover states under the common-stock tag what is no
+    share of the issuer's, and added up the company was up to twice its size.
+    The members and counts are the real covers': BlackRock's, Restaurant
+    Brands', USA Rare Earth's and 1883085's 10-Q of autumn 2026, the 20-F for
+    2025 of 1855612, 1899830 and 1598655."""
+    US = "us-gaap:StatementClassOfStockAxis"
+    _counts = staticmethod(TestOnlyThisIssuersClasses._counts)
+
+    def test_exchangeable_units_and_a_fully_diluted_sum_are_not_shares(self):
+        d = self._counts(("154,423,421", None, None), ("7,606,927", self.US, "blk:ExchangeableUnitsMember"),
+                         ("162,030,348", self.US, "blk:FullyDilutedSharesMember"))
+        assert (d.total, d.by_class) == (154_423_421.0, {})          # never the 324,060,696 of the three
+        d = self._counts(("348,350,731", self.US, "us-gaap:CommonClassAMember"),
+                         ("102,926,279", self.US, "qsr:PartnershipsExchangeableUnitsMember"))
+        assert (d.total, d.by_class) == (348_350_731.0, {})
+
+    def test_warrants_and_the_general_partners_units_are_not_shares_at_a_foreign_filer_either(self):
+        d = self._counts(("3,969,290,878", self.US, "us-gaap:CommonClassAMember"), ("128,355,800", self.US, "us-gaap:CommonClassBMember"),
+                         ("25,999,981", self.US, "x:WarrantsMember"), foreign=True)
+        assert (d.total, d.by_class) == (4_097_646_678.0, {"A": 3_969_290_878.0, "B": 128_355_800.0})
+        d = self._counts(("85,059,953", None, None), ("16,788,718", self.US, "us-gaap:CommonClassBMember"),
+                         ("20,849,975", self.US, "x:IfrsWarrantMember"), foreign=True)
+        assert d.by_class == {"": 85_059_953.0, "B": 16_788_718.0}
+        d = self._counts(("16,036,602", None, None), ("1,080,263", self.US, "x:GeneralPartnerUnitsMember"),
+                         ("5,084,984", self.US, "x:SeriesPreferenceUnitsMember"), foreign=True)
+        assert d.by_class == {"": 16_036_602.0, "SeriesPreferenceUnits": 5_084_984.0}
+
+    def test_a_domestic_filers_preferred_stock_is_not_a_class_of_its_shares(self):
+        member = "usar:SeriesACumulativeConvertiblePreferredStockSubjectToPossibleRedemptionMember"
+        d = self._counts(("375,319,930", None, None), ("1,224,351", self.US, member))
+        assert (d.total, d.by_class) == (375_319_930.0, {})
+        d = self._counts(("72,739,104", self.US, "us-gaap:CommonClassAMember"), ("11,288,577", self.US, "us-gaap:CommonClassBMember"),
+                         ("2,027,147", self.US, "us-gaap:SeriesAPreferredStockMember"))
+        assert (d.total, d.by_class) == (84_027_681.0, {"A": 72_739_104.0, "B": 11_288_577.0})
+        d = self._counts(("41,903,015", None, None), ("34,406,683", self.US, "x:SeriesAPreferredUnitMember"))
+        assert d.total == 41_903_015.0
+
+    def test_a_foreign_filers_preference_share_stays_a_class(self):
+        # Inter & Co: the preference share may be the one that is listed — the name alone does not say
+        facts = (("117,037,105", None, None), ("324,284,558", "ifrs-full:ClassesOfShareCapitalAxis", "ifrs-full:PreferenceSharesMember"))
+        assert self._counts(*facts, foreign=True).by_class == {"": 117_037_105.0, "PreferenceShares": 324_284_558.0}
+        assert self._counts(*facts).by_class == {}
+
+    def test_a_letter_makes_neither_a_class(self):
+        # constructed: the kind is read before the letter
+        from app.scraper.sec_shares import _class_key
+        assert _class_key("ClassAExchangeableUnitsMember") is None and _class_key("ClassBWarrantsMember", foreign=True) is None
+        assert _class_key("ClassAPreferredStockMember") is None and _class_key("ClassAPreferredStockMember", foreign=True) == "A"
+        # and the words that only look alike are classes as before
+        assert _class_key("CommonClassAMember") == "A" and _class_key("SubordinateVotingSharesMember") == "SubordinateVotingShares"
+
+    def test_a_cover_whose_only_other_fact_was_no_share_replaces_the_stale_value(self):
+        # USA Rare Earth: the cover tag ended 2025-10-31 at 132,638,561; the cover was refused for its preferred stock
+        from app.scraper import sec_client, sec_shares
+        html = (_ctx("c", None, "2026-11-06") + _fact("c", "375,319,930")
+                + _ctx("p", "usar:SeriesACumulativeConvertiblePreferredStockSubjectToPossibleRedemptionMember", "2026-11-06", self.US)
+                + _fact("p", "1,224,351"))
+        record = {"filings": {"recent": {"form": ["10-Q"], "filingDate": ["2026-11-12"], "accessionNumber": ["0001-26-000007"],
+                                         "primaryDocument": ["q3.htm"]}}}
+        dei = {"units": {"shares": [{"end": "2025-10-31", "val": 132_638_561, "form": "10-Q", "accn": "0001-25-000004"}]}}
+        with patch.object(sec_client, "_get", side_effect=lambda url: dei if "dei/" in url else {"units": {"shares": []}}), \
+             patch.object(sec_client, "_submissions", return_value=record), \
+             patch.object(sec_client, "_get_text", return_value=html):
+            d = sec_shares.fetch_shares_outstanding_detail("0001970622", on="2026-12-21")
+            assert (d.total, d.as_of, d.by_class) == (375_319_930.0, "2026-11-06", {})
+            assert sec_shares.unbundled_total(d) == 375_319_930.0            # what a 13F position is divided by
+            past = sec_shares.SharesOverTime("0001970622").at("2026-11-16")
+            assert (past.total, past.by_class) == (375_319_930.0, {})
+
+    def test_the_cover_of_a_20f_keeps_its_preference_share_for_today_and_for_a_day(self):
+        from app.scraper import sec_client, sec_shares
+        html = (_ctx("o", None, "2025-12-31") + _fact("o", "117,037,105")
+                + _ctx("p", "ifrs-full:PreferenceSharesMember", "2025-12-31") + _fact("p", "324,284,558")
+                + _ctx("w", "x:WarrantsMember", "2025-12-31") + _fact("w", "1,000"))
+        record = {"filings": {"recent": {"form": ["20-F"], "filingDate": ["2026-03-06"], "accessionNumber": ["0001-26-000002"],
+                                         "primaryDocument": ["f.htm"]}}}
+        with patch.object(sec_client, "_get", return_value={"units": {"shares": []}}), \
+             patch.object(sec_client, "_submissions", return_value=record), \
+             patch.object(sec_client, "_get_text", return_value=html), \
+             patch.object(sec_shares, "_with_ads_ratios", side_effect=lambda d, *a, **k: d):
+            d = sec_shares.fetch_shares_outstanding_detail("0001864163", on="2026-12-21")
+            assert d.by_class == {"": 117_037_105.0, "PreferenceShares": 324_284_558.0} and d.underlying
+            past = sec_shares.SharesOverTime("0001864163").at("2026-06-30")
+            assert past.by_class == {"": 117_037_105.0, "PreferenceShares": 324_284_558.0} and past.underlying
 
 
 class TestAForeignIssuersCover:
@@ -202,7 +291,7 @@ class TestAForeignIssuersCover:
     @staticmethod
     def _counts(html):
         from app.scraper.sec_shares import cover_counts, cover_facts
-        return cover_counts(cover_facts(html), html)
+        return cover_counts(cover_facts(html), html, foreign=True)
 
     def test_the_ordinary_share_is_the_unlettered_class_beside_another(self):
         from app.scraper.sec_insiders import stake_for
@@ -714,10 +803,9 @@ class TestAStoppedSeriesYieldsToTheNewerCover:
         assert d.total == 44_093_153.0
 
     def test_a_cover_with_a_class_that_is_no_ordinary_share_leaves_the_value(self):
-        # BlackRock's cover: common stock, exchangeable units and "fully diluted" — added up, twice the company
+        # Sunoco's cover: 136,896,738 "SUN" units beside 67,927,978 unnamed ones — which is the common unit?
         from app.scraper.sec_shares import SharesOutstanding
-        mixed = SharesOutstanding(324_060_696.0, "2026-10-31", {"": 154_423_421.0, "FullyDilutedShares": 162_030_348.0,
-                                                                "ExchangeableUnits": 7_606_927.0})
+        mixed = SharesOutstanding(204_824_716.0, "2026-10-31", {"": 67_927_978.0, "SUN": 136_896_738.0})
         d, asked = self._detail(usgaap=self.LIVE, cover=mixed)
         assert asked and (d.total, d.by_class) == (44_000_000.0, {})
         got, = self._at(["2026-11-16"], usgaap=self.LIVE, covers={"2026-11-04": mixed})
@@ -756,7 +844,7 @@ class TestAStoppedSeriesYieldsToTheNewerCover:
             filed = next(d for d in ("2026-11-04", "2026-05-06") if d <= before)
             return ("10-Q", filed, filed)
 
-        def counts(facts, html):
+        def counts(facts, html, foreign=False):
             return covers[html]
         with patch.object(sec_client, "_get", side_effect=lambda url: next(v for k, v in by_url.items() if k in url)), \
              patch.object(sec_client, "_submissions", return_value=self.RECORD), \

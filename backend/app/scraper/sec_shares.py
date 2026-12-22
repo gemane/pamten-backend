@@ -214,7 +214,7 @@ class SharesOverTime:
         if report is None:
             return None
         form, _filed, html = report
-        detail = cover_counts(cover_facts(html), html)
+        detail = cover_counts(cover_facts(html), html, foreign=form == "20-F")
         if detail is None or not detail.as_of or not floor <= detail.as_of <= day:
             return None
         if form != "20-F":
@@ -360,11 +360,12 @@ def _stopped(cik: str, concept: str, series: list[tuple], before: str | None = N
 
     Two things stay as they were. A 20-F filer's plain value: its cover counts
     the underlying shares and answers other questions (`underlying`). And a
-    cover one of whose classes is no ordinary share (`_ordinary_only`):
-    BlackRock's states its common stock, its exchangeable units and the two
-    together as "fully diluted", and the three added up are twice the company
-    — the plain value is the better total there until such covers are read
-    apart (findings item 330)."""
+    cover one of whose classes is no ordinary share (`_ordinary_only`): a
+    class keyed by a name of its own, whose count nobody can say is part of
+    the ordinary shares or beside them — Sunoco's 136,896,738 "SUN" units
+    beside 67,927,978 unnamed ones. What is plainly no share, and a domestic
+    filer's preferred stock, never becomes a class (`_class_key`, findings
+    item 330): BlackRock's cover is its 154,423,421 shares."""
     accessions = {d[3] for d in series if len(d) > 3 and d[3]}
     if not accessions:
         return False
@@ -428,7 +429,7 @@ def _shares_outstanding_from_cover(cik: str, on: str | None = None,
     if report is None:
         return None
     form, filed, html = report
-    detail = cover_counts(cover_facts(html), html)
+    detail = cover_counts(cover_facts(html), html, foreign=form == "20-F")
     if detail is None or form != "20-F":
         return detail
     if not detail.as_of or detail.as_of < _freshness_floor(on):
@@ -510,14 +511,39 @@ _RECEIPT_MEMBER = re.compile(r"^(?:A[Dd][RrSs]|G[Dd][RrSs])s?$|Depositar")
 _COMMON_MEMBER = re.compile(r"Common|Ordinary", re.I)
 
 
-def _class_key(member: str | None) -> str | None:
+#: A cover fact that counts no share at all (findings item 330): what may be
+#: exchanged for a share or become one, and a figure worked out from the
+#: others. BlackRock's cover states its 154,423,421 shares, the 7,606,927
+#: exchangeable units of a subsidiary and the two together as 162,030,348
+#: "fully diluted" — three facts under the one tag, 324 M added up, twice the
+#: company. Brookfield-type partnerships state their exchangeable units the
+#: same way, others their warrants or the general partner's units.
+_NO_SHARE_MEMBER = re.compile(r"Warrant|Exchangeable|FullyDiluted|GeneralPartner")
+
+#: Preferred stock under the common-stock tag: left out at a domestic filer
+#: only (`_class_key`).
+_PREFERRED_MEMBER = re.compile(r"Prefer")
+
+
+def _class_key(member: str | None, foreign: bool = False) -> str | None:
     """The `by_class` key of a cover fact's class-of-stock member: the class
     letter, "" for the common or ordinary share (or no member at all), the
     member's own name for any other class — Vale's golden shares, Inter & Co's
-    `PreferenceSharesMember` — and None for a count of receipts, which is not
-    a class."""
+    `PreferenceSharesMember` — and None for what is no class of the shares
+    counted: receipts, what is no share (`_NO_SHARE_MEMBER`), and a domestic
+    filer's preferred stock.
+
+    ``foreign``: the cover is a 20-F's. A domestic filer's preferred stock is
+    another security beside its common shares — USA Rare Earth's 1,224,351
+    Series A preferred beside 375,319,930 common, and the cover was refused
+    for them (`_ordinary_only`) while its holders were divided by a stale
+    132.6 M. A foreign filer's preference share can be the share that is
+    listed and that holders report on (Brazil), so there the name alone does
+    not say, and it stays a class of its own (findings item 330)."""
     if not member:
         return ""
+    if _NO_SHARE_MEMBER.search(member) or (not foreign and _PREFERRED_MEMBER.search(member)):
+        return None
     if letter := re.search(r"Class([A-Z])(?![a-z])", member):            # CommonClassAMember → A
         return letter.group(1)
     name = re.sub(r"Member$", "", member)
@@ -533,9 +559,11 @@ def _class_key(member: str | None) -> str | None:
 _CLASS_AXIS = re.compile(r"Class(?:es)?Of(?:Stock|ShareCapital|OrdinaryShares)Axis$|(?:Equity)?ComponentsAxis$|ComponentsOfEquityAxis$")
 
 
-def _classes_from(facts: list[tuple[float, str | None, list[tuple[str, str]]]]) -> "SharesOutstanding | None":
+def _classes_from(facts: list[tuple[float, str | None, list[tuple[str, str]]]],
+                  foreign: bool = False) -> "SharesOutstanding | None":
     """`SharesOutstanding` from a cover's share-count facts, each `(count,
-    the context's day, its (axis, member) pairs)`. Pure.
+    the context's day, its (axis, member) pairs)`. Pure. ``foreign``: the
+    cover is a 20-F's (`_class_key`).
 
     Only what counts a class of THIS issuer's shares is taken (findings item
     329):
@@ -556,7 +584,7 @@ def _classes_from(facts: list[tuple[float, str | None, list[tuple[str, str]]]]) 
         on_class = [m for axis, m in dims if _CLASS_AXIS.search(axis)]
         if dims and not on_class:
             continue
-        key = _class_key(on_class[0].split(":")[-1] if on_class else None)
+        key = _class_key(on_class[0].split(":")[-1] if on_class else None, foreign)
         if key is not None:
             kept.append((key, val, day))
     ordinary = [f for f in kept if len(f[0]) <= 1]
@@ -581,9 +609,10 @@ def _classes_from(facts: list[tuple[float, str | None, list[tuple[str, str]]]]) 
     return SharesOutstanding(total, as_of, classes)
 
 
-def cover_counts(facts: dict[str, float], html: str) -> "SharesOutstanding | None":
+def cover_counts(facts: dict[str, float], html: str, foreign: bool = False) -> "SharesOutstanding | None":
     """`SharesOutstanding` from a cover's facts (contextRef → count) and the
-    document the contexts are defined in. Pure, for the tests."""
+    document the contexts are defined in. Pure, for the tests. ``foreign``:
+    the report is a 20-F (`_class_key`)."""
     read: list[tuple[float, str | None, list[tuple[str, str]]]] = []
     for ctx, val in facts.items():
         block = re.search(r'<(?:xbrli:)?context id="%s"[^>]*>(.*?)</(?:xbrli:)?context>' % re.escape(ctx), html, re.S)
@@ -591,4 +620,4 @@ def cover_counts(facts: dict[str, float], html: str) -> "SharesOutstanding | Non
         instant = re.search(r"<(?:xbrli:)?instant>(\d{4}-\d{2}-\d{2})", body)
         read.append((val, instant.group(1) if instant else None,
                      re.findall(r'dimension="([^"]+)"[^>]*>\s*([\w.:-]+)', body)))
-    return _classes_from(read)
+    return _classes_from(read, foreign)

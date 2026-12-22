@@ -262,6 +262,16 @@ a file to point at.
       members that occur before deciding which ones mean what: of 1,153 covers, 23 read
       differently.
 
+- [ ] **A tag says what the filer filed under it, not what it counts.** Under the
+      common-stock tag covers also state what is no share at all: BlackRock its
+      exchangeable units and a "fully diluted" sum (324 M of 154 M shares), others their
+      warrants, the general partner's units, their preferred stock. Added into the total,
+      a 13F position was divided by up to twice the company — and where the cover was
+      refused for such a member, USA Rare Earth's holders stayed on a count of a year
+      before, 2.8 times too large (findings item 330). Sort the members that occur by
+      kind before summing, and leave out only the kinds that are sure: a 20-F filer's
+      preference share can be its listed equity, so it stays; 8 of 1,153 covers changed.
+
 - [ ] **A rule one reader learned belongs to every reader of the same number.** The
       Form 4 reader has refused to take a cover's unlettered count for "Common Stock"
       beside lettered classes since Constellation Brands' 25,733 Class 1 shares; the
