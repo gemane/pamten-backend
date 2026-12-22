@@ -578,6 +578,11 @@ scan.
 - **`member_keys[]`** — the roster, `cik\|name` per party. It is the group's identity: a
   filing with ≥ 2 shared members and ≥ 50 % of the smaller roster is the same group, see
   *Voting groups* below.
+- **`continued_days[]`** — the filing days of the statements the group's own statement
+  says it continues (the original schedule and its earlier amendments, as the amendment's
+  note lists them). How an older statement of the same schedule, filed by another lead,
+  is known as this group's (findings item 335); empty for an original schedule and on a
+  node written before 2026-12-22.
 - **`source_id`**, **`created_at`**, **`last_scraped_at`**.
 
 ### Source
@@ -1683,6 +1688,29 @@ roster.**
 - Keying on the exact set orphans the node when one party joins or leaves.
 - Overlap survives both, while keeping AB InBev's two overlapping agreements — they
   share only the Stichting — as separate groups.
+
+**Where no roster matches, a group is found by its schedule** (`_group_of_roster`,
+findings item 335). A group is one Schedule 13D and its amendments, whoever files them,
+and an amendment names the statements it continues by their filing days ("This Amendment
+No. 9 … Amendment No. 6 … filed … on July 18, 2025" — `sec_13dg_text.continued_days`, the
+filing's `continues`).
+
+- A statement that names the day the group's holding carries is the group's next
+  statement: same node, the roster and the lead replaced as above, the change of the
+  stake in its history. Bio-Rad's Amendment No. 6 was Alice N. Schwartz's with her trust;
+  she died, and No. 9 is Norman D. Schwartz's — one party shared of two. Symbotic's No. 3
+  was Janet L. Cohen's, No. 4 is her co-trustee David A. Ladensohn's — one shared of three.
+- The other way round — the older statement read after the newer — the group's
+  `continued_days` name it, and it is not written (item 304's rule).
+- **They must share a party as well.** The days are read from prose, and holders of one
+  company file on the same days: Richard B. Cohen's amendment lists the days of Janet L.
+  Cohen's, the investors of an IPO all file on its day (Sionna, Life Time). Read over dev's
+  287 group holdings, the days alone would have joined 13 pairs; days and a shared party
+  join exactly the two above.
+- A shared party alone joins nothing either (the rule the user's option A would have
+  been): MetHol reports in Irina Zyuzina's 13D of 2014 and in Ksenia Zyuzina's amendment
+  of another schedule on Mechel.
+- An amendment whose note names no days (3 of dev's 248) is found by its roster only.
 
 **A voting group is not a legal entity:** it holds no LEI and has no country.
 

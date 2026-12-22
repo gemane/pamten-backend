@@ -129,21 +129,49 @@ def _voting_group_name(size: int, kind: str = VOTING_PACT, filer: str | None = N
     return f"Voting group · {size} parties" if size != 1 else "Voting group · 1 party"
 
 
-def _group_of_roster(session, subject_id: str, roster: list) -> tuple[str | None, str | None]:
+def _group_of_roster(session, subject_id: str, roster: list, file_date: str | None = None,
+                     continues: list | None = None) -> tuple[str | None, str | None]:
     """(id, day) of the group over ``subject_id`` that ``roster`` is — the one
     sharing the most parties among those whose rosters match — and the filing
-    day of the newest statement its holding carries; (None, None) for none."""
-    best, best_shared, days = None, 0, {}
+    day of the newest statement its holding carries; (None, None) for none.
+
+    Where no roster matches, the group is found by its SCHEDULE (findings item
+    335): a group is one Schedule 13D and its amendments, whoever files them.
+    Bio-Rad's Amendment No. 6 was Alice N. Schwartz's with her trust; she died,
+    and Amendment No. 9 is Norman D. Schwartz's with the trusts he now is
+    trustee of — one party shared of two, so no roster match, and the same
+    block stood under two groups. Symbotic's Amendment No. 3 was Janet L.
+    Cohen's, No. 4 is her co-trustee David A. Ladensohn's. Each amendment
+    names the statements it continues by their filing days (``continues``,
+    `sec_13dg_text.continued_days`), so:
+
+    - a statement that continues the day a group's holding carries IS that
+      group's next statement;
+    - a statement of ``file_date`` that a group's own statement continues
+      (the days kept on the node, ``continued_days``) is that group's older one.
+
+    Either way they share a party as well: the days are read from prose, and
+    a date of another kind in the passage must not join two schedules."""
+    best, best_shared, days, rosters, chains = None, 0, {}, {}, {}
     for row in session.run(
             """MATCH (g:VotingGroup)-[r:OWNS]->(s:Entity {id: $sid})
-               RETURN g.id AS id, g.member_keys AS roster, r.source_date AS day""", sid=subject_id):
+               RETURN g.id AS id, g.member_keys AS roster, g.continued_days AS chain,
+                      r.source_date AS day""", sid=subject_id):
         day = str(row.get("day") or "")[:10]
         days[row["id"]] = max(days.get(row["id"], ""), day)
         other = row["roster"] or []
+        rosters[row["id"]], chains[row["id"]] = other, row.get("chain") or []
         if _rosters_match(roster, other):
             shared = _roster_overlap(roster, other)
             if shared > best_shared:
                 best, best_shared = row["id"], shared
+    if not best:
+        mine, own_day = set(continues or []), str(file_date or "")[:10]
+        for gid in sorted(days, key=lambda g: days[g], reverse=True):
+            same_schedule = days[gid] in mine or (own_day and own_day in chains[gid])
+            if same_schedule and _roster_overlap(roster, rosters[gid]):
+                best = gid
+                break
     return best, (days.get(best) or None) if best else None
 
 
@@ -165,13 +193,18 @@ def newer_group_statement(subject_id: str, roster: list, file_date: str | None) 
     if not file_date:
         return None
     with db.get_session() as session:
-        _gid, day = _group_of_roster(session, subject_id, roster)
+        # … or by its schedule: a statement the group's own names among those it continues (item 335)
+        _gid, day = _group_of_roster(session, subject_id, roster, file_date=file_date)
     return day if day and day > str(file_date)[:10] else None
 
 
 def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
-                         source_id: str, kind: str = VOTING_PACT, filer: str | None = None) -> str:
-    """The node standing for a 13D filing group, found by its roster.
+                         source_id: str, kind: str = VOTING_PACT, filer: str | None = None,
+                         continues: list | None = None) -> str:
+    """The node standing for a 13D filing group, found by its roster — or by
+    its schedule, where the lead filer and the roster changed (``continues``,
+    the filing days of the statements this one says it continues:
+    `_group_of_roster`, findings item 335).
 
     Deliberately not routed through `_upsert_entity_by_name`: that resolves on
     `name_normalized`, so two groups whose names normalise alike would silently
@@ -180,7 +213,10 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
     """
     now = _now_iso()
     with db.get_session() as session:
-        best = _group_of_roster(session, subject_id, roster)[0]
+        best = _group_of_roster(session, subject_id, roster, continues=continues)[0]
+        # the statements this one continues, by their filing days: what an
+        # older statement of the schedule, read later, is known by (item 335)
+        chain = sorted({str(d)[:10] for d in continues or []})
 
         # Named for what it is and how big, not for the company it holds: the
         # panel already shows whose shares these are, and "Voting group —
@@ -207,20 +243,20 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
             session.run("""MATCH (g:VotingGroup {id: $id})
                            SET g.member_keys = $roster, g.name = $name,
                                g.name_normalized = $norm, g.search_text = $stext,
-                               g.kind = $kind, g.last_scraped_at = $now""",
+                               g.kind = $kind, g.continued_days = $chain, g.last_scraped_at = $now""",
                         id=best, roster=roster, name=name, norm=norm,
-                        stext=search_text, kind=kind, now=now)
+                        stext=search_text, kind=kind, chain=chain, now=now)
             return best
         gid = str(uuid.uuid4())
         session.run(
             f"""CREATE (g:VotingGroup {{
                     id: $id, name: $name, name_normalized: $norm, search_text: $stext,
                     type: '{VOTING_GROUP_TYPE}', kind: $kind, member_keys: $roster,
-                    source_id: $src, last_scraped_at: $now,
+                    continued_days: $chain, source_id: $src, last_scraped_at: $now,
                     created_at: $now, description: $desc
                 }})""",
             id=gid, name=name, norm=norm, stext=search_text, kind=kind,
-            roster=roster, src=source_id, now=now,
+            roster=roster, chain=chain, src=source_id, now=now,
             desc=(f"Parties acting together under a shareholders' or voting agreement "
                   f"reported to the SEC on Schedule 13D concerning {subject_name}." if kind == VOTING_PACT else
                   f"{filer or 'A holder'} and its affiliates, reporting one holding of {subject_name} "

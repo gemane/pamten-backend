@@ -307,6 +307,7 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     # found these stored untyped — ints, floats and flags the writers' JSON
     # happened to carry; a declaration pins them)
     ("VotingGroup",  "member_keys",       "LIST"),      # the group's roster (cik|name per party)
+    ("VotingGroup",  "continued_days",    "LIST"),      # the statements its own continues, by filing day (item 335)
     ("Person",       "scrape_depth",      "INTEGER"),
     ("Person",       "on_demand_scraped", "BOOLEAN"),
     ("Pin",          "stake_percent",     "DOUBLE"),

@@ -2375,3 +2375,57 @@ class TestTheIssuers8KsOnItsHoldersRights:
         res = TestStatementsReadInTwoCalls()._read(TestAReverseSplitMaskedByAnIssue()._fulcrum()[:2])
         assert asked == ["0000895419"]
         assert {f["investor_name"].split()[0]: f["stake_percent"] for f in res} == {"Foresite": 9.2, "EcoR1": 8.9}
+
+
+class TestTheStatementsAnAmendmentContinuesReachTheResult:
+    """Findings item 335: the filing days an amendment says it continues
+    (`sec_13dg_text.continued_days`) come back on the filing, from a structured
+    schedule and from an old cover alike — the writer finds the group by them."""
+
+    NOTE = ("This Amendment No. 9 amends the Schedule 13D originally filed on June 17, 2022, as amended by "
+            "Amendment No. 8 to the Schedule 13D filed on February 23, 2024.")
+
+    def _structured(self, form):
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client, sec_filer
+        atom = TestStructuredScrapeEndToEnd.ATOM.replace("SCHEDULE 13G", form).replace(
+            "0002100119-26-000139", "0001193125-26-226626")
+        url = "https://www.sec.gov/Archives/edgar/data/1668717/000119312526226626/primary_doc.xml"
+        doc = _fixture("13da_brc_abinbev_2026.xml").replace("</amendmentNo>", f"</amendmentNo><x>{self.NOTE}</x>", 1)
+        with patch.object(sec_client, "_get_text", side_effect=_serve(atom, {url: doc})), \
+             patch.object(sec_filer, "fetch_former_names", return_value=[]), \
+             patch.object(sec_filer, "fetch_filer_name", return_value="BRC S.a.R.L."):
+            return sec_13dg.fetch_ownership_filings("Anheuser-Busch InBev SA/NV", "1668717")
+
+    def test_from_a_structured_schedule(self):
+        res = self._structured("SCHEDULE 13D/A")
+        assert res and all(r["continues"] == ["2022-06-17", "2024-02-23"] for r in res)
+
+    def test_an_original_schedule_continues_nothing(self):
+        res = self._structured("SCHEDULE 13D")
+        assert res and all(r["continues"] == [] for r in res)
+
+    def _cover(self, form):
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client, sec_filer
+        atom = f"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+          <entry><category term="{form}"/><content type="text/xml">
+            <filing-href>https://x.test/good.htm</filing-href><filing-date>2024-01-01</filing-date>
+            <accession-number>0000000999-24-000002</accession-number></content></entry></feed>"""
+        pages = {"https://x.test/good.htm": ('<span class="companyName">Acme Capital (Filed by)</span>'
+                                             '<a href="x">CIK=0000000555</a><table><tr><td>'
+                                             '<a href="/Archives/edgar/data/1/good.htm">d</a></td>'
+                                             f'<td>{form}</td></tr></table>'),
+                 "https://www.sec.gov/Archives/edgar/data/1/good.htm":
+                     "Embraer S.A. (Name of Issuer) PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW 11 9.9% " + self.NOTE}
+        with patch.object(sec_client, "_get_text", side_effect=_serve(atom, pages)), \
+             patch.object(sec_filer, "fetch_former_names", return_value=[]):
+            return sec_13dg.fetch_ownership_filings("Embraer", "1355444")
+
+    def test_from_an_old_cover(self):
+        [filing] = self._cover("SC 13D/A")
+        assert (filing["stake_percent"], filing["continues"]) == (9.9, ["2022-06-17", "2024-02-23"])
+
+    def test_an_old_original_continues_nothing(self):
+        [filing] = self._cover("SC 13D")
+        assert filing["continues"] == []

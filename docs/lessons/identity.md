@@ -628,4 +628,15 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       a register's "last filed" counts what others file ABOUT the company (a holder's
       13G seven weeks after Splunk's rename), and a "last update" is not the day of a
       change — use a dated event or refuse.
-
+- [ ] **A thing filed in a series is identified by the series, and the series says so
+      itself.** A 13D group was found by its lead filer, then by its roster (two shared
+      parties, half the smaller one). Both fail when the person behind it changes: Alice
+      N. Schwartz died and her son files the family's Bio-Rad schedule with other trusts;
+      Janet L. Cohen handed Symbotic's to her co-trustee. One block, two groups. Guessing
+      from overlap ("any shared party") could not be proved — at Mechel the shared party
+      really is in two schedules. The statement's own note could: "Amendment No. 9 …
+      Amendment No. 6 filed on July 18, 2025". Before inventing a similarity rule for
+      successive documents, look for where the newer one cites the older; and keep a
+      second, independent condition beside a citation read from prose — the days alone
+      joined 13 unrelated pairs on dev, days plus one shared party exactly the two
+      (findings item 335, on the user's question whether it can be proved).

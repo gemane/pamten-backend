@@ -534,6 +534,7 @@ class TestTheLedger:
         assert "MEMBER_OF" in schema._EDGE_TYPES and ("VotingGroup", "id", "UNIQUE") in schema._INDEXES
         assert ("VotingGroup", "search_text") in schema._FULLTEXT_INDEXES
         assert ("VotingGroup", "member_keys", "LIST") in schema._TYPED_PROPERTIES
+        assert ("VotingGroup", "continued_days", "LIST") in schema._TYPED_PROPERTIES
         bag = claims.claim_props(kind="owns", from_id="a", to_id="b", source_id="s")
         for prop in list(bag) + ["first_seen_at"]:
             assert ("Claim", prop) in ledger, prop
