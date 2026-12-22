@@ -328,6 +328,35 @@ Beneficial Owner | Amount and Nature of Beneficial Ownership" over "3,720,220 | 
 no header cell, stated on two rows at least, is the percent of the class. Two such
 columns are not guessed.
 
+**No header cell that says "Name", or none of the ownership words** — Franklin Covey's
+table is headed "As of November 30, 2026 | Number of Common Shares | Percentage of
+Class": no "Name", no "Beneficial Owner", and none of the words the reader knew an
+ownership table by (`_name_columns`, `_says_ownership`).
+
+- A share-count column beside a percent column that says of what ("Percentage of Class",
+  "% of Common Stock", "Percent of Outstanding Shares") says ownership as "beneficially
+  owned" does: The New York Times' "Name and Address | Shares of Class A Stock | Percent
+  of Class A Stock". The count is needed — a fund's "Name of Board Member | Companies |
+  Value of Securities | Percent of Class" lists what a trustee holds of OTHER companies
+  (Nuveen, Ellsworth).
+- Where no cell says "Name", the first column holds the names when it is headed by
+  nothing (Humana, Macy's, Celanese) or by the table's day alone (Franklin Covey) — and
+  the percent names the class ("of Class", "of Common Stock") or the header says
+  "beneficially"/"owned" (Activision). "Shares | Weighted Average Exercise Price |
+  Percentage of Shares Outstanding" is the overhang table of an equity-plan proposal
+  (Hain Celestial, Simulations Plus: rows "Outstanding stock options", "Shares available
+  for awards"). A first column headed by anything else ("Fiscal Year") is not guessed.
+- A table of its own for the preferred holders names its security though it is one class
+  (Tortoise Energy: Prudential's 82.9 % is of the preferred shares), and the names column
+  may be the one to say which — Kayne Anderson's "Name of Owner of Preferred Stock".
+
+Why (findings item 334, 2026-12-22): Franklin Covey's table was read as no table in the
+proxies of 2025 and of 2026. No row stood uncovered, so the statements pass read only
+the filers of the 410 days before the table — and BlackRock, 8.7 % in the table, whose
+newest 13G/A was of April 2025, left the graph when the 2026 proxy became the newest.
+Of 944 newest proxies on dev 17 read differently with the rule, among them 14 that had
+given no row at all.
+
 **The holder named above its address row** — "BlackRock, Inc." alone on a row, the
 figures on "50 Hudson Yards | 6,085,591 | 13.87%" below.
 
