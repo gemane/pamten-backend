@@ -1896,3 +1896,8 @@ class TestTheStatementsAnAmendmentContinues:
 
     def test_nothing_read(self):
         assert sec_13dg_text.continued_days("SCHEDULE 13D/A", None) == []
+
+    def test_the_markup_of_an_old_cover_does_not_hide_a_day(self):
+        text = ("<p>This Amendment No.&#160;2 amends the Schedule&nbsp;13D filed on <font>February&#160;23,</font>\n"
+                "2024.</p>")
+        assert sec_13dg_text.continued_days("SC 13D/A", text) == ["2024-02-23"]
