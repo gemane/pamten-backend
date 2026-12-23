@@ -29,17 +29,17 @@ def _own_ids(session, person_id: str) -> list[str]:
 
 def merged_entries(session, person_id: str) -> list[dict]:
     """The merges this person was made of, newest first: {"name", "at",
-    "reason", "basis", "tier"}; undone ones are left out."""
+    "reason", "evidence_url", "basis", "tier"}; undone ones are left out."""
     seen, out = set(), []
     for pid in _own_ids(session, person_id):
         for r in session.run(
                 "MATCH (ml:MergeLog) WHERE ml.keep_id = $id AND (ml.kind IS NULL OR ml.kind = 'person') "
-                "RETURN ml.id AS id, ml.dup_name AS name, ml.at AS at, ml.reason AS reason, "
+                "RETURN ml.id AS id, ml.dup_name AS name, ml.at AS at, ml.reason AS reason, ml.evidence_url AS url, "
                 "ml.undone_at AS undone", id=pid):
             if r.get("undone") or r.get("id") in seen:
                 continue
             seen.add(r.get("id"))
-            out.append({"name": r.get("name"), "at": r.get("at"), "reason": r.get("reason"),
+            out.append({"name": r.get("name"), "at": r.get("at"), "reason": r.get("reason"), "evidence_url": r.get("url"),
                         **merge_quality.of(r.get("reason"))})
     out.sort(key=lambda e: e["at"] or "", reverse=True)
     return out
@@ -81,5 +81,6 @@ def identity(session, person: dict, guard) -> dict:
     """{"merged": {"count", "tier", "entries"}, "namesakes": {…} | None}."""
     merged = merged_entries(session, person.get("id"))
     return {"merged": {"count": len(merged), "tier": merge_quality.weakest(e["tier"] for e in merged),
-                       "entries": [{k: e[k] for k in ("name", "at", "basis", "tier")} for e in merged[:MAX_MERGED]]},
+                       "entries": [{k: e[k] for k in ("name", "at", "basis", "tier", "evidence_url")}
+                                   for e in merged[:MAX_MERGED]]},
             "namesakes": namesakes(session, person, guard)}

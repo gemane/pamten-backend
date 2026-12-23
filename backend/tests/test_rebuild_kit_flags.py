@@ -32,7 +32,7 @@ def test_step_7_runs_the_backend_s_one_list_step_by_step():
     assert '[ -n "$FINISHING" ] || die ' in step7
     # no finishing command is written out here any more
     code = "\n".join(ln for ln in step7.splitlines() if not ln.lstrip().startswith("#"))
-    for cmd in ("dedupe-entities", "heal-ends-at-dissolution", "ch-officers", "dedupe-persons", "geocode",
+    for cmd in ("dedupe-entities", "heal-ends-at-dissolution", "ch-officers", "dedupe-persons", "prove-persons", "geocode",
                 "close-reported-by-parent", "close-ended-classes", "close-absent-from-table",
                 "write-table-statements", "write-group-history",
                 "close-held-by-subsidiary", "mark-shortcuts", "mark-stale", "gleif-isin-bridge"):

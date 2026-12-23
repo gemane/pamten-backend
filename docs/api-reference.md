@@ -77,7 +77,7 @@ Full REST surface. Auth is JWT bearer (see [`authentication.md`](authentication.
 | DELETE | `/persons/keep-separate` | contributor | Undo a keep-separate |
 | DELETE | `/persons/{id}` | contributor | Delete the person and every row that names them by id; returns `removed` (counts per type). Suppressions are kept — see docs/data-model.md "What a delete removes" |
 | GET | `/persons/kept-separate` | contributor | List confirmed-distinct pairs |
-| GET | `/persons/merge-log` | contributor | History of merges (the "already merged" list); each entry with `reason`, `snapshot_id` and `undone_at` |
+| GET | `/persons/merge-log` | contributor | History of merges (the "already merged" list); each entry with `reason`, `evidence_url` (the filing that proves it, where one does), `snapshot_id` and `undone_at` |
 | POST | `/persons/merge-log/{snapshot_id}/undo` | contributor | Split a merged person back into the two it was made of; answers with what went back, what was `written_since`, and what was `held_back` because it was removed from the merged person since (plus `suppressions_copied`). 404 unknown, 409 already undone or not possible as things stand |
 
 ## Search
@@ -88,7 +88,7 @@ Full REST surface. Auth is JWT bearer (see [`authentication.md`](authentication.
 | GET | `/search/address?key=` (`limit` 1-1000, default 900; `offset`) | Every company registered at one address, by name, paged: `{key, address, count, offset, entities}`. `key` is the profile's `registered_address.key` or a readable address (normalised the same way). Suppressed companies are left out. 404 when no company is registered there |
 | GET | `/scraper/ownership-quality` | admin | Data-quality report: `self_loops` count (A owns A) + `cross_holdings` pairs (A↔B) |
 | GET | `/scraper/quality` | admin | The quality report `manage.py quality-report` prints, as JSON: per source the OWNS edges, stakes, closures, staleness, freshness windows and `read` (edges per `read_from` grade: `field` / `table` / `form` / `layout` / `prose` / `narrative` / `unset`); corroboration, identity and contradiction gauges (`stake_with_unknown_type`, `self_owning_edges`, `provenance_mismatches`, `stale_without_reason` — each a regression alarm, kept at zero) |
-| GET | `/search/person/{id}/full-profile` | Person with positions, holdings, place of birth Since 2026-11-21 with `identity`: `merged` — `{count, tier, entries: [{name, at, basis, tier}]}`, the records folded into this person and how sure each merge was (`tier`: `proof`, `confirmed`, `strong`, `likely`; the person's own is the weakest) — and `namesakes` — `{count, entries: [{id, full_name, birth_date, companies}]}`, the other persons of the same name and birth month that were NOT merged with it (`null` for a person without a birth month). See [Duplicate persons](deduplication.md#duplicate-persons) |
+| GET | `/search/person/{id}/full-profile` | Person with positions, holdings, place of birth Since 2026-11-21 with `identity`: `merged` — `{count, tier, entries: [{name, at, basis, tier, evidence_url}]}`, the records folded into this person and how sure each merge was (`tier`: `proof`, `confirmed`, `strong`, `likely`; the person's own is the weakest) — and `namesakes` — `{count, entries: [{id, full_name, birth_date, companies}]}`, the other persons of the same name and birth month that were NOT merged with it (`null` for a person without a birth month). See [Duplicate persons](deduplication.md#duplicate-persons) |
 | GET | `/search/geographic` | Entities grouped by country for map view |
 
 ## Export

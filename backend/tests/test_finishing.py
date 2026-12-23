@@ -52,6 +52,7 @@ class TestTheProfiles:
             "manage.py heal-ends-at-dissolution --apply",
             "manage.py ch-officers",
             "manage.py dedupe-persons",
+            sec + "manage.py prove-persons",                  # what the check leaves to a human (item 276)
             "manage.py geocode",
             sec + "manage.py close-absent-from-table",
             "manage.py close-reported-by-parent",
@@ -179,6 +180,7 @@ class TestARun:
                            "write-group-history": sorted(finishing.SEC),
                            "gleif-isin-bridge": sorted(finishing.SEC),
                            "dedupe-entities": sorted(finishing.SEC),
+                           "prove-persons": sorted(finishing.SEC),
                            "close-ended-classes": sorted(finishing.SEC),
                            "close-absent-from-table": sorted(finishing.SEC),
                            "mark-company-shares": sorted(finishing.SEC),

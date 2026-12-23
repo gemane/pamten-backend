@@ -853,7 +853,7 @@ def merge_log(limit: int = Query(200, ge=1, le=1000), _: dict = Depends(require_
         entries = [
             {"id": r.get("id"), "keep_id": r.get("keep_id"), "keep_name": r.get("keep_name"),
              "dup_name": r.get("dup_name"), "at": r.get("at"), "count": r.get("count"),
-             "reason": r.get("reason"), "snapshot_id": r.get("snapshot_id"),
+             "reason": r.get("reason"), "evidence_url": r.get("evidence_url"), "snapshot_id": r.get("snapshot_id"),
              "undone_at": r.get("undone_at")}
             for r in session.run(
                 # Entity merges share this type now, so filter. A row written
@@ -862,6 +862,7 @@ def merge_log(limit: int = Query(200, ge=1, le=1000), _: dict = Depends(require_
                 "MATCH (ml:MergeLog) WHERE ml.kind IS NULL OR ml.kind = 'person' "
                 "RETURN ml.id AS id, ml.keep_id AS keep_id, ml.keep_name AS keep_name, "
                 "       ml.dup_name AS dup_name, ml.at AS at, ml.count AS count, ml.reason AS reason, "
+                "       ml.evidence_url AS evidence_url, "
                 "       ml.snapshot_id AS snapshot_id, ml.undone_at AS undone_at")
         ]
     entries.sort(key=lambda e: e["at"] or "", reverse=True)
@@ -917,7 +918,7 @@ def _earliest_birth(keep_id: str, dup_id: str) -> str | None:
     return earliest(*(r.get("created_at") for r in rows))
 
 
-def merge_person_records(keep: str, dup: str, reason: str | None = None) -> str:
+def merge_person_records(keep: str, dup: str, reason: str | None = None, evidence_url: str | None = None) -> str:
     """
     Fold person `dup` into person `keep` (see merge_persons). Raises ValueError if
     the ids are equal or either node is missing — callers map that to HTTP status.
@@ -937,7 +938,8 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None) -> str:
     `reason` is why: the scan's own line for an automatic merge ("same
     name/alias …, same birth month"), "manual" for one a person asked for. The
     log kept none until findings item 122, so the merges that rest on a birth
-    month alone could not be listed afterwards.
+    month alone could not be listed afterwards. `evidence_url` is the document
+    that shows the two to be one, where one does (`scraper.person_proof`).
     """
     if keep == dup:
         raise ValueError("keep_id and dup_id must differ")
@@ -1062,10 +1064,11 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None) -> str:
         session.run(
             "MERGE (ml:MergeLog {keep_id:$keep, dup_name:$dup_name}) "
             "SET ml.id = COALESCE(ml.id, $id), ml.kind = 'person', "
-            "    ml.keep_name = $keep_name, ml.dup_id = $dup_id, ml.reason = $reason, "
+            "    ml.keep_name = $keep_name, ml.dup_id = $dup_id, ml.reason = $reason, ml.evidence_url = $evidence_url, "
             "    ml.snapshot_id = $snapshot_id, ml.undone_at = null, "
             "    ml.at = $at, ml.count = COALESCE(ml.count, 0) + 1",
             keep=keep, dup_name=dup_full, keep_name=keep_full, dup_id=dup, reason=reason or "manual",
+            evidence_url=evidence_url,
             snapshot_id=snapshot_id,
             id=str(uuid.uuid4()), at=datetime.now(timezone.utc).isoformat())
 

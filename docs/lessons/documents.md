@@ -9,6 +9,7 @@ a file to point at.
 - [Fields, codes and captions](#fields-codes-and-captions) — 12
 - [Statements by several parties](#statements-by-several-parties) — 4
 - [Unreadable and empty](#unreadable-and-empty) — 1
+- [Reading a statement out of prose](#reading-a-statement-out-of-prose) — 2
 - [Reading with a model](#reading-with-a-model) — 5
 
 ## Whose document, and which one
@@ -396,6 +397,22 @@ a file to point at.
       a day before the end (findings item 247; 19 checks at 12 issuers). Let the reader
       say why it set a document aside, and let each caller decide what that reason means
       to it; keep "nothing closes on what was not read" for what really was not read.
+
+## Reading a statement out of prose
+
+- [ ] **Two names in one document are no relation: read who the sentence speaks of, and what
+      ties them.** The first try at "a filing names the person with the other company" took the
+      distance between the two names. It found Nelson Peltz's signature 640 characters from the
+      word Unilever in an exhibit about Wendy's — a list of investments — and called it proof.
+      What holds is one sentence: the person as its subject (or "he", with nobody named since),
+      a post, and the company the post belongs to. "Chairman of Alpha, announced the merger with
+      Beta" has a person, a post and a company, and still says nothing about Beta (findings item
+      276).
+- [ ] **Test a reader of prose with every wrong question as well.** The six pairs it was
+      written for all passed at the first working version. Asking the same rule for every
+      director of a report against every company the report names (73 people, 103 companies, six
+      documents) showed at once whom it had given a colleague's post. Keep the passages that
+      went wrong as test cases, in the document's own words.
 
 ## Reading with a model
 

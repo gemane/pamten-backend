@@ -22,6 +22,7 @@ How Owlgraph finds and resolves duplicates. Three kinds, each with its own signa
     - [ArcadeDB gotcha (important)](#arcadedb-gotcha-important)
   - [Keep-separate — confirmed-different people](#keep-separate--confirmed-different-people)
   - [Merge log — "already merged"](#merge-log--already-merged)
+  - [A filing that names the person with both companies](#a-filing-that-names-the-person-with-both-companies)
     - [The survivor is re-keyed when the merge gave it a better hard id](#the-survivor-is-re-keyed-when-the-merge-gave-it-a-better-hard-id)
   - [Undoing a merge — `POST /persons/merge-log/{snapshot_id}/undo`](#undoing-a-merge--post-personsmerge-logsnapshot_idundo)
     - [The three pictures](#the-three-pictures)
@@ -206,8 +207,8 @@ names are identical.
 
 - On dev four of the twelve bare-namesake pairs were such (SoftBank, BlackRock twice,
   Sony).
-- What would merge them is a second fact about the person — an age the issuer's own
-  filing states, against the birth month — which no reader collects yet.
+- What merges them is a second fact about the person: a filing that gives them a post at
+  both companies ([below](#a-filing-that-names-the-person-with-both-companies)).
 
 #### The birth date
 
@@ -387,7 +388,7 @@ them.
 |---|---|
 | **proof** | one SEC filer number |
 | **confirmed** | a person asked for it |
-| **strong** | a birth date to the day, or a birth month beside a second fact |
+| **strong** | a birth date to the day, or a birth month beside a second fact, or a filing of one company that gives the person a post at the other — the entry carries its `evidence_url` |
 | **likely** | a birth month under a rare name, or one company without a birth date |
 
 **`namesakes`** — the other persons of the same name and birth month the dedupe left
@@ -600,6 +601,52 @@ auto-merges of a re-scraped node bump `count`/`at` instead of piling up rows.
 - Each row carries the `reason`: the scan's own line for an automatic merge ("same
   name/alias (order/spelling/title), same birth month"), `manual` for one asked for
   through `POST /persons/merge` (since findings item 122; older rows have none).
+- `evidence_url` is the document that shows the two to be one, where one does (below).
+
+## A filing that names the person with both companies
+
+`app/scraper/person_proof.py`, `manage.py prove-persons`; findings item 276, option B, the
+user's choice of 2026-12-23.
+
+No register has a number for a person that another one knows: EDGAR gives an insider no birth
+date, Companies House an officer no SEC number, Wikidata neither. So one name at two companies
+stays two entries and waits for a human. But companies say in their own filings what else
+their directors do:
+
+> Unilever PLC (the "Company") announces that Judith McKenna, non-executive director of the
+> Company, has been appointed as a director of Delta Air Lines, Inc. (6-K, 2025-01-16)
+
+The step runs after the person dedup and takes the pairs from its review list:
+
+1. **Which pairs.** One name, no company in common, and no certainty that they are two — two
+   SEC numbers, two Wikidata items, Jr. against Sr. stay two whatever a filing says. Birth
+   dates that differ within one year are asked about (Vishal Sikka, 1967-05 at Companies House
+   and 1967-06-01 at Wikidata); a year or more apart they are not.
+2. **Which filings.** EDGAR's full-text index is asked for the person's surname and the other
+   company's name in the filings by or about each side's companies: the seats first, then the
+   holdings, then the company a 13D group holds and the group's other parties. The short
+   documents are opened first (8-K and 6-K, then 13D, proxies, annual reports), the newest
+   first, at most ten searches and sixteen documents a pair.
+3. **Which passage** (`proof_in`). One paragraph or table row that names the person, then a
+   post tied to the other company, with nobody else in between: "Chairman of The Wendy's
+   Company", "a member of the Boards of Terminal Investment Limited and OpenAI", "Delta Air
+   Lines, Inc. (NED)". "He" counts where the last one named is the person; "Mr. Gould" where
+   the document names one Gould. A post that is another company's does not: "Chairman of
+   Alpha, announced the merger with Beta".
+
+The two are merged with the reason "same name, and a filing names the person with both
+companies", the merge log keeps the link (`evidence_url`), and the person dedup looks at the
+joined ones once more. It can be undone like any merge.
+
+Measured (2026-12-23):
+
+- On dev's review list it proves five pairs: Nelson Peltz (Wendy's / Unilever), Judith McKenna
+  (Delta / Unilever), Amin Nasser (BlackRock / Saudi Aramco), Vishal Sikka (GSK / Infosys) and
+  Lynn Elsenhans (TSMC / Saudi Aramco). It is silent for Robert F. and Robert J. Smith, two
+  people, and for five pairs of one group's companies (Rachel Lord, Yoshimitsu Goto …), which
+  keep waiting for a human. About 80 requests.
+- Asked about every director of six proxies and annual reports against every company their
+  biographies name (73 people, 103 companies): 39 posts found, each the right person's.
 
 ### The survivor is re-keyed when the merge gave it a better hard id
 
