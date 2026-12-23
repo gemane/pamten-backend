@@ -216,6 +216,44 @@ def former_name_entries(sub: dict | None) -> list[str]:
     return out
 
 
+def person_before_estate(cik: str, estate: str | None) -> tuple[str, str | None] | None:
+    """The person whose number an estate files under: (their name in EDGAR's
+    record, the last day it applied), or None — for anybody but an estate, and
+    for the estate that registered a number of its own. Raises what the
+    record's request raises: "EDGAR did not answer" is not "its own"."""
+    from app.scraper.mapper import is_estate_name
+    if not cik or not is_estate_name(estate):
+        return None                                    # … and no request for anybody else
+    return person_in_record(sec_client._submissions(cik), estate)
+
+
+def person_in_record(sub: dict | None, estate: str | None = None) -> tuple[str, str | None] | None:
+    """`person_before_estate` on a record at hand; ``estate`` defaults to the
+    name EDGAR gives the filer now.
+
+    Nearly every estate has its own: of the 211 numbers under an estate's name
+    in EDGAR's list (2026-12-22) 204 never bore a person's. Warren E.
+    Buffett's corepresentatives file under HIS: EDGAR renamed 0000315090 on
+    2026-11-17, and everything filed under it before is his, not theirs
+    (findings item 341). Told by the words: the record's other name, a
+    person's, stands in the estate's ("BUFFETT WARREN E" in "Estate of Warren
+    E. Buffett, Deceased, Personal Corepresentatives"; "ANGEL ESTATE
+    DEVELOPMENT LLC" does not in "ANGEL ESTATE")."""
+    from app.scraper.mapper import is_estate_name
+    from app.scraper.sec_13dg_text import _person_words
+    now = ((sub or {}).get("name") or "").strip()
+    estate = estate or now
+    if not is_estate_name(estate):
+        return None
+    inside = set(_person_words(estate))
+    bore = [(now, None), *map(former_names.parse, former_name_entries(sub))]
+    for name, until in bore:
+        words = [w for w in _person_words(name) if len(w) > 1]
+        if len(words) >= 2 and not is_estate_name(name) and set(words) <= inside:
+            return name, until
+    return None
+
+
 def fetch_company_lei(cik: str) -> str | None:
     """The company's LEI from its EDGAR submissions (the ``lei`` field), or None.
 

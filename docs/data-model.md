@@ -920,6 +920,7 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
   | `reported_by_parent` | the filer's parent reports the same company in a newer 13D/G of its own (`sec_writer.close_reported_by_parent`, findings item 34 — docs/sec_edgar_scraper.md) |
   | `class_ended` | the shares the 13D/G statement is about ceased to exist — a merger's Form 25-NSE under Rule 12d2-2(a), a takeover's Form 15 with at most two holders of record — then with `until_source_url` citing that form (`sec_writer.close_at_class_end`, findings item 99) |
   | `not_in_issuer_table` | the issuer's newest proxy table (DEF 14A / 10-K/A) no longer names the holder among its 5 % holders — the date is the table's filing, an upper bound (`sec_writer.close_absent_from_table`, findings item 99) |
+  | `passed_to_estate` | the holder died and their estate, filing under the number that was theirs, reports the shares since — the date is the one its first statement gives, then with `until_source_url` citing it (`sec_writer.close_passed_to_estate`, findings item 341) |
   | `dissolution` / `merged` / `split` | no source said so and either company's `dissolved_on` ended it (`app.dissolution`; the company's `end_kind` picks the word), then with `until_source_url` citing the record that stated the dissolution when the rule knows it |
 
 - **`source_id`**, **`source_url`**, **`source_date`**.

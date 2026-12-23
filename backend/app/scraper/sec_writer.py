@@ -18,9 +18,9 @@ from app.co_filers import encode as co_filers_text
 from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, record_claim
 from app.database import db
 from app.db.anchors import label_or_entity
-from app.scraper.edge_schema import OWNS_PROPS, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause, owns_props
+from app.scraper.edge_schema import OWNS_PROPS, PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause, owns_props
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _relabel_if_more_credible, _same_seat
-from app.scraper.mapper import coherent_ownership_type, normalize_entity_name
+from app.scraper.mapper import coherent_ownership_type, normalize_cik, normalize_entity_name
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
 
 log = logging.getLogger(__name__)
@@ -841,6 +841,10 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         existing, active_only = _own_edge(session, owner_label, owner_id, owned_id, source_id,
                                           until, since or file_date)
         if existing:
+            if existing["r"].get("until_reason") == PASSED_TO_ESTATE:
+                # the one rule nothing filed later can undo: the statement is
+                # updated and stays ended, also in a run that lost the estate's
+                bag["until"] = existing["r"].get("until")
             _refresh_own_edge(session, owner_label, owner_id, owned_id, active_only, existing["r"], bag)
             return
         # Another source already holds this pair: take over ITS edge rather than
@@ -885,7 +889,10 @@ def _dissolution_closed(session, owner_label: str, owner_id: str, owned_id: str,
             """,
             oid=owner_id, nid=owned_id, sid=source_id, reasons=list(_RULE_CLOSED)):
         end = row["r"].get("until")
-        if not dated or not end or str(dated)[:10] <= str(end)[:10]:
+        # … and whatever is filed late about a dead person's holding is of the
+        # time before their estate took it over
+        if not dated or not end or str(dated)[:10] <= str(end)[:10] \
+                or row["r"].get("until_reason") == PASSED_TO_ESTATE:
             return row
     return None
 
@@ -1057,7 +1064,7 @@ WHOLE_CLASS_PCT = 99.5
 #: why a holding's spell ended because the issuer's own ownership table no
 #: longer names the holder (`close_absent_from_table`, findings item 99)
 NOT_IN_TABLE = "not_in_issuer_table"
-_RULE_CLOSED = ("dissolution", "merged", "split", REPORTED_BY_PARENT, CLASS_ENDED, NOT_IN_TABLE)
+_RULE_CLOSED = ("dissolution", "merged", "split", REPORTED_BY_PARENT, CLASS_ENDED, NOT_IN_TABLE, PASSED_TO_ESTATE)
 
 
 def _statement_day(edge: dict) -> str:
@@ -1200,6 +1207,36 @@ def close_at_class_end(owned_id: str, ends: list[dict]) -> int:
                  end["date"], end["form"])
         closed += 1
     return closed
+
+
+def close_passed_to_estate(owned_id: str, person_cik: str, took_over: dict) -> int:
+    """End what a dead person holds in ``owned_id`` on the day their estate took
+    it over (findings item 341, the user's choice of 2026-12-23): every open SEC
+    holding of the person of ``person_cik`` — a 13D/G, a Form 4, a row of the
+    issuer's table — `until_reason` PASSED_TO_ESTATE, `until_source_url` the
+    estate's first statement. ``took_over``: {"day", "url"}, as
+    `sec_13dg.fetch_ownership_filings` gives them.
+
+    Buffett's estate reported his 182,140 Class A shares of Berkshire on
+    2026-12-21 (38.4 %), as of the 14th, when its representatives were
+    appointed; his own Form 4 of 2026-11-17 on the same shares (37.9 %) stood
+    beside it as a holding of today, 76 % together. Nothing else ends it: he
+    files no exit, and a Form 4 has none. The claims stay — he did say it — so
+    his 13D/G goes on outranking his Form 4 (`stated_by_13dg`). Returns how
+    many holdings it closed."""
+    from app.db.arcadedb import run_sql
+    day, cik = str(took_over.get("day") or "")[:10], normalize_cik(person_cik)
+    if not day or not cik:
+        return 0
+    rows = run_sql("SELECT @rid AS rid, filing_type FROM OWNS WHERE until IS NULL AND source_id = 'sec-edgar' "
+                   "AND @in.id = :id AND @out.@type = 'Person' AND @out.sec_cik = :cik",
+                   {"id": owned_id, "cik": cik}) or []
+    for e in rows:
+        run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
+                + STALE_CLEAR_SQL, {"d": day, "why": PASSED_TO_ESTATE, "u": took_over.get("url")})
+        log.info("SEC: the %s holding of %s by the person of CIK %s ends %s — their estate reports it since",
+                 e.get("filing_type"), owned_id, cik, day)
+    return len(rows)
 
 
 def close_held_by_subsidiary(issuer_id: str | None = None) -> list[str]:
