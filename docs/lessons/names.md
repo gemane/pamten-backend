@@ -7,7 +7,7 @@ a file to point at.
 - [Keep the source's spelling](#keep-the-sources-spelling) — 3
 - [Persons](#persons) — 5
 - [Legal forms and decorations](#legal-forms-and-decorations) — 7
-- [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 6
+- [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 7
 - [Matching by name](#matching-by-name) — 8
 
 ## Keep the source's spelling
@@ -178,6 +178,15 @@ a file to point at.
       the name itself ("Capital Research and Management Company").
 
 ## Aliases, former names and names in time
+
+- [ ] **A register's list of former names is a list of spellings, with the present one in it.**
+      EDGAR's `formerNames` closes an entry at every check and every changed comma: Morgan
+      Stanley was "formerly" MORGAN STANLEY until yesterday, Apple "APPLE INC" until 2019. The
+      timeline left out only a former name equal to the current one letter by letter, so 26 of
+      323 "Renamed" rows went from a name to itself (findings item 337). Compare each step with
+      the name that FOLLOWS, by letters and digits; keep the stored list as the source gave it.
+      The legal form stays part of the name ("SA" to "SAB", "АД" to "ЕАД" is a change), and the
+      comparison must know more than ASCII, or every Japanese name equals every other.
 
 - [ ] **`aliases` is a bag of other names, not the entity's own names.** It merges what
       every source calls the node — EDGAR's former names of the same CIK, but also

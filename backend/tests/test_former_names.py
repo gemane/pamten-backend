@@ -1,5 +1,7 @@
 """app.former_names — a company's former names with the day each ended."""
-from app.former_names import ended, ended_keys, entry, merge, names, parse, rename_events
+import pytest
+
+from app.former_names import ended, ended_keys, entry, merge, names, parse, rename_events, same_name
 
 
 class TestEntryAndParse:
@@ -76,11 +78,44 @@ class TestRenameEvents:
     def test_a_former_name_equal_to_the_current_one_says_nothing(self):
         assert rename_events("Acme Ltd", ["ACME LTD|2020-01-01"]) == []
 
+    def _steps(self, current, *entries):
+        return [(e["former_name"], e["new_name"]) for e in rename_events(current, list(entries))]
+
+    def test_the_name_in_force_listed_among_the_former_ones_is_no_rename(self):
+        """Findings item 337: EDGAR lists Morgan Stanley's own name as a former
+        one, up to the day of its last check."""
+        assert self._steps("MORGAN STANLEY", "MORGAN STANLEY|2026-12-22", "MORGAN STANLEY DEAN WITTER & CO|2002-07-12") \
+            == [("MORGAN STANLEY DEAN WITTER & CO", "MORGAN STANLEY")]
+
+    def test_another_spelling_is_no_rename(self):
+        assert self._steps("Apple Inc.", "APPLE INC|2019-08-05", "APPLE COMPUTER INC|2007-01-04") \
+            == [("APPLE COMPUTER INC", "APPLE INC")]
+        # also between two former names: Franklin Resources until it became Franklin Templeton
+        assert self._steps("FRANKLIN TEMPLETON INC", "FRANKLIN RESOURCES INC|2026-08-13", "FRANKLIN RESOURCES, INC.|2026-08-14") \
+            == [("FRANKLIN RESOURCES, INC.", "FRANKLIN TEMPLETON INC")]
+
+    def test_a_name_left_and_taken_back_is_two_renames(self):
+        assert self._steps("Old Co", "Old Co|2010-01-01", "New Co|2015-01-01") == [("Old Co", "New Co"), ("New Co", "Old Co")]
+
     def test_no_current_name_leaves_the_last_successor_open(self):
         assert rename_events(None, ["Old|2020-01-01"])[0]["new_name"] is None
 
     def test_nothing(self):
         assert rename_events("X", None) == []
+
+
+class TestSameName:
+    @pytest.mark.parametrize("a, b", [
+        ("J P MORGAN CHASE & CO", "JPMORGAN CHASE & CO"), ("DICKS SPORTING GOODS INC", "DICK'S SPORTING GOODS, INC."),
+        ("Nestlé S.A.", "NESTLE SA"), ('ПАО "Газпром"', "ПАО ГАЗПРОМ"), ("iSHARES INC", "iShares, Inc."), ("CASCADE INVESTMENT LLC", "CASCADE INVESTMENT, L.L.C.")])
+    def test_one_name_in_two_spellings(self, a, b):
+        assert same_name(a, b) and same_name(b, a)
+
+    @pytest.mark.parametrize("a, b", [
+        ("AMERICA MOVIL SA DE CV", "AMERICA MOVIL SAB DE CV"), ('"НЕСТЛЕ БЪЛГАРИЯ" АД', '"НЕСТЛЕ БЪЛГАРИЯ" ЕАД'),
+        ("ソニーモバイルコミュニケーションズ株式会社", "ソニー株式会社"), ("Fund III LP", "Fund IV LP"), ("***", "---"), (None, None), ("", "X")])
+    def test_two_names(self, a, b):
+        assert not same_name(a, b)
 
 
 class TestEnded:
