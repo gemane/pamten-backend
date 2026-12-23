@@ -300,6 +300,67 @@ class TestSearchByStatement:
                 search_by_statement("P5531", "1")
 
 
+class TestTheActionApiSaysNotNow:
+    """Findings item 342: "Search is currently too busy" is HTTP 200 with an
+    error in the body, so no status check sees it — 32 of them in the rebuild
+    of 2026-12-22b, and four companies ended it without their Wikidata part."""
+
+    def _answer(self, body, headers=None):
+        resp = MagicMock(status_code=200, headers=headers or {})
+        resp.json.return_value = body
+        return resp
+
+    def _busy(self, code="cirrussearch-too-busy-error", **kw):
+        return self._answer({"error": {"code": code, "info": "Search is currently too busy."}}, **kw)
+
+    OK = {"search": [{"id": "Q95413215"}]}
+
+    def _ask(self, *answers):
+        with patch("httpx.get", side_effect=answers) as get, patch("time.sleep") as sleep, \
+             patch("random.uniform", return_value=0):
+            try:
+                out = search_entity("Tiger Global Management LLC")
+            finally:
+                self.asked, self.waits = get.call_count, [c.args[0] for c in sleep.call_args_list]
+        return out
+
+    @pytest.mark.parametrize("code", ["cirrussearch-too-busy-error", "ratelimited", "maxlag", "readonly"])
+    def test_it_is_asked_again_after_a_pause(self, code):
+        assert self._ask(self._busy(code), self._answer(self.OK)) == [{"id": "Q95413215"}]
+        assert (self.asked, self.waits) == (2, [0.4, 5.0])
+
+    def test_the_header_and_the_backoff_can_only_lengthen_the_pause(self):
+        self._ask(self._busy(headers={"Retry-After": "12"}), self._busy(headers={"Retry-After": "1"}), self._answer(self.OK))
+        assert self.waits == [0.4, 12.0, 5.0]
+        self._ask(*[self._busy()] * 4, self._answer(self.OK))
+        assert self.waits == [0.4, 5.0, 5.0, 5.0, 8.0]
+
+    def test_busy_to_the_end_is_an_error_not_an_empty_answer(self):
+        from app.scraper.wikidata import WikidataApiError
+        with pytest.raises(WikidataApiError, match="too-busy"):
+            self._ask(*[self._busy()] * 9)
+        assert self.asked == 5
+
+    @pytest.mark.parametrize("body", [{"error": {"code": "badvalue", "info": "x"}}, {"error": "boom"}])
+    def test_another_error_is_an_answer(self, body):
+        from app.scraper.wikidata import WikidataApiError
+        with pytest.raises(WikidataApiError):
+            self._ask(self._answer(body))
+        assert self.asked == 1
+
+    def test_only_the_action_api_is_read_so(self):
+        # a SPARQL answer is not opened here: it may be large, and has no such codes
+        from app.scraper.wikidata import SPARQL_URL, _busy_code
+        assert _busy_code(SPARQL_URL, self._busy()) is None
+
+    def test_a_body_that_is_no_json_is_handed_on(self):
+        from app.scraper.wikidata import WIKIDATA_API, _wd_get
+        resp = MagicMock(status_code=200, headers={})
+        resp.json.side_effect = ValueError("no JSON")
+        with patch("httpx.get", return_value=resp), patch("time.sleep"):
+            assert _wd_get(WIKIDATA_API, {}, 10) is resp
+
+
 class TestSearchEntity:
     def _mock_response(self, results: list) -> MagicMock:
         resp = MagicMock()
@@ -933,7 +994,8 @@ class TestActionApiErrorBody:
     as an empty result, the 2026-10-28 rebuild's searches for Alibaba Group,
     Naspers and VeriSign wrote nothing and the run log said ok."""
 
-    ERROR = {"error": {"code": "ratelimited", "info": "You've exceeded your rate limit."},
+    # a code that is not asked again; the "not now" ones: TestTheActionApiSaysNotNow
+    ERROR = {"error": {"code": "internal_api_error_DBQueryError", "info": "Caught exception of type DBQueryError."},
              "servedby": "mw-api-ext.eqiad.main"}
 
     def _answer(self, *bodies):
@@ -947,7 +1009,7 @@ class TestActionApiErrorBody:
     def test_the_search_raises_with_the_code_and_the_reason(self):
         from app.scraper.wikidata import WikidataApiError
         with patch("httpx.get", side_effect=self._answer(self.ERROR)), patch("time.sleep"):
-            with pytest.raises(WikidataApiError, match=r"\(ratelimited\): You've exceeded"):
+            with pytest.raises(WikidataApiError, match=r"\(internal_api_error_DBQueryError\): Caught exception"):
                 search_entity("Alibaba Group")
 
     def test_a_bare_error_string_still_raises(self):
