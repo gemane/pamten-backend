@@ -46,6 +46,15 @@ def former_members(snap: dict) -> set:
     return {(r[2], m.casefold(), until) for r in snap.get("voting_groups", []) if len(r) > 4 for m, until in r[4]}
 
 
+def twice_as_company_and_person(snap: dict) -> dict:
+    """The ids an Entity AND a Person carry (findings item 341), with both
+    names. Claims and by-id reads go by the id alone, so the two share
+    whatever is written for either — and no other section shows it: each list
+    is keyed by the id and looks right on its own."""
+    people = {r[0]: r[1] for r in snap["persons"]}
+    return {r[0]: (r[1], people[r[0]]) for r in snap["entities"] if r[0] in people}
+
+
 def names(snap: dict) -> dict:
     """node id → the key an edge end is named by: a hard id as it is, a uuid by
     its name, a VotingGroup (a uuid re-minted by every rebuild) by its issuer
@@ -117,6 +126,10 @@ def _print_nodes(P: dict, N: dict) -> None:
         for k2, n in sorted((ub - ua).items(), key=str): print("  u+", k2, n)
         for x, y in sorted((a[i], b[i]) for i in set(a) & set(b) if a[i][3:] != b[i][3:]):
             print("  ~", x, "->", y[3:])
+    ta, tb = twice_as_company_and_person(P), twice_as_company_and_person(N)
+    print(f"\n== one id on a company and a person (findings item 341): {len(ta)} -> {len(tb)}")
+    for i, (company, person) in sorted(tb.items()):
+        print("  !", i, f"company {company!r}, person {person!r}", "" if i in ta else "(new)")
     # groups by issuer + roster: a roster that changed shows as one gone, one new
     ga = collections.Counter(group_key(r) for r in P.get("voting_groups", []))
     gb = collections.Counter(group_key(r) for r in N.get("voting_groups", []))

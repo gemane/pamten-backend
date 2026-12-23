@@ -93,11 +93,46 @@ def _is_individual(name: str, stated: bool | None, cik: str | None) -> bool:
 
     The CIK check keeps one filer one vertex type. Dondero's HC code made an
     Entity "Dondero James D" with his CIK, and his Form 4 a Person with the
-    same id (findings item 21)."""
+    same id (findings item 21).
+
+    An entity's code is not believed over the filer's own record: Bruce
+    Schanzer's 13D on UMH Properties types him "IA, OO" and the one of six days
+    later on Empire State Realty "IN, HC", so he stood as a company and as a person under one id
+    (`_person_by_record`, findings item 341)."""
+    if stated is False and mapper.is_person_name(name) and _person_by_record(name, cik):
+        stated = True
     if stated is None:
         held = _vertex_holding_cik(cik)
         stated = held == "Person" if held else mapper.is_person_name(name)
     return bool(stated) and not mapper.has_entity_suffix(name)
+
+
+def _person_by_record(name: str, cik: str | None) -> bool:
+    """Is the filer of ``cik``, whose statement gives an entity's type code, a
+    human being all the same? EDGAR writes a person's record surname first
+    ("Schanzer Bruce J") and a company's as the company writes itself, so a
+    name typed with the record's words in ANOTHER order is a person's. Of the
+    99 companies on dev with a CIK and a name of a person's shape ("Morgan
+    Stanley", "Link Co") three are told so, all three persons: Bruce Schanzer,
+    John Fichthorn, Kenneth M Reed. Else the person already holding the CIK
+    under these very words. A name in the record's own order with nobody
+    holding the CIK stays what the code says, and so does another name than
+    the holder's: an estate files under the number of the one who died."""
+    cik = runner.normalize_cik(cik)
+    if not cik:
+        return False
+    from app.scraper.sec_filer import fetch_filer_name
+    typed, record = (sec_13dg_text._person_words(n) for n in (name, fetch_filer_name(cik) or ""))
+    if sec_13dg_text._same_person(typed, record) and _full(typed) != _full(record):
+        return True
+    with runner.db.get_session() as session:
+        rows = list(session.run("MATCH (p:Person {sec_cik: $cik}) RETURN p.full_name AS n LIMIT 1", cik=cik))
+    return bool(rows) and sec_13dg_text._same_person(typed, sec_13dg_text._person_words(rows[0]["n"]))
+
+
+def _full(words: list[str]) -> list[str]:
+    """A name's words without its initials, in their order."""
+    return [w for w in words if len(w) > 1]
 
 
 def _find_person(full_name: str, sec_cik: str | None = None) -> str | None:

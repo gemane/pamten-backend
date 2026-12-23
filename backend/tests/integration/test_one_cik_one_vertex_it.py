@@ -79,3 +79,26 @@ def test_a_form_4_cik_a_company_holds_is_that_company(graph):
                              "RETURN r.stake_percent AS pct, r.filing_type AS ft")
     assert [(r["pct"], r["ft"]) for r in owns] == [(70.0, "Form 4")]
     assert any(r.get("role") == "insider owner" for r in result["scraped"])
+
+
+SCHANZER = {
+    "investor_name": "Erez REIT Opportunities LP", "investor_cik": "0002014584", "is_individual": False,
+    "form_type": "SCHEDULE 13D", "filing_type": "13D", "read_from": "field", "stake_percent": 6.1,
+    "ownership_type": "minority", "file_date": "2026-09-29",
+    "source_url": "https://sec.gov/Archives/edgar/data/752642/000090266426003983/-index.htm",
+}
+
+
+@pytest.mark.parametrize("codes", [("IA, OO", "IN, HC"), ("IN, HC", "IA, OO"), ("OO", "OO")])
+def test_a_member_typed_with_an_entity_code_is_the_person_edgar_records(graph, codes):
+    """Findings item 341: Bruce Schanzer's 13D on UMH Properties types him "IA,
+    OO", the one six days later "IN, HC" — he stood as both, under one id."""
+    def record(cik):
+        return "Schanzer Bruce J" if cik == "0001522587" else "Erez REIT Opportunities LP"
+    for n, code in enumerate(codes):
+        member = {"name": "Bruce Schanzer", "cik": "0001522587", "type_code": code, "source": "xml"}
+        with patch("app.scraper.sec_filer.fetch_filer_name", side_effect=record):
+            _scrape([{**SCHANZER, "file_date": f"2026-10-0{n + 1}", "group_members": [member]}], [])
+    assert _holders(graph, "0001522587") == {"Person": ["sec:0001522587"], "Entity": []}
+    lines = graph.run_command("MATCH (p:Person {id:'sec:0001522587'})-[r:MEMBER_OF]->(g:VotingGroup) RETURN r.until AS u")
+    assert [r["u"] for r in lines] == [None]

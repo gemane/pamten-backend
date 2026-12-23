@@ -170,6 +170,10 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   the statement"; INFO, so only in a log that shows it). The diff's line "former members of a group" lists them by
   issuer, party and day: Bio-Rad's Alice N. Schwartz until 2026-12-16 is expected, and the person and company nodes
   of such parties are new. The rosters (in force) and the groups' holdings do not change by it.
+- **One id on a company and a person** (findings item 341, since the rebuild after 2026-12-23): the diff names every
+  id an Entity and a Person both carry, with "!" — a filer whose statements give two type codes, or an estate filing
+  under the number of the one who died. On the 12-22b graph two: Bruce Schanzer (fixed: expected gone) and Warren
+  Buffett / the Estate of Warren E. Buffett.
 - **The table pass in two steps** (findings item 249, since the rebuild after 2026-12-16): step 7 opens with
   `table statements` (`write-table-statements`), whose lines are the "N statement holders written — 13D/G filed
   since its …" and "… filed before its …" ones and whose summary reads "Wrote N holders of 13D/G statements filed

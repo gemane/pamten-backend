@@ -178,6 +178,26 @@ def _group(gid, roster, nn="voting group berkshire hathaway"):
     return [gid, f"Voting group · {len(roster)} parties", nn, roster]
 
 
+class TestDiffOneIdTwice:
+    """Findings item 341: Bruce Schanzer stood as a company and as a person
+    under one id in every rebuild for weeks and no section said so."""
+
+    TWICE = {"entities": [ISSUER, ["sec:0001522587", "Bruce Schanzer", "sec-edgar", "0001522587", None, None]],
+             "persons": [["sec:0001522587", "Bruce J Schanzer", "sec-edgar", "0001522587", None]], "owns_edges": []}
+
+    def test_the_ids_both_kinds_carry_are_named(self):
+        assert diff.twice_as_company_and_person(self.TWICE) == {"sec:0001522587": ("Bruce Schanzer", "Bruce J Schanzer")}
+        assert diff.twice_as_company_and_person(_snap([ISSUER], [])) == {}
+
+    def test_the_diff_prints_those_there_now(self, capsys):
+        diff._print_nodes(_snap([ISSUER], []), self.TWICE)
+        out = capsys.readouterr().out
+        assert "one id on a company and a person (findings item 341): 0 -> 1" in out
+        assert "! sec:0001522587 company 'Bruce Schanzer', person 'Bruce J Schanzer' (new)" in out
+        diff._print_nodes(self.TWICE, self.TWICE)
+        assert "(new)" not in capsys.readouterr().out
+
+
 class TestDiffFormerMembers:
     def test_a_membership_that_ended_is_listed_by_issuer_party_and_day(self):
         group = _group(G1, ROSTER_A) + [[["Alice N. Schwartz", "2026-12-16"]]]

@@ -2095,7 +2095,8 @@ class TestOneCikOneVertexType:
 
     def test_a_stated_code_decides_and_a_suffix_vetoes_a_person(self):
         from app.scraper.runner_sec import _is_individual
-        with patch("app.scraper.runner_sec._vertex_holding_cik", return_value="Person") as held:
+        with patch("app.scraper.runner_sec._vertex_holding_cik", return_value="Person") as held, \
+             patch("app.scraper.runner_sec._person_by_record", return_value=False):
             assert _is_individual("Jane Doe", False, "1") is False
             assert _is_individual("Jane Doe", True, "1") is True
             assert _is_individual("Berkshire Hathaway Inc", True, "1") is False
@@ -2110,6 +2111,41 @@ class TestOneCikOneVertexType:
         with patch("app.scraper.runner_sec._vertex_holding_cik", return_value=None):
             assert _is_individual("Dondero James D", None, "0001228922") is True     # the name
             assert _is_individual("NexPoint Advisors, L.P.", None, None) is False
+
+    def _told(self, name, record, holder=None, stated=False, cik="1522587"):
+        """`_is_individual` for a statement with an entity's code, EDGAR's
+        record of the filer and the person holding the CIK given."""
+        from app.scraper.runner_sec import _is_individual
+        ctx, session = _make_session_mock()
+        session.run.return_value = [{"n": holder}] if holder else []
+        with patch("app.scraper.runner.db.get_session", ctx), \
+             patch("app.scraper.sec_filer.fetch_filer_name", return_value=record) as fetched:
+            got = _is_individual(name, stated, cik)
+        self.asked = [c.args for c in fetched.call_args_list]
+        return got
+
+    @pytest.mark.parametrize("name, record", [
+        ("Bruce Schanzer", "Schanzer Bruce J"), ("JOHN FICHTHORN", "FICHTHORN JOHN"), ("Kenneth M Reed", "Reed Kenneth M")])
+    def test_an_entity_code_does_not_beat_the_filers_record(self, name, record):
+        # findings item 341: the three persons that stood as companies on dev
+        assert self._told(name, record) is True
+        assert self.asked == [("0001522587",)]
+
+    @pytest.mark.parametrize("name, record", [
+        ("Morgan Stanley", "MORGAN STANLEY"), ("Link Co", "Link Co"), ("Kenneth M Reed", None), ("Morgan S Stanley", "MORGAN STANLEY"),
+        ("Bruce Schanzer", "Schanzer Robert J"), ("SOMERVILLE KURT F", "SOMERVILLE KURT F")])
+    def test_a_name_as_the_record_has_it_leaves_the_code_its_word(self, name, record):
+        assert self._told(name, record) is False
+
+    def test_the_person_holding_the_cik_under_these_words_stays_one(self):
+        assert self._told("Dondero James D", "DONDERO JAMES D", holder="James D. Dondero") is True
+        # an estate files under the number of the one who died: another name
+        assert self._told("Estate Warren Buffett", "Estate of Warren E. Buffett, Deceased", holder="Warren Buffett") is False
+
+    def test_nothing_is_asked_where_the_name_or_the_code_decides(self):
+        assert self._told("Berkshire Hathaway Inc", "Schanzer Bruce J") is False and self.asked == []
+        assert self._told("Bruce Schanzer", "Schanzer Bruce J", stated=True) is True and self.asked == []
+        assert self._told("Bruce Schanzer", "Schanzer Bruce J", cik=None) is False and self.asked == []
 
     def test_the_vertex_lookup(self):
         from app.scraper.runner_sec import _vertex_holding_cik
