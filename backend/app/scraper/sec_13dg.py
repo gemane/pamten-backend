@@ -579,6 +579,35 @@ class _Exit:
     names: tuple
 
 
+def _persons_at_zero(inv: dict, st: "_Statement") -> list[str]:
+    """Who left by a statement that reports no position for its filer. A
+    structured schedule gives every reporting person's own figures, and in a
+    joint one the filer can stand at zero beside a co-filer that still holds:
+    only those at zero have left (findings item 328). A cover page read as text
+    gives the filer's figures alone, and its persons are taken together, as
+    ever."""
+    persons = (inv.get("xml") or {}).get("persons") or []
+    zero = [p["name"] for p in persons if p.get("name") and not p.get("aggregate") and not p.get("percent")]
+    return zero or st.names or [inv["investor_name"]]
+
+
+def _ended_elsewhere(inv: dict, share_class: str | None, left_before: list | None) -> str | None:
+    """The day a statement's holding ended by an exit another call read: one
+    filed after it that names its filer, about no other class — the oldest,
+    the day the position ended and not a later repetition of it.
+
+    The table pass reads an issuer's statements in two calls, those filed
+    since its table and the older ones. Mithril LP's 13D/A of 2026-08-20 says
+    that it and Mithril II LP distributed their BlackSky shares; the second
+    call, by filer number, then read Mithril II's own 13D/A of 2023 and wrote
+    the seven parties' 5.9 % as held today (findings item 328)."""
+    filed, mine = str(inv["file_date"])[:10], _class_key(share_class)
+    days = [e.day for e in left_before or []
+            if e.filed > filed and sec_13dg_text._named_in(inv["investor_name"], list(e.names))
+            and not (mine and _class_key(e.share_class) and _class_key(e.share_class) != mine)]
+    return min(days, default=None)
+
+
 def _another_schedule(exit_: _Exit, share_class: str | None, file_date) -> bool:
     """Whether an exit and a statement of the same filer are two schedules
     side by side, not one position that ended: filed the same day, each
@@ -679,7 +708,8 @@ SET_ASIDE_UNREAD = "unread"      # its cover gave no percentage
 def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
                             limit: int = 20, entries=None, exits: list | None = None,
                             exit_days: list | None = None, beside: list | None = None,
-                            as_filed: list | None = None, set_aside: list | None = None) -> list:
+                            as_filed: list | None = None, set_aside: list | None = None,
+                            left: list | None = None, left_before: list | None = None) -> list:
     """
     Find SC 13D/13G large-shareholder filings where this company is the issuer.
     Uses EDGAR's company browse Atom feed (keyed by CIK), which is more reliable
@@ -697,6 +727,10 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     ``exit_days``: the same, each with the statement's filing date, as
     (name, "YYYY-MM-DD") — for the ownership table step, which weighs an exit
     by its age (`sec_writer.recent_exits`, findings item 159).
+    ``left``: the same as `_Exit`s, to hand to the next call about the same
+    issuer as ``left_before``: exits read elsewhere, newer than what this call
+    reads. A statement whose filer one of them names ended that day
+    (`_ended_elsewhere`, findings item 328).
     ``as_filed``: a list that receives the holders as read, before any count
     is divided again — to hand to the next call about the same issuer as
     ``beside``: statements read elsewhere that take part in the restatement
@@ -843,13 +877,15 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
             # is read before it, so the last one assigned is the oldest: the
             # day the position actually ended (the cover's date of event when
             # it states one), not a later repetition of the exit.
-            closed_since.setdefault(inv["investor_cik"], []).append(_Exit(
-                day=st.event_date or inv["file_date"], filed=str(inv["file_date"])[:10],
-                share_class=st.share_class, names=tuple(st.names or [inv["investor_name"]])))
+            gone_now = _Exit(day=st.event_date or inv["file_date"], filed=str(inv["file_date"])[:10],
+                             share_class=st.share_class, names=tuple(_persons_at_zero(inv, st)))
+            closed_since.setdefault(inv["investor_cik"], []).append(gone_now)
             if exits is not None:
-                exits.extend(st.names or [inv["investor_name"]])
+                exits.extend(gone_now.names)
             if exit_days is not None:
-                exit_days.extend((n, str(inv["file_date"])[:10]) for n in st.names or [inv["investor_name"]])
+                exit_days.extend((n, gone_now.filed) for n in gone_now.names)
+            if left is not None:
+                left.append(gone_now)
             if st.passive:
                 group_closed.append((sec_13dg_text._co_filer_names(st.names, inv["investor_name"]),
                                      st.event_date or inv["file_date"]))
@@ -875,12 +911,16 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
             for heard in (exits, exit_days):
                 if heard is not None:
                     heard[:] = [x for x in heard if (x[0] if isinstance(x, tuple) else x) not in gone]
+            if left is not None:
+                left[:] = [e for e in left if e not in beside_it]
             log.info("SEC EDGAR: %r's exit of %s is from %r, filed the same day as its %s statement on %r — "
                      "another schedule, the holding stays open (findings item 325)",
                      inv["investor_name"], beside_it[0].filed, beside_it[0].share_class, st.pct, st.share_class)
         if until is None:
             until = next((d for n, d in reversed(group_closed)
                           if sec_13dg_text._named_in(inv["investor_name"], n)), None)
+        if until is None:
+            until = _ended_elsewhere(inv, st.share_class, left_before)
         log.info(
             "SEC EDGAR: investor %r (CIK=%s) stake=%s is_individual=%s",
             inv["investor_name"], inv["investor_cik"], st.pct, st.is_individual,

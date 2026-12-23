@@ -371,6 +371,57 @@ class TestAnExitIsNotAZeroPercentHolding:
     def test_an_unnamed_class_tells_nothing_apart(self):
         assert self._pair("", "Series A common stock")[0]["until"] == "2026-03-13"
 
+    # ── an exit another call read (findings item 328) ──
+
+    def _held(self, *exits_read, **more):
+        """The 10.84 % statement of 2026-01-07 alone, with the exits read elsewhere."""
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client, sec_filer
+        entries = [{"index_url": "https://x.test/held.htm", "form_type": "SCHEDULE 13G/A",
+                    "file_date": "2026-01-07", "accession": "0000102909-26-000024"}]
+        pages = {self.HELD_XML: _fixture("13ga_vanguard_held.xml")}
+        with patch.object(sec_client, "_get_text", side_effect=_serve("no feed is asked for", pages)), \
+             patch.object(sec_filer, "fetch_former_names", return_value=[]):
+            [res] = sec_13dg.fetch_ownership_filings("GCI Liberty Inc", "0002057463", entries=entries,
+                                                     left_before=list(exits_read), **more)
+        return res["until"]
+
+    def _left(self, day="2026-06-05", filed="2026-08-20", cls=None, names=("Mithril LP", "THE VANGUARD GROUP INC")):
+        from app.scraper.sec_13dg import _Exit
+        return _Exit(day=day, filed=filed, share_class=cls, names=tuple(names))
+
+    def test_an_exit_read_elsewhere_ends_the_statement_of_a_filer_it_names(self):
+        assert self._held(self._left()) == "2026-06-05"
+        assert self._held(self._left(day="2026-06-05"), self._left(day="2026-03-31")) == "2026-03-31", "the day it ended"
+
+    def test_it_ends_nothing_else(self):
+        assert self._held() is None
+        assert self._held(self._left(names=("Mithril LP", "Vanguard Capital Management"))) is None, "another filer"
+        assert self._held(self._left(filed="2026-01-07")) is None, "not filed after the statement"
+        assert self._held(self._left(cls="Series B Preferred Stock")) is None, "about another class"
+        assert self._held(self._left(cls="Common Stock, par value $0.01 per share")) == "2026-06-05"
+
+    def test_the_exits_a_call_reads_are_handed_on_with_their_day(self):
+        left = []
+        self._pair("Common Stock", "Common Stock", exit_day="2026-03-26", left=left)
+        assert [(e.day, e.filed, len(e.names)) for e in left] == [("2026-03-13", "2026-03-26", 1)]
+        left = []
+        self._pair("Series B common stock", "Series A common stock", left=left)
+        assert left == [], "a holder of the other class has not left"
+
+    def test_only_the_persons_at_zero_have_left(self):
+        """ICONIQ's filer number at zero beside two dozen co-filers that still
+        hold Procore: all of them were taken for gone."""
+        from app.scraper.sec_13dg import _persons_at_zero, _Statement
+        st = _Statement(names=["Gone LP", "Still Here LLC", "Rounded LP", "Also Gone"])
+        xml = {"persons": [{"name": "Gone LP", "aggregate": 0, "percent": 0.0}, {"name": "Rounded LP", "aggregate": 12, "percent": 0.0},
+                           {"name": "Still Here LLC", "aggregate": 100, "percent": 6.6},
+                           {"name": "Also Gone", "aggregate": None, "percent": None}]}
+        assert _persons_at_zero({"xml": xml, "investor_name": "Gone LP"}, st) == ["Gone LP", "Also Gone"]
+        # a cover read as text has the filer's figures alone: its persons together, as ever
+        assert _persons_at_zero({"xml": None, "investor_name": "Gone LP"}, st) == st.names
+        assert _persons_at_zero({"xml": None, "investor_name": "Gone LP"}, _Statement()) == ["Gone LP"]
+
     def test_a_later_exit_still_ends_a_holding_an_exit_beside_it_did_not(self):
         from app.scraper.sec_13dg import _Exit, _another_schedule
         beside = _Exit(day="2026-11-04", filed="2026-11-05", share_class="Series B common stock", names=("John C. Malone",))
