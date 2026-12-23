@@ -417,7 +417,7 @@ def _carry_edge(rel: str, props: tuple, src: str, tgt: str, params: dict,
 
 
 #: What a seat takes from a more credible asserter when two seats fold: the
-#: label and who says so (graph_writer._relabel_if_more_credible's set).
+#: label and who says so.
 _SEAT_LABEL_FIELDS = ("role", "source_id", "credibility_score", "source_url",
                       "source_date", "read_from")
 
@@ -448,7 +448,10 @@ def _carry_seat(src: str, tgt: str, params: dict, e: dict) -> bool:
             sets["until"] = e["until"]
             sets["until_source_url"] = e.get("until_source_url") or e.get("source_url")
             sets["until_reason"] = e.get("until_reason")
-    if (e.get("credibility_score") or 0) > kept["cred"] and e.get("role") != kept.get("role"):
+    # … the citation also where both use the same word: Wikidata's entry is the
+    # one kept, and Musk's seat at Tesla cited it with the SEC's Form 4 folded
+    # into it (findings item 276; 7 such seats on dev, 31 more by that rule)
+    if (e.get("credibility_score") or 0) > kept["cred"]:
         sets.update({f: e.get(f) for f in _SEAT_LABEL_FIELDS})
     if sets["since"] == kept.get("since"):
         del sets["since"]

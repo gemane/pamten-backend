@@ -269,11 +269,23 @@ class TestTheCheckJoinsWhatTheWritersLeaveApart:
         assert done["merged_count"] == 1 and _people(graph) == ["sec:0001494730"]
         [row] = graph.run_sql("SELECT wikidata_id, birth_date, source_id FROM Person")
         assert (row["wikidata_id"], row["birth_date"], row["source_id"]) == ("Q317521", "1971-06-28", SEC)
-        assert len(graph.run_command("MATCH (:Person)-[r:HAS_ROLE]->(:Entity {id: 'wen'}) RETURN r.role AS role")) == 1
+        # one seat, and it cites the register that states it, not the entry that was kept
+        assert graph.run_command("MATCH (:Person)-[r:HAS_ROLE]->(:Entity {id: 'wen'}) RETURN r.role AS role, r.since AS since, "
+                                 "r.source_id AS s, r.credibility_score AS c, r.source_date AS d") == [
+            {"role": "CEO", "since": "2008-10-01", "s": SEC, "c": 98, "d": FILED}]
         [entry] = merge_log(limit=10, _=user)["entries"]
         assert "share a company" in entry["reason"]
         undo_merge(entry["snapshot_id"], _=user)
         assert _people(graph) == ["sec:0001494730", "wd:Q317521"]
+
+    def test_a_knowledge_bases_seat_does_not_take_the_citation(self, graph):
+        """The other way round: the SEC's entry is kept, Wikidata's seat folds into it."""
+        from app.routers.persons import merge_person_records
+        _sec("Elon Musk", "wen", cik="0001494730", role="CEO", since="2008-10-01")
+        _person(graph, "wd:Q317521", "Elon Musk", "wen", WD, "CEO", wikidata_id="Q317521")
+        merge_person_records("sec:0001494730", "wd:Q317521")
+        [seat] = graph.run_command("MATCH (:Person)-[r:HAS_ROLE]->(:Entity {id: 'wen'}) RETURN r.source_id AS s, r.since AS since")
+        assert seat == {"s": SEC, "since": "2008-10-01"}
 
     def test_a_name_without_a_company_in_common_waits(self, graph):
         _person(graph, "choff:832LX", "Nelson Peltz", "ulvr", birth_date="1942-06")

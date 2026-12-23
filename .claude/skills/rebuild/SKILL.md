@@ -188,8 +188,9 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   writer knows a person by number or as its own source's entry at the same company, and the duplicate check joins the
   rest. Expected: about 31 more person merges in the log than before (SEC and Wikidata entries of letter for letter the
   same name at one company — Elon Musk, Sergey Brin), their node ids unchanged (`sec:`) — `MergeLog`, `MergeSnapshot`
-  and `MergedId` grow by as many; Carlos and Patrick Slim Domit
-  (América Móvil) and Paul S. Levy (Builders FirstSource) one entry each. Two entries where there was one: Andrew Gould
+  and `MergedId` grow by as many. Seats per source: a seat the SEC and Wikidata both state cites the SEC (7 cited
+  Wikidata on the 12-22b graph). Carlos and Patrick Slim Domit (América Móvil) and Paul S. Levy (Builders FirstSource)
+  one entry each. Two entries where there was one: Andrew Gould
   (Occidental / Saudi Aramco), Adebayo Ogunlesi (BlackRock / OpenAI), James G. Coulter (TPG's groups / Allogene, 2020)
   and James Healy (Vera and Jade / Avere) — no company or fellow party in common, so they wait for a human or for a
   filing that names them with both. Any other person who fell apart is a finding: list the persons whose id is new and

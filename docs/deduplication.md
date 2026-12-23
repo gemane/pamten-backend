@@ -888,7 +888,9 @@ two seats, so a Form 3 three days after Wikidata's day opened a second "Director
 
 `maintenance._carry_seat`: a seat of the removed node folds into the survivor's seat for
 the same position over a touching period, keeps the earlier start, takes an end the
-carried spell states, and the more credible asserter's label and citation.
+carried spell states, and the more credible asserter's label and citation — the citation
+also where both use the same word. Until 2026-12-23 a seat of the kept Wikidata entry went on
+citing Wikidata with the SEC's Form 4 folded into it (findings item 276).
 
 Why: matched by label, the post-scrape auto-dedup's person merge put "Board Member"
 beside "Director" on every board it merged (12 pairs on dev, 2026-10-25).
