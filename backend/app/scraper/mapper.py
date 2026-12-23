@@ -98,6 +98,21 @@ _ENTITY_SUFFIXES = re.compile(
 )
 
 
+#: what an estate is called: "Estate of William R. Berkley", EDGAR's "SLIFKA
+#: ESTATE OF ALFRED" and "LEROY GREEN JR ESTATE" — never "real estate"
+_ESTATE = re.compile(r"(?<!real )(?<!real-)\bestate(?:\s+of\b|\s*$)", re.IGNORECASE)
+
+
+def is_estate_name(name: str | None) -> bool:
+    """True for the estate of somebody who died: what their representatives
+    hold and vote until the heirs have it. A party of its own, not the person —
+    and never a human being, whatever a filing's type code says (W. R. Berkley's
+    13D/A of 2026-07-21 types "Estate of William R. Berkley" IN, an individual).
+    The user's choice of 2026-12-23: a company node of its own (findings item
+    341)."""
+    return bool(name and _ESTATE.search(name.strip()))
+
+
 def infer_entity_type(instances: list) -> str:
     """Classify by Wikidata P31 QIDs, most-specific category first."""
     inst = set(instances)
@@ -118,13 +133,14 @@ def parse_full_name(full_name: str) -> tuple:
 
 
 def has_entity_suffix(name: str | None) -> bool:
-    """True if the name carries a legal-entity marker (Inc, Corp, LLC, GmbH …).
+    """True if the name carries a legal-entity marker (Inc, Corp, LLC, GmbH …)
+    or is an estate's (`is_estate_name`).
 
     A definite "this is a company" signal, unlike is_person_name's positive
     guess. Used to VETO a person classification a filing got wrong — an entity
     that files Form 4 as a 10% owner, or a 13G whose Item 8 code was misread,
     must never be minted as a Person (Berkshire Hathaway Inc was)."""
-    return bool(name and _ENTITY_SUFFIXES.search(name))
+    return bool(name and _ENTITY_SUFFIXES.search(name)) or is_estate_name(name)
 
 
 def is_person_name(name: str) -> bool:
@@ -133,7 +149,7 @@ def is_person_name(name: str) -> bool:
     a legal entity. Used to decide whether to create a Person or Entity node
     for SEC EDGAR filers that have no explicit type information.
     """
-    if not name or _ENTITY_SUFFIXES.search(name):
+    if not name or has_entity_suffix(name):
         return False
     # Two or three capitalised words with no digits → likely a person
     words = name.strip().split()

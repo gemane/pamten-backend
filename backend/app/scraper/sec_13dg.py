@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 import httpx
 from app import co_filers, former_names, share_deals
 from app.share_class import same_security_words, without_par_value
-from app.scraper.edge_schema import READ_FIELD, READ_FORM
+from app.scraper.edge_schema import PASSED_TO_ESTATE, READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix
 from app.scraper import company_share, security_kind, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup, sec_names, sec_shares
 
@@ -626,6 +626,21 @@ def _another_schedule(exit_: _Exit, share_class: str | None, file_date) -> bool:
     return bool(mine and theirs and mine != theirs and str(file_date)[:10] == exit_.filed)
 
 
+def _person_before(inv: dict) -> str | None:
+    """The person whose number the filer, an estate, files under
+    (`sec_filer.person_before_estate`), or None: anybody else, and an estate
+    with a number of its own. EDGAR's record not answering reads as None — the
+    statement is then one filer's like any other, and the writer still keeps
+    the number off the estate's node (`graph_writer._own_number`)."""
+    try:
+        found = sec_filer.person_before_estate(inv["investor_cik"], inv["investor_name"])
+    except Exception as exc:  # noqa: BLE001
+        log.warning("SEC EDGAR: whose number %s is, which %r files under, was not read: %s",
+                    inv["investor_cik"], inv["investor_name"], exc)
+        return None
+    return found[0] if found else None
+
+
 def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | None, until: str | None) -> dict:
     """One holder of the issuer, as `fetch_ownership_filings` returns it."""
     name, name_basis = _shown_name_and_basis(inv, st)
@@ -673,6 +688,11 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         # Set when a NEWER filing by this investor reported nothing: the
         # position is history, and the writer closes the edge with it.
         "until":            until,
+        # … and why, where no filing of their own says so: PASSED_TO_ESTATE
+        "until_reason":     None,
+        # An estate that files under the number of the person who died: {"from":
+        # that person, "day": when it took the holding over, "url"} (item 341)
+        "took_over":        None,
         # The filer's last report — Item 5 ticked, "5 percent or less": the
         # holding stays, dimmed from this day, never closed (findings item 35)
         # — unless this holder's own cover states more than 5 % (item 306)
@@ -793,6 +813,13 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     # that reported nothing, with its date, so an older holding filed under
     # another member's CIK is closed by it rather than left live.
     group_closed: list[tuple[list[str], str]] = []
+    # number → the estate filing under it that a dead person bore before
+    # (findings item 341). Two parties under one CIK: the estate's newest
+    # statement is one holder, the person's own last one another, which ended
+    # when the estate took the holding over — Buffett's 13D/A of 2026-11-17 on
+    # Berkshire beside his corepresentatives' of 2026-12-21. "One statement per
+    # CIK" read the estate's alone and left his Form 4 as a holding of today.
+    estates: dict[str, dict] = {}
 
     # Every name this CIK has filed under: renames keep the CIK, and covers
     # from before a rename carry the old name. Fetched at most once, and only
@@ -895,7 +922,14 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
 
         since, since_basis = sec_13dg_text._stake_start(inv["form_type"], st.event_date, inv["file_date"])
 
-        seen_investor_ciks.add(inv["investor_cik"])
+        estate, person = estates.get(inv["investor_cik"]), _person_before(inv)
+        if person and estate:
+            # an older statement of the same estate: only when it began is news
+            estate["since"], estate["since_basis"] = since, since_basis
+            estate["took_over"].update(day=since, url=inv.get("index_url") or inv.get("primary_url"))
+            continue
+        if not person:
+            seen_investor_ciks.add(inv["investor_cik"])
         if st.passive:
             stated_by.extend(sec_13dg_text._co_filer_names(st.names, inv["investor_name"]))
         # A newer exit of the same statement filed under another member's CIK
@@ -925,7 +959,20 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
             "SEC EDGAR: investor %r (CIK=%s) stake=%s is_individual=%s",
             inv["investor_name"], inv["investor_cik"], st.pct, st.is_individual,
         )
-        results.append(_holding(inv, st, since, since_basis, until))
+        found = _holding(inv, st, since, since_basis, until)
+        results.append(found)
+        if person:
+            found["took_over"] = {"from": person, "day": since, "url": found["source_url"]}
+            estates[inv["investor_cik"]] = found
+        elif estate:
+            # The person's own last statement. The estate's first one follows it
+            # directly, so the day that one gives IS its start, not the "held at
+            # least since" of an amendment: time travel would show the estate
+            # beside the living person in every year before.
+            took_over = estate["took_over"]["day"]
+            estate["since_basis"] = None
+            if not until or until >= took_over:
+                found["until"], found["until_reason"] = took_over, PASSED_TO_ESTATE
 
     if as_filed is not None:
         as_filed.extend(copy.deepcopy(results))

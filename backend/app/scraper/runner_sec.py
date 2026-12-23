@@ -647,7 +647,9 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             filing_type=filing.get("filing_type"),
             # A newer filing reported no position — the holding is history.
             # The holdings path below has always done this; this one did not.
-            until=filing.get("until"),
+            # One that passed to the holder's estate is ended by that rule
+            # (`_end_what_passed_to_an_estate`): their statement stands as made
+            until=None if filing.get("until_reason") else filing.get("until"),
             # Item 5 ticked: the filer's last report — dimmed, not closed (item 35)
             final_report=filing.get("final_report"),
             # a joint 13G's other reporting persons, on the one holding (item 241)
@@ -664,6 +666,15 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             "SEC EDGAR: wrote OWNS %r → %r (%s)",
             investor_name, target_name, filing.get("form_type"),
         )
+    _end_what_passed_to_an_estate(target_id, filings)
+
+
+def _end_what_passed_to_an_estate(target_id: str, filings: list[dict]) -> None:
+    """What a dead person holds in the issuer ends where their estate's
+    statement, filed under their number, takes it over (findings item 341)."""
+    for filing in filings:
+        if filing.get("took_over"):
+            sec_writer.close_passed_to_estate(target_id, filing["investor_cik"], filing["took_over"])
 
 
 def _owners_were_lost(data: dict) -> bool:
@@ -927,6 +938,9 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
                                # dated and per class; the bare total only for a scrape result that predates it
                                data.get("shares_outstanding_detail") or data.get("shares_outstanding"),
                                source_id, scraped, role_holders)
+    # … and once more: a Form 4 is written after the statements, and it is all
+    # there is of a dead person who had filed no 13D/G of their own
+    _end_what_passed_to_an_estate(target_id, data.get("ownership_filings") or [])
 
     runner.log.info(
         "SEC EDGAR runner: finished %r — %d nodes written",

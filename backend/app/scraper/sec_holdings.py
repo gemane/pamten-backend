@@ -222,15 +222,16 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
     return row
 
 
-def _holding_filings_in(block: dict) -> list[dict]:
-    """The 13D/13G rows of one EDGAR filing-index page, newest first."""
+def _holding_filings_in(block: dict, after: str = "") -> list[dict]:
+    """The 13D/13G rows of one EDGAR filing-index page, newest first — those
+    filed later than ``after``."""
     return sorted(
         (
             {"form": f, "accession": a, "date": d}
             for f, a, d in zip(block.get("form", []),
                                block.get("accessionNumber", []),
                                block.get("filingDate", []))
-            if any(f.startswith(p) for p in _HOLDING_FORMS)
+            if any(f.startswith(p) for p in _HOLDING_FORMS) and d > after
         ),
         key=lambda r: r["date"], reverse=True,
     )
@@ -243,6 +244,10 @@ def _iter_filing_pages(cik: str):
     fetched when the caller asks for it, so a scrape that finds what it needs in
     recent never pays for the archive — and one that needs to reach back for a
     stake disclosed years ago can.
+
+    What was filed under an estate's number up to the day EDGAR renamed it is
+    the dead person's (`sec_filer.person_in_record`, findings item 341): the
+    statements of Buffett's lifetime are not his estate's holdings.
     """
     try:
         subs = sec_client._submissions(cik)
@@ -254,14 +259,17 @@ def _iter_filing_pages(cik: str):
             log.warning("SEC EDGAR: submissions fetch failed for CIK=%s: %s", cik, exc)
         return
 
-    yield _holding_filings_in(subs.get("filings", {}).get("recent", {}))
+    person = sec_filer.person_in_record(subs)
+    after = (person[1] if person else None) or ""
+
+    yield _holding_filings_in(subs.get("filings", {}).get("recent", {}), after)
 
     for page in (subs.get("filings", {}).get("files") or [])[:HOLDINGS_MAX_ARCHIVE_PAGES]:
         name = page.get("name")
         if not name:
             continue
         try:
-            yield _holding_filings_in(sec_client._get(f"{sec_client.SUBMISSIONS_URL}/{name}"))
+            yield _holding_filings_in(sec_client._get(f"{sec_client.SUBMISSIONS_URL}/{name}"), after)
         except Exception as exc:  # noqa: BLE001 - a missing archive page isn't fatal
             log.warning("SEC EDGAR: archive page %s failed: %s", name, exc)
             return

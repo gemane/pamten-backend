@@ -172,8 +172,10 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   of such parties are new. The rosters (in force) and the groups' holdings do not change by it.
 - **One id on a company and a person** (findings item 341, since the rebuild after 2026-12-23): the diff names every
   id an Entity and a Person both carry, with "!" — a filer whose statements give two type codes, or an estate filing
-  under the number of the one who died. On the 12-22b graph two: Bruce Schanzer (fixed: expected gone) and Warren
-  Buffett / the Estate of Warren E. Buffett.
+  under the number of the one who died. On the 12-22b graph two: Bruce Schanzer and Warren Buffett / the Estate of
+  Warren E. Buffett. Both are fixed: the section should be empty. The estate is a company node of its own without a CIK
+  and holds 38.4 % of Berkshire since 2026-12-14; Buffett's own holding ends that day (`passed_to_estate`; the reason
+  is in the snapshot's counts), and "Estate of William R. Berkley" is a company, no longer a person.
 - **The table pass in two steps** (findings item 249, since the rebuild after 2026-12-16): step 7 opens with
   `table statements` (`write-table-statements`), whose lines are the "N statement holders written — 13D/G filed
   since its …" and "… filed before its …" ones and whose summary reads "Wrote N holders of 13D/G statements filed

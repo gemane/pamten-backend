@@ -24,7 +24,7 @@ from app.scraper.owns_merge import SINCE_FIELDS, combine_since
 from app.scraper.edge_schema import OWNS_PROPS, edge_create_clause, owns_props
 from app.node_ids import key_on_learning, mint_node_id
 from app import addresses
-from app.scraper.mapper import (NAME_FORMS, is_nominee_name, name_key, normalize_cik, normalize_entity_name,
+from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, name_key, normalize_cik, normalize_entity_name,
                                 parse_full_name)
 import logging
 import re
@@ -1071,6 +1071,24 @@ def _filer_as_registered(cik: str, filed_name: str) -> tuple[str, list[str]] | N
     return current, former_name_entries(sub)
 
 
+def _own_number(session, name: str, cik: str) -> bool:
+    """Whether the CIK a filing gives for an estate is the estate's — not that
+    of the person who died, under which some go on filing
+    (`sec_filer.person_before_estate`, findings item 341). A CIK keys one node:
+    with his, the estate stood under Warren Buffett's own id, `sec:0000315090`,
+    a company and a person that claims and by-id reads could not tell apart.
+    EDGAR not answering counts as "not its own": an estate without its number
+    learns it on the next scrape, two parties under one id stay so."""
+    from app.scraper.sec_filer import person_before_estate
+    if session.run("MATCH (p:Person {sec_cik: $cik}) RETURN p.id AS id LIMIT 1", cik=cik).single():
+        return False
+    try:
+        return person_before_estate(cik, name) is None
+    except Exception as exc:  # noqa: BLE001 — written by its name, without the number
+        log.warning("EDGAR's record of CIK %s, which %r files under, unavailable: %s", cik, name, exc)
+        return False
+
+
 def _upsert_entity_by_name(name: str, entity_type: str = "company",
                             cik: str | None = None,
                             source_id: str | None = None,
@@ -1137,6 +1155,8 @@ def _upsert_entity_by_name(name: str, entity_type: str = "company",
     name_norm = normalize_entity_name(name)
     cik = normalize_cik(cik)                   # the 10-digit form, as every CIK is stored and looked up
     with db.get_session() as session:
+        if cik and is_estate_name(name) and not _own_number(session, name, cik):
+            cik = former_names = None              # both are the dead person's
         # the hard ids first, then the name: an LEI the filer states (or its
         # filings confirm, `sec_lei`) finds the GLEIF node whatever its name
         # or country says — without it the write minted a twin of that node

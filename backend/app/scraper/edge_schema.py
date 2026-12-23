@@ -279,6 +279,11 @@ READ_FIELD, READ_TABLE, READ_FORM = "field", "table", "form"
 READ_LAYOUT, READ_PROSE, READ_NARRATIVE = "layout", "prose", "narrative"
 READ_GRADES: tuple = (READ_FIELD, READ_TABLE, READ_FORM, READ_LAYOUT, READ_PROSE, READ_NARRATIVE)
 
+#: `until_reason` of a dead person's holding: their estate reports it now, under
+#: the number that was theirs. The reader says so (`sec_13dg.fetch_ownership_filings`),
+#: the writer ends it (`sec_writer.close_passed_to_estate`, findings item 341).
+PASSED_TO_ESTATE = "passed_to_estate"
+
 
 def read_rank(grade: str | None) -> int:
     """Higher is better; an unset grade ranks below every real one — an edge
