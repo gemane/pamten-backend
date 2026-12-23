@@ -29,7 +29,11 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       "EMBRAER S.A." turned around as 'LAST FIRST' lost its suffix and became a Person),
       treat a code that allows both (13D/G `HC`) as unknown rather than as a company, and
       when a CIK already sits on a Person never mint an Entity with it, or the reverse —
-      `sec:0001228922` was both (findings item 21, 2026-10-31).
+      `sec:0001228922` was both (findings item 21, 2026-10-31). **And a type code the filer
+      ticks is a statement, not a fact:** two filings of one man, six days apart, gave two
+      codes, and he was both again (findings item 341). Where the source keeps a record of its
+      own — EDGAR writes a person surname first — let it speak before the box does, and have a
+      check look for one id on two vertex types: nothing else shows it.
 
 - [ ] **Node ids are slug-safe: no slashes, ever.** Ids travel as URL path parameters and
       the ASGI server percent-decodes the path *before* routing, so an id containing `/`
