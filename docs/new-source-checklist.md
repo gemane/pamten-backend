@@ -101,8 +101,9 @@ A wrong merge is much harder to undo than a missing one
       before writing onto it. → [Identity, ids and merging · Finding the node](lessons/identity.md#finding-the-node)
 - [ ] **When only a name proposes a pair, the source's own documents settle it**; a
       similarity score does not. Measure a matching rule at the size it will run at. → [Identity, ids and merging · When only a name proposes a pair](lessons/identity.md#when-only-a-name-proposes-a-pair)
-- [ ] **A new register of people brings namesakes no fact can join** — say where they wait;
-      never merge on name, company and role alone. → [Identity, ids and merging · People](lessons/identity.md#people)
+- [ ] **A new register of people brings namesakes no fact can join** — say where they wait. A
+      writer never finds a person by the name: it passes the company, and the one rule
+      (`app/same_person.py`) decides. → [Identity, ids and merging · People](lessons/identity.md#people)
 - [ ] **Use the existing writers**, run the scrape inside one `@_with_autodedup` scope,
       one edge per pair, never write past a merge, and re-key the survivor when a merge
       learns an id. → [Identity, ids and merging · Merging and writing](lessons/identity.md#merging-and-writing)

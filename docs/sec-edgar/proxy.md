@@ -436,7 +436,9 @@ registrant matches. Not cut: a place inside a name without a legal form, and a n
 The row is written on:
 
 1. one Entity of exactly that name or name key, else
-2. for a name with no legal form, one Person of exactly that full name, else
+2. for a name with no legal form, one Person of exactly that name whom the graph ties to the
+   issuer — a seat, a holding, a filing group's member; never a namesake from elsewhere
+   ([deduplication.md](../deduplication.md#one-rule-two-doors), findings item 276) — else
 3. an EDGAR registrant of exactly that name (`_browse_index` + `_exact_registrant`),
    written by its CIK.
 

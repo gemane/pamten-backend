@@ -126,7 +126,7 @@ def write_group_history(owned_id: str, name: str, cik: str, source_id: str,
             group = _group_of(statement, groups)
             if not group:
                 continue
-            write_older_group_statement(group["id"], statement, source_id, rosters=group["rosters"])
+            write_older_group_statement(group["id"], owned_id, statement, source_id, rosters=group["rosters"])
             group["rosters"].append(_roster(statement))
             group["chain"].update(statement.get("continues") or [])
             out["written"] += 1

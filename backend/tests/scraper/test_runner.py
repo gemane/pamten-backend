@@ -841,8 +841,8 @@ class TestUpsertPerson:
         ctx, session = _make_session_mock()   # all lookups miss
         with patch("app.scraper.runner.db.get_session", ctx):
             _upsert_person("Tim Cook", "US", "Apple CEO", "Q88")
-        # 2 sequential indexed lookups (wikidata_id/full_name) miss, then CREATE
-        assert session.run.call_count == 3
+        # the lookup by the item misses, then CREATE
+        assert session.run.call_count == 2
 
     def test_returns_existing_id_and_backfills_without_create(self):
         ctx, session = _make_session_mock(single_returns=[{"id": "person-uuid"}])
@@ -855,17 +855,15 @@ class TestUpsertPerson:
         assert "SET p.birth_date" in backfill_cypher
         assert "CREATE" not in backfill_cypher
 
-    def test_a_person_found_by_name_takes_the_item_id(self):
-        """findings item 67: the SEC wrote 'Sergey Brin' from a Form 4 before
-        Wikidata's officer arrived; the backfill filled his aliases and never
-        his QID (22 persons in the 2026-11-06 rebuild). Fill-only, like the rest."""
+    def test_a_namesake_is_not_taken(self):
+        """findings item 276: the item and nothing else. Whoever bears the name
+        already — a filer of the SEC's, a stranger of the UK register — is the
+        duplicate check's to judge; Wikidata's person gets an entry."""
         ctx, session = _make_session_mock(single_returns=[None, {"id": "sec:0001295032"}])
         with patch("app.scraper.runner.db.get_session", ctx):
             pid = _upsert_person("Sergey Brin", None, None, "Q92764", aliases=["Sergey Mikhailovich Brin"])
-        assert pid == "sec:0001295032"
-        backfill = session.run.call_args_list[2]
-        assert "p.wikidata_id  = COALESCE(p.wikidata_id, $wid)" in backfill.args[0]
-        assert backfill.kwargs["wid"] == "Q92764"
+        assert pid == "wd:Q92764"
+        assert [c.args[0].split()[0] for c in session.run.call_args_list] == ["MATCH", "CREATE"]
 
 
 class TestUpsertOwns:

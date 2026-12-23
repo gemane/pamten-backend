@@ -184,6 +184,16 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   Warren E. Buffett. Both are fixed: the section should be empty. The estate is a company node of its own without a CIK
   and holds 38.4 % of Berkshire since 2026-12-14; Buffett's own holding ends that day (`passed_to_estate`; the reason
   is in the snapshot's counts), and "Estate of William R. Berkley" is a company, no longer a person.
+- **The persons are joined by one rule** (findings item 276, since the first rebuild with `app/same_person.py`): a
+  writer knows a person by number or as its own source's entry at the same company, and the duplicate check joins the
+  rest. Expected: about 31 more person merges in the log than before (SEC and Wikidata entries of letter for letter the
+  same name at one company — Elon Musk, Sergey Brin), their node ids unchanged (`sec:`) — `MergeLog`, `MergeSnapshot`
+  and `MergedId` grow by as many; Carlos and Patrick Slim Domit
+  (América Móvil) and Paul S. Levy (Builders FirstSource) one entry each. Two entries where there was one: Andrew Gould
+  (Occidental / Saudi Aramco), Adebayo Ogunlesi (BlackRock / OpenAI), James G. Coulter (TPG's groups / Allogene, 2020)
+  and James Healy (Vera and Jade / Avere) — no company or fellow party in common, so they wait for a human or for a
+  filing that names them with both. Any other person who fell apart is a finding: list the persons whose id is new and
+  whose name another entry bears. The person counts and the review list move by these only.
 - **The table pass in two steps** (findings item 249, since the rebuild after 2026-12-16): step 7 opens with
   `table statements` (`write-table-statements`), whose lines are the "N statement holders written — 13D/G filed
   since its …" and "… filed before its …" ones and whose summary reads "Wrote N holders of 13D/G statements filed

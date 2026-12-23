@@ -734,7 +734,7 @@ def run_sec_formd(company: str, force: bool = False) -> dict:
             if mapper.has_entity_suffix(name) or not mapper.is_person_name(name):
                 corporate_skipped += 1
                 continue
-            person_id = graph_writer._upsert_person_by_name(name, source_id=source_id)
+            person_id = graph_writer._upsert_person_by_name(name, source_id=source_id, company_id=company_id)
             for role in person["roles"]:
                 sec_writer._upsert_role_sec(person_id, company_id, role, source_id,
                                  source_url=data["url"],

@@ -173,7 +173,7 @@ def run_scrape_open_corporates(company_name: str, country: str | None = None) ->
             continue
 
         if mapper.is_person_name(name):
-            person_id = graph_writer._upsert_person_by_name(name, source_id=source_id)
+            person_id = graph_writer._upsert_person_by_name(name, source_id=source_id, company_id=target_id)
             _upsert_role_oc(
                 person_id, target_id, role,
                 officer.get("start_date"), officer.get("end_date"),

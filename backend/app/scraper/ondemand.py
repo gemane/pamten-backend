@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from app.config import settings
-from app.scraper.graph_writer import _with_autodedup, mark_source_lost
+from app.scraper.graph_writer import _with_autodedup, join_written_persons, mark_source_lost
 from app.scraper.mapper import normalize_entity_name
 
 log = logging.getLogger(__name__)
@@ -200,6 +200,8 @@ def _run_instant_sources(query: str, decision: ScrapeDecision, country: str | No
     # and the SEC's seat-holders pass once more, for the officers a later source
     # wrote (findings item 67) — a run-log row of its own, reason `new_seats`
     sec = results.get("sec_edgar")
+    if seat_rerun_target(sec):
+        join_written_persons()             # an officer both sources wrote has been asked, as one of the two
     filer_id = seat_rerun_target(sec)      # the id the filer has NOW (item 67 b)
     if filer_id:
         try:

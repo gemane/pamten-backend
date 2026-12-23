@@ -68,10 +68,10 @@ class TestAPersonIsFindable:
         assert ("Person", "Larry Page") in _find("Lawrence")
 
     def test_aliases_arriving_later_are_folded_in(self, runner):
-        # First seen as a bare name from one source, enriched by the next: the
-        # derived column has to be recomputed, not blank-filled, or the alias is
-        # never searchable.
-        graph_writer._upsert_person_by_name("Larry Page", source_id=None)
+        # First written without them, enriched by the next scrape: the derived
+        # column has to be recomputed, not blank-filled, or the alias is never
+        # searchable.
+        runner._upsert_person(full_name="Larry Page", nationality="US", description="", wikidata_id="Q4934")
         assert _person("Larry Page")["search_text"] == "Larry Page"
 
         runner._upsert_person(full_name="Larry Page", nationality="US", description="",

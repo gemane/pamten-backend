@@ -18,6 +18,7 @@ from app.scraper.sec_insiders import holding_source
 from app.scraper import mapper
 from app.scraper import graph_writer
 from app.scraper import country_match
+from app import same_person
 from app import stake_history
 from app import industry
 from app.scraper import sec_writer
@@ -80,7 +81,7 @@ def _holder_of_found_cik(person_id: str, cik: str) -> str | None:
     if held == "Entity":
         return None
     if held == "Person":
-        return _find_person("", sec_cik=runner.normalize_cik(cik)) or person_id
+        return _person_with_cik(cik) or person_id
     return _stamp_found_cik(person_id, cik)
 
 
@@ -135,17 +136,28 @@ def _full(words: list[str]) -> list[str]:
     return [w for w in words if len(w) > 1]
 
 
-def _find_person(full_name: str, sec_cik: str | None = None) -> str | None:
-    """An existing Person by SEC CIK, else by exact name — no creation."""
+def _person_with_cik(sec_cik: str | None) -> str | None:
+    """The Person who carries this SEC CIK, or None."""
+    cik = runner.normalize_cik(sec_cik)
+    if not cik:
+        return None
     with runner.db.get_session() as session:
-        if sec_cik:
-            rows = list(session.run("MATCH (p:Person {sec_cik: $cik}) RETURN p.id AS id LIMIT 1",
-                                    cik=sec_cik))
-            if rows:
-                return rows[0]["id"]
-        rows = list(session.run("MATCH (p:Person {full_name: $name}) RETURN p.id AS id LIMIT 1",
-                                name=full_name))
+        rows = list(session.run("MATCH (p:Person {sec_cik: $cik}) RETURN p.id AS id LIMIT 1", cik=cik))
         return rows[0]["id"] if rows else None
+
+
+def _find_person(full_name: str, company_id: str, source_id: str, sec_cik: str | None = None) -> str | None:
+    """The person a filing about ``company_id`` names, if the graph has them: by
+    the SEC CIK, else the entry the SEC's filings already wrote under the name
+    there (`same_person.own_entry`) — no creation, and no namesake from
+    elsewhere (findings item 276)."""
+    found = _person_with_cik(sec_cik)
+    if found:
+        return found
+    with runner.db.get_session() as session:
+        own = same_person.own_entry(session, full_name, source_id=source_id, company_id=company_id,
+                                    sec_cik=runner.normalize_cik(sec_cik))
+        return own["id"] if own else None
 
 
 def _denominator_of(exec_rec: dict, data: dict) -> float | None:
@@ -483,9 +495,9 @@ def _group_carrying_newer(target_id: str, investor_name: str, filing: dict) -> t
     return sec_writer.newer_group_of(target_id, roster, filing.get("file_date"))
 
 
-def write_older_group_statement(group_id: str, filing: dict, source_id: str, scraped: list[dict] | None = None,
-                                rosters: list[list[str]] | None = None) -> None:
-    """The parties of an older statement of a group, as members of its day, and
+def write_older_group_statement(group_id: str, owned_id: str, filing: dict, source_id: str,
+                                scraped: list[dict] | None = None, rosters: list[list[str]] | None = None) -> None:
+    """The parties of an older statement of a group over ``owned_id``, as members of its day, and
     nothing else of it (findings item 339): the roster, the name and the holding
     are the newer statement's. A party the group has under another spelling is
     that member (`sec_writer.parties_the_group_has`) and keeps its name: a slip
@@ -504,7 +516,8 @@ def write_older_group_statement(group_id: str, filing: dict, source_id: str, scr
             node_id, label = member["id"], member["label"]
         elif _is_individual(name, party["stated"], party["cik"]):
             node_id, label = graph_writer._upsert_person_by_name(
-                name, source_id=source_id, sec_cik=party["cik"], name_basis=party["basis"]), "Person"
+                name, source_id=source_id, sec_cik=party["cik"], name_basis=party["basis"],
+                company_id=owned_id), "Person"
         else:
             # … never the number of a person: the filer put it on the wrong block
             cik = party["cik"] if _vertex_holding_cik(party["cik"]) != "Person" else None
@@ -533,7 +546,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
         # and this one's parties are the members they were on its day (item 339)
         older = _group_carrying_newer(target_id, investor_name, filing)
         if older:
-            write_older_group_statement(older[0], filing, source_id, scraped)
+            write_older_group_statement(older[0], target_id, filing, source_id, scraped)
             runner.log.info("SEC EDGAR: %r's %s of %s on %r is an older statement of its group, which carries "
                             "the one of %s — its parties written as members of that day, nothing else",
                             investor_name, filing.get("filing_type"), filing.get("file_date"), target_name, older[1])
@@ -548,7 +561,8 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
         if is_individual:
             investor_node_id = graph_writer._upsert_person_by_name(investor_name, source_id=source_id,
                                                       sec_cik=filing.get("investor_cik"),
-                                                      name_basis=filing.get("investor_name_basis"))
+                                                      name_basis=filing.get("investor_name_basis"),
+                                                      company_id=target_id)
             scraped.append({"type": "person", "name": investor_name, "role": "investor"})
         else:
             investor_node_id = graph_writer._upsert_entity_by_name(
@@ -596,11 +610,17 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             sec_writer._upsert_group_membership(investor_node_id, group_id,
                                      "Person" if is_individual else "Entity", source_id, day)
             joined = {investor_node_id}
+            # a person two blocks of the cover name, himself and as a trustee, is one
+            # party; the group holds the company only once all are written, so the
+            # writer cannot meet him there yet
+            named = {investor_name.casefold(): investor_node_id} if is_individual else {}
             for m in members:
                 m_individual = m["individual"]
                 if m_individual:
-                    mid = graph_writer._upsert_person_by_name(m["name"], source_id=source_id,
-                                                sec_cik=m.get("cik"))
+                    mid = None if m.get("cik") else named.get(m["name"].casefold())
+                    mid = mid or graph_writer._upsert_person_by_name(m["name"], source_id=source_id,
+                                                                     sec_cik=m.get("cik"), company_id=target_id)
+                    named[m["name"].casefold()] = mid
                     scraped.append({"type": "person", "name": m["name"], "role": "group member"})
                 else:
                     mid = graph_writer._upsert_entity_by_name(name=m["name"], entity_type="company",
@@ -906,7 +926,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             # the old database with a closed seat and absent from the new one.
             if not exec_rec.get("until"):
                 continue
-            person_id = _find_person(name, sec_cik=exec_rec.get("person_cik"))
+            person_id = _find_person(name, target_id, source_id, sec_cik=exec_rec.get("person_cik"))
             closed = sec_writer._close_role_sec(person_id, target_id, exec_rec["until"], role=role,
                                      source_id=source_id,
                                      source_url=exec_rec.get("source_url"),
@@ -916,7 +936,8 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             if not closed:
                 person_id = person_id or graph_writer._upsert_person_by_name(name, source_id=source_id,
                                                                 sec_cik=exec_rec.get("person_cik"),
-                                                                name_basis=exec_rec.get("name_basis"))
+                                                                name_basis=exec_rec.get("name_basis"),
+                                                                company_id=target_id)
                 sec_writer._upsert_role_sec(person_id, target_id, role, source_id,
                                  source_url=exec_rec.get("source_url"),
                                  source_date=exec_rec.get("source_date"),
@@ -930,7 +951,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
 
         person_id = graph_writer._upsert_person_by_name(name, source_id=source_id,
                                            sec_cik=exec_rec.get("person_cik"),
-                                           name_basis=exec_rec.get("name_basis"))
+                                           name_basis=exec_rec.get("name_basis"), company_id=target_id)
         sec_writer._upsert_role_sec(person_id, target_id, role, source_id,
                          source_url=exec_rec.get("source_url"),
                          source_date=exec_rec.get("source_date"),
