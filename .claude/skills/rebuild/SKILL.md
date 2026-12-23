@@ -184,13 +184,6 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   Warren E. Buffett. Both are fixed: the section should be empty. The estate is a company node of its own without a CIK
   and holds 38.4 % of Berkshire since 2026-12-14; Buffett's own holding ends that day (`passed_to_estate`; the reason
   is in the snapshot's counts), and "Estate of William R. Berkley" is a company, no longer a person.
-- **The persons a filing proves** (findings item 276, step 7's `persons a filing proves`, `prove-persons`, after the
-  person dedup): two entries of one name at two companies are joined where a filing of one company gives the person a
-  post at the other; the step prints each with the filing and the sentence, and the last line "Joined N persons a
-  filing names with both companies (N pairs asked about, 0 lost to the network, 0 left for the next run)". Expected:
-  Nelson Peltz, Judith McKenna, Amin Nasser, Vishal Sikka, Lynn Elsenhans, and Andrew Gould and Adebayo Ogunlesi where
-  the one rule for person merges has left them apart. About 80 EDGAR requests. Read every sentence it prints: one that
-  does not say what it should is a finding. "lost to the network" above 0 means pairs nobody asked about.
 - **The table pass in two steps** (findings item 249, since the rebuild after 2026-12-16): step 7 opens with
   `table statements` (`write-table-statements`), whose lines are the "N statement holders written — 13D/G filed
   since its …" and "… filed before its …" ones and whose summary reads "Wrote N holders of 13D/G statements filed
@@ -200,6 +193,13 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   `7 close-absent-from-table`) — compare their sum. The securities bridge, now after the statements, should attach
   the ~20 issuers a dry run found on the 2026-12-16 graph (`~/.cache/findings-249/bridge-dry-1216.txt`); a dry run
   after the rebuild (`manage.py gleif-isin-bridge`, flags on) should find none of them left.
+- **The persons a filing proves** (findings item 276, step 7's `persons a filing proves`, `prove-persons`, after the
+  person dedup): two entries of one name at two companies are joined where a filing of one company gives the person a
+  post at the other; the step prints each with the filing and the sentence, and the last line "Joined N persons a
+  filing names with both companies (N pairs asked about, 0 lost to the network, 0 left for the next run)". Expected:
+  Nelson Peltz, Judith McKenna, Amin Nasser, Vishal Sikka, Lynn Elsenhans, and Andrew Gould and Adebayo Ogunlesi where
+  the one rule for person merges has left them apart. About 80 EDGAR requests. Read every sentence it prints: one that
+  does not say what it should is a finding. "lost to the network" above 0 means pairs nobody asked about.
 - **A percentage of another security** (findings item 239, since the rebuild after 2026-12-17): the SEC writer
   marks a holding whose class is one fund of an umbrella trust, preferred shares or debt (`security_kind`); the
   snapshot counts them (`owns_security_kind`: about 50 — preferred 30, fund_series 19, debt 1 on the 12-17 graph)
