@@ -128,17 +128,66 @@ def total_for_13f(detail: "SharesOutstanding | None", holding: dict) -> float | 
     while the position is usually in depositary receipts (`holding["receipt"]`):
     that one is divided by the receipts the shares make, at the ratio of the
     position's quarter, and by nothing when the issuer states no ratio or the
-    receipt is on its preferred share. TSMC's 13F holders of ADSs stood over
+    receipt is on its preferred share. Nothing divides a position that is no
+    share of the issuer (`holding["other_security"]`, findings item 340). TSMC's 13F holders of ADSs stood over
     25,932,524,521 shares, a fifth of their stake (findings item 179). A
     position in the share itself keeps the total, as a domestic issuer's does;
     never a 20-F cover's count (`unbundled_total`)."""
-    if detail is None:
+    if detail is None or holding.get("other_security"):
         return None
     if (detail.foreign or detail.underlying) and holding.get("receipt"):
         if _PREFERRED_TITLE.search(holding.get("share_class") or ""):
             return None
         return receipts_outstanding(detail, holding.get("period"))
     return unbundled_total(detail)
+
+
+def one_holding_per_filer(detail: "SharesOutstanding | None", positions: list[dict]) -> list[dict]:
+    """A filer's positions in one issuer as ONE holding each, in the order the
+    filers came (findings item 340).
+
+    The graph keeps one 13F holding per filer and issuer, and a filer reports a
+    position per share class. Written one after the other the last stood: of
+    Berkshire's 358 filers on dev 152 hold both classes, and Morgan Stanley was
+    shown with its 809 Class A shares ($604 M) of 27,493,279 ($14.3 bn) — which
+    class won was the order of the rows in the filing. The positions are
+    counted over the same number, the issuer's shares of all classes
+    (`total_for_13f`), so their counts add up; so do their market values; the
+    title names every class ("CL A, CL B NEW").
+
+    Not added up, because nothing divides them together:
+
+    - what is no share of the issuer (`other_security`: preferred stock, a
+      warrant), and a depositary share of a domestic issuer, which stands for
+      its preferred stock (Alphabet's "DEP SHS RP1/20 A") — left out beside a
+      position in the shares; a filer that holds nothing else keeps its largest;
+    - at a foreign issuer, a position in receipts and one in the share itself,
+      or in two receipt programmes (Petrobras's ADS on its common and the one
+      on its preferred share): the largest one is the holding."""
+    domestic = detail is not None and not (detail.foreign or detail.underlying)
+    by_filer: dict[str, list[dict]] = {}
+    for p in positions:
+        by_filer.setdefault(p["filer_cik"], []).append(p)
+    out = []
+    for held in by_filer.values():
+        shares = [p for p in held if not p.get("other_security") and not (domestic and p.get("receipt"))]
+        if not shares:
+            out.append(max(held, key=_size))
+            continue
+        plain = [p for p in shares if not p.get("receipt")]
+        apart = [[p] for p in shares if p.get("receipt")]
+        same = max([plain, *apart] if plain else apart, key=lambda ps: tuple(map(sum, zip(*map(_size, ps)))))
+        values = [p["value_usd"] for p in same if p.get("value_usd")]
+        titles = list(dict.fromkeys(p["share_class"] for p in same if p.get("share_class")))
+        out.append({**same[0], "shares": sum(p["shares"] for p in same),
+                    "value_usd": sum(values) if values else None,
+                    "share_class": ", ".join(titles) or None})
+    return out
+
+
+def _size(position: dict) -> tuple[float, float]:
+    """How large a 13F position is: its market value, then its count."""
+    return position.get("value_usd") or 0, position.get("shares") or 0
 
 
 #: The plain-tag series a share count is read from, the cover's first.

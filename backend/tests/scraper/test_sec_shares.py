@@ -879,3 +879,86 @@ class TestAStoppedSeriesYieldsToTheNewerCover:
              patch.object(sec_shares, "_newest_report") as newest:
             assert sec_shares.SharesOverTime("0002021880").at("2026-06-01").total == 1000.0
         assert not newest.called
+
+
+class TestOneHoldingPerFiler:
+    """Findings item 340: a filer reports a position per share class and the
+    graph keeps one holding per filer — the class written last stood. 152 of
+    Berkshire's 358 13F filers on dev were short by the other class."""
+
+    BRK = dict(total=1_404_286_070.0, as_of="2026-10-28", by_class={"A": 480_476.0, "B": 1_403_805_594.0})
+
+    def _detail(self, **kw):
+        from app.scraper import sec_shares
+        return sec_shares.SharesOutstanding(**{**self.BRK, **kw})
+
+    def _pos(self, title, shares, usd=None, cik="0000895421", **kw):
+        return {"filer_cik": cik, "filer_name": "MORGAN STANLEY", "share_class": title, "shares": shares,
+                "value_usd": usd, "period": "2026-09-30", "receipt": False, "other_security": False, **kw}
+
+    def _one(self, *positions, detail=None):
+        from app.scraper import sec_shares
+        got = sec_shares.one_holding_per_filer(detail if detail is not None else self._detail(), list(positions))
+        assert len(got) == 1
+        return got[0]["shares"], got[0]["value_usd"], got[0]["share_class"]
+
+    def test_the_classes_add_up_whichever_comes_last(self):
+        # Morgan Stanley's rows, as filed
+        a, b = self._pos("CL A", 809, 604_327_045), self._pos("CL B NEW", 27_492_470, 13_689_876_628)
+        assert self._one(b, a) == (27_493_279, 14_294_203_673, "CL B NEW, CL A")
+        assert self._one(a, b) == (27_493_279, 14_294_203_673, "CL A, CL B NEW")
+
+    def test_one_position_is_left_as_it_is(self):
+        from app.scraper import sec_shares
+        p = self._pos("CL A", 5, 3_700_000)
+        assert sec_shares.one_holding_per_filer(self._detail(), [p]) == [p]
+
+    def test_filers_stay_apart_and_in_order(self):
+        from app.scraper import sec_shares
+        got = sec_shares.one_holding_per_filer(self._detail(), [
+            self._pos("CL A", 1, cik="2"), self._pos("CL A", 2, cik="1"), self._pos("CL B", 10, cik="2")])
+        assert [(h["filer_cik"], h["shares"]) for h in got] == [("2", 11), ("1", 2)]
+
+    def test_a_missing_value_or_title_is_not_made_up(self):
+        assert self._one(self._pos("CL A", 1), self._pos(None, 2)) == (3, None, "CL A")
+        assert self._one(self._pos(None, 1, 7), self._pos(None, 2)) == (3, 7, None)
+
+    def test_preferred_stock_and_warrants_are_no_shares(self):
+        # a filer whose preferred position is worth more than its common one
+        com, pfd = self._pos("COM", 100, 5_000), self._pos("PERP PFD CNV A", 40, 48_000, other_security=True)
+        assert self._one(com, pfd) == (100, 5_000, "COM")
+        assert self._one(pfd, com) == (100, 5_000, "COM")
+
+    def test_a_filer_of_other_securities_alone_keeps_its_largest(self):
+        w = self._pos("*W EXP 08/03/202", 900, 10, other_security=True)
+        pfd = self._pos("PFD I", 40, 4_000, other_security=True)
+        assert self._one(w, pfd) == self._one(pfd, w) == (40, 4_000, "PFD I")
+
+    def test_a_domestic_issuers_depositary_share_is_its_preferred_stock(self):
+        # Alphabet's "DEP SHS RP1/20 A": a twentieth of a convertible preferred share
+        dep = self._pos("DEP SHS RP1/20 A", 50, 90_000, receipt=True)
+        assert self._one(dep, self._pos("CAP STK CL C", 10, 3_000), self._pos("CAP STK CL A", 20, 6_000)) \
+            == (30, 9_000, "CAP STK CL C, CAP STK CL A")
+
+    def test_a_foreign_issuers_receipts_and_shares_are_not_added(self):
+        tsm = self._detail(foreign=True, by_class={})
+        ads, com = self._pos("SPONSORED ADS", 10, 3_000, receipt=True), self._pos("COM", 20, 1_200)
+        assert self._one(ads, com, detail=tsm) == (10, 3_000, "SPONSORED ADS")
+        assert self._one(com, {**ads, "value_usd": 900}, detail=tsm) == (20, 1_200, "COM")
+
+    def test_two_receipt_programmes_are_not_added(self):
+        # Petrobras: ADSs on the common and on the preferred share
+        pbr = self._detail(foreign=True, by_class={})
+        assert self._one(self._pos("SP ADR NON VTG", 30, 400, receipt=True),
+                         self._pos("SPONSORED ADR", 20, 500, receipt=True), detail=pbr) == (20, 500, "SPONSORED ADR")
+
+    def test_an_issuer_without_a_count_adds_up_all_the_same(self):
+        # SpaceX before its 10-Q: counts without a percentage
+        from app.scraper import sec_shares
+        [h] = sec_shares.one_holding_per_filer(None, [self._pos("CLASS A", 3, 30), self._pos("CL B", 4, 40)])
+        assert (h["shares"], h["value_usd"]) == (7, 70)
+
+    def test_nothing_divides_what_is_no_share(self):
+        from app.scraper import sec_shares
+        assert sec_shares.total_for_13f(self._detail(), self._pos("PFD", 1, other_security=True)) is None
+        assert sec_shares.total_for_13f(self._detail(), self._pos("CL A", 1)) == 1_404_286_070.0

@@ -157,6 +157,17 @@ class TestClassesOfUnequalWeight:
         rows = [self._pos("Class A Common Stock", 38192307, None), self._pos("Class B Common Stock", 100, 5000)]
         assert cs.unequal_classes(rows) is False
 
+    def test_a_holding_of_both_classes_is_no_witness(self):
+        """Findings item 340: a 13F holding of both classes stands between
+        their prices — Morgan Stanley's at $520 a share. Read as Class A, 152
+        of them made Berkshire's classes look alike."""
+        both = [self._pos("CL A, CL B NEW", 27493279, 14294203673)] * 5
+        apart = [self._pos("CL A", 101, 75447505), self._pos("CL B NEW", 599, 298302)]
+        assert cs.unequal_classes([*both, *apart]) is True
+        assert cs.unequal_classes([*both, self._pos("CL B NEW", 100, 5)]) is False
+        # one class named twice is one class
+        assert cs.unequal_classes([self._pos("CL A, CLASS A", 101, 75447505), apart[1]]) is True
+
     def test_a_title_that_names_no_letter_is_no_class_of_its_own(self):
         assert cs.unequal_classes([self._pos("COM", 100, 50000), self._pos("CL B NEW", 100, 5)]) is False
 

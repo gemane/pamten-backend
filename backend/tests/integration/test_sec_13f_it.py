@@ -440,3 +440,43 @@ def test_a_foreign_issuers_receipt_position_is_divided_by_the_receipts(it_db):
     assert got["SPONSORED ADS"]["pct"] == pytest.approx(1.0, abs=0.001)      # not 0.2
     assert got["COM"]["so"] == 25_932_524_521.0
     assert got["COM"]["pct"] == pytest.approx(1.0, abs=0.001)
+
+
+def _two_classes(it_db, *order):
+    rows = {"A": {"filer_cik": "895421", "filer_name": "MORGAN STANLEY", "shares": 809, "value_usd": 604327045,
+                  "share_class": "CL A", "period": "2026-09-30", "source_url": "https://www.sec.gov/ms"},
+            "B": {"filer_cik": "895421", "filer_name": "MORGAN STANLEY", "shares": 1_110_000_000, "value_usd": 13689876628,
+                  "share_class": "CL B NEW", "period": "2026-09-30", "source_url": "https://www.sec.gov/ms"}}
+    return {**HOLDERS, "period": "2026-09-30", "holders": [rows[k] for k in order]}
+
+
+def test_a_filer_of_two_classes_is_one_holding_of_both(it_db):
+    """Findings item 340: Morgan Stanley's 27.5 M Berkshire shares stood as the
+    809 of Class A — the row its filing lists last."""
+    _company(it_db, cusip="84615Q103")
+    res, _, _ = _run(it_db, holders=_two_classes(it_db, "B", "A"))
+    [edge] = _edges(it_db)
+    assert (edge["shares"], edge["value_usd"], edge["share_class"]) == (1_110_000_809, 14294203673, "CL B NEW, CL A")
+    assert edge["stake_percent"] == pytest.approx(100 * 1_110_000_809 / 13_100_000_000, abs=1e-3)
+    assert res["total"] == 1, "one holding, not one per class"
+
+
+def test_reading_a_quarter_twice_writes_no_history(it_db):
+    """The classes used to be written one after the other: each reading left
+    8.4752 → 0.0001 → 8.4752 in the holding's history, all of one day."""
+    _company(it_db, cusip="84615Q103")
+    _run(it_db, holders=_two_classes(it_db, "B", "A"))
+    _run(it_db, holders=_two_classes(it_db, "A", "B"), force=True)
+    assert it_db.run_sql("SELECT FROM StakeHistory") == []
+
+
+def test_two_filers_on_one_node_state_the_last_number_once(it_db):
+    """`one_statement_per_run`: two filer numbers that lead to one node are one
+    claim, and a second reading of the same quarter changes nothing."""
+    _company(it_db, cusip="84615Q103")
+    data = _two_classes(it_db, "B")
+    data["holders"] = [data["holders"][0], {**data["holders"][0], "shares": 5_000, "filer_cik": "0000895421"}]
+    _run(it_db, holders=data)
+    _run(it_db, holders=data, force=True)
+    assert [e["shares"] for e in _edges(it_db)] == [5_000]
+    assert it_db.run_sql("SELECT FROM StakeHistory") == []

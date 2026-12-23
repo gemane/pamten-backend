@@ -13,6 +13,7 @@ import functools
 import re
 from datetime import datetime, timezone
 
+from app import stake_history
 from app.scraper import runner, runner_sec
 from app.scraper import graph_writer
 from app.scraper import edge_schema
@@ -836,7 +837,9 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                           - datetime.fromisoformat(last_run)).days
             window_days = min(window_days, days_since + 7)
 
-    with record_run("sec-13f", company) as run:
+    # One statement per claim per run (`app.stake_history`): two filers' numbers
+    # can lead to one node, and a flap between them is no change of the holding.
+    with record_run("sec-13f", company) as run, stake_history.one_statement_per_run():
         run["entity_id"] = company_id
         source_id = runner._ensure_source(runner.SEC_EDGAR_SOURCE_NAME, runner.SEC_EDGAR_SOURCE_URL,
                                    runner.SEC_EDGAR_CREDIBILITY)
@@ -913,8 +916,9 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                     "searches_failed": data.get("searches_failed", 0) + second.get("searches_failed", 0),
                     "passes": 2}
 
+        # One holding per filer, all its share classes together (findings item 340)
         written = 0
-        for h in holders:
+        for h in sec_shares.one_holding_per_filer(detail, holders):
             filer_id = graph_writer._upsert_entity_by_name(
                 name=h["filer_name"], entity_type="company",
                 cik=h["filer_cik"], source_id=source_id)

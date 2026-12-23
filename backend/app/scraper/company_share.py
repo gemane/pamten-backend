@@ -135,10 +135,14 @@ def company_percent(shares: float | None, filed_percent: float | None, filed_tot
 def unequal_classes(holdings: list[dict]) -> bool:
     """Do the issuer's classes trade at different prices (`PRICE_GAP`)? From
     the holdings that state a count AND its market value — 13F positions —
-    by the class their title names: the median price per class, compared."""
+    by the class their title names: the median price per class, compared. A
+    13F holding of several classes ("CL A, CL B NEW", findings item 340) has a
+    price between theirs and is no witness."""
     prices: dict[str, list[float]] = {}
     for h in holdings:
         letter = class_letter(h.get("share_class"))
+        if len({g.upper() for m in _LETTER.findall(h.get("share_class") or "") for g in m if g}) > 1:
+            continue
         if letter and h.get("shares") and h.get("value_usd") and h["shares"] > 0 and h["value_usd"] > 0:
             prices.setdefault(letter, []).append(h["value_usd"] / h["shares"])
     mid = [sorted(v)[len(v) // 2] for v in prices.values()]
