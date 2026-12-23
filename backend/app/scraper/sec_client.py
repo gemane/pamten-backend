@@ -96,7 +96,7 @@ _RETRY_AFTER_CAP = 30.0
 
 
 def _asked_again(url: str, status: int) -> bool:
-    """Whether an answer of ``status`` gets the one retry.
+    """Whether an answer of ``status`` is asked for again (how often: `_waits`).
 
     "Slow down" (429) and "not now" (503) from anywhere — and every 5xx of the
     full-text index (findings item 331). That index is a gateway in front of a
@@ -108,6 +108,25 @@ def _asked_again(url: str, status: int) -> bool:
     seconds later. A 500 from the archive or the filer records stays unretried:
     none was ever seen to pass."""
     return status in _RETRY_STATUSES or (url == SEARCH_URL and 500 <= status < 600)
+
+
+#: The pauses before each asking again, where the answer sends no `Retry-After`.
+_RETRY_WAITS = (2.0,)
+#: The full-text index's own 5xx is asked again up to three times (findings item
+#: 344). In the 13F phase of the rebuild of 2026-12-22b 33 of about 160 searches
+#: got one, and of those 33 seven got another on the retry: one in five either
+#: way, so an asking knows nothing of the one before. A run of eighty searches
+#: with one retry each is complete once in some 25 runs — Berkshire's was
+#: `partial` twice that night — and with three retries nine times in ten.
+_INDEX_WAITS = (2.0, 5.0, 10.0)
+
+
+def _waits(url: str, status: int) -> tuple[float, ...]:
+    """How often, and after which pauses, an answer of ``status`` is asked for
+    again; empty when it is not (`_asked_again`)."""
+    if not _asked_again(url, status):
+        return ()
+    return _INDEX_WAITS if url == SEARCH_URL and status >= 500 else _RETRY_WAITS
 
 # A request sec.gov leaves hanging, or a connection it drops, gets the same one
 # retry (findings item 38). Measured 2026-11-02: 4 of 120 plain archive GETs hung
@@ -223,16 +242,19 @@ def _response(url: str, params: dict | None) -> httpx.Response:
             time.sleep(REQUEST_DELAY)
             r = _get_client().get(url, params=params)
         else:
-            if _asked_again(url, r.status_code):
+            waits = _waits(url, r.status_code)
+            for n, pause in enumerate(waits, 1):
                 try:
-                    wait = min(float(r.headers.get("Retry-After", 2)), _RETRY_AFTER_CAP)
+                    wait = min(float(r.headers.get("Retry-After", pause)), _RETRY_AFTER_CAP)
                 except ValueError:        # a date-formatted Retry-After — just pause briefly
-                    wait = 2.0
-                log.warning("SEC EDGAR: HTTP %d on %s, retrying once after %.0f s",
-                            r.status_code, url, wait)
+                    wait = pause
+                log.warning("SEC EDGAR: HTTP %d on %s, retrying %s after %.0f s", r.status_code, url,
+                            "once" if len(waits) == 1 else f"({n} of {len(waits)})", wait)
                 retried = True
                 time.sleep(wait)
                 r = _get_client().get(url, params=params)
+                if not _asked_again(url, r.status_code):
+                    break
         r.raise_for_status()
     except httpx.HTTPError as exc:
         _request_lost(url, params, exc, retried)
