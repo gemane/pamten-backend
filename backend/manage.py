@@ -1840,7 +1840,7 @@ def cmd_sec_13f(args):
     if result["status"] == "needs_sec_scrape":
         print(result["detail"])
         raise SystemExit(1)
-    if result["status"] != "ok":
+    if result["status"] not in ("ok", "partial"):
         print(f"No entity in the graph matches {args.company!r} — "
               f"sec-13f enriches, it does not discover.")
         raise SystemExit(1)
@@ -1851,6 +1851,12 @@ def cmd_sec_13f(args):
           f"on EDGAR — raise --limit for more of a widely-held issuer.")
     print("Percentages computed against shares outstanding: "
           + (f"{out:,.0f}" if out else "UNKNOWN (no XBRL) — counts only, no percentages."))
+    if result["status"] == "partial":
+        # what was read is written; the quarter is not marked as read (findings
+        # items 331, 343), so the same command reads again without --force
+        print(f"PARTIAL: {result['searches_failed']} search(es) of EDGAR's full-text index were not answered, "
+              f"so holders may be missing. Run the command again.")
+        raise SystemExit(1)
 
 
 def _args_sec_13f(subparsers):
