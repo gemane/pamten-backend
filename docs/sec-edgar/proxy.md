@@ -417,7 +417,23 @@ figure — so the table read as none.
 The holder must be named strictly, since proxies name loosely ("MUFG", "Vanguard",
 "GAMCO Investors, Inc. One Corporate Center Rye, NY"). The address, footnote marks and
 "Entities affiliated with" are cut, "A/B" is two names ("Warren E. Buffett/Berkshire
-Hathaway Inc."), and then the row is written on:
+Hathaway Inc."), and then the row is written on the first match below.
+
+An address is cut from its first digit, and (`_without_address`, findings item 338) where it
+begins with none:
+
+- a house number written as a word, up to a place word or a ZIP code: "MetLife Investment
+  Management, LLC One MetLife Way Whippany, NJ 07981", "KLR, LLC Two Alhambra Plaza Suite";
+- a building's name behind the LAST legal form of the text: "State Street Corporation State
+  Street Financial Center" (six issuers), "Dimensional Fund Advisors LP Palisades West, Building
+  One". A text that goes on with a second holder stays whole ("State Street Corporation State
+  Street Global Advisors Trust Company"), and so does "Trust Company of the West".
+
+In 944 proxies 32 rows of 5 % or more, in 30 of them, kept such an address: names no node and no
+registrant matches. Not cut: a place inside a name without a legal form, and a name set in capitals only
+("BANK OF NEW YORK MELLON ONE WALL STREET", registered funds, whose tables are not written).
+
+The row is written on:
 
 1. one Entity of exactly that name or name key, else
 2. for a name with no legal form, one Person of exactly that full name, else

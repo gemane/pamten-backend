@@ -120,6 +120,11 @@ a file to point at.
       so a person named with a postal address was a "group" and never written (findings
       item 152, eight holders). When a pattern is reused for a decision, read what else it
       matches.
+      And a cut that hangs on ONE sign misses every value without it: the address was cut at
+      its first digit, so "One MetLife Way" and "State Street Financial Center" stayed on the
+      holders in 30 tables (findings item 338). A cut by words needs a counter-example per
+      word before the replay: the 944 proxies hold no "Trust Company of the West", which the
+      first version would have cut to "Trust Company".
       And the replay compares EVERYTHING the reader returns, not only what the writer
       uses today: that replay looked at the rows of 5 % and more, so a rule that refused
       every percent header stating a figure ("Percentage (* Less than 1%)") passed — the
