@@ -380,7 +380,8 @@ def _party_words(name: str | None) -> str:
 def parties_the_group_has(group_id: str, parties: list[tuple[str, str | None]],
                           rosters: list[list[str]] | None = None) -> list[dict | None]:
     """For each (name, CIK) an older statement of a group gives, the member of
-    the group it is — {id, label} — or None: a party the group has never had.
+    the group it is — {id, label, cik: the number the node carries} — or None: a
+    party the group has never had.
 
     Looked for here first, and not by the graph-wide lookup alone, because one
     party is written two ways: Lexicon's "Mr. Raymond Debbane" is Raymond
@@ -435,7 +436,7 @@ def parties_the_group_has(group_id: str, parties: list[tuple[str, str | None]],
             fits = {r["id"]: r for r in rows if r["id"] not in taken and test(name or "", cik, r)}
             if len(fits) == 1:
                 [member] = fits.values()
-                found[i] = {"id": member["id"], "label": label_or_entity(member["label"])}
+                found[i] = {"id": member["id"], "label": label_or_entity(member["label"]), "cik": member["cik"]}
                 taken.add(member["id"])
     return found
 

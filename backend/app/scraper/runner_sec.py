@@ -483,13 +483,52 @@ def _group_carrying_newer(target_id: str, investor_name: str, filing: dict) -> t
     return sec_writer.newer_group_of(target_id, roster, filing.get("file_date"))
 
 
+def _learn_stated_number(member: dict, name: str, cik: str) -> str:
+    """A party that stands without a CIK takes the one an older statement of its
+    group states beside its name; returns the node's id, the keyed one when it
+    learned it. The newest statement may tick "no CIK" for everybody — Trian's
+    of October 2026 on Wendy's, by another filing agent — where the two before
+    it give each party its number (findings item 276: eleven people on dev, and
+    Nelson Peltz one of them).
+
+    Filers slip with the number, not with the name (`sec_writer.parties_the_group_has`),
+    so EDGAR is asked whose it is, and the record has to bear the party's name:
+    a person's words in any order, a company's whole legal name. Of the 21
+    numbers such statements give on dev twelve are right, eight are somebody
+    else's — EchoStar's trusts each with an earlier one's, the family's LLCs at
+    W. R. Berkley with the father's own, SoftBank's SB Northstar LP with its
+    general partner's — and one is no number of EDGAR's at all. Nor is it taken from a node that carries it already: that is
+    another party, or a twin the duplicate check meets by the name. A record
+    lost to the network counts as a request lost, and the statement is read
+    again (`group_history`)."""
+    cik = runner.normalize_cik(cik)
+    if not cik or _vertex_holding_cik(cik):
+        return member["id"]
+    from app.scraper.sec_ex21 import legal_name_key
+    from app.scraper.sec_filer import fetch_filer_name
+    record, person = fetch_filer_name(cik), member["label"] == "Person"
+    theirs = bool(record) and (
+        sec_13dg_text._same_person(sec_13dg_text._person_words(name), sec_13dg_text._person_words(record)) if person
+        else legal_name_key(name) == legal_name_key(record))
+    if not theirs:
+        runner.log.info("SEC EDGAR: an older statement gives %r the CIK %s, which is %s — not taken",
+                        name, cik, f"{record!r} at EDGAR" if record else "nobody's EDGAR answered for")
+        return member["id"]
+    with runner.db.get_session() as session:
+        if person:
+            return graph_writer._record_touched(graph_writer._stamp_person_cik(session, member["id"], cik))
+        session.run("MATCH (e:Entity {id: $id}) SET e.sec_cik = $cik", id=member["id"], cik=cik)
+        return graph_writer._record_touched_entity(graph_writer.key_on_learning(session, "Entity", member["id"]))
+
+
 def write_older_group_statement(group_id: str, filing: dict, source_id: str, scraped: list[dict] | None = None,
                                 rosters: list[list[str]] | None = None) -> None:
     """The parties of an older statement of a group, as members of its day, and
     nothing else of it (findings item 339): the roster, the name and the holding
     are the newer statement's. A party the group has under another spelling is
     that member (`sec_writer.parties_the_group_has`) and keeps its name: a slip
-    in an old signature ("s/ Samuel H. Altman") is no better one. One it never had is
+    in an old signature ("s/ Samuel H. Altman") is no better one. Its number it
+    takes when it has none (`_learn_stated_number`). One the group never had is
     written like any filer or member — a company the statement gives no CIK for
     takes the one of the registrant of exactly its name (item 280)."""
     day = filing.get("file_date")
@@ -502,6 +541,8 @@ def write_older_group_statement(group_id: str, filing: dict, source_id: str, scr
         name = party["name"]
         if member:
             node_id, label = member["id"], member["label"]
+            if party["cik"] and not member["cik"]:
+                node_id = _learn_stated_number(member, name, party["cik"])
         elif _is_individual(name, party["stated"], party["cik"]):
             node_id, label = graph_writer._upsert_person_by_name(
                 name, source_id=source_id, sec_cik=party["cik"], name_basis=party["basis"]), "Person"
