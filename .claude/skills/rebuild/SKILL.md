@@ -128,6 +128,11 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   "! the 13F run for … is partial" under the edges when the second reading lost searches too — then its
   holders gone are the network, not the sample's churn, and do not compare. On 2026-12-22 Berkshire lost 97
   holders to fifteen HTTP 500s and the line said ok: `grep -c "13F search.*failed" <kit>/rebuild.log`.
+- A 13F filer's share classes are ONE holding (findings item 340, since the rebuild after 2026-12-23): phase E's
+  `total` counts filers, not positions (Berkshire: about 360 where it was 514), a holder of both classes carries
+  `share_class` "CL B NEW, CL A" with both counts and values (Morgan Stanley 27,493,279 shares, $14.3 bn, where 809
+  stood), and the diff shows no "!" for a Berkshire history row of 2026-09-30 there twice. `mark-company-shares` must
+  still call Berkshire's classes "of unequal weight".
 - Single requests lost to the network (findings item 45): `grep -c "request lost" <kit>/rebuild.log`,
   and the per-target `lost N` in the replay lines; a target whose count dropped next to a
   `lost N` is the network, not the code — say so in the verify.

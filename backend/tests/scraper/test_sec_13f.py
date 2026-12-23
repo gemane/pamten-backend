@@ -833,3 +833,57 @@ class TestReceiptPositions:
         from app.scraper.sec_13f import _RECEIPT_TITLE
         assert bool(_RECEIPT_TITLE.search(title)) is receipt
 
+
+
+class TestOtherSecurities:
+    """Findings item 340: preferred stock and warrants bear the issuer's name,
+    so the name match takes them for its shares. The titles are the ones 45
+    large filers wrote in their tables of 2026-09-30."""
+
+    WFC = "WELLS FARGO CO"
+
+    @pytest.mark.parametrize("title", [
+        "PERP PFD CNV A", "PREF CONV", "PRF", "Preferred", "9.250% FXD PFD I", "SERIES A PERP PF",
+        "SER A MAND CNV", "6.25 CON SER D", "CONV", "*W EXP 08/03/202", "WT", "WTS", "WARR", "Warrant", "RIGHTS"])
+    def test_no_share(self, title):
+        from app.scraper.sec_13f import names_other_security
+        assert names_other_security(title) is True
+
+    @pytest.mark.parametrize("title", [
+        "COM", "CL A", "CL B NEW", "CAP STK CL C", "COM UT LTD PTN", "COM SER C", "SER A GCI GROUP", "CMN", "Equity",
+        "SPONSORED ADS", "SHS", "ORD", "CL B CONV", "UNIT", "WTW COM", "", None])
+    def test_a_share_or_not_told(self, title):
+        from app.scraper.sec_13f import names_other_security
+        assert names_other_security(title) is False
+
+    def _holders(self, tables: dict):
+        hits, docs = [], {}
+        for i, (cik, rows) in enumerate(tables.items()):
+            acc = f"000{cik}-26-00000{i}"
+            d = f"{cik}/{acc.replace('-', '')}"
+            hits.append(_fts_hit(acc, cik, f"Filer {cik}", "2026-11-10"))
+            docs[f"{d}/index"] = ["infotable.xml"]
+            docs[f"{d}/infotable.xml"] = _table(*((self.WFC, *r) for r in rows))
+        g, t = _serve_13f(hits, docs)
+        with g, t:
+            out = fetch_13f_holders(self.WFC, known_names=[self.WFC], cusips=["949746101"])
+        return {(h["filer_cik"], h["shares"]): h["other_security"] for h in out["holders"]}
+
+    def test_the_cusip_tells_a_row_titled_cmn(self):
+        got = self._holders({"1111111": [("COM", "949746101", 10), ("PERP PFD CNV A", "949746804", 1)],
+                             "2222222": [("PREF CONV", "949746804", 2)],
+                             "3333333": [("CMN", "949746804", 3)]})
+        assert got == {("1111111", 10): False, ("1111111", 1): True, ("2222222", 2): True, ("3333333", 3): True}
+
+    def test_one_filers_slip_does_not_take_the_common_stock_away(self):
+        got = self._holders({"1111111": [("PFD", "949746101", 10)], "2222222": [("COM", "949746101", 20)],
+                             "3333333": [("COM", "949746101", 30)]})
+        assert set(got.values()) == {False}
+
+    def test_a_tie_stays_a_share(self):
+        got = self._holders({"1111111": [("PFD", "949746101", 10)], "2222222": [("COM", "949746101", 20)]})
+        assert set(got.values()) == {False}
+
+    def test_without_a_cusip_the_own_title_decides(self):
+        got = self._holders({"1111111": [("PFD", "N/A", 10)], "2222222": [("COM", "N/A", 20)]})
+        assert got == {("1111111", 10): True, ("2222222", 20): False}

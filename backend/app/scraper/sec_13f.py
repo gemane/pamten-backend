@@ -348,6 +348,25 @@ def _valid_cusip(raw: str | None) -> str | None:
 _RECEIPT_TITLE = re.compile(r"\b(?:ADS|ADR|GDS|GDR)S?\b|\bSPON|DEPOSIT[AO]R|\bDEP\.?\s+(?:SH|RC|REC)", re.I)
 
 
+#: A `titleOfClass` that names something else than the issuer's shares:
+#: preferred stock ("PERP PFD CNV A", "PREF CONV", "PRF"), warrants ("*W EXP
+#: 08/03/202", "WTS", "WARR"), rights. All carry the issuer's name, so the
+#: name match takes them for its shares (findings item 340).
+_OTHER_SECURITY = re.compile(r"\bpfd\b|\bprf\b|\bpref\b|prefer|\bwarr|\bwts?\b|\*w\b|\brights?\b|\brts\b", re.I)
+#: … and the wordings that name a convertible or perpetual preferred issue
+#: ("SERIES A PERP PF", "SER A MAND CNV", "6.25 CON SER D", "CONV") only where
+#: nothing in the title names a share.
+_CONVERTIBLE = re.compile(r"\bperp\b|\bcnv\b|\bconv\b|\bcon\s+ser\b", re.I)
+_SHARE_TITLE = re.compile(r"\bcom\b|common|\bcl\b|\bclass\b|\bord\b|ordinary|\bcmn\b", re.I)
+
+
+def names_other_security(title: str | None) -> bool:
+    """Does a 13F row's title name preferred stock, a warrant or a right
+    rather than a share of the issuer?"""
+    t = title or ""
+    return bool(_OTHER_SECURITY.search(t) or (_CONVERTIBLE.search(t) and not _SHARE_TITLE.search(t)))
+
+
 def _13f_rows(info_xml: str) -> list[dict]:
     """The information table as dicts; share rows only (PRN = debt principal)."""
     try:
@@ -429,8 +448,11 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
 
     A filer may hold the issuer in several rows (share classes, lending
     programs): rows aggregate per (filer, share class), shares and value
-    summed. Values are dollars (the SEC dropped the report-in-thousands rule in
-    2023). Percentages are deliberately NOT computed here — the caller divides
+    summed — several positions per filer, which the caller makes one holding of
+    (`sec_shares.one_holding_per_filer`). Each position says whether it is in
+    depositary receipts (`receipt`) and whether it is no share of the issuer
+    but preferred stock, a warrant or a right (`other_security`). Values are
+    dollars (the SEC dropped the report-in-thousands rule in 2023). Percentages are deliberately NOT computed here — the caller divides
     shares by shares outstanding, so every percent in the graph is arithmetic
     on counts rather than a transcribed number.
     """
@@ -469,6 +491,7 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
     cusip_counts: dict[str, int] = {}
     cusip_filers: dict[str, set] = {}
     receipt_cusips: set[str] = set()
+    other_titles: dict[str, list[int]] = {}       # cusip → [rows titled as another security, rows]
     for f in filings:
         info, primary = _13f_documents(f["filer_cik"], f["accession"])
         if not info:
@@ -498,6 +521,9 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
                 cusip_filers.setdefault(row["cusip"], set()).add(f["filer_cik"])
                 if _RECEIPT_TITLE.search(row["class"] or ""):
                     receipt_cusips.add(row["cusip"])
+                said = other_titles.setdefault(row["cusip"], [0, 0])
+                said[0] += names_other_security(row["class"])
+                said[1] += 1
             agg = by_class.setdefault(row["class"] or "", {"shares": 0, "value": 0, "cusips": set()})
             agg["shares"] += row["shares"] or 0
             agg["value"] += row["value"] or 0
@@ -522,8 +548,16 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
     # the ADS (874039100, five shares each) and, one of them, the Taiwan share
     # itself (Y84629107, "COM") — so it is told per position, by the CUSIP any
     # filer titles as a receipt, else by the position's own title.
+    # Likewise which are no shares of the issuer at all (findings item 340):
+    # Wells Fargo's convertible preferred (949746804) is "PERP PFD CNV A" for 32
+    # of 36 filers and "CMN" for one. Here most of a CUSIP's rows decide — one
+    # filer's slip over the common stock's CUSIP must not take every holder's
+    # shares away — and the position's own title where it has no CUSIP.
+    other_cusips = {c for c, (other, rows) in other_titles.items() if other * 2 > rows}
     for h in holders:
-        h["receipt"] = bool(h.pop("_cusips") & receipt_cusips) or bool(_RECEIPT_TITLE.search(h["share_class"] or ""))
+        cs = h.pop("_cusips")
+        h["receipt"] = bool(cs & receipt_cusips) or bool(_RECEIPT_TITLE.search(h["share_class"] or ""))
+        h["other_security"] = cs <= other_cusips if cs else names_other_security(h["share_class"])
     # A cusip is believed only when INDEPENDENT filers corroborate it: three
     # distinct managers labelling the same security with the company's name.
     # One filer's typo (a mislabelled Zebra row) must not join the union —

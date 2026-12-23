@@ -299,6 +299,15 @@ parser. Anything that does not map is either a new property (document it) or noi
       69 %) never arrived (findings item 199). Test a change with the real table of its
       headline case, not a hand-made map of rows to holders.
 
+- [ ] **When a source gives several rows for what the graph keeps as ONE edge, decide what the
+      edge says of them; a loop that writes each row decides by the order of the rows.** A 13F
+      filer reports a position per share class, the runner wrote each to the one holding, and
+      the last stood: 152 of Berkshire's 358 filers were short by a class, Morgan Stanley by
+      $13.7 bn. Nothing failed — every row was "written", the run counted 514 edges where 361
+      existed — and only the flaps in the stake history showed it (findings item 340). Compare
+      the writes a run counts with the edges it leaves. Before adding rows up, ask what divides
+      them: preferred stock and warrants carry the issuer's name too.
+
 ## Corrections
 
 - [ ] **A correction asks where the wrong value came from before it removes it.** On a record
