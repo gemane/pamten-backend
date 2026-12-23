@@ -6,7 +6,7 @@ a file to point at.
 
 - [Switches and entry points](#switches-and-entry-points) — 9
 - [Run log and freshness](#run-log-and-freshness) — 4
-- [Order of passes](#order-of-passes) — 8
+- [Order of passes](#order-of-passes) — 9
 - [Finishing steps and commands](#finishing-steps-and-commands) — 5
 - [Re-runs](#re-runs) — 3
 - [Heals](#heals) — 1
@@ -196,6 +196,13 @@ a file to point at.
       count of "holders with a statement of their own" (item 157's 501 of 525)
       proves nothing until it says what those statements state: the rebuild found
       168 left, 145 of them with no statement on that issuer in EDGAR's index.
+
+- [ ] **Work split over two calls must hand on what the first one learned.** The table pass reads an
+      issuer's statements filed since its table, then the older ones. Within one call an exit ends
+      the older statement it is about; across the two it did not, and Mithril's 5.9 % of BlackSky
+      from 2023 stood as held today four months after the exit was filed (findings item 328). The
+      names of who left WERE handed on, but only to the step that writes table rows. When a loop is
+      cut in two, list the state it kept between rounds and pass each piece, or say why not.
 
 ## Finishing steps and commands
 

@@ -1634,9 +1634,10 @@ def _write_statements_around(owned_id: str, name: str, cik: str, filing: dict, t
     (since, older), as the two return them."""
     day = str(filing["date"])[:10]
     newer: list[dict] = []
+    left: list = []
     since = write_statements_since(owned_id, name, cik, min(day, table.get("as_of") or day),
-                                   source_id, submissions, as_filed=newer)
-    older = write_older_statements(owned_id, name, cik, filing, table, source_id, beside=newer)
+                                   source_id, submissions, as_filed=newer, left=left)
+    older = write_older_statements(owned_id, name, cik, filing, table, source_id, beside=newer, left_before=left)
     return since, older
 
 
@@ -2131,7 +2132,8 @@ def _statements_since(cik: str, day: str, submissions: dict | None) -> list[dict
 
 
 def write_statements_since(owned_id: str, name: str, cik: str, day: str, source_id: str,
-                           submissions: dict | None = None, as_filed: list | None = None) -> dict:
+                           submissions: dict | None = None, as_filed: list | None = None,
+                           left: list | None = None) -> dict:
     """Read and write the Schedule 13D/G statements filed on the issuer after
     `day`, as its own scrape would (`sec_13dg.fetch_ownership_filings`,
     `runner_sec._write_ownership_filings`) — for a company nobody scraped, whose
@@ -2144,12 +2146,13 @@ def write_statements_since(owned_id: str, name: str, cik: str, day: str, source_
     statement filed since. Returns {"written", "exited"} — the holders
     written, and the reporting persons of the statements that report no
     position. ``as_filed`` receives the holders as read, for
-    `write_older_statements` to restate its own beside (findings item 248)."""
+    `write_older_statements` to restate its own beside (findings item 248),
+    ``left`` the exits, for it to end what they end (item 328)."""
     from app.scraper import sec_13dg
     from app.scraper.runner_sec import _write_ownership_filings
     exits: list[str] = []
     filings = sec_13dg.fetch_ownership_filings(name, cik, entries=_statements_since(cik, day, submissions),
-                                                exits=exits, as_filed=as_filed)
+                                                exits=exits, as_filed=as_filed, left=left)
     _write_ownership_filings(owned_id, name, filings, source_id, [])
     return {"written": len(filings), "exited": list(dict.fromkeys(exits))}
 
@@ -2317,7 +2320,7 @@ def _older_entries(filers: list[dict], known: set, open_names: list[str], table_
 
 
 def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, table: dict,
-                           source_id: str, beside: list | None = None) -> dict:
+                           source_id: str, beside: list | None = None, left_before: list | None = None) -> dict:
     """Read and write the newest Schedule 13D/G, filed before the issuer's
     table, of the holders the graph holds no statement of (findings item 157)
     — for a company nobody scraped. `write_statements_since` reads what was filed
@@ -2360,6 +2363,10 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     as a rule among them, and the older counts are divided by it as the
     issuer's own scrape would (findings item 248).
 
+    ``left_before``: the exits filed since the table, as read
+    (`write_statements_since`'s ``left``). They end an older statement of a
+    filer they name, under whatever number either was filed (item 328).
+
     Returns {"written", "asked", "lost", "exited"} — the holders written,
     whether the index was asked, whether it did not answer, and the reporting
     persons of the statements read that report no position."""
@@ -2385,7 +2392,7 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
         return out
     exits: list[tuple[str, str]] = []
     filings = sec_13dg.fetch_ownership_filings(name, cik, limit=max(20, len(entries)), entries=entries,
-                                                exit_days=exits, beside=beside)
+                                                exit_days=exits, beside=beside, left_before=left_before)
     filings = _older_statements_to_write(filings, by_cover, [r["names"] for r in open_rows])
     _write_ownership_filings(owned_id, name, filings, source_id, [])
     out["written"] = len(filings)

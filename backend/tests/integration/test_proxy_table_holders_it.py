@@ -1035,6 +1035,38 @@ def test_an_older_statement_is_divided_by_the_total_of_one_filed_since(it_db, fi
     assert pct == pytest.approx(5.9624, abs=0.001) and (total, day) == (53212855, "2026-06-01")   # not 6.16 % of 51.5 M
 
 
+def _joint_13d(as_of, *persons, filer):
+    one = _one_holder_13g("x", filer, 0, 0, as_of)
+    return {**one, "schedule": "13D", "filer_cik": filer, "persons": [
+        {"name": n, "cik": c, "percent": pct, "aggregate": shares, "sole_voting": 0, "shared_voting": shares,
+         "sole_dispositive": 0, "shared_dispositive": shares, "type_code": "PN"} for n, c, shares, pct in persons]}
+
+
+@pytest.mark.parametrize("left", [True, False])
+def test_an_exit_filed_since_the_table_ends_the_older_statement_of_a_co_filer(it_db, filer_index, left):
+    """Mithril on BlackSky (findings item 328): the exit of 2026-08-20 went in
+    under Mithril LP's number and names Mithril II LP too; Mithril II's own
+    13D/A of 2023, read by the older-statements step, stood as held today."""
+    table, subs, statements = _two_batches(it_db, filer_index)
+    table["rows"] = [_row("Mithril II LP", 5.9, "Class A")]
+    exit_, older = "0001193125-26-359281", "0001193125-26-108452"
+    recent = subs["filings"]["recent"]
+    recent["form"][0], recent["filingDate"][0], recent["accessionNumber"][0] = "SCHEDULE 13D/A", "2026-08-20", exit_
+    filer_index.return_value = [_index_entry(day="2026-02-13", name="Mithril II LP", cik="0001669609", accession=older)]
+    parties = (("Mithril LP", "0001552273"), ("Mithril II LP", "0001669609"))
+    now = [(n, c, 0, 0.0) for n, c in parties] if left else [(*parties[0], 0, 0.0), (*parties[1], 900000, 1.7)]
+    statements = {exit_: _joint_13d("2026-06-05", *now, filer="0001552273"),
+                  older: _joint_13d("2025-12-31", *((n, c, 3100000, 5.9) for n, c in parties), filer="0001669609")}
+    _read_newmark(table, subs, persons=(), statements=statements)
+    [group] = it_db.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(:Entity {id: 'sec:0001690680'}) "
+                                "RETURN r.until AS u, r.source_date AS d")
+    assert (str(group["u"])[:10] if group["u"] else None, str(group["d"])[:10]) == ("2026-06-05" if left else None, "2026-02-13")
+    # and the row of the table that quotes it is not written as a holding of today
+    held = it_db.run_command("MATCH (a:Entity {sec_cik: '0001669609'})-[r:OWNS]->(:Entity {id: 'sec:0001690680'}) "
+                             "WHERE r.until IS NULL RETURN r.filing_type AS ft")
+    assert held == []
+
+
 def test_without_a_newer_statement_the_older_one_stays_as_filed(it_db, filer_index):
     table, subs, statements = _two_batches(it_db, filer_index)
     recent = subs["filings"]["recent"]
