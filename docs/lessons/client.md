@@ -36,6 +36,12 @@ a file to point at.
       scrape landed on another legal entity (findings item 54). A lost request is retried
       like a 503 (`_RETRY_ERRORS`); when you add a client helper, grep the existing ones
       for the status set AND the exception tuple.
+      **And a third place: the body of a 200.** Wikidata's action API says "Search is currently
+      too busy" with status 200 and an error object. The helper that raises on such a body
+      stood behind the one that retries, so "not now" ended the read at the first asking:
+      32 times in the rebuild of 2026-12-22b, and Tiger Global had no LEI that night
+      (findings item 342). List the source's "ask again" codes and let the retry read them;
+      every other error code is an answer.
       **Every request goes through the one helper:** three SEC calls used the client directly
       and got no retry at all, and the DEF 14A reader (`proxy_statement.py`) had its own
       `httpx.get` with no status check, so a 503 page was parsed as the filing (findings

@@ -34,7 +34,8 @@ Q157062 states both the United Kingdom and the Netherlands).
 Rate limits:
   Wikimedia policy: no hard public limit, but requests must include a User-Agent
   and should be polite. Every call goes through `_wd_get`, which spaces calls (0.4 s)
-  and, on a 429/503 rate-limit, waits per `Retry-After` (else exponential backoff with
+  and, on a 429/503 rate-limit or the action API's "too busy" (HTTP 200 with an error in
+  the body), waits per `Retry-After` (else exponential backoff with
   jitter) and retries — so a burst (a deep scrape, or concurrent on-demand scrapes on
   one Render egress IP) recovers instead of failing.
   Docs: https://www.wikidata.org/wiki/Wikidata:Data_access#Rate_limits
@@ -82,6 +83,15 @@ _RETRY_STATUS = frozenset({429, 502, 503, 504})
 # and with the item gone the SEC part of every one of them resolved the name on
 # its own — T. Rowe Price's landed on another legal entity (findings item 54).
 _RETRY_ERRORS = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
+# The action API says "not now" with HTTP 200 and an error in the body, which no
+# status check sees (findings item 342): `cirrussearch-too-busy-error` ("Search is
+# currently too busy. Please try again later."), `ratelimited`, `maxlag`,
+# `readonly`. Raised at once, the first of them ended a company's Wikidata part:
+# none in the rebuild of 2026-12-16, 4 on 12-20, 17 on 12-22, 32 on 12-22b, where
+# four companies failed the rebuild's one retry too — each between two that
+# passed, seconds apart. Any other error code is an answer and is not asked again.
+_BUSY_CODES = frozenset({"cirrussearch-too-busy-error", "ratelimited", "maxlag", "readonly"})
+_BUSY_WAIT = 5.0      # seconds at least before asking again — Wikimedia's own word for `maxlag`
 
 
 def _retry_after(resp: httpx.Response) -> float | None:
@@ -93,6 +103,20 @@ def _retry_after(resp: httpx.Response) -> float | None:
         return None
 
 
+def _busy_code(url: str, resp: httpx.Response) -> str | None:
+    """The action API's "not now" (`_BUSY_CODES`) in an answer of status 200, or
+    None. A body that is no JSON object is the caller's to judge."""
+    if url != WIKIDATA_API:
+        return None
+    try:
+        body = resp.json()
+    except ValueError:
+        return None
+    err = body.get("error") if isinstance(body, dict) else None
+    code = err.get("code") if isinstance(err, dict) else None
+    return code if isinstance(code, str) and code in _BUSY_CODES else None
+
+
 def _wd_get(url: str, params: dict, timeout: int) -> httpx.Response:
     """GET a Wikidata endpoint politely (REQUEST_DELAY between calls) and resiliently.
 
@@ -102,8 +126,10 @@ def _wd_get(url: str, params: dict, timeout: int) -> httpx.Response:
     load. On any of these (see `_RETRY_STATUS`) we wait per the `Retry-After` header (else
     an exponential backoff with jitter, capped) and retry up to `_MAX_RETRIES`, instead of
     failing the query. A request the network lost (`_RETRY_ERRORS`) is retried the same
-    way. Any other status or error raises; the final transient status or lost request
-    raises if retries run out."""
+    way, and so is one the action API answered with "not now" in the body (`_busy_code`),
+    after `_BUSY_WAIT` at least. Any other status or error raises; the final transient
+    status or lost request raises if retries run out, and the last busy answer is handed
+    back as it is, for `_api_json` to raise."""
     delay = REQUEST_DELAY
     for attempt in range(_MAX_RETRIES + 1):
         time.sleep(delay)
@@ -118,7 +144,13 @@ def _wd_get(url: str, params: dict, timeout: int) -> httpx.Response:
             continue
         if r.status_code not in _RETRY_STATUS:
             r.raise_for_status()
-            return r
+            busy = _busy_code(url, r)
+            if busy is None or attempt >= _MAX_RETRIES:
+                return r
+            delay = max(_retry_after(r) or 0, _BUSY_WAIT, 2.0 ** attempt) + random.uniform(0, 0.5)
+            log.warning("Wikidata is busy (%s); backing off %.1fs (retry %d/%d)",
+                        busy, delay, attempt + 1, _MAX_RETRIES)
+            continue
         if attempt >= _MAX_RETRIES:
             r.raise_for_status()          # exhausted → surface the transient error
         delay = _retry_after(r) or min(2.0 ** attempt, _MAX_BACKOFF) + random.uniform(0, 0.5)
