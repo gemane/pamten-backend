@@ -46,7 +46,9 @@ def test_the_entries_a_person_was_made_of_each_say_how_sure(it_db):
     assert identity["merged"]["count"] == 2 and identity["merged"]["tier"] == "likely"
     assert {(e["name"], e["basis"], e["tier"]) for e in identity["merged"]["entries"]} == {
         ("Tadashi Yanai", "birth_month_rare_name", "likely"), ("T. Yanai", "manual", "confirmed")}
-    assert all(set(e) == {"name", "at", "basis", "tier"} for e in identity["merged"]["entries"])   # no ids, no reason text
+    # no ids, no reason text; a link only where a public filing is the evidence (item 276)
+    assert all(set(e) == {"name", "at", "basis", "tier", "evidence_url"} and e["evidence_url"] is None
+               for e in identity["merged"]["entries"])
 
 
 def test_a_merge_beside_a_shared_company_is_strong_and_the_person_as_sure_as_its_weakest(it_db):
