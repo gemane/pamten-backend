@@ -73,7 +73,9 @@ STEPS: dict[str, Step] = {s.name: s for s in (
     # the first half of the table pass: the 13D/G statements around every issuer's ownership
     # table, read and written — nothing closed (item 249)
     Step("table-statements", "table statements", ("write-table-statements",)),
-    # … and its second half: the tables' own rows, and the holdings they no longer name
+    # the older 13Ds of the groups the scrapes and the step above wrote, for the parties they had (item 339)
+    Step("group-history", "group history", ("write-group-history",)),
+    # … and the table pass's second half: the tables' own rows, and the holdings they no longer name
     Step("close-absent-from-table", "close-absent-from-table", ("close-absent-from-table",)),
     Step("close-held-by-subsidiary", "close-held-by-subsidiary", ("close-held-by-subsidiary",)),
     # a non-bulk import does not maintain the FULL_TEXT index
@@ -119,6 +121,8 @@ PROFILES: dict[str, tuple[Use, ...]] = {
         # bridge links through, and the filers the dedups fold (item 249 — as one pass
         # after them, the table pass wrote 3,300 holders the bridge never saw)
         Use("table-statements", flags=SEC),
+        # after it, for the groups its statements bring; before the dedups, for the parties
+        Use("group-history", flags=SEC),
         # with the flags, so it may ask EDGAR for a registrant's names before it links
         # through a security the node does not carry itself (item 228); without them
         # it links by the node's own CUSIP alone, as the nightly run does where the
@@ -156,6 +160,10 @@ RULES: tuple[tuple[str, str, str], ...] = (
     ("table-statements", "close-ended-classes", "it writes the holders a class end closes (item 194)"),
     ("table-statements", "mark-shortcuts", "it writes edges"),
     ("table-statements", "mark-company-shares", "it writes holdings, and every write clears the value"),
+    ("table-statements", "group-history", "its statements bring groups of their own (item 339)"),
+    ("group-history", "entity-dedup", "the dedup folds the companies among the parties it writes"),
+    ("group-history", "person-dedup", "a former party can be a person a scrape wrote already"),
+    ("group-history", "geocode", "coordinates for the parties it writes"),
     ("securities-bridge", "entity-dedup", "the dedup folds what the bridge attached (item 89)"),
     ("securities-bridge", "dissolution-heal", "an attach writes GLEIF's record, dissolution date included"),
     ("entity-dedup", "dissolution-heal", "one company, one dissolution date"),

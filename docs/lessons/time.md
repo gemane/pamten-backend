@@ -353,3 +353,12 @@ a file to point at.
       of reading must not change (the days of the lists read) so that oldest-first and
       newest-first give the same lines; test both orders and one read between two
       (findings item 339).
+      **Then read the lists nobody opens.** Reading each filer's newest statement gives the
+      history only of what happened to be met: Vail Resorts lost four names in one night.
+      Three things the full reading taught. Match a list to its group through the list next
+      to it in time, not through today's: a roster that changes a little each time shares
+      little with one two years older. Look for a party among those already there before
+      anywhere else, or every spelling is somebody who left. And replay the pass on a copy of
+      the real data and look at who is *renamed* and who stands *twice*, not only at the
+      counts: the counts were right while a company had been taken for a man through a number
+      the filer had put in the wrong place.

@@ -912,6 +912,38 @@ def _args_write_table_statements(subparsers):
     p_wts.set_defaults(func=cmd_write_table_statements)
 
 
+def cmd_write_group_history(args):
+    """Read the structured Schedule 13Ds since December 2024 on every company a 13D group holds and write
+    whom each older one names as members of its day — the parties a group had (findings item 339)."""
+    _apply_direct_db_url(args)
+    from app.config import settings
+    if not (settings.SCRAPER_ENABLED and settings.SCRAPER_SEC_EDGAR_ENABLED):
+        print("write-group-history reads EDGAR: set SCRAPER_ENABLED=true and "
+              "SCRAPER_SEC_EDGAR_ENABLED=true to run it")
+        sys.exit(1)
+    from app.scraper.group_history import write_group_histories
+    res = write_group_histories(limit=args.limit, anew=args.anew)
+    for line in res["lines"]:
+        print(f"  {line}")
+    print(f"Wrote the parties of {res['written']} older 13D statements of {res['groups']} groups "
+          f"({res['read']} statements on {res['companies']} companies read, {res['failed']} companies failed, "
+          f"{res['lost']} requests lost)")
+
+
+def _args_write_group_history(subparsers):
+    """The arguments of `manage.py write-group-history`."""
+    p_wgh = subparsers.add_parser(
+        'write-group-history',
+        help="Read the Schedule 13Ds since December 2024 on every company a 13D group holds, and write the "
+             "parties of the older ones as members of their day: a group shows who has left it, and since when. "
+             "A company's list is read once, then only what was filed since. Reads EDGAR: needs the scraper flags on")
+    p_wgh.add_argument('--limit', type=int, help='Only the first N companies (a trial run)')
+    p_wgh.add_argument('--anew', action='store_true', help='Read every list from its start again')
+    p_wgh.add_argument('--db-url',
+                       help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
+    p_wgh.set_defaults(func=cmd_write_group_history)
+
+
 def cmd_close_absent_from_table(args):
     """End every 13D/G holding the issuer's own ownership table no longer names (findings item 99),
     write the 13D/G statements filed since the table (item 116) and the 5 % holders the table
@@ -2406,6 +2438,7 @@ COMMANDS = (
     _args_sec_name_list,
     _args_ch_officers,
     _args_write_table_statements,
+    _args_write_group_history,
     _args_close_absent_from_table,
     _args_proxy_footnotes,
     _args_statement_overlaps,

@@ -369,6 +369,9 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         "incorporated_on", "dissolved_on", "end_kind", "company_status",
         "created_at", "last_scraped_at", "sec_13f_scraped_at", "scrape_incomplete_at",
         "sec_ex21_ingested", "sec_acquisitions_ingested", "sec_formd_ingested",
+        # the filing day up to which the company's Schedule 13Ds were read for the
+        # parties of its groups (app.scraper.group_history, findings item 339)
+        "group_statements_read_until",
         "no_direct_parent_reason", "no_ultimate_parent_reason",
         # the day EDGAR had no filing list for the node's CIK (a co-reporting
         # vehicle that never filed itself); the industry fill rests it for
