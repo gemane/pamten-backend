@@ -69,6 +69,32 @@ def test_better_home_takes_the_largest_class_and_marks_the_group_rows():
     ("Warren E. Buffett and affiliated entities", ["Warren E. Buffett"]),
     ("SB Energy Global Holdings One Ltd.", ["SB Energy Global Holdings One Ltd."]),
     ("4280661 Canada Inc.", ["4280661 Canada Inc."]),
+    # an address that begins with no digit (findings item 338): a number as a word …
+    ("MetLife Investment Management, LLC One MetLife Way Whippany, NJ 07981", ["MetLife Investment Management, LLC"]),
+    ("KLR, LLC Two Alhambra Plaza Suite 1200", ["KLR, LLC"]),
+    ("Paradigm Capital Management, Inc. Nine Elk Street Albany, NY 12207", ["Paradigm Capital Management, Inc."]),
+    ("Oak Investment Partners One Gorham Island Westport, CT 06880", ["Oak Investment Partners"]),
+    # … or a building's name behind the legal form
+    ("State Street Corporation State Street Financial Center One Congress Street Boston, MA 02114", ["State Street Corporation"]),
+    ("State Street Corporation State Street Financial Ctr.", ["State Street Corporation"]),
+    ("Dimensional Fund Advisors LP Palisades West, Building One 6300 Bee Cave Road", ["Dimensional Fund Advisors LP"]),
+    ("Baillie Gifford & Co Calton Square 1 Greenside Row Edinburgh", ["Baillie Gifford & Co"]),
+    ("3M Company 3M Center St. Paul, MN 55144", ["3M Company"]),
+    ("Bank of America, N.A. Bank of America Corporate Center", ["Bank of America, N.A."]),
+    # a name that goes on behind its legal form, or holds such words, is a name
+    ("State Street Corporation State Street Global Advisors Trust Company",
+     ["State Street Corporation State Street Global Advisors Trust Company"]),
+    ("Trust Company of the West", ["Trust Company of the West"]),
+    ("Savings Bank and Trust Company of Park Avenue", ["Savings Bank and Trust Company of Park Avenue"]),
+    ("First Trust Portfolios L.P. First Trust Advisors L.P. The Charger Corporation",
+     ["First Trust Portfolios L.P. First Trust Advisors L.P. The Charger Corporation"]),
+    ("State Street Bank and Trust Company, as Trustee of the General Dynamics Trust",
+     ["State Street Bank and Trust Company, as Trustee of the General Dynamics Trust"]),
+    ("Mitsubishi UFJ Trust Company East", ["Mitsubishi UFJ Trust Company East"]),
+    ("David E. Shaw Two Manhattan West", ["David E. Shaw"]),
+    ("Fund Two Harbors West Capital", ["Fund Two Harbors West Capital"]),
+    ("Park West Asset Management LLC", ["Park West Asset Management LLC"]),
+    ("Fund Two Harbors", ["Fund Two Harbors"]),
 ])
 def test_holder_names(cell, names):
     assert holder_names(cell) == names

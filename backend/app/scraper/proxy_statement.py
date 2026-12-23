@@ -794,6 +794,34 @@ _AFFILIATED_PREFIX = re.compile(r"^(certain\s+)?(entities|funds|persons)(\s+and\
 #: Rye, NY", "MUFG 4-5, Marunouchi 1-chome" — a street number, or "One"
 #: followed by a place word
 _STREET = re.compile(r"\s+(\d[\d-]*,?\s+[A-Z]|One\s+[A-Z][a-z]+\s+(Center|Centre|Plaza|Street|Avenue|Way|Drive|Road|Park|Place|Square)\b).*$")
+#: an address that begins with no digit (findings item 338). 32 of the 3,661
+#: five-percent rows of 944 proxies kept one on the holder's name, and a name
+#: with it is found nowhere: "MetLife Investment Management, LLC One
+#: MetLife Way Whippany, NJ 07981", "KLR, LLC Two Alhambra Plaza Suite" — a
+#: house number written as a word, up to a place word or a ZIP code …
+_PLACE_WORD = (r"(?:Center|Centre|Ctr\.?|Plaza|Street|Avenue|Ave\.?|Way|Drive|Road|Park|Place|Square|Tower|Boulevard|Blvd\.?"
+               r"|Parkway|Broadway|Building|Floor|Suite)(?!\w)")
+_NUMBER_WORD_STREET = re.compile(
+    r"\s+(?:One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten)\s+"
+    r"(?:(?:[A-Z][\w.'\u2019-]*\s+){1,3}(?:" + _PLACE_WORD + r"|(?:West|East)$)|[A-Z].*\b[A-Z]{2},?\s+\d{5}\b).*$")
+#: … and the name of a building behind the holder's legal form: "State Street
+#: Corporation State Street Financial Center" (six issuers), "Dimensional Fund
+#: Advisors LP Palisades West, Building One", "Baillie Gifford & Co Calton Square".
+#: It begins with a capital: the Trust Company "of the West" is no address
+_BUILDING = re.compile(r"\s*(?=[A-Z0-9])(?:(?:[A-Z0-9][\w.'\u2019&-]*|of|the),?\s+){0,4}" + _PLACE_WORD)
+_FORM_IN_NAME = re.compile(r"\b(?:LLC|L\.L\.C\.|LP|L\.P\.|LLP|Inc\.?|Ltd\.?|Limited|Corp\.?|Corporation|Company|Co\.?|N\.A\.|PLC|plc)(?!\w)")
+
+
+def _without_address(name: str) -> str:
+    """The name without an address run into it. A building is one only behind
+    the LAST legal form of the text — "State Street Corporation State Street
+    Global Advisors Trust Company" goes on with a second holder, not with a
+    street."""
+    name = _NUMBER_WORD_STREET.sub("", _STREET.sub("", name))
+    forms = list(_FORM_IN_NAME.finditer(name))
+    if forms and _BUILDING.match(name, forms[-1].end()):
+        name = name[:forms[-1].end()]
+    return name.strip(" ,")
 
 
 def _iso_date(text: str) -> str | None:
@@ -825,7 +853,7 @@ def holder_names(text: str) -> list[str]:
     joined by "/" split ("Warren E. Buffett/Berkshire Hathaway Inc." on
     Domino's 2026 proxy)."""
     name = _AFFILIATED_PREFIX.sub("", holder_name(text))
-    name = _STREET.sub("", name).strip(" ,")
+    name = _without_address(name)
     return [p.strip(" ,") for p in name.split("/") if p.strip(" ,")] if name else []
 
 
