@@ -156,6 +156,9 @@ def test_the_table_pass_marks_the_holders_it_wrote(it_db, bucket):
     _seed(it_db, owners=())
     for eid, name in ((AIEH, "ai entertainment holdings"), (EH, "entertainment holdings ii")):
         it_db.run_command(f"MATCH (e:Entity {{id: '{eid}'}}) SET e.name_normalized = '{name}'")
+    # a row goes to a person the graph ties to the issuer, not to a bearer of the name (item 276)
+    it_db.run_command(f"MATCH (p:Person {{id: '{LEN}'}}), (e:Entity {{id: '{ISSUER}'}}) "
+                      f"CREATE (p)-[:HAS_ROLE {{role: 'Director', source_id: '{SID}'}}]->(e)")
     _answer(bucket, RELATIONS)
     table = {"as_of": "2026-01-06", "rows": [{"name": n, "names": [n], "stake_pct": p, "share_class": "Class B",
                                              "voting_power_pct": None, "group": False} for n, p in ROWS]}
