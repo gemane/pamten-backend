@@ -88,11 +88,14 @@ answered in 0.1–0.2 s every time. So the read timeout is 10 s (`READ_TIMEOUT`;
 it is the gap between bytes, not the whole download, and the slowest normal
 answer measured begins in 0.63 s), and a `ReadTimeout`, a `ReadError` or a
 `RemoteProtocolError` gets **one** retry, the same single retry a 429 or 503
-gets (`Retry-After` honoured, capped at 30 s). The full-text index gets it after
+gets (`Retry-After` honoured, capped at 30 s). The full-text index is asked again after
 any 5xx (`_asked_again`, findings item 331): its 500 is the search cluster's bad
 moment — fifteen 13F searches got one within three minutes of the rebuild of
-2026-12-22, and each of those pages answered the next morning. One retry in all:
-a stall followed by a 503 raises. A connect error is not retried. Each retry logs a warning
+2026-12-22, and each of those pages answered the next morning. And up to **three**
+times, after 2, 5 and 10 s (`_waits`, item 344): in the 13F phase of the rebuild of
+2026-12-22b 33 of about 160 searches got a 5xx and seven of the 33 another on the retry,
+one in five either way, so Berkshire's eighty searches were `partial` twice in one
+night. Everything else has one retry in all: a stall followed by a 503 raises. A connect error is not retried. Each retry logs a warning
 (`SEC EDGAR: ReadTimeout on <url>, retrying once`), so a rebuild log counts the
 stalls. The DEF 14A reader (`proxy_statement.py`) goes through the same
 `_response` since findings item 42; it had its own `httpx.get`, without the
@@ -130,7 +133,7 @@ came back twice, and the errors it does not retry (a refused connection, a
     SEC EDGAR: request lost (ReadTimeout, after the retry) on <url>
 
 The 429/503 retry logs a line of its own (`HTTP 503 on <url>, retrying once
-after N s`). `run_scrape_sec_edgar` wraps the scrape and its writer's lookups
+after N s`; the index's 5xx `retrying (2 of 3) after 5 s`). `run_scrape_sec_edgar` wraps the scrape and its writer's lookups
 (an insider's own Form 4) in `collect_lost_requests()` and returns the count
 as `lost_requests`; the run stays `ok` (or `partial`, for a lost section) and
 its run-log row's `error` adds `N request(s) lost to the network`. A rebuild

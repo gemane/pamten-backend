@@ -88,14 +88,64 @@ class TestStallRetry:
             assert sec_client._retried.get() is True, "search() weighs an empty answer by it (item 320)"
         assert len(calls) == 2 and lost == []
 
-    def test_the_index_failing_twice_is_one_lost_request(self):
+    def test_the_index_is_asked_up_to_three_times_again(self):
+        # findings item 344: one search in five gets a 500, whether it was
+        # asked before or not; with one retry Berkshire's run was partial twice
+        from app.scraper import sec_client
+        client, calls = self._client(500, 502, 500, '{"hits": {"hits": [1]}}')
+        with patch.object(sec_client, "_get_client", return_value=client), patch("time.sleep"), \
+             sec_client.collect_lost_requests() as lost:
+            assert sec_client._get(sec_client.SEARCH_URL, {"q": "x"}) == {"hits": {"hits": [1]}}
+            assert sec_client._retried.get() is True
+        assert len(calls) == 4 and lost == []
+
+    def test_the_pauses_grow_unless_the_answer_names_one(self):
         import httpx
         from app.scraper import sec_client
-        client, calls = self._client(500, 500, "never")
+
+        def waits(*headers):
+            left = [*(httpx.Response(500, headers=h, request=httpx.Request("GET", "https://x.test")) for h in headers),
+                    httpx.Response(200, text="{}", request=httpx.Request("GET", "https://x.test"))]
+            client = MagicMock()
+            client.get.side_effect = left
+            with patch.object(sec_client, "_get_client", return_value=client), patch("time.sleep") as sleep:
+                sec_client._get(sec_client.SEARCH_URL, {"q": "x"})
+            return [c.args[0] for c in sleep.call_args_list][:-1]         # the last: the polite spacing
+        assert waits({}, {}, {}) == [2.0, 5.0, 10.0]
+        assert waits({"Retry-After": "7"}, {"Retry-After": "900"}, {"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}) == [7.0, 30.0, 10.0]
+
+    def test_an_answer_that_is_no_bad_moment_ends_the_asking(self):
+        import httpx
+        from app.scraper import sec_client
+        client, calls = self._client(500, 400, "never")
+        with patch.object(sec_client, "_get_client", return_value=client), patch("time.sleep"), \
+             pytest.raises(httpx.HTTPStatusError):
+            sec_client._get(sec_client.SEARCH_URL, {"q": "x"})
+        assert len(calls) == 2
+
+    def test_slow_down_keeps_its_one_retry_at_the_index_too(self):
+        import httpx
+        from app.scraper import sec_client
+        for url in (sec_client.SEARCH_URL, "https://www.sec.gov/x"):
+            client, calls = self._client(429, 429, "never")
+            with patch.object(sec_client, "_get_client", return_value=client), patch("time.sleep"), \
+                 pytest.raises(httpx.HTTPStatusError):
+                sec_client._get(url)
+            assert len(calls) == 2
+
+    def test_a_503_from_elsewhere_keeps_its_one_retry(self):
+        import httpx
+        with pytest.raises(httpx.HTTPStatusError):
+            self._get_text(503, 503, "never")
+
+    def test_the_index_failing_every_time_is_one_lost_request(self):
+        import httpx
+        from app.scraper import sec_client
+        client, calls = self._client(500, 500, 500, 500, "never")
         with patch.object(sec_client, "_get_client", return_value=client), patch("time.sleep"), \
              sec_client.collect_lost_requests() as lost, pytest.raises(httpx.HTTPStatusError):
             sec_client._get(sec_client.SEARCH_URL, {"q": "x"})
-        assert len(calls) == 2 and len(lost) == 1
+        assert len(calls) == 4 and len(lost) == 1
 
     def test_a_500_from_anywhere_else_is_not_asked_again(self):
         import httpx

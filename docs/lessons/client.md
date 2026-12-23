@@ -323,7 +323,12 @@ a file to point at.
       met during that probe answered two seconds later. The 13F reader's own comment
       said the index "500s deterministically on deep pagination" (SpaceX's page at
       offset 30, measured months earlier); that page answers now. The index's 5xx gets
-      the one retry (`sec_client._asked_again`, findings item 331).
+      the one retry (`sec_client._asked_again`, findings item 331). **How many retries is
+      counted, not guessed:** compare how often the retry fails with how often the first
+      asking does. Where the two are the same (the index: 33 of 160 and 7 of 33) the errors
+      are independent, each further asking cuts the loss by that factor, and a job of eighty
+      requests needs three to be whole; where the retry fails far more often the source is
+      down, and asking on only holds it down (findings item 344).
 
 ## Watching the source
 
