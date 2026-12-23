@@ -298,6 +298,10 @@ How a rule behaves:
   EDGAR's `to`); `"NAME|"` when a source knows the name but not the date. It is the
   `"City|CC"` string convention of `hq_locations`, split on the LAST pipe; module
   `app.former_names`.
+  The timeline's *Renamed* rows come from it (`rename_events`), without the steps from a name to
+  the same name in another spelling (`same_name`: letters and digits alike): EDGAR lists the name
+  in force among the former ones and every changed comma as one ("APPLE INC" until 2019, then
+  "Apple Inc."; findings item 337). The entries themselves are kept as the source gave them.
   - Unioned by (name, date) on an entity merge, a date filling in an undated twin.
   - `aliases` keeps the plain names for search; this list feeds the timeline's "Renamed"
     entries — see `/relationships/history` — and gives each name its time span.

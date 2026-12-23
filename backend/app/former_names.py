@@ -18,6 +18,7 @@ GLEIF's previous legal names live beside them in ``Entity.gleif_former_names``
 (its bulk writer overwrites what it sets); `of_node` reads both.
 """
 import re
+import unicodedata
 
 SEP = "|"
 _DATE = re.compile(r"^\d{4}(-\d{2}){0,2}$")
@@ -87,6 +88,21 @@ def ended_keys(entries: list[str] | None, current_name: str | None = None,
     return keys
 
 
+def same_name(a: str | None, b: str | None) -> bool:
+    """One name in two spellings: the same letters and digits in the same
+    order, whatever the case, the accents, the punctuation and the spaces
+    ("J P MORGAN CHASE & CO", "JPMORGAN CHASE & CO"). Another legal form is
+    another name, in every script: "АД" became "ЕАД" when Nestlé Bulgaria got
+    a single owner. A name of signs alone equals nothing."""
+    ka, kb = _letters(a), _letters(b)
+    return bool(ka) and ka == kb
+
+
+def _letters(name: str | None) -> str:
+    plain = unicodedata.normalize("NFKD", name or "")
+    return "".join(ch for ch in plain.casefold() if ch.isalnum())
+
+
 def merge(existing: list[str] | None, new: list[str] | None) -> list[str]:
     """Union, the existing order first, keyed on (name, date). An undated
     entry yields to a dated one of the same name, whichever side it is on —
@@ -135,15 +151,18 @@ def rename_events(current_name: str | None, entries: list[str] | None) -> list[d
     """The renames as timeline events, oldest first: each dated former name
     with the name that followed it — the next former name in date order, or
     the current name after the last. Undated names have no place on a
-    timeline and a former name equal to the current one says nothing."""
+    timeline, and a step to the same name in another spelling is no rename
+    (`same_name`): EDGAR lists the name in force among the former ones too, up
+    to the day of its last check ("MORGAN STANLEY" until yesterday), and every
+    change of a comma or a capital ("APPLE INC" until 2019, then "Apple Inc.").
+    26 of the 323 renames on dev were of that kind (findings item 337)."""
     cur = (current_name or "").strip()
-    dated = sorted(
-        ((until, name) for name, until in map(parse, entries or [])
-         if until and name and name.casefold() != cur.casefold()),
-    )
+    dated = sorted((until, name) for name, until in map(parse, entries or []) if until and name)
     events = []
     for i, (until, name) in enumerate(dated):
         following = dated[i + 1][1] if i + 1 < len(dated) else cur
+        if same_name(name, following):
+            continue
         events.append({"kind": "renamed", "since": until, "until": None, "active": False,
                        "former_name": name, "new_name": following or None})
     return events
