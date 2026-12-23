@@ -46,6 +46,7 @@ class TestTheProfiles:
         sec = "SCRAPER_ENABLED=true SCRAPER_SEC_EDGAR_ENABLED=true "
         assert _commands("after-scrapes") == [
             sec + "manage.py write-table-statements",         # before the bridge: its covers (item 249)
+            sec + "manage.py write-group-history",            # after it: the groups it brings (item 339)
             sec + "manage.py gleif-isin-bridge --apply",      # EDGAR's names for the registrant (item 228)
             sec + "manage.py dedupe-entities --limit 100000",
             "manage.py heal-ends-at-dissolution --apply",
@@ -175,6 +176,7 @@ class TestARun:
         _, calls, _ = self._run("after-scrapes")
         flagged = {args[0]: sorted(env) for args, env in calls if env}
         assert flagged == {"write-table-statements": sorted(finishing.SEC),
+                           "write-group-history": sorted(finishing.SEC),
                            "gleif-isin-bridge": sorted(finishing.SEC),
                            "dedupe-entities": sorted(finishing.SEC),
                            "close-ended-classes": sorted(finishing.SEC),

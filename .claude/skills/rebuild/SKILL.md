@@ -53,7 +53,7 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
   back, 6 replay, 7 finishing what the scrapes added (first the statements around every issuer's ownership table,
   `write-table-statements` — the 13D/G filed since each table and the newest older one of each holder it
   names, about 3,300 holders; the first half of the table pass, before the bridge, which links through
-  their covers' CUSIPs, item 249 — then the securities bridge
+  their covers' CUSIPs, item 249 — then the parties the 13D groups had, `write-group-history`, item 339; then the securities bridge
   `gleif-isin-bridge --apply` (CUSIP → ISIN → LEI, item 71), which re-keys sec: nodes to
   lei:; then the successions of every LEI the graph holds now — `lei_ids.py` writes
   `leis_after_replay.txt` into the kit folder, `gleif-succession --only-file` it with
@@ -170,6 +170,14 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   the statement"; INFO, so only in a log that shows it). The diff's line "former members of a group" lists them by
   issuer, party and day: Bio-Rad's Alice N. Schwartz until 2026-12-16 is expected, and the person and company nodes
   of such parties are new. The rosters (in force) and the groups' holdings do not change by it.
+  **Since the rebuild after 2026-12-23 every Schedule 13D since December 2024 on a group's company is read** (option
+  B1): by the SEC part of each company's scrape for its own groups, and by step 7's second pass, `group history`
+  (`write-group-history`), for the rest. Its last line reads "Wrote the parties of N older 13D statements of M groups
+  (…, 0 companies failed, 0 requests lost)" — N counts the companies the replay did not read already; "requests lost"
+  above 0 means missing former members, named by the next run. On a copy of the 12-22b graph it gave 63 former
+  members in 29 groups, beside the 7 there were: Vail Resorts' Robert Chapek and M. Ashton Hudson until
+  2026-12-22, Bryce Roberts and Picabo Street until 2026-11-03; Newmark's Howard W. Lutnick until 2025-10-06. The
+  pass takes three minutes more, longer when the bucket does not hold the documents yet (about a second each).
 - **One id on a company and a person** (findings item 341, since the rebuild after 2026-12-23): the diff names every
   id an Entity and a Person both carry, with "!" — a filer whose statements give two type codes, or an estate filing
   under the number of the one who died. On the 12-22b graph two: Bruce Schanzer (fixed: expected gone) and Warren

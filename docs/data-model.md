@@ -1037,7 +1037,7 @@ excepted; the company's `end_kind` picks the word.
 
 | Pattern | Properties |
 |---|---|
-| `(Entity\|Person)-[:MEMBER_OF]->(VotingGroup)` | `since`, `since_basis`, `until`, `source_id`, `source_date`, `last_scraped_at` — a party of a 13D filing group pointing at the group that holds the bloc (`sec_writer._upsert_group_membership`). Dated since findings item 339: `since` and `source_date` are the filing days of the oldest and the newest statement read that names the party, `until` the day of the first statement after that one — the one that no longer names it; null while the group's newest statement does. `since_basis` is `oldest_statement` (a lower bound: the oldest statement read for the group names the party) or `newly_listed` (an older one was read and does not — the party joined). See *Voting groups → Membership over time*. Its own edge type since 2026-10-26 (RELATED_TO {relation: group_member} before); a merge carries it (`maintenance._migrate_membership`), one edge per group, the two lines of one party folded into one membership |
+| `(Entity\|Person)-[:MEMBER_OF]->(VotingGroup)` | `since`, `since_basis`, `until`, `source_id`, `source_date`, `last_scraped_at` — a party of a 13D filing group pointing at the group that holds the bloc (`sec_writer._upsert_group_membership`). Dated since findings item 339: `since` and `source_date` are the filing days of the oldest and the newest statement read that names the party, `until` the day of the first statement after that one — the one that no longer names it; null while the group's newest statement does. `since_basis` is `oldest_statement` (a lower bound: the oldest statement read for the group names the party) or `newly_listed` (an older one was read and does not — the party joined). See *Voting groups → Membership over time*. Its own edge type since 2026-10-26 (RELATED_TO {relation: group_member} before); a merge carries it (`maintenance._migrate_membership`), one edge per group, the two lines of one party folded into one membership. The older statements come from the scrapes and from `write-group-history`, which reads every Schedule 13D since December 2024 on a company with a group (option B1, docs/sec-edgar/13dg.md) |
 | `(Entity)-[:RELATED_TO]->(Entity)` | `relation` (the one value left is `affiliate`: two managers named on one 13F cover page, `runner_sec_filings._upsert_affiliate` — "reports 13F holdings alongside", never ownership), `source_id`, `source_url`, `source_date`, `last_scraped_at`. No person-to-person relation is drawn by anything |
 | `(Person)-[:NOT_DUPLICATE]->(Person)`<br>`(Entity)-[:NOT_DUPLICATE]->(Entity)` | `at` — marks two nodes confirmed to be *different* (keep-separate). The entity dedup checks these **per pair**, not per group: a third same-named company must not drag a node someone explicitly separated into a destructive auto-merge |
 | `(Entity)-[:DUAL_LISTED_WITH]->(Entity)` | links share classes of a dual-listed company |
@@ -1744,11 +1744,11 @@ trace that Alice N. Schwartz led it until she died.
   again from its first day: the gap is not kept.
 - **A statement without a filing day dates nothing**; the lines it does not name are
   removed, as before.
-- **Only as deep as the statements a scrape meets.** A run reads each filer's newest
-  statement, so an older one is met where another lead filed it (Bio-Rad, Symbotic, W. R.
-  Berkley) or where the table pass reads the year before a proxy — usually one step back.
-  The whole amendment chain is not read (the item's option B: about 2,000 statements on
-  dev).
+- **As deep as December 2024.** Every Schedule 13D since EDGAR has them as fields is read
+  for its parties (`group_history`, the user's option B1 of 2026-12-23;
+  [13dg.md](sec-edgar/13dg.md), *Group membership without prose*). `oldest_statement` on a
+  line from then means "at least since". The text statements before are not read (option
+  B2: about 3,400 on dev).
 - **Reads**: the profile of a group gives `group_members` (in force today, or on `as_of`
   by the edges' own rule, `_active_clause`) and `former_members` (ended by then, the last
   to leave first), each with its `membership` — `since`, `since_basis`, `until`,

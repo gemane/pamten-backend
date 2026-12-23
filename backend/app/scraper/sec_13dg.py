@@ -939,6 +939,28 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
 
 
 
+def read_group_statements(company_name: str, company_cik: str, entries: list[dict]) -> list[dict]:
+    """The structured Schedule 13Ds among ``entries`` (rows of the 13D/G feed)
+    that several parties file together and that state a position in the company,
+    each as `fetch_ownership_filings` returns a holder — for who files it. Every
+    one of them, not each filer's newest, and no count divided again: an older
+    statement is read for its parties alone (`group_history`, findings item 339)."""
+    known_names: list[str] | None = None
+    out: list[dict] = []
+    for raw in entries:
+        inv = _filer_of(raw, company_cik)
+        if inv is None or not inv.get("xml") or not inv.get("investor_name"):
+            continue
+        if known_names is None:
+            known_names = [company_name] + former_names.names(sec_filer.fetch_former_names(company_cik))
+        inv.update(form_type=raw["form_type"], file_date=str(raw["file_date"])[:10], accession=raw.get("accession"))
+        st = _read_structured(inv, company_name, company_cik, known_names)
+        if st is None or not st.group_members or not (st.pct or st.voting):
+            continue
+        out.append(_holding(inv, st, None, None, None))
+    return out
+
+
 def _class_key(title: str | None) -> str:
     """The share class a cover's title names, without the wording around it.
 

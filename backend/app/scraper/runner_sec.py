@@ -483,6 +483,40 @@ def _group_carrying_newer(target_id: str, investor_name: str, filing: dict) -> t
     return sec_writer.newer_group_of(target_id, roster, filing.get("file_date"))
 
 
+def write_older_group_statement(group_id: str, filing: dict, source_id: str, scraped: list[dict] | None = None,
+                                rosters: list[list[str]] | None = None) -> None:
+    """The parties of an older statement of a group, as members of its day, and
+    nothing else of it (findings item 339): the roster, the name and the holding
+    are the newer statement's. A party the group has under another spelling is
+    that member (`sec_writer.parties_the_group_has`) and keeps its name: a slip
+    in an old signature ("s/ Samuel H. Altman") is no better one. One it never had is
+    written like any filer or member — a company the statement gives no CIK for
+    takes the one of the registrant of exactly its name (item 280)."""
+    day = filing.get("file_date")
+    parties = [{"name": filing["investor_name"], "cik": filing.get("investor_cik"),
+                "stated": filing.get("is_individual"), "basis": filing.get("investor_name_basis"), "role": "investor"}]
+    parties += [{"name": m["name"], "cik": m.get("cik"), "stated": sec_13dg_text._individual_by_code(m.get("type_code")),
+                 "basis": None, "role": "group member"} for m in filing.get("group_members") or []]
+    known = sec_writer.parties_the_group_has(group_id, [(p["name"], p["cik"]) for p in parties], rosters)
+    for party, member in zip(parties, known):
+        name = party["name"]
+        if member:
+            node_id, label = member["id"], member["label"]
+        elif _is_individual(name, party["stated"], party["cik"]):
+            node_id, label = graph_writer._upsert_person_by_name(
+                name, source_id=source_id, sec_cik=party["cik"], name_basis=party["basis"]), "Person"
+        else:
+            # … never the number of a person: the filer put it on the wrong block
+            cik = party["cik"] if _vertex_holding_cik(party["cik"]) != "Person" else None
+            node_id, label = graph_writer._upsert_entity_by_name(
+                name=name, entity_type="company", cik=cik or sec_writer._group_member_cik(name),
+                source_id=source_id), "Entity"
+        sec_writer._upsert_group_membership(node_id, group_id, label, source_id, day)
+        if scraped is not None:
+            scraped.append({"type": label.lower(), "name": name, "role": party["role"]})
+    sec_writer._settle_group_membership(group_id, day)
+
+
 def _write_ownership_filings(target_id: str, target_name: str, filings: list[dict], source_id: str,
                               scraped: list[dict]) -> None:
     """Write an issuer's 13D/G statements (`sec_13dg.fetch_ownership_filings`):
@@ -498,6 +532,12 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
         # item 304): the group's roster, name and holding stay the newer one's,
         # and this one's parties are the members they were on its day (item 339)
         older = _group_carrying_newer(target_id, investor_name, filing)
+        if older:
+            write_older_group_statement(older[0], filing, source_id, scraped)
+            runner.log.info("SEC EDGAR: %r's %s of %s on %r is an older statement of its group, which carries "
+                            "the one of %s — its parties written as members of that day, nothing else",
+                            investor_name, filing.get("filing_type"), filing.get("file_date"), target_name, older[1])
+            continue
 
         # Prefer the explicit Item 8 "Type of Reporting Person" field parsed
         # from the SC 13D/13G filing (is_individual=True → IN code).
@@ -545,7 +585,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                        for m in members]
             roster = [sec_writer._member_key(investor_name, filing.get("investor_cik"))]
             roster += [sec_writer._member_key(m["name"], m.get("cik")) for m in members]
-            group_id = older[0] if older else sec_writer._upsert_voting_group(
+            group_id = sec_writer._upsert_voting_group(
                 subject_id=target_id, subject_name=target_name, roster=roster,
                 source_id=source_id, kind=sec_writer.VOTING_PACT if pact else sec_writer.JOINT_FILING, filer=investor_name,
                 continues=filing.get("continues"))
@@ -569,12 +609,6 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 sec_writer._upsert_group_membership(mid, group_id,
                                          "Person" if m_individual else "Entity", source_id, day)
                 joined.add(mid)
-            if older:
-                sec_writer._settle_group_membership(group_id, day)
-                runner.log.info("SEC EDGAR: %r's %s of %s on %r is an older statement of its group, which carries "
-                                "the one of %s — its parties written as members of that day, nothing else",
-                                investor_name, filing.get("filing_type"), day, target_name, older[1])
-                continue
             # the roster is this filing's now: who it no longer names has left, on its day
             sec_writer._settle_group_membership(group_id, day, joined)
 
@@ -666,6 +700,21 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
         )
 
 
+def _write_group_history(target_id: str, data: dict, source_id: str) -> None:
+    """The older statements of the 13D groups that hold the company, read for
+    their parties (`group_history`, findings item 339). Not when this scrape
+    lost the statements themselves; and the scrape stands without it."""
+    if not data.get("cik") or _owners_were_lost(data):
+        return
+    from app.scraper import group_history
+    from app.scraper.sec_client import _submissions
+    try:
+        if group_history.has_groups(target_id):
+            group_history.write_group_history(target_id, data["name"], data["cik"], source_id, _submissions(data["cik"]))
+    except Exception as exc:  # noqa: BLE001
+        runner.log.warning("SEC EDGAR: the older statements of the 13D groups over %r not read: %s", data["name"], exc)
+
+
 def _owners_were_lost(data: dict) -> bool:
     """Did this scrape lose the issuer's 13D/G owners to the network
     (`sec_client.SECTION_OWNERS` among its `failed_sections`, findings item
@@ -751,6 +800,8 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     for owned in dict.fromkeys([target_id, *held_subjects]):
         close_reported_by_parent(owned_id=owned)
     close_reported_by_parent(parent_id=target_id)
+
+    _write_group_history(target_id, data, source_id)
 
     # The holdings in this company whose shares ceased to exist — a merger's
     # 25-NSE, a takeover's Form 15 — and those its own ownership table no

@@ -20,7 +20,7 @@ from app.database import db
 from app.db.anchors import label_or_entity
 from app.scraper.edge_schema import OWNS_PROPS, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause, owns_props
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _relabel_if_more_credible, _same_seat
-from app.scraper.mapper import coherent_ownership_type, normalize_entity_name
+from app.scraper.mapper import coherent_ownership_type, normalize_cik, normalize_entity_name
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
 
 log = logging.getLogger(__name__)
@@ -368,6 +368,76 @@ def _settle_group_membership(group_id: str, day: str | None, named_ids: set[str]
                         mid=r["mid"], gid=group_id, until=until, basis=basis)
             changed += bool(until) and not r.get("until")
     return changed
+
+
+def _party_words(name: str | None) -> str:
+    """A party's name as two statements of one group are compared by it: what
+    `_member_key` keeps, with "&" as "and" and no "Mr."."""
+    words = _split_member_key(_member_key((name or "").replace("&", " and "), None))[1]
+    return re.sub(r"^(?:mr|mrs|ms|dr)\.? ", "", " ".join(words.split()))
+
+
+def parties_the_group_has(group_id: str, parties: list[tuple[str, str | None]],
+                          rosters: list[list[str]] | None = None) -> list[dict | None]:
+    """For each (name, CIK) an older statement of a group gives, the member of
+    the group it is — {id, label} — or None: a party the group has never had.
+
+    Looked for here first, and not by the graph-wide lookup alone, because one
+    party is written two ways: Lexicon's "Mr. Raymond Debbane" is Raymond
+    Debbane two statements on, "Stier Jennifer" Jennifer Stier, "The Mark and
+    Robyn Jones Descendants Trust 2014" the one with "&" — each would be a
+    second node, and a former member that never left. SoftBank gives SB
+    Northstar LP another company's CIK in one statement than in the next.
+
+    By the name as written, then by the CIK, then by the name as `_party_words`
+    reads it, a person's in any order. Each fits only a member no other party of
+    the statement is, and only when it fits one: "Foo Capital LP" beside "Foo
+    Capital LLC" are two. What a statement of the group typed beside a member's
+    number counts as well as the node's name, which can be EDGAR's: the group's
+    own roster, and those of ``rosters``, its statements read so far — Redwire's
+    of June 2025 calls Michael Robert Greene "Green" and gives his number, the
+    one of January calls him so and gives none.
+
+    The name goes first, for a filer slips with the number, not the name: W. R.
+    Berkley's 13D/A of 2025-12-11 gives William R. Berkley's own number to "WR
+    Berkley & Others LLC", and by the number the company was taken for the man
+    and gave him its name. For the same reason a number never makes a person of
+    what is called a company."""
+    from app.scraper import sec_13dg_text
+    from app.scraper.mapper import has_entity_suffix
+    with db.get_session() as session:
+        rows = [{k: r.get(k) for k in ("id", "label", "name", "cik", "aliases", "roster")} for r in session.run(
+            """MATCH (m)-[:MEMBER_OF]->(g:VotingGroup {id: $gid})
+               RETURN m.id AS id, labels(m)[0] AS label, coalesce(m.name, m.full_name) AS name,
+                      m.sec_cik AS cik, m.aliases AS aliases, g.member_keys AS roster""", gid=group_id)]
+    typed: dict[str, list[str]] = {}
+    for key in [k for roster in [(rows[0]["roster"] if rows else None) or [], *(rosters or [])] for k in roster]:
+        cik, name = _split_member_key(key)
+        typed.setdefault(cik or "", []).append(name)
+    for r in rows:
+        r["names"] = [n for n in [r["name"], *(r["aliases"] or []), *(typed.get(r["cik"], []) if r["cik"] else [])] if n]
+
+    def same_words(name: str, member: dict) -> bool:
+        words = sec_13dg_text._person_words(_party_words(name))
+        return member["label"] == "Person" and any(
+            sec_13dg_text._same_person(words, sec_13dg_text._person_words(_party_words(n))) for n in member["names"])
+    tests = (lambda name, cik, m: name.casefold() in {n.casefold() for n in m["names"]},
+             lambda name, cik, m: (bool(cik) and normalize_cik(cik) == m["cik"]
+                                   and not (m["label"] == "Person" and has_entity_suffix(name))),
+             lambda name, cik, m: bool(_party_words(name)) and _party_words(name) in {_party_words(n) for n in m["names"]},
+             lambda name, cik, m: same_words(name, m))
+    found: list[dict | None] = [None] * len(parties)
+    taken: set[str] = set()
+    for test in tests:
+        for i, (name, cik) in enumerate(parties):
+            if found[i]:
+                continue
+            fits = {r["id"]: r for r in rows if r["id"] not in taken and test(name or "", cik, r)}
+            if len(fits) == 1:
+                [member] = fits.values()
+                found[i] = {"id": member["id"], "label": label_or_entity(member["label"])}
+                taken.add(member["id"])
+    return found
 
 
 def _retire_superseded_bloc_edge(filer_id: str, subject_id: str, source_id: str,
