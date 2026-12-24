@@ -8,7 +8,7 @@ a file to point at.
 - [Persons](#persons) — 5
 - [Legal forms and decorations](#legal-forms-and-decorations) — 7
 - [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 7
-- [Matching by name](#matching-by-name) — 8
+- [Matching by name](#matching-by-name) — 9
 
 ## Keep the source's spelling
 
@@ -382,3 +382,20 @@ a file to point at.
       name first: the trade name behind a "d/b/a", an I.R.S. line, boilerplate (findings
       item 281; the first try added an exact-match pass, which a mutant showed to be
       redundant once the name was cut).
+
+- [ ] **A name match over a list of everybody must be tried on the list of everybody.** The 13F
+      reader's rule asked for "a majority" of the words and took half; it was written against
+      the lookalikes met so far (Agilent, Palantir and Sidus Space for SpaceX) and tested on
+      them. The rows beside a company's own are every listed company there is: over 681,298 of
+      them it gave 432 of 1,207 companies the shares of somebody else, and a CUSIP three filers
+      gave was stored as the company's own (findings item 360, 2026-12-24). What found it was
+      a second company: the fix of another defect was replayed on TSMC as well as on the one
+      company dev reads, and The Taiwan Fund came with it.
+      - Build the whole table once, offline — here every (CUSIP, name) of 371 tables, with
+        the issuer known from the number — and count false and missed for each variant. Four
+        of six variants that looked right were not: shortened words made Newsmax of News Corp,
+        a lost word made Bank of New York of Bank of America, the node's aliases made
+        Liberty Media of QVC Group.
+      - Where a register's own code names the thing (a CUSIP's first six characters), the code
+        decides and the name only finds the code: the strict name misses 29 % of the rows,
+        the code none.

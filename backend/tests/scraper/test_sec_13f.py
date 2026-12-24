@@ -251,38 +251,80 @@ class TestSelectionNote:
 
 
 class Test13FIssuerMatching:
-    """Row acceptance is stricter than the 13D/G name check: 13F rows come
-    from OTHER issuers' tables in the same filing, and the tolerant check
-    accepted AGILENT for SpaceX on the word "Technologies" alone — which both
-    mis-attributed holdings and poisoned the CUSIP union."""
+    """A row names the company, or it is somebody else's (findings item 360).
+    The rows of a 13F table are every company there is: a lookalike's shares are
+    added to the holding, and a CUSIP three filers give is learned. Half the
+    words were enough until 2026-12-24 — the names below are what filers wrote
+    in the third quarter of 2026."""
 
-    NAMES = ["Space Exploration Technologies Corp.", "SpaceX"]
+    @pytest.mark.parametrize("own, row", [
+        ("BERKSHIRE HATHAWAY INC", "BERKSHIRE HATHAWAY INC DEL"),                # the list's mark for the state
+        ("BERKSHIRE HATHAWAY INC", "BERKSHIRE HATHAWAY INC-CL A"),               # the security behind the name
+        ("BERKSHIRE HATHAWAY INC", "Berkshire Hathaway Inc. Cl B"),
+        ("BERKSHIRE HATHAWAY INC", "BERKSHIRE HATHAWAY CL B"),                   # … without a legal form
+        ("Alphabet Inc.", "ALPHABET INC CAP STK CL C"),
+        ("WELLS FARGO & COMPANY/MN", "WELLS FARGO CO NEW"),
+        ("First Citizens BancShares, Inc.", "First Citizens BancShares Inc/NC"),
+        ("Community Bancorp /VT", "COMMUNITY BANCORP INC VT"),
+        ("The Coca-Cola Company", "COCA COLA CO"),
+        ("Domino\u2019s Pizza, Inc.", "DOMINOS PIZZA INC"),
+        ("NESTLÉ S.A.", "NESTLE SA-SPONS ADR"),
+        ("KKR & Co. Inc.", "KKR & CO INC"),
+        ("NEW FORTRESS ENERGY INC", "NEW FORTRESS ENERGY INC"),                  # a mark is no mark in front
+        ("OIL-DRI CORP OF AMERICA", "OIL-DRI CORP OF AMERICA"),
+        ("SPACE EXPLORATION TECHNOLOGIES CORP", "SPACE EXPLORATION TECHN CORP"),  # cut to the list's 28 characters
+        ("TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD", "TAIWAN SEMICONDUCTOR MANUFAC"),
+        ("TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD", "Taiwan Semiconductor Manufactur-SP ADR"),
+        ("BANK OF AMERICA CORP /DE/", "BANK OF AMER CORP"),
+        ("Alphabet Inc.", "ALPHABET"),                                           # no form stated is no other one
+    ])
+    def test_the_companys_own_name(self, own, row):
+        assert sec_13f._13f_issuer_matches([own], row) is True
 
-    def test_lookalikes_on_generic_words_are_rejected(self):
-        from app.scraper.sec_13f import _13f_issuer_matches
-        assert _13f_issuer_matches(self.NAMES, "AGILENT TECHNOLOGIES INC") is False
-        assert _13f_issuer_matches(self.NAMES, "SEAGATE TECHNOLOGY") is False
-        # The one that poisoned dev: Palantir's cusip got stamped onto SpaceX
-        # because "PALANTIR TECHNOLOGIES INC" passed the loose check and
-        # nearly every fund holds Palantir.
-        assert _13f_issuer_matches(self.NAMES, "PALANTIR TECHNOLOGIES INC") is False
+    @pytest.mark.parametrize("own, row", [
+        ("First Citizens BancShares, Inc.", "CITIZENS FINANCIAL GROUP INC"),
+        ("First Citizens BancShares, Inc.", "FIRST SOLAR INC"),
+        ("First Citizens BancShares, Inc.", "INTERNATIONAL BANCSHARES CORP"),
+        ("First Citizens BancShares, Inc.", "FIRST MID BANCSHARES INC"),
+        ("Bank of New York Mellon Corp", "BANK OF AMER CORP"),
+        ("BANK OF AMERICA CORP /DE/", "BANK OF NEW YORK MELLON CORP"),
+        ("TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD", "TAIWAN FD INC"),
+        ("Smith Douglas Homes Corp", "DOUGLAS DYNAMICS INC"),
+        ("SPACE EXPLORATION TECHNOLOGIES CORP", "PALANTIR TECHNOLOGIES INC"),    # its CUSIP was stamped onto SpaceX once
+        ("SPACE EXPLORATION TECHNOLOGIES CORP", "AGILENT TECHNOLOGIES INC"),
+        ("SPACE EXPLORATION TECHNOLOGIES CORP", "SIDUS SPACE INC"),
+        ("SPACE EXPLORATION TECHNOLOGIES CORP", "SPACE CAMP HOLIDAYS LLC"),
+        ("Blue Owl Capital Inc.", "BLUE OWL CAPITAL CORPORATION"),               # two listed companies
+        ("CARNIVAL PLC", "CARNIVAL CORP LTD"),
+        ("Churchill Capital Corp X", "CHURCHILL CAPITAL CORP XIII"),             # a number is part of the name
+        ("Bluerock Acquisition Corp", "BLUEROCK ACQUISITION CORP II"),
+        ("Live Oak Acquisition Corp", "LIVE OAK ACQUISITION CORP VI"),           # six, not the Virgin Islands
+        ("Liberty Media Corp", "LIBERTY M CORP"),                                # one letter is no word cut short
+        ("OIL-DRI CORP", "OIL-DRI CORP OF AMERICA"),
+        ("QUANTUM CORP", "QUANTUMSCAPE CORP"),                                   # ours is no cut of theirs …
+        ("QuantumScape Corp", "QUANTUM CORP"),                                   # … and one word is not cut at all
+        ("U.S. GOLD CORP.", "US GOLDMINING INC"),
+        ("Edge Therapeutics, Inc.", "EDGEWISE THERAPEUTICS INC"),
+        ("STATE STREET CORP", "STATE STREET SP PTF EM ETF"),
+        ("Block, Inc.", "BLOCK H & R INC"),
+        ("Berkshire Hathaway Inc.", None), ("Berkshire Hathaway Inc.", ""), ("", "BERKSHIRE HATHAWAY INC"),
+    ])
+    def test_somebody_else(self, own, row):
+        assert sec_13f._13f_issuer_matches([own], row) is False
 
-    def test_leading_brand_token_must_be_ours(self):
-        # Issuer names lead with the brand: coinciding LATER tokens are not
-        # identity — MDA SPACE, SIDUS SPACE and STARFIGHTERS SPACE all joined
-        # the union on the word "space" under the majority-only rule.
-        from app.scraper.sec_13f import _13f_issuer_matches
-        for cand in ("MDA SPACE LTD", "SIDUS SPACE INC", "STARFIGHTERS SPACE INC"):
-            assert _13f_issuer_matches(self.NAMES, cand) is False, cand
+    def test_any_of_the_names_it_goes_by_itself(self):
+        names = ["騰訊控股有限公司", "Tencent Holdings Limited"]
+        assert sec_13f._13f_issuer_matches(names, "TENCENT HOLDINGS LTD") is True
+        assert sec_13f._13f_issuer_matches(names, "TENCENT MUSIC ENTERTAINMENT GROUP") is False
 
-    def test_abbreviations_of_the_real_name_pass(self):
-        from app.scraper.sec_13f import _13f_issuer_matches
-        assert _13f_issuer_matches(self.NAMES, "SPACE EXPLORATION TECHN CORP") is True
-        assert _13f_issuer_matches(self.NAMES, "SPACE EXPLORATION TECHNOLOGIES CORP") is True
+    def test_a_legal_form_in_front_is_a_word_of_the_name(self):
+        assert sec_13f._13f_name("SE US Holdings Inc") == (("se", "us", "holdings"), {"inc"})
+        assert sec_13f._13f_name("The Limited") == (("limited",), frozenset())
 
-    def test_no_similarity_no_pass_regardless_of_anchor(self):
-        from app.scraper.sec_13f import _13f_issuer_matches
-        assert _13f_issuer_matches(self.NAMES, "SPACE CAMP HOLIDAYS LLC") is False
+    @pytest.mark.parametrize("cusip, code", [("084670702", "084670"), ("g06242104", "G06242"), ("0846707020", None),
+                                             ("000000000", None), (None, None)])
+    def test_the_issuers_code(self, cusip, code):
+        assert sec_13f._issuer_code(cusip) == code
 
 
 class TestFetch13FHolders:
@@ -782,6 +824,51 @@ def _table(*rows):
         f"<cusip>{cusip}</cusip><value>1</value><shrsOrPrnAmt><sshPrnamt>{n}</sshPrnamt>"
         f"<sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt></infoTable>" for issuer, title, cusip, n in rows)
     return f'<informationTable xmlns="http://www.sec.gov/edgar/document/thirteenf/informationtable">{body}</informationTable>'
+
+
+def _serve_tables(tables: dict):
+    """Mocks for filers and their tables: {cik: [(issuer, title, cusip, shares), …]}."""
+    hits, docs = [], {}
+    for i, (cik, rows) in enumerate(tables.items()):
+        acc = f"000{cik}-26-00000{i}"
+        d = f"{cik}/{acc.replace('-', '')}"
+        hits.append(_fts_hit(acc, cik, f"Filer {cik}", "2026-11-10"))
+        docs[f"{d}/index"] = ["infotable.xml"]
+        docs[f"{d}/infotable.xml"] = _table(*rows).replace("&", "&amp;")
+    return _serve_13f(hits, docs)
+
+
+class TestWhoseRows:
+    """Findings item 360: a manager's table lists every company beside ours."""
+
+    FC = "First Citizens BancShares, Inc."
+    SOLAR = ("FIRST SOLAR INC", "COM", "336433107", 900)
+    CFG = ("CITIZENS FINANCIAL GROUP INC", "COM", "174610105", 800)
+    OZK = ("INTERNATIONAL BANCSHARES CORP", "COM", "459044103", 700)
+
+    def _read(self, tables, **kw):
+        g, t = _serve_tables(tables)
+        with g, t:
+            out = fetch_13f_holders(self.FC, known_names=[self.FC], **kw)
+        return {(h["filer_cik"], h["shares"]) for h in out["holders"]}, out
+
+    def test_the_neighbours_are_neither_counted_nor_learned(self):
+        got, out = self._read({str(1111111 * i): [("FIRST CITIZENS BANCSHARES INC", "CL A", "31946M103", i), self.SOLAR,
+                                                  self.CFG, self.OZK] for i in (1, 2, 3)})
+        assert got == {("1111111", 1), ("2222222", 2), ("3333333", 3)}
+        assert out["cusips_seen"] == ["31946M103"] and out["cusip_seen"] == "31946M103"
+
+    def test_the_code_tells_a_name_nobody_would_recognise(self):
+        """The list's own spelling, and a class whose CUSIP nobody has stored: Neuberger
+        Berman's 1,999,127 Class B shares of Berkshire stood beside its 243 Class A."""
+        rows = {"1111111": [("FIRST CTZNS BANCSHARES INC N C", "CL A", "31946M103", 5), self.SOLAR],
+                "2222222": [("1ST CITZ B B", "CL B", "31946M202", 7), self.CFG]}
+        assert self._read(rows)[0] == set(), "no name says so"
+        assert self._read(rows, cusips=["31946M103"])[0] == {("1111111", 5), ("2222222", 7)}
+
+    def test_a_stored_identifier_that_is_none_names_nobody(self):
+        got, _ = self._read({"1111111": [("SOMEBODY ELSE INC", "COM", "N/A", 5), self.SOLAR]}, cusips=["N/A", "336433"])
+        assert got == set()
 
 
 class TestReceiptPositions:

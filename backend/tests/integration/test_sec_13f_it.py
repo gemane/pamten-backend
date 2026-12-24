@@ -480,3 +480,23 @@ def test_two_filers_on_one_node_state_the_last_number_once(it_db):
     _run(it_db, holders=data, force=True)
     assert [e["shares"] for e in _edges(it_db)] == [5_000]
     assert it_db.run_sql("SELECT FROM StakeHistory") == []
+
+
+def test_a_former_name_is_another_companys_today(it_db):
+    """Findings item 360: QVC Group was Liberty Media Corp and has it among its
+    aliases; the rows of the Liberty Media Corp of today are not its holders'."""
+    from tests.scraper.test_sec_13f import _serve_tables
+    it_db.run_command("CREATE (:Entity {id:'qvc', name:'QVC Group, Inc.', name_normalized:'qvc group', type:'company', "
+                      "search_text:'QVC Group, Inc. Liberty Media Corp', sec_cik:'0001355096', "
+                      "aliases:['Liberty Media Corp', 'Qurate Retail, Inc.'], other_names:['QVC Holdings Inc']})")
+    liberty = ("LIBERTY MEDIA CORP DEL", "COM SER C", "531229755", 4000)
+    g, t = _serve_tables({"1111111": [("QVC GROUP INC", "COMMON STOCK", "747292100", 10), liberty],
+                          "2222222": [("QVC HOLDINGS INC", "COM", "N/A", 20), liberty], "3333333": [liberty]})
+    with g, t, patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", return_value=None), \
+         patch.object(runner.settings, "SCRAPER_ENABLED", True), \
+         patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
+        assert runner_sec_filings.run_sec_13f("QVC Group, Inc.")["total"] == 2
+    assert {(r["c"], r["n"]) for r in it_db.run_command(
+        "MATCH (f:Entity)-[r:OWNS]->(:Entity {id:'qvc'}) RETURN f.sec_cik AS c, r.shares AS n")} == {
+        ("0001111111", 10), ("0002222222", 20)}
+    assert not it_db.run_command("MATCH (e:Entity {id:'qvc'}) RETURN e.cusips AS c")[0]["c"]

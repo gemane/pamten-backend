@@ -7,11 +7,13 @@ Source, rate limits and licence: see `sec_edgar`.
 
 import re
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import logging
 import xml.etree.ElementTree as ET
 
 import httpx
-from app.scraper import sec_13dg_text, sec_13dg_xml, sec_client
+from app.scraper import sec_13dg_xml, sec_client
+from app.scraper.mapper import _US_STATE_CODES, NAME_FORMS, name_words
 
 log = logging.getLogger(__name__)
 
@@ -393,44 +395,78 @@ def _13f_rows(info_xml: str) -> list[dict]:
     return rows
 
 
-_GENERIC_NAME_TOKENS = {"technologies", "technology", "techn", "tech", "corp",
-                        "corporation", "inc", "incorporated", "company", "co",
-                        "holdings", "group", "international", "global", "ltd",
-                        "limited", "the"}
+#: The security a filer writes behind the issuer's name: "BERKSHIRE HATHAWAY
+#: INC-CL A", "ALPHABET INC CAP STK CL C", "INFOSYS LTD-SP ADR".
+_SECURITY_WORDS = frozenset({
+    "com", "common", "cl", "class", "cap", "shs", "shares", "ord", "ordinary", "adr", "adrs", "ads", "gdr",
+    "spon", "spons", "sponsored", "reit"})
+#: What may follow a legal form and is no part of the name: the security, and the
+#: marks of the SEC's list of 13F securities — the state ("BERKSHIRE HATHAWAY INC
+#: DEL", "FIRST CTZNS BANCSHARES INC N C"), a number issued anew ("WELLS FARGO CO
+#: NEW"). After anything else the name goes on: "CHURCHILL CAP CORP XIII", "OIL
+#: DRI CORP AMER".
+_NAME_MARKS = _SECURITY_WORDS | (frozenset(c.lower() for c in _US_STATE_CODES) - {"vi"}) | {
+    "sp", "new", "del", "the", "us", "usa", "reg", "formerly", "a", "b", "c", "n", "s",
+    "mass", "wis", "mich", "ohio", "nev", "ind", "fla", "tenn", "ill", "wash", "colo", "minn", "conn", "tex",
+    "calif", "ore", "okla", "ariz", "ark", "utah", "iowa", "kans", "cda", "ireland"}
+_AMPERSAND = frozenset({"&", "and"})
+_ONE_FORM = {"incorporated": "inc", "corporation": "corp", "company": "co", "limited": "ltd", "llp": "lp", "kgaa": "kg"}
+
+
+@lru_cache(maxsize=65536)          # every manager's table names the same few thousand companies
+def _13f_name(name: str) -> tuple[tuple[str, ...], frozenset[str]]:
+    """(The words of a name as 13F tables write it, its legal forms)."""
+    words = name_words(name)
+    form = next((i for i, w in enumerate(words) if i and w in NAME_FORMS - _AMPERSAND), None)
+    if form is None:
+        end = next((i for i, w in enumerate(words) if i and (
+            w in _SECURITY_WORDS or (w == "sp" and words[i + 1:i + 2] in (["adr"], ["ads"])))), len(words))
+        return tuple(words[:end]), frozenset()
+    after = form
+    while after < len(words) and words[after] in NAME_FORMS:
+        after += 1
+    if words[after:after + 1] and words[after] in _NAME_MARKS:
+        words = words[:after]
+    end = len(words)
+    while end > 1 and words[end - 1] in NAME_FORMS:
+        end -= 1
+    return tuple(words[:end]), frozenset(_ONE_FORM.get(w, w) for w in words[end:] if w not in _AMPERSAND)
 
 
 def _13f_issuer_matches(names: list[str], candidate: str | None) -> bool:
-    """The row-acceptance check for 13F info tables — stricter than
-    `_issuer_matches`, because these rows come from OTHER issuers' tables in
-    the same filing: the tolerant check accepted "AGILENT TECHNOLOGIES INC"
-    for SpaceX (similarity 0.64, carried entirely by "Technologies"), which
-    both mis-attributed Agilent rows as SpaceX holdings and poisoned the
-    CUSIP union with Agilent's identifier. On top of the similarity, the
-    candidate's first DISTINCTIVE token (skipping generic filler like
-    Technologies/Corp/Inc) must appear among the company's own name tokens —
-    "SPACE" anchors SpaceX; "AGILENT" anchors nothing of ours."""
-    if not candidate or not sec_13dg_text._issuer_matches(names, candidate):
-        return False
-    own_tokens = {t for n in names for t in re.split(r"[^a-z0-9]+", n.lower()) if t}
-    def known(tok: str) -> bool:
-        return tok in own_tokens or any(o.startswith(tok) or tok.startswith(o)
-                                        for o in own_tokens if len(o) > 3 and len(tok) > 3)
-    distinctive = [t for t in re.split(r"[^a-z0-9]+", candidate.lower())
-                   if t and t not in _GENERIC_NAME_TOKENS]
-    if not distinctive:
-        return True   # candidate is ALL generic tokens — fall back to similarity
-    # TWO conditions, both learned from real poisonings:
-    # - the FIRST distinctive token must be ours: issuer names lead with the
-    #   brand, so "MDA SPACE" / "SIDUS SPACE" / "PALANTIR TECHNOLOGIES" fail
-    #   here however many later tokens coincide;
-    # - a MAJORITY of distinctive tokens must be ours: one anchored word is
-    #   not identity ("SPACE CAMP HOLIDAYS" leads with space and still
-    #   is not SpaceX). An abbreviation passes both ("SPACE EXPLORATION
-    #   TECHN" → leads with space, 2 of 2 known).
-    if not known(distinctive[0]):
-        return False
-    hits = sum(1 for t in distinctive if known(t))
-    return hits * 2 >= len(distinctive)
+    """Whether a 13F row's issuer, as its filer typed it, IS one of the
+    company's own ``names`` (findings item 360): the same words, and no other
+    legal form where both state one — Blue Owl Capital Inc. and Blue Owl Capital
+    Corporation are two listed companies. Only the last word may be cut short,
+    as the list does to fit its 28 characters ("SPACE EXPLORATION TECHN CORP",
+    "TAIWAN SEMICONDUCTOR MANUFAC") — the row's, never ours: QuantumScape is not
+    Quantum.
+
+    Until 2026-12-24 half of the words was enough. The rows a table lists beside
+    the company's are every other company there is, and among 681,298 of them
+    that rule gave 432 of 1,207 companies the shares of somebody else: Bank of
+    New York Mellon those of Bank of America, First Citizens those of First
+    Solar and Citizens Financial Group, TSMC those of The Taiwan Fund. This one
+    leaves 24, each the same company under a second number. What it does not
+    recognise — "WASTE MGMT INC DEL", "BERKSHIRE HATH-B" — is told by the
+    issuer's code (`_issuer_code`)."""
+    words, forms = _13f_name(candidate or "")
+    for name in names:
+        own, own_forms = _13f_name(name)
+        if not own or (forms and own_forms and not forms & own_forms):
+            continue
+        if words == own or (len(own) == len(words) > 1 and words[:-1] == own[:-1]
+                            and len(words[-1]) > 2 and own[-1].startswith(words[-1])):
+            return True
+    return False
+
+
+def _issuer_code(cusip: str | None) -> str | None:
+    """The first six characters of a CUSIP: the issuer's, whatever the security.
+    Berkshire's class A is 084670108 and its class B 084670702. Over the tables of
+    371 managers no code of 1,207 companies stood for anybody else."""
+    valid = _valid_cusip(cusip)
+    return valid[:6] if valid else None
 
 
 def fetch_13f_holders(company_name: str, known_names: list | None = None,
@@ -439,12 +475,13 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
                       priority_ciks: set[str] | None = None) -> dict:
     """Institutional holders of one issuer, from Form 13F information tables.
 
-    Matching ladder: a known CUSIP matches rows exactly; without one, rows are
-    verified by `_issuer_matches` against the company's names — the same
-    tolerant, diacritic-folded check the 13D/G path uses, because the free-text
-    `nameOfIssuer` is typed by each filing agent ("APPLE INC" / "Apple Inc") —
-    and the first verified row's CUSIP is returned in `cusip_seen` for the
-    caller to stamp on the entity, making the next run exact.
+    A row is the issuer's when its CUSIP carries the issuer's code — that of a
+    CUSIP we know, whatever the class (`_issuer_code`) — or when its free-text
+    `nameOfIssuer`, typed by each filing agent, is one of ``known_names``, the
+    names the company goes by itself (`_13f_issuer_matches`; never a node's
+    aliases, which name brands, relatives and what others are called today).
+    The first row's CUSIP is returned in `cusip_seen` for the caller to stamp on
+    the entity, making the next run exact.
 
     A filer may hold the issuer in several rows (share classes, lending
     programs): rows aggregate per (filer, share class), shares and value
@@ -480,7 +517,7 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
     priority_filings = [f for cik, f in by_cik.items() if cik in known]
     others = [f for f in discovered if sec_client._cik_int(f["filer_cik"]).zfill(10) not in known]
     filings = [*priority_filings, *others[:limit]]
-    known_cusips = set(cusips or [])
+    issuer_codes = {code for c in cusips or [] if (code := _issuer_code(c))}
     holders: list[dict] = []
     period_seen = None
     # One issuer legitimately has SEVERAL CUSIPs — SpaceX's filers report
@@ -510,11 +547,10 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
             manager = re.sub(r"\s*\(CIK[^)]*\)\s*$", "", f["display_name"]).strip()
         by_class: dict[str, dict] = {}
         for row in _13f_rows(info):
-            # A row belongs to the issuer if its CUSIP is one we know OR its
-            # free-text name matches — the name path stays active even with
-            # stored CUSIPs, because that is how the NEXT cusip is learned.
-            if not ((row["cusip"] and row["cusip"] in known_cusips)
-                    or _13f_issuer_matches(names, row["issuer"])):
+            # The name path stays active even with stored CUSIPs, because that
+            # is how one under another code is learned: a foreign issuer's
+            # receipts beside its share, SpaceX's second number.
+            if _issuer_code(row["cusip"]) not in issuer_codes and not _13f_issuer_matches(names, row["issuer"]):
                 continue
             if row["cusip"]:
                 cusip_counts[row["cusip"]] = cusip_counts.get(row["cusip"], 0) + 1
