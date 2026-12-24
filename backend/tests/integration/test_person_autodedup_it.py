@@ -309,6 +309,45 @@ def test_an_initial_alone_fetches_no_namesakes(it_db):
     assert res["merged_count"] == 0 and res["review_count"] == 0
 
 
+# ── a name with an accent (findings item 352) ───────────────────────────────
+
+@pytest.mark.parametrize("seed", ["sec-munoz", "wd-munoz"])
+def test_the_accent_and_the_plain_letter_are_one_name_from_either_side(it_db, seed):
+    """Altria's director: "George Muñoz" in Wikidata, "George Munoz" on his Form 4."""
+    from app import searchable
+    from app.routers.persons import deduplicate_high_confidence
+    _person_with_search_text(it_db, "sec-munoz", "George Munoz", sec_cik="0001238129")
+    _person_with_search_text(it_db, "wd-munoz", "George Muñoz", wikidata_id="Q5542738")
+    it_db.run_command("MATCH (p:Person) SET p.search_text = p.full_name")
+    it_db.run_command("MATCH (p:Person {id:'wd-munoz'}) SET p.search_text = $t", {"t": searchable.searchable("George Muñoz")})
+    _news_corp(it_db, "sec-munoz", "wd-munoz")
+
+    assert deduplicate_high_confidence(apply=True, seed_ids=[seed])["merged_count"] == 1
+    [left] = it_db.run_command("MATCH (p:Person) RETURN p.id AS id, p.sec_cik AS cik, p.wikidata_id AS q")
+    assert (left["cik"], left["q"]) == ("0001238129", "Q5542738")
+
+
+@pytest.mark.parametrize("plain", ["Mathias Dopfner", "Mathias Doepfner"])
+@pytest.mark.parametrize("seed", ["a", "b"])
+def test_both_plain_spellings_of_an_umlaut_meet_the_name(it_db, plain, seed):
+    from app import searchable
+    from app.routers.persons import deduplicate_high_confidence
+    for pid, name in (("a", plain), ("b", "Mathias Döpfner")):
+        it_db.run_command("CREATE (:Person {id:$id, full_name:$n, search_text:$t, birth_date:'1963-01'})",
+                          {"id": pid, "n": name, "t": searchable.searchable(name)})
+    assert deduplicate_high_confidence(apply=True, seed_ids=[seed])["merged_count"] == 1
+
+
+def test_a_written_out_name_is_the_same_name_not_a_variant_of_it(it_db):
+    """Three entries of one person at one company are one group, not that and two pairs beside it."""
+    from app.routers.persons import scan_duplicate_groups
+    for pid, name in (("a", "Søren Brinck"), ("b", "Søren Brinck"), ("c", "Soeren Brinck")):
+        _person_with_search_text(it_db, pid, name)
+    _news_corp(it_db, "a", "b", "c")
+    groups = {tuple(sorted(m["id"] for m in g["members"])): g["reason"] for g in scan_duplicate_groups()}
+    assert set(groups) == {("a", "b", "c"), ("a", "b")} and not any("variant" in r for r in groups.values())
+
+
 # ── the birth date as the deciding signal (findings item 122) ───────────────
 
 def _people(it_db, *rows):

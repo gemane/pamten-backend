@@ -167,13 +167,22 @@ independent signals. A bucket with ≥2 people becomes a candidate group.
 ### Signal 1 — name/alias token set (primary)
 
 `_name_key(name)` reduces a name to an **order/case/honorific-insensitive token tuple**:
-lowercase, split on non-alphanumerics, drop honorifics (mr/dr/…), sort. So
-`Page Lawrence` and `Lawrence Page` both key to `(lawrence, page)`.
+lowercase, fold the accents, split on non-alphanumerics, drop honorifics (mr/dr/…), sort.
+So `Page Lawrence` and `Lawrence Page` both key to `(lawrence, page)`.
 
 - **Middle initials are dropped too** — `Eric E. Schmidt` keys to `(eric, schmidt)`, the
   same as `Eric Schmidt`; an initial is an abbreviation, not a different name. Only
   while at least two substantive tokens remain: `J. Smith` keeps its initial, because
   `(smith,)` would match every Smith in the graph.
+- **Accents are folded** (`app.searchable.fold`, findings item 352): `George Muñoz` keys to
+  `(george, munoz)`, as the SEC's `George Munoz` does. The words were cut out of the name as
+  written with `[a-z0-9]+` before, which made `(george, mu, oz)` of him.
+  - A name with ä, ö, ü, ø or å has a second key, written out (`_name_keys`): `Döpfner`
+    meets both `Dopfner` and `Doepfner`.
+  - Words of any script count. A name in Cyrillic or Chinese had no key at all, so two
+    entries of it met only through a shared id or a birth date with its place.
+  - The surname, the given name and the birth place of the other two signals are folded the
+    same way, and so is the name the full-text fetch asks for.
 - **Each person is indexed under the key of their `full_name` and every Wikidata
   alias.** That's what links a node stored under a legal name to a common-name node:
 
