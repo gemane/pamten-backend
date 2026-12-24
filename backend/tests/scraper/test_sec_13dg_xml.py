@@ -723,6 +723,37 @@ class TestTheSameSharesInBothRows:
         assert res[0]["stake_percent"] == 3.3
 
 
+class TestTheNamesOfACover:
+    """findings item 354: a cover names a party and defines the word the rest of the schedule uses for it."""
+
+    CARSO = ('Control Empresarial de Capitales S.A. de C.V, formerly known as Inversora Carso, S.A. de C.V. '
+             '("Control Empresarial")')
+
+    def _read(self, *parties):
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client, sec_filer
+        from tests.scraper.group_history_docs import ISSUER, ISSUER_NAME, schedule
+        entry = {"form_type": "SCHEDULE 13D/A", "file_date": "2026-12-22", "accession": "0001104659-26-000012",
+                 "index_url": "https://x.test/0001104659-26-000012-index.htm"}
+        with patch.object(sec_client, "_get_text", return_value=schedule("0001582090", *parties)), \
+             patch.object(sec_filer, "fetch_filer_name", return_value=None), \
+             patch.object(sec_13dg, "_issuer_counts", return_value=None):
+            [found] = sec_13dg.read_group_statements(ISSUER_NAME, ISSUER, [entry])
+        return found
+
+    def test_neither_the_filers_nor_a_partys_carries_it(self):
+        from tests.scraper.group_history_docs import party
+        found = self._read(party('Sofinnova Venture Partners X, L.P. ("SVP X")', "0001582090", "PN"),
+                           party('Dr. James I. Healy ("Healy")'), party(self.CARSO, None, "CO"),
+                           party('Trust No. F/0008 (the "Telmex Trust")', None, "OO"), party("Dr. Reddy's Family Trust", None, "OO"))
+        assert found["investor_name"] == "Sofinnova Venture Partners X, L.P."
+        assert [(m["name"], m.get("former_names")) for m in found["group_members"]] == [
+            ("James I. Healy", None),
+            ("Control Empresarial de Capitales S.A. de C.V", ["Inversora Carso, S.A. de C.V."]),
+            ('Trust No. F/0008 (the "Telmex Trust")', None),
+            ("Dr. Reddy's Family Trust", None)]                                  # a title is a person's
+
+
 class TestWhoSigned:
     """findings item 184: the signature is where a structured schedule may
     write a person as the name is spoken."""

@@ -123,3 +123,39 @@ def test_there_is_one_table_only():
     from app.scraper import sec_roster
     assert not hasattr(persons, "_NICKNAMES") and not hasattr(sec_roster, "_NICKNAMES")
     assert persons.same_given_name is same_given_name and sec_roster.same_given_name is same_given_name
+
+
+# ── What a cover page writes around a name (findings item 354) ───────────────
+
+@pytest.mark.parametrize("typed, name, former", [
+    ('Roelof Botha ("RB")', "Roelof Botha", None),
+    ("Argan, Inc. (“AGX”)", "Argan, Inc.", None), ("Argan, Inc. (‘AGX’)", "Argan, Inc.", None),
+    ('Sofinnova Management X, L.P. ( "SM X LP" )', "Sofinnova Management X, L.P.", None),
+    ('SC US (TTGP), Ltd. ("SC US (TTGP)")', "SC US (TTGP), Ltd.", None),            # brackets of the name's own stay
+    ('William ("Bill") Healy', "William Healy", None),
+    ('Fund X, L.P. ("Fund X"), a Delaware partnership', "Fund X, L.P., a Delaware partnership", None),
+    ('Control Empresarial de Capitales S.A. de C.V, formerly known as Inversora Carso, S.A. de C.V. ("Control Empresarial")',
+     "Control Empresarial de Capitales S.A. de C.V", "Inversora Carso, S.A. de C.V."),
+    ("Beta Holdings LLC f/k/a Alpha Holdings LLC", "Beta Holdings LLC", "Alpha Holdings LLC"),
+    ('Trust No. F/0008 (the "Telmex Trust")', 'Trust No. F/0008 (the "Telmex Trust")', None),      # what it is called at all
+    ("Alibaba Information Port (Wulanchabu) Co., Ltd.", "Alibaba Information Port (Wulanchabu) Co., Ltd.", None),
+    ("Formerly Known As Holdings LLC", "Formerly Known As Holdings LLC", None),                    # nothing before it
+    ('("RB")', '("RB")', None), ("", "", None), (None, "", None),
+])
+def test_a_covers_shorthand_is_no_part_of_the_name(typed, name, former):
+    from app.scraper.names import without_shorthand
+    assert without_shorthand(typed) == (name, former)
+
+
+@pytest.mark.parametrize("typed, name", [
+    ("Dr. James I. Healy", "James I. Healy"), ("Mr Raymond Debbane", "Raymond Debbane"), ("Prof. Dr. Ana Bauer", "Ana Bauer"),
+    ("Athena Countouriotis, M.D.", "Athena Countouriotis"), ("Noubar B. Afeyan, Ph.D", "Noubar B. Afeyan"),
+    ("Ana Bauer, MD, PhD", "Ana Bauer"), ("Ana Bauer, Jr., Esq.", "Ana Bauer, Jr."),
+    ("Dr. Healy", "Dr. Healy"),                               # all there is
+    ("Sir Richard Branson", "Sir Richard Branson"),           # a style borne with the name
+    ("Jack Ma", "Jack Ma"), ("Ana MD", "Ana MD"), ("Drew Mrs", "Drew Mrs"), ("Missy Elliott Jones", "Missy Elliott Jones"),
+    ("Ana Bauer, Jr.", "Ana Bauer, Jr."), ("", ""), (None, ""),
+])
+def test_titles_and_degrees_are_no_part_of_a_persons_name(typed, name):
+    from app.scraper.names import without_titles
+    assert without_titles(typed) == name

@@ -20,6 +20,7 @@ from app import co_filers, former_names, share_deals
 from app.share_class import same_security_words, without_par_value
 from app.scraper.edge_schema import PASSED_TO_ESTATE, READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix
+from app.scraper.names import without_titles
 from app.scraper import company_share, security_kind, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup, sec_names, sec_shares
 
 log = logging.getLogger(__name__)
@@ -362,7 +363,9 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
                       # Item 8's code: IN means a human being. Stated by
                       # the filer, so the writer need not guess from the
                       # shape of the name.
-                      "type_code": o.get("type_code")}
+                      "type_code": o.get("type_code"),
+                      # the name a company had before, where the block says it
+                      **({"former_names": [o["former_name"]]} if o.get("former_name") else {})}
                      for o in xml["persons"] if o is not person]
     st.co_filers = co_filers_of_schedule(xml, person)
     # a group of co-filers is a voting pact only when the statement
@@ -458,7 +461,7 @@ def _shown_name_and_basis(inv: dict, st: "_Statement") -> tuple[str, str | None]
     With the name, how a PERSON's was got (`sec_13dg_text.NAME_*`, None for a
     company's or a name left as filed) — for the person's writer, which keeps
     the best-grounded name whichever filing was read first (item 238)."""
-    raw = inv["investor_name"]
+    raw = without_titles(inv["investor_name"]) if st.is_individual else inv["investor_name"]
     name = sec_lookup.holder_display_name(raw)
     # ... and a record with one of EDGAR's tags is nobody's bare name: never
     # turned, whatever Item 8 says (findings item 189)
@@ -469,7 +472,7 @@ def _shown_name_and_basis(inv: dict, st: "_Statement") -> tuple[str, str | None]
     # `raw` itself and its signature may be the name field repeated; a cover
     # nobody could read leaves `st.names` as the filer's name. Neither says
     # how the person writes it.
-    written = [n for n in (st.signatures if inv.get("xml") else st.names)
+    written = [n for n in map(without_titles, st.signatures if inv.get("xml") else st.names)
                if sec_13dg_text._person_words(n) != words]
     # the document's spelling, where it has one (shared with the Form 3/4
     # reader: `sec_13dg_text.spelled_by_document`)

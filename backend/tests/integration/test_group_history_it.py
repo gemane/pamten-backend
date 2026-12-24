@@ -257,6 +257,25 @@ def test_a_letter_is_not_always_a_slip(it_db, edgar, left, there):
     assert len(lines) == 4 and [n for n, line in lines.items() if line[1]] == [left[0][0]]
 
 
+def test_a_party_stands_under_its_name_alone(it_db, edgar):
+    """The schedule's own shorthand and a doctor's title are no part of it; a name the company had before is kept as
+    such (findings item 354). Names of América Móvil's and Sofinnova's schedules."""
+    carso = ('Control Empresarial de Capitales S.A. de C.V, formerly known as Inversora Carso, S.A. de C.V. '
+             '("Control Empresarial")')
+    edgar.docs = {DEC: schedule("0001582090", OASIS, FISCHER, party('Dr. James I. Healy ("Healy")'), party(carso, None, "CO")),
+                  NOV: schedule("0001582090", OASIS, FISCHER, party("Healy James I"), party('GFI Holdings LLC (“GFI”) f/k/a GF Old LLC', None, "OO"))}
+    edgar.filed = FILED[:2]
+    _newest(it_db, edgar)
+    assert _history(edgar)["written"] == 1
+    lines = _lines(it_db)
+    assert {n: bool(line[1]) for n, line in lines.items()} == {
+        "Oasis Management Co Ltd.": False, "Seth Fischer": False, "James I. Healy": False,
+        "Control Empresarial de Capitales S.A. de C.V": False, "GFI Holdings LLC": True}
+    former = {r["n"]: r["f"] for r in it_db.run_command("MATCH (e:Entity) WHERE e.former_names IS NOT NULL RETURN e.name AS n, e.former_names AS f")}
+    assert {n: [f.split("|")[0] for f in fs] for n, fs in former.items() if fs} == {
+        "Control Empresarial de Capitales S.A. de C.V": ["Inversora Carso, S.A. de C.V."], "GFI Holdings LLC": ["GF Old LLC"]}
+
+
 def test_a_registers_name_on_the_node_does_not_hide_the_party(it_db, edgar):
     """EDGAR calls the number the newest statement gives SB Northstar GP; the
     statements call the party SB Northstar LP, both of them."""

@@ -1056,6 +1056,18 @@ class TestAPersonIsNamedAsTheNameIsSpoken:
                                    xml=True, monkeypatch=monkeypatch)
         assert shown == "Luis von Ahn" and asked == []
 
+    def test_a_title_and_a_degree_are_left_out(self, monkeypatch):
+        """Findings item 354: whichever place of the filing gives the name."""
+        shown, _ = self._shown("MURPHY-CHUTORIAN DOUGLAS", names=["Douglas Murphy-Chutorian, M.D"])
+        assert shown == "Douglas Murphy-Chutorian"
+        shown, _ = self._shown("Athena Countouriotis, M.D.", signatures=["Athena Countouriotis, M.D."], xml=True,
+                               record="Countouriotis Athena", monkeypatch=monkeypatch)
+        assert shown == "Athena Countouriotis"
+        shown, _ = self._shown("Healy James I", signatures=["Dr. James I. Healy"], xml=True, monkeypatch=monkeypatch)
+        assert shown == "James I. Healy"
+        shown, _ = self._shown("Dr. Pepper Snapple Holdings", individual=False)
+        assert shown == "Dr. Pepper Snapple Holdings"
+
     def test_a_name_field_in_the_records_order_is_turned(self, monkeypatch):
         # signed by an attorney, or with the name field repeated
         shown, asked = self._shown("Zhang Xiaofan", names=["Zhang Xiaofan"], signatures=["Zhang Xiaofan"],
