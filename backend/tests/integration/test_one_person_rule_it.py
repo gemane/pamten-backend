@@ -360,6 +360,107 @@ class TestWhatLeavesThePairToAHuman:
         assert g["likely_distinct"] and "generational marks" in g["reason"]
 
 
+class TestAMarkOnOneNameAndOneSeat:
+    """Only one of two names carries a "Jr.": a human decides, unless the SEC and Wikidata both name the same
+    open seat (the user, 2026-12-24; findings item 365)."""
+
+    def _pair(self, graph, sec_name="Joseph Gebbia", sec_since="2022-09-25", role="Director", wiki_role="Board Member",
+              wiki_since="2022-09-25", aliases=("Joseph \"Joe\" Gebbia Jr.", "Joseph Gebbia"), sec_aliases=()):
+        sec = _sec(sec_name, "wen", cik="0001834171", role=role, since=sec_since)
+        if sec_aliases:
+            graph.run_command("MATCH (p:Person {id: $id}) SET p.aliases = $a", {"id": sec, "a": list(sec_aliases)})
+        _person(graph, "wd:Q19560551", "Joe Gebbia", wikidata_id="Q19560551", source=WD, aliases=list(aliases))
+        _seat("wd:Q19560551", "wen", WD, wiki_role, since=wiki_since)
+        return sec
+
+    def _waits(self, said="rule out a relative"):
+        [g] = _groups().values()
+        return g["confidence"] == "medium" and said in g["reason"] and _check()["merged_count"] == 0
+
+    def test_one_seat_from_one_day_is_one_person(self, graph):
+        sec = self._pair(graph)
+        assert _check(seeds=[sec])["merged_count"] == 1 and len(_people(graph)) == 1        # as after a scrape
+        [line] = graph.run_command("MATCH (m:MergeLog) RETURN m.reason AS reason")
+        assert line["reason"].endswith("one name carries a Jr./Sr./III the other lacks, but the SEC and Wikidata both "
+                                       "name the same seat: Director of The Wendy's Company")
+
+    @pytest.mark.parametrize("sec_since, wiki_since", [
+        ("2022-10-05", "2022-09-25"), ("2022-09-25", "2022-10-20"),       # the election, and the form due ten days on
+        ("2012-05-30", "2012-05-00"), ("2017-11-29", "2017-00-00"),       # a month, a year: at the precision stated
+        (None, "2025-00-00"),                                             # Reed Hastings: the SEC's form gives no day
+    ])
+    def test_the_start_dates_agree(self, graph, sec_since, wiki_since):
+        self._pair(graph, sec_since=sec_since, wiki_since=wiki_since)
+        assert _check()["merged_count"] == 1
+
+    @pytest.mark.parametrize("sec_since, wiki_since", [
+        ("2022-09-25", "1995-05-01"),                                     # the father's seat, never ended in Wikidata
+        ("2010-06-28", "2004-00-00"),                                     # or a company listed late: not told apart
+        ("2022-09-25", None), (None, None),                               # a seat of any time
+    ])
+    def test_or_a_human_decides(self, graph, sec_since, wiki_since):
+        self._pair(graph, sec_since=sec_since, wiki_since=wiki_since)
+        assert self._waits()
+
+    def test_an_undated_form_of_a_junior_is_no_proof(self, graph):
+        """The SEC files the son as "…, Jr."; the unmarked item can be the father's."""
+        self._pair(graph, sec_name="Joseph Gebbia, Jr.", sec_since=None, wiki_since="1995-05-01", aliases=["Joseph Gebbia"],
+                   sec_aliases=["Joseph Gebbia"])
+        assert self._waits()
+
+    def test_a_dated_one_is(self, graph):
+        self._pair(graph, sec_name="Joseph Gebbia, Jr.", aliases=["Joseph Gebbia"], sec_aliases=["Joseph Gebbia"])
+        assert _check()["merged_count"] == 1
+
+    def test_another_seat_at_the_company_is_not_the_same(self, graph):
+        """State Street's chairman and chief executive, one man: a human's to say."""
+        self._pair(graph, role="Chairman", wiki_role="CEO")
+        assert self._waits()
+
+    def test_a_seat_that_ended_is_nobodys(self, graph):
+        self._pair(graph)
+        graph.run_command("MATCH (:Person {id: 'wd:Q19560551'})-[r:HAS_ROLE]->() SET r.until = '2024-01-01'")
+        assert self._waits()
+
+    @pytest.mark.parametrize("company, role, until", [
+        ("wen", "Board Member", "2023-06-01"),                            # the item's own earlier term, ended
+        ("wen", "CEO", None),                                             # its other seat at the company
+        ("ulvr", "Board Member", None),                                   # its seat at another one
+    ])
+    def test_only_the_seats_own_start_counts(self, graph, company, role, until):
+        """The item's open seat dates from 1995; something else of its dates from the SEC's day."""
+        self._pair(graph, wiki_since="1995-05-01")
+        graph.run_command("MATCH (p:Person {id: 'wd:Q19560551'}), (e:Entity {id: $e}) CREATE (p)-[:HAS_ROLE {role: $r, "
+                          "since: '2022-09-25', until: $u, source_id: 'wikidata'}]->(e)", {"e": company, "r": role, "u": until})
+        assert self._waits()
+
+    def test_a_father_and_a_son_on_one_board(self, graph):
+        """Two insiders file apart; the item could be either's."""
+        self._pair(graph, sec_since="2022-09-25")
+        _sec("Joseph Gebbia", "wen", cik="0000000007", since="2022-09-25")
+        assert _check()["merged_count"] == 0
+
+    def test_a_namesake_without_the_scans_key_counts_too(self, graph):
+        """The other bearer signs as "Gebbia Joseph Jr": another key for the scan, the same seat."""
+        self._pair(graph)
+        _sec("Gebbia Joseph Jr", "wen", cik="0000000007", since="1999-01-01")
+        assert _check()["merged_count"] == 0
+
+    def test_who_left_the_seat_does_not(self, graph):
+        self._pair(graph)
+        father = _sec("Gebbia Joseph Sr", "wen", cik="0000000007", since="1999-01-01")
+        graph.run_command("MATCH (:Person {id: $id})-[r:HAS_ROLE]->() SET r.until = '2020-01-01'", {"id": father})
+        assert _check()["merged_count"] == 1 and len(_people(graph)) == 2
+
+    def test_a_register_is_not_the_sec(self, graph):
+        """What the user allowed is the SEC and Wikidata; a UK officer of the name waits as before."""
+        _person(graph, "choff:a", "Joseph Gebbia", source=UK)
+        _seat("choff:a", "wen", UK, "Director", since="2022-09-25")
+        _person(graph, "wd:Q19560551", "Joe Gebbia", wikidata_id="Q19560551", source=WD, aliases=["Joseph Gebbia Jr.", "Joseph Gebbia"])
+        _seat("wd:Q19560551", "wen", WD, "Board Member", since="2022-09-25")
+        assert self._waits()
+
+
 class TestTheOwnershipTable:
     def _node(self, name, company="wen"):
         from app.scraper.sec_writer import _table_holder_node

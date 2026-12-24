@@ -239,13 +239,37 @@ surname at one company.
 | `low` | common 2-token name match, no corroboration |
 | + `likely_distinct` | conflicting birth dates on an otherwise-matching group ⇒ probably different people (Keith vs Rupert Murdoch) — never auto-merged; the members inside it whose dates agree are still judged as a group of their own |
 | + `likely_distinct`, definitive | two different **SEC CIKs**, two different **Wikidata items**, or two different **generational marks** ("…, Sr." against "…, Jr.", II against III; "Junior" / "Senior" and the UK register's "Jnr" / "Snr" count as Jr. / Sr., findings item 147 — read across a member's name *and* aliases, `app.generations`) ⇒ two people however alike the names — never auto-merged. So are two parties **one statement** of a filing group names (`Ties.named_together`): a family's 13D lists father and son; one party spelt otherwise in a later statement was last named before the new spelling appeared. The marks rule came from Berkshire's 2022 director "Thomas S. Murphy, Jr.", folded into his father (dead since 2022) when the son's "Thomas Murphy" alias matched and the shared company corroborated it (2026-10-25) |
-| capped at `medium` | a mark on one name and none on the other ("Thomas S Murphy Jr" / "Thomas Murphy"): a doubt, not a verdict — a father is rarely written "Sr." — so it waits for a human unless a birth date settles it. The same mark on both sides (SEC's "Gates William H Iii" / the alias "William H. Gates III") merges as before |
+| capped at `medium` | a mark on one name and none on the other ("Thomas S Murphy Jr" / "Thomas Murphy"): a doubt, not a verdict — a father is rarely written "Sr." — so it waits for a human unless a birth date settles it, or *one seat* (below). The same mark on both sides (SEC's "Gates William H Iii" / the alias "William H. Gates III") merges as before |
 | capped at `medium` (`same_person.doubt`) | one name at one company, no birth date, and a sign of father and son: **one died before a filing of the other** — a seat taken after the death, or any register's statement more than a year later (Wikidata dates an undated seat by the day it was read, so its lines do not count) — or **one register of people lists both** there under two numbers (Companies House gives one director several, so it proves neither) |
 
 Letter for letter the same name used to wait for a human too, on the user's word of
 2026-09-11: father and son look like that. Two sources' entries of one person look like that
 far more often — Elon Musk, Sergey Brin and 29 more on dev, whom the writers had joined by
 the name alone. The user chose to join them (2026-12-23) and to keep the signs above.
+
+#### A mark on one name, and one seat
+
+`same_person.same_seat`, findings item 365; the user, 2026-12-24. Wikidata lists every name a
+person was ever given, the SEC the one they file under. So one person can carry a "Jr." on one
+side alone: Reed Hastings (alias "Wilmot Reed Hastings, Jr.") stood twice on Anthropic's board,
+Joe Gebbia on Tesla's, Charles Moorman ("IV") on Chevron's.
+
+Such a pair is joined when the SEC and Wikidata both name them in the same open seat of one
+company, and all of this holds:
+
+- It is one position (`canonical_role`: a "Director" is a "Board Member"; a chairman is no chief
+  executive — State Street's Ronald O'Hanley waits for a human).
+- Nobody else of the name holds the seat. A father and a son on one board are two insiders, and
+  the SEC names both.
+- Wikidata dates its seat. It keeps many a seat open whose holder has left, and an undated one
+  can be the father's.
+- The SEC's start, where it states one, lies within a month of it, at the precision each gives.
+  Of the 51 open seats both date on dev, 49 do; the other two are years apart, because the
+  company was listed long after the seat began.
+- Where the SEC states no start, the mark is Wikidata's: a record the SEC keeps as "…, Jr."
+  says there is another of the name.
+
+The merge log names the seat. Every other such pair waits as before.
 
 #### Namesakes at two companies of one group
 

@@ -34,6 +34,7 @@ from datetime import date, timedelta
 from itertools import combinations
 
 from app.generations import generation_marks, marks_conflict
+from app.roles import canonical_role
 
 DIFFERENT_CIK = "but DIFFERENT SEC CIKs — distinct filers"
 DIFFERENT_ITEM = "but DIFFERENT Wikidata items — distinct people"
@@ -50,6 +51,12 @@ _REGISTERS_OF_PEOPLE = ("choff:", "chpsc:")
 #: executor's last Form 4, the year-end 13G, a register that has not been told
 _LATE_FILINGS = timedelta(days=365)
 _KNOWLEDGE_BASE = "wikidata"
+_SEC = "sec-edgar"
+#: how far apart two sources date the start of one seat: the day of the election
+#: against the Form 3, due ten days later. Of the 51 open seats the SEC and
+#: Wikidata both date on dev, 49 agree within it and 2 are years apart (a company
+#: went public long after the seat began)
+_ONE_START = timedelta(days=31)
 
 
 # ── What says "two people" ───────────────────────────────────────────────────
@@ -84,6 +91,14 @@ def _latest_day(value: str | None) -> date | None:
         return following - timedelta(days=1)
     except ValueError:
         return None
+
+
+def _first_day(value: str | None) -> date | None:
+    """The first day a date of any precision can mean: "2018" → 2018-01-01."""
+    last = _latest_day(value)
+    parts = [p for p in str(value or "")[:10].split("-") if p.isdigit() and int(p)]
+    return last and (last if len(parts) >= 3 else last.replace(day=1) if len(parts) == 2
+                     else last.replace(month=1, day=1))
 
 
 def _filed_after(session, person_id: str, death: date) -> bool:
@@ -129,6 +144,65 @@ def doubt(session, members: list[dict]) -> str | None:
         if death and any(_filed_after(session, m["id"], death) for m in members
                          if m is not dead and not m.get("death_date")):
             return DIED_BEFORE
+    return None
+
+
+# ── What settles a mark only one of two names carries ────────────────────────
+
+def _open_seats(session, person_id: str) -> list[dict]:
+    return [{k: r.get(k) for k in ("company", "name", "role", "source", "since")} for r in session.run(
+        "MATCH (x:Person {id: $id})-[r:HAS_ROLE]->(e:Entity) WHERE r.until IS NULL RETURN e.id AS company, "
+        "e.name AS name, r.role AS role, r.source_id AS source, r.since AS since", id=person_id)]
+
+
+def _start_agrees(sec: dict, wiki: dict, sec_marked: bool) -> bool:
+    """Whether the two seats began at one time. Wikidata's has to be dated: it
+    keeps many a seat open whose holder has left, and an undated one can be the
+    father's. Where the SEC dates its own too, the two agree within
+    `_ONE_START` at the precision each states. Where it does not — a Form 4
+    ticks "director" and gives no day — the mark has to be Wikidata's: a
+    record the SEC keeps as "…, Jr." says there is another of the name."""
+    known, stated = _first_day(wiki["since"]), _first_day(sec["since"])
+    if not known:
+        return False
+    if not stated:
+        return not sec_marked
+    return stated <= _latest_day(wiki["since"]) + _ONE_START and known <= _latest_day(sec["since"]) + _ONE_START
+
+
+def same_seat(session, members: list[dict], key) -> str | None:
+    """What settles a "Jr." only one of two entries carries, as the merge log
+    says it, or None: the SEC and Wikidata both name them in the same open
+    seat of one company, from one time on, and neither knows a second bearer
+    of the name in it (the user, 2026-12-24; findings item 365).
+
+    A mark on one side alone leaves a pair to a human, for a father is rarely
+    written "Sr.". But Wikidata lists every name a person was ever given, the
+    SEC the one they file under: Reed Hastings stood twice on Anthropic's board
+    for the alias "Wilmot Reed Hastings, Jr.", Joe Gebbia on Tesla's and Charles
+    Moorman, "IV", on Chevron's. A father and a son on one board are two
+    insiders and file apart, so the SEC names both.
+
+    ``key``: a name as the scan compares it, without the mark."""
+    if len(members) != 2:
+        return None
+    names = {k for m in members for n in [m.get("full_name"), *(m.get("aliases") or [])] if len(k := key(n)) >= 2}
+    seats = [_open_seats(session, m["id"]) for m in members]
+    for i, j in ((0, 1), (1, 0)):
+        marked = bool(generation_marks(members[i].get("full_name"), *(members[i].get("aliases") or [])))
+        for sec in seats[i]:
+            for wiki in seats[j]:
+                role = canonical_role(sec["role"])
+                if (sec["source"], wiki["source"]) != (_SEC, _KNOWLEDGE_BASE) or sec["company"] != wiki["company"] \
+                        or role != canonical_role(wiki["role"]) or not _start_agrees(sec, wiki, marked):
+                    continue
+                bearers = {r.get("id") for r in session.run(
+                    "MATCH (e:Entity {id: $eid})<-[r:HAS_ROLE]-(p:Person) WHERE r.until IS NULL RETURN p.id AS id, "
+                    "p.full_name AS full_name, p.aliases AS aliases, r.role AS role", eid=sec["company"])
+                    if canonical_role(r.get("role")) == role
+                    and any(key(n) in names for n in [r.get("full_name"), *(r.get("aliases") or [])])}
+                if bearers == {m["id"] for m in members}:
+                    return f"the SEC and Wikidata both name the same seat: {sec['role']} of {sec['name']}"
     return None
 
 
