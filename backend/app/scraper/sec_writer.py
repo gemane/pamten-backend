@@ -404,9 +404,11 @@ def parties_the_group_has(group_id: str, parties: list[tuple[str, str | None]],
     Northstar LP another company's CIK in one statement than in the next.
 
     By the name as written, then by the CIK, then by the name as `_party_words`
-    reads it, a person's in any order. Each fits only a member no other party of
-    the statement is, and only when it fits one: "Foo Capital LP" beside "Foo
-    Capital LLC" are two. What a statement of the group typed beside a member's
+    reads it, a person's in any order, and last a person's with one letter
+    mistyped (`_mistyped_person`): Transocean's group had lost a "FREDERICK W.
+    MOHN" who is Frederik W. Mohn (findings item 366). Each fits only a member
+    no other party of the statement is, and only when it fits one: "Foo Capital
+    LP" beside "Foo Capital LLC" are two. What a statement of the group typed beside a member's
     number counts as well as the node's name, which can be EDGAR's: the group's
     own roster, and those of ``rosters``, its statements read so far — Redwire's
     of June 2025 calls Michael Robert Greene "Green" and gives his number, the
@@ -431,15 +433,18 @@ def parties_the_group_has(group_id: str, parties: list[tuple[str, str | None]],
     for r in rows:
         r["names"] = [n for n in [r["name"], *(r["aliases"] or []), *(typed.get(r["cik"], []) if r["cik"] else [])] if n]
 
-    def same_words(name: str, member: dict) -> bool:
+    def same_words(name: str, member: dict, alike=sec_13dg_text._same_person) -> bool:
         words = sec_13dg_text._person_words(_party_words(name))
         return member["label"] == "Person" and any(
-            sec_13dg_text._same_person(words, sec_13dg_text._person_words(_party_words(n))) for n in member["names"])
+            alike(words, sec_13dg_text._person_words(_party_words(n))) for n in member["names"])
     tests = (lambda name, cik, m: name.casefold() in {n.casefold() for n in m["names"]},
              lambda name, cik, m: (bool(cik) and normalize_cik(cik) == m["cik"]
                                    and not (m["label"] == "Person" and has_entity_suffix(name))),
              lambda name, cik, m: bool(_party_words(name)) and _party_words(name) in {_party_words(n) for n in m["names"]},
-             lambda name, cik, m: same_words(name, m))
+             lambda name, cik, m: same_words(name, m),
+             # two numbers are two people, however alike the names
+             lambda name, cik, m: (not (cik and m["cik"] and normalize_cik(cik) != m["cik"])
+                                   and same_words(name, m, sec_13dg_text._mistyped_person)))
     found: list[dict | None] = [None] * len(parties)
     taken: set[str] = set()
     for test in tests:

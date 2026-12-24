@@ -9,6 +9,7 @@ Source, rate limits and licence: see `sec_edgar`.
 """
 
 import re
+from collections import Counter
 from datetime import datetime
 import html as html_lib
 import unicodedata
@@ -1384,6 +1385,32 @@ def _same_person(a: list[str], b: list[str]) -> bool:
     full_a, full_b = sorted(w for w in a if len(w) > 1), sorted(w for w in b if len(w) > 1)
     init_a, init_b = {w for w in a if len(w) == 1}, {w for w in b if len(w) == 1}
     return len(full_a) >= 2 and full_a == full_b and (init_a <= init_b or init_b <= init_a)
+
+
+def _one_letter_off(a: str, b: str) -> bool:
+    """One word with a slip in it: a letter more, another one, or two swapped.
+    From five letters on, and never the last letter: there a daughter's name
+    differs from her father's (Daniel, Daniela), a sister's from her sister's
+    (Christina, Christine)."""
+    if min(len(a), len(b)) < 5 or a[-1] != b[-1]:
+        return False
+    i = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), None)
+    if i is None:
+        return False                            # the same word, or the start of a longer one
+    return (a[i + 1:] in (b[i + 1:], b[i:]) or a[i:] == b[i + 1:]
+            or (a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:]))
+
+
+def _mistyped_person(a: list[str], b: list[str]) -> bool:
+    """One person, a letter of the name mistyped: `_same_person` but for one
+    word `_one_letter_off`. "FREDERICK W. MOHN" of a cover of 2022 is Frederik
+    W. Mohn, "Vavilovs Valerjis" Valerijs Vavilovs (findings item 366). Proof
+    only among the parties of one filing group, for the caller to see to."""
+    left, right = Counter(w for w in a if len(w) > 1), Counter(w for w in b if len(w) > 1)
+    only_a, only_b = list((left - right).elements()), list((right - left).elements())
+    init_a, init_b = {w for w in a if len(w) == 1}, {w for w in b if len(w) == 1}
+    return (bool(left & right) and len(only_a) == len(only_b) == 1 and _one_letter_off(only_a[0], only_b[0])
+            and (init_a <= init_b or init_b <= init_a))
 
 
 def _own_spelling(filer_name: str, written: list[str]) -> str | None:

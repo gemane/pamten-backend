@@ -225,7 +225,10 @@ def test_the_schedule_about_the_other_class_is_not_this_groups(it_db, edgar):
      party("Affinity Partners Fund I Co-Invest GP", None, "OO")),                                  # QXO
     (party("SB Northstar LP", "0001818296", "PN"), party("SB Northstar LP", "0001972882", "PN")),  # SoftBank, Symbotic
     (party("Jones Alexander B"), party("Alexander B. Jones")),
-], ids=["Mr.", "surname first", "and", "punctuation", "another number", "surname first, no number"])
+    (party("FREDERICK W. MOHN"), party("Frederik W. Mohn", "0001729638")),                         # Transocean (item 366)
+    (party("Vavilovs Valerjis"), party("Valerijs Vavilovs")),                                      # Cipher Digital
+], ids=["Mr.", "surname first", "and", "punctuation", "another number", "surname first, no number", "a letter more",
+        "two letters swapped"])
 def test_one_party_spelled_two_ways_did_not_leave(it_db, edgar, older, newer):
     edgar.docs = {DEC: schedule("0001582090", OASIS, FISCHER, newer), NOV: schedule("0001582090", OASIS, FISCHER, older)}
     edgar.filed = FILED[:2]
@@ -235,6 +238,23 @@ def test_one_party_spelled_two_ways_did_not_leave(it_db, edgar, older, newer):
     lines = _lines(it_db)
     assert set(lines) == names and len(names) == 3
     assert all(line == ("2026-11-03", None, "oldest_statement") for line in lines.values())
+
+
+@pytest.mark.parametrize("left, there", [
+    ([("Christine Mohn", None)], ("Christina Mohn", None)),                                        # two sisters
+    ([("Kristin Mohn", "0001999001")], ("Kristen Mohn", "0001999002")),                            # two numbers
+    ([("Frederick A. Mohn", None)], ("Frederik W. Mohn", None)),                                   # two initials
+    ([("Frederick Mohn", None), ("Frederik Mohn", None)], ("Frederik Mohn", None)),                # both on the older cover
+], ids=["the last letter", "two numbers", "two initials", "named beside"])
+def test_a_letter_is_not_always_a_slip(it_db, edgar, left, there):
+    """A family files together: whoever could be somebody else is, and has left."""
+    edgar.docs = {DEC: schedule("0001582090", OASIS, FISCHER, party(*there)),
+                  NOV: schedule("0001582090", OASIS, FISCHER, *(party(*p) for p in left))}
+    edgar.filed = FILED[:2]
+    _newest(it_db, edgar)
+    _history(edgar)
+    lines = _lines(it_db)
+    assert len(lines) == 4 and [n for n, line in lines.items() if line[1]] == [left[0][0]]
 
 
 def test_a_registers_name_on_the_node_does_not_hide_the_party(it_db, edgar):
