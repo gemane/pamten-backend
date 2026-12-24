@@ -188,6 +188,29 @@ def test_another_groups_statement_is_not_this_ones(it_db, edgar):
     assert it_db.run_command("MATCH (:VotingGroup) RETURN count(*) AS n") == [{"n": 1}]
 
 
+def test_the_schedule_about_the_other_class_is_not_this_groups(it_db, edgar):
+    """Bio-Rad's family files one schedule for Class A and one for Class B, under
+    one number: Blue Raven Partners and Steven D. Schwartz are parties of Class
+    B's alone, and stood as having left Class A's (findings item 357)."""
+    norman, trust = party("Norman D. Schwartz", "0000940805"), party("Alice N. Schwartz Revocable Trust", None, "OO")
+    raven, steven, alice = party("Blue Raven Partners, L.P.", None, "PN"), party("Steven D. Schwartz"), party("Alice N. Schwartz")
+    a, b, first = "Class A Common Stock", "Class B Common Stock", "0001104659-26-000008"
+    edgar.docs = {DEC: schedule("0000940805", norman, trust, title=a),
+                  NOV: schedule("0000940805", norman, steven, raven, trust, title=b),
+                  SEP: schedule("0000940805", norman, trust, alice, title=a),
+                  first: schedule("0000940805", norman, trust, party("Nora Before"), title="Common Stock")}
+    edgar.filed = [*FILED, ("SCHEDULE 13D", "2026-08-03", first)]
+    _newest(it_db, edgar)
+    before = _group(it_db)
+    assert _history(edgar) == {"groups": 1, "read": 3, "written": 2, "lost": 0}
+    assert _lines(it_db) == {
+        "Norman D. Schwartz": ("2026-08-03", None, "oldest_statement"),
+        "Alice N. Schwartz Revocable Trust": ("2026-08-03", None, "oldest_statement"),
+        "Alice N. Schwartz": ("2026-09-29", "2026-12-22", "newly_listed"),              # Class A's own statement
+        "Nora Before": ("2026-08-03", "2026-09-29", "oldest_statement")}                # a title without a letter
+    assert _group(it_db) == before
+
+
 @pytest.mark.parametrize("older, newer", [
     (party("Mr. Raymond Debbane"), party("Raymond Debbane")),                                      # Lexicon
     (party("Stier Jennifer", "0001965637"), party("Jennifer Stier")),                              # ZoomInfo

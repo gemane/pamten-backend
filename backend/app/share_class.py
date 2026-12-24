@@ -16,6 +16,8 @@ import re
 _SHARE_WORDS = {"share": "stock", "shares": "stock", "stocks": "stock", "ordinary": "common"}
 #: The letter (or number) of a lettered class: "class a", "class 1".
 _LETTERED_CLASS = re.compile(r"\bclass ([a-z]|\d+)\b")
+#: Every class a title names by a letter or number: "class b", "series a".
+_CLASS_LETTERS = re.compile(r"\b(?:class|series)\s+([a-z]|\d+)\b")
 
 
 def same_security_words(key: str) -> str:
@@ -31,6 +33,20 @@ def same_security_words(key: str) -> str:
     if lettered and set(key.replace(lettered.group(0), " ").split()) <= {"common", "stock"}:
         return f"class {lettered.group(1)} stock"
     return key
+
+
+def of_another_class(title: str | None, other: str | None) -> bool:
+    """Whether two covers are about different share classes: each names one by
+    its letter, and none in common (findings item 357).
+
+    For asking whether two Schedule 13Ds of one family can be the same one, so
+    only what the titles say outright counts. Wording is no difference — one
+    schedule's covers said "Common Shares" and later "Voting Common Stock"
+    (NovaGold), "Class A Common Stock and Class V Common Stock" and later
+    "Class A Common Stock" (Rush Street Interactive) — and a title that names no
+    letter contradicts none."""
+    mine, theirs = (set(_CLASS_LETTERS.findall((t or "").lower())) for t in (title, other))
+    return bool(mine and theirs and not mine & theirs)
 
 
 #: The par value a cover's title carries, in whichever order the filer wrote it:

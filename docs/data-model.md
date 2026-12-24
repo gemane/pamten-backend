@@ -1711,7 +1711,9 @@ filing's `continues`).
   was Janet L. Cohen's, No. 4 is her co-trustee David A. Ladensohn's — one shared of three.
 - The other way round — the older statement read after the newer — the group's
   `continued_days` name it: it is that group's older statement (item 304's rule), and
-  gives the group the members it had then.
+  gives the group the members it had then. Not when the two covers name different classes
+  (findings item 357): that is the family's other schedule, and its parties are not the
+  group's.
 - **They must share a party as well.** The days are read from prose, and holders of one
   company file on the same days: Richard B. Cohen's amendment lists the days of Janet L.
   Cohen's, the investors of an IPO all file on its day (Sionna, Life Time). Read over dev's

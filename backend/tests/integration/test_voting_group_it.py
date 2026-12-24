@@ -509,6 +509,29 @@ class TestTheWholeScrapeWritesTheGroup:
         assert (g["day"], g["bloc"]) == ("2026-07-21", 21.0)
         assert "Estate of William R. Berkley" in members and "William R. Berkley" not in members
 
+    @pytest.mark.parametrize("held, title, member", [
+        ("Class A Common Stock", "Class B Common Stock", False),       # the family's other schedule (item 357)
+        ("Class A Common Stock", "Class A Common Stock", True),
+        ("Class A Common Stock", "Common Stock", True),                # names no letter: contradicts nothing
+        ("Class A Common Stock", None, True), (None, "Class B Common Stock", True)])
+    def test_an_older_statement_about_another_class_is_not_the_groups(self, graph, held, title, member):
+        self._scrape(graph, {**self.JULY, "share_class": held})
+        before = self._group(graph)
+        self._scrape(graph, {**self.MARCH, "share_class": title})
+        assert self._group(graph) == before                            # neither replaced nor a second group
+        assert ("William R. Berkley" in self._lines(graph)) is member
+
+    def test_the_class_asked_is_that_of_the_groups_newest_statement(self, graph):
+        """A group with an ended holding beside the open one."""
+        from app.scraper.sec_writer import group_holds_another_class
+        self._scrape(graph, {**self.JULY, "share_class": "Class A Common Stock"})
+        [g] = graph.run_command("MATCH (g:VotingGroup)-[:OWNS]->(e:Entity) RETURN g.id AS id, e.id AS eid")
+        graph.run_command("MATCH (g:VotingGroup {id: $g}), (e:Entity {id: $e}) CREATE (g)-[:OWNS {source_id: 'old', "
+                          "source_date: '2024-05-01', share_class: 'Class B Common Stock'}]->(e)", {"g": g["id"], "e": g["eid"]})
+        assert group_holds_another_class(g["id"], g["eid"], "Class B Common Stock") is True
+        assert group_holds_another_class(g["id"], g["eid"], "Class A Common Stock") is False
+        assert group_holds_another_class("no such group", g["eid"], "Class B Common Stock") is False
+
     def test_a_statement_of_the_same_day_is_written(self, graph):
         # an amendment filed the day of the original is the newer word
         self._scrape(graph, self.JULY)

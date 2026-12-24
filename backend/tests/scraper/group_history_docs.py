@@ -15,12 +15,12 @@ def party(name, cik=None, code="IN", shares=100, pct=6.1):
             f"<percentOfClass>{pct}</percentOfClass><typeOfReportingPerson>{code}</typeOfReportingPerson></reportingPersonInfo>")
 
 
-def schedule(filer, *parties, issuer=ISSUER, issuer_name=ISSUER_NAME, note=""):
+def schedule(filer, *parties, issuer=ISSUER, issuer_name=ISSUER_NAME, note="", title="Common Stock"):
     """A Schedule 13D/A filed under ``filer``'s number."""
     return (f'<?xml version="1.0"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13D"><headerData>'
             f"<submissionType>SCHEDULE 13D/A</submissionType><filerInfo><filer><filerCredentials><cik>{filer}</cik>"
             f"</filerCredentials></filer></filerInfo></headerData><formData><coverPageHeader>"
-            f"<securitiesClassTitle>Common Stock</securitiesClassTitle><dateOfEvent>12/01/2026</dateOfEvent>"
+            f"<securitiesClassTitle>{escape(title)}</securitiesClassTitle><dateOfEvent>12/01/2026</dateOfEvent>"
             f"<issuerInfo><issuerCIK>{issuer}</issuerCIK><issuerName>{issuer_name}</issuerName></issuerInfo>"
             f"</coverPageHeader><reportingPersons>{''.join(parties)}</reportingPersons><items1To7><item1>"
             f"<commentText>{escape(note)}</commentText></item1></items1To7></formData></edgarSubmission>")

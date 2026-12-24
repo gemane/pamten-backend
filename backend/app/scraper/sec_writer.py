@@ -22,6 +22,7 @@ from app.scraper.edge_schema import OWNS_PROPS, PASSED_TO_ESTATE, READ_FIELD, ST
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _relabel_if_more_credible, _same_seat
 from app.scraper.mapper import coherent_ownership_type, normalize_cik, normalize_entity_name
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
+from app.share_class import of_another_class
 
 log = logging.getLogger(__name__)
 
@@ -198,6 +199,17 @@ def newer_group_of(subject_id: str, roster: list, file_date: str | None) -> tupl
         # … or by its schedule: a statement the group's own names among those it continues (item 335)
         gid, day = _group_of_roster(session, subject_id, roster, file_date=file_date)
     return (gid, day) if gid and day and day > str(file_date)[:10] else None
+
+
+def group_holds_another_class(group_id: str, subject_id: str, share_class: str | None) -> bool:
+    """Whether the newest statement the group carries over ``subject_id`` is
+    about another share class than ``share_class``, the title on a statement's
+    cover (`share_class.of_another_class`, findings item 357)."""
+    with db.get_session() as session:
+        rows = session.run("MATCH (:VotingGroup {id: $gid})-[r:OWNS]->(:Entity {id: $sid}) "
+                           "RETURN r.source_date AS day, r.share_class AS held", gid=group_id, sid=subject_id)
+        newest = max(rows, key=lambda r: str(r.get("day") or ""), default=None)
+    return newest is not None and of_another_class(share_class, newest.get("held"))
 
 
 def newer_group_statement(subject_id: str, roster: list, file_date: str | None) -> str | None:
