@@ -1901,3 +1901,25 @@ class TestTheStatementsAnAmendmentContinues:
         text = ("<p>This Amendment No.&#160;2 amends the Schedule&nbsp;13D filed on <font>February&#160;23,</font>\n"
                 "2024.</p>")
         assert sec_13dg_text.continued_days("SC 13D/A", text) == ["2024-02-23"]
+
+
+@pytest.mark.parametrize("a, b, one", [
+    ("FREDERICK W. MOHN", "Frederik W. Mohn", True),           # Transocean's cover of 2022 (findings item 366)
+    ("Vavilovs Valerjis", "Valerijs Vavilovs", True),          # Cipher Digital: two letters swapped
+    ("Jonathon Lee", "Jonathan Lee", True), ("Robert Perlmuter", "Robert Perlmutter", True),
+    ("Frederick Mohn", "Frederik W. Mohn", True),              # an initial more contradicts nothing
+    ("Frederick A. Mohn", "Frederik W. Mohn", False),
+    ("Daniel Smith", "Daniela Smith", False), ("Christine Bauer", "Christina Bauer", False),
+    ("Marie Smith", "Maria Smith", False), ("Frederic Mohn", "Frederick Mohn", False),
+    ("Erik Voss", "Eryk Voss", False),                         # four letters: a name of its own as often as a slip
+    ("Fredrick Mohn", "Frederik Mohn", False),                 # two slips
+    ("Frederick Mohn", "Frederik Mahn", False),                # one in each word
+    ("Stefan Mohn", "Stevin Mohn", False),                     # two letters side by side, and not swapped
+    ("Frederik W. Mohn", "Frederik W. Mohn", False),           # no slip at all: `_same_person`'s to say
+    ("Frederick", "Frederik", False),                          # nothing else agrees
+    ("Frederick Mohn", "Frederik Mohn Larsen", False),
+])
+def test_a_person_with_a_letter_mistyped(a, b, one):
+    words = sec_13dg_text._person_words
+    assert sec_13dg_text._mistyped_person(words(a), words(b)) is one
+    assert sec_13dg_text._mistyped_person(words(b), words(a)) is one

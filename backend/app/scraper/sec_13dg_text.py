@@ -9,6 +9,7 @@ Source, rate limits and licence: see `sec_edgar`.
 """
 
 import re
+from collections import Counter
 from datetime import datetime
 import html as html_lib
 import unicodedata
@@ -1384,6 +1385,23 @@ def _same_person(a: list[str], b: list[str]) -> bool:
     full_a, full_b = sorted(w for w in a if len(w) > 1), sorted(w for w in b if len(w) > 1)
     init_a, init_b = {w for w in a if len(w) == 1}, {w for w in b if len(w) == 1}
     return len(full_a) >= 2 and full_a == full_b and (init_a <= init_b or init_b <= init_a)
+
+
+def _mistyped_person(a: list[str], b: list[str]) -> bool:
+    """One person, a letter of the name mistyped: `_same_person` but for one
+    word that is `_one_slip` off. "FREDERICK W. MOHN" of a cover of 2022 is
+    Frederik W. Mohn, "Vavilovs Valerjis" Valerijs Vavilovs (findings item 366).
+    Proof only among the parties of one filing group, for the caller to see to —
+    and a family files together, so never the word's last letter: there a
+    daughter's name differs from her father's (Daniel, Daniela), a sister's from
+    her sister's (Christina, Christine)."""
+    left, right = Counter(w for w in a if len(w) > 1), Counter(w for w in b if len(w) > 1)
+    only_a, only_b = list((left - right).elements()), list((right - left).elements())
+    if not left & right or len(only_a) != 1 or len(only_b) != 1:
+        return False
+    init_a, init_b = {w for w in a if len(w) == 1}, {w for w in b if len(w) == 1}
+    return (_one_slip(only_a[0], only_b[0]) and only_a[0][-1] == only_b[0][-1]
+            and (init_a <= init_b or init_b <= init_a))
 
 
 def _own_spelling(filer_name: str, written: list[str]) -> str | None:

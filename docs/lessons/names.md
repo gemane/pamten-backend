@@ -399,3 +399,10 @@ a file to point at.
       - Where a register's own code names the thing (a CUSIP's first six characters), the code
         decides and the name only finds the code: the strict name misses 29 % of the rows,
         the code none.
+- [ ] **One letter is a slip or another person: say what tells them apart, and where it may
+      be asked.** Transocean's group had a former member "FREDERICK W. MOHN", who is Frederik
+      W. Mohn of the same three parties (findings item 366). Between strangers one letter
+      proves nothing. Inside one filing group it does, unless it is the last letter (Christine
+      and Christina, Daniel and Daniela), or a number, an initial or the same page says two.
+      Replay such a rule over every name on hand before it ships: 1,201 pairs of names on one
+      company, one more join, right.
