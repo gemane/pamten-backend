@@ -407,6 +407,9 @@ reader uses.
 - "/s/ Rose Z. Pierson, Attorney-in-Fact for Donald J. Umpleby III" gives "Donald J.
   Umpleby III" — the same full words as the record, initials that do not contradict.
 - An attorney's own name is nobody's spelling but the attorney's.
+- The mark goes, however it was typed: "/s/", "s/ Samuel H. Altman" (on Oklo's 13D it became
+  part of the name; findings item 348), "/s Name", `\s\`. One pattern for this line and for
+  the signature field of a structured 13D/G (`without_signature_mark`).
 - A signature that repeats the record word for word says the record is in spoken order
   already ("Sandeep Reddy" — turned, it was "Reddy Sandeep").
 - Unless that line is wholly in capitals: "/s/ HUANG CHARLES" under the record HUANG

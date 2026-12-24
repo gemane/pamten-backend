@@ -77,6 +77,11 @@ a file to point at.
       (findings item 79, 2026-11-09). When a reader gains a filing type, list the other
       readers of that document (latest list, registration statement, earlier filing,
       history) and give each the same reach, or say why not.
+- [ ] **What a person types by hand is typed wrong too — and a sibling reader may know how.**
+      The Form 3/4 reader cut a signature line at any slash, so "s/ Name" lost its mark there.
+      The structured 13D/G's took off "/s/" alone, and a holder of Oklo would have been
+      renamed "s/ Samuel H. Altman", on the best basis a name can have (findings item 348).
+      One pattern in one place, fed with the variants both have met.
 
 - [ ] **List every form that carries the fact, not the two you met first.** The insider
       window read Forms 3 and 4; Form 5, the annual statement in the same XML, is the only
