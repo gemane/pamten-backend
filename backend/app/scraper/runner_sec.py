@@ -896,7 +896,8 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             from app.scraper.sec_client import _submissions
             from app.scraper.sec_writer import close_at_class_end, read_table_and_close
             subs = _submissions(data["cik"])
-            close_at_class_end(target_id, class_ends(data["cik"], subs))
+            of_class: list[dict] = []        # the ends of one class of an issuer that is held on
+            close_at_class_end(target_id, class_ends(data["cik"], subs, of_class), of_class)
             # ...and writes the 5 % holders its table states that no
             # statement covers (findings item 86). Not when this scrape lost
             # its 13D/G owners to the network (findings item 156): the table

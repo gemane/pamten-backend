@@ -88,3 +88,26 @@ def without_par_value(title: str) -> str:
     title = _PAR_VALUE_AFTER.sub(" ", title)
     title = _PAR_VALUE_BEFORE.sub(" ", title)
     return _PAR_VALUE_WORDS.sub(" ", title)
+
+
+#: the words of a title that say it is a class of a company's shares, not which
+_ANY_CLASS = frozenset({"class", "series", "common", "ordinary", "stock", "stocks", "share", "shares", "units", "group",
+                        "and", "of", "the", "corporation", "corp", "inc", "company", "co", "ltd", "limited", "plc", "llc", "lp"})
+_TICKER = re.compile(r"\(\s*[a-z.]{1,6}\s*\)")
+_WORDS = re.compile(r"[a-z0-9]+")
+
+
+def class_name(title: str | None, company: str) -> tuple[frozenset[str], str]:
+    """Which class of ``company`` a title names (findings item 351): (its
+    letters, the name of its own as one word). Of Liberty Media Corp:
+
+    - "Series C Liberty Live Common Stock, par value $0.01" → ({"c"}, "live")
+    - "SERIES C SIRIUS XM COMMON STOCK", "Series C Liberty SiriusXM Common
+      Stock (LSXMK)" → ({"c"}, "siriusxm")
+    - "Series A common stock" → ({"a"}, ""), "Common Stock" → ({}, "")
+
+    The company's own name is no name of a class."""
+    t = without_par_value(_TICKER.sub(" ", re.split(r"\brepresenting\b", (title or "").lower())[0]))
+    letters = frozenset(_CLASS_LETTERS.findall(t))
+    known = _ANY_CLASS | letters | set(_WORDS.findall(company.lower()))
+    return letters, "".join(w for w in _WORDS.findall(t) if w not in known)

@@ -2022,9 +2022,13 @@ class TestClassEndInTheScrape:
     target whose shares ceased, and those its own ownership table no longer
     names — from the target's own EDGAR list."""
 
-    def _scrape(self, data):
+    def _scrape(self, data, refused=None):
         from app.scraper import runner, runner_sec
         ends = [{"date": "2020-04-01", "form": "25-NSE", "class": "Common Stock", "url": "u"}]
+
+        def class_ends(cik, subs, of_class):
+            of_class.extend([refused] if refused else [])
+            return ends
         with patch("app.scraper.sec_filer.fetch_filer_headquarters", return_value=None), \
              patch("app.scraper.sec_filer.fetch_filer_website", return_value=None), \
              patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
@@ -2033,7 +2037,7 @@ class TestClassEndInTheScrape:
              patch.object(runner_sec, "_record_sec_industry"), \
              patch("app.scraper.sec_writer.close_reported_by_parent"), \
              patch("app.scraper.sec_client._submissions", return_value={"subs": 1}) as subs, \
-             patch("app.scraper.sec_class_end.class_ends", return_value=ends) as read, \
+             patch("app.scraper.sec_class_end.class_ends", side_effect=class_ends) as read, \
              patch("app.scraper.sec_writer.close_at_class_end", return_value=1) as close, \
              patch("app.scraper.sec_writer.read_table_and_close", return_value={}) as table, \
              patch.object(runner, "db") as fake_db:
@@ -2050,11 +2054,18 @@ class TestClassEndInTheScrape:
                                           "ownership_filings": [], "executives": []})
         # one submissions read serves both rules
         self.subs.assert_called_once_with("0000101830")
-        read.assert_called_once_with("0000101830", {"subs": 1})
-        close.assert_called_once_with("sprint-id", ends)
+        read.assert_called_once_with("0000101830", {"subs": 1}, [])
+        close.assert_called_once_with("sprint-id", ends, [])
         # the issuer's own scrape also writes its table's holders (findings item 86)
         self.table.assert_called_once_with("sprint-id", "0000101830", {"subs": 1}, write=True, source_id="src",
                                                   exited=None)
+
+    def test_the_ends_of_one_class_reach_the_closer_apart(self):
+        # findings item 351: the issuer is held on, one of its classes is not
+        live = {"date": "2025-12-15", "class": "Series C Liberty Live Common Stock"}
+        _, close, ends = self._scrape({"name": "SPRINT Corp", "cik": "0000101830",
+                                       "ownership_filings": [], "executives": []}, refused=live)
+        close.assert_called_once_with("sprint-id", ends, [live])
 
     def test_no_cik_no_read(self):
         read, close, _ = self._scrape({"name": "SPRINT Corp", "cik": None,
@@ -2071,7 +2082,7 @@ class TestClassEndInTheScrape:
         read, close, ends = self._scrape({"name": "SPRINT Corp", "cik": "0000101830", "ownership_filings": [],
                                           "executives": [], "failed_sections": ["13D/G owners"]})
         self.table.assert_not_called()
-        close.assert_called_once_with("sprint-id", ends)        # the class ends do not depend on the owners
+        close.assert_called_once_with("sprint-id", ends, [])    # the class ends do not depend on the owners
 
     @pytest.mark.parametrize("lost", [["insiders"], ["holdings", "F-6 ADS CUSIP"], []])
     def test_another_lost_section_does_not_hold_the_table_back(self, lost):
