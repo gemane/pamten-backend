@@ -429,6 +429,16 @@ begins with none:
   One". A text that goes on with a second holder stays whole ("State Street Corporation State
   Street Global Advisors Trust Company"), and so does "Trust Company of the West".
 
+The words in front of a group's name are cut in every wording 944 proxies use (findings item
+347): "Entities associated with RTW Investments, LP" as well as "… affiliated with", "Entities
+and individuals affiliated with", "Investment funds affiliated with", "Funds advised by",
+"Investment Funds managed by". They are cut before the address, or a name that begins with a
+number is taken for a street: "Entities affiliated with 683 Capital Management LLC" named
+nobody, and the 13G it confirms (8.18 % of Mereo BioPharma) was ended as no longer in the
+table. And a line with the postal code in front ("5230 Paradis, Norway", Transocean) is an
+address, by the country's name at its end. Replayed on the 944 proxies: 22 rows in 11 tables
+change, 933 tables read as before.
+
 In 944 proxies 32 rows of 5 % or more, in 30 of them, kept such an address: names no node and no
 registrant matches. Not cut: a place inside a name without a legal form, and a name set in capitals only
 ("BANK OF NEW YORK MELLON ONE WALL STREET", registered funds, whose tables are not written).

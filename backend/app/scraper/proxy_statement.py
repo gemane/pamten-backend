@@ -55,6 +55,8 @@ from datetime import date
 import httpx
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
+from app.scraper.bulk_import import _ISO2_COUNTRY
+
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
 SUBMISSIONS_URL = "https://data.sec.gov/submissions"
@@ -271,9 +273,26 @@ def _overlaps(cell: tuple[int, int, str], column: tuple[int, int, str]) -> bool:
     return cell[0] < column[1] and cell[1] > column[0]
 
 
+#: "Entities affiliated with BlackRock, Inc." → "BlackRock, Inc.", in every
+#: wording 944 proxies use (findings item 347): "Entities associated with"
+#: (Verastem, Marqeta, Grove), "Entities and individuals affiliated with" (Yext),
+#: "Investment funds affiliated with The Carlyle Group", "Funds advised by Apax
+#: Partners", "Investment Funds managed by NGP". With the words left on, a holder
+#: is found nowhere.
+_AFFILIATED_PREFIX = re.compile(
+    r"^(?:certain\s+)?(?:investment\s+)?(?:entities|funds|persons|individuals)"
+    r"(?:\s+and\s+(?:entities|funds|persons|individuals))?"
+    r"\s+(?:(?:affiliated|associated)\s+with|(?:managed|advised)\s+by)\s+", re.IGNORECASE)
+
+
 def _clean_name(text: str) -> str:
+    """A cell's name without its footnotes and the address that follows it. The
+    name itself may begin with a number: "Entities affiliated with 683 Capital
+    Management LLC" was cut at the "683" and named nobody, and Mereo BioPharma's
+    table then ended the 8.18 % it states (findings item 347)."""
     name = _FOOTNOTE_RE.sub("", text).strip()
-    m = _ADDRESS_RE.search(name)
+    prefix = _AFFILIATED_PREFIX.match(name)
+    m = _ADDRESS_RE.search(name, prefix.end() if prefix else 0)
     return (name[:m.start()] if m else name).strip(" ,")
 
 
@@ -533,9 +552,12 @@ _ADDRESS_START = re.compile(
     r"|^(\d[\d-]*|one|two|three|four|five)\s+.*\b" + _STREET_WORD + r"(?!\w)",
     re.IGNORECASE)
 #: the line an address ends with, alone in its cell: "New York, NY 10001",
-#: "Boston, MA 02114-2016", "Hamilton, Bermuda HM11"
+#: "Boston, MA 02114-2016", "Hamilton, Bermuda HM11" — or, where the postal code
+#: goes in front, "5230 Paradis, Norway" (Transocean, findings item 347)
 _PLACE_LINE = re.compile(r"[A-Za-z. ]+,\s*(?:[A-Z]{2}\s+\d{5}(?:-\d{4})?"
-                         r"|[A-Za-z. ]*?\b(?=[A-Z0-9]*\d)[A-Z0-9]{3,8}(?:\s[A-Z0-9]{3})?)")
+                         r"|[A-Za-z. ]*?\b(?=[A-Z0-9]*\d)[A-Z0-9]{3,8}(?:\s[A-Z0-9]{3})?)"
+                         r"|(?:[A-Z]{1,2}-)?\d{4,6}\s+[^\W\d][\w. '\u2019-]*,\s*(?:The\s+)?(?:"
+                         + "|".join(map(re.escape, sorted(_ISO2_COUNTRY.values(), key=len, reverse=True))) + r")\.?")
 #: a legal form says the cell names somebody: "59 North Capital Management,
 #: LP" and "1607 Capital Partners, LLC" begin with a number and are no street
 _LEGAL_FORM = re.compile(r"\b(LLC|L\.L\.C\.|LP|L\.P\.|LLP|Inc\.?|Ltd\.?|Limited|Corp\.?|Corporation|Company|N\.A\.|PLC)(?!\w)")
@@ -787,9 +809,6 @@ def _class_match(text: str | None) -> re.Match | None:
             continue
         return m
     return None
-#: "Entities affiliated with BlackRock, Inc." → "BlackRock, Inc."
-_AFFILIATED_PREFIX = re.compile(r"^(certain\s+)?(entities|funds|persons)(\s+and\s+persons)?\s+affiliated\s+with\s+",
-                                re.IGNORECASE)
 #: an address run into the name: "GAMCO Investors, Inc. One Corporate Center
 #: Rye, NY", "MUFG 4-5, Marunouchi 1-chome" — a street number, or "One"
 #: followed by a place word

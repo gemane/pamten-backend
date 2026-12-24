@@ -66,6 +66,20 @@ def test_better_home_takes_the_largest_class_and_marks_the_group_rows():
     ("Warren E. Buffett/Berkshire Hathaway Inc.", ["Warren E. Buffett", "Berkshire Hathaway Inc."]),
     ("Entities affiliated with BlackRock, Inc. (3)", ["BlackRock, Inc."]),
     ("Entities and Persons Affiliated with Vance Spencer", ["Vance Spencer"]),
+    # the other wordings 944 proxies use (findings item 347)
+    ("Entities associated with RTW Investments, LP (1) 40 10th Avenue, Floor 7 New York, New York 10014", ["RTW Investments, LP"]),
+    ("Entities and individuals affiliated with Lynrock Lake (3)", ["Lynrock Lake"]),
+    ("Investment funds affiliated with The Carlyle Group (1)", ["The Carlyle Group"]),
+    ("Funds advised by Apax Partners", ["Apax Partners"]),
+    ("Investment Funds managed by NGP", ["NGP"]),
+    # … before a name that begins with a number, and is no street for it
+    ("Entities affiliated with 683 Capital Management LLC (4)", ["683 Capital Management LLC"]),
+    ("Entities affiliated with 683 Capital Management LLC 3 Columbus Circle, Suite 2205", ["683 Capital Management LLC"]),
+    # the words behind or inside a name are the name's
+    ("J. William Gurley Entities affiliated with Benchmark", ["J. William Gurley Entities affiliated with Benchmark"]),
+    ("Affiliated Managers Group, Inc.", ["Affiliated Managers Group, Inc."]),
+    ("Associated Banc-Corp", ["Associated Banc-Corp"]),
+    ("American Funds Insurance Series", ["American Funds Insurance Series"]),
     ("Warren E. Buffett and affiliated entities", ["Warren E. Buffett"]),
     ("SB Energy Global Holdings One Ltd.", ["SB Energy Global Holdings One Ltd."]),
     ("4280661 Canada Inc.", ["4280661 Canada Inc."]),
@@ -753,6 +767,14 @@ HEAD = "Name and Address of Beneficial Owner|Shares Beneficially Owned|Percent o
     (["Principal Holders", "The Vanguard Group", "100 Vanguard Blvd.|7,286,181|11.06%"], ["The Vanguard Group"]),
     # … and a street word inside such a name does not make it one
     (["Principal Stockholders", "100 Park Avenue Partners, LLC|1,000,000|5.3%"], ["100 Park Avenue Partners, LLC"]),
+    # an address of a country that writes the postal code first (Transocean 2026, findings item 347)
+    (["Perestroika AS, Perestroika (Cyprus) Ltd. (2)", "Statminister Michelsensvei 38", "5230 Paradis, Norway",
+      "Frederik W. Mohn (2)", "Statminister Michelsensvei 38", "5230 Paradis, Norway|96,918,301|8.8%",
+      "BlackRock, Inc. (3)", "50 Hudson Yards", "New York, NY 10001|56,117,603|5.1%"],
+     ["Perestroika AS, Perestroika (Cyprus) Ltd.", "BlackRock, Inc."]),
+    (["Investor AB (publ) (4)", "SE-10332 Stockholm, Sweden|1,000|27.8%"], ["Investor AB (publ)"]),
+    # … not a name that begins with as many digits
+    (["Principal Stockholders", "1832 Asset Management, a division|1,000,000|5.3%"], ["1832 Asset Management, a division"]),
     # a known heading above an address row names nobody
     (["5% Stockholders", "50 Hudson Yards, New York, NY 10001|3,720,220|10.0%"], ["50 Hudson Yards, New York, NY 10001"]),
 ])
@@ -792,6 +814,8 @@ def test_the_numbers_of_a_numbered_table_are_no_part_of_the_names(rows, names):
     ("Patrick W. Galley c/o 360 South Rosemary Avenue", False),
     ("Warren E. Buffett and affiliated entities", True),
     ("Entities affiliated with Legal & General", True),
+    ("Entities associated with RTW Investments, LP", True),
+    ("Investment Funds managed by NGP", True),
     ("FMR LLC", False),
 ])
 def test_a_care_of_address_makes_no_group(cell, group):
