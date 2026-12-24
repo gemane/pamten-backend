@@ -9,6 +9,7 @@ from app.merged_ids import record_merge, resolve_current_id
 from app.claims import migrate_claims
 from app.scraper.edge_schema import OWNS_PROPS, RELATED_TO_PROPS, ROLE_PROPS
 from app.scraper.names import same_given_name
+from app.searchable import fold, write_out
 from collections import defaultdict
 from datetime import datetime, timezone
 from itertools import combinations
@@ -18,9 +19,15 @@ import uuid
 router = APIRouter(prefix="/persons", tags=["Persons"])
 
 _HONORIFICS = {"mr", "mrs", "ms", "miss", "dr", "sir", "prof", "mx", "madam", "hon", "rev"}
+#: a word of a name, in any script: what is left of it once the accents are folded
+#: ("Muñoz" is "munoz"). Until 2026-12-24 a word was `[a-z0-9]+` of the name as
+#: written, which broke "Muñoz" into "mu" and "oz" (findings item 352)
+_WORD = re.compile(r"[^\W_]+")
 
-def _name_key(full_name: str | None) -> tuple:
-    """Order/case/honorific-insensitive token set — 'Page Lawrence' == 'Lawrence Page'.
+
+def _name_key(full_name: str | None, spell=fold) -> tuple:
+    """Order/case/honorific-insensitive token set — 'Page Lawrence' == 'Lawrence Page' —
+    of the name in a plain spelling (`app.searchable`): "George Muñoz" is "George Munoz".
 
     Middle INITIALS are dropped: "Eric E. Schmidt" is not a different person from
     "Eric Schmidt", and treating the "e" as a distinguishing token kept SEC's
@@ -28,9 +35,15 @@ def _name_key(full_name: str | None) -> tuple:
     least two substantive tokens remain — "J. Smith" keeps its initial, because
     reducing it to ("smith",) would match every Smith in the graph.
     """
-    toks = [t for t in re.findall(r"[a-z0-9]+", (full_name or "").lower()) if t not in _HONORIFICS]
+    toks = [t for t in _WORD.findall(spell(full_name)) if t not in _HONORIFICS]
     substantive = [t for t in toks if len(t) > 1]
     return tuple(sorted(substantive if len(substantive) >= 2 else toks))
+
+
+def _name_keys(full_name: str | None) -> set[tuple]:
+    """The keys of both plain spellings: "Döpfner" is filed as "Dopfner" by one
+    register and as "Doepfner" by another. One key for most names."""
+    return {_name_key(full_name), _name_key(full_name, write_out)}
 
 
 def _name_lookup_variants(name: str) -> set[str]:
@@ -49,7 +62,7 @@ def _name_lookup_variants(name: str) -> set[str]:
     never did. `_fulltext_name_candidates` fetches that direction. Nickname
     matches against pre-existing persons stay the full scan's job.
     """
-    toks = [t for t in re.findall(r"[A-Za-z0-9.'-]+", name or "") if t.lower().strip(".") not in _HONORIFICS]
+    toks = [t for t in re.findall(r"[\w.'-]+", name or "") if t.lower().strip(".") not in _HONORIFICS]
     full = [t for t in toks if len(t.strip(".")) > 1]
     out = set()
     if len(full) >= 2:
@@ -63,11 +76,11 @@ def _name_lookup_variants(name: str) -> set[str]:
 
 
 def _norm_place(place: str | None) -> str:
-    return re.sub(r"[^a-z0-9]", "", (place or "").lower())
+    return "".join(_WORD.findall(fold(place)))
 
 
 def _first_token(name: str | None) -> str:
-    m = re.findall(r"[a-z0-9]+", (name or "").lower())
+    m = _WORD.findall(fold(name))
     return m[0] if m else ""
 
 
@@ -84,7 +97,7 @@ def _surname_key(last_name: str | None, full_name: str | None) -> str:
     and only ever reaches `medium` — review, not an automatic merge.
     """
     source = last_name if (last_name and last_name.strip()) else full_name
-    toks = [t for t in re.findall(r"[a-z0-9]+", (source or "").lower()) if t not in _HONORIFICS]
+    toks = [t for t in _WORD.findall(fold(source)) if t not in _HONORIFICS]
     return toks[-1] if toks else ""
 
 
@@ -251,14 +264,18 @@ def _fulltext_name_candidates(name: str) -> list[dict]:
     lookup as an AND filter. Word order does not matter: both words must be
     present, so "Murdoch Lachlan" fetches the same rows. A name with fewer than
     two substantive words is skipped — "J. Smith" would fetch every Smith, and
-    the scorer's own guard keeps such a name's initial for the same reason."""
-    toks = [t for t in re.findall(r"[a-z0-9]+", (name or "").lower())
-            if t not in _HONORIFICS and t not in _GENERATION_WORDS]
-    full = [t for t in toks if len(t) > 1]
-    if len(full) < 2:
-        return []
-    surname, given = full[-1], full[0]
-    return run_sql(_FULLTEXT_PERSON_SELECT, {"q": surname, "pat": f"%{given}%"}) or []
+    the scorer's own guard keeps such a name's initial for the same reason.
+
+    Asked in plain letters, which every search text holds beside its own
+    (`app.searchable`), and once more for a name with a written-out form:
+    "Søren Brinck" fetches both "Soren Brinck" and "Soeren Brinck"."""
+    found: list[dict] = []
+    for plain in dict.fromkeys((fold(name), write_out(name))):
+        toks = [t for t in _WORD.findall(plain) if t not in _HONORIFICS and t not in _GENERATION_WORDS]
+        full = [t for t in toks if len(t) > 1]
+        if len(full) >= 2:
+            found += run_sql(_FULLTEXT_PERSON_SELECT, {"q": full[-1], "pat": f"%{full[0]}%"}) or []
+    return found
 
 
 def _unmarked_key(name: str | None) -> tuple:
@@ -427,7 +444,7 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
             # Index under the full name AND every alias, so a node whose full
             # name is one variant links to one recorded only as another person's
             # alias (SEC "Gates William H Iii" ↔ "Bill Gates" / "William H. Gates III").
-            name_keys = {nk for name in [p["full_name"], *p["aliases"]] if (nk := _name_key(name))}
+            name_keys = {nk for name in [p["full_name"], *p["aliases"]] for nk in _name_keys(name) if nk}
             for nk in name_keys:
                 by_name[nk].append(p)
             if p["birth_date"] and p["birth_place"]:
@@ -651,7 +668,7 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
             for i in range(len(members)):
                 for j in range(i + 1, len(members)):
                     a, b = members[i], members[j]
-                    if _name_key(a["full_name"]) == _name_key(b["full_name"]):
+                    if _name_keys(a["full_name"]) & _name_keys(b["full_name"]):
                         continue
                     if _first_compatible(a["first_name"] or a["full_name"],
                                          b["first_name"] or b["full_name"]):

@@ -88,3 +88,54 @@ def test_every_way_to_a_candidate_reads_the_same_facts(sql):
     assert asked == returned == list(persons._PERSON_COLUMNS) == list(persons._person_row({}))
     assert {"match_keys", "birth_country"} <= set(asked)
     assert persons._person_row({"id": "a"})["aliases"] == [] and persons._person_row({"id": "a"})["death_date"] is None
+
+
+# ── Accents (findings item 352) ──────────────────────────────────────────────
+
+@pytest.mark.parametrize("a, b", [
+    ("George Muñoz", "MUNOZ GEORGE"),              # Altria: Wikidata's item and the Form 4
+    ("Søren Brinck", "Soren Brinck"),              # Carlsberg: two officers' entries of one register
+    ("Mathias Döpfner", "Mathias Dopfner"),        # the SEC drops the accent …
+    ("Mathias Döpfner", "Mathias Doepfner"),       # … or writes the letter out
+    ("Doepfner Mathias", "Mathias Döpfner"),
+    ("Emmanuel Roman", "Emmanuel Román"), ("Łukasz Weiß", "Lukasz Weiss"),
+    ("Jose\u0301 Pen\u0303a", "José Peña"),         # the accent as a letter of its own
+    ("Иван Петров", "Петров Иван"), ("李嘉誠", "李嘉誠"),
+])
+def test_a_name_and_its_plain_spelling_are_one_name(a, b):
+    assert persons._name_keys(a) & persons._name_keys(b)
+
+
+@pytest.mark.parametrize("a, b", [
+    ("George Muñoz", "George Mu Oz"),              # what the old key took the name for
+    ("Mathias Döpfner", "Mathias Dapfner"), ("Иван Петров", "Иван Сидоров"), ("李嘉誠", "李澤鉅"),
+])
+def test_two_names_stay_two(a, b):
+    assert not persons._name_keys(a) & persons._name_keys(b)
+
+
+def test_a_name_in_plain_letters_keeps_its_one_key():
+    assert persons._name_keys("Dr. Eric E. Schmidt") == {("eric", "schmidt")} == {persons._name_key("Schmidt Eric")}
+    assert persons._name_keys("J. Smith") == {("j", "smith")} and persons._name_keys(None) == {()}
+
+
+def test_an_accent_does_not_break_the_surname_the_given_name_or_the_place():
+    assert persons._surname_key("Muñoz", None) == persons._surname_key("Munoz", None) == "munoz"
+    assert persons._surname_key(None, "Mr Søren Brøndby") == "brondby"
+    assert persons._first_compatible("Ángel", "Angel") and persons._first_compatible("Søren", "Soren")
+    assert not persons._first_compatible("Søren", "Steve")            # "s" was the start of both
+    assert persons._norm_place("Córdoba, Argentina") == persons._norm_place("Cordoba (Argentina)") == "cordobaargentina"
+    assert persons._norm_place("東京") and persons._norm_place("東京") != persons._norm_place("大阪")
+
+
+def test_the_spellings_to_look_up_keep_the_accents_whole():
+    assert persons._name_lookup_variants("George Muñoz") == {"Muñoz George"}
+    assert persons._name_lookup_variants("Døcker, Søren B.") >= {"Døcker Søren"}
+
+
+def test_the_index_is_asked_in_plain_letters_and_in_the_written_out_form(sql):
+    persons._fulltext_name_candidates("George Muñoz")
+    assert [(c["q"], c["pat"]) for c in sql] == [("munoz", "%george%")]
+    sql.clear()
+    persons._fulltext_name_candidates("Søren Brinck")
+    assert [(c["q"], c["pat"]) for c in sql] == [("brinck", "%soren%"), ("brinck", "%soeren%")]

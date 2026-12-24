@@ -8,7 +8,7 @@ a file to point at.
 - [Persons](#persons) — 5
 - [Legal forms and decorations](#legal-forms-and-decorations) — 7
 - [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 7
-- [Matching by name](#matching-by-name) — 9
+- [Matching by name](#matching-by-name) — 13
 
 ## Keep the source's spelling
 
@@ -345,6 +345,14 @@ a file to point at.
       several formal names lists each, and a caller that must name one person keeps its
       own exactly-one rule. Before adding a table, grep for the first three entries you
       would write.
+
+- [ ] **`[a-z0-9]+` is no pattern for the words of a name.** It takes an accented letter for a
+      space: the person check read "George Muñoz" as "george", "mu", "oz", so he never met the
+      SEC's "George Munoz", and a name in Cyrillic or Chinese had no words at all (findings
+      item 352). Fold first (`app.searchable.fold`), then split on what is no letter in any
+      script (`[^\W_]+`). The company keys had been folded since item 65; the person's, five
+      functions further on, had not. So grep for the pattern, not for the function: every
+      place that cuts names into words has to give the same words.
 
 - [ ] **What a key cuts off, it declares to be nobody's difference — check that against
       the list it searches.** The tickers lookup cut the legal form, "Group" and
