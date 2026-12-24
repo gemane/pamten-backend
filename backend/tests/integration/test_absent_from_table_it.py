@@ -272,3 +272,26 @@ def test_an_insiders_statement_is_never_judged(it_db):
         PERSONS.pop("p-stack")
     assert _owners(it_db)["p-stack"]["until"] is None
     assert _owners(it_db)[APOLLO]["until"] == "2026-04-10"
+
+
+def test_a_holder_named_behind_entities_affiliated_with_stays_open(it_db):
+    """Findings item 347: Mereo BioPharma's proxy names "Entities affiliated with
+    683 Capital Management LLC" with 8.2 %. The "683" was cut as a street's, the
+    row named nobody, and the 13G's 8.18 % ended on the proxy's day."""
+    from app.scraper.proxy_statement import read_holder_rows
+    _seed(it_db)
+    capital, rtw = "sec:0001426754", "sec:0001493215"
+    for eid, name, pct in ((capital, "683 Capital Management, LLC", 8.18), (rtw, "RTW Investments, LP", 9.9)):
+        it_db.run_command(f"CREATE (:Entity {{id: '{eid}', name: '{name}', type: 'company'}})")
+        _statement(eid, "2026-01-06", pct, "13G")
+    row = "<tr><td>{}</td><td>{}</td><td>{}</td></tr>"
+    html = "<table>" + "".join(row.format(*r) for r in (
+        ("Name and Address of Beneficial Owner", "Number of Ordinary Shares Beneficially Owned", "Percentage of Ordinary Shares Beneficially Owned"),
+        ("Berkshire Hathaway Inc.", "108,486,735", "13.6%"),
+        ("Entities affiliated with 683 Capital Management LLC (4)", "65,083,815", "8.2%"),
+        ("Entities associated with RTW Investments, LP (1) 40 10th Avenue, Floor 7", "8,879,740", "9.99%"))) + "</table>"
+    with patch.dict(PERSONS, {capital: ["683 Capital Management, LLC", "Ari Zweiman"], rtw: ["RTW Investments, LP"]}):
+        _close(read_holder_rows(html))
+    owners = _owners(it_db)
+    assert owners[capital]["until"] is None and owners[rtw]["until"] is None
+    assert owners[CNA]["why"] == "not_in_issuer_table"         # … and whom the table does not name still ends

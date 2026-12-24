@@ -126,6 +126,10 @@ a file to point at.
       holders in 30 tables (findings item 338). A cut by words needs a counter-example per
       word before the replay: the 944 proxies hold no "Trust Company of the West", which the
       first version would have cut to "Trust Company".
+      And a holder read as nobody is not only a row missing: the table is also asked who has
+      LEFT. "683 Capital Management", cut at its number, was unnamed in Mereo's table, so its
+      true 8.18 % was ended (findings item 347). Of each value a reader cannot place, ask what
+      its absence is taken to prove.
       And the replay compares EVERYTHING the reader returns, not only what the writer
       uses today: that replay looked at the rows of 5 % and more, so a rule that refused
       every percent header stating a figure ("Percentage (* Less than 1%)") passed — the
