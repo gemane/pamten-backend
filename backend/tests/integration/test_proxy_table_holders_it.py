@@ -128,6 +128,20 @@ def test_a_group_row_is_written_only_as_a_company(it_db):
     assert out["unresolved"] == 1
 
 
+def test_the_founder_who_files_beside_the_issuer_on_another_company_is_written(it_db):
+    """Tempus AI's proxy gives Eric Lefkofsky 100 % of Class B and 57.9 % of the votes; no 13D/G says so.
+    The graph knew him only as Tempus AI's fellow party on Personalis (findings item 367)."""
+    from app.scraper.sec_writer import _upsert_group_membership
+    _seed(it_db)
+    it_db.run_command("CREATE (:VotingGroup {id: 'g', name: 'Joint filing · Skydance Corp and 1 affiliate'})")
+    _upsert_group_membership(ISSUER, "g", "Entity", SID, "2026-07-21")
+    _upsert_group_membership(ELLISON, "g", "Person", SID, "2026-07-21")
+    out = _write({"as_of": "2026-03-27", "rows": [{**_row("David Ellison", 100.0, "Class B"), "voting_power_pct": 57.9}]})
+    assert (out["written"], out["unresolved"]) == (1, 0)
+    [(owner, e)] = _edges(it_db).items()
+    assert (owner, e["pct"], e["cls"], e["ft"], e["until"]) == (ELLISON, 100.0, "Class B", "10-K/A", None)
+
+
 def test_an_edgar_registrant_of_exactly_that_name_is_written_by_its_cik(it_db):
     _seed(it_db)
     out = _write({"as_of": None, "rows": [_row("4280661 Canada Inc.", 9.6, "Class A")]},

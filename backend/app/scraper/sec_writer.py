@@ -2107,8 +2107,10 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: s
     name whom the graph ties to the issuer ``owned_id`` — a seat, a holding, a
     filing group's member (`same_person.named_at`; until 2026-12-23 the only
     bearer of the name anywhere, findings item 276: in the UK register that is
-    a stranger) — else an EDGAR registrant of exactly that name, written by its
-    CIK. None when none, or more than one, is found.
+    a stranger), or who files beside the issuer on another company
+    (`same_person.named_beside`, item 367) — else an EDGAR registrant of
+    exactly that name, written by its CIK. None when none, or more than one, is
+    found.
 
     The one Entity found may be a node somebody wrote by its name alone — a
     13D group's member whose cover gives no CIK, an Exhibit 21 row. It is then
@@ -2144,7 +2146,8 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: s
         if entity_only:
             return None
         with db.get_session() as session:
-            people = same_person.named_at(session, name, owned_id)
+            people = (same_person.named_at(session, name, owned_id)
+                      or same_person.named_beside(session, name, owned_id))
         return (people[0]["id"], "Person") if len(people) == 1 else None
     # the bulk name list when there is one, else the live index (item 135)
     match = sec_lookup._exact_name_registrant(name)

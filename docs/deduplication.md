@@ -135,7 +135,7 @@ writer is told the company (`company_id`); without one it finds nobody by the na
 | The SEC's writers (`_upsert_person_by_name`: 13D/G filers and group members, seats, Form D), OpenCorporates | 1, then 2 |
 | A former seat to close (`runner_sec._find_person`) | 1, then 2 |
 | Wikidata (`runner._upsert_person`) | the item, nothing else |
-| A row of an ownership table (`_table_holder_node`) | the one person of the name whom any source ties to the issuer; it creates nobody |
+| A row of an ownership table (`_table_holder_node`) | the one person of the name whom any source ties to the issuer, else who files beside the issuer in a 13D group on another company (`named_beside`, findings item 367); it creates nobody |
 | Another server's snapshot (`federation`, switched off) | a number, else what the same server brought before |
 
 Where father and son both fit a statement without a number, the entry without a number is

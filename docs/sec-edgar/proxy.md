@@ -448,7 +448,10 @@ The row is written on:
 1. one Entity of exactly that name or name key, else
 2. for a name with no legal form, one Person of exactly that name whom the graph ties to the
    issuer — a seat, a holding, a filing group's member; never a namesake from elsewhere
-   ([deduplication.md](../deduplication.md#one-rule-two-doors), findings item 276) — else
+   ([deduplication.md](../deduplication.md#one-rule-two-doors), findings item 276) — or, with
+   nobody of the kind, who files beside the issuer on another company: Eric Lefkofsky, 100 %
+   of Tempus AI's Class B and 57.9 % of its votes, is a party of the issuer's own 13D on
+   Personalis and stood in the graph for nothing else (findings item 367) — else
 3. an EDGAR registrant of exactly that name (`_browse_index` + `_exact_registrant`),
    written by its CIK.
 

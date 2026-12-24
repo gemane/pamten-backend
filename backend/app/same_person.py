@@ -231,22 +231,29 @@ class Ties:
 
 # ── What a writer may take for the person it is writing ──────────────────────
 
-def at_company(session, company_id: str) -> list[dict]:
-    """Everybody the graph ties to the company — a holding, a seat, a place in
-    a filing group that holds it — each with the ``sources`` of those lines.
-    Asked from the company's side, so a name a thousand people bear costs no
-    more than a rare one."""
+def _people(session, company_id: str, *patterns: str) -> list[dict]:
+    """The persons ``p`` of the patterns, each once, with the ``sources`` of the
+    lines ``r`` that tie them there."""
     found: dict[str, dict] = {}
-    columns = ("p.id AS id, p.full_name AS full_name, p.aliases AS aliases, p.sec_cik AS sec_cik, "
-               "p.wikidata_id AS wikidata_id, r.source_id AS source")
-    for query in (f"MATCH (e:Entity {{id: $eid}})<-[r:OWNS|HAS_ROLE]-(p:Person) RETURN {columns}",
-                  f"MATCH (e:Entity {{id: $eid}})<-[:OWNS]-(g:VotingGroup)<-[r:MEMBER_OF]-(p:Person) RETURN {columns}"):
-        for r in session.run(query, eid=company_id):
+    for pattern in patterns:
+        for r in session.run(
+                f"MATCH (e:Entity {{id: $eid}}){pattern} RETURN p.id AS id, p.full_name AS full_name, "
+                "p.aliases AS aliases, p.sec_cik AS sec_cik, p.wikidata_id AS wikidata_id, r.source_id AS source",
+                eid=company_id):
             person = found.setdefault(r.get("id"), {
                 "id": r.get("id"), "full_name": r.get("full_name"), "aliases": list(r.get("aliases") or []),
                 "sec_cik": r.get("sec_cik"), "wikidata_id": r.get("wikidata_id"), "sources": set()})
             person["sources"].add(r.get("source"))
     return list(found.values())
+
+
+def at_company(session, company_id: str) -> list[dict]:
+    """Everybody the graph ties to the company — a holding, a seat, a place in
+    a filing group that holds it — each with the ``sources`` of those lines.
+    Asked from the company's side, so a name a thousand people bear costs no
+    more than a rare one."""
+    return _people(session, company_id, "<-[r:OWNS|HAS_ROLE]-(p:Person)",
+                   "<-[:OWNS]-(g:VotingGroup)<-[r:MEMBER_OF]-(p:Person)")
 
 
 def _spellings(name: str) -> set[str]:
@@ -265,6 +272,20 @@ def named_at(session, name: str, company_id: str) -> list[dict]:
     """The people of exactly this name (or alias) whom the graph ties to the
     company, whichever source said so."""
     return [p for p in at_company(session, company_id) if _bears(p, name)]
+
+
+def named_beside(session, name: str, company_id: str) -> list[dict]:
+    """The people of exactly this name (or alias) who are parties of a filing
+    group the company itself is a party of: Tempus AI and Eric Lefkofsky report
+    their shares of Personalis together (findings item 367).
+
+    The duplicate check counts such a tie (`Ties.all`). A writer does not: what
+    it takes by a name is joined without a line in the log. A row of the
+    company's own ownership table may (`sec_writer._table_holder_node`) — it
+    writes nobody it does not find, so the row of the holder of all of Tempus
+    AI's Class B shares was lost."""
+    beside = _people(session, company_id, "-[:MEMBER_OF]->(g:VotingGroup)<-[r:MEMBER_OF]-(p:Person)")
+    return [p for p in beside if _bears(p, name)]
 
 
 def own_entry(session, name: str, *, source_id: str | None, company_id: str | None,

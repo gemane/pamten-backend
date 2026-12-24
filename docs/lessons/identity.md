@@ -483,6 +483,14 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       stood twice after every rebuild. The signs that tell father and son apart (a mark, a
       number, a birth date, a death before the other's filing, one statement naming both) do
       the guarding now, and the pair without any is joined (findings item 276).
+- [ ] **A lookup made narrower loses what it had found by luck — list those before it ships.**
+      Until item 276 a row of an ownership table took the only bearer of the name in the
+      graph, which the UK register makes a stranger. The tie that replaced it was a seat, a
+      holding or a group that holds the issuer, and Tempus AI lost the holder of all its
+      Class B shares: Eric Lefkofsky was known as its fellow party on Personalis alone
+      (findings item 367). The duplicate check had counted fellow parties all along. So run
+      the old and the new lookup over every row that found somebody, read each one the new
+      one loses, and compare its idea of a tie with the other places that have one.
 - [ ] **A new register of people brings namesakes no existing fact can join — say where
       they wait.** Companies House officers (2026-11-24) carry a birth month and no SEC
       number, EDGAR insiders the reverse: the same director at a listed company and at the

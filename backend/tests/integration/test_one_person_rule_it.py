@@ -375,6 +375,32 @@ class TestTheOwnershipTable:
         assert self._node("Nelson Peltz") is None
         assert self._node("Nelson Peltz", "ulvr") == ("choff:832LX", "Person")
 
+    def test_a_row_goes_to_who_files_beside_the_company(self, graph):
+        """Tempus AI and Eric Lefkofsky report their shares of Personalis together; he holds all of
+        Tempus AI's Class B, no statement says so, and its own table does (findings item 367)."""
+        _, (company, peltz) = _group("vera", ("The Wendy's Company", None, False), ("Nelson Peltz", None, True))
+        assert company == "wen"
+        assert self._node("Nelson Peltz") == (peltz, "Person")
+        assert self._node("Nelson Peltz", "jade") is None and self._node("Nelson Peltz", "trian") is None
+        assert self._node("Peter W. May") is None                         # the group's other party is no answer
+
+    def test_whoever_is_tied_to_the_company_itself_goes_before(self, graph):
+        """Two entries of the name: the director is the row's, not a doubt between the two."""
+        chair = _sec("Nelson Peltz", "wen", cik="0000928265")
+        _, (_, party) = _group("vera", ("The Wendy's Company", None, False), ("Nelson Peltz", None, True))
+        assert party != chair and self._node("Nelson Peltz") == (chair, "Person")
+
+    def test_two_fellow_parties_of_one_name_are_not_guessed(self, graph):
+        for other, cik in (("vera", "0000000001"), ("jade", "0000000002")):
+            _group(other, ("The Wendy's Company", None, False), ("Nelson Peltz", cik, True))
+        assert len(_people(graph, "Nelson Peltz")) == 2 and self._node("Nelson Peltz") is None
+
+    def test_a_writer_leaves_a_fellow_party_to_the_check(self, graph):
+        """Which counts the same tie, and joins with a line in the log."""
+        _, (_, party) = _group("vera", ("The Wendy's Company", None, False), ("Nelson Peltz", None, True))
+        assert _sec("Nelson Peltz", "wen") != party
+        assert _check()["merged_count"] == 1 and len(_people(graph)) == 1
+
 
 def test_a_former_seat_closes_the_one_wikidata_holds_open(graph):
     """The SEC writes its own entry with the seat's end; the join carries the end over."""
