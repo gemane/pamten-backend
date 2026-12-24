@@ -49,6 +49,23 @@ def of_another_class(title: str | None, other: str | None) -> bool:
     return bool(mine and theirs and not mine & theirs)
 
 
+#: "Series C Liberty Live Common Stock": the Liberty companies call their classes
+#: series. Only of ordinary shares — a series of preferred stock, notes or a fund
+#: is another security.
+_SERIES = re.compile(r"\bseries\s+([a-z])\b(?=.*\b(?:common|ordinary|stock|shares)\b)", re.I)
+_OTHER_SERIES = re.compile(
+    r"prefer|\bpref\b|\bpfd\b|\bnotes?\b|\bbonds?\b|debenture|warrant|\brights?\b|\bunits?\b|\bfunds?\b|\btrust\b|depositary", re.I)
+
+
+def series_letter(title: str | None) -> str | None:
+    """The letter of the class a title names as a "series" of ordinary shares,
+    or None (findings item 350). Read as a title without a class, Linonia's
+    5,703,902 "Series C Liberty Live Common Stock" were divided by the count of
+    two Series A: 11.51 % for the 9.0 % it filed."""
+    m = _SERIES.search(title or "")
+    return m.group(1).upper() if m and not _OTHER_SERIES.search(title or "") else None
+
+
 #: The par value a cover's title carries, in whichever order the filer wrote it:
 #: "par value $0.001 per share", "$0.001 par value per share", "par value NIS 0.10
 #: per share", "nominal value 25p per share". Only the amount and its "per share"

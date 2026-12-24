@@ -291,6 +291,14 @@ class TestForm4Holdings:
             assert pick["stake_percent"] is None and pick["shares_outstanding"] is None
             assert pick["denominator_date"] is None
 
+    def test_a_lettered_series_is_a_class(self):
+        """Findings item 350: Robert R. Bennett's Series C Liberty Live shares had no percentage."""
+        from app.scraper.sec_insiders import stake_for
+        live = {"total": 92_005_490.0, "as_of": "2026-10-28", "by_class": {"A": 25_573_685.0, "B": 2_530_951.0, "C": 63_900_854.0}}
+        pick = stake_for({"Series C Liberty Live Group Common Stock": 609_745.0}, live)
+        assert (pick["stake_percent"], pick["shares_outstanding"], pick["denominator_date"]) == (0.9542, 63_900_854.0, "2026-10-28")
+        assert stake_for({"Series C Preferred Stock": 609_745.0}, live)["stake_percent"] is None
+
     def test_a_title_without_a_letter_is_the_common_share_the_issuer_states(self):
         from app.scraper.sec_insiders import stake_for
         detail = {"total": 150.0, "as_of": "2026-05-01", "by_class": {"": 100.0, "GoldenShares": 50.0}}

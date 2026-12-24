@@ -2,7 +2,7 @@
 The titles are those of Schedule 13Ds on dev, 2026-12-24."""
 import pytest
 
-from app.share_class import of_another_class
+from app.share_class import of_another_class, series_letter
 
 
 @pytest.mark.parametrize("one, other", [
@@ -30,3 +30,14 @@ def test_two_lettered_classes_with_none_in_common(one, other):
 def test_the_same_class_or_nothing_that_says_otherwise(one, other):
     assert of_another_class(one, other) is False
     assert of_another_class(other, one) is False
+
+
+@pytest.mark.parametrize("title, letter", [
+    ("Series C Liberty Live Group common stock, par value $0.01 per share", "C"), ("series a ordinary shares", "A"),
+    ("Series L Shares, without par value", "L"),
+    ("Class A Common Stock", None), ("Common Stock", None), ("Series A", None), (None, None),
+    ("Common Stock, Series of Shares", None), ("Series A Preferred Stock", None), ("Series 2026-A Notes", None),
+    ("Series A Convertible Notes due 2030, exchangeable for common stock", None), ("Series B Trust Units and Shares", None)])
+def test_a_series_of_ordinary_shares_is_a_class(title, letter):
+    """Findings item 350."""
+    assert series_letter(title) == letter

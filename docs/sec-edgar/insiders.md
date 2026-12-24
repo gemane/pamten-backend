@@ -158,6 +158,13 @@ Only a fact that counts a class of the issuer's own shares is taken from a cover
   together is left out; one that is not (Constellation Brands' Class 1, TPG's non-voting
   shares) is a class.
 
+- A company with tracking stocks counts a class A, B and C of each (`_class_keys`, findings
+  item 350). They are two stocks with one letter, so each class goes under the stock's name
+  ("LibertyLiveGroup C"); added up by the letter, Liberty Media's cover of 2025-08-07 had
+  287.4 M shares of a "Class C" that is 223.6 M of Formula One's and 63.8 M of Liberty
+  Live's. A class A may stand without its letter: `…CommonClassMember` beside
+  `…CommonClassBMember` is A.
+
 - What is no share is no class (`sec_shares._class_key`, findings item 330): warrants,
   exchangeable units, the general partner's units and a "fully diluted" sum. BlackRock's
   cover states 154,423,421 shares, a subsidiary's 7,606,927 exchangeable units and the two
@@ -173,7 +180,7 @@ What goes on the edge: the class with the largest percentage (`share_class`), th
 of that class (`shares_outstanding`) and the cover's date (`denominator_date`).
 
 - A title naming no class, or a class the issuer does not state, gets no percentage on a
-  multi-class issuer.
+  multi-class issuer. A "Series C Common Stock" names Class C (`share_class.series_letter`).
 - An unclassed issuer total divides any title, as before.
 - The 13F path keeps the total.
 
