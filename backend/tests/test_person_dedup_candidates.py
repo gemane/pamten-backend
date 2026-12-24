@@ -77,3 +77,14 @@ def test_given_names_compare_by_the_shared_nickname_table():
     assert _first_compatible("Peggy", "Margaret") and _first_compatible("Hank", "Henry")
     assert _first_compatible("Sue", "Susan") and _first_compatible("Ted", "Edward")
     assert not _first_compatible("Hank", "Margaret")
+
+
+def test_every_way_to_a_candidate_reads_the_same_facts(sql):
+    """Findings item 355: the full-text fetch did not ask for the match keys, so the
+    scan after a scrape did not see that two register entries were verified on one day."""
+    persons._fulltext_name_candidates("Lachlan Murdoch")
+    asked = sql[0]["query"].removeprefix("SELECT ").split(" FROM ")[0].split(", ")
+    returned = [c.split(" AS ")[1] for c in persons._PERSON_RETURN.removeprefix("RETURN ").split(", ")]
+    assert asked == returned == list(persons._PERSON_COLUMNS) == list(persons._person_row({}))
+    assert {"match_keys", "birth_country"} <= set(asked)
+    assert persons._person_row({"id": "a"})["aliases"] == [] and persons._person_row({"id": "a"})["death_date"] is None

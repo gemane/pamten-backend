@@ -40,6 +40,11 @@ a file to point at.
       entity should not be one — but the rule stays for any negative test on a property
       that may be absent: write it as `(p IS NULL OR p <> …)`.
 
+- [ ] **Two queries that feed one function take their columns from one list.** The duplicate
+      check fetches its candidates by Cypher and, for a longer spelling, by SQL. The SQL named
+      ten columns, the Cypher twelve; the match keys were added to the second alone, and a
+      missing column is no error, it is an empty value (findings item 355). Build both
+      statements, and the row they are read into, from the same tuple.
 - [ ] **Never assert equality on `search_text`.** It has a FULL_TEXT index, so
       `WHERE search_text = 'Apple Operations…'` behaves as a *token* match and counted
       three "Apple" rows where one exact row was meant. Count on `name` or an id.
