@@ -1348,7 +1348,7 @@ def _take_register_name(session, entity_id: str, name: str, credibility: int) ->
 
 def _upsert_person_by_name(full_name: str, source_id: str | None = None,
                            sec_cik: str | None = None, name_basis: str | None = None,
-                           company_id: str | None = None) -> str:
+                           company_id: str | None = None, party_id: str | None = None) -> str:
     """
     The Person a source names at ``company_id``: found by the SEC CIK, else the
     entry this source has already written there, else a new one.
@@ -1372,6 +1372,11 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
     ``name_basis`` says how the caller got the name (`sec_13dg_text.NAME_*`);
     a person found by their CIK keeps the best-grounded name of all the
     filings read, whichever came first (`_keep_best_name`, findings item 238).
+
+    ``party_id``: the member of a 13D group this is, whichever way an earlier
+    statement spelt the name (`runner_sec._parties_the_group_knows`, findings
+    item 349). Taken where neither the number nor the name finds anybody, never
+    against another number; and the name this statement gives is the newest.
     """
     sec_cik = normalize_cik(sec_cik)           # the 10-digit form, as every CIK is stored and looked up
     first_name, last_name = parse_full_name(full_name)
@@ -1383,7 +1388,7 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
                 "MATCH (p:Person {sec_cik: $cik}) RETURN p.id AS id LIMIT 1",
                 cik=sec_cik).single()
             if rec:
-                _keep_best_name(session, rec["id"], full_name, name_basis)
+                _keep_best_name(session, rec["id"], full_name, name_basis, newest=rec["id"] == party_id)
                 return _record_touched(rec["id"])
 
         # 1. What this source has already written under the name at this company.
@@ -1391,9 +1396,15 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
         own = same_person.own_entry(session, full_name, source_id=source_id, company_id=company_id,
                                     sec_cik=sec_cik)
         if own:
-            if (own["full_name"] or "").casefold() == full_name.strip().casefold():
-                _keep_best_name(session, own["id"], full_name, name_basis)     # the same name: its basis only
+            if own["id"] == party_id or (own["full_name"] or "").casefold() == full_name.strip().casefold():
+                # the same name: its basis only
+                _keep_best_name(session, own["id"], full_name, name_basis, newest=own["id"] == party_id)
             return _record_touched(_stamp_person_cik(session, own["id"], sec_cik))
+        if party_id:
+            member = session.run("MATCH (p:Person {id: $id}) RETURN p.sec_cik AS cik", id=party_id).single()
+            if member and not (sec_cik and member["cik"] and member["cik"] != sec_cik):
+                _keep_best_name(session, party_id, full_name, name_basis, newest=True)
+                return _record_touched(_stamp_person_cik(session, party_id, sec_cik))
 
         person_id = mint_node_id(sec_cik=sec_cik)                # `sec:{cik}`, a uuid without one
         session.run(
@@ -1429,7 +1440,7 @@ def _name_order(name: str, basis: str | None) -> tuple:
     return (_NAME_RANK.get(basis or "", 0), len(name), name)
 
 
-def _keep_best_name(session, person_id: str, name: str, basis: str | None) -> None:
+def _keep_best_name(session, person_id: str, name: str, basis: str | None, newest: bool = False) -> None:
     """A person met again under another name keeps the better-grounded of the
     two (findings item 238); the other becomes an alias.
 
@@ -1443,7 +1454,12 @@ def _keep_best_name(session, person_id: str, name: str, basis: str | None) -> No
     Only the SEC's own persons: one with a Wikidata item shows the item's
     label (item 279), another register's person the register's name. Only
     where the caller holds the person by a hard id or by this very name — a
-    two-word name met in the other order is left as it is."""
+    two-word name met in the other order is left as it is.
+
+    ``newest``: this name is a 13D group's newest word for its party, and of two
+    equally grounded the newest stands — as it does when the group's statements
+    are read newest first, in a rebuild (item 349). Not over the same letters:
+    "JOHN FICHTHORN" and "Peter A Feld" are no news of anybody's name."""
     from app.scraper.sources import KNOWN_SOURCES
     name = (name or "").strip()
     rec = session.run("MATCH (p:Person {id: $id}) RETURN p.full_name AS name, p.name_basis AS basis, "
@@ -1453,6 +1469,8 @@ def _keep_best_name(session, person_id: str, name: str, basis: str | None) -> No
         return
     stored, stored_basis = rec.get("name") or "", rec.get("basis")
     best, best_basis = max((stored, stored_basis), (name, basis), key=lambda nb: _name_order(*nb))
+    if newest and _NAME_RANK.get(basis or "") == _NAME_RANK.get(stored_basis or "") and not former.same_name(name, stored):
+        best, best_basis = name, basis
     if (best, best_basis) == (stored, stored_basis) and name == stored:
         return
     # the other spelling stays findable, whichever of the two it is

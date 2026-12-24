@@ -533,6 +533,51 @@ def _group_carrying_newer(target_id: str, investor_name: str, filing: dict) -> t
     return sec_writer.newer_group_of(target_id, roster, filing.get("file_date"))
 
 
+def _parties_the_group_knows(target_id: str, filing: dict) -> list[dict | None]:
+    """For the filer and each member of a 13D naming a group, the party of that
+    group it is (`sec_writer.parties_the_group_has`), None for one the group
+    never had; all None for the first statement of a group and for a single
+    filer.
+
+    An older statement's parties have been looked for among the group's members
+    since item 339, the newest one's were not: a scrape that met Lexicon's group
+    as "Mr. Raymond Debbane" and later as "Raymond Debbane" wrote a second
+    person, and the first had left the group (findings item 349). A rebuild
+    reads the newest first and does not show it; a graph that is kept up does.
+    Asked before any party is written, for the writers make the second entry."""
+    members = filing.get("group_members") or []
+    parties = [(filing["investor_name"].strip(), filing.get("investor_cik")), *((m["name"], m.get("cik")) for m in members)]
+    if members and sec_writer._is_control_filing(filing.get("form_type")):
+        with runner.db.get_session() as session:
+            group_id, _ = sec_writer._group_of_roster(session, target_id, [sec_writer._member_key(*p) for p in parties],
+                                                      continues=filing.get("continues"))
+        if group_id:
+            return sec_writer.parties_the_group_has(group_id, parties)
+    return [None] * len(parties)
+
+
+def _met(party: dict | None, label: str) -> str | None:
+    """The node of a party the group knows, when it is of the kind the
+    statement says: a person is not taken for a company's node."""
+    return party["id"] if party and party["label"] == label else None
+
+
+def _kind_met(stated: bool | None, party: dict | None) -> bool | None:
+    """Item 8's answer to "is this a human being" — and for a party the group
+    knows, what it was met as: another code in the next statement is a slip, not
+    another party. NET Power's 13D/A of 2025-11-04 types Cynda Beauchamp "OO",
+    the one of a week before "IN". Of 1,615 parties in dev's groups five are
+    typed both ways, and what they were met as is right for all five."""
+    return party["label"] == "Person" if party else stated
+
+
+def _not_a_persons(cik: str | None) -> str | None:
+    """A number a 13D gives beside a company's name, unless a human being
+    carries it: the filer put it on the wrong block. W. R. Berkley's 13D/A of
+    2025-12-11 has the father's own number on "WR Berkley & Others LLC"."""
+    return cik if cik and _vertex_holding_cik(cik) != "Person" else None
+
+
 def write_older_group_statement(group_id: str, owned_id: str, filing: dict, source_id: str,
                                 scraped: list[dict] | None = None, rosters: list[list[str]] | None = None) -> None:
     """The parties of an older statement of a group over ``owned_id``, as members of its day, and
@@ -561,10 +606,8 @@ def write_older_group_statement(group_id: str, owned_id: str, filing: dict, sour
                 name, source_id=source_id, sec_cik=party["cik"], name_basis=party["basis"],
                 company_id=owned_id), "Person"
         else:
-            # … never the number of a person: the filer put it on the wrong block
-            cik = party["cik"] if _vertex_holding_cik(party["cik"]) != "Person" else None
             node_id, label = graph_writer._upsert_entity_by_name(
-                name=name, entity_type="company", cik=cik or sec_writer._group_member_cik(name),
+                name=name, entity_type="company", cik=_not_a_persons(party["cik"]) or sec_writer._group_member_cik(name),
                 source_id=source_id, former_names=party.get("former_names")), "Entity"
         sec_writer._upsert_group_membership(node_id, group_id, label, source_id, day)
         if scraped is not None:
@@ -606,24 +649,29 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
         # Prefer the explicit Item 8 "Type of Reporting Person" field parsed
         # from the SC 13D/13G filing (is_individual=True → IN code).
         # Fall back to the name heuristic only when the document wasn't fetched.
-        is_individual = _is_individual(investor_name, filing.get("is_individual"),
+        # ``known``: whom the group has already met, in whatever spelling (item 349)
+        known = _parties_the_group_knows(target_id, filing)
+        is_individual = _is_individual(investor_name, _kind_met(filing.get("is_individual"), known[0]),
                                        filing.get("investor_cik"))
+        investor_cik = filing.get("investor_cik")
+        if filing.get("group_members") and not is_individual:
+            investor_cik = _not_a_persons(investor_cik)
 
         if is_individual:
             investor_node_id = graph_writer._upsert_person_by_name(investor_name, source_id=source_id,
-                                                      sec_cik=filing.get("investor_cik"),
+                                                      sec_cik=investor_cik,
                                                       name_basis=filing.get("investor_name_basis"),
-                                                      company_id=target_id)
+                                                      company_id=target_id, party_id=_met(known[0], "Person"))
             scraped.append({"type": "person", "name": investor_name, "role": "investor"})
         else:
             investor_node_id = graph_writer._upsert_entity_by_name(
                 name=investor_name,
                 entity_type="company",
-                cik=filing.get("investor_cik"),
+                cik=investor_cik,
                 source_id=source_id,
             )
             scraped.append({"type": "entity", "name": investor_name, "role": "investor"})
-            _record_sec_industry(investor_node_id, filing.get("investor_cik"), source_id)
+            _record_sec_industry(investor_node_id, investor_cik, source_id)
 
         # A group of parties acting together, filed on one schedule. The bloc
         # belongs to the group, not to whoever submitted the form — hanging
@@ -644,11 +692,12 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             # MEMBERS line) takes the CIK of the registrant of exactly its name,
             # before the roster is keyed, so the member is written by its hard
             # id (findings item 280)
-            members = [dict(m, individual=_is_individual(m["name"], sec_13dg_text._individual_by_code(m.get("type_code")),
-                                                         m.get("cik"))) for m in members]
-            members = [m if m["individual"] or m.get("cik") else dict(m, cik=sec_writer._group_member_cik(m["name"]))
+            members = [dict(m, individual=_is_individual(
+                m["name"], _kind_met(sec_13dg_text._individual_by_code(m.get("type_code")), party), m.get("cik")))
+                for m, party in zip(members, known[1:])]
+            members = [m if m["individual"] else dict(m, cik=_not_a_persons(m.get("cik")) or sec_writer._group_member_cik(m["name"]))
                        for m in members]
-            roster = [sec_writer._member_key(investor_name, filing.get("investor_cik"))]
+            roster = [sec_writer._member_key(investor_name, investor_cik)]
             roster += [sec_writer._member_key(m["name"], m.get("cik")) for m in members]
             group_id = sec_writer._upsert_voting_group(
                 subject_id=target_id, subject_name=target_name, roster=roster,
@@ -665,18 +714,20 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             # party; the group holds the company only once all are written, so the
             # writer cannot meet him there yet
             named = {investor_name.casefold(): investor_node_id} if is_individual else {}
-            for m in members:
+            for m, party in zip(members, known[1:]):
                 m_individual = m["individual"]
                 if m_individual:
                     mid = None if m.get("cik") else named.get(m["name"].casefold())
                     mid = mid or graph_writer._upsert_person_by_name(m["name"], source_id=source_id,
-                                                                     sec_cik=m.get("cik"), company_id=target_id)
+                                                                     sec_cik=m.get("cik"), company_id=target_id,
+                                                                     party_id=_met(party, "Person"))
                     named[m["name"].casefold()] = mid
                     scraped.append({"type": "person", "name": m["name"], "role": "group member"})
                 else:
                     mid = graph_writer._upsert_entity_by_name(name=m["name"], entity_type="company",
                                                  cik=m.get("cik"), source_id=source_id,
-                                                 former_names=m.get("former_names"))
+                                                 former_names=m.get("former_names"),
+                                                 candidates=[met] if (met := _met(party, "Entity")) else None)
                     scraped.append({"type": "entity", "name": m["name"], "role": "group member"})
                 sec_writer._upsert_group_membership(mid, group_id,
                                          "Person" if m_individual else "Entity", source_id, day)

@@ -240,6 +240,109 @@ def test_one_party_spelled_two_ways_did_not_leave(it_db, edgar, older, newer):
     assert all(line == ("2026-11-03", None, "oldest_statement") for line in lines.values())
 
 
+@pytest.mark.parametrize("older, newer, shown, number", [
+    (("Mr. Raymond Debbane", None, "IN"), ("Raymond Debbane", None, "IN"), "Raymond Debbane", None),
+    (("Raymond J. Debbane", None, "IN"), ("Raymond Debbane", None, "IN"), "Raymond Debbane", None),                    # Lexicon
+    (("Stier Jennifer", "0001965637", "IN"), ("Jennifer Stier", None, "IN"), "Jennifer Stier", "0001965637"),          # ZoomInfo
+    (("Jennifer Stier", None, "IN"), ("Stier Jennifer A", "0001965637", "IN"), "Stier Jennifer A", "0001965637"),       # … learns it
+    (("FREDERICK W. MOHN", None, "IN"), ("Frederik W. Mohn", "0001729638", "IN"), "Frederik W. Mohn", "0001729638"),   # Transocean
+    (("FREDERICK W. MOHN", "0001729638", "IN"), ("Frederik W. Mohn", "0001729638", "IN"), "Frederik W. Mohn", "0001729638"),
+    (("The Mark and Robyn Jones Descendants Trust 2014", None, "OO"), ("The Mark & Robyn Jones Descendants Trust 2014", None, "OO"),
+     "The Mark and Robyn Jones Descendants Trust 2014", None),                                                         # a company's name stays
+    (("Affinity Partners???Fund I Co-Invest???GP", None, "OO"), ("Affinity Partners Fund I Co-Invest GP", "0001999001", "OO"),
+     "Affinity Partners???Fund I Co-Invest???GP", "0001999001"),
+])
+def test_the_newer_statement_meets_the_groups_party_too(it_db, edgar, older, newer, shown, number):
+    """A graph that is kept up reads the statements in the order they are filed: whom the older one
+    named is the newer one's party under another spelling, and never left (findings item 349)."""
+    edgar.docs = {NOV: schedule("0001582090", OASIS, FISCHER, party(*older)), DEC: schedule("0001582090", OASIS, FISCHER, party(*newer))}
+    edgar.filed = FILED[:2]
+    _newest(it_db, edgar, acc=NOV, day="2026-11-03")
+    assert len(_lines(it_db)) == 3
+    _newest(it_db, edgar)
+    lines = _lines(it_db)
+    assert len(lines) == 3 and all(line[1] is None for line in lines.values()) and shown in lines
+    [node] = it_db.run_command("MATCH (m)-[:MEMBER_OF]->(:VotingGroup) WHERE coalesce(m.name, m.full_name) = $n RETURN m.sec_cik AS c", {"n": shown})
+    assert node["c"] == number
+
+
+@pytest.mark.parametrize("number", [None, "0001410600"])
+@pytest.mark.parametrize("older, newer, shown", [("Peter A. Feld", "Peter A Feld", "Peter A. Feld"), ("Peter A Feld", "Peter A. Feld", "Peter A. Feld"),
+                                                 ("John Fichthorn", "JOHN FICHTHORN", "John Fichthorn")])
+def test_the_same_letters_are_no_news_of_a_name(it_db, edgar, older, newer, shown, number):
+    edgar.docs = {NOV: schedule("0001582090", OASIS, FISCHER, party(older, number)), DEC: schedule("0001582090", OASIS, FISCHER, party(newer, number))}
+    _newest(it_db, edgar, acc=NOV, day="2026-11-03")
+    _newest(it_db, edgar)
+    lines = _lines(it_db)
+    assert len(lines) == 3 and shown in lines and not any(line[1] for line in lines.values())
+
+
+@pytest.mark.parametrize("filer", [True, False], ids=["the filer", "a member"])
+@pytest.mark.parametrize("name, codes, kind", [("Cynda Beauchamp", ("IN", "OO"), "Person"),              # NET Power, a week apart
+                                               ("Virtuous Industries Holding", ("OO", "IN"), "Entity")])
+def test_a_party_typed_as_the_other_kind_is_the_one_the_group_has_met(it_db, edgar, name, codes, kind, filer):
+    """Another code of Item 8 in the next statement is a slip, not another party."""
+    parties = lambda code: [party(name, "0001582092" if filer else None, code), OASIS, FISCHER][::1 if filer else -1]
+    lead = "0001582092" if filer else "0001582090"
+    edgar.docs = {NOV: schedule(lead, *parties(codes[0])), DEC: schedule(lead, *parties(codes[1]))}
+    _newest(it_db, edgar, acc=NOV, day="2026-11-03")
+    _newest(it_db, edgar)
+    lines = _lines(it_db)
+    assert len(lines) == 3 and not any(line[1] for line in lines.values())
+    assert it_db.run_command(f"MATCH (m:{kind})-[:MEMBER_OF]->(:VotingGroup) WHERE coalesce(m.name, m.full_name) = $n RETURN count(m) AS n", {"n": name}) == [{"n": 1}]
+
+
+@pytest.mark.parametrize("lead", [True, False], ids=["the filer", "a party"])
+def test_the_filer_of_the_newer_statement_is_met_too(it_db, edgar, lead):
+    """Seth Fischer was a party without a number; now he files, with one, spelt otherwise."""
+    him = party("Fischer Seth H", "0001582091")
+    edgar.docs = {NOV: schedule("0001582090", OASIS, party("Seth Fischer"), CHAPEK), DEC: schedule("0001582091" if lead else "0001582090", him, OASIS, CHAPEK)}
+    _newest(it_db, edgar, acc=NOV, day="2026-11-03")
+    _newest(it_db, edgar)
+    lines = _lines(it_db)
+    assert len(lines) == 3 and not any(line[1] for line in lines.values())
+    assert it_db.run_command("MATCH (p:Person {sec_cik: '0001582091'}) RETURN count(p) AS n") == [{"n": 1}]
+
+
+def test_a_company_that_files_now_is_met_as_the_party_it_was(it_db, edgar):
+    edgar.docs = {NOV: schedule("0001582090", OASIS, FISCHER, party("Affinity Partners???Fund I Co-Invest???GP", None, "OO")),
+                  DEC: schedule("0001999001", party("Affinity Partners Fund I Co-Invest GP", "0001999001", "OO"), OASIS, FISCHER)}
+    _newest(it_db, edgar, acc=NOV, day="2026-11-03")
+    _newest(it_db, edgar)
+    assert len(_lines(it_db)) == 3 and not any(line[1] for line in _lines(it_db).values())
+    assert it_db.run_command("MATCH (e:Entity {sec_cik: '0001999001'}) RETURN count(e) AS n") == [{"n": 1}]
+
+
+@pytest.mark.parametrize("older, newer", [
+    (("Kristin Mohn", "0001999001", "IN"), ("Kristen Mohn", "0001999002", "IN")),                  # two numbers are two people
+    (("Jones Alexander B", "0001999001", "IN"), ("Alexander B. Jones", "0001999002", "IN")),       # … under one name, too
+    (("Harris Foundation", None, "IN"), ("Harris Foundation, Inc.", None, "OO")),                  # no person is an Inc.
+    (("Christine Mohn", None, "IN"), ("Christina Mohn", None, "IN")),
+    (("SB Northstar LP", "0001818296", "PN"), ("SB Northstar LP", "0001972882", "PN")),            # and two companies
+])
+def test_whom_the_newer_statement_does_not_name_has_left(it_db, edgar, older, newer):
+    edgar.docs = {NOV: schedule("0001582090", OASIS, FISCHER, party(*older)), DEC: schedule("0001582090", OASIS, FISCHER, party(*newer))}
+    _newest(it_db, edgar, acc=NOV, day="2026-11-03")
+    _newest(it_db, edgar)
+    rows = it_db.run_command("MATCH (m)-[r:MEMBER_OF]->(:VotingGroup) RETURN m.id AS id, r.until AS b")
+    assert len(rows) == 4 and [r["b"] for r in rows if r["b"]] == ["2026-12-22"]
+
+
+@pytest.mark.parametrize("filer", ["0000918186", "0001582090"], ids=["the filer's block", "a member's"])
+@pytest.mark.parametrize("first", [True, False], ids=["a new party", "a known one"])
+def test_the_newest_statements_wrong_number_makes_no_company_of_a_person(it_db, edgar, first, filer):
+    """W. R. Berkley's 13D/A of 2025-12-11, read while it was the newest: the father's number stands on the LLC."""
+    him, llc = party("William R. Berkley", "0000918186"), party("WR Berkley & Others LLC", None, "HC")
+    edgar.docs = {NOV: schedule("0000918186", him, FISCHER, OASIS, *([] if first else [llc])),
+                  DEC: schedule(filer, party("WR Berkley & Others LLC", "0000918186", "HC"), FISCHER, OASIS, party("William R. Berkley"))}
+    _newest(it_db, edgar, acc=NOV, day="2026-11-03")
+    _newest(it_db, edgar)
+    assert it_db.run_command("MATCH (p:Person {sec_cik: '0000918186'}) RETURN p.full_name AS n") == [{"n": "William R. Berkley"}]
+    assert it_db.run_command("MATCH (e:Entity) WHERE e.name = 'WR Berkley & Others LLC' RETURN e.sec_cik AS c") == [{"c": None}]
+    lines = _lines(it_db)
+    assert len(lines) == 4 and not any(line[1] for line in lines.values())
+
+
 @pytest.mark.parametrize("left, there", [
     ([("Christine Mohn", None)], ("Christina Mohn", None)),                                        # two sisters
     ([("Kristin Mohn", "0001999001")], ("Kristen Mohn", "0001999002")),                            # two numbers
