@@ -797,7 +797,9 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
     if not entity:
         return {"status": "no_results", "company": company, "total": 0, "scraped": []}
     company_id = entity["id"]
-    names = [n for n in [entity.get("name"), *(entity.get("aliases") or [])] if n]
+    # the names it goes by itself, never its aliases (findings item 360): a former
+    # name can be another company's today — QVC Group was Liberty Media Corp
+    names = [n for n in [entity.get("name"), *(entity.get("other_names") or [])] if n]
 
     # 13F comes AFTER the schedules scrape, by design: that scrape stamps the
     # CIK (the denominator lookup needs it) and harvests the CUSIP that lets

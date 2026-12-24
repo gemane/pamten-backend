@@ -302,6 +302,15 @@ def name_key(name: str) -> tuple[str, ...]:
     and "NESTLE HOLDINGS INC" (the Swiss parent and its US holding; findings
     item 63). The graph writer's key for a filer met by name; the EDGAR name
     search's for a registrant found without a form filter."""
+    words = name_words(name)
+    while len(words) > 1 and words[-1] in NAME_FORMS:   # never down to nothing: "The Limited"
+        words.pop()
+    return tuple(words)
+
+
+def name_words(name: str) -> list[str]:
+    """`name_key`'s words with the legal forms still on the end: EDGAR's tag, a
+    leading "the", accents, case and punctuation dropped."""
     # apostrophes first: the split below made "Domino's" ("domino", "s") and
     # the ASCII fold made "Domino’s" ("dominos"), EDGAR's spelling
     plain = unicodedata.normalize("NFKD", fold_apostrophes(strip_edgar_tag(name or ""))) \
@@ -311,9 +320,7 @@ def name_key(name: str) -> tuple[str, ...]:
     words = [w for w in re.split(r"[^a-z0-9&]+", plain) if w]
     if len(words) > 1 and words[0] == "the":        # a leading "the" only
         words.pop(0)
-    while len(words) > 1 and words[-1] in NAME_FORMS:   # never down to nothing: "The Limited"
-        words.pop()
-    return tuple(words)
+    return words
 
 
 #: EDGAR's two-letter state codes: its tag after a conformed name is mostly one
