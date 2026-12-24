@@ -46,6 +46,17 @@ def test_the_same_verification_day_links_two_entries_of_a_common_name(it_db):
     assert "same birth month" in reason and "the same identity-verification day" in reason
 
 
+def test_the_scan_after_a_scrape_sees_the_day_too(it_db):
+    """It fetches an entry under a longer spelling through the full-text index, by a
+    query of its own, which did not ask for the keys (findings item 355)."""
+    from app.routers.persons import deduplicate_high_confidence
+    _smiths(it_db, ["v:2026-01-05"], None)
+    _person(it_db, "chpsc:long", MONTHS[0], ["v:2026-01-05"], name="David J. Smith")
+    run_sql("UPDATE Person SET search_text = full_name")
+    assert deduplicate_high_confidence(apply=True, seed_ids=["chpsc:a"])["merged_count"] == 1
+    assert len([p for p in _alive(it_db) if p in ("chpsc:a", "chpsc:long")]) == 1 and "chpsc:b" in _alive(it_db)
+
+
 def test_a_different_day_is_no_evidence_and_no_veto(it_db):
     """One person is verified again when an agent files for them (4 % of the
     groups of a name only one person bears): a different day decides nothing —

@@ -610,7 +610,10 @@ Page / Page Lawrence" survived every scrape while the *full* scan found them ins
   - A name with fewer than two substantive words sends no query ("J. Smith" would fetch
     every Smith).
   - It only puts the pair in front of the scorer, whose CIK, item, generation-mark and
-    birth guards are unchanged.
+    birth guards are unchanged. It reads the same columns as every other fetch
+    (`_PERSON_COLUMNS`): with a list of its own it had left out the match keys, and the
+    check after a scrape did not see that two entries of the register were verified on one
+    day (findings item 355).
   - Why: every variant above *shortens* a name, so a seed written under the fuller
     spelling found its twin and a seed written under the shorter one never did. The
     2026-11-04 rebuild wrote News Corp's insiders from EDGAR first and the Wikidata part

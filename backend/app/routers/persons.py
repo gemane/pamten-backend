@@ -132,25 +132,17 @@ def _merged_birth_country(keep: dict, dup: dict) -> str | None:
     return None
 
 
-_PERSON_RETURN = (
-    "RETURN p.id AS id, p.full_name AS full_name, p.wikidata_id AS wikidata_id, "
-    "p.sec_cik AS sec_cik, "
-    "p.birth_date AS birth_date, p.birth_place AS birth_place, p.birth_country AS birth_country, "
-    "p.death_date AS death_date, "
-    "p.first_name AS first_name, p.last_name AS last_name, p.aliases AS aliases, "
-    "p.match_keys AS match_keys"
-)
+#: what the duplicate check reads of a person — one list for the scan, the exact
+#: lookups and the full-text one, which had a list of its own and left out the
+#: match keys (findings item 355). `match_keys` has to be asked for by name: a
+#: node read whole does not carry it (`database.PRIVATE_PROPERTIES`)
+_PERSON_COLUMNS = ("id", "full_name", "wikidata_id", "sec_cik", "birth_date", "birth_place", "birth_country",
+                   "death_date", "first_name", "last_name", "aliases", "match_keys")
+_PERSON_RETURN = "RETURN " + ", ".join(f"p.{c} AS {c}" for c in _PERSON_COLUMNS)
 
 
 def _person_row(r) -> dict:
-    return {"id": r.get("id"), "full_name": r.get("full_name"), "wikidata_id": r.get("wikidata_id"),
-            "sec_cik": r.get("sec_cik"),
-            "birth_date": r.get("birth_date"), "birth_place": r.get("birth_place"),
-            "birth_country": r.get("birth_country"), "death_date": r.get("death_date"),
-            "first_name": r.get("first_name"), "last_name": r.get("last_name"),
-            "aliases": r.get("aliases") or [],
-            # dedupe-only (app/person_keys.py): read for the scan, never handed out
-            "match_keys": r.get("match_keys") or []}
+    return {c: r.get(c) or ([] if c in ("aliases", "match_keys") else None) for c in _PERSON_COLUMNS}
 
 
 def _member(m: dict, connected: int) -> dict:
@@ -243,8 +235,7 @@ def _candidate_persons(session, seed_ids: list[str]) -> list[dict]:
 _FULLTEXT_CANDIDATE_CAP = 50
 
 _FULLTEXT_PERSON_SELECT = (
-    "SELECT id, full_name, wikidata_id, sec_cik, birth_date, birth_place, death_date, "
-    "first_name, last_name, aliases FROM Person "
+    f"SELECT {', '.join(_PERSON_COLUMNS)} FROM Person "
     "WHERE search_text CONTAINSTEXT :q AND search_text.toLowerCase() LIKE :pat "
     f"LIMIT {_FULLTEXT_CANDIDATE_CAP}"
 )
