@@ -1330,11 +1330,33 @@ class TestANameAsItsDocumentSpellsIt:
         ("Cheryl L. Emory, Assistant Corporate Secretary, POA for Sharps, Robert W.",
          ["Cheryl L. Emory, Assistant Corporate Secretary", "Cheryl L. Emory", "Robert W. Sharps"]),
         ("/S/ ERNESTO CARLOS LEYVA PEDROSA, ATTORNEY-IN-FACT", ["ERNESTO CARLOS LEYVA PEDROSA"]),
+        # the mark mistyped (findings item 348)
+        ("s/ Rose Z. Pierson for Donald J. Umpleby III", ["Rose Z. Pierson", "Donald J. Umpleby III"]),
+        ("/s Rose Z. Pierson", ["Rose Z. Pierson"]), ("\\s\\ Rose Z. Pierson", ["Rose Z. Pierson"]),
+        ("By: /s/Rose Z. Pierson", ["Rose Z. Pierson"]), ("(s) Rose Z. Pierson", ["Rose Z. Pierson"]),
+        ("S. Rose Pierson", ["S. Rose Pierson"]), ("Rose S Pierson", ["Rose S Pierson"]),
+        ("Rose Harris/ Pierson LLC", ["Rose Harris", "Pierson LLC"]),
         ("", []), (None, []),
     ])
     def test_the_names_of_a_signature_line(self, signature, names):
         from app.scraper.sec_13dg_text import signed_names
         assert signed_names(signature) == names
+
+    @pytest.mark.parametrize("signature, name", [
+        ("/s/ Samuel H. Altman", "Samuel H. Altman"), ("s/ Samuel H. Altman", "Samuel H. Altman"),     # Oklo, both on one page
+        ("/s/Samuel H. Altman", "Samuel H. Altman"), (" / S / Samuel H. Altman", "Samuel H. Altman"),
+        ("/s Samuel H. Altman", "Samuel H. Altman"), ("\\s\\ Samuel H. Altman", "Samuel H. Altman"),
+        ("//s// Samuel H. Altman", "Samuel H. Altman"), ("(s) Samuel H. Altman", "Samuel H. Altman"),
+        ("[s] Samuel H. Altman", "Samuel H. Altman"), ("s/Samuel H. Altman", "Samuel H. Altman"),
+        ("Samuel H. Altman /s/", "Samuel H. Altman"), ("By: /s/ Samuel H.  Altman", "By: Samuel H. Altman"),
+        # an initial, or a name that begins with the letter, is no mark
+        ("S. H. Altman", "S. H. Altman"), ("S H Altman", "S H Altman"), ("Samuel H. Altman", "Samuel H. Altman"),
+        ("/Samuel H. Altman/", "/Samuel H. Altman/"), ("(Samuel) Altman", "(Samuel) Altman"),
+        ("/s/", ""), (" /S/ ", ""), ("", ""), (None, ""),
+    ])
+    def test_the_mark_before_a_signature(self, signature, name):
+        from app.scraper.sec_13dg_text import without_signature_mark
+        assert without_signature_mark(signature) == name
 
     @pytest.mark.parametrize("record, written, shown", [
         ("MCANDREWS BRIAN P", ["Amanda Schwarzenbart", "Brian P. McAndrews"], "Brian P. McAndrews"),

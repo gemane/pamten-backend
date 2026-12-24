@@ -1526,12 +1526,26 @@ def _one_slip(a: str, b: str) -> bool:
     return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
 
 
+#: the mark of a typed signature: "/s/", and what typing makes of it — "s/
+#: Samuel H. Altman" on Oklo's 13D (findings item 348), "/s Name", "\\s\\", "(s)".
+#: A slash or a bracket has to touch it: "S. Altman" and "S Altman" are initials
+_SIGNED = r"[/\\(\[]+\s*s(?=[\s/\\)\]])\s*[/\\)\]]*|(?<![^\W_])s\s*[/\\)\]]+"
+_SIGNATURE_MARK = re.compile(_SIGNED, re.IGNORECASE)
+
+
+def without_signature_mark(signature: str | None) -> str:
+    """A signature field without its mark, before the name or behind it. One
+    pattern for both readers of signatures: the structured 13D/G's here, the
+    Form 3/4's line in `signed_names`."""
+    return " ".join(_SIGNATURE_MARK.sub(" ", signature or "").split())
+
+
 #: what stands around the owner's name in a Form 3/4 signature: "/s/ Rose Z.
 #: Pierson, Attorney-in-Fact for Donald J. Umpleby III", "Timothy Rodgers by
 #: POA from Elton C. Parker, Jr.", "/s/ By: Jennifer Neil For: Kenneth G St
 #: Romain", "Maria T. Zuber / Michael P. Lapp POA"
 _SIGNATURE_CUT = re.compile(
-    r"/\s*s\s*/|/|;|\bby\b:?|\bfor\b:?|\bfrom\b|\bas\b|\bunder\b|\bpursuant\s+to\b|\bon\s+behalf\s+of\b"
+    rf"{_SIGNED}|" r"/|;|\bby\b:?|\bfor\b:?|\bfrom\b|\bas\b|\bunder\b|\bpursuant\s+to\b|\bon\s+behalf\s+of\b"
     r"|\b(?:his|her|their|an?|the)\b|\battorney(?:[-\s]+in[-\s]+fact)?\b|\bpower\s+of\s+attorney\b|\bP\.?O\.?A\.?(?=\W|$)"
     r"|\b(?:mr|mrs|ms|dr)\b\.?",
     re.IGNORECASE)

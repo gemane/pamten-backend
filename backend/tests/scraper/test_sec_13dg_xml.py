@@ -733,6 +733,13 @@ class TestWhoSigned:
         assert d["persons"][0]["name"] == "Von Ahn Luis"
         assert d["signatures"] == ["Luis von Ahn"]
 
+    def test_and_without_a_mistyped_one(self):
+        """Oklo's 13D of 2024-12-23 is signed "/s/ Samuel H. Altman" four times and "s/ Samuel H. Altman"
+        once, and the last one was taken for the best spelling of his name (findings item 348)."""
+        from app.scraper.sec_13dg_xml import _parse_13dg_xml
+        raw = _fixture("13ga_vonahn_duolingo_2026.xml").replace("/s/ Luis von Ahn", "s/ Luis von Ahn")
+        assert _parse_13dg_xml(raw)["signatures"] == ["Luis von Ahn"]
+
     def test_a_schedule_nobody_signed_by_name_has_none(self):
         from app.scraper.sec_13dg_xml import _parse_13dg_xml
         raw = _fixture("13ga_vonahn_duolingo_2026.xml").replace("/s/ Luis von Ahn", " /S/ ")
