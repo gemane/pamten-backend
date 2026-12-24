@@ -2134,6 +2134,20 @@ class TestTheIssuersOwnCount:
         lone = [_st("Capital International Investors", "2026-11-13", 1.9, 125_000, 6_578_947, "2026-09-30")]
         assert self._run(lone, self.TPG)["Capital"] == (pytest.approx(1.8922, abs=0.001), "2026-10-30")
 
+    def test_a_tracking_stocks_holder_is_divided_by_its_own_series(self):
+        """Findings item 350: Linonia's 5,703,902 Series C Liberty Live shares of Liberty Media, 9.0 % as filed,
+        stood at 11.51 % — over the two companies' Series A together."""
+        live = {"LibertyFormulaOneGroup A": 23_990_946.0, "LibertyFormulaOneGroup B": 2_428_597.0, "LibertyFormulaOneGroup C": 223_627_028.0,
+                "LibertyLiveGroup A": 25_571_676.0, "LibertyLiveGroup B": 2_532_960.0, "LibertyLiveGroup C": 63_778_799.0}
+        lone = [_st("The Linonia Partnership LP", "2025-10-20", 9.0, 5_703_902, 63_376_689, "2024-09-30",
+                    cls="Series C Liberty Live Common Stock, par value $0.01")]
+        assert self._run(lone, ("2025-07-31", 341_930_006, live))["The"] == (pytest.approx(8.9433, abs=0.001), "2025-07-31")
+        # … and where the cover letters the classes, by the letter of the series
+        lone = [_st("The Linonia Partnership LP", "2026-09-18", 9.2, 5_871_505, 63_820_707, "2025-12-15",
+                    cls="Series C Liberty Live Group common stock, par value $0.01 per share")]
+        got = self._run(lone, ("2026-07-31", 92_005_376, {"A": 25_573_685.0, "B": 2_530_951.0, "C": 63_900_740.0}))
+        assert got["The"] == (pytest.approx(9.1885, abs=0.0005), "2026-07-31")
+
     def test_there_a_holders_own_total_says_which_count_it_is(self):
         # Wellington's "Common Stock" total agrees with Class A's count: the same shares
         fs = [_st("Wellington Management Group LLP", "2026-11-16", 12.5, 20_930_000, 167_440_000, "2026-10-31"),

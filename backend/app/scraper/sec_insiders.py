@@ -15,6 +15,7 @@ import httpx
 from app.roles import canonical_role
 from app.scraper.mapper import (has_entity_suffix)
 from app.scraper import sec_13dg_text, sec_client, sec_lookup, sec_shares
+from app.share_class import series_letter
 
 log = logging.getLogger(__name__)
 MAX_FORM4_FETCH  = 60     # max unique insiders listed from Form 3/4
@@ -785,9 +786,10 @@ def _own_form4_holding(cik: str, issuer_int: str,
 
 
 def _class_of(title: str | None) -> str:
-    """The class letter a security title names ("Class B Common Stock" → "B"), else ""."""
+    """The class letter a security title names ("Class B Common Stock" → "B",
+    "Series C Liberty Live Group Common Stock" → "C"), else ""."""
     m = re.search(r"\bclass\s+([A-Z])\b", title or "", re.I)
-    return m.group(1).upper() if m else ""
+    return m.group(1).upper() if m else series_letter(title) or ""
 
 
 #: A derivative-table row that is an option, a unit, a right, a note… is not a

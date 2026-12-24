@@ -608,6 +608,35 @@ def _class_key(member: str | None, foreign: bool = False) -> str | None:
 _CLASS_AXIS = re.compile(r"Class(?:es)?Of(?:Stock|ShareCapital|OrdinaryShares)Axis$|(?:Equity)?ComponentsAxis$|ComponentsOfEquityAxis$")
 
 
+#: A member that names a class of a stock: `CommonClassAMember`,
+#: `LibertyLiveGroupCommonClassCMember` — (the stock, the letter).
+_CLASS_MEMBER = re.compile(r"^(.*?)(?:Common)?Class([A-Z](?![a-z]))?Member$")
+
+
+def _class_keys(members: list[str | None], foreign: bool) -> dict[str | None, str | None]:
+    """The `by_class` key of each class member of one cover: `_class_key`, but for
+    what only the members beside it tell (findings item 350).
+
+    * A class A can stand without its letter: Liberty Media's cover of
+      2026-08-06 states `LibertyFormulaOneGroupCommonClassMember` beside
+      `…CommonClassBMember` and `…CommonClassCMember`.
+    * A company with tracking stocks counts a class A, B and C of each. They are
+      two stocks with one letter — 223.6 M shares of Formula One's Series C and
+      63.8 M of Liberty Live's, on its cover of 2025-08-07 — and were added up.
+      Each is a class of its own, under the stock's name, like any other class
+      that is not simply the ordinary share."""
+    keys = {m: _class_key(m, foreign) for m in members}
+    named = {m: got.groups() for m in keys if m and keys[m] is not None and (got := _CLASS_MEMBER.match(m))}
+    several = len({stock for stock, _letter in named.values() if stock}) > 1
+    for m, (stock, letter) in named.items():
+        beside = {x for s, x in named.values() if s == stock and x}
+        if not letter and beside and "A" not in beside:
+            letter = keys[m] = "A"
+        if several and stock:
+            keys[m] = f"{stock} {letter or ''}".strip()
+    return keys
+
+
 def _classes_from(facts: list[tuple[float, str | None, list[tuple[str, str]]]],
                   foreign: bool = False) -> "SharesOutstanding | None":
     """`SharesOutstanding` from a cover's share-count facts, each `(count,
@@ -628,14 +657,13 @@ def _classes_from(facts: list[tuple[float, str | None, list[tuple[str, str]]]],
       Class A, 1,035,394,860 Class B and, as `us-gaap:CommonStockMember`, their
       sum — added up, a company twice its size, and "the common share" was all
       of it."""
-    kept: list[tuple[str, float, str | None]] = []
+    counted: list[tuple[str | None, float, str | None]] = []
     for val, day, dims in facts:
         on_class = [m for axis, m in dims if _CLASS_AXIS.search(axis)]
-        if dims and not on_class:
-            continue
-        key = _class_key(on_class[0].split(":")[-1] if on_class else None, foreign)
-        if key is not None:
-            kept.append((key, val, day))
+        if not dims or on_class:
+            counted.append((on_class[0].split(":")[-1] if on_class else None, val, day))
+    keys = _class_keys([m for m, _val, _day in counted], foreign)
+    kept = [(key, val, day) for m, val, day in counted if (key := keys[m]) is not None]
     ordinary = [f for f in kept if len(f[0]) <= 1]
 
     def is_the_total(f) -> bool:

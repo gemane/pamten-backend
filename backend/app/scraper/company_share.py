@@ -56,6 +56,7 @@ import logging
 import re
 
 from app.scraper import sec_13dg_text, sec_shares
+from app.share_class import series_letter
 
 log = logging.getLogger(__name__)
 
@@ -101,7 +102,7 @@ def class_letter(title: str | None) -> str | None:
         return None
     if m := _LETTER.search(t):
         return next(g for g in m.groups() if g).upper()
-    return "" if _COMMON.search(t) else None
+    return series_letter(t) or ("" if _COMMON.search(t) else None)
 
 
 def names_a_class(title: str | None) -> bool:

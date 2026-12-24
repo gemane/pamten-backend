@@ -272,6 +272,14 @@ a file to point at.
       kind before summing, and leave out only the kinds that are sure: a 20-F filer's
       preference share can be its listed equity, so it stays; 8 of 1,153 covers changed.
 
+- [ ] **Two things under one key are added up without a word.** The counts of a cover were
+      collected by the class's letter; Liberty Media had two tracking stocks, each with an A, B
+      and C, and `by[letter] += count` made one class of two companies' shares (findings item
+      350). Where a sum by key is meant to join parts of one thing (Visa's Class B-1 and B-2),
+      say what else may share the key, and keep those apart by their names. The holder's title
+      met the same slip from the other side: "Series C" was no "Class C", so it counted as
+      having no class at all — an unknown word must read as unknown, not as the default.
+
 - [ ] **A rule one reader learned belongs to every reader of the same number.** The
       Form 4 reader has refused to take a cover's unlettered count for "Common Stock"
       beside lettered classes since Constellation Brands' 25,733 Class 1 shares; the

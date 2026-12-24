@@ -159,6 +159,45 @@ class TestOnlyThisIssuersClasses:
                          ("36,233,237", axis, "ambr:ClassBOrdinarySharesMember"))
         assert d.by_class == {"": 435_143_020.0, "B": 36_233_237.0} and d.total == 471_376_257.0
 
+    # Liberty Media's covers (findings item 350): two tracking stocks until December 2025, one since
+    F1, LIVE = "fwona:LibertyFormulaOneGroup", "fwona:LibertyLiveGroup"
+
+    def test_two_tracking_stocks_are_not_added_up(self):
+        d = self._counts(
+            ("23,990,946", self.US, self.F1 + "CommonClassMember"), ("2,428,597", self.US, self.F1 + "CommonClassBMember"),
+            ("223,627,028", self.US, self.F1 + "CommonClassCMember"), ("25,571,676", self.US, self.LIVE + "CommonClassMember"),
+            ("2,532,960", self.US, self.LIVE + "CommonClassBMember"), ("63,778,799", self.US, self.LIVE + "CommonClassCMember"))
+        from app.scraper.sec_shares import _ordinary_only
+        assert d.by_class == {
+            "LibertyFormulaOneGroup A": 23_990_946.0, "LibertyFormulaOneGroup B": 2_428_597.0, "LibertyFormulaOneGroup C": 223_627_028.0,
+            "LibertyLiveGroup A": 25_571_676.0, "LibertyLiveGroup B": 2_532_960.0, "LibertyLiveGroup C": 63_778_799.0}
+        assert d.total == 341_930_006.0 and not _ordinary_only(d)
+
+    def test_one_tracking_stock_is_the_companys_classes(self):
+        d = self._counts(("23,991,058", self.US, self.F1 + "CommonClassMember"), ("2,381,188", self.US, self.F1 + "CommonClassBMember"),
+                         ("224,336,239", self.US, self.F1 + "CommonClassCMember"))
+        assert d.by_class == {"A": 23_991_058.0, "B": 2_381_188.0, "C": 224_336_239.0}
+
+    def test_a_class_without_a_letter_is_class_a_only_beside_the_others(self):
+        b = ("10", self.US, "x:CommonClassBMember")
+        assert self._counts(("20", self.US, "x:CommonClassMember"), b).by_class == {"A": 20.0, "B": 10.0}
+        assert self._counts(("20", self.US, "x:CommonClassMember"), ("5", self.US, "x:CommonClassAMember"), b).by_class == {
+            "": 20.0, "A": 5.0, "B": 10.0}
+        assert self._counts(("20", self.US, "x:CommonClassMember"), ("7", self.US, "x:GoldenShareMember")).by_class == {
+            "": 20.0, "GoldenShare": 7.0}
+
+    def test_each_stock_is_judged_by_its_own_members(self):
+        # constructed: one stock's letters say nothing of the other's, and a preferred class of a stock is no share
+        d = self._counts(("20", self.US, "x:RedGroupCommonClassMember"), ("8", self.US, "x:BlueGroupCommonClassBMember"),
+                         ("9", self.US, "x:BlueGroupCommonClassCMember"), ("5", self.US, "x:ConvertiblePreferredClassAMember"))
+        assert d.by_class == {"RedGroup": 20.0, "BlueGroup B": 8.0, "BlueGroup C": 9.0}
+
+    def test_the_parts_of_one_class_are_still_added_up(self):
+        # Visa's Class B-1, B-2 and B-3
+        d = self._counts(("1,000", self.US, "us-gaap:CommonClassAMember"), ("10", self.US, "v:CommonClassB1Member"),
+                         ("20", self.US, "v:CommonClassB2Member"))
+        assert d.by_class == {"A": 1000.0, "B": 30.0}
+
     def test_an_unlettered_class_that_is_not_the_sum_stays(self):
         # Constellation Brands' Class 1 and TPG's non-voting shares are classes of their own
         d = self._counts(("167,443,419", self.US, "us-gaap:CommonClassAMember"), ("6,605,963", self.US, "us-gaap:NonvotingCommonStockMember"),

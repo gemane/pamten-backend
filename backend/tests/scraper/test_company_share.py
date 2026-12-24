@@ -55,6 +55,13 @@ class TestTheOrdinaryClasses:
     ("Ordinary shares, par value US $0.000025 per share", ""),
     ("Series A Convertible Preferred Stock", None),
     ("Class A Preferred Units", None),
+    # the Liberty companies call their classes series (findings item 350)
+    ("Series C Liberty Live Common Stock, par value $0.01", "C"), ("Series A Common Stock", "A"),
+    ("SERIES A LIBERTY LIVE COMMON STOCK", "A"), ("Series A Stock", "A"), ("Series B Shares", "B"),
+    # … and a series of another security is no class of shares
+    ("Series A", None), ("Series H", None), ("Global Medium Term Notes Series A", None), ("Series A Preferred Stock", None),
+    ("Series B Junior Participating Preferred Stock", None), ("Series C Depositary Shares", None), ("iShares Series A Fund Shares", None),
+    ("Series A Common Stock Warrants", ""),
     ("Warrants", None),
     (None, None),
 ])
