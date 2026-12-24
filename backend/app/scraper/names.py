@@ -173,3 +173,38 @@ def _entity_name_variants(name: str) -> list[str]:
         no_punct = base.replace(",", "").replace(".", "")
         variants.append(no_punct)
     return list(dict.fromkeys(variants))
+
+
+# ── What a cover page writes around a name (findings item 354) ───────────────
+
+#: the document's own shorthand for a party: 'Roelof Botha ("RB")', 'Sofinnova
+#: Venture Partners X, L.P. ("SVP X")'. Not '(the "Telmex Trust")', which is how
+#: a trust with a number for a name is called at all. (A subsidiary list drops
+#: that one too: `sec_ex21._DEFINED_TERM`.)
+_SHORTHAND = _re.compile(r"\s*\(\s*(?:[“\"][^”\"]{1,90}[”\"]|[‘'][^’']{1,90}[’'])\s*\)")
+_FORMERLY = _re.compile(r",?\s+(?:formerly(?:\s+known\s+as)?|f/k/a|fka)\s+(?P<other>\S.*)$", _re.I)
+
+
+def without_shorthand(name: str | None) -> tuple[str, str | None]:
+    """A party's name as a cover page types it → (the name, the one it had
+    before when the page says it): 'Control Empresarial de Capitales S.A. de
+    C.V, formerly known as Inversora Carso, S.A. de C.V. ("Control
+    Empresarial")' is one of each and a shorthand."""
+    plain = _SHORTHAND.sub("", name or "").strip(" ,;")
+    if m := _FORMERLY.search(plain):
+        return plain[:m.start()].strip(" ,;"), m.group("other").strip(" ,;")
+    return plain or (name or "").strip(), None
+
+
+#: two words have to be left: "Dr. Healy" keeps the title, it is all there is.
+#: "Sir" stays, a style borne with the name (Sir Richard Branson)
+_CIVIL_TITLE = _re.compile(r"^(?:(?:mr|mrs|ms|miss|dr|prof|professor)\b\.?\s+)+(?=\S+\s+\S)", _re.I)
+#: only behind a comma: "Jack Ma" is a name, "Noubar B. Afeyan, Ph.D" has a degree
+_DEGREE = _re.compile(
+    r"(?:\s*,\s*(?:ph\.?\s?d|m\.?\s?d|j\.?\s?d|d\.?\s?phil|m\.?\s?b\.?\s?a|cfa|cpa|esq|esquire)\b\.?)+\s*$", _re.I)
+
+
+def without_titles(name: str | None) -> str:
+    """A human being's name without the title before it and the degrees behind
+    it: "Dr. Maha Katabi", "Athena Countouriotis, M.D."."""
+    return _DEGREE.sub("", _CIVIL_TITLE.sub("", (name or "").strip())).strip()

@@ -19,6 +19,7 @@ import httpx
 from app.scraper.mapper import (fold_apostrophes, join_dotted_letters, normalize_entity_name, strip_partnership_form)
 from app import co_filers
 from app.scraper import sec_client, sec_lookup
+from app.scraper.names import without_titles
 
 log = logging.getLogger(__name__)
 
@@ -1185,9 +1186,12 @@ def shown_member_name(name: str, type_code: str | None) -> str:
     roman numeral, and made "XI JINPING" "XI Jinping" and "MARY SA" "Mary SA". A
     company stays as its filer typed it: what its capitals stand for cannot
     be told (item 183), and neither can it for a member whose type nobody
-    stated."""
-    if _individual_by_code(type_code) is True and _is_capitals(name):
-        return sec_lookup.person_display_name(name)
+    stated. A person's title and degrees are no part of the name either
+    (`names.without_titles`, findings item 354)."""
+    if _individual_by_code(type_code) is True:
+        name = without_titles(name)
+        if _is_capitals(name):
+            return sec_lookup.person_display_name(name)
     return name
 
 

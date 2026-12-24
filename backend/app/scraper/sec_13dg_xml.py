@@ -12,6 +12,7 @@ import logging
 import xml.etree.ElementTree as ET
 
 from app.scraper import sec_13dg_text, sec_client, sec_filer
+from app.scraper.names import without_shorthand
 
 log = logging.getLogger(__name__)
 
@@ -376,11 +377,14 @@ def _parse_13dg_xml(raw: str) -> dict | None:
 
     persons = []
     for b in blocks:
-        name = _xml_child(b, "reportingPersonName")
+        # as the text covers' reader ends a name (`_COVER_NAME_END`): the
+        # schedule's shorthand for the party is none of it (findings item 354)
+        name, former = without_shorthand(_xml_child(b, "reportingPersonName"))
         if not name:
             continue
         persons.append({
             "name":               name,
+            "former_name":        former,
             "cik":                _xml_child(b, person_cik_tag) if person_cik_tag else None,
             "sole_voting":        _xml_num(b, "soleVotingPower"),
             "shared_voting":      _xml_num(b, "sharedVotingPower"),

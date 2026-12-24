@@ -170,6 +170,13 @@ a file to point at.
       weigh the state as they weigh the country, or the two rows fold into one and the row
       lands on the filer.
 
+- [ ] **A field that holds a name holds whatever the filer typed into it.** The structured
+      Schedule 13D has an element for the reporting person's name, and the reader took it as
+      one: a director of SpaceX stood on the site as 'Roelof Botha ("Rb")', beside "Dr. James
+      I. Healy ("Healy")" and a company with its former name behind it (findings item 354).
+      The reader of the old text covers cut all of that, because there the name had to be
+      found first. When a source moves from text to fields, carry the cleaning over; run the
+      cleaner over every name the graph has and read what it changes.
 - [ ] **A holder's name in someone else's document carries words about its scope.**
       A proxy table writes "BlackRock, Inc. and affiliates"; the holder's own 13D/G
       says "BlackRock, Inc." and already counts its subsidiaries. A strict name match

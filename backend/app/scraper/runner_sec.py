@@ -547,7 +547,8 @@ def write_older_group_statement(group_id: str, owned_id: str, filing: dict, sour
     parties = [{"name": filing["investor_name"], "cik": filing.get("investor_cik"),
                 "stated": filing.get("is_individual"), "basis": filing.get("investor_name_basis"), "role": "investor"}]
     parties += [{"name": m["name"], "cik": m.get("cik"), "stated": sec_13dg_text._individual_by_code(m.get("type_code")),
-                 "basis": None, "role": "group member"} for m in filing.get("group_members") or []]
+                 "basis": None, "role": "group member", "former_names": m.get("former_names")}
+                for m in filing.get("group_members") or []]
     known = sec_writer.parties_the_group_has(group_id, [(p["name"], p["cik"]) for p in parties], rosters)
     for party, member in zip(parties, known):
         name = party["name"]
@@ -564,7 +565,7 @@ def write_older_group_statement(group_id: str, owned_id: str, filing: dict, sour
             cik = party["cik"] if _vertex_holding_cik(party["cik"]) != "Person" else None
             node_id, label = graph_writer._upsert_entity_by_name(
                 name=name, entity_type="company", cik=cik or sec_writer._group_member_cik(name),
-                source_id=source_id), "Entity"
+                source_id=source_id, former_names=party.get("former_names")), "Entity"
         sec_writer._upsert_group_membership(node_id, group_id, label, source_id, day)
         if scraped is not None:
             scraped.append({"type": label.lower(), "name": name, "role": party["role"]})
@@ -674,7 +675,8 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                     scraped.append({"type": "person", "name": m["name"], "role": "group member"})
                 else:
                     mid = graph_writer._upsert_entity_by_name(name=m["name"], entity_type="company",
-                                                 cik=m.get("cik"), source_id=source_id)
+                                                 cik=m.get("cik"), source_id=source_id,
+                                                 former_names=m.get("former_names"))
                     scraped.append({"type": "entity", "name": m["name"], "role": "group member"})
                 sec_writer._upsert_group_membership(mid, group_id,
                                          "Person" if m_individual else "Entity", source_id, day)
