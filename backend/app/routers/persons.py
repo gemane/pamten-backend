@@ -270,6 +270,11 @@ def _fulltext_name_candidates(name: str) -> list[dict]:
     return run_sql(_FULLTEXT_PERSON_SELECT, {"q": surname, "pat": f"%{given}%"}) or []
 
 
+def _unmarked_key(name: str | None) -> tuple:
+    """`_name_key` without a generational mark: father and son read alike."""
+    return tuple(t for t in _name_key(name) if t not in _GENERATION_WORDS)
+
+
 #: a generational mark is not a surname — "Thomas S Murphy Jr" is a Murphy,
 #: "John Smith Jnr" a Smith (item 147). "Junior" / "Senior" stay out: both are
 #: surnames of their own.
@@ -615,10 +620,13 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
                     reasons.append(SAME_GROUP + " — rule out a relative")
             # A mark on one name and none on the other is a doubt, not a
             # verdict — the father is rarely written "Sr." — so the group
-            # waits for a human unless a birth date settles it.
+            # waits for a human unless a birth date settles it, or the one
+            # seat both sources name (findings item 365).
             if confidence == "high" and not shared_birth and any(marks) and not all(marks):
-                confidence = "medium"
-                reasons.append("one name carries a Jr./Sr./III the other lacks — rule out a relative")
+                seat = same_person.same_seat(session, members, _unmarked_key)
+                confidence = "high" if seat else "medium"
+                reasons.append("one name carries a Jr./Sr./III the other lacks"
+                               + (f", but {seat}" if seat else " — rule out a relative"))
 
             # keep: prefer a Wikidata node, then the most-connected, then shortest name
             idx = sorted(range(len(members)),

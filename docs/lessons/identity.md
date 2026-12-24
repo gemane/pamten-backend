@@ -483,6 +483,14 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       stood twice after every rebuild. The signs that tell father and son apart (a mark, a
       number, a birth date, a death before the other's filing, one statement naming both) do
       the guarding now, and the pair without any is joined (findings item 276).
+- [ ] **A doubt needs a way out that is a fact, or it doubles whoever it was not made for.**
+      "One name carries a Jr., the other none" keeps a father and his son apart. Wikidata's
+      list of every name a person ever had raises it for people without any namesake: once
+      the writers no longer joined them by the name, Reed Hastings stood twice on Anthropic's
+      board (findings item 365). The rule was right and stayed. What it lacked was the fact
+      that answers it — both sources name one seat, from one time on, and nobody else of the
+      name sits in it. So for every rule that hands a pair to a human, ask which stated fact
+      would settle it, and count on real data how often the sources state it.
 - [ ] **A lookup made narrower loses what it had found by luck — list those before it ships.**
       Until item 276 a row of an ownership table took the only bearer of the name in the
       graph, which the UK register makes a stranger. The tie that replaced it was a seat, a

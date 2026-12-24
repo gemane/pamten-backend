@@ -50,6 +50,27 @@ def test_the_last_day_a_date_can_mean(value, day):
     assert sp._latest_day(value) == day
 
 
+@pytest.mark.parametrize("value, day", [
+    ("2018-10-15", date(2018, 10, 15)), ("2018-10-00", date(2018, 10, 1)), ("2018-10", date(2018, 10, 1)),
+    ("2018-00-00", date(2018, 1, 1)), ("2018", date(2018, 1, 1)), ("2012-12-31T00:00:00+00:00", date(2012, 12, 31)),
+    (None, None), ("", None), ("unknown", None), ("2018-02-31", None),
+])
+def test_the_first_day_a_date_can_mean(value, day):
+    assert sp._first_day(value) == day
+
+
+@pytest.mark.parametrize("sec, wiki, marked, agrees", [
+    ("2022-09-25", "2022-09-25", True, True), ("2022-10-26", "2022-09-25", True, True), ("2022-10-27", "2022-09-25", True, False),
+    ("2022-08-25", "2022-09-25", False, True), ("2022-08-24", "2022-09-25", False, False),
+    ("2018-01-31", "2017-00-00", False, True), ("2018-02-01", "2017-00-00", False, False),     # after the year's last day
+    ("2016-12-01", "2017-00-00", False, True), ("2016-11-30", "2017-00-00", False, False),     # before its first
+    (None, "2025-00-00", False, True), (None, "2025-00-00", True, False),                      # the SEC's record is a "Jr."
+    ("2022-09-25", None, False, False), (None, None, False, False),
+])
+def test_two_sources_date_one_start(sec, wiki, marked, agrees):
+    assert sp._start_agrees({"since": sec}, {"since": wiki}, marked) is agrees
+
+
 class _Session:
     """Answers the queries of `_filed_after` from {person: [line]}."""
 
