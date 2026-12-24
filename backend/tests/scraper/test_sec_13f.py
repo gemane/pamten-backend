@@ -12,6 +12,7 @@ import pytest
 
 from app.scraper import sec_13dg_xml, sec_13f, sec_client, sec_shares
 from app.scraper.sec_13f import fetch_13f_holders
+from tests.scraper.edgar_13f import A, B, BRK, CLASS_A, CLASS_B, DAY, ODD_B, Edgar13F, berkshire
 
 FIX = pathlib.Path(__file__).parent / "fixtures"
 
@@ -187,7 +188,7 @@ class TestKnownFilersByCik:
         stranger = _fts_hit(GIGA_ACC, "1713833", "Gigafund", "2026-08-12")
         g, t = _serve_13f([stranger], _giga_docs())
         with g, t:
-            out = sec_13f._13f_priority_filings(["X"], 135, ["0000000042"])
+            out = sec_13f._13f_priority_filings("X", 135, ["0000000042"])
         assert out == ({}, 0)
 
     def test_the_newest_filing_per_filer_wins_across_both_searches(self):
@@ -229,8 +230,9 @@ class TestSelectionNote:
         data = {"filings_fetched": 146, "filings_total": 8127, "priority_found": 46,
                 "priority_known": 1196, "priority_failed": 0}
         assert _13f_selection_note(data) == "146/8127 filings read; known filers: 46 of 1196 found by CIK"
-        assert _13f_selection_note({**data, "priority_failed": 2}, 12).endswith(
-            "found by CIK, 2 CIK searches failed; second pass +12 filers")
+        assert _13f_selection_note({**data, "priority_failed": 2, "passes": 2, "extra_filers": 12}) == (
+            "146/8127 filings read in 2 passes; known filers: 46 of 1196 found by CIK, 2 CIK searches failed; "
+            "a learned CUSIP brought 12 filers")
 
     def test_a_partial_run_s_note_opens_with_what_it_lost(self):
         # findings item 331: the row is `partial`, and its note says why first
@@ -240,14 +242,6 @@ class TestSelectionNote:
         assert _13f_selection_note(data) == (
             "lost to the network: 15 search(es) of the full-text index; 352/7196 filings read; "
             "known filers: 64 of 1745 found by CIK, 9 CIK searches failed")
-
-    def test_two_passes_are_said(self):
-        # findings item 57: the figures are both passes' once the CUSIP pass ran
-        from app.scraper.runner_sec_filings import _13f_selection_note
-        data = {"filings_fetched": 296, "filings_total": 8459, "priority_found": 84, "priority_known": 1530,
-                "passes": 2}
-        assert _13f_selection_note(data, 3).startswith("296/8459 filings read in two passes; ")
-        assert "in two passes" not in _13f_selection_note({**data, "passes": 1})
 
 
 class Test13FIssuerMatching:
@@ -547,32 +541,21 @@ def _filers(prefix, n):
 
 
 class TestDiscoveryCap:
-    """findings item 53: the cap is shared by the queries and spent by the first
-    for a widely-held issuer; the count still covers every query."""
+    """Every search has a cap of its own (findings item 356); it was one for all,
+    which the first search of a widely-held issuer spent (item 53)."""
 
-    def test_a_later_query_still_reports_its_total_when_the_cap_is_spent(self):
-        g, asked = _serve_sweep({"A": 2600, "B": 9000, "X": 5000},
-                                {"A": _filers("1", 2600), "B": _filers("2", 300)})
+    def test_no_search_spends_anothers(self):
+        g, asked = _serve_sweep({"A": 2600, "B": 9000}, {"A": _filers("1", 2600), "B": _filers("2", 2600)})
         with g:
-            filings, total, failed = sec_13f._13f_filings_for(["A", "B", "X"], 100)
-        assert failed == 0
-        assert total == 9000, "the largest total of every query, not of the queries swept"
-        assert asked["B"] == [0] and asked["X"] == [0], "one request each, no sweep"
-        assert len(filings) == 2500 and not any(f["filer_cik"].startswith("2") for f in filings), \
-            "the pool holds the first query's filers only"
+            a, b = (sec_13f._13f_filings_for(q, 100) for q in ("A", "B"))
+        assert (len(a[0]), a[1:]) == (2500, (2600, 0)) and (len(b[0]), b[1:]) == (2500, (9000, 0))
+        assert asked["A"] == asked["B"] == list(range(0, 2500, 100))
 
-    def test_a_failed_total_read_keeps_the_count_already_known(self):
-        g, asked = _serve_sweep({"A": 2600, "B": 9000}, {"A": _filers("1", 2600)}, fail={"B"})
+    def test_the_first_page_lost_beside_other_searches_is_counted(self):
+        g, asked = _serve_sweep({"B": 9000}, {}, fail={"B"})
         with g:
-            _, total, failed = sec_13f._13f_filings_for(["A", "B"], 100)
-        assert total == 2600 and asked["B"] == [0]
-        assert failed == 1, "a query nobody answered is counted (findings item 331)"
-
-    def test_under_the_cap_every_query_still_feeds_the_pool(self):
-        g, asked = _serve_sweep({"A": 50, "B": 60}, {"A": _filers("1", 50), "B": _filers("2", 60)})
-        with g:
-            filings, total, failed = sec_13f._13f_filings_for(["A", "B"], 100)
-        assert total == 60 and len(filings) == 110 and failed == 0
+            assert sec_13f._13f_filings_for("B", 100) == ([], 0, 1)
+        assert asked["B"] == [0]
 
 
 class TestASearchNotAnsweredIsCounted:
@@ -600,7 +583,7 @@ class TestASearchNotAnsweredIsCounted:
         g, asked = self._sweep_failing_at(200, httpx.HTTPStatusError(
             "500", request=req, response=httpx.Response(500, request=req)))
         with g:
-            filings, total, failed = sec_13f._13f_filings_for(["A"], 100)
+            filings, total, failed = sec_13f._13f_filings_for("A", 100)
         assert (len(filings), total, failed) == (200, 400, 1) and asked == [0, 100, 200]
 
     @pytest.mark.parametrize("error", ["ReadTimeout", "PartialAnswer"])
@@ -611,20 +594,19 @@ class TestASearchNotAnsweredIsCounted:
         exc = sec_client.PartialAnswer("the search timed out") if error == "PartialAnswer" else httpx.ReadTimeout("stalled")
         g, _ = self._sweep_failing_at(100, exc)
         with g:
-            filings, _, failed = sec_13f._13f_filings_for(["A"], 100)
+            filings, _, failed = sec_13f._13f_filings_for("A", 100)
         assert len(filings) == 100 and failed == 1
 
-    def test_every_failed_page_of_every_query_is_one(self):
-        g, _ = _serve_sweep({"A": 50, "B": 60, "C": 70}, {"A": _filers("1", 50)}, fail={"B", "C"})
-        with g:
-            filings, _, failed = sec_13f._13f_filings_for(["A", "B", "C"], 100)
-        assert len(filings) == 50 and failed == 2
+    def test_every_search_that_stays_unanswered_is_one(self):
+        edgar = berkshire(fail={A: 9, BRK: 9})
+        with edgar.serve():
+            out = fetch_13f_holders(BRK, cusips=[A, B], limit=5)
+        assert out["searches_failed"] == 2 and {h["filer_cik"] for h in out["holders"]} == {"401", "201", "202", "302", "303"}
 
-    def test_the_only_query_s_first_page_failing_is_still_the_search_being_down(self):
+    def test_the_only_search_s_first_page_failing_is_still_the_search_being_down(self):
         import httpx
-        g, _ = _serve_sweep({"A": 50}, {}, fail={"A"})
-        with g, pytest.raises(httpx.HTTPStatusError):
-            sec_13f._13f_filings_for(["A"], 100)
+        with berkshire(fail={BRK: 9}).serve(), pytest.raises(httpx.HTTPStatusError):
+            fetch_13f_holders(BRK)
 
     def test_the_run_is_told_every_search_lost_sweep_and_by_cik(self):
         small, docs = _small_filers(3)
@@ -642,6 +624,98 @@ class TestASearchNotAnsweredIsCounted:
         g, t, _ = _serve_by_cik(small, [], docs)
         with g, t:
             assert fetch_13f_holders("X", known_names=["X"], limit=5)["searches_failed"] == 0
+
+
+class TestAnyStart:
+    """Findings item 356. Which holders of Berkshire the graph had — 186 or 358 —
+    and how many shares each hung on which CUSIP was known when the run began."""
+
+    @staticmethod
+    def _read(edgar, **kw):
+        with edgar.serve():
+            return fetch_13f_holders(BRK, limit=5, **kw)
+
+    @pytest.mark.parametrize("start", [[], [A], [B], [A, B], [B, A]], ids=["the name", "A", "B", "A B", "B A"])
+    def test_the_answer_is_the_same(self, start):
+        out = self._read(berkshire(), cusips=start)
+        got = {(h["filer_cik"], h["share_class"]): h["shares"] for h in out["holders"]}
+        assert got == {
+            ("301", "CL A"): 7, ("301", "Equities"): 7000, ("302", "CL A"): 8, ("302", "CL B NEW"): 8000,       # class A's sample
+            ("303", "CL A"): 9, ("303", "Equities"): 9000, ("101", "CL A"): 1, ("102", "CL A"): 2,
+            ("401", "Equities"): 4000, ("201", "CL B NEW"): 10, ("202", "CL B NEW"): 20,                        # class B's
+            ("105", "CL A"): 5, ("205", "CL B NEW"): 50, ("104", "CL A"): 4, ("204", "CL B NEW"): 40}           # the name's
+        assert out["holders"] == self._read(berkshire(), cusips=[A, B])["holders"], "in one order, too"
+        assert out["cusips_seen"] == [A, B] and out["filings_fetched"] == 12
+
+    def test_what_was_learned_is_said(self):
+        assert [(o["passes"], o["extra_filers"]) for o in (self._read(berkshire(), cusips=s) for s in ([A, B], [A], []))] == [
+            (1, 0), (2, 3), (2, 7)]
+
+    def test_no_search_is_made_twice_and_no_table_fetched_twice(self):
+        edgar = berkshire()
+        self._read(edgar, cusips=[A], priority_ciks={"107"})
+        assert sorted(edgar.searched) == sorted((q, by_cik, 0) for q in (A, B, BRK) for by_cik in (False, True))
+        assert len(edgar.fetched) == len(set(edgar.fetched)) == 13
+
+    def test_a_lost_search_is_made_again_by_the_next_reading(self):
+        out = self._read(berkshire(fail={BRK: 1}), cusips=[A])
+        assert out["searches_failed"] == 0 and {"105", "205"} <= {h["filer_cik"] for h in out["holders"]}
+
+    def test_a_known_filer_is_read_beside_every_sample(self):
+        out = self._read(berkshire(), cusips=[A, B], priority_ciks={"0000000107", "0000000401"})
+        assert {h["filer_cik"] for h in out["holders"]} == {        # 401 is no longer of class B's five: 203 is
+            "301", "302", "303", "101", "102", "107", "401", "201", "202", "203", "105", "205", "104", "204"}
+        assert out["priority_found"] == 2 and out["filings_fetched"] == 14
+
+    @pytest.mark.parametrize("filed, shares", [
+        ([("2026-08-10", CLASS_A, 1), (DAY, CLASS_B, 2)], 2),         # each search finds one of the two
+        ([(DAY, CLASS_B, 2), ("2026-08-10", CLASS_A, 1)], 2),
+        ([(DAY, CLASS_A, 1), (DAY, CLASS_B, 2)], 2),                  # one day: the later number, an amendment
+        ([(DAY, CLASS_B, 2), (DAY, CLASS_A, 1)], 1),
+    ])
+    def test_a_filer_in_two_samples_is_read_in_its_newest_filing(self, filed, shares):
+        out = self._read(Edgar13F([("301", day, [(*row, n)]) for day, row, n in filed]), cusips=[A, B])
+        assert [h["shares"] for h in out["holders"]] == [shares]
+
+    def test_a_trust_s_funds_are_not_all_searched_for(self):
+        """An identifier brings a sample of its own; iShares Trust has 59 under one code."""
+        funds = [f"46428{i}{i}00" for i in range(1, 8)]
+        rows = [(str(500 + n), DAY, [("ISHARES TR", f"FUND {i}", c, 1) for i, c in enumerate(funds[:7 - n % 3])]) for n in range(9)]
+        edgar = Edgar13F(rows)
+        with edgar.serve():
+            out = fetch_13f_holders("ISHARES TR", limit=9)
+        assert out["cusips_seen"] == funds[:4] and {q for q, *_ in edgar.searched} == {"ISHARES TR", *funds[:4]}
+        assert len(out["holders"]) == 3 * (7 + 6 + 5), "their rows are the trust's all the same"
+
+    def test_the_most_reported_are_searched_for_first(self):
+        funds = [f"46428{i}{i}00" for i in range(1, 7)]                   # the later the code, the more hold it
+        edgar = Edgar13F([(str(500 + n), DAY, [("ISHARES TR", f"FUND {i}", c, 1) for i, c in enumerate(funds) if n < 3 + i]) for n in range(8)])
+        with edgar.serve():
+            assert fetch_13f_holders("ISHARES TR")["cusips_seen"] == funds[2:]
+
+    @pytest.mark.parametrize("filers, learned", [(2, []), (3, [B])])
+    def test_three_filers_teach_an_identifier(self, filers, learned):
+        edgar = Edgar13F([(str(200 + i), DAY, [(*CLASS_B, 1)]) for i in range(filers)])
+        assert self._read(edgar)["cusips_seen"] == learned
+
+    def test_the_total_is_the_largest_searchs(self):
+        """What a run could have read (findings item 57): here the CUSIP's five, not the name's three."""
+        edgar = Edgar13F([(str(200 + i), DAY, [(*(CLASS_B if i < 3 else ODD_B), 1)]) for i in range(5)])
+        out = self._read(edgar)
+        assert (out["filings_total"], out["filings_fetched"], out["passes"], out["extra_filers"]) == (5, 5, 2, 2)
+
+    def test_a_preferred_issue_is_not_searched_for(self):
+        wfc, pfd = ("WELLS FARGO CO NEW", "COM", "949746101", 9), ("WELLS FARGO CO NEW", "PERP PFD CNV A", "949746804", 1)
+        edgar = Edgar13F([(str(600 + i), DAY, [wfc, pfd]) for i in range(4)] + [("700", DAY, [pfd])])
+        with edgar.serve():
+            out = fetch_13f_holders("WELLS FARGO & CO", known_names=["WELLS FARGO & CO"], cusips=["949746101"])
+        assert out["cusips_seen"] == ["949746101"] and "949746804" not in {q for q, *_ in edgar.searched}
+
+    def test_edgars_tag_is_in_no_table(self):
+        edgar = Edgar13F([(str(600 + i), DAY, [("WELLS FARGO & COMPANY", "COM", "949746101", 9)]) for i in range(3)])
+        with edgar.serve():
+            out = fetch_13f_holders("WELLS FARGO & COMPANY/MN")
+        assert len(out["holders"]) == 3 and edgar.searched[0][0] == "WELLS FARGO & COMPANY"
 
 
 class TestQuarterlyDeadlines:

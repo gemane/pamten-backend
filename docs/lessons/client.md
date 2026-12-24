@@ -198,6 +198,13 @@ a file to point at.
       asked by CIK per query and the non-known sample is first-seen order anyway. Say which
       query the sample comes from, and read a skipped query's total so the reported count is
       not the first query's (findings item 53, 2026-11-04).
+      **Measuring was not enough: the first query is whichever the database happened to hold.**
+      Seven weeks later an estate's 13D named class A, and Berkshire's 358 holders were 186 —
+      taken at first for requests lost to EDGAR, which had failed the same night (item 331).
+      Give each query its own cap, and test a reader from every starting state it can meet:
+      the same answer with one identifier stored, the other, both or none (findings item 356,
+      2026-12-24). The test of the starts found more than the cap — a run that learned an
+      identifier kept what it had read before knowing it.
 
 - [ ] **A capped list must not be cut before it is filtered.** The 13D/G holder list
       read one 100-entry browse page and dropped the company's own filings after the
