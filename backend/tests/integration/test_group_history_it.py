@@ -25,10 +25,11 @@ FILED = [("SCHEDULE 13D/A", "2026-12-22", DEC), ("SCHEDULE 13D/A", "2026-11-03",
 
 
 class Edgar:
-    """Documents by accession; what was asked for, and what is lost."""
+    """Documents by accession; what was asked for, and what is lost. ``names``:
+    EDGAR's own record of a filer's number."""
 
     def __init__(self, docs, filed):
-        self.docs, self.filed, self.asked, self.lost = dict(docs), list(filed), [], set()
+        self.docs, self.filed, self.asked, self.lost, self.names = dict(docs), list(filed), [], set(), {}
 
     def text(self, url, *a, **k):
         for acc, doc in self.docs.items():
@@ -44,7 +45,11 @@ class Edgar:
     def record(self, cik, *a, **k):
         if str(cik).zfill(10) == ISSUER:
             return submissions(*self.filed)
-        return {"name": "", "formerNames": [], "filings": {"recent": {}, "files": []}}
+        if cik in self.lost:
+            exc = httpx.ReadTimeout("stalled")
+            sec_client._request_lost(f"https://data.sec.gov/submissions/CIK{cik}.json", None, exc, True)
+            raise exc
+        return {"name": self.names.get(cik, ""), "formerNames": [], "filings": {"recent": {}, "files": []}}
 
 
 @pytest.fixture
@@ -285,6 +290,81 @@ def test_an_old_statement_renames_nobody(it_db, edgar, record, older, signed):
     assert it_db.run_command("MATCH (p:Person {sec_cik: '0001640147'}) RETURN p.full_name AS n, p.aliases AS al") == before
 
 
+PELTZ, FUND = "0000928265", "0001691893"
+
+
+def _numbers(it_db):
+    """party → (its id, its CIK), over every group"""
+    return {r["n"]: (r["id"], r["c"]) for r in it_db.run_command(
+        "MATCH (m)-[:MEMBER_OF]->(:VotingGroup) RETURN coalesce(m.name, m.full_name) AS n, m.id AS id, m.sec_cik AS c")}
+
+
+def _trian(edgar, person=PELTZ, fund=FUND, name="Nelson Peltz"):
+    """Wendy's, 2026: October's statement ticks "no CIK" for everybody, February's gives the numbers."""
+    edgar.docs = {DEC: schedule("0001582090", OASIS, FISCHER, party(name), party("Trian Strategic Fund G-II, L.P.", None, "PN")),
+                  NOV: schedule("0001582090", OASIS, FISCHER, party(name, person),
+                                party("Trian Strategic Fund G-II, L.P.", fund, "PN"))}
+    edgar.filed = FILED[:2]
+    edgar.names = {PELTZ: "PELTZ NELSON", FUND: "Trian Strategic Fund-G II, L.P."}
+
+
+def test_a_party_takes_the_number_the_statement_before_gives(it_db, edgar):
+    """findings item 276: the name found the member, and the number beside it was dropped."""
+    _trian(edgar)
+    _newest(it_db, edgar)
+    old_id, cik = _numbers(it_db)["Nelson Peltz"]
+    assert cik is None
+    assert _history(edgar)["written"] == 1
+    now = _numbers(it_db)
+    assert now["Nelson Peltz"] == (f"sec:{PELTZ}", PELTZ) and now["Trian Strategic Fund G-II, L.P."] == (f"sec:{FUND}", FUND)
+    assert it_db.run_command("MATCH (m:MergedId {old_id: $o}) RETURN m.new_id AS n", {"o": old_id}) == [{"n": f"sec:{PELTZ}"}]
+    assert _lines(it_db)["Nelson Peltz"] == ("2026-11-03", None, "oldest_statement") and len(now) == 4
+
+
+@pytest.mark.parametrize("names", [
+    {PELTZ: "PELTZ MATTHEW", FUND: "Trian Strategic Fund G-II GP, LLC"},        # another person, the general partner
+    {PELTZ: "PELTZ NELSON JR", FUND: "Trian Strategic Fund G-II, LLC"},         # the son, another legal form
+    {},                                                                        # no number of EDGAR's (Jennifer Stier's)
+], ids=["another party's", "close, and not it", "nobody's"])
+def test_a_number_edgar_knows_under_another_name_is_not_taken(it_db, edgar, names):
+    _trian(edgar)
+    edgar.names = names
+    _newest(it_db, edgar)
+    before = _numbers(it_db)
+    assert _history(edgar)["written"] == 1 and _numbers(it_db) == before
+    assert before["Nelson Peltz"][1] is None and before["Trian Strategic Fund G-II, L.P."][1] is None
+
+
+@pytest.mark.parametrize("label, field", [("Person", "full_name"), ("Entity", "name")])
+def test_a_number_somebody_carries_is_not_taken(it_db, edgar, label, field):
+    _trian(edgar)
+    _newest(it_db, edgar)
+    it_db.run_command(f"CREATE (:{label} {{id: 'x', {field}: 'Peltz N', sec_cik: $c}})", {"c": PELTZ})
+    _history(edgar)
+    assert _numbers(it_db)["Nelson Peltz"][1] is None
+    assert len(it_db.run_command(f"MATCH (n:{label} {{sec_cik: $c}}) RETURN n.id AS id", {"c": PELTZ})) == 1
+
+
+def test_the_number_the_newest_statement_gives_stays(it_db, edgar):
+    _trian(edgar)
+    edgar.docs[DEC] = schedule("0001582090", OASIS, FISCHER, party("Nelson Peltz", "0001999009"),
+                               party("Trian Strategic Fund G-II, L.P.", "0001999010", "PN"))
+    _newest(it_db, edgar)
+    assert _history(edgar)["written"] == 1
+    now = _numbers(it_db)
+    assert now["Nelson Peltz"] == ("sec:0001999009", "0001999009")
+    assert now["Trian Strategic Fund G-II, L.P."] == ("sec:0001999010", "0001999010")
+
+
+def test_a_record_lost_to_the_network_is_asked_for_again(it_db, edgar):
+    _trian(edgar)
+    _newest(it_db, edgar)
+    edgar.lost = {PELTZ}
+    assert _history(edgar)["lost"] >= 1 and _numbers(it_db)["Nelson Peltz"][1] is None
+    edgar.lost = set()
+    assert _history(edgar)["written"] == 1 and _numbers(it_db)["Nelson Peltz"][1] == PELTZ
+
+
 def test_a_name_that_fits_two_members_is_neither(it_db, edgar):
     from app.scraper.sec_writer import parties_the_group_has
     edgar.docs[DEC] = schedule("0001582090", OASIS, party("Foo Capital LP", "0001999001", "PN"), party("Foo Capital LLC", "0001999002", "OO"))
@@ -292,7 +372,8 @@ def test_a_name_that_fits_two_members_is_neither(it_db, edgar):
     [group] = it_db.run_command("MATCH (g:VotingGroup) RETURN g.id AS id")
     assert parties_the_group_has(group["id"], [("Foo Capital L.L.P.", None)]) == [None]
     assert parties_the_group_has(group["id"], [("Foo Capital L.L.P.", None), ("Foo Capital LP", None)]) == [
-        {"id": "sec:0001999002", "label": "Entity"}, {"id": "sec:0001999001", "label": "Entity"}]
+        {"id": "sec:0001999002", "label": "Entity", "cik": "0001999002"},
+        {"id": "sec:0001999001", "label": "Entity", "cik": "0001999001"}]
 
 
 @pytest.mark.parametrize("known", [True, False], ids=["a party the group has", "one it never had"])

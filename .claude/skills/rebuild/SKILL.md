@@ -178,6 +178,10 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   members in 29 groups, beside the 7 there were: Vail Resorts' Robert Chapek and M. Ashton Hudson until
   2026-12-22, Bryce Roberts and Picabo Street until 2026-11-03; Newmark's Howard W. Lutnick until 2025-10-06. The
   pass takes three minutes more, longer when the bucket does not hold the documents yet (about a second each).
+  Since findings item 276 a member without a CIK takes the one an older statement gives, where EDGAR's record of the
+  number bears its name: eleven people (Nelson and Matthew Peltz, Peter W. May, Peter Thiel, Ajay Royan, Egon Durban,
+  Bryant R. Riley, Caroline Cochran, Damian Beauchamp, David E. and Thomas E. Dolby) and one Trian fund stand under
+  `sec:` ids instead of a uuid; Jennifer Stier's stated number is none of EDGAR's, so that entry stays without.
 - **One id on a company and a person** (findings item 341, since the rebuild after 2026-12-23): the diff names every
   id an Entity and a Person both carry, with "!" — a filer whose statements give two type codes, or an estate filing
   under the number of the one who died. On the 12-22b graph two: Bruce Schanzer and Warren Buffett / the Estate of

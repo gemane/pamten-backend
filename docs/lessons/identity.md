@@ -502,6 +502,15 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       node when the source gives it an identifier or a second fact to match on; until
       then it is text, shown where the fact is shown.
 
+- [ ] **When a record is found by its name, look at what else it says before you drop it — and
+      ask the register before you believe it.** An older 13D found its party among the group's
+      members by the name, and the CIK printed beside the name went nowhere, because the lookup
+      had been built to answer "who is it", not "what do we learn": eleven people on dev stood
+      without the number their own statement gives (findings item 276). Taking every such number
+      would have been as wrong: of 21 stated on dev nine were another party's or nobody's,
+      copied down a cover page by a filing agent. One request to EDGAR's record of the number
+      tells them apart, name against name.
+
 ## Merging and writing
 
 - [ ] **Use the existing writers** — `_upsert_entity_by_name`, `_upsert_person_by_name`,
