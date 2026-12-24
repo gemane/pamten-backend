@@ -533,6 +533,47 @@ def _args_dedupe_persons(subparsers):
     p_dp.set_defaults(func=cmd_dedupe_persons)
 
 
+def cmd_prove_persons(args):
+    """Join the persons a filing proves to be one (findings item 276): of the pairs `dedupe-persons` leaves
+    to a human, those where a filing of one company gives the person a post at the other. Reads EDGAR."""
+    _apply_direct_db_url(args)
+    from app.config import settings
+    if not (settings.SCRAPER_ENABLED and settings.SCRAPER_SEC_EDGAR_ENABLED):
+        print("prove-persons reads EDGAR: set SCRAPER_ENABLED=true and "
+              "SCRAPER_SEC_EDGAR_ENABLED=true to run it")
+        sys.exit(1)
+    from app.routers.persons import ScanTooLarge
+    from app.scraper.person_proof import join_proved_persons
+    try:
+        res = join_proved_persons(apply=not args.dry_run, max_pairs=args.limit,
+                                  seed_ids=_hard_id_person_ids() if args.scraped_only else None)
+    except ScanTooLarge as exc:
+        print(str(exc))
+        sys.exit(1)
+    for p in res["proved"]:
+        print(f"  {p['keep_name']} ({p['keep_id']}) {'would take' if args.dry_run else 'takes'} {p['name']}: "
+              f"{p['form']} of {p['filed']}, {p['url']}")
+        print(f"      {p['quote']}")
+    print(f"{'Would join' if args.dry_run else 'Joined'} {len(res['proved'])} persons a filing names with both companies "
+          f"({res['asked']} pairs asked about, {res['lost']} lost to the network, {res['left']} left for the next run)"
+          + (f"; the duplicate check joined {res['followed']} more with them" if res["followed"] else ""))
+
+
+def _args_prove_persons(subparsers):
+    """The arguments of `manage.py prove-persons`."""
+    from app.scraper.person_proof import MAX_PAIRS
+    p_pp = subparsers.add_parser('prove-persons',
+        help='Join two entries of one name at two companies where a filing of either company gives the '
+             'person a post at the other; the merge log keeps the filing. Asks about the pairs '
+             'dedupe-persons leaves to a human. Reads EDGAR: needs the scraper flags on')
+    p_pp.add_argument('--limit', type=int, default=MAX_PAIRS, help=f'Pairs asked about in one run (default {MAX_PAIRS})')
+    p_pp.add_argument('--scraped-only', action='store_true',
+                      help='Seed from the persons with a SEC CIK or Wikidata item instead of scanning everyone')
+    p_pp.add_argument('--dry-run', action='store_true', help='Ask and report; change nothing')
+    p_pp.add_argument('--db-url', help='Override ARCADEDB_URL for this run')
+    p_pp.set_defaults(func=cmd_prove_persons)
+
+
 def cmd_undo_person_merge(args):
     """Split a merged person back into the two it was made of (findings item
     123), from the pictures the merge stored. Without an id: the merges that
@@ -2414,6 +2455,7 @@ COMMANDS = (
     _args_merge_entities,
     _args_dedupe_entities,
     _args_dedupe_persons,
+    _args_prove_persons,
     _args_undo_person_merge,
     _args_audit_registers,
     _args_audit_psc_registers,

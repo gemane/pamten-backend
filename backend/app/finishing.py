@@ -68,6 +68,9 @@ STEPS: dict[str, Step] = {s.name: s for s in (
     # the SERVING officers only: former ones (`--history`) wait for the DPIA paragraph
     Step("uk-officers", "UK officers", ("ch-officers",)),
     Step("person-dedup", "person dedup", ("dedupe-persons",)),
+    # the pairs of one name it leaves to a human, where a filing of either company names the person with the other
+    # (findings item 276)
+    Step("person-proof", "persons a filing proves", ("prove-persons",)),
     Step("close-reported-by-parent", "close-reported-by-parent", ("close-reported-by-parent",)),
     Step("close-ended-classes", "close-ended-classes", ("close-ended-classes",)),
     # the first half of the table pass: the 13D/G statements around every issuer's ownership
@@ -132,6 +135,7 @@ PROFILES: dict[str, tuple[Use, ...]] = {
         Use("dissolution-heal"),
         Use("uk-officers"),
         Use("person-dedup"),
+        Use("person-proof", flags=SEC),
         Use("geocode"),
         Use("close-absent-from-table", flags=SEC),
         Use("close-reported-by-parent"),
@@ -169,6 +173,7 @@ RULES: tuple[tuple[str, str, str], ...] = (
     ("entity-dedup", "dissolution-heal", "one company, one dissolution date"),
     ("entity-dedup", "uk-officers", "a seat lands on the node that stays"),
     ("uk-officers", "person-dedup", "the person dedup folds an officer onto a scraped person"),
+    ("person-dedup", "person-proof", "it asks about the pairs the check leaves to a human (item 276)"),
     ("entity-dedup", "search-index", "the index is built over the merged graph"),
     ("entity-dedup", "geocode", "coordinates for the node that stays"),
     ("securities-bridge", "mark-shortcuts", "a join merges two nodes"),

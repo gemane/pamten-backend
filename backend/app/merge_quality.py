@@ -11,7 +11,9 @@ merges made before this existed as well:
 - **confirmed** — a person asked for the merge.
 - **strong** — the same name and birth date to the day, or the same birth
   month beside a second fact about the same two (a shared company, what their
-  companies say, a key of the register's own).
+  companies say, a key of the register's own), or a filing of one company that
+  gives the person a post at the other (`scraper.person_proof`; the log keeps
+  its link).
 - **likely** — the same name and birth month under a rare name, or the same
   name at one company without any birth date. Right in more than 99 of 100
   cases as measured, and the first place to look when a person seems to be two.
@@ -32,6 +34,7 @@ BIRTH_MONTH = "same birth month"
 SHARED_COMPANY = "share a company"
 VARIANT_COMPANY = "shared company"                   # "same surname + shared company (name variant)"
 RARE_NAME = "a rare name"
+FILING = "a filing names the person with both companies"
 
 #: the second facts that stand beside a birth month
 _SECOND_FACTS = (SHARED_COMPANY, VARIANT_COMPANY, person_evidence.CO_OWNER, person_evidence.OWNS_OTHER,
@@ -46,6 +49,8 @@ def of(reason: str | None) -> dict:
         return {"basis": "manual", "tier": CONFIRMED}
     if HARD_ID in text:
         return {"basis": "register_number", "tier": PROOF}
+    if FILING in text:
+        return {"basis": "filing", "tier": STRONG}
     if BIRTH_AND_PLACE in text or (BIRTH_DATE in text and BIRTH_MONTH not in text):
         return {"basis": "birth_date", "tier": STRONG}
     fact = next((f for f in _SECOND_FACTS if f in text), None)
@@ -65,7 +70,7 @@ _FACT_CODE = {SHARED_COMPANY: "company", VARIANT_COMPANY: "company",
               person_keys.EVIDENCE[person_keys.POSTCODE]: "postcode"}
 
 #: every basis `of` can return — the client carries a wording for each
-BASES = ("manual", "register_number", "birth_date", "birth_month_rare_name", "name_and_company", "name",
+BASES = ("manual", "register_number", "filing", "birth_date", "birth_month_rare_name", "name_and_company", "name",
          *sorted({"birth_month_and_" + code for code in _FACT_CODE.values()}))
 
 

@@ -439,7 +439,7 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
     "IndustryCode": ("key", "entity_id", "scheme", "code", "label", "nace_code", "source_id",
                      "source_url", "source_date", "first_seen_at", "last_seen_at"),
     "MergedId": ("old_id", "new_id", "id", "kind", "at"),
-    "MergeLog": ("id", "keep_id", "kind", "keep_name", "dup_id", "dup_name", "at", "reason",
+    "MergeLog": ("id", "keep_id", "kind", "keep_name", "dup_id", "dup_name", "at", "reason", "evidence_url",
                  "snapshot_id", "undone_at"),
     "MergeSnapshot": ("id", "kind", "keep_id", "dup_id", "survivor_id", "keep_name", "dup_name", "at",
                       "reason", "payload", "undone_at", "confirmations"),

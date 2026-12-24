@@ -22,6 +22,7 @@ BASE = "same name/alias (order/spelling/title)"
     (f"{BASE}, same birth month, {person_evidence.SAME_OFFICE}", "birth_month_and_office", mq.STRONG),
     (f"{BASE}, same birth month, {person_keys.EVIDENCE['v']}", "birth_month_and_verification", mq.STRONG),
     (f"{BASE}, same birth month, {person_keys.EVIDENCE['p']}", "birth_month_and_postcode", mq.STRONG),
+    (f"same name, and {mq.FILING}", "filing", mq.STRONG),                # findings item 276
     (f"{BASE}, share a company", "name_and_company", mq.LIKELY),
     ("same surname + shared company (name variant)", "name_and_company", mq.LIKELY),
     ("same surname + shared company (name variant), same birth month", "birth_month_and_company", mq.STRONG),
@@ -33,7 +34,7 @@ def test_a_reason_gives_its_basis_and_tier(reason, basis, tier):
 
 def test_every_basis_is_listed_for_the_client():
     reasons = ["manual", "same SEC CIK", "same birth date + place", f"{BASE}, same birth month, a rare name",
-               f"{BASE}, share a company", BASE,
+               f"{BASE}, share a company", BASE, f"same name, and {mq.FILING}",
                *[f"{BASE}, same birth month, {fact}" for fact in mq._SECOND_FACTS]]
     assert {mq.of(r)["basis"] for r in reasons} == set(mq.BASES)
 
