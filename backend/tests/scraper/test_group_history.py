@@ -12,14 +12,16 @@ from tests.scraper.group_history_docs import ISSUER, ISSUER_NAME, party, schedul
 A, B, C, D, E = ("0000000001|a", "0000000002|b", "|c", "|d", "|e")
 
 
-def _statement(day, *keys, continues=()):
+def _statement(day, *keys, continues=(), share_class="Common Stock"):
     parties = [k.split("|") for k in keys]
     return {"file_date": day, "investor_name": parties[0][1], "investor_cik": parties[0][0] or None,
-            "group_members": [{"name": n, "cik": c or None} for c, n in parties[1:]], "continues": list(continues)}
+            "group_members": [{"name": n, "cik": c or None} for c, n in parties[1:]], "continues": list(continues),
+            "share_class": share_class}
 
 
-def _group(gid="g", day="2026-12-22", roster=(A, B, C), chain=()):
-    return {"id": gid, "day": day, "accession": None, "rosters": [list(roster)], "chain": set(chain)}
+def _group(gid="g", day="2026-12-22", roster=(A, B, C), chain=(), share_class="Common Stock"):
+    return {"id": gid, "day": day, "share_class": share_class, "accession": None, "rosters": [list(roster)],
+            "chain": set(chain)}
 
 
 def _whose(statement, *groups):
@@ -49,6 +51,16 @@ def test_a_roster_match_goes_before_a_named_day_and_the_closest_roster_wins():
     statement = _statement("2026-07-18", A, B, C, D)
     assert _whose(statement, _group("named", roster=(A,), chain=["2026-07-18"]), close) == "close"
     assert _whose(statement, named, close, closer) == _whose(statement, closer, close, named) == "closer"
+
+
+def test_a_statement_about_another_class_is_not_the_groups():
+    """Bio-Rad: one schedule per class, most of the parties the same (findings item 357)."""
+    a, b = "Class A Common Stock", "Class B Common Stock"
+    statement = _statement("2025-10-30", A, B, C, D, share_class=b)
+    assert _whose(statement, _group(share_class=a)) is None
+    assert _whose(statement, _group(share_class=a, chain=["2025-10-30"])) is None              # both classes, filed that day
+    assert _whose(statement, _group("a", share_class=a), _group("b", roster=(A, C, D), share_class=b)) == "b"
+    assert _whose(statement, _group(share_class=None)) == _whose(statement, _group(share_class="Common Stock")) == "g"
 
 
 def test_a_newer_statement_of_the_group_waits_for_the_scrape():

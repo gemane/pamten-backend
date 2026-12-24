@@ -23,6 +23,7 @@ import re
 
 from app.database import db
 from app.scraper import sec_13dg, sec_13dg_xml, sec_client, sec_writer
+from app.share_class import of_another_class
 
 log = logging.getLogger(__name__)
 
@@ -39,17 +40,17 @@ def has_groups(owned_id: str) -> bool:
 
 def _groups_over(owned_id: str) -> list[dict]:
     """The 13D groups that hold ``owned_id``: {id, day — the filing day of the
-    statement they carry —, accession, rosters — the parties of every statement
-    known to be theirs, so far their own —, chain — the filing days their
-    statements say they continue}."""
+    statement they carry —, share_class — the title on its cover —, accession,
+    rosters — the parties of every statement known to be theirs, so far their
+    own —, chain — the filing days their statements say they continue}."""
     groups: dict[str, dict] = {}
     with db.get_session() as session:
         rows = sorted(session.run(
             """MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity {id: $id})
                RETURN g.id AS id, g.member_keys AS roster, g.continued_days AS chain,
-                      r.source_date AS day, r.source_url AS url""", id=owned_id), key=lambda r: str(r.get("day") or ""))
+                      r.source_date AS day, r.source_url AS url, r.share_class AS share_class""", id=owned_id), key=lambda r: str(r.get("day") or ""))
     for r in rows:                                    # a group with an ended holding beside the open one: the newer
-        groups[r["id"]] = {"id": r["id"], "day": str(r.get("day") or "")[:10],
+        groups[r["id"]] = {"id": r["id"], "day": str(r.get("day") or "")[:10], "share_class": r.get("share_class"),
                            "accession": (_ACCESSION.findall(r.get("url") or "") or [None])[0],
                            "rosters": [list(r.get("roster") or [])], "chain": set(r.get("chain") or [])}
     return list(groups.values())
@@ -65,11 +66,18 @@ def _group_of(statement: dict, groups: list[dict]) -> dict | None:
     known to be the group's, not of its newest alone, which is why the statements
     are taken newest first: EchoStar's of May 2025 shares two parties of eight
     with the newest one and most of its own with the one after it. One shared
-    party alone is no proof (item 335: at Mechel it is in two schedules)."""
+    party alone is no proof (item 335: at Mechel it is in two schedules).
+
+    And neither makes a statement about another share class the group's
+    (findings item 357). Bio-Rad's family files one schedule for Class A and one
+    for Class B, under one number and with most of the same parties: read as an
+    older statement of the Class A group, the Class B one of October 2025 had
+    Blue Raven Partners and Steven D. Schwartz, parties of it alone, leave a
+    group they never were in."""
     day, roster = statement["file_date"], _roster(statement)
     found = []
     for g in groups:
-        if not day or day >= g["day"]:
+        if not day or day >= g["day"] or of_another_class(statement.get("share_class"), g["share_class"]):
             continue
         shared = [sec_writer._roster_overlap(roster, r) for r in g["rosters"]]
         by_roster = [n for n, r in zip(shared, g["rosters"]) if sec_writer._rosters_match(roster, r)]
@@ -82,7 +90,8 @@ def _group_of(statement: dict, groups: list[dict]) -> dict | None:
 
 def _not_taken_yet(statement: dict, groups: list[dict]) -> bool:
     """A statement of a group here that is NEWER than the one it carries: no
-    scrape has read it as the group's word yet."""
+    scrape has read it as the group's word yet. Asked without the class, as a
+    scrape asks it: `sec_writer._upsert_voting_group` goes by the roster."""
     roster = _roster(statement)
     return any(statement["file_date"] > g["day"] and any(sec_writer._rosters_match(roster, r) for r in g["rosters"])
                for g in groups)

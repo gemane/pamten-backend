@@ -362,3 +362,10 @@ a file to point at.
       the real data and look at who is *renamed* and who stands *twice*, not only at the
       counts: the counts were right while a company had been taken for a man through a number
       the filer had put in the wrong place.
+      **And ask what each list is about before reading two as one.** Bio-Rad's family files
+      one schedule for Class A and one for Class B, under one number, with most of the same
+      parties: matched by the parties alone, those of Class B's had "left" Class A's. Test
+      the difference on all the data before choosing how strict it is: comparing the whole
+      class title looked right on the 28 companies with a former member and dropped five
+      true statements among all 198; comparing the letters dropped the three false ones only
+      (findings item 357).
