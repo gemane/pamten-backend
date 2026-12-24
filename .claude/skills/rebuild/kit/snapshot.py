@@ -95,6 +95,15 @@ def take(q, cy) -> dict:
                                for r in q("SELECT id, name, source_id, sec_cik, lei_id, wikidata_id FROM Entity")), key=lambda x: x[0])
     snap["persons"] = sorted(([r["id"], r.get("full_name"), r.get("source_id"), r.get("sec_cik"), r.get("wikidata_id")]
                               for r in q("SELECT id, full_name, source_id, sec_cik, wikidata_id FROM Person")), key=lambda x: x[0])
+    # Who was joined with whom, and why (findings item 359): the merge log goes with
+    # the database at the next rebuild, so a verify could count the merges and name
+    # none — while the rewrite of how persons are joined (item 276) was to be checked
+    # by exactly that. [kind, kept name, folded name, reason, the filing that proves
+    # it, both ids as they were then]; a merge undone by hand is no merge.
+    snap["merges"] = sorted(([r.get("kind") or "person", r.get("keep_name"), r.get("dup_name"), r.get("reason"),
+                              r.get("evidence_url"), r.get("keep_id"), r.get("dup_id")] for r in q(
+        "SELECT kind, keep_name, dup_name, reason, evidence_url, keep_id, dup_id FROM MergeLog WHERE undone_at IS NULL")),
+        key=lambda x: [str(v) for v in x])
     # Every OWNS edge (2026-10-29b): the GLEIF +102 of the last rebuild could only
     # be reconstructed, not diffed edge by edge. Cypher, since SQL in.id/out.id read 0 rows.
     # With its filing type (findings item 51): a 13F holder that comes and goes is the

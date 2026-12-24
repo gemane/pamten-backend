@@ -142,6 +142,62 @@ def _print_nodes(P: dict, N: dict) -> None:
     for k in sorted(fb - fa): print("  +", k)
 
 
+def _fold(name) -> str:
+    return " ".join(str(name or "").split()).casefold()
+
+
+def merges(snap: dict) -> dict:
+    """(kind, the two names in one casing) → (the names, [(reason, link) of each
+    of their merges]) — findings item 359. By the names, and in no order: which
+    entry is kept hangs on the order of writing, a uuid is minted anew by every
+    rebuild, and the kept id is the one the survivor had before it took a better
+    one (89 of the 121 persons joined in rebuild 12-23)."""
+    out: dict = {}
+    for kind, kept, folded, reason, url, *_ids in snap.get("merges") or []:
+        pair = sorted((str(kept), str(folded)), key=lambda n: (_fold(n), n))
+        out.setdefault((kind, *map(_fold, pair)), (pair, []))[1].append((reason or "-", url))
+    return out
+
+
+def entries_per_name(snap: dict) -> dict:
+    """A person's name in one casing → [the name, how many entries bear it]."""
+    out: dict = {}
+    for r in snap["persons"]:
+        out.setdefault(_fold(r[1]), [r[1], 0])[1] += 1
+    return out
+
+
+def _print_merges(P: dict, N: dict) -> None:
+    """Who was joined with whom, previous against new, each with its reason; then
+    the persons' names another number of entries bears than before: 1 -> 2 is
+    somebody who fell apart (or a namesake who came), 2 -> 1 somebody joined.
+    Against a snapshot from before the list the merges are only counted."""
+    if "merges" not in N:
+        return
+    had, a, b = "merges" in P, merges(P), merges(N)
+    kinds = sorted({"person", *(k[0] for k in [*a, *b])}, reverse=True)          # persons before entities
+    total = lambda m, kind: sum(len(rows) for k, (_names, rows) in m.items() if k[0] == kind)     # noqa: E731
+    print("\n== merges: " + ", ".join(f"{kind} {total(a, kind) if had else '-'} -> {total(b, kind)}" for kind in kinds)
+          + ("" if had else " (no list in the previous snapshot, before item 359)"))
+    why = lambda rows: "; ".join(sorted({r + (f" — {url}" if url else "") for r, url in rows}))   # noqa: E731
+    order = lambda k: (kinds.index(k[0]), k)                                                      # noqa: E731
+    for sign, one, other in (("-", a, b), ("+", b, a)) if had else ():
+        for k in sorted(one, key=order):
+            pair, rows = one[k]
+            n = len(rows) - len(other[k][1] if k in other else ())
+            if n > 0:
+                print(f"  {sign} {k[0]}: {' + '.join(pair)}{f' ({n} times)' if n > 1 else ''} | {why(rows)}")
+    for k in sorted(set(a) & set(b), key=order):
+        if {r for r, _url in a[k][1]} != {r for r, _url in b[k][1]}:
+            print(f"  ~ {k[0]}: {' + '.join(b[k][0])} | {why(a[k][1])} -> {why(b[k][1])}")
+    was, now = entries_per_name(P), entries_per_name(N)
+    borne = lambda m, k: m[k][1] if k in m else 0                                                 # noqa: E731
+    moved = sorted(k for k in {*was, *now} if borne(was, k) != borne(now, k) and max(borne(was, k), borne(now, k)) > 1)
+    print(f"== persons' names another number of entries bears: {len(moved)}")
+    for k in moved:
+        print(f"  ! {(now.get(k) or was[k])[0]}: {borne(was, k)} -> {borne(now, k)}")
+
+
 def _print_edges(P: dict, N: dict) -> None:
     c = classify(P, N)
     m = names(N)
@@ -381,6 +437,7 @@ def main() -> None:
     for k in ("lei_and_cik", "wikidata_entities", "users"):
         a, b = set(map(str, P[k])), set(map(str, N[k]))
         print(f"\n{k}: -{sorted(a - b)} +{sorted(b - a)}")
+    _print_merges(P, N)
     _print_edges(P, N)
     _print_succession(P, N)
     _print_checks(P, N)

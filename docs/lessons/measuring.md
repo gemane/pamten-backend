@@ -144,6 +144,16 @@ a file to point at.
       filing total (8,283 for Berkshire on a fresh database) while the second had 8,459 — a
       verify compared the wrong number for a day (findings item 57, 2026-11-06).
 
+- [ ] **A check needs yesterday's list, not yesterday's count — and a rebuild deletes the
+      database it was in.** The rewrite of how persons are joined (findings item 276) was to
+      be proved by who is joined, who no longer is and why. All of that stood in the merge
+      log, the log goes with the database, and the snapshot had only counted its rows: 121
+      persons, without a name. It was the fourth time a verify had a number and needed the
+      rows (edges, successions, stake history before it). When a change is planned, ask what
+      its check will compare, and save that list before the next rebuild. By the names: ids
+      are minted anew, and 89 of the 121 lines name an id its person has since left behind
+      (findings item 359, 2026-12-24).
+
 ## Guards and replays
 
 - [ ] **A replay of a fix calls the function the writer calls, from the writer's own

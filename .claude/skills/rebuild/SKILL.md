@@ -87,9 +87,9 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
   step and a table at the end; `after.json` keeps the rows and the diff compares them.
 - `snapshot.py` — counts per type/source/filing/reason, entities and persons by id, the
   13D voting groups with their members (those in force; the former ones with the day they left in a fifth field, findings item 339), every OWNS edge with its source, `until` and
-  filing type, every SUCCEEDED_BY edge (item 89: the 11-08b verify had the count alone), every StakeHistory row (item 202: the 12-03 verify had only 222 → 207), the run log. `diff_snapshots.py <previous after.json> <new after.json>` —
+  filing type, every SUCCEEDED_BY edge (item 89: the 11-08b verify had the count alone), every StakeHistory row (item 202: the 12-03 verify had only 222 → 207), every merge with its reason and the filing that proves it (item 359: the merge log goes with the database), the run log. `diff_snapshots.py <previous after.json> <new after.json>` —
   the verify's diff: counts, hard-id nodes gone and new, uuid nodes by name, voting groups
-  by issuer + roster (their uuid is re-minted by every rebuild, findings item 56; the members' names in one casing, item 182), the former members of a group by issuer, party and day (item 339), OWNS
+  by issuer + roster (their uuid is re-minted by every rebuild, findings item 56; the members' names in one casing, item 182), the former members of a group by issuer, party and day (item 339), the merges gone, new and made for another reason by the two names, and the persons' names another number of entries bears than before (1 -> 2: somebody fell apart, or a namesake came; item 359), OWNS
   edges by a stable key; a 13F edge that came or went WITH its filer node is listed apart
   as the relevance sample's churn (findings item 51); the succession links gone and new by name, a
   self-loop called out (item 88); the StakeHistory rows gone and new per holding, with their dates and percentages (item 202), counted — a recalculated row is marked, and the holdings whose new rows are one statement's two numbers (as filed, then recalculated against a newer share total — about a thousand a rebuild since item 213) are counted in one line, not listed; a row there twice is called out with "!" (item 208: a set hid Berkshire → Lennar's duplicate); the companies over 100 % and the ownership cycles,
@@ -197,8 +197,12 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   one entry each. Two entries where there was one: Andrew Gould
   (Occidental / Saudi Aramco), Adebayo Ogunlesi (BlackRock / OpenAI), James G. Coulter (TPG's groups / Allogene, 2020)
   and James Healy (Vera and Jade / Avere) — no company or fellow party in common, so they wait for a human or for a
-  filing that names them with both. Any other person who fell apart is a finding: list the persons whose id is new and
-  whose name another entry bears. The person counts and the review list move by these only.
+  filing that names them with both. Any other person who fell apart is a finding: the diff names them ("persons' names
+  another number of entries bears"). The person counts and the review list move by these only.
+  Rebuild 12-23 kept no list of its merges; `~/.cache/rebuild-2026-12-23/after-with-merges.json` is its `after.json`
+  with the log read from dev the morning after (121 persons, 569 entities) — compare the next rebuild with that file.
+  Of its 63 persons with lines from both the SEC and Wikidata 30 had a merge in the log and 33 none; each must still be
+  one entry, now with a merge.
 - **The table pass in two steps** (findings item 249, since the rebuild after 2026-12-16): step 7 opens with
   `table statements` (`write-table-statements`), whose lines are the "N statement holders written — 13D/G filed
   since its …" and "… filed before its …" ones and whose summary reads "Wrote N holders of 13D/G statements filed
