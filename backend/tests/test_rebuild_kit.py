@@ -217,6 +217,83 @@ class TestDiffFormerMembers:
         assert "old party" in out and "new party" in out
 
 
+SCHMIDT = ["person", "Eric Schmidt", "Eric E. Schmidt", "same name/alias, share a company", None, "wd:Q92747", "sec:0001242463"]
+MUSK = ["person", "Elon Musk", "Elon Musk", "same name/alias, share a company", None, "wd:Q317521", "sec:0001494730"]
+NESTLE = ["entity", "Nestle S.A.", "NESTLÉ S.A.", None, None, "chpsc:00462438:mYNwK4p0Q9oRU", "lei:KY37LUS27QQX7BB93L28"]
+
+
+class TestMerges:
+    """Who was joined with whom, and why (findings item 359)."""
+
+    def test_the_snapshot_keeps_each_with_its_reason_and_the_filing(self):
+        def sql(q):
+            if "MergeLog" in q and "keep_name" in q:
+                assert "undone_at IS NULL" in q
+                return [{"kind": "person", "keep_name": "Nelson Peltz", "dup_name": "Nelson Peltz", "reason": "a filing names both",
+                         "evidence_url": "https://x.test/6k.htm", "keep_id": "choff:832", "dup_id": "f4f2"},
+                        {"kind": "entity", "keep_name": "Nestle S.A.", "dup_name": "NESTLÉ S.A.", "keep_id": "chpsc:1", "dup_id": "lei:K"},
+                        {"keep_name": "Al Gore", "dup_name": "Gore Albert", "keep_id": "wd:Q19673", "dup_id": "sec:1"}]
+            return _fake_sql(q)
+        assert snapshot.take(sql, _fake_cypher)["merges"] == [
+            ["entity", "Nestle S.A.", "NESTLÉ S.A.", None, None, "chpsc:1", "lei:K"],
+            ["person", "Al Gore", "Gore Albert", None, None, "wd:Q19673", "sec:1"],            # a row from before the kinds
+            ["person", "Nelson Peltz", "Nelson Peltz", "a filing names both", "https://x.test/6k.htm", "choff:832", "f4f2"]]
+
+    @staticmethod
+    def _printed(capsys, prev, new, people=((), ())):
+        P, N = ({"persons": [[f"id{i}", n, "sec-edgar", None, None] for i, n in enumerate(names)],
+                 **({} if rows is None else {"merges": rows})} for rows, names in zip((prev, new), people))
+        diff._print_merges(P, N)
+        return capsys.readouterr().out.strip().splitlines()
+
+    def test_who_is_joined_newly_and_who_no_longer(self, capsys):
+        assert self._printed(capsys, [SCHMIDT, NESTLE], [SCHMIDT, MUSK]) == [
+            "== merges: person 1 -> 2, entity 1 -> 0",
+            "  - entity: Nestle S.A. + NESTLÉ S.A. | -",
+            "  + person: Elon Musk + Elon Musk | same name/alias, share a company",
+            "== persons' names another number of entries bears: 0"]
+
+    def test_the_order_the_casing_and_the_ids_are_no_difference(self, capsys):
+        other = ["person", "ERIC E.  SCHMIDT", "Eric Schmidt", SCHMIDT[3], None, "sec:0001242463", "5e61a273-uuid"]
+        assert self._printed(capsys, [SCHMIDT], [other])[1:] == ["== persons' names another number of entries bears: 0"]
+
+    def test_the_same_two_joined_for_another_reason(self, capsys):
+        proved = [*MUSK[:3], "a filing names both", "https://x.test/6k.htm", *MUSK[5:]]
+        assert self._printed(capsys, [MUSK], [proved])[1] == (
+            "  ~ person: Elon Musk + Elon Musk | same name/alias, share a company -> a filing names both — https://x.test/6k.htm")
+        later = [*proved[:4], "https://x.test/newer.htm", *MUSK[5:]]                # a newer filing is no other reason
+        assert self._printed(capsys, [proved], [later])[1:] == ["== persons' names another number of entries bears: 0"]
+
+    def test_two_pairs_of_one_name_are_two(self, capsys):
+        assert self._printed(capsys, [MUSK], [MUSK, MUSK, MUSK])[1] == (
+            "  + person: Elon Musk + Elon Musk (2 times) | same name/alias, share a company")
+
+    def test_a_name_that_more_or_fewer_entries_bear(self, capsys):
+        """James Healy fell apart, Nelson Peltz was joined; one entry gone or new is the node list's to say."""
+        before = ("James Healy", "Nelson Peltz", "nelson  peltz", "Gone Person", "Two Always", "Two Always")
+        after = ("James Healy", "JAMES HEALY", "Nelson Peltz", "New Person", "Two Always", "Two Always", "Twice New", "Twice New")
+        assert self._printed(capsys, [], [], (before, after)) == [
+            "== merges: person 0 -> 0", "== persons' names another number of entries bears: 3",
+            "  ! James Healy: 1 -> 2", "  ! Nelson Peltz: 2 -> 1", "  ! Twice New: 0 -> 2"]
+
+    def test_against_a_snapshot_from_before_the_list_they_are_counted_only(self, capsys):
+        assert self._printed(capsys, None, [SCHMIDT, MUSK]) == [
+            "== merges: person - -> 2 (no list in the previous snapshot, before item 359)",
+            "== persons' names another number of entries bears: 0"]
+        assert self._printed(capsys, [SCHMIDT], None) == []
+
+    def test_the_verify_prints_them(self, capsys, tmp_path, monkeypatch):
+        import json
+        import sys
+        snap = snapshot.take(_fake_sql, _fake_cypher)
+        for name, rows in (("old.json", []), ("new.json", [MUSK])):
+            (tmp_path / name).write_text(json.dumps({**snap, "merges": rows}))
+        monkeypatch.setattr(sys, "argv", ["diff", str(tmp_path / "old.json"), str(tmp_path / "new.json")])
+        diff.main()
+        out = capsys.readouterr().out
+        assert "== merges: person 0 -> 1\n  + person: Elon Musk + Elon Musk | same name/alias, share a company\n" in out
+
+
 class TestDiffVotingGroups:
     """findings item 56: 37 group-owned edges read as gone + new at every verify."""
 

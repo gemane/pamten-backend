@@ -101,3 +101,26 @@ def test_the_two_checks_read_live_drawn_edges(it_db):
     assert snap["over_100"] == [["lei:S", "SIRIUS XM", 105.15, [["sec:B", "LIBERTY B", 40.15, "13D/A", False],
                                                                ["sec:T", "Texaco Inc", 35.0, "13D/A", False],
                                                                ["sec:X", "OLD HOLDER", 30.0, "13D/A", False]]]]
+
+
+def test_the_snapshot_lists_who_was_joined_with_whom_and_why(it_db):
+    """Findings item 359: the merge log goes with the database at the next
+    rebuild. The rows are written by the two merges themselves, so a column
+    renamed there shows here."""
+    from app.routers.persons import merge_person_records
+    from app.scraper.maintenance import _record_entity_merge_log
+    for i, name in (("choff:832", "Nelson Peltz"), ("5e61a273-uuid", "Nelson Peltz"), ("wd:Q92747", "Eric Schmidt"),
+                    ("sec:0001242463", "Eric E. Schmidt"), ("a-uuid", "Wrongly Joined"), ("b-uuid", "Joined Wrongly")):
+        it_db.run_command(f"CREATE (:Person {{id:'{i}', full_name:'{name}', aliases:[]}})")
+    merge_person_records("choff:832", "5e61a273-uuid", reason="a filing names both", evidence_url="https://x.test/6k.htm")
+    merge_person_records("wd:Q92747", "sec:0001242463", reason="same name/alias, share a company")
+    merge_person_records("a-uuid", "b-uuid", reason="same name/alias")
+    it_db.run_command("MATCH (m:MergeLog {keep_id: 'a-uuid'}) SET m.undone_at = '2026-12-24T09:00:00'")
+    _record_entity_merge_log({"id": "lei:K", "name": "NESTLÉ S.A."}, {"id": "chpsc:1", "name": "Nestle S.A."})
+    snapshot, diff = _load("snapshot"), _load("diff_snapshots")
+    snap = snapshot.take(run_sql, run_query)
+    assert snap["merges"] == [
+        ["entity", "Nestle S.A.", "NESTLÉ S.A.", None, None, "chpsc:1", "lei:K"],
+        ["person", "Eric Schmidt", "Eric E. Schmidt", "same name/alias, share a company", None, "wd:Q92747", "sec:0001242463"],
+        ["person", "Nelson Peltz", "Nelson Peltz", "a filing names both", "https://x.test/6k.htm", "choff:832", "5e61a273-uuid"]]
+    assert diff.entries_per_name(snap)["nelson peltz"] == ["Nelson Peltz", 1]
