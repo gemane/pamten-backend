@@ -1938,7 +1938,8 @@ def _args_sec_13f(subparsers):
         help="Institutional holders of one company from Form 13F (the sub-5%% view)")
     p_13f.add_argument('company', help='Company name as known to the graph')
     p_13f.add_argument('--limit', type=int, default=100,
-                       help='Max 13F filings to read (relevance-ordered; default 100)')
+                       help='Filers to read beside those the graph knows, for each search — every CUSIP '
+                            'and the name (relevance-ordered; default 100)')
     p_13f.add_argument('--force', action='store_true',
                        help='Ignore the quarterly deadline gate and re-read now')
     p_13f.add_argument('--window-days', type=int, default=None,

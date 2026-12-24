@@ -858,10 +858,6 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                                  cusips=known_cusips or None, limit=limit,
                                  window_days=window_days,
                                  priority_ciks=priority_ciks)
-        # Local copy: the second pass below may add filers, and the fetched
-        # dict must not be mutated (shared fixtures in tests taught us why).
-        holders = list(data["holders"])
-
         # The denominator, once per run. Padded: the companyconcept endpoint
         # 404s an unpadded CIK. A company with no XBRL (SpaceX is private)
         # yields None and every stake stays a share count without a percentage
@@ -876,51 +872,20 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
 
         # Union-stamp every CUSIP seen: one issuer legitimately circulates
         # under several (SpaceX: 84615Q103 beside 69608A108 — private-company
-        # CUSIPs have no single authority), and each stored one becomes a
-        # search term next run.
+        # CUSIPs have no single authority), and each stored one is a search term
+        # from the start next time. This run has searched them all already
+        # (`fetch_13f_holders`, findings item 356).
         all_cusips = sorted({*known_cusips, *(data.get("cusips_seen") or [])})
-        extra_filers = 0
         if all_cusips != sorted(known_cusips):
             with runner.db.get_session() as session:
                 session.run("MATCH (e:Entity {id: $id}) "
                             "SET e.cusips = $cs, e.cusip = COALESCE(e.cusip, $c)",
                             id=company_id, cs=all_cusips,
                             c=data.get("cusip_seen"))
-            # NEW identifiers were just discovered, meaning the search above
-            # missed every filer using them ("SPACE EXPLORATION TECHN CORP" is
-            # how NVIDIA files SpaceX, under a cusip nobody else used). Search
-            # again with the full set in the same run: without this, the first
-            # ingest of a company silently lacks its biggest holders and only
-            # a --force re-run would find them.
-            second = fetch_13f_holders(entity.get("name") or company,
-                                       known_names=names,
-                                       cusips=all_cusips, limit=limit,
-                                       window_days=window_days,
-                                       priority_ciks=priority_ciks)
-            have = {h["filer_cik"] for h in holders}
-            extra = [h for h in second["holders"] if h["filer_cik"] not in have]
-            extra_filers = len({h["filer_cik"] for h in extra})
-            if extra:
-                runner.log.info("SEC EDGAR 13F: cusip second pass found %d filers the "
-                         "first search missed", len(extra))
-                holders = [*holders, *extra]
-            # The run's figures cover both passes (findings item 57): on a fresh
-            # database the first pass searched Berkshire's stored class-A CUSIP
-            # and the name (8,283 filings on EDGAR) while the class-B CUSIP it
-            # learned from the tables had 8,459 — the second pass's total — and
-            # the run reported the smaller search as if it were the whole. Reads
-            # are summed (both passes fetched), the total is the larger search's.
-            data = {**data,
-                    "filings_fetched": data.get("filings_fetched", 0) + second.get("filings_fetched", 0),
-                    "filings_total": max(data.get("filings_total", 0), second.get("filings_total", 0)),
-                    # a search the second pass lost is a loss of the run too
-                    "priority_failed": data.get("priority_failed", 0) + second.get("priority_failed", 0),
-                    "searches_failed": data.get("searches_failed", 0) + second.get("searches_failed", 0),
-                    "passes": 2}
 
         # One holding per filer, all its share classes together (findings item 340)
         written = 0
-        for h in sec_shares.one_holding_per_filer(detail, holders):
+        for h in sec_shares.one_holding_per_filer(detail, data["holders"]):
             filer_id = graph_writer._upsert_entity_by_name(
                 name=h["filer_name"], entity_type="company",
                 cik=h["filer_cik"], source_id=source_id)
@@ -979,7 +944,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         run["total"] = written
         # What was selected, in the run log (findings item 40): a rebuild that
         # loses the big holders must show it here, not only in a later diff.
-        run["note"] = _13f_selection_note(data, extra_filers)
+        run["note"] = _13f_selection_note(data)
         runner.log.info("SEC 13F: %d holder edges for %r (%d/%d filings read)",
                  written, company, data["filings_fetched"], data["filings_total"])
         return {"status": "partial" if lost else "ok", "company": company, "entity_id": company_id,
@@ -995,14 +960,14 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                 "searches_failed": lost}
 
 
-def _13f_selection_note(data: dict, extra_filers: int = 0) -> str:
+def _13f_selection_note(data: dict) -> str:
     """The 13F run's selection in one line for its run-log row (findings item
-    40): filings read of those on EDGAR — both passes' reads over the larger
-    search's total when the CUSIP second pass ran (findings item 57) — and how
-    many graph-known filers the by-CIK search found; the second pass adds
-    `extra_filers`."""
-    passes = " in two passes" if data.get("passes", 1) > 1 else ""
-    note = (f"{data.get('filings_fetched', 0)}/{data.get('filings_total', 0)} filings read{passes}; "
+    40): filings read of those on EDGAR (the largest search's count), how many
+    graph-known filers the by-CIK search found, and — where the run learned an
+    identifier and read again — how many filers that brought (item 356)."""
+    passes = data.get("passes", 1)
+    note = (f"{data.get('filings_fetched', 0)}/{data.get('filings_total', 0)} filings read"
+            f"{f' in {passes} passes' if passes > 1 else ''}; "
             f"known filers: {data.get('priority_found', 0)} of "
             f"{data.get('priority_known', 0)} found by CIK")
     if data.get("priority_failed"):
@@ -1011,8 +976,8 @@ def _13f_selection_note(data: dict, extra_filers: int = 0) -> str:
         # leads the note: it is why the row is `partial` (findings item 331)
         note = (f"lost to the network: {data['searches_failed']} search(es) of the full-text index; "
                 + note)
-    if extra_filers:
-        note += f"; second pass +{extra_filers} filers"
+    if data.get("extra_filers"):
+        note += f"; a learned CUSIP brought {data['extra_filers']} filers"
     return note
 
 

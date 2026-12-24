@@ -104,65 +104,61 @@ def test_a_filer_known_from_13g_gets_one_node_not_two(it_db):
     assert n == 1, "the 13F filer must land on the node its CIK already has"
 
 
-def test_first_run_does_a_cusip_second_pass_and_merges_new_filers(it_db):
-    # The first ingest searches by NAME (no cusip stored yet) and misses every
-    # filer who abbreviates the issuer — NVIDIA files SpaceX as "SPACE
-    # EXPLORATION TECHN CORP". Once the run discovers the cusip it must search
-    # AGAIN with it in the same run, or the first ingest silently lacks the
-    # biggest holders.
-    _company(it_db)   # no cusip stored → name search first
-    second = {**HOLDERS, "filings_total": 120, "filings_fetched": 3, "holders": [
-        HOLDERS["holders"][0],   # overlap: already found by name
-        {"filer_cik": "1045810", "filer_name": "NVIDIA CORP",
-         "shares": 1300000, "value_usd": 222040000, "share_class": "CL A",
-         "period": "2026-06-30",
-         "source_url": "https://www.sec.gov/Archives/edgar/data/1045810/z-index.htm"},
-    ]}
-    with patch("app.scraper.sec_13f.fetch_13f_holders",
-               side_effect=[HOLDERS, second]) as fetched, \
-         patch("app.scraper.sec_shares.fetch_shares_outstanding_detail",
-               return_value=13_100_000_000), \
+def _run_on(edgar, name, **kw):
+    with edgar.serve(), \
+         patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", return_value=None), \
          patch.object(runner.settings, "SCRAPER_ENABLED", True), \
          patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
-        res = runner_sec_filings.run_sec_13f("SpaceX")
-    assert fetched.call_count == 2, "cusip discovered → second search pass"
-    assert fetched.call_args_list[1].kwargs.get("cusips") == ["84615Q103"]
-    names = {r["n"] for r in it_db.run_command(
-        "MATCH (a)-[:OWNS]->(:Entity {id:'sx'}) RETURN a.name AS n")}
-    assert "NVIDIA CORP" in names, "the abbreviating filer arrived via the cusip pass"
-    assert res["total"] == 3, "two from the name pass + one new; the overlap not doubled"
-    # findings item 57: the run's figures are both passes', not the first's —
-    # reads summed, the total the larger search's (the CUSIP set is a superset)
-    assert (res["filings_fetched"], res["filings_total"], res["passes"]) == (2 + 3, 120, 2)
+        return runner_sec_filings.run_sec_13f(name, **kw)
+
+
+def _holders(it_db, cid):
+    return {r["c"].lstrip("0"): r["n"] for r in it_db.run_command(
+        "MATCH (f:Entity)-[r:OWNS]->(:Entity {id: $i}) RETURN f.sec_cik AS c, r.shares AS n", {"i": cid})}
+
+
+def test_a_learned_cusip_brings_its_filers_in_the_same_run(it_db):
+    # The first ingest searches by NAME (no cusip stored yet) and misses every
+    # filer who abbreviates the issuer. Once the run learns the cusip it searches
+    # with it, or the first ingest silently lacks the biggest holders.
+    from tests.scraper.edgar_13f import DAY, Edgar13F
+    _company(it_db)
+    full, short = ("SPACE EXPLORATION TECHNOLOGIES CORP", "CL A", "84615Q103"), ("SPACEX PRIVATE", "CL A", "84615Q103")
+    edgar = Edgar13F([(str(700 + i), DAY, [(*full, i)]) for i in (1, 2, 3)] + [("1045810", DAY, [(*short, 1300000)])])
+    res = _run_on(edgar, "SpaceX")
+    assert _holders(it_db, "sx") == {"701": 1, "702": 2, "703": 3, "1045810": 1300000}
+    # findings item 57: the run's figures are the whole run's
+    assert (res["total"], res["filings_fetched"], res["filings_total"], res["passes"]) == (4, 4, 4, 2)
+    node = it_db.run_command("MATCH (e:Entity {id:'sx'}) RETURN e.cusips AS cs, e.cusip AS c")[0]
+    assert (node["cs"], node["c"]) == (["84615Q103"], "84615Q103")
     [row] = it_db.run_sql("SELECT error AS note FROM ScrapeRun WHERE source = 'sec-13f'")   # the row's note field
-    assert row["note"].startswith("5/120 filings read in two passes; ")
-    assert row["note"].endswith("; second pass +1 filers")
+    assert row["note"] == ("4/4 filings read in 2 passes; known filers: 0 of 1 found by CIK; "
+                           "a learned CUSIP brought 1 filers")
+
+
+@pytest.mark.parametrize("stored", [None, "084670108", "084670702"], ids=["none", "class A", "class B"])
+def test_the_holders_do_not_hang_on_which_class_was_stored(it_db, stored):
+    """Findings item 356: Berkshire had 358 holders in one rebuild and 186 in the
+    next, because an estate's 13D had named class A; and a filer whose class-B row
+    only the number tells stood with its class-A shares alone."""
+    from tests.scraper.edgar_13f import A, B, BRK, berkshire
+    it_db.run_command(f"CREATE (:Entity {{id:'brk', name:'{BRK}', name_normalized:'berkshire hathaway', search_text:'{BRK}', "
+                      "type:'company', sec_cik:'0001067983', cusip: $c})", {"c": stored})
+    _run_on(berkshire(), BRK, limit=5)
+    assert _holders(it_db, "brk") == {"301": 7007, "302": 8008, "303": 9009, "101": 1, "102": 2, "401": 4000, "201": 10,
+                                      "202": 20, "105": 5, "205": 50, "104": 4, "204": 40}
+    assert it_db.run_command("MATCH (e:Entity {id:'brk'}) RETURN e.cusips AS cs")[0]["cs"] == [A, B]
 
 
 def test_a_second_cusip_joins_the_union_and_future_searches(it_db):
     # SpaceX circulates under TWO cusips (84615Q103 and 69608A108) — NVIDIA
-    # files the one nobody else used. Discovering it must extend e.cusips and
-    # the same-run second pass must search with BOTH.
+    # files the one nobody else used. Discovering it must extend e.cusips.
     _company(it_db, cusip="69608A108")   # first ingest had learned the other one
-    both = dict(HOLDERS, cusips_seen=["69608A108", "84615Q103"])
-    with patch("app.scraper.sec_13f.fetch_13f_holders",
-               side_effect=[both, HOLDERS]) as fetched, \
-         patch("app.scraper.sec_shares.fetch_shares_outstanding_detail",
-               return_value=13_100_000_000), \
-         patch.object(runner.settings, "SCRAPER_ENABLED", True), \
-         patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
-        runner_sec_filings.run_sec_13f("SpaceX")
-    assert fetched.call_count == 2
-    assert fetched.call_args_list[1].kwargs["cusips"] == ["69608A108", "84615Q103"]
+    _, fetched, _ = _run(it_db, holders=dict(HOLDERS, cusips_seen=["69608A108", "84615Q103"]))
+    assert fetched.call_count == 1, "the reader searches for what it learns itself"
     stored = it_db.run_command("MATCH (e:Entity {id:'sx'}) RETURN e.cusips AS cs, e.cusip AS c")[0]
     assert sorted(stored["cs"]) == ["69608A108", "84615Q103"], "the union is stored"
     assert stored["c"] == "69608A108", "the legacy single cusip is not clobbered"
-
-
-def test_a_stored_cusip_means_no_second_pass(it_db):
-    _company(it_db, cusip="84615Q103")   # cusip known → first search already used it
-    _, fetched, _ = _run(it_db)
-    assert fetched.call_count == 1
 
 
 def test_the_cusip_is_stamped_fill_if_missing(it_db):
@@ -386,17 +382,6 @@ def test_a_run_that_lost_a_search_is_partial_and_not_the_quarter_s_reading(it_db
     node = it_db.run_command("MATCH (e:Entity {id:'sx'}) RETURN e.sec_13f_scraped_at AS at")[0]
     assert node["at"], "a completed run stamps the gate"
     assert _run(it_db)[0]["status"] == "fresh"
-
-
-def test_a_search_lost_in_the_second_pass_makes_the_run_partial(it_db):
-    _company(it_db)   # no cusip stored: the run learns it and searches again
-    second = {**HOLDERS, "priority_failed": 2, "searches_failed": 2}
-    with patch("app.scraper.sec_13f.fetch_13f_holders", side_effect=[HOLDERS, second]), \
-         patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", return_value=13_100_000_000), \
-         patch.object(runner.settings, "SCRAPER_ENABLED", True), \
-         patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
-        res = runner_sec_filings.run_sec_13f("SpaceX")
-    assert (res["status"], res["searches_failed"], res["priority_failed"]) == ("partial", 2, 2)
 
 
 def test_a_graph_known_filer_outside_the_relevance_sweep_lands(it_db):

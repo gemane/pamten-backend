@@ -5,15 +5,18 @@ filing deadlines, and a manager's affiliated filers.
 Source, rate limits and licence: see `sec_edgar`.
 """
 
+import json
 import re
+import zlib
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from itertools import islice
 import logging
 import xml.etree.ElementTree as ET
 
 import httpx
 from app.scraper import sec_13dg_xml, sec_client
-from app.scraper.mapper import _US_STATE_CODES, NAME_FORMS, name_words
+from app.scraper.mapper import _US_STATE_CODES, NAME_FORMS, name_words, strip_edgar_tag
 
 log = logging.getLogger(__name__)
 
@@ -166,10 +169,20 @@ def _13f_entry(hit: dict) -> dict | None:
             "display_name": (src.get("display_names") or [""])[0]}
 
 
-def _13f_priority_filings(queries: list[str], window_days: int,
-                          priority: list[str]) -> tuple[dict[str, dict], int]:
-    """The newest 13F naming any of `queries` for each graph-known filer, asked
-    for BY CIK: ({10-digit CIK: entry}, failed requests).
+def _cik10(cik) -> str:
+    return sec_client._cik_int(cik).zfill(10)
+
+
+def _newer(entry: dict, held: dict | None) -> bool:
+    """Whether `entry` was filed after `held`, the same filer's; of one day, the
+    higher accession number — an amendment restates the table it follows, and
+    which of the two a search ranks first must not decide."""
+    return held is None or (entry["file_date"], entry["accession"]) > (held["file_date"], held["accession"])
+
+
+def _13f_priority_filings(query: str, window_days: int, priority: list[str]) -> tuple[dict[str, dict], int]:
+    """The newest 13F naming `query` for each graph-known filer, asked for BY
+    CIK: ({10-digit CIK: entry}, failed requests).
 
     Relevance ranks a mega-filer's one row among thousands at the tail of every
     query, so the relevance sweep never reaches it, and priority could only
@@ -182,54 +195,39 @@ def _13f_priority_filings(queries: list[str], window_days: int,
     base = _13f_base_params(window_days)
     found: dict[str, dict] = {}
     failed = 0
-    for query in queries:
-        for i in range(0, len(priority), _13F_CIK_BATCH):
-            batch = priority[i:i + _13F_CIK_BATCH]
-            wanted = set(batch)
-            params = {**base, "q": f'"{query}"', "ciks": ",".join(batch)}
-            offset = 0
-            while True:
-                try:
-                    data = sec_client.search({**params, "from": offset})
-                except httpx.HTTPError as exc:
-                    log.warning("SEC EDGAR: 13F search %r by %d CIKs failed (%s)",
-                                query, len(batch), exc)
-                    failed += 1
-                    break
-                hits = data.get("hits", {}).get("hits", [])
-                qtotal = data.get("hits", {}).get("total", {}).get("value", 0)
-                for h in hits:
-                    entry = _13f_entry(h)
-                    cik = entry and sec_client._cik_int(entry["filer_cik"]).zfill(10)
-                    # only the filers asked for: a co-filer on the same
-                    # filing is not a graph-known holder
-                    if not entry or cik not in wanted:
-                        continue
-                    best = found.get(cik)
-                    if best is None or entry["file_date"] > best["file_date"]:
-                        found[cik] = entry
-                offset += max(len(hits), _13F_PAGE)
-                if not hits or offset >= qtotal:
-                    break
+    for i in range(0, len(priority), _13F_CIK_BATCH):
+        batch = priority[i:i + _13F_CIK_BATCH]
+        wanted = set(batch)
+        params = {**base, "q": f'"{query}"', "ciks": ",".join(batch)}
+        offset = 0
+        while True:
+            try:
+                data = sec_client.search({**params, "from": offset})
+            except httpx.HTTPError as exc:
+                log.warning("SEC EDGAR: 13F search %r by %d CIKs failed (%s)",
+                            query, len(batch), exc)
+                failed += 1
+                break
+            hits = data.get("hits", {}).get("hits", [])
+            qtotal = data.get("hits", {}).get("total", {}).get("value", 0)
+            for h in hits:
+                entry = _13f_entry(h)
+                cik = entry and _cik10(entry["filer_cik"])
+                # only the filers asked for: a co-filer on the same
+                # filing is not a graph-known holder
+                if entry and cik in wanted and _newer(entry, found.get(cik)):
+                    found[cik] = entry
+            offset += max(len(hits), _13F_PAGE)
+            if not hits or offset >= qtotal:
+                break
     return found, failed
 
 
-def _13f_filings_for(queries: list[str], limit: int,
-                     window_days: int = _13F_WINDOW_DAYS) -> tuple[list[dict], int, int]:
-    """13F filings whose info table mentions ANY of `queries`, newest-per-filer:
-    (filings, the largest search's total, pages the index did not answer).
-
-    A list because one issuer circulates under several identifiers: SpaceX
-    filers report CUSIPs 84615Q103 and 69608A108 side by side, and NVIDIA
-    abbreviates the name to "SPACE EXPLORATION TECHN CORP" — a single
-    exact-phrase query misses whole classes of filers whichever term it uses.
-    That holds for a rarely-held issuer, whose queries all fit under the
-    discovery cap below. The cap is shared by the queries and spent by the
-    first one for a widely-held issuer — Berkshire's class-A CUSIP alone
-    returns 2,466 filings — so the later queries add nothing to the pool and
-    the relevance sample of non-known filers comes from the first query; the
-    graph-known filers are asked for by CIK per query regardless
-    (`_13f_priority_filings`), so no holder is lost to it (findings item 53).
+def _13f_filings_for(query: str, limit: int, window_days: int = _13F_WINDOW_DAYS,
+                     alone: bool = False) -> tuple[list[dict], int, int]:
+    """13F filings whose info table mentions `query`, the newest per filer, in
+    the index's order of relevance: (filings, how many there are on EDGAR, pages
+    the index did not answer). ``alone``: the run has no other search.
 
     Full-text search matches the information-table DOCUMENT, so each hit is one
     filing naming the issuer. Hits are relevance-ordered, NOT date-ordered, so
@@ -254,29 +252,24 @@ def _13f_filings_for(queries: list[str], limit: int,
     # filings — FMR's ranked outside a 1,250 sweep and Fidelity went missing);
     # a mega-cap's 10,000-hit universe stays a prioritised sample either way.
     discover_cap = max(limit * 5, 2500)
-    # No early exit between queries when the cap is spent: the loop below then
-    # asks a later query for its FIRST page only — the guards take no hit and
-    # stop — which reads its total, so `filings_total` is the largest of every
-    # query's count and not the first query's alone (findings item 53).
-    for query in queries:
-      params = {**base_params, "q": f'"{query}"'}
-      offset = 0
-      while offset < discover_cap:
+    params = {**base_params, "q": f'"{query}"'}
+    offset = 0
+    while offset < discover_cap:
         try:
             data = sec_client.search({**params, "from": offset})
         except httpx.HTTPError as exc:
             # A failed LATER page must not sink the holders already read; and
-            # with SEVERAL queries a failed FIRST page only kills ITS query —
+            # with SEVERAL searches a failed FIRST page only kills ITS search —
             # the others still run. "The search is down" is only the verdict
-            # when every query's first page failed and nothing at all was found.
+            # when the only search's first page failed and nothing was found.
             # But a page not answered is filings not seen, so it is COUNTED
             # (findings item 331): this branch used to log and go on, on the
             # word that the index "500s deterministically on deep pagination"
             # (SpaceX's page at from=30, months before) — on 2026-12-22 fifteen
-            # searches for Berkshire's holders failed in three minutes, 97
-            # holders went missing and the run said `ok`. Every one of those
-            # pages, and SpaceX's, answered when asked the next morning.
-            if offset == 0 and len(queries) == 1 and not seen_acc:
+            # searches for Berkshire's holders failed in three minutes and the
+            # run said `ok`. Every one of those pages, and SpaceX's, answered
+            # when asked the next morning.
+            if offset == 0 and alone:
                 raise
             log.warning("SEC EDGAR: 13F search %r offset %d failed (%s) — "
                         "continuing with %d filings", query, offset, exc,
@@ -284,8 +277,7 @@ def _13f_filings_for(queries: list[str], limit: int,
             failed += 1
             break
         hits = data.get("hits", {}).get("hits", [])
-        qtotal = data.get("hits", {}).get("total", {}).get("value", 0)
-        total = max(total, qtotal)
+        total = max(total, data.get("hits", {}).get("total", {}).get("value", 0))
         if not hits:
             break
         for h in hits:
@@ -295,13 +287,44 @@ def _13f_filings_for(queries: list[str], limit: int,
             if not entry or entry["accession"] in seen_acc:
                 continue
             seen_acc.add(entry["accession"])
-            best = by_filer.get(entry["filer_cik"])
-            if best is None or entry["file_date"] > best["file_date"]:
+            if _newer(entry, by_filer.get(entry["filer_cik"])):
                 by_filer[entry["filer_cik"]] = entry
         offset += max(len(hits), _13F_PAGE)
-        if offset >= qtotal or len(seen_acc) >= discover_cap:
+        if offset >= total or len(seen_acc) >= discover_cap:
             break
     return list(by_filer.values()), total, failed
+
+
+def _13f_search(query: str, limit: int, window_days: int, known: list[str], alone: bool) -> dict:
+    """Everything the index says about one identifier: the relevance sweep and
+    the graph-known filers by CIK."""
+    filings, total, lost = _13f_filings_for(query, limit, window_days, alone)
+    by_cik, cik_lost = _13f_priority_filings(query, window_days, known) if known else ({}, 0)
+    return {"filings": filings, "total": total, "by_cik": by_cik, "lost": lost + cik_lost, "cik_lost": cik_lost}
+
+
+def _13f_selection(searches: list[dict], known: set[str], limit: int) -> tuple[list[dict], int]:
+    """(The filings to read, how many of them are of filers the graph knows): the
+    newest one of every graph-known filer any search found, whatever its rank —
+    a mega-filer's single SpaceX row among a thousand positions ranks near the
+    bottom of 5,000 hits, which is how NVIDIA and Alphabet stayed invisible at
+    any sane limit — then of the first `limit` others of EACH search.
+
+    Each search its own (findings item 356). One hundred shared by them all was
+    spent by the first: Berkshire's class-A CUSIP fills it, the class-B one
+    has 91 filers more and the name 21, and which came first was an accident of
+    what the graph had read before. Between two rebuilds its holders went from 358
+    to 186 because an estate's 13D had named class A."""
+    newest: dict[str, dict] = {}
+    sample: dict[str, None] = {}
+    for s in searches:
+        for f in [*s["filings"], *s["by_cik"].values()]:
+            if _newer(f, newest.get(_cik10(f["filer_cik"]))):
+                newest[_cik10(f["filer_cik"])] = f
+        others = (c for f in s["filings"] if (c := _cik10(f["filer_cik"])) not in known)
+        sample.update(dict.fromkeys(islice(others, limit)))
+    of_known = [c for c in newest if c in known]
+    return [newest[c] for c in [*of_known, *sample]], len(of_known)
 
 
 def _13f_documents(filer_cik: str, accession: str) -> tuple[str | None, str | None]:
@@ -469,87 +492,51 @@ def _issuer_code(cusip: str | None) -> str | None:
     return valid[:6] if valid else None
 
 
-def fetch_13f_holders(company_name: str, known_names: list | None = None,
-                      cusips: list[str] | None = None, limit: int = 100,
-                      window_days: int = _13F_WINDOW_DAYS,
-                      priority_ciks: set[str] | None = None) -> dict:
-    """Institutional holders of one issuer, from Form 13F information tables.
+def _13f_table(filing: dict) -> dict | None:
+    """One filing as {rows: its information table's (`_13f_rows`), packed — a big
+    manager's has ten thousand, and a run keeps some hundreds of tables until it
+    knows every identifier —, period, manager}; None when the table was not there."""
+    info, primary = _13f_documents(filing["filer_cik"], filing["accession"])
+    if not info:
+        return None
+    period = manager = None
+    if primary:
+        try:
+            proot = ET.fromstring(primary)
+            period = sec_client._iso_date(sec_13dg_xml._xml_child(proot, "periodOfReport"))
+            manager = sec_13dg_xml._xml_child(proot, "name")
+        except ET.ParseError:
+            pass
+    if not manager:
+        # "Gigafund Management Company, LLC  (CIK 0001713833)" → the name
+        manager = re.sub(r"\s*\(CIK[^)]*\)\s*$", "", filing["display_name"]).strip()
+    return {"rows": zlib.compress(json.dumps(_13f_rows(info)).encode()), "period": period, "manager": manager}
 
-    A row is the issuer's when its CUSIP carries the issuer's code — that of a
-    CUSIP we know, whatever the class (`_issuer_code`) — or when its free-text
-    `nameOfIssuer`, typed by each filing agent, is one of ``known_names``, the
-    names the company goes by itself (`_13f_issuer_matches`; never a node's
-    aliases, which name brands, relatives and what others are called today).
-    The first row's CUSIP is returned in `cusip_seen` for the caller to stamp on
-    the entity, making the next run exact.
 
-    A filer may hold the issuer in several rows (share classes, lending
-    programs): rows aggregate per (filer, share class), shares and value
-    summed — several positions per filer, which the caller makes one holding of
-    (`sec_shares.one_holding_per_filer`). Each position says whether it is in
-    depositary receipts (`receipt`) and whether it is no share of the issuer
-    but preferred stock, a warrant or a right (`other_security`). Values are
-    dollars (the SEC dropped the report-in-thousands rule in 2023). Percentages are deliberately NOT computed here — the caller divides
-    shares by shares outstanding, so every percent in the graph is arithmetic
-    on counts rather than a transcribed number.
-    """
-    names = known_names or [company_name]
-    # The NAME is always among the queries: it is how brand-new CUSIPs are
-    # discovered (a filer using a third identifier still spells some name).
-    queries = [*dict.fromkeys([*(cusips or []), company_name])]
-    discovered, total, sweep_failed = _13f_filings_for(queries, limit, window_days)
-    # WHO gets fetched: every filer the graph already knows, whatever its
-    # relevance rank — a mega-filer's single SpaceX row among a thousand
-    # positions ranks near the bottom of 5,000 hits, which is exactly how
-    # NVIDIA and Alphabet stayed invisible at any sane fetch limit. Known
-    # filers are asked for by CIK as well (findings item 40): reordering only
-    # what the relevance sweep found lost Berkshire's 46 biggest holders. All
-    # of them are fetched; `limit` more fill in relevance order.
-    prio = sorted({sec_client._cik_int(c).zfill(10) for c in (priority_ciks or set()) if c})
-    by_cik = {sec_client._cik_int(f["filer_cik"]).zfill(10): f for f in discovered}
-    by_prio, prio_failed = (_13f_priority_filings(queries, window_days, prio)
-                            if prio else ({}, 0))
-    for cik, entry in by_prio.items():
-        held = by_cik.get(cik)
-        if held is None or entry["file_date"] > held["file_date"]:
-            by_cik[cik] = entry
-    known = set(prio)
-    priority_filings = [f for cik, f in by_cik.items() if cik in known]
-    others = [f for f in discovered if sec_client._cik_int(f["filer_cik"]).zfill(10) not in known]
-    filings = [*priority_filings, *others[:limit]]
-    issuer_codes = {code for c in cusips or [] if (code := _issuer_code(c))}
+def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str], cusips: list[str]) -> dict:
+    """The positions in the issuer the read tables state — one per filer and
+    share class — and the CUSIPs they carry: {holders, period, reported: {CUSIP:
+    rows}, believed: the CUSIPs to search for, the most reported first}.
+
+    One issuer legitimately has SEVERAL — SpaceX's filers report 84615Q103
+    (Class A) and 69608A108 side by side — so a run must NOT lock onto the first
+    it sees, or every filer holding another class is silently skipped. The name
+    path stays active beside stored CUSIPs, because that is how one under
+    another code is learned: a foreign issuer's receipts beside its share,
+    SpaceX's second number."""
+    issuer_codes = {code for c in cusips if (code := _issuer_code(c))}
     holders: list[dict] = []
     period_seen = None
-    # One issuer legitimately has SEVERAL CUSIPs — SpaceX's filers report
-    # 84615Q103 (Class A) and 69608A108 side by side — so a name-matching run
-    # must NOT lock onto the first CUSIP it sees or every filer holding another
-    # class is silently skipped. With no stored CUSIP the whole run matches by
-    # name; the most-reported CUSIP is returned for stamping.
     cusip_counts: dict[str, int] = {}
     cusip_filers: dict[str, set] = {}
     receipt_cusips: set[str] = set()
     other_titles: dict[str, list[int]] = {}       # cusip → [rows titled as another security, rows]
     for f in filings:
-        info, primary = _13f_documents(f["filer_cik"], f["accession"])
-        if not info:
+        read = tables.get(f["accession"])
+        if not read:
             continue
-        period = None
-        manager = None
-        if primary:
-            try:
-                proot = ET.fromstring(primary)
-                period = sec_client._iso_date(sec_13dg_xml._xml_child(proot, "periodOfReport"))
-                manager = sec_13dg_xml._xml_child(proot, "name")
-            except ET.ParseError:
-                pass
-        if not manager:
-            # "Gigafund Management Company, LLC  (CIK 0001713833)" → the name
-            manager = re.sub(r"\s*\(CIK[^)]*\)\s*$", "", f["display_name"]).strip()
         by_class: dict[str, dict] = {}
-        for row in _13f_rows(info):
-            # The name path stays active even with stored CUSIPs, because that
-            # is how one under another code is learned: a foreign issuer's
-            # receipts beside its share, SpaceX's second number.
+        for row in json.loads(zlib.decompress(read["rows"])):
             if _issuer_code(row["cusip"]) not in issuer_codes and not _13f_issuer_matches(names, row["issuer"]):
                 continue
             if row["cusip"]:
@@ -570,15 +557,15 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
                 continue
             holders.append({
                 "filer_cik":   f["filer_cik"],
-                "filer_name":  manager,
+                "filer_name":  read["manager"],
                 "shares":      agg["shares"],
                 "value_usd":   agg["value"] or None,
                 "share_class": share_class or None,
                 "_cusips":     agg["cusips"],
-                "period":      period or f["file_date"],
+                "period":      read["period"] or f["file_date"],
                 "source_url":  sec_client._filing_index_url(f["filer_cik"], f["accession"]),
             })
-            period_seen = period_seen or period
+            period_seen = period_seen or read["period"]
     # Which positions are in depositary receipts, not shares (findings item
     # 179): the caller divides those by a count of receipts. TSMC's filers hold
     # the ADS (874039100, five shares each) and, one of them, the Taiwan share
@@ -598,23 +585,97 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
     # distinct managers labelling the same security with the company's name.
     # One filer's typo (a mislabelled Zebra row) must not join the union —
     # and unanimity of one is how Palantir's cusip got stamped onto SpaceX.
-    corroborated = {c for c, filers in cusip_filers.items() if len(filers) >= 3}
-    corroborated |= set(cusips or [])          # already-stored ones stay
-    cusip_seen = next(iter(sorted(
-        (c for c in cusip_counts if c in corroborated),
-        key=lambda c: -cusip_counts[c])), (cusips[0] if cusips else None))
+    # Nor one that is no share of the issuer: whoever holds the common stock is
+    # asked for, not whoever holds a preferred issue.
+    believed = sorted((c for c, filers in cusip_filers.items() if len(filers) >= 3 and c not in other_cusips),
+                      key=lambda c: (-cusip_counts[c], c))
+    return {"holders": holders, "period": period_seen, "reported": cusip_counts, "believed": believed}
+
+
+#: How many identifiers a run searches for before it learns no more: each is a
+#: search of its own with a sample of its own. Of 1,207 companies 856 have one to
+#: three in 371 managers' tables and Alphabet four; the 15 with more are fund
+#: trusts, up to 60 funds under one code (findings item 356).
+_13F_IDENTIFIERS = 4
+
+
+def fetch_13f_holders(company_name: str, known_names: list | None = None,
+                      cusips: list[str] | None = None, limit: int = 100,
+                      window_days: int = _13F_WINDOW_DAYS,
+                      priority_ciks: set[str] | None = None) -> dict:
+    """Institutional holders of one issuer, from Form 13F information tables.
+
+    A row is the issuer's when its CUSIP carries the issuer's code — that of a
+    CUSIP we know, whatever the class (`_issuer_code`) — or when its free-text
+    `nameOfIssuer`, typed by each filing agent, is one of ``known_names``, the
+    names the company goes by itself (`_13f_issuer_matches`; never a node's
+    aliases, which name brands, relatives and what others are called today).
+
+    **The answer does not depend on which of its CUSIPs is known** (findings
+    item 356). One that three filers' tables teach is searched for in the same
+    call and the tables are matched again with it, until nothing is learned. A company never
+    read is searched by its NAME first, which misses each filer who abbreviates
+    it — NVIDIA files SpaceX as "SPACE EXPLORATION TECHN CORP" — and one whose
+    class-A CUSIP came from a 13D knows nothing of class B's. Until 2026-12-24
+    the caller searched a second time, with one sample for all identifiers that
+    the first of them spent. No search is made twice — but one the index did not
+    answer is — and no table fetched twice.
+
+    A filer may hold the issuer in several rows (share classes, lending
+    programs): rows aggregate per (filer, share class), shares and value
+    summed — several positions per filer, which the caller makes one holding of
+    (`sec_shares.one_holding_per_filer`). Each position says whether it is in
+    depositary receipts (`receipt`) and whether it is no share of the issuer
+    but preferred stock, a warrant or a right (`other_security`). Values are
+    dollars (the SEC dropped the report-in-thousands rule in 2023). Percentages are deliberately NOT computed here — the caller divides
+    shares by shares outstanding, so every percent in the graph is arithmetic
+    on counts rather than a transcribed number.
+    """
+    names = known_names or [company_name]
+    known = sorted({_cik10(c) for c in (priority_ciks or set()) if c})
+    ids = sorted(set(cusips or []))
+    # The NAME is always among the searches: it is how brand-new CUSIPs are
+    # discovered (a filer using a third identifier still spells some name).
+    # Without EDGAR's tag, which no table has: "WELLS FARGO & COMPANY/MN" is in none.
+    by_name = strip_edgar_tag(company_name)
+    searches: dict[str, dict] = {}
+    tables: dict[str, dict] = {}
+    first_filers: set[str] | None = None
+    readings = 0
+    while True:
+        readings += 1
+        queries = [*dict.fromkeys([*ids, by_name])]
+        for query in queries:
+            if query not in searches or searches[query]["lost"]:
+                searches[query] = _13f_search(query, limit, window_days, known, alone=len(queries) == 1)
+        asked = [searches[q] for q in queries]
+        filings, of_known = _13f_selection(asked, set(known), limit)
+        for f in filings:
+            if f["accession"] not in tables and (read := _13f_table(f)):
+                tables[f["accession"]] = read
+        got = _13f_positions(filings, tables, names, ids)
+        filers = {h["filer_cik"] for h in got["holders"]}
+        first_filers = filers if first_filers is None else first_filers
+        learned = [c for c in got["believed"] if c not in ids][:max(0, _13F_IDENTIFIERS - len(ids))]
+        if not learned:
+            break
+        ids = sorted([*ids, *learned])
+    seen = sorted((c for c in ids if c in got["reported"]), key=lambda c: (-got["reported"][c], c))
+    total = max(s["total"] for s in asked)
     log.info("SEC EDGAR 13F: %d holders of %r from %d filings (%d total on EDGAR; "
-             "%d of %d known filers found by CIK)", len(holders), company_name,
-             len(filings), total, len(priority_filings), len(prio))
-    return {"cusip_seen": cusip_seen,
-            "cusips_seen": sorted(c for c in cusip_counts if c in corroborated),
-            "period": period_seen,
+             "%d of %d known filers found by CIK; %d reading(s))", len(got["holders"]), company_name,
+             len(filings), total, of_known, len(known), readings)
+    return {"cusip_seen": seen[0] if seen else (cusips[0] if cusips else None),
+            "cusips_seen": sorted(seen),
+            "period": got["period"],
             "filings_total": total, "filings_fetched": len(filings),
+            # how often it read, and the filers a learned CUSIP brought
+            "passes": readings, "extra_filers": len(filers - first_filers),
             # the selection, for the run log (findings item 40)
-            "priority_known": len(prio), "priority_found": len(priority_filings),
-            "priority_failed": prio_failed,
-            # every search the index did not answer, the relevance sweep's
+            "priority_known": len(known), "priority_found": of_known,
+            "priority_failed": sum(s["cik_lost"] for s in asked),
+            # every search the index did not answer, the relevance sweeps'
             # pages and the by-CIK batches: what makes the run `partial`
             # (findings item 331)
-            "searches_failed": sweep_failed + prio_failed,
-            "holders": holders}
+            "searches_failed": sum(s["lost"] for s in asked),
+            "holders": got["holders"]}
