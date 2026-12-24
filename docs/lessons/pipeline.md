@@ -6,7 +6,7 @@ a file to point at.
 
 - [Switches and entry points](#switches-and-entry-points) — 9
 - [Run log and freshness](#run-log-and-freshness) — 4
-- [Order of passes](#order-of-passes) — 9
+- [Order of passes](#order-of-passes) — 11
 - [Finishing steps and commands](#finishing-steps-and-commands) — 5
 - [Re-runs](#re-runs) — 3
 - [Heals](#heals) — 1
@@ -203,6 +203,13 @@ a file to point at.
       from 2023 stood as held today four months after the exit was filed (findings item 328). The
       names of who left WERE handed on, but only to the step that writes table rows. When a loop is
       cut in two, list the state it kept between rounds and pass each piece, or say why not.
+- [ ] **A rebuild reads newest first; a graph that is kept up reads as things are filed. Test
+      both.** The rule that finds a 13D party under another spelling among the group's members
+      was written for older statements, which is all a rebuild ever meets after the first. In a
+      daily run every statement is the newest one, and there the rule was not asked: the party
+      became a second person and the first "left the group" (findings item 349). No rebuild
+      shows such a fault. So write the same documents into an empty database once in each
+      order, and compare what stands there.
 
 ## Finishing steps and commands
 
