@@ -178,13 +178,15 @@ def _docs(url):
 
 class TestClassEnds:
     def _run(self, rows, said=None):
-        """`said`: accession → what `statement_after` reads from that 13D/G; one
-        not listed is unread, which counts by its filing date as it always did."""
+        """`said`: accession → what `statement_after` reads from that 13D/G (its
+        day and whether it reports a position); one not listed is unread, which
+        counts by its filing date as it always did."""
         self.read = []
 
         def statement(cik, name, form, filed, accession):
             self.read.append(accession)
-            return (said or {}).get(accession)
+            got = (said or {}).get(accession)
+            return got and (*got, "Common Stock")
         with patch.object(ce.sec_client, "_get_text", side_effect=_docs) as get, \
              patch.object(ce, "statement_after", side_effect=statement):
             return ce.class_ends("0000101830", _subs(rows)), get
@@ -400,7 +402,8 @@ class TestStatementAfter:
                                       "0001357550-26-000004")
 
     def test_a_holding_gives_its_date_of_event(self):
-        assert self._read(holdings=[{"event_date": "2025-12-31", "shares": 801086}]) == ("2025-12-31", True)
+        assert self._read(holdings=[{"event_date": "2025-12-31", "shares": 801086, "share_class": "Common Stock"}]) == (
+            "2025-12-31", True, "Common Stock")
         name, cik, limit, entries = self.call
         assert (name, cik, limit) == ("Semler Scientific, Inc.", "0001554859", 1)
         assert entries == [{"index_url": ("https://www.sec.gov/Archives/edgar/data/1554859/000135755026000004/"
@@ -409,10 +412,10 @@ class TestStatementAfter:
                             "accession": "0001357550-26-000004"}]
 
     def test_a_holding_without_a_date_of_event(self):
-        assert self._read(holdings=[{"event_date": None}]) == (None, True)
+        assert self._read(holdings=[{"event_date": None}]) == (None, True, None)
 
     def test_an_exit_reports_no_position(self):
-        assert self._read(exits=["Weiss Asset Management LP"]) == (None, False)
+        assert self._read(exits=["Weiss Asset Management LP"]) == (None, False, None)
 
     def test_nothing_read_is_not_an_exit(self):
         assert self._read() is None
@@ -425,13 +428,13 @@ class TestStatementAfter:
     @pytest.mark.parametrize("why", ["own", "other"])
     def test_a_statement_about_another_company_reports_no_position_here(self, why):
         # SINA's own 13G/A on Weibo, Activision Blizzard's on Playstudios
-        assert self._read(aside=[{"why": why, "event_date": None}]) == (None, False)
+        assert self._read(aside=[{"why": why, "event_date": None}]) == (None, False, None)
 
     @pytest.mark.parametrize("why", ["unread", "name"])
     def test_an_unread_position_with_a_date_of_event_gives_the_day(self, why):
         # Apollo Education: First Pacific's cover, about 2016-12-31, gave no percentage;
         # Tessera Technologies: Renaissance's cover names the successor, Tessera Holding
-        assert self._read(aside=[{"why": why, "event_date": "2016-12-31"}]) == ("2016-12-31", None)
+        assert self._read(aside=[{"why": why, "event_date": "2016-12-31"}]) == ("2016-12-31", None, None)
 
     @pytest.mark.parametrize("why", ["unread", "name"])
     def test_an_unread_position_without_a_date_is_not_read(self, why):
@@ -439,5 +442,134 @@ class TestStatementAfter:
 
     def test_a_holding_or_an_exit_comes_before_what_was_set_aside(self):
         assert self._read(holdings=[{"event_date": "2025-12-31"}],
-                          aside=[{"why": "own", "event_date": None}]) == ("2025-12-31", True)
-        assert self._read(exits=["Weiss"], aside=[{"why": "unread", "event_date": "2025-12-31"}]) == (None, False)
+                          aside=[{"why": "own", "event_date": None}]) == ("2025-12-31", True, None)
+        assert self._read(exits=["Weiss"], aside=[{"why": "unread", "event_date": "2025-12-31"}]) == (None, False, None)
+
+
+# ── a class of its own ends while the issuer is held on (findings item 351) ──
+
+LIVE = ("Liberty Media Corporation Series A Liberty Live Common Stock & \tLiberty Media Corporation Series C Liberty Live "
+        "Common Stock")                                                                        # 25-NSE of 2025-12-15
+RECLASSIFIED = ("Series A Liberty Formula One Common Stock, Series C Liberty Formula One Common Stock, Series A Liberty SiriusXM "
+                "Common Stock, Series B Liberty SiriusXM Common Stock, Series C Liberty SiriusXM Common Stock")   # … of 2023-08-03
+
+SIRIUS = ("Series A Liberty SiriusXM Common Stock (LSXMA), Series B Liberty SiriusXM Common Stock (LSXMB), and Series C Liberty "
+          "SiriusXM Common Stock (LSXMK)")                                                     # … of 2024-09-09
+
+
+@pytest.mark.parametrize("notice, titles", [
+    (LIVE, ["Liberty Media Corporation Series A Liberty Live Common Stock", "Liberty Media Corporation Series C Liberty Live Common Stock"]),
+    (SIRIUS, ["Series A Liberty SiriusXM Common Stock", "Series B Liberty SiriusXM Common Stock", "Series C Liberty SiriusXM Common Stock"]),
+    ("Class A Common Stock, Class B Common Stock, Series C Common Stock",
+     ["Class A Common Stock", "Class B Common Stock", "Series C Common Stock"]),               # Liberty Global, 2013
+    ("Class A Common Stock; Warrants, each exercisable for one share of Class A Common Stock", ["Class A Common Stock"]),
+    ("Common Stock Purchase Rights", []), ("7% Notes due 2030", []),
+])
+def test_the_titles_a_notice_lists(notice, titles):
+    assert ce._equity_titles(notice) == titles
+
+
+class TestTheClassAlone:
+    LINONIA, CORVEX = "Series C Liberty Live Common Stock, par value $0.01", "Series A Liberty Live Common Stock, par value $0.01 per share"
+    F1 = ("2025-12-31", True, "Series C Liberty Formula One Common Stock")
+    MALONE = ("2026-11-04", True, "Series A common stock, par value $0.01 per share")
+
+    def _ended(self, title, *said, notice=LIVE, day="2025-12-15", name="Liberty Media Corp", struck=()):
+        """`said`: what each 13D/G filed after the end says, newest first; `struck`: the issuer's other notices."""
+        self.asked = []
+
+        def statement(cik, name, form, filed, accession):
+            self.asked.append(accession)
+            return said[int(accession[2:])]
+        end = {"date": day, "class": notice, "cik": "0001560385", "name": name, "read": {}, "struck": [(day, notice), *struck],
+               "since": [("SCHEDULE 13G", "2026-05-12", f"x-{i}") for i in range(len(said))]}
+        with patch.object(ce, "statement_after", side_effect=statement):
+            return ce.its_class_ended(title, end)
+
+    def test_the_series_ended_though_formula_one_is_held(self):
+        for title in (self.LINONIA, self.CORVEX):
+            assert self._ended(title, self.F1, self.MALONE, ("2026-06-30", True, "Common Stock")) is True
+            assert self.asked == ["x-0", "x-1", "x-2"], "every statement has to be about another class"
+
+    @pytest.mark.parametrize("title", [
+        "Series C Liberty Formula One Common Stock",                     # not in the notice
+        "Series A common stock, par value $0.01 per share",              # Malone's: which one it was it does not say
+        "Series B Liberty Live Common Stock",                            # never listed, so never struck
+        "Series A Liberty Live Common Stock and Series C Liberty Live Common Stock", "Common Stock", None])
+    def test_a_holding_the_notice_does_not_name_stays(self, title):
+        assert self._ended(title, self.F1) is False and self.asked == [], "nothing is read for it"
+
+    @pytest.mark.parametrize("notice", ["Common Stock", "Common Stock (CUSIP - 977852102)", "Class A Common Stock and Class B Common Stock"])
+    def test_a_notice_for_the_common_stock_ends_no_class_of_its_own(self, notice):
+        """Wolfspeed's of 2025-09-29, IAC's of 2020-06-30: the old shares and the new are both "Common Stock"."""
+        assert self._ended(notice, ("2026-03-31", True, "Series Z Shares"), notice=notice, day="2025-09-29", name="Wolfspeed, Inc.") is False
+        assert self.asked == []
+
+    @pytest.mark.parametrize("said", [
+        ("2026-03-31", True, "Series C Liberty Live Common Stock"),
+        ("2026-03-31", True, "SERIES C LIBERTY LIVE GROUP COMMON STOCK (LLYVK)"),
+        # Malone's cover as it is read, from its last 120 characters: the group lives, so its Series C does
+        ("2026-03-31", True, "Liberty Live Common Stock, par value $0.01 per share; and Series B Liberty Live Common Stock"),
+        (None, True, "Series C Liberty Live Common Stock"),              # no day read: the filing date speaks
+        ("2026-03-31", True, None),                                      # a title nobody could read (Vanguard, 2024-02-13)
+        ("2026-03-31", None, None), None])                               # not read: nothing is closed on it
+    def test_a_statement_that_may_name_it_since_keeps_it(self, said):
+        assert self._ended(self.LINONIA, self.F1, said) is False
+
+    @pytest.mark.parametrize("said", [
+        ("2025-12-15", True, "Series C Liberty Live Common Stock"),      # about a day up to the end
+        (None, False, None)])                                            # an exit
+    def test_a_statement_from_before_or_an_exit_does_not(self, said):
+        assert self._ended(self.LINONIA, said, self.F1) is True
+
+    def test_a_class_exchanged_for_one_of_the_same_name_lives_on(self):
+        """The notice of 2023-08-03 lists Formula One's shares: the old ones were exchanged for new ones."""
+        since = ("2023-12-31", True, "Series A Liberty Formula One Common Stock")
+        assert self._ended("Series C Liberty Formula One Common Stock", since, notice=RECLASSIFIED, day="2023-08-03") is False
+
+    def test_the_last_notice_that_names_it_is_the_end(self):
+        """Liberty SiriusXM's shares are in the notice of 2023-08-03 too, and lived on until that of 2024-09-09."""
+        k, since = "Series C Liberty SiriusXM Common Stock (LSXMK)", ("2024-12-31", True, "Series A Liberty Formula One Common Stock")
+        assert self._ended(k, since, notice=RECLASSIFIED, day="2023-08-03", struck=[("2024-09-09", SIRIUS)]) is False
+        assert self.asked == [], "the notices say it, no statement is read"
+        assert self._ended(k, since, notice=SIRIUS, day="2024-09-09", struck=[("2023-08-03", RECLASSIFIED), ("2025-12-15", LIVE)]) is True
+
+    @pytest.mark.parametrize("day, ended", [("2025-12-29", True), ("2026-01-14", True), ("2026-01-15", False)])
+    def test_the_form_15_of_the_same_end_is_no_later_one(self, day, ended):
+        assert self._ended(self.LINONIA, self.F1, struck=[(day, "Series C Liberty Live Common Stock")]) is ended
+
+    @pytest.mark.parametrize("since, ended", [("Common Stock, par value $0.01 per share", False), ("Class A Common Stock", True),
+                                              ("Class B Common Stock", False), ("Class A Common Stock; Class B Common Stock", False)])
+    def test_a_plain_letter_is_kept_by_a_title_without_one(self, since, ended):
+        """Constellation Brands' Class B, 2022: a later "Common Stock" may be the class that took it in."""
+        assert self._ended("Class B Common Stock", ("2026-03-31", True, since), notice="Class B Common Stock", day="2022-11-14",
+                           name="CONSTELLATION BRANDS, INC.") is ended
+
+    def test_with_more_statements_than_are_read_nothing_is_said(self):
+        assert self._ended(self.LINONIA, *[self.F1] * ce.CLASS_READ_MAX) is True
+        assert self._ended(self.LINONIA, *[self.F1] * (ce.CLASS_READ_MAX + 1)) is False and self.asked == []
+
+    def _class_ends(self, rows, said):
+        refused, asked = [], []
+
+        def statement(cik, name, form, filed, accession):
+            asked.append(accession)
+            return said[accession]
+        with patch.object(ce.sec_client, "_get_text", side_effect=_docs), patch.object(ce, "statement_after", side_effect=statement):
+            ends = ce.class_ends("0000101830", {**_subs(rows), "name": "SPRINT Corp"}, refused)
+        return ends, refused, asked
+
+    def test_class_ends_hands_the_refused_end_over(self):
+        # the amendment inside the grace is no proof the ISSUER is held on, but it says which class is
+        rows = [("SCHEDULE 13G/A", "2020-05-15", "x-2", "g.htm"), ("SCHEDULE 13G", "2020-08-10", "x-3", "g.htm"),
+                ("SCHEDULE 13G", "2020-04-01", "x-4", "g.htm"), ("SCHEDULE 13G", "2020-09-01", "0000101830-20-000007", "g.htm"), SPRINT_25]
+        ends, [end], asked = self._class_ends(rows, {"x-3": ("2020-06-30", True, "Class A Common Stock")})
+        assert ends == [] and asked == ["x-3"] and end["read"] == {"x-3": ("2020-06-30", True, "Class A Common Stock")}
+        assert (end["date"], end["form"], end["class"], end["cik"], end["name"]) == (
+            "2020-04-01", "25-NSE", "Common Stock", "0000101830", "SPRINT Corp")
+        assert end["url"].endswith("/0000876661-20-000282-index.htm") and end["struck"] == [("2020-04-01", "Common Stock")]
+        assert [r[2] for r in end["since"]] == ["x-3", "x-2"], "all filed since on it, newest first; none of the end's day, none of its own"
+
+    def test_an_end_that_stands_is_not_refused(self):
+        ends, refused, _ = self._class_ends([SPRINT_25], {})
+        assert [e["date"] for e in ends] == ["2020-04-01"] and refused == []

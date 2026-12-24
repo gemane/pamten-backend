@@ -93,6 +93,17 @@ a file to point at.
       writing it: the first draft closed eBay-like acquirers and kept SoftBank because
       it keyed on "a 13D shortly before" (findings item 99).
 
+- [ ] **A guard's answer about the whole is no answer about a part.** "Somebody still
+      reports holding this company" rightly keeps an ended class from closing everything —
+      and was taken as the answer for the ended class too. Liberty Media's Liberty Live
+      shares were struck in December 2025; its Formula One shares are held on, so a fund's
+      9 % of the Live stock stayed a holding of today. Where the document names the part
+      (the class, the series, the fund), ask the guard's question about that part. Make the
+      two sides unequal on purpose: the holding must name exactly what ended, while anything
+      later that MAY name it — an unread title, a spelling, the bare "Common Stock" — keeps
+      it open. And look for the same name ending twice: a class exchanged for a new one of
+      its name ends at the last notice, not the first (findings item 351).
+
 - [ ] **A document speaks as of the day it names, not the day it was filed.** A guard
       that asks "was anything filed since?" must read what was filed. Semler
       Scientific's shares ceased on 2026-01-16; a holder's first 13G arrived on

@@ -2,7 +2,7 @@
 The titles are those of Schedule 13Ds on dev, 2026-12-24."""
 import pytest
 
-from app.share_class import of_another_class, series_letter
+from app.share_class import class_name, of_another_class, series_letter
 
 
 @pytest.mark.parametrize("one, other", [
@@ -41,3 +41,22 @@ def test_the_same_class_or_nothing_that_says_otherwise(one, other):
 def test_a_series_of_ordinary_shares_is_a_class(title, letter):
     """Findings item 350."""
     assert series_letter(title) == letter
+
+
+@pytest.mark.parametrize("title, company, letters, name", [
+    ("Series C Liberty Live Common Stock, par value $0.01", "Liberty Media Corp", "c", "live"),
+    ("Liberty Media Corporation Series C Liberty Live Common Stock", "Liberty Media Corp", "c", "live"),
+    ("Series C Liberty Live Group common stock, par value $0.01 per share", "Liberty Media Corp", "c", "live"),
+    ("Series C Liberty SiriusXM Common Stock (LSXMK)", "Liberty Media Corp", "c", "siriusxm"),
+    ("SERIES C SIRIUS XM COMMON STOCK", "Liberty Media Corp", "c", "siriusxm"),
+    ("Series A Liberty Formula One Common Stock", "Liberty Media Corp", "a", "formulaone"),
+    ("Series A common stock, par value $0.01 per share", "Liberty Media Corp", "a", ""),
+    ("Liberty Live Common Stock, par value $0.01 per share; and Series B Liberty Live Common Stock", "Liberty Media Corp", "b", "livelive"),
+    ("Class B Common Stock", "CONSTELLATION BRANDS, INC.", "b", ""), ("Class B", "Box", "b", ""), ("Class 1 Shares", "X", "1", ""),
+    ("Class A Shares Representing Limited Liability Company Interests.", "New Fortress Energy LLC", "a", ""),
+    ("Class A Common Stock and Class B Common Stock", "X", "ab", ""),
+    ("Class A Common Stock (Non-Voting)", "X", "a", "nonvoting"),                                   # no ticker: it says which
+    ("Common Stock", "Liberty Media Corp", "", ""), ("", "X", "", ""), (None, "X", "", "")])
+def test_the_class_a_title_names(title, company, letters, name):
+    """Findings item 351: the titles of Liberty Media's notices and of the statements on it."""
+    assert class_name(title, company) == (frozenset(letters), name)

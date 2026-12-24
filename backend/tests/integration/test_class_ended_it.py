@@ -112,7 +112,7 @@ def test_the_whole_graph_pass_reads_each_issuer_once(it_db):
     _sprint(it_db)
     with patch("app.scraper.sec_class_end.class_ends", return_value=[END]) as read:
         res = close_ended_classes()
-    read.assert_called_once_with("0000101830")                # issuers with a CIK and an open 13D/G
+    read.assert_called_once_with("0000101830", refused=[])    # issuers with a CIK and an open 13D/G
     assert (res["companies"], res["read"], res["failed"], res["closed"]) == (1, 1, 0, 1)
     assert res["lines"] == ["SPRINT Corp: 1 closed on 2020-04-01 (25-NSE, Common Stock)"]
 
@@ -147,3 +147,101 @@ def test_the_whole_graph_pass_reads_a_company_held_only_through_its_table(it_db)
     with patch("app.scraper.sec_class_end.class_ends", return_value=[END]):
         res = close_ended_classes()
     assert (res["companies"], res["closed"]) == (1, 1)
+
+
+# ── a class of its own ends while the issuer is held on (findings item 351) ──
+
+LMC, LINONIA, CORVEX, JANUS, MALONE = "sec:0001560385", "sec:LINONIA", "sec:CORVEX", "sec:JANUS", "sec:MALONE"
+LIVE = ("Liberty Media Corporation Series A Liberty Live Common Stock & \tLiberty Media Corporation Series C Liberty Live "
+        "Common Stock")
+SIRIUS = "Series A Liberty SiriusXM Common Stock (LSXMA), and Series C Liberty SiriusXM Common Stock (LSXMK)"
+
+
+def _notice(day, cls, struck, *since):
+    """A notice `class_ends` refused; `since`: (accession, what the 13D/G filed after it says), newest first."""
+    return {"date": day, "form": "25-NSE", "class": cls, "url": f"https://www.sec.gov/25nse/{day}", "cik": "0001560385",
+            "name": "Liberty Media Corp", "since": [("SCHEDULE 13G", "2026-05-12", a) for a, _ in since],
+            "read": dict(since), "struck": struck}
+
+
+def _liberty(it_db):
+    from app.scraper.sec_writer import _upsert_owns_sec
+    for eid, name in ((LMC, "Liberty Media Corp"), (LINONIA, "The Linonia Partnership LP"), (CORVEX, "Corvex Management LP"),
+                      (JANUS, "Janus Henderson Group PLC"), (MALONE, "Malone Family Trust"), (VANGUARD, "VANGUARD GROUP INC")):
+        it_db.run_command(f"CREATE (:Entity {{id: '{eid}', name: '{name}', type: 'company'}})")
+    it_db.run_command(f"MATCH (e:Entity {{id: '{LMC}'}}) SET e.sec_cik = '0001560385'")
+    it_db.run_command(f"CREATE (:Source {{id: '{SID}', name: 'SEC EDGAR'}})")
+
+    def holds(owner, filed, event, pct, cls, form="13G/A", **kw):
+        _upsert_owns_sec(owner_id=owner, owned_id=LMC, source_id=SID, ownership_type="minority", file_date=filed, stake_percent=pct,
+                         filing_type=form, event_date=event, since_date=filed, since_basis="first_reported", share_class=cls,
+                         source_url=f"https://www.sec.gov/{owner}/{filed}", **kw)
+    holds(LINONIA, "2025-10-20", "2024-09-30", 11.5085, "Series C Liberty Live Common Stock, par value $0.01")
+    holds(CORVEX, "2025-05-15", "2025-03-31", 4.0, "Series A Liberty Live Common Stock, par value $0.01 per share", final_report="2025-03-31")
+    holds(JANUS, "2025-11-14", "2025-09-30", 4.8, "Series C Liberty Formula One Common Stock")
+    holds(MALONE, "2025-11-05", "2025-11-04", 3.5, "Series A common stock, par value $0.01 per share", form="13D/A")
+    holds(VANGUARD, "2023-02-09", "2022-12-30", 5.1, "Series C Liberty SiriusXM Common Stock")
+    return holds
+
+
+def _holders(it_db):
+    return {r["a"]: (r["until"], r["why"], r["url"], bool(r["stale"])) for r in it_db.run_command(
+        "MATCH (a:Entity)-[r:OWNS]->(b:Entity {id: $b}) RETURN a.id AS a, r.until AS until, r.until_reason AS why, "
+        "r.until_source_url AS url, r.stale AS stale", {"b": LMC})}
+
+
+F1_SINCE = ("x-1", ("2026-03-31", True, "Series C Liberty Formula One Common Stock"))
+STRUCK = [("2025-12-15", LIVE), ("2024-09-09", SIRIUS), ("2023-08-03", SIRIUS)]
+
+
+def test_a_class_ends_alone_where_the_issuer_is_held_on(it_db):
+    from app.scraper.sec_writer import close_at_class_end
+    _liberty(it_db)
+    before = _holders(it_db)
+    assert before[CORVEX][3] is True and all(h[0] is None for h in before.values())
+    assert close_at_class_end(LMC, [], [_notice("2025-12-15", LIVE, STRUCK, F1_SINCE)]) == 2
+    after, ended = _holders(it_db), ("2025-12-15", "class_ended", "https://www.sec.gov/25nse/2025-12-15", False)
+    assert after[LINONIA] == after[CORVEX] == ended                       # and the mark of a final report goes
+    assert {k: v for k, v in after.items() if k not in (LINONIA, CORVEX)} == {
+        k: v for k, v in before.items() if k not in (LINONIA, CORVEX)}, "Formula One, the bare Series A and SiriusXM stay"
+    assert close_at_class_end(LMC, [], [_notice("2025-12-15", LIVE, STRUCK, F1_SINCE)]) == 0
+    assert close_at_class_end(LMC, [], []) == 0
+
+
+def test_the_last_notice_that_names_the_class_dates_its_end(it_db):
+    """Liberty SiriusXM's shares were exchanged for new ones on 2023-08-03; they ended on 2024-09-09."""
+    from app.scraper.sec_writer import close_at_class_end
+    _liberty(it_db)
+    assert close_at_class_end(LMC, [], [_notice("2024-09-09", SIRIUS, STRUCK, F1_SINCE), _notice("2023-08-03", SIRIUS, STRUCK, F1_SINCE)]) == 1
+    assert _holders(it_db)[VANGUARD][:2] == ("2024-09-09", "class_ended")
+
+
+def test_a_statement_about_a_day_after_the_end_stays_whatever_it_names(it_db):
+    from app.scraper.sec_writer import close_at_class_end
+    holds = _liberty(it_db)
+    holds(JANUS, "2026-02-12", "2025-12-31", 5.0, "Series C Liberty Live Common Stock")
+    assert close_at_class_end(LMC, [], [_notice("2025-12-15", LIVE, STRUCK, F1_SINCE)]) == 2
+    assert _holders(it_db)[JANUS][0] is None
+
+
+def test_an_end_of_the_issuers_shares_still_ends_them_all(it_db):
+    from app.scraper.sec_writer import close_at_class_end
+    _liberty(it_db)
+    whole = {"date": "2026-06-30", "form": "25-NSE", "class": "Common Stock", "url": "https://www.sec.gov/whole"}
+    assert close_at_class_end(LMC, [whole], [_notice("2025-12-15", LIVE, STRUCK, F1_SINCE)]) == 5
+    days = {k: v[0] for k, v in _holders(it_db).items()}
+    assert days == {LINONIA: "2025-12-15", CORVEX: "2025-12-15", JANUS: "2026-06-30", MALONE: "2026-06-30", VANGUARD: "2026-06-30"}
+
+
+def test_the_whole_graph_pass_ends_the_class_too(it_db):
+    from app.scraper.sec_writer import close_ended_classes
+    _liberty(it_db)
+
+    def class_ends(cik, refused):
+        refused.append(_notice("2025-12-15", LIVE, STRUCK, F1_SINCE))
+        return []
+    with patch("app.scraper.sec_class_end.class_ends", side_effect=class_ends):
+        res = close_ended_classes()
+    assert (res["companies"], res["read"], res["failed"], res["closed"]) == (1, 1, 0, 2)
+    assert res["lines"] == [f"Liberty Media Corp: 2 closed on 2025-12-15 (25-NSE, {LIVE})"]
+

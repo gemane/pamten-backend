@@ -62,6 +62,18 @@ Two guards keep a class end that is no end of the holdings:
   ITSELF, about another company, is no statement on it at all, whoever's
   accession number it carries (findings item 247).
 
+**A class of its own may end while the issuer is held on** (findings item 351).
+The second guard asks about the issuer, and its answer stands for a notice that
+names the "Common Stock". One that names a lettered class or a tracking stock
+says which: Liberty Media's 25-NSE of 2025-12-15 struck "Series A Liberty Live
+Common Stock & Series C Liberty Live Common Stock", exchanged into another
+company's shares, and because Formula One's shares are still held, Linonia's
+9 % of the Series C Liberty Live stood as a holding of today. Such an end is
+handed back apart (``refused``) and ends the holdings of exactly that class
+(`its_class_ended`) — unless a statement about a day after it may name the same
+class: the notice of 2023-08-03 lists Formula One's Series A and C too, which
+were exchanged for new ones of the same name.
+
 A fund trust (it files N-CEN / N-CSR / N-PORT) is skipped: a 25-NSE retires one
 of its hundreds of series, and a statement does not say which one it is about.
 
@@ -76,6 +88,7 @@ import re
 from datetime import date, timedelta
 
 from app.scraper import sec_client
+from app.share_class import class_name
 
 log = logging.getLogger(__name__)
 
@@ -91,7 +104,8 @@ SUBJECT_GRACE_FEB = "02-20"
 SUCCESSOR_WINDOW_DAYS = 30
 #: a Form 15 of the issuer within this many days of a 25-NSE for its depositary
 #: receipts: the registrant gave the registration up, so the shares under the
-#: receipts ended with them. Measured over the 18 such 25-NSEs on dev's issuers
+#: receipts ended with them (and for any class: the two are one end).
+#: Measured over the 18 such 25-NSEs on dev's issuers
 #: (2026-12-15): the eleven takeovers filed theirs 10–12 days after (Youku,
 #: Qihoo, Qunar, Credit Suisse …), the companies that only ended the programme
 #: — Teva, América Móvil, Fresenius Medical Care, Cango — filed none.
@@ -101,6 +115,9 @@ RECEIPT_WINDOW_DAYS = 30
 #: issuer is still held; with more than these and no proof among the newest,
 #: the issuer counts as held (nothing is closed on what was not read)
 SUBJECT_READ_MAX = 6
+#: … and for one that names the class a notice struck, where the issuer is held
+#: on: all of them, or nothing is said (Liberty Media: 71 since July 2023)
+CLASS_READ_MAX = 100
 
 _FORM15 = ("15-12B", "15-12G", "15-15D")
 #: the exchange's notice only: a Form 25 the issuer files itself is a voluntary
@@ -134,6 +151,7 @@ _TITLE_ENDS = re.compile(r";|per\s+share\b(?!\s+of\b)", re.I)
 #: governs its own noun only ("Preference Shares", "Depositary Shares")
 _ANOTHER_KIND = re.compile(r"(?:prefer\w*|preference|depositary)[^,;]*$", re.I)
 _AND = re.compile(r"\band\b", re.I)
+_BETWEEN_TITLES = re.compile(r"[,&]|\band\b", re.I)
 # A depositary receipt of the equity: the listed paper of a foreign issuer, whose
 # shares live on when the receipt programme ends (findings item 235)
 _RECEIPT = re.compile(r"american\s+depositary|depositary\s+(?:shares?|units?|receipts?)|\badss?\b", re.I)
@@ -144,7 +162,10 @@ _ADDRESS_CAPTION_END = re.compile(r"executive\s+offic(?:es|ers|e)\s*\)", re.I)
 _HOLDER_WORDS = {"zero": 0, "none": 0, "nil": 0, "one": 1, "two": 2}
 
 
-def _names_the_equity(text: str) -> bool:
+def _equity_titles(text: str) -> list[str]:
+    """The titles in a notice's list that name the equity itself: "Series A
+    Liberty SiriusXM Common Stock (LSXMA), Series B …, and Series C …" → three."""
+    titles = []
     for m in _EQUITY.finditer(text):
         if _BOUGHT_WITH.match(text, m.end()):
             continue
@@ -152,8 +173,12 @@ def _names_the_equity(text: str) -> bool:
         title = _TITLE_ENDS.split(before)[-1]
         if _OF_ANOTHER.search(title) or _ANOTHER_KIND.search(_AND.split(title)[-1]):
             continue
-        return True
-    return False
+        titles.append((_BETWEEN_TITLES.split(title)[-1] + m.group(0)).strip())
+    return titles
+
+
+def _names_the_equity(text: str) -> bool:
+    return bool(_equity_titles(text))
 
 
 def class_kind(text: str | None) -> str | None:
@@ -245,12 +270,13 @@ def _grace_until(day: str) -> str:
     return max(_days(day, SUBJECT_GRACE_DAYS), feb)
 
 
-def statement_after(cik: str, name: str, form: str, filed: str, accession: str) -> tuple[str | None, bool | None] | None:
+def statement_after(cik: str, name: str, form: str, filed: str,
+                    accession: str) -> tuple[str | None, bool | None, str | None] | None:
     """What one Schedule 13D/G on the issuer says: (its date of event, whether
-    it reports a position) — None when nothing of it could be read. Read as
-    the issuer's own scrape reads it (`sec_13dg.fetch_ownership_filings`), so a
-    statement that names another issuer or reports nothing is judged the same
-    way there and here.
+    it reports a position, the title of the class it is about) — None when
+    nothing of it could be read. Read as the issuer's own scrape reads it
+    (`sec_13dg.fetch_ownership_filings`), so a statement that names another
+    issuer or reports nothing is judged the same way there and here.
 
     The position is None — not known — where the statement was read and not
     used but states its day (findings item 247): a cover without a readable
@@ -273,15 +299,15 @@ def statement_after(cik: str, name: str, form: str, filed: str, accession: str) 
         log.warning("SEC: could not read %s %s on CIK %s: %s", form, accession, cik, exc)
         return None
     if got:
-        return got[0].get("event_date"), True
+        return got[0].get("event_date"), True, got[0].get("share_class")
     if exits:
-        return None, False
+        return None, False, None
     if not aside:
         return None
     why, event = aside[0]["why"], aside[0].get("event_date")
     if why in (sec_13dg.SET_ASIDE_OWN, sec_13dg.SET_ASIDE_OTHER):
-        return None, False
-    return (event, None) if event else None
+        return None, False, None
+    return (event, None, None) if event else None
 
 
 def _still_held(cik: str, name: str, day: str, later: list[tuple], read: dict) -> bool:
@@ -301,19 +327,66 @@ def _still_held(cik: str, name: str, day: str, later: list[tuple], read: dict) -
         said = read[acc]
         if said is None:
             return True          # not read: its filing date speaks, as it did before
-        event, holds = said
+        event, holds, _title = said
         if holds is not False and (event or filed) > day:
             return True
     return len(later) > SUBJECT_READ_MAX
 
 
-def class_ends(cik: str, submissions: dict | None = None) -> list[dict]:
+def _may_name(title: str | None, company: str, letter: str, own_name: str) -> bool:
+    """Whether a later statement's title may be the class a notice struck —
+    generous, a wrong yes only keeps a holding open. A tracking stock is known
+    by its name in any of its series: it lives on as a whole, and of a cover
+    that lists several only the last 120 characters are read (John Malone's
+    "… Series A Liberty Live Common Stock …; and Series B Liberty Live Common
+    Stock" lost its first letter). A plain class is known by its letter, and by
+    a title that names none ("Common Stock" may be the Class A). A title nobody
+    could read may be any class."""
+    if not title:
+        return True
+    letters, name = class_name(title, company)
+    return own_name in name if own_name else not letters or letter in letters
+
+
+def its_class_ended(title: str | None, end: dict) -> bool:
+    """Whether the class a holding names is one that ``end`` — a notice
+    `class_ends` refused because the issuer is held on — struck for good
+    (findings item 351): it is one of the lettered classes the notice lists,
+    no later notice strikes it again — Liberty SiriusXM's shares were exchanged
+    for new ones of that name on 2023-08-03 and ended on 2024-09-09; a Form 15
+    follows its own 25-NSE within the month — and no statement about a day after
+    it may name it (`_may_name`). With a statement unread, or more than
+    CLASS_READ_MAX of them, nothing is said."""
+    cik, name, read = end["cik"], end["name"], end["read"]
+    mine = class_name(title, name)
+    if len(mine[0]) != 1 or mine not in [class_name(t, name) for t in _equity_titles(end["class"])]:
+        return False
+    again = [t for day, cls in end["struck"] if day > _days(end["date"], RECEIPT_WINDOW_DAYS) for t in _equity_titles(cls)]
+    if any(_may_name(t, name, *mine[0], mine[1]) for t in again) or len(end["since"]) > CLASS_READ_MAX:
+        return False
+    for form, filed, acc in end["since"]:
+        if acc not in read:
+            read[acc] = statement_after(cik, name, form, filed, acc)
+        said = read[acc]
+        if said is None:
+            return False
+        event, holds, theirs = said
+        if holds is not False and (event or filed) > end["date"] and _may_name(theirs, name, *mine[0], mine[1]):
+            return False
+    return True
+
+
+def class_ends(cik: str, submissions: dict | None = None, refused: list[dict] | None = None) -> list[dict]:
     """The days an equity class of `cik` ended, oldest first, as EDGAR states
     them: [{"date", "form", "class", "url"}] — only ends that pass both guards
     (see the module docstring). One request for the submissions (unless
     given), one per Form 15 / 25 found, and the reading of the 13D/G filed
     after an end that passed the rest; a document that cannot be read is
-    skipped, an unreadable submissions file raises (the caller decides)."""
+    skipped, an unreadable submissions file raises (the caller decides).
+
+    ``refused``: a list that receives the ends the second guard refused, the
+    issuer being held on — with what `its_class_ended` needs to say whether one
+    of them ended a class of its own."""
     subs = submissions if submissions is not None else sec_client._submissions(cik)
     recent = (subs.get("filings") or {}).get("recent") or {}
     rows = list(zip(recent.get("form") or [], recent.get("filingDate") or [],
@@ -333,6 +406,7 @@ def class_ends(cik: str, submissions: dict | None = None) -> list[dict]:
     statements = [(f, d, a) for f, d, a, _ in rows
                   if _SUBJECT.match(f) and a.replace("-", "")[:10] != own]
     read: dict = {}
+    struck: list[tuple[str, str]] = []      # every class end EDGAR lists, whatever the guards make of it
     base = f"{sec_client.ARCHIVES_URL}/{sec_client._cik_int(cik)}"
     ends = []
     for form, day, acc, doc in rows:
@@ -365,6 +439,7 @@ def class_ends(cik: str, submissions: dict | None = None) -> list[dict]:
             continue
         if not ended:
             continue
+        struck.append((day, cls or ""))
         if any(_days(day, -SUCCESSOR_WINDOW_DAYS) <= d <= _days(day, SUCCESSOR_WINDOW_DAYS)
                for d in successors):
             log.info("SEC: CIK %s %s %s — a successor issuer took the class over; no end", cik, form, day)
@@ -373,6 +448,13 @@ def class_ends(cik: str, submissions: dict | None = None) -> list[dict]:
                  if d > (_grace_until(day) if f.endswith("/A") else day)]
         if later and _still_held(cik, str(subs.get("name") or ""), day, later, read):
             log.info("SEC: CIK %s %s %s — a 13D/G reports it held since; no end", cik, form, day)
+            if refused is not None:
+                # every statement filed since, not only those past the grace: the one of
+                # 2024-02-14 about the year's end shows a class the notice of 2023-08-03
+                # listed lived on, and an exit says so itself
+                since = sorted((r for r in statements if r[1] > day), key=lambda r: r[1], reverse=True)
+                refused.append({"date": day, "form": form, "class": cls or "", "url": f"{folder}/{acc}-index.htm", "cik": cik,
+                                "name": str(subs.get("name") or ""), "since": since, "read": read, "struck": struck})
             continue
         ends.append({"date": day, "form": form, "class": cls,
                      "url": f"{folder}/{acc}-index.htm"})

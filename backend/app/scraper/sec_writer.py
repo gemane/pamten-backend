@@ -1244,7 +1244,7 @@ def _ends_with_its_class(filing_type: str | None) -> bool:
     return restatement_family(filing_type) or is_table_filing(filing_type)
 
 
-def close_at_class_end(owned_id: str, ends: list[dict]) -> int:
+def close_at_class_end(owned_id: str, ends: list[dict], refused: list[dict] | None = None) -> int:
     """End the 13D/G holdings of `owned_id` whose shares ceased to exist
     (findings item 99): every open SEC statement filed before a class end of
     `sec_class_end.class_ends` closes on that day, `until_reason` CLASS_ENDED,
@@ -1264,13 +1264,19 @@ def close_at_class_end(owned_id: str, ends: list[dict]) -> int:
     A holding read from the issuer's own ownership table ends the same way
     (findings item 194): the table pass runs first since then and writes the
     holders of a company whose class has just ended, and the shares the table
-    counted ceased with the class as the 13D/G's did."""
+    counted ceased with the class as the 13D/G's did.
+
+    ``refused``: the ends of a class whose issuer is held on (`class_ends`).
+    One of them ends the holdings that name that very class, no other
+    (`its_class_ended`, findings item 351)."""
     from app.db.arcadedb import run_sql
-    if not ends:
+    from app.scraper.sec_class_end import its_class_ended
+    if not ends and not refused:
         return 0
-    ends = sorted(ends, key=lambda e: e["date"])
+    # (the end, whether it ends one class alone), oldest first
+    every = sorted([(x, False) for x in ends] + [(x, True) for x in refused or []], key=lambda c: c[0]["date"])
     closed = 0
-    for e in run_sql("SELECT @rid AS rid, filing_type, source_date, event_date, since, stake_percent FROM OWNS "
+    for e in run_sql("SELECT @rid AS rid, filing_type, source_date, event_date, since, stake_percent, share_class FROM OWNS "
                      "WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.id = :id",
                      {"id": owned_id}) or []:
         if not _ends_with_its_class(e.get("filing_type")):
@@ -1281,7 +1287,8 @@ def close_at_class_end(owned_id: str, ends: list[dict]) -> int:
         # the end about a day before it is a statement from before the end
         # (Weiss on Semler Scientific, filed 2026-02-11 about 2025-12-31 — item 244)
         day = str(e.get("event_date") or "")[:10] or _statement_day(e) or str(e.get("since") or "")[:10]
-        end = next((x for x in ends if day and x["date"] > day), None)
+        end = next((x for x, one_class in every if day and x["date"] > day
+                    and (not one_class or its_class_ended(e.get("share_class"), x))), None)
         if end is None:
             continue
         run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
@@ -1508,18 +1515,20 @@ def close_ended_classes(limit: int | None = None) -> dict:
         issuers = issuers[:limit]
     out: dict = {"companies": len(issuers), "read": 0, "failed": 0, "closed": 0, "lines": []}
     for eid, cik, name in issuers:
+        refused: list[dict] = []
         try:
-            ends = class_ends(cik)
+            ends = class_ends(cik, refused=refused)
         except Exception as exc:  # noqa: BLE001 — one company's list lost is not the run's
             out["failed"] += 1
             log.warning("SEC: class ends of %s (CIK %s) not read: %s", name, cik, exc)
             continue
         out["read"] += 1
-        n = close_at_class_end(eid, ends)
+        n = close_at_class_end(eid, ends, refused)
         if n:
             out["closed"] += n
-            out["lines"].append(f"{name}: {n} closed on {ends[0]['date']} ({ends[0]['form']}, {ends[0]['class']})"
-                                if len(ends) == 1 else f"{name}: {n} closed ({len(ends)} class ends)")
+            all_ends = [*ends, *refused]
+            out["lines"].append(f"{name}: {n} closed on {all_ends[0]['date']} ({all_ends[0]['form']}, {all_ends[0]['class']})"
+                                if len(all_ends) == 1 else f"{name}: {n} closed ({len(all_ends)} class ends)")
     return out
 
 
