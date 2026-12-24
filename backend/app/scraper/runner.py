@@ -26,6 +26,7 @@ from app.config import settings
 from app.database import db
 from app.entity_resolution import resolve_entity_id
 from app.merged_ids import resolve_current_id
+from app.searchable import asked_for, searchable
 from app.scraper.wikidata import (classify_candidates, search_by_statement, search_entity,
                                   search_entity_in_country, fetch_company_data, pick_candidate)
 from app.scraper.sources import KNOWN_SOURCES
@@ -310,8 +311,7 @@ def _upsert_entity(
     # are findable via /search — same content as manage.py backfill-search. The
     # BODS importer sets this inline too; the Wikidata scraper must as well or the
     # companies it adds never enter the search index.
-    search_text = " ".join(p for p in (
-        name, description or "", " ".join(aliases or [])) if p).strip()
+    search_text = searchable(name, description, *(aliases or []))
     with db.get_session() as session:
         # Sequential indexed lookups — an OR across these fields full-scans the
         # Entity type on ArcadeDB (see app.entity_resolution). The item's
@@ -411,10 +411,8 @@ def _upsert_entity(
             if rec and rec.get("name") and rec["cred"] > credibility_score:
                 kept_name = rec["name"]
                 final_aliases = aliases or rec.get("aliases") or []
-                search_text = " ".join(p for p in (
-                    kept_name, name if name != kept_name else "",
-                    description or rec.get("descr") or "",
-                    " ".join(final_aliases)) if p).strip()
+                search_text = searchable(kept_name, name if name != kept_name else None,
+                                         description or rec.get("descr"), *final_aliases)
                 name_norm = normalize_entity_name(kept_name)
             # founded only moves EARLIER: time travel hides a company before
             # it, and a later year from Wikidata replaced an earlier one.
@@ -1049,7 +1047,7 @@ def _stored_person_item(query: str) -> str | None:
         from app.db.arcadedb import run_sql
         rows = [_clean(r) for r in run_sql(
             "SELECT id, full_name, wikidata_id FROM Person WHERE search_text CONTAINSTEXT :q LIMIT 25",
-            {"q": query.lower()})]
+            {"q": asked_for(query)})]
     except Exception as exc:  # noqa: BLE001 — the lookup only saves a search
         log.warning("Wikidata: stored-person lookup failed for %r: %s", query, exc)
         return None

@@ -33,6 +33,7 @@ from typing import IO
 from datetime import datetime, timezone
 
 from app import addresses
+from app.searchable import searchable
 from app.claims import claim_props, KIND_OWNS, KIND_ROLE, KIND_SUCCESSION
 from app.scraper.edge_schema import READ_FIELD
 
@@ -172,7 +173,7 @@ def keep_better_name(node_id: str, props: dict, held: dict[str, dict]) -> bool:
     from app.scraper.graph_writer import _merge_aliases
     incoming = props["name"]
     props["aliases"] = _merge_aliases(was["aliases"], [incoming, *(props.get("aliases") or [])], was["name"])
-    props["search_text"] = " ".join(p for p in (was["name"], *was["aliases"], props.get("search_text")) if p)
+    props["search_text"] = searchable(was["name"], *was["aliases"], props.get("search_text"))
     props["name"], props["name_normalized"], props["name_credibility"] = (
         was["name"], normalize_entity_name(was["name"]), was["cred"])
     props["is_nominee"] = is_nominee_name(was["name"])
@@ -590,7 +591,7 @@ def _entity(batch, node_id, name, entity_type, country, founded,
     props = {
         "name": name,
         "name_normalized": normalize_entity_name(name),
-        "search_text": name,   # FULL_TEXT-indexed field powering /search
+        "search_text": searchable(name),   # FULL_TEXT-indexed field powering /search
         "name_credibility": credibility_score,
         "source_id": source_id,
         "source_statement_ids": source_statement_ids or [],

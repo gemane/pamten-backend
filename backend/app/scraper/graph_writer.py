@@ -24,6 +24,7 @@ from app.scraper.owns_merge import SINCE_FIELDS, combine_since
 from app.scraper.edge_schema import OWNS_PROPS, edge_create_clause, owns_props
 from app.node_ids import key_on_learning, mint_node_id
 from app import addresses, same_person
+from app.searchable import asked_for, searchable
 from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, name_key, normalize_cik, normalize_entity_name,
                                 parse_full_name)
 import logging
@@ -392,7 +393,7 @@ def _person_search_text(full_name: str, aliases: list[str] | None) -> str:
     Same recipe as `manage.py backfill-search` uses, so a fresh write and a
     backfilled row are identical.
     """
-    return " ".join(part for part in [full_name or "", *(aliases or [])] if part).strip()
+    return searchable(full_name, *(aliases or []))
 
 
 def _upsert_owns(owner_id: str, owned_id: str, source_id: str,
@@ -775,8 +776,7 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
 def _search_text(name: str, description: str | None, aliases: list[str] | None) -> str:
     """FULL_TEXT search field: name + description + aliases (same recipe as the
     Wikidata scraper and manage.py backfill-search)."""
-    return " ".join(p for p in (
-        name, description or "", " ".join(aliases or [])) if p).strip()
+    return searchable(name, description, *(aliases or []))
 
 
 def _merge_aliases(existing: list[str] | None, new: list[str] | None,
@@ -967,7 +967,7 @@ def _namesakes_by_other_name(name: str, name_norm: str, country: str | None) -> 
         return []
     same, unknown = [], []
     for r in run_sql("SELECT id, name, other_names, country FROM Entity WHERE search_text CONTAINSTEXT :q "
-                     f"LIMIT {_OTHER_NAME_CANDIDATES}", {"q": name_norm}):
+                     f"LIMIT {_OTHER_NAME_CANDIDATES}", {"q": asked_for(name_norm)}):
         bears = (key and any(legal_name_key(o) == key for o in (r.get("other_names") or []))) \
             or (unordered and r.get("name") and _unordered_key(r["name"]) == unordered)
         if not bears:

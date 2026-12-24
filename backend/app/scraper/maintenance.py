@@ -16,6 +16,7 @@ from app.db.anchors import label_or_entity
 from app import addresses
 from app.db.paging import iter_id_pages
 from app.merged_ids import record_merge_sql
+from app.searchable import asked_for, searchable
 from app.scraper.edge_schema import OWNS_PROPS, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL
 from app.scraper.owns_merge import fold as _fold_edges
 
@@ -594,8 +595,7 @@ def _merge_entity_props(keep: dict, dead: dict) -> dict:
     description = out.get("description", keep.get("description")) or ""
     aliases = out.get("aliases", keep.get("aliases")) or []
     reg_number = out.get("registration_number", keep.get("registration_number")) or ""
-    out["search_text"] = " ".join(
-        p for p in (name, description, " ".join(aliases), reg_number) if p).strip()
+    out["search_text"] = searchable(name, description, *aliases, reg_number)
     return out
 
 
@@ -1573,7 +1573,7 @@ def _partners_by_other_name(filer: dict, seen: set) -> list[dict]:
         return []
     out = []
     for r in run_sql("SELECT id, name, lei_id, sec_cik, other_names FROM Entity WHERE search_text CONTAINSTEXT :q "
-                     "AND lei_id IS NOT NULL AND sec_cik IS NULL LIMIT 20", {"q": nn}):
+                     "AND lei_id IS NOT NULL AND sec_cik IS NULL LIMIT 20", {"q": asked_for(nn)}):
         r = {k: v for k, v in dict(r).items() if not k.startswith("@")}
         if r["id"] not in seen and any(normalize_entity_name(n) == nn for n in r.pop("other_names", None) or []):
             out.append(r)

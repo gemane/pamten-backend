@@ -264,6 +264,14 @@ parser. Anything that does not map is either a new property (document it) or noi
 
 ## Several writers of one field
 
+- [ ] **A field many writers fill needs one function that makes it — and a test that reads the
+      source for another.** Twelve places joined a node's names into `search_text`, each on its
+      own line. When the search had to find "Döpfner" under "dopfner" (findings item 353), each
+      had to change, and one left out would have been a company nobody finds, with no error
+      anywhere. They call `app.searchable` now, and `tests/test_searchable.py` walks the syntax
+      trees of the app for a value of that field made any other way. And ask both sides: the
+      query needs the same treatment as the text, or the SEC's "Munoz" stays hidden from who
+      types the name rightly.
 - [ ] **A rule for a field holds for every writer of that field — the bulk ones too.**
       The credibility rule for names lived in the scrape's writer; GLEIF's bulk import and
       nightly delta set `name` with everything else they read, so a filer EDGAR had named

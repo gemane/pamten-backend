@@ -316,7 +316,12 @@ How a rule behaves:
 - **`gleif_trading_names[]`** — GLEIF's trading names (searchable, never a legal name).
   Both since findings item 16a, kept apart from the Wikidata/SEC-owned `aliases`.
 - **`search_text`** — FULL_TEXT-indexed: name + description + aliases + registration
-  number.
+  number, and behind them the plain spellings of every accented word ("Mathias Döpfner
+  dopfner doepfner"). The index matches whole words and keeps the accents, so until
+  2026-12-24 a name was not found by the letters of another keyboard (findings item 353).
+  `app/searchable.py` makes it for every writer (`tests/test_searchable.py` fails on one
+  that joins the names itself), and spells the words of a query the same way: "Muñoz" finds
+  the SEC's "Munoz". Two plain spellings: the accent dropped, and ä, ö, ü, ø, å written out.
 - **`website`** — the company's official site: Wikidata P856 / SEC submissions
   `website`+`investorWebsite`, http(s)-validated, fill-if-missing across sources.
   Display-only: unindexed and never a search token.

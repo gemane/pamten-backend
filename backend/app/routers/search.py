@@ -1,6 +1,5 @@
 from typing import Annotated
 
-import unicodedata
 import logging
 import re
 
@@ -15,6 +14,7 @@ from app.scraper.mapper import legal_form_of, normalize_entity_name, states_lega
 from app.suppressions import load_keys, is_suppressed, load_suppressed_nodes
 from app.pins import load_pins, apply_pin
 from app.merged_ids import resolve_current_id
+from app.searchable import asked_for, fold, write_out
 from app import co_filers, former_names, industry, registered_address, stake_views
 
 logger = logging.getLogger(__name__)
@@ -112,21 +112,18 @@ def _rank(node: dict, q: str, tokens: list[str] | None = None, idx: int = 0,
     # ranked on aliases alone — "John Kent Walker", who has none, came 16th
     # for his own name, behind every John with an alias (findings item 230)
     shown = node.get("name") or node.get("full_name") or ""
-    name = shown.lower()
     toks = tokens if tokens is not None else q.split()
     alias_raw = _other_spellings(node)
-    names = [name] + [(a or "").lower() for a in alias_raw if a]
+    names = [shown, *(a for a in alias_raw if a)]
 
-    def _tier(n: str) -> int:
-        if n == q:
-            return 0
-        if n.startswith(q):
-            return 1
-        if q in n:
-            return 2
-        return 3
-
-    matches = max(sum(1 for t in toks if t and t in n) for n in names)
+    # Query and names in one plain spelling each time: "dopfner" and "döpfner"
+    # are Döpfner by the first, "doepfner" by the second (findings item 353)
+    matches, tier = 0, 3                          # 0 exact, 1 starts with, 2 contains, 3 neither
+    for spell in (fold, write_out):
+        want, words = spell(q), [spell(t) for t in toks]
+        for n in map(spell, names):
+            matches = max(matches, sum(1 for t in words if t and t in n))
+            tier = min(tier, 0 if n == want else 1 if n.startswith(want) else 2 if want in n else 3)
     exact_norm = 3
     own = node.get("name_normalized") or (normalize_entity_name(shown) if nn and shown else "")
     if nn and (own == nn
@@ -146,9 +143,8 @@ def _rank(node: dict, q: str, tokens: list[str] | None = None, idx: int = 0,
         legal = {normalize_entity_name(n) for n in former_names.names(former)}
         exact_norm = 2 if nn in gone else 0 if nn in legal else 1
     notable = 0 if node.get("wikidata_id") else 1
-    tier = min(_tier(n) for n in names)
     credibility = node.get("name_credibility") or 0
-    name_len = len(name) if tier <= 2 else 0
+    name_len = len(shown) if tier <= 2 else 0
     return (exact_norm, -matches, tier, notable, -credibility, name_len, idx)
 
 
@@ -209,24 +205,25 @@ def _entity_candidate_rows(q_lower: str, nn: str | None, country: str | None) ->
     notable/wikidata-tagged, then FULL_TEXT relevance) — cleaned rows, not yet ranked or
     de-duped. Shared by `search()` (its Entity portion) and `resolve_best_entity()` so the
     ranking has a single source of truth. `_rank` orders whatever this returns."""
+    words = asked_for(q_lower)
     if country:
         exact_sql = ("SELECT FROM Entity WHERE name_normalized = :nn "
                      "AND country = :country LIMIT 10")
         exact_params: dict = {"nn": nn, "country": country}
         notable_sql = ("SELECT FROM Entity WHERE search_text CONTAINSTEXT :q "
                        "AND wikidata_id IS NOT NULL AND country = :country LIMIT 15")
-        notable_params: dict = {"q": q_lower, "country": country}
+        notable_params: dict = {"q": words, "country": country}
         entity_sql = ("SELECT FROM Entity WHERE search_text CONTAINSTEXT :q "
                       "AND country = :country LIMIT 30")
-        entity_params: dict = {"q": q_lower, "country": country}
+        entity_params: dict = {"q": words, "country": country}
     else:
         exact_sql = "SELECT FROM Entity WHERE name_normalized = :nn LIMIT 10"
         exact_params = {"nn": nn}
         notable_sql = ("SELECT FROM Entity WHERE search_text CONTAINSTEXT :q "
                        "AND wikidata_id IS NOT NULL LIMIT 15")
-        notable_params = {"q": q_lower}
+        notable_params = {"q": words}
         entity_sql = "SELECT FROM Entity WHERE search_text CONTAINSTEXT :q LIMIT 30"
-        entity_params = {"q": q_lower}
+        entity_params = {"q": words}
 
     rows: list[dict] = []
     if nn:
@@ -288,14 +285,14 @@ def _owner_words(node: dict, tokens: list[str]) -> list[str]:
     word of the name, and GLEIF's names spell it out."""
     from app.scraper.gleif_reference import legal_form_abbreviations
     forms = {re.sub(r"[^a-z0-9]", "", a.casefold()) for a in legal_form_abbreviations(node.get("legal_form_code"))}
-    return [t for t in tokens if re.sub(r"[^a-z0-9]", "", _fold(t)) not in forms]
+    return [t for t in tokens if re.sub(r"[^a-z0-9]", "", fold(t)) not in forms]
 
 
 def _same_base_name(a: dict, b: dict) -> bool:
     """The two names are one name but for the legal form, accents folded
     ("AMERICA MOVIL SAB DE CV/" and "América Móvil B.V.")."""
-    ka = _base_name_key({**a, "name": _fold(a.get("name") or "")})
-    return bool(ka) and ka == _base_name_key({**b, "name": _fold(b.get("name") or "")})
+    ka = _base_name_key({**a, "name": fold(a.get("name") or "")})
+    return bool(ka) and ka == _base_name_key({**b, "name": fold(b.get("name") or "")})
 
 
 def _parent_before_subsidiary(nodes: list[dict], q: str, tokens: list[str], nn: str | None,
@@ -395,19 +392,19 @@ def _credible_match(node: dict, tokens: list[str], nn: str | None, query: str | 
     if nn and (node.get("name_normalized") == nn or any(normalize_entity_name(a) == nn for a in alias_raw if a)):
         return True
     if full_name and nn:
-        want = set(nn.split())
-        return any(set(normalize_entity_name(_fold(n)).split()) == want
+        want = set(normalize_entity_name(fold(query)).split())
+        return any(set(normalize_entity_name(fold(n)).split()) == want
                    for n in [node.get("name") or "", *alias_raw] if n)
     # accents folded on both sides: "Nestlé" is NESTLE S.A. (the name
     # normaliser keeps accents, so the key test above does not catch it)
-    words = [_fold(t) for t in tokens if any(ch.isalnum() for ch in t)]
+    words = [fold(t) for t in tokens if any(ch.isalnum() for ch in t)]
     if not words:
         return False
     # the search text too: it is what the full-text index matched on (name,
     # description, aliases, registration number) — "SpaceX" lives only there
     # on Space Exploration Technologies Corp.
-    names = ([_fold(node.get("name") or "")] + [_fold(a) for a in alias_raw if a]
-             + [_fold(node.get("search_text") or "")])
+    names = ([fold(node.get("name") or "")] + [fold(a) for a in alias_raw if a]
+             + [fold(node.get("search_text") or "")])
     return any(all(w in n for w in words) for n in names)
 
 
@@ -428,11 +425,6 @@ def _form_disagrees(query: str, node: dict) -> bool:
     return bool(want) and bool(forms) and all(forms) and want not in forms
 
 
-def _fold(text: str) -> str:
-    """Lowercased, accents removed (é → e), for comparing words across sources."""
-    return "".join(ch for ch in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(ch))
-
-
 def resolve_best_person(q: str) -> dict | None:
     """The best-matching (non-suppressed) Person for a query — the person-side twin
     of `resolve_best_entity`, used by the on-demand scrape to decide whether a name
@@ -445,7 +437,7 @@ def resolve_best_person(q: str) -> dict | None:
     q_lower = (q or "").lower()
     tokens = q_lower.split()
     rows = [_clean(r) for r in run_sql(
-        "SELECT FROM Person WHERE search_text CONTAINSTEXT :q LIMIT 15", {"q": q_lower})]
+        "SELECT FROM Person WHERE search_text CONTAINSTEXT :q LIMIT 15", {"q": asked_for(q_lower)})]
     if not rows:
         return None
     with db.get_session() as session:
@@ -516,9 +508,9 @@ def search(
     # `voting_group`, the shape the client has always drawn it in
     group_sql = "SELECT FROM VotingGroup WHERE search_text CONTAINSTEXT :q LIMIT 10"
     if not country:
-        for row in run_sql(person_sql, {"q": q_lower}):
+        for row in run_sql(person_sql, {"q": asked_for(q_lower)}):
             results.append({"node": _clean(row), "score": 1.0, "type": "Person"})
-        for row in run_sql(group_sql, {"q": q_lower}):
+        for row in run_sql(group_sql, {"q": asked_for(q_lower)}):
             results.append({"node": _clean(row), "score": 1.0, "type": "Entity"})
 
     # Hide moderator-suppressed nodes from search.

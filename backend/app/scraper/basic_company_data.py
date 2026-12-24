@@ -47,6 +47,7 @@ import zipfile
 from typing import IO, Iterator
 
 from app import addresses
+from app.searchable import searchable
 from app.scraper.bulk_import import (
     _drop_secondary_indexes, _flush_script, _now_iso, _ProgressBar,
     _rebuild_indexes, keep_better_names,
@@ -320,7 +321,7 @@ def import_basic_company_data(filepath: str, credibility_score: int,
                         continue                  # curated test subset
                     matched.add(number)
                 aliases = _prev_names(row, name)
-                search_text = name if not aliases else name + " " + " ".join(aliases)
+                search_text = searchable(name, *aliases)
                 # The register's incorporation date is the legal entity's start,
                 # not the business's: it goes in `incorporated_on` and leaves
                 # `founded` (the year of origin, Wikidata's) alone.

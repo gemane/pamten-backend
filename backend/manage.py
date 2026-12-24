@@ -2220,8 +2220,23 @@ def cmd_backfill_search(args):
                 print(f"  {t}: +{n} (total {total})")
             if n < batch:
                 break
-        print(f"  Done {t}: {total} rows")
+        print(f"  Done {t}: {total} rows, {_add_plain_spellings(t) if total else 0} with an accent spelt plainly too")
     print("Backfill complete. Ensure the FULL_TEXT index exists: python manage.py init-schema")
+
+
+def _add_plain_spellings(vtype: str) -> int:
+    """What the writers add to an accented name and SQL cannot
+    (`app.searchable`, findings item 353), on every row that lacks it."""
+    from app.db.arcadedb import run_sql
+    from app.db.paging import iter_id_pages
+    from app.searchable import searchable
+    n = 0
+    for page in iter_id_pages(vtype, columns="id, search_text"):
+        for r in page:
+            if (text := searchable(r.get("search_text"))) != (r.get("search_text") or "").strip():
+                run_sql(f"UPDATE {vtype} SET search_text = :t WHERE id = :id", {"t": text, "id": r["id"]})
+                n += 1
+    return n
 
 
 def _args_backfill_search(subparsers):

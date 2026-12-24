@@ -19,6 +19,7 @@ from app.co_filers import encode as co_filers_text
 from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, record_claim
 from app.database import db
 from app.db.anchors import label_or_entity
+from app.searchable import searchable
 from app.scraper.edge_schema import OWNS_PROPS, PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause, owns_props
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _relabel_if_more_credible, _same_seat
 from app.scraper.mapper import coherent_ownership_type, normalize_cik, normalize_entity_name
@@ -256,7 +257,7 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
         # Searchable by the company too — "anheuser voting" should find it, and
         # a bare "Voting group · 9 parties" in a result list says nothing about
         # whose shares are involved.
-        search_text = f"{name} {subject_name}"
+        search_text = searchable(name, subject_name)
 
         if best:
             # Same agreement, new roster: parties join and leave, and the node

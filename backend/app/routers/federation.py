@@ -47,6 +47,7 @@ from app.database import db
 from app.db.anchors import label_or_entity
 from app.entity_resolution import resolve_entity_id
 from app.models.federation import PeerCreate
+from app.searchable import searchable
 from app.scraper.mapper import coherent_ownership_type, normalize_entity_name
 from app.routers.persons import deduplicate_high_confidence
 from app import federation_keys, same_person
@@ -339,7 +340,7 @@ def _upsert_entity(session, ref: dict, source_id: str, credibility: int = 60) ->
         "country:$country, wikidata_id:$wd, sec_cik:$cik, lei_id:$lei, "
         "companies_house_id:$ch, register_id:$rid, source_id:$sid, "
         "is_nominee:false, name_credibility:$namecred, created_at:$created_at})",
-        id=eid, name=name, nn=nn, stext=name, type=ref.get("type") or "company",
+        id=eid, name=name, nn=nn, stext=searchable(name), type=ref.get("type") or "company",
         created_at=datetime.now(timezone.utc).isoformat(),
         country=ref.get("country"), wd=ref.get("wikidata_id"), cik=ref.get("sec_cik"),
         lei=ref.get("lei_id"), ch=ref.get("companies_house_id"),
@@ -368,7 +369,7 @@ def _upsert_person(session, ref: dict, source_id: str) -> str | None:
         "search_text:$stext, "
         "wikidata_id:$wd, sec_cik:$cik, birth_date:$bd, birth_place:$bp, "
         "nationalities:$nats, source_id:$sid, aliases:[], created_at:$created_at})",
-        id=pid, full=full, stext=full, first=ref.get("first_name"), last=ref.get("last_name"),
+        id=pid, full=full, stext=searchable(full), first=ref.get("first_name"), last=ref.get("last_name"),
         created_at=datetime.now(timezone.utc).isoformat(),
         wd=ref.get("wikidata_id"), cik=ref.get("sec_cik"), bd=ref.get("birth_date"),
         bp=ref.get("birth_place"), sid=source_id,

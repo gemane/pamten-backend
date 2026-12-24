@@ -206,6 +206,7 @@ def _join_filer(lei: str, props: dict, extra: list[str], by_name: bool = True) -
     from app.scraper.legal_identity import JOIN, filer_facts, same_legal_entity
     from app.scraper.maintenance import _sec_lei_check_enabled
     from app.scraper.mapper import normalize_entity_name
+    from app.searchable import searchable
     if not _sec_lei_check_enabled():
         return None
     keys = {normalize_entity_name(n) for n in [props.get("name"), *(props.get("other_names") or [])] if n} - {""} \
@@ -233,12 +234,12 @@ def _join_filer(lei: str, props: dict, extra: list[str], by_name: bool = True) -
         fill = {k: v for k, v in props.items() if k not in _JOIN_KEEPS and v is not None}
         others = list(dict.fromkeys([*(node.get("other_names") or []), props.get("name"),
                                      *(props.get("other_names") or [])]))
-        search = " ".join([node.get("search_text") or ""] + [n for n in others if n and n not in (node.get("search_text") or "")])
+        search = searchable(node.get("search_text"), *(n for n in others if n and n not in (node.get("search_text") or "")))
         sets = ", ".join(f"e.{k} = COALESCE(e.{k}, ${k})" for k in sorted(fill))
         run_command(f"MATCH (e:Entity {{id: $id}}) SET {sets + ', ' if sets else ''}"
                     "e.lei_id = $lei, e.lei_source = $why, e.other_names = $others, e.search_text = $search",
                     {**fill, "id": node_id, "lei": lei, "why": why, "others": [n for n in others if n],
-                     "search": search.strip()})
+                     "search": search})
         log.info("GLEIF %s joined to the filer %s (CIK %s): %s", lei, node_id, node["sec_cik"], why)
         # the filer now carries an LEI: `sec:` becomes `lei:`, so the GLEIF
         # importers, which address the record by `lei:{LEI}`, find it
