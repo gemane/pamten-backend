@@ -464,6 +464,25 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
 
 ## People
 
+- [ ] **A rule about who is the same person is asked at every door, or the first door
+      decides.** "Something besides the name must agree" was written for the duplicate check
+      in July 2026 and sharpened there ever since. The writers were older, ran before it, and
+      took any person of exactly the name: Wikidata's with nothing to stop it, the
+      SEC's unless the CIK differed. The check then met one entry and had nothing to judge —
+      no line in the merge log, no undo — and whether Nelson Peltz was one entry or two hung
+      on the order in which a rebuild wrote Wendy's filing group and Unilever's board. It
+      looked right on dev, where names hardly collide; in the full UK register one SEC filer
+      in nine has a namesake. The user had to ask why the rule was not used here (findings
+      item 276). So: when a fix sharpens a decision, list every place that takes the same
+      decision, and give them one function; a name-based lookup belongs in none of them
+      (`tests/test_same_person.py` reads the source for it). And let the place that can log
+      and undo do the joining: a writer that joins leaves neither trace nor way back.
+- [ ] **Before a rule is applied everywhere, count what it would undo.** The check left two
+      entries of letter for letter the same name to a human, against father and son. Taken
+      over unchanged, 31 people the writers had joined — Elon Musk, Sergey Brin — would have
+      stood twice after every rebuild. The signs that tell father and son apart (a mark, a
+      number, a birth date, a death before the other's filing, one statement naming both) do
+      the guarding now, and the pair without any is joined (findings item 276).
 - [ ] **A new register of people brings namesakes no existing fact can join — say where
       they wait.** Companies House officers (2026-11-24) carry a birth month and no SEC
       number, EDGAR insiders the reverse: the same director at a listed company and at the

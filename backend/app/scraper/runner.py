@@ -32,7 +32,7 @@ from app.scraper.sources import KNOWN_SOURCES
 from app.scraper.mapper import infer_entity_type, parse_full_name, normalize_entity_name, is_nominee_name, normalize_cik, strip_edgar_tag
 from app.scraper.sources import get_source_enabled
 from app.scraper.graph_writer import (
-    _record_touched, _record_touched_entity, _with_autodedup,
+    _record_touched, _record_touched_entity, _with_autodedup, join_written_persons,
     mark_source_lost,
     set_scrape_target,
     # The shared write layer lives in graph_writer; these are the names this
@@ -530,34 +530,26 @@ def _upsert_person(
     # as a blank scalar is (196 dev persons carried `[]` on 2026-10-25).
     nationalities = merge_nationalities(nationalities, nationality)
     with db.get_session() as session:
-        # Sequential indexed lookups (wikidata_id then full_name) — an OR across
-        # them full-scans the Person type, which matters once UK PSC loads
-        # millions of persons.
+        # By the item, and by nothing else: Wikidata always states one. Until
+        # 2026-12-23 a person of exactly the name was taken next, with nothing to
+        # stop it — another item, a CIK, another company. An SEC filer of that
+        # name is joined by the duplicate check after the scrape, where a company
+        # both are tied to says so (`app.same_person`, findings item 276).
         rec = None
         if wikidata_id:
             rec = session.run(
                 "MATCH (p:Person) WHERE p.wikidata_id = $wid RETURN p.id AS id LIMIT 1",
                 wid=wikidata_id,
             ).single()
-        if not rec:
-            rec = session.run(
-                "MATCH (p:Person) WHERE p.full_name = $name RETURN p.id AS id LIMIT 1",
-                name=full_name,
-            ).single()
         if rec:
             # Backfill detail for a person first seen from a source that lacked it
-            # (e.g. created as a bare founder name, later enriched on re-scrape).
-            # Only fill blanks — never overwrite what's already there. The item
-            # id is one of them: a person the SEC wrote first from a Form 4
-            # (registers before knowledge bases, findings item 60) took
-            # Wikidata's aliases and never its QID — 22 of them in the
-            # 2026-11-06 rebuild, Sergey Brin and Sundar Pichai among them
-            # (findings item 67).
+            # (a node the check joined with the SEC's, a birthplace the item had
+            # not on the last scrape). Only fill blanks — never overwrite what's
+            # already there.
             session.run(
                 """
                 MATCH (p:Person {id: $id})
                 SET p.birth_date   = COALESCE(p.birth_date, $bdate),
-                    p.wikidata_id  = COALESCE(p.wikidata_id, $wid),
                     p.death_date   = COALESCE(p.death_date, $ddate),
                     // The country belongs to the place it qualifies: filled
                     // only beside the same place (a place another source
@@ -581,7 +573,7 @@ def _upsert_person(
                     // had one (954, 2026-10-25); only the person scrape did.
                     p.last_scraped_at = $now
                 """,
-                id=rec["id"], wid=wikidata_id, bdate=birth_date, ddate=death_date, bplace=birth_place,
+                id=rec["id"], bdate=birth_date, ddate=death_date, bplace=birth_place,
                 bcountry=birth_country if birth_place else None,
                 now=_now_iso(), image=image_url, wikipedia=wikipedia_url, desc=description or None,
                 search_text=_person_search_text(full_name, aliases),
@@ -1296,6 +1288,8 @@ def run_scrape_all(query: str, depth: int = 2, country: str | None = None) -> di
     # registers run before the knowledge bases (item 60), so the SEC part met
     # none of Wikidata's officers on its own run.
     sec = results.get("sec_edgar")
+    if runner_sec.seat_rerun_target(sec):
+        join_written_persons()      # an officer both sources wrote has been asked, as one of the two
     filer_id = runner_sec.seat_rerun_target(sec)
     if filer_id:
         started = time.monotonic()

@@ -13,6 +13,7 @@ import unicodedata
 import uuid
 from datetime import datetime, timezone
 
+from app import same_person
 from app.roles import canonical_role, combined_start, end_seats_at_death
 from app.co_filers import encode as co_filers_text
 from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, record_claim
@@ -2088,13 +2089,16 @@ def is_registered_fund(submissions: dict | None) -> bool:
     return any(f in FUND_FORMS for f in forms)
 
 
-def _table_holder_node(name: str, source_id: str, entity_only: bool) -> tuple[str, str] | None:
+def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: str) -> tuple[str, str] | None:
     """The node a table's holder name stands for — strictly, since a proxy
     names holders loosely ("MUFG" is not "Morgan Stanley MUFG Securities Co.,
     Ltd.", which a fuzzy resolver picked): one Entity of exactly that name or
     name key, else (a name with no legal form) one Person of exactly that
-    name, else an EDGAR registrant of exactly that name, written by its CIK.
-    None when none, or more than one, is found.
+    name whom the graph ties to the issuer ``owned_id`` — a seat, a holding, a
+    filing group's member (`same_person.named_at`; until 2026-12-23 the only
+    bearer of the name anywhere, findings item 276: in the UK register that is
+    a stranger) — else an EDGAR registrant of exactly that name, written by its
+    CIK. None when none, or more than one, is found.
 
     The one Entity found may be a node somebody wrote by its name alone — a
     13D group's member whose cover gives no CIK, an Exhibit 21 row. It is then
@@ -2129,7 +2133,8 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool) -> tuple[st
     if not has_entity_suffix(name):
         if entity_only:
             return None
-        people = run_query("MATCH (p:Person) WHERE p.full_name = $n RETURN DISTINCT p.id AS id LIMIT 3", {"n": name}) or []
+        with db.get_session() as session:
+            people = same_person.named_at(session, name, owned_id)
         return (people[0]["id"], "Person") if len(people) == 1 else None
     # the bulk name list when there is one, else the live index (item 135)
     match = sec_lookup._exact_name_registrant(name)
@@ -2647,7 +2652,8 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             _pin_to_statement(r, names_of, holders, people)
             continue
         with sec_client.collect_lost_requests() as lost:
-            node = next((n for n in (_table_holder_node(x, source_id, r.get("group")) for x in r["names"]) if n), None)
+            node = next((n for n in (_table_holder_node(x, source_id, r.get("group"), owned_id)
+                                     for x in r["names"]) if n), None)
         if node is None and lost:
             # Wu-Wallace Family Trust on Figma, SailingStone on Compass Minerals
             # (rebuild 2026-11-24): the name search timed out, the holder was

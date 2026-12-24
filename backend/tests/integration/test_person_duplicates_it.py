@@ -74,8 +74,10 @@ def test_duplicate_scan_confidence(it_db):
     it_db.run_command("CREATE (:Person {id:'k1b', full_name:'Timothy D Cook', sec_cik:'0001214156', wikidata_id:'Q7'})")
     it_db.run_command("CREATE (:Person {id:'k2b', full_name:'Tim Cook', sec_cik:'0001214156'})")
 
-    # (L) IDENTICAL name + same company, no birth date, no CIK → MEDIUM.
-    # This is the father/son trap: cannot tell one person from two relatives.
+    # (L) IDENTICAL name + same company, no birth date, no CIK → HIGH since
+    # 2026-12-23 (findings item 276): two sources' entries of one person look
+    # so — Elon Musk's did. What still says "a father and his son" is asked in
+    # tests/integration/test_one_person_rule_it.py.
     it_db.run_command("CREATE (:Person {id:'l1', full_name:'John Q Public', first_name:'John', last_name:'Public'})")
     it_db.run_command("CREATE (:Person {id:'l2', full_name:'John Q Public', first_name:'John', last_name:'Public'})")
     it_db.run_command("CREATE (:Entity {id:'acme', name:'Acme Corp', type:'company'})")
@@ -124,8 +126,7 @@ def test_duplicate_scan_confidence(it_db):
     assert kg["suggested_keep_id"] == "k1b"                               # the Wikidata node
 
     lg = by_members[frozenset(["l1", "l2"])]                              # identical name + company
-    assert lg["confidence"] == "medium", "father/son: identical name is not enough to merge"
-    assert "relative" in lg["reason"]
+    assert lg["confidence"] == "high" and "relative" not in lg["reason"]
 
     mg = by_members[frozenset(["m1", "m2"])]                              # punctuation-only + company
     assert mg["confidence"] == "high", "C. and C are the same — formatting merges"

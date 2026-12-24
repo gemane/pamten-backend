@@ -21,8 +21,18 @@ def _read(it_db, pid):
     return row
 
 
-def _write(*forms, source=SEC, cik=CIK):
-    return [_upsert_person_by_name(name, source_id=source, sec_cik=cik, name_basis=basis) for name, basis in forms][-1]
+def _write(*forms, source=SEC, cik=CIK, company=None):
+    return [_upsert_person_by_name(name, source_id=source, sec_cik=cik, name_basis=basis, company_id=company)
+            for name, basis in forms][-1]
+
+
+def _at_a_company(it_db, name, basis=None):
+    """The SEC's entry for a name without a number, with the seat its form states."""
+    from app.scraper.sec_writer import _upsert_role_sec
+    it_db.run_command("CREATE (:Entity {id: 'pbr', name: 'PETROBRAS', type: 'company'})")
+    pid = _write((name, basis), cik=None, company="pbr")
+    _upsert_role_sec(pid, "pbr", "Director", SEC)
+    return pid
 
 
 MAIA = [("Maia Rachel de Oliveira", "record"), ("Rachel de Oliveira Maia", "document")]
@@ -66,10 +76,11 @@ def test_the_same_name_on_better_grounds_raises_the_basis_only(it_db):
 
 
 def test_a_person_found_by_the_very_name_gets_its_better_grounds(it_db):
-    # found by name (no CIK on the node yet), the CIK stamped: the grounds follow, so a later
-    # form's turn of the record does not take the name back
-    _upsert_person_by_name("Rachel de Oliveira Maia", source_id=SEC, name_basis="record")
-    pid = _write(("Rachel de Oliveira Maia", "document"), ("Maia Rachel de Oliveira", "record"))
+    # met at the company by the name (no CIK on the node yet), the CIK stamped: the grounds follow,
+    # so a later form's turn of the record does not take the name back
+    _at_a_company(it_db, "Rachel de Oliveira Maia", "record")
+    pid = _write(("Rachel de Oliveira Maia", "document"), ("Maia Rachel de Oliveira", "record"), company="pbr")
+    assert it_db.run_sql("SELECT count(*) AS n FROM Person")[0]["n"] == 1
     row = _read(it_db, pid)
     assert (row["name"], row["basis"]) == ("Rachel de Oliveira Maia", "document")
 
@@ -91,8 +102,8 @@ def test_another_registers_person_keeps_the_registers_name(it_db):
 
 def test_a_two_word_name_met_in_the_other_order_is_left(it_db):
     # no hard id says the two are one name's two orders: matched as before, not renamed
-    first = _upsert_person_by_name("Brin Sergey", source_id=SEC)
-    again = _upsert_person_by_name("Sergey Brin", source_id=SEC, name_basis="document")
+    first = _at_a_company(it_db, "Brin Sergey")
+    again = _write(("Sergey Brin", "document"), cik=None, company="pbr")
     assert again == first and _read(it_db, first)["name"] == "Brin Sergey"
 
 

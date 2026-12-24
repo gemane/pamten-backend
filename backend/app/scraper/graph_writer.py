@@ -23,7 +23,7 @@ from app.entity_resolution import resolve_entity_id
 from app.scraper.owns_merge import SINCE_FIELDS, combine_since
 from app.scraper.edge_schema import OWNS_PROPS, edge_create_clause, owns_props
 from app.node_ids import key_on_learning, mint_node_id
-from app import addresses
+from app import addresses, same_person
 from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, name_key, normalize_cik, normalize_entity_name,
                                 parse_full_name)
 import logging
@@ -48,6 +48,8 @@ _edge_entities: contextvars.ContextVar = contextvars.ContextVar("edge_entities",
 # stamp its on-demand freshness — distinct from the touched-sets (which hold every node
 # the scrape brushed). Holds {"id", "depth"} or None.
 _scrape_target: contextvars.ContextVar = contextvars.ContextVar("scrape_target", default=None)
+# Persons joined before the scope ended (`join_written_persons`), for its summary
+_joined_early: contextvars.ContextVar = contextvars.ContextVar("joined_early", default=0)
 # The sources that RAISED inside the scope and so wrote nothing — a knowledge base
 # whose label search timed out, a register whose API was down. Holds a set while a
 # scope is open, None outside one. Any entry makes the stamped scrape incomplete,
@@ -155,7 +157,31 @@ def _record_edge_parties(*ids: str | None) -> None:
         bucket.update(i for i in ids if i)
 
 
-def _run_scoped_autodedup(touched_persons: list, touched_entities: list) -> dict:
+def join_written_persons() -> int:
+    """The duplicate check over the persons the active scrape has written so
+    far, before its last sources are through; returns how many it joined.
+
+    Each source writes its own entry for a person, and the check joins them at
+    the end of the scrape (`app.same_person`). The SEC's seat-holders pass runs
+    before that end, for the officers a knowledge base added: without this,
+    Elon Musk's Wikidata entry is a seat holder at Tesla nobody has asked about
+    — no holding on it — and EDGAR is asked for the Form 4s it has just given
+    (findings item 276). No-op outside a scrape, or with the dedup switched off."""
+    bucket = _touched_persons.get()
+    if not bucket or not settings.SCRAPER_AUTODEDUP_ENABLED:
+        return 0
+    try:
+        from app.routers.persons import deduplicate_high_confidence
+        done = deduplicate_high_confidence(apply=True, seed_ids=list(bucket))
+    except Exception as exc:  # noqa: BLE001 - never fail a scrape on dedup; the end of it tries again
+        log.error("Joining the persons written so far failed: %s", exc)
+        return 0
+    bucket.update(m["keep_id"] for m in done["merged"])         # the end of the scrape looks at the survivors
+    _joined_early.set(_joined_early.get() + done["merged_count"])
+    return done["merged_count"]
+
+
+def _run_scoped_autodedup(touched_persons: list, touched_entities: list, joined_early: int = 0) -> dict:
     """Scoped, high-confidence auto-merge over the ids a scrape touched — persons
     (SEC 'Page Lawrence' ↔ Wikidata 'Larry Page') and entities (the same company
     under different ids/sources, e.g. two GLEIF LEIs at one registered address).
@@ -167,7 +193,7 @@ def _run_scoped_autodedup(touched_persons: list, touched_entities: list) -> dict
     try:
         from app.routers.persons import deduplicate_high_confidence
         dd = deduplicate_high_confidence(apply=True, seed_ids=touched_persons)
-        out["deduplication"] = {"merged_count": dd["merged_count"], "review_count": dd["review_count"]}
+        out["deduplication"] = {"merged_count": dd["merged_count"] + joined_early, "review_count": dd["review_count"]}
     except Exception as exc:  # noqa: BLE001 - never fail a scrape on dedup
         log.error("Auto-dedup (persons) after scrape failed: %s", exc)
         out["deduplication"] = {"status": "error", "detail": str(exc)}
@@ -273,6 +299,7 @@ def _with_autodedup(fn):
         edtoken = _edge_entities.set(set())
         ttoken = _scrape_target.set(None)
         ltoken = _lost_sources.set(set())
+        jtoken = _joined_early.set(0)
         target = None
         try:
             result = fn(*args, **kwargs)
@@ -281,12 +308,14 @@ def _with_autodedup(fn):
             edge_e = list(_edge_entities.get() or [])
             target = _scrape_target.get()
             lost = sorted(_lost_sources.get() or ())
+            joined = _joined_early.get()
         finally:
             _touched_persons.reset(ptoken)
             _touched_entities.reset(etoken)
             _edge_entities.reset(edtoken)
             _scrape_target.reset(ttoken)
             _lost_sources.reset(ltoken)
+            _joined_early.reset(jtoken)
         if target:
             # a source that raised wrote nothing: the scrape is incomplete however
             # complete the others were (findings item 54, `mark_source_lost`)
@@ -296,7 +325,7 @@ def _with_autodedup(fn):
         if isinstance(result, dict):
             if lost:
                 result["lost_sources"] = lost
-            result.update(_run_scoped_autodedup(touched_p, touched_e))
+            result.update(_run_scoped_autodedup(touched_p, touched_e, joined))
             result.update(_end_dissolved_after_scrape(touched_e + edge_e))
             # After the dedup, not before: a merge can fold the target into a
             # survivor, and geocoding the id that no longer exists would write
@@ -1318,9 +1347,11 @@ def _take_register_name(session, entity_id: str, name: str, credibility: int) ->
 
 
 def _upsert_person_by_name(full_name: str, source_id: str | None = None,
-                           sec_cik: str | None = None, name_basis: str | None = None) -> str:
+                           sec_cik: str | None = None, name_basis: str | None = None,
+                           company_id: str | None = None) -> str:
     """
-    Find or create a Person node matched by SEC CIK, then full_name.
+    The Person a source names at ``company_id``: found by the SEC CIK, else the
+    entry this source has already written there, else a new one.
 
     ``sec_cik`` is the SEC-assigned Central Index Key of a filer — one per
     person, stable across every Form 3/4/13D/G they file however their name is
@@ -1328,20 +1359,21 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
     "Timothy D Cook" and "Cook Timothy D" to one node, and it is person-unique,
     so it never conflates a father and son who share a name and a company (which
     name matching alone would). Stored fill-if-missing on whichever node wins,
-    so a name-matched node gains the CIK for next time.
+    so a node met again without one gains the CIK for next time.
 
-    SEC EDGAR investor filings use LAST FIRST word order, while Form 3/4
-    executive filings use FIRST LAST order; the reversed two-word form is tried
-    before creating a new node.
+    ``company_id`` is the company the statement is about. A name finds a person
+    only there, and only this source's own entry (`same_person.own_entry`, which
+    also tries EDGAR's LAST FIRST order): a namesake anywhere else in the graph
+    may be anybody, and whether he is this person is the duplicate check's to
+    say, after the scrape and with a line in the merge log. Until 2026-12-23
+    any person of exactly the name was taken, whatever the company (findings
+    item 276). Without a company nobody is found by the name.
 
     ``name_basis`` says how the caller got the name (`sec_13dg_text.NAME_*`);
     a person found by their CIK keeps the best-grounded name of all the
     filings read, whichever came first (`_keep_best_name`, findings item 238).
     """
     sec_cik = normalize_cik(sec_cik)           # the 10-digit form, as every CIK is stored and looked up
-    parts = full_name.strip().split()
-    reversed_name = f"{parts[1]} {parts[0]}" if len(parts) == 2 else None
-
     first_name, last_name = parse_full_name(full_name)
     with db.get_session() as session:
         # 0. Hard id: the SEC CIK. A filer is the same person across every
@@ -1354,27 +1386,14 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
                 _keep_best_name(session, rec["id"], full_name, name_basis)
                 return _record_touched(rec["id"])
 
-        # 1. Exact name — but a CONFLICTING CIK means a different person (a
-        #    father and son share a name; their CIKs differ), so skip a
-        #    name match whose node already has a different CIK. Stamp the CIK
-        #    when the matched node had none.
-        rec = session.run(
-            "MATCH (p:Person {full_name: $name}) RETURN p.id AS id, p.sec_cik AS cik LIMIT 1",
-            name=full_name,
-        ).single()
-        if rec and not _cik_conflict(rec.get("cik"), sec_cik):
-            _keep_best_name(session, rec["id"], full_name, name_basis)     # the same name: its basis only
-            return _record_touched(_stamp_person_cik(session, rec["id"], sec_cik))
-
-        # 2. Reversed two-word form — catches "Brin Sergey" when "Sergey Brin"
-        #    already exists (or vice-versa), same CIK-conflict guard.
-        if reversed_name:
-            rec = session.run(
-                "MATCH (p:Person {full_name: $name}) RETURN p.id AS id, p.sec_cik AS cik LIMIT 1",
-                name=reversed_name,
-            ).single()
-            if rec and not _cik_conflict(rec.get("cik"), sec_cik):
-                return _record_touched(_stamp_person_cik(session, rec["id"], sec_cik))
+        # 1. What this source has already written under the name at this company.
+        #    Stamp the CIK when that entry had none.
+        own = same_person.own_entry(session, full_name, source_id=source_id, company_id=company_id,
+                                    sec_cik=sec_cik)
+        if own:
+            if (own["full_name"] or "").casefold() == full_name.strip().casefold():
+                _keep_best_name(session, own["id"], full_name, name_basis)     # the same name: its basis only
+            return _record_touched(_stamp_person_cik(session, own["id"], sec_cik))
 
         person_id = mint_node_id(sec_cik=sec_cik)                # `sec:{cik}`, a uuid without one
         session.run(
@@ -1451,15 +1470,9 @@ def _keep_best_name(session, person_id: str, name: str, basis: str | None) -> No
         log.info("Person %s: %r is now %r (%s; findings item 238)", person_id, stored, best, best_basis)
 
 
-def _cik_conflict(existing: str | None, incoming: str | None) -> bool:
-    """True when both CIKs are present and differ — a same-name node that is a
-    DIFFERENT filer (a father/son), which a name match must not fold together."""
-    return bool(existing and incoming and existing != incoming)
-
-
 def _stamp_person_cik(session, person_id: str, sec_cik: str | None) -> str:
-    """A person matched by name: stamp when they were last written from a
-    source, and fill their SEC CIK when they had none yet — COALESCE, so a
+    """A person met again without their number: stamp when they were last written
+    from a source, and fill their SEC CIK when they had none yet — COALESCE, so a
     CIK already recorded is never overwritten. Returns the person's id, the
     keyed one when a uuid-keyed person just learned their CIK."""
     session.run("MATCH (p:Person {id: $id}) SET p.sec_cik = COALESCE(p.sec_cik, $cik), "

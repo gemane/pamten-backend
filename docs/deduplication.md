@@ -10,6 +10,7 @@ How Owlgraph finds and resolves duplicates. Three kinds, each with its own signa
 
 - [Person deduplication](#person-deduplication)
   - [Why duplicates happen](#why-duplicates-happen)
+  - [One rule, two doors](#one-rule-two-doors)
   - [The scan — `GET /persons/duplicates`](#the-scan--get-personsduplicates)
     - [Signal 1 — name/alias token set (primary)](#signal-1--namealias-token-set-primary)
     - [Signal 2 — birth date + place](#signal-2--birth-date--place)
@@ -104,12 +105,58 @@ Different sources name the same person differently, and none of them agree:
 | SEC EDGAR (Form 3/4) | `Page Lawrence` (last-first) | `Gates William H Iii` |
 | BODS / manual | `Lawrence Page` | `William H. Gates III` |
 
-- Because the scrapers upsert people by `wikidata_id` **or** exact `full_name`, these
-  land as separate nodes.
+- Each source writes an entry of its own and knows a person by a number only
+  ([below](#one-rule-two-doors)), so these land as separate nodes.
 - External-id reconciliation (the trick that works for *entities* via LEI/CIK/QID)
   doesn't save us here: most SEC-only filers have no shared identifier.
 - So person identity has to be resolved on the **names themselves** — and **every scrape
   recreates the duplicates**, which is why auto-merge runs as part of scraping (below).
+
+## One rule, two doors
+
+`app/same_person.py`, findings item 276: something besides the name must agree before two
+entries are one person. The user, 2026-12-23: "I expect the use of the same helper for all
+person merges."
+
+**A writer** finds a person
+
+1. by the number a register gave them — the SEC's CIK, Wikidata's item; else
+2. as the entry **its own source** has already written under this name (or alias) **at this
+   company** (`own_entry`): the same statement read again, another form of the same filer. A
+   line of that source to the company counts, a place in a filing group that holds it, and
+   the source's claim where a merge left the line to the other source.
+
+Anybody else of the name is left alone, and the writer makes a new entry. Every person
+writer is told the company (`company_id`); without one it finds nobody by the name.
+
+| Place | What it may take |
+|---|---|
+| The SEC's writers (`_upsert_person_by_name`: 13D/G filers and group members, seats, Form D), OpenCorporates | 1, then 2 |
+| A former seat to close (`runner_sec._find_person`) | 1, then 2 |
+| Wikidata (`runner._upsert_person`) | the item, nothing else |
+| A row of an ownership table (`_table_holder_node`) | the one person of the name whom any source ties to the issuer; it creates nobody |
+| Another server's snapshot (`federation`, switched off) | a number, else what the same server brought before |
+
+Where father and son both fit a statement without a number, the entry without a number is
+taken, and made when there is none: it stays that one on the next run.
+
+**The duplicate check** joins two entries. It runs after every scrape (and between the
+sources of a run-all, before EDGAR is asked about the officers a later source wrote), writes
+a line in the merge log and can be undone. Everything below describes it.
+
+Why: until 2026-12-23 each writer took any person of exactly the name, whatever the company.
+Only another CIK stopped the SEC's writer, and nothing stopped Wikidata's.
+
+- The check never saw what they had joined: one entry, no line in the log, no undo. On dev 33
+  persons with SEC and Wikidata lines had been joined so, 31 of them with a company in common.
+- Who was one and who was two depended on the order of writing. Nelson Peltz of Trian's group
+  at Wendy's and Nelson Peltz on Unilever's board were one entry until a rebuild wrote the
+  filing groups before the UK's officers.
+- 214 of dev's 1,947 SEC persons (11 %) have a namesake of exactly their name among the
+  13,975,329 individuals of the full UK register. Of 28 Wikidata persons with a birth month
+  and a namesake there, 21 have none born in that month: the namesake is somebody else.
+
+`tests/test_same_person.py` fails on a query that finds a Person by the name anywhere else.
 
 ## The scan — `GET /persons/duplicates`
 
@@ -167,18 +214,37 @@ The **shared-company requirement is the gate**: without it, everyone named "Smit
 match. With it, siblings like **Elon/Kimbal Musk** are *not* flagged (different given
 names, incompatible), while variants of one person are.
 
+### What two entries have in common
+
+A shared company is a holding, a seat, or — from a 13D filing group the person is a party of
+(`same_person.Ties`) — the company the group holds, and the group's other parties:
+
+- Paul S. Levy of JLL's group and Paul S. Levy on the board of the same Builders FirstSource;
+- James Healy on Vera Therapeutics and on Jade Biosciences, each time beside the same
+  Sofinnova funds.
+
+313 of dev's 332 group members have no other line, so the check took them for people without
+any company (findings item 276). Signal 3 leaves the groups out: a family's 13D is full of one
+surname at one company.
+
 ### Confidence
 
 `_emit` ranks each group:
 
 | Confidence | When |
 |---|---|
-| `high` | name/alias-token match **and** (a shared company **or** a shared birth date — see *The birth date* below) |
+| `high` | name/alias-token match **and** (a shared company, see *What two entries have in common*, **or** a shared birth date, see *The birth date* below) — two entries with letter for letter the same name included, since 2026-12-23 |
 | `medium` | distinctive (3+ token) name match, **or** a surname+company variant, **or** namesakes whose companies belong to one group (below) |
 | `low` | common 2-token name match, no corroboration |
 | + `likely_distinct` | conflicting birth dates on an otherwise-matching group ⇒ probably different people (Keith vs Rupert Murdoch) — never auto-merged; the members inside it whose dates agree are still judged as a group of their own |
-| + `likely_distinct`, definitive | two different **SEC CIKs**, two different **Wikidata items**, or two different **generational marks** ("…, Sr." against "…, Jr.", II against III; "Junior" / "Senior" and the UK register's "Jnr" / "Snr" count as Jr. / Sr., findings item 147 — read across a member's name *and* aliases, `app.generations`) ⇒ two people however alike the names — never auto-merged. The marks rule came from Berkshire's 2022 director "Thomas S. Murphy, Jr.", folded into his father (dead since 2022) when the son's "Thomas Murphy" alias matched and the shared company corroborated it (2026-10-25) |
+| + `likely_distinct`, definitive | two different **SEC CIKs**, two different **Wikidata items**, or two different **generational marks** ("…, Sr." against "…, Jr.", II against III; "Junior" / "Senior" and the UK register's "Jnr" / "Snr" count as Jr. / Sr., findings item 147 — read across a member's name *and* aliases, `app.generations`) ⇒ two people however alike the names — never auto-merged. So are two parties **one statement** of a filing group names (`Ties.named_together`): a family's 13D lists father and son; one party spelt otherwise in a later statement was last named before the new spelling appeared. The marks rule came from Berkshire's 2022 director "Thomas S. Murphy, Jr.", folded into his father (dead since 2022) when the son's "Thomas Murphy" alias matched and the shared company corroborated it (2026-10-25) |
 | capped at `medium` | a mark on one name and none on the other ("Thomas S Murphy Jr" / "Thomas Murphy"): a doubt, not a verdict — a father is rarely written "Sr." — so it waits for a human unless a birth date settles it. The same mark on both sides (SEC's "Gates William H Iii" / the alias "William H. Gates III") merges as before |
+| capped at `medium` (`same_person.doubt`) | one name at one company, no birth date, and a sign of father and son: **one died before a filing of the other** — a seat taken after the death, or any register's statement more than a year later (Wikidata dates an undated seat by the day it was read, so its lines do not count) — or **one register of people lists both** there under two numbers (Companies House gives one director several, so it proves neither) |
+
+Letter for letter the same name used to wait for a human too, on the user's word of
+2026-09-11: father and son look like that. Two sources' entries of one person look like that
+far more often — Elon Musk, Sergey Brin and 29 more on dev, whom the writers had joined by
+the name alone. The user chose to join them (2026-12-23) and to keep the signs above.
 
 #### Namesakes at two companies of one group
 
@@ -201,8 +267,7 @@ subsidiary share only their name. Yoshimitsu Goto at PayPay Corp (SEC) and at SB
 Advisers Limited (Companies House, born 1963-02), both SoftBank's.
 
 Why never a merge: a father and a son sit on two boards of a family group as easily, and
-name + group is weaker than name + company, which already waits for a human when the
-names are identical.
+name + group is weaker than name + company: the two are not even at one company together.
 
 - On dev four of the twelve bare-namesake pairs were such (SoftBank, BlackRock twice,
   Sony).
@@ -479,6 +544,10 @@ enrichments: EX-21 and its history, acquisitions, Form D, 13F, a filer's holding
 - `tests/scraper/test_scrape_scope.py` checks that every `run_*` entry point carries the
   decorator and no helper does (it had drifted onto two helpers, #210 and #349, leaving
   the standalone SEC scrape and EX-21 run unscoped until 2026-10-28).
+
+- A run-all joins once before that, when a source after the SEC's wrote officers without a
+  holding (`graph_writer.join_written_persons`): the SEC's seat-holders pass would ask EDGAR
+  for the Form 4s of a person whose other entry has just been written from them.
 
 ### Scoped after scraping
 
@@ -819,7 +888,9 @@ two seats, so a Form 3 three days after Wikidata's day opened a second "Director
 
 `maintenance._carry_seat`: a seat of the removed node folds into the survivor's seat for
 the same position over a touching period, keeps the earlier start, takes an end the
-carried spell states, and the more credible asserter's label and citation.
+carried spell states, and the more credible asserter's label and citation — the citation
+also where both use the same word. Until 2026-12-23 a seat of the kept Wikidata entry went on
+citing Wikidata with the SEC's Form 4 folded into it (findings item 276).
 
 Why: matched by label, the post-scrape auto-dedup's person merge put "Board Member"
 beside "Director" on every board it merged (12 pairs on dev, 2026-10-25).

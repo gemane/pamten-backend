@@ -56,7 +56,7 @@ def test_a_failure_never_fails_the_scrape():
 
 def test_the_outermost_scope_applies_it_after_the_dedup(monkeypatch):
     order = []
-    monkeypatch.setattr(graph_writer, "_run_scoped_autodedup", lambda p, e: order.append("dedup") or {})
+    monkeypatch.setattr(graph_writer, "_run_scoped_autodedup", lambda p, e, *_: order.append("dedup") or {})
     monkeypatch.setattr(graph_writer, "_end_dissolved_after_scrape",
                         lambda e: order.append(("dissolution", sorted(e))) or {"dissolution": {"closed": 1}})
 
@@ -78,7 +78,7 @@ def test_the_outermost_scope_applies_it_after_the_dedup(monkeypatch):
 def test_an_edge_party_reaches_the_rule_but_not_the_dedup(monkeypatch):
     seen = {}
     monkeypatch.setattr(graph_writer, "_run_scoped_autodedup",
-                        lambda p, e: seen.update(dedup=sorted(e)) or {})
+                        lambda p, e, *_: seen.update(dedup=sorted(e)) or {})
     monkeypatch.setattr(graph_writer, "_end_dissolved_after_scrape",
                         lambda e: seen.update(dissolution=sorted(set(e))) or {})
 

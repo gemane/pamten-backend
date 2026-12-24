@@ -1,6 +1,7 @@
 """Person resolution by SEC CIK against a real database: a filer's many name
-spellings collapse to one node, the CIK is stamped on a name-matched node, and
-a distinct filer (distinct CIK) never merges — the father/son-safe key."""
+spellings collapse to one node, the CIK is stamped on the entry the SEC's
+filings already made at the company, and a distinct filer (distinct CIK) never
+merges — the father/son-safe key."""
 import pytest
 
 from app.scraper.graph_writer import _upsert_person_by_name
@@ -16,10 +17,14 @@ def test_same_cik_different_spellings_resolve_to_one_node(it_db):
     assert n == 1
 
 
-def test_cik_is_stamped_on_a_name_matched_node(it_db):
-    first = _upsert_person_by_name("Warren Buffett")                    # no CIK yet
-    again = _upsert_person_by_name("Warren Buffett", sec_cik="0000315090")
-    # matched by name, and re-keyed by the CIK it learned (node_ids.key_on_learning)
+def test_cik_is_stamped_on_the_entry_made_without_one(it_db):
+    from app.scraper.sec_writer import _upsert_role_sec
+    it_db.run_command("CREATE (:Entity {id: 'brk', name: 'BERKSHIRE HATHAWAY INC', type: 'company'})")
+    at = {"source_id": "sec-edgar", "company_id": "brk"}
+    first = _upsert_person_by_name("Warren Buffett", **at)              # no CIK yet
+    _upsert_role_sec(first, "brk", "Director", "sec-edgar")
+    again = _upsert_person_by_name("Warren Buffett", sec_cik="0000315090", **at)
+    # met again at the company, and re-keyed by the CIK it learned (node_ids.key_on_learning)
     assert again == "sec:0000315090" and first != again
     rows = it_db.run_sql("SELECT id, sec_cik FROM Person WHERE full_name = 'Warren Buffett'")
     assert [(r["id"], r["sec_cik"]) for r in rows] == [("sec:0000315090", "0000315090")], \

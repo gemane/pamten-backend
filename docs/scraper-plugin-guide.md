@@ -314,7 +314,7 @@ def run_scrape_mysource(company_name: str, country: str | None = None) -> dict:
         if not name:
             continue
         if is_person_name(name):
-            person_id = _upsert_person_by_name(name)
+            person_id = _upsert_person_by_name(name, source_id=source_id, company_id=target_id)
             # create HAS_ROLE edge...
             scraped.append({"type": "person", "name": name, "role": officer["role"]})
         else:
@@ -500,12 +500,18 @@ Use `is_person_name()` from `mapper.py` to decide:
 
 ```python
 if is_person_name(name):
-    person_id = _upsert_person_by_name(name)
+    person_id = _upsert_person_by_name(name, source_id=source_id, company_id=target_id)
     # → Person node + HAS_ROLE edge
 else:
     entity_id = _upsert_entity_by_name(name=name, entity_type="company")
     # → Entity node
 ```
+
+Always pass the company the source names the person at. A name finds a person only there, and
+only the entry your source wrote before; without it every run writes the person anew. Never
+look a person up by the name yourself — whether two entries are one person is the duplicate
+check's to say, after the scrape
+([deduplication.md](deduplication.md#one-rule-two-doors)).
 
 `is_person_name` returns `True` for 2–4 capitalised words with no digits and
 no legal suffixes. It catches most corporate nominees (`"Computershare Trust Co."`)

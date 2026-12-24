@@ -1,9 +1,9 @@
 from fastapi import APIRouter, HTTPException, Depends, Query
 from app.models.person import PersonCreate, PersonResponse, PersonMergeRequest, KeepSeparateRequest
-from app.generations import generation_marks, marks_conflict
+from app.generations import generation_marks
 from app.auth.dependencies import require_contributor
 from app.database import db
-from app import person_keys, suppressions
+from app import person_keys, same_person, suppressions
 from app.db.arcadedb import run_sql
 from app.merged_ids import record_merge, resolve_current_id
 from app.claims import migrate_claims
@@ -136,6 +136,7 @@ _PERSON_RETURN = (
     "RETURN p.id AS id, p.full_name AS full_name, p.wikidata_id AS wikidata_id, "
     "p.sec_cik AS sec_cik, "
     "p.birth_date AS birth_date, p.birth_place AS birth_place, p.birth_country AS birth_country, "
+    "p.death_date AS death_date, "
     "p.first_name AS first_name, p.last_name AS last_name, p.aliases AS aliases, "
     "p.match_keys AS match_keys"
 )
@@ -145,7 +146,7 @@ def _person_row(r) -> dict:
     return {"id": r.get("id"), "full_name": r.get("full_name"), "wikidata_id": r.get("wikidata_id"),
             "sec_cik": r.get("sec_cik"),
             "birth_date": r.get("birth_date"), "birth_place": r.get("birth_place"),
-            "birth_country": r.get("birth_country"),
+            "birth_country": r.get("birth_country"), "death_date": r.get("death_date"),
             "first_name": r.get("first_name"), "last_name": r.get("last_name"),
             "aliases": r.get("aliases") or [],
             # dedupe-only (app/person_keys.py): read for the scan, never handed out
@@ -242,7 +243,7 @@ def _candidate_persons(session, seed_ids: list[str]) -> list[dict]:
 _FULLTEXT_CANDIDATE_CAP = 50
 
 _FULLTEXT_PERSON_SELECT = (
-    "SELECT id, full_name, wikidata_id, sec_cik, birth_date, birth_place, "
+    "SELECT id, full_name, wikidata_id, sec_cik, birth_date, birth_place, death_date, "
     "first_name, last_name, aliases FROM Person "
     "WHERE search_text CONTAINSTEXT :q AND search_text.toLowerCase() LIKE :pat "
     f"LIMIT {_FULLTEXT_CANDIDATE_CAP}"
@@ -376,7 +377,9 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
         Fink" vs Wikidata's "Larry Fink", both tied to BlackRock
       - sharing a connected company (corroboration for common names)
 
-    Confidence: high = share birth date+place OR a company on a same-name match;
+    Confidence: high = share birth date+place OR a company on a same-name match
+    (or a fellow party of their 13D filing groups, `same_person.Ties`) that no
+    sign of two people speaks against (`same_person.contradiction`, `.doubt`);
     medium = distinctive name match (3+ tokens) OR a surname+company name variant
     OR namesakes whose companies belong to one group (`person_evidence.SAME_GROUP`,
     findings item 231 — a reviewer's hint, never a merge);
@@ -438,31 +441,9 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
 
         groups: list[dict] = []
         seen: set[frozenset] = set()
-        _ent_cache: dict[str, set] = {}
         from app.person_evidence import SAME_GROUP, CompanySide
         side = CompanySide(session)
-
-        if seed_ids is None:
-            # A full scan asks for nearly every person's companies: read them in
-            # one query. One query per person was 1,075 round trips on a graph
-            # of 7,700 people — 17 of the scan's 18 seconds, and the review
-            # list waited that long to open (2026-11-22).
-            for row in session.run(
-                    "MATCH (x:Person)-[]-(e:Entity) RETURN x.id AS pid, collect(DISTINCT e.id) AS ids"):
-                _ent_cache[row.get("pid")] = set(row.get("ids") or [])
-        all_loaded = seed_ids is None
-
-        def _entities(pid: str) -> set:
-            """The companies a person is tied to. A scoped scan asks for the
-            few persons it touches, each once; a full scan has them all."""
-            if pid not in _ent_cache:
-                if all_loaded:
-                    return _ent_cache.setdefault(pid, set())      # tied to no company
-                rec = session.run(
-                    "MATCH (x:Person {id:$id})-[]-(e:Entity) RETURN collect(DISTINCT e.id) AS ids",
-                    id=pid).single()
-                _ent_cache[pid] = set(rec.get("ids") or [])
-            return _ent_cache[pid]
+        ties = same_person.Ties(session, everybody=seed_ids is None)
 
         def _emit(members: list, base_reason: str, variant: bool = False,
                   match_key: tuple | None = None, hard_id: bool = False,
@@ -473,8 +454,13 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
             ids = frozenset(m["id"] for m in members)
             if len(ids) < 2 or ids in seen:
                 return
-            ent = [_entities(m["id"]) for m in members]
-            shared_entity = any(ent[i] & ent[j] for i in range(len(ent)) for j in range(i + 1, len(ent)))
+            ent = [ties.companies(m) for m in members]
+            # What the members have in common: under one name, the parties of
+            # their filing groups count beside the companies (`same_person.Ties`).
+            # For two names of one surname only what each of them holds or runs
+            # does: a family's 13D is full of one surname at one company.
+            common = [ties.direct(m) if variant else ties.all(m) for m in members]
+            shared_entity = any(a & b for a, b in combinations(common, 2))
             # A name-variant guess (different given names) is only worth surfacing
             # when a shared company corroborates it — otherwise it's just two people
             # who happen to share a surname.
@@ -482,25 +468,14 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
                 return
             seen.add(ids)
 
-            # Conflicting SEC CIKs are DEFINITIVE: the SEC assigns one per
-            # filer, so two different CIKs are two different people however
-            # alike the names — the hard father/son backstop that makes the
-            # formatting-variance merges below safe. (A member without a CIK
-            # conflicts with nothing.)
-            present_ciks = [m.get("sec_cik") for m in members if m.get("sec_cik")]
-            # Two Wikidata items are two people the same way (one item per
-            # human), and two different generational marks — "…, Sr." against
-            # "…, Jr." across a member's name and aliases — are a father and
-            # son by name alone (app.generations; Thomas Murphy, 2026-10-25).
-            present_qids = [m.get("wikidata_id") for m in members if m.get("wikidata_id")]
+            # Two numbers of one register, two marks (Sr./Jr.), or one statement
+            # naming both are DEFINITIVE, however alike the names — the hard
+            # father/son backstop that makes the merges below safe. One rule with
+            # the writers' (`app.same_person`, findings item 276).
+            distinct_by = same_person.contradiction(members)
+            if not distinct_by and not hard_id and ties.named_together(members):
+                distinct_by = same_person.NAMED_TOGETHER
             marks = [generation_marks(m.get("full_name"), *(m.get("aliases") or [])) for m in members]
-            distinct_by = None
-            if len(set(present_ciks)) >= 2:
-                distinct_by = "but DIFFERENT SEC CIKs — distinct filers"
-            elif len(set(present_qids)) >= 2:
-                distinct_by = "but DIFFERENT Wikidata items — distinct people"
-            elif any(marks_conflict(a, b) for a, b in combinations(marks, 2)):
-                distinct_by = "but DIFFERENT generational marks (Sr./Jr., II/III) — distinct people"
             if distinct_by:
                 groups.append({
                     "confidence": "low", "likely_distinct": True,
@@ -536,7 +511,7 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
             side_evidence: set = set()
 
             def _linked(i: int, j: int) -> bool:
-                if ent[i] & ent[j]:
+                if common[i] & common[j]:
                     return True
                 # only where it decides: under a rare name the month does already
                 if name_months <= settings.PERSON_RARE_NAME_MONTHS \
@@ -617,21 +592,17 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
                 confidence = "medium" if distinctive else "low"
                 reasons.append("only some of them share a company")
             elif shared_entity:
-                # A shared company corroborates a same-person name variant — EXCEPT
-                # when two members carry the BYTE-IDENTICAL name, which is exactly
-                # how a father and son look (same name, same company) and the SEC
-                # gives no birth date to tell them apart. Formatting variance —
-                # "Monica C. Lozano" / "Monica C Lozano", case, word order — is how
-                # two SOURCES render one person and merges (user decision:
-                # punctuation is formatting, not identity); the conflicting-CIK
-                # blocker above stays the hard father/son backstop.
-                identical = len({m["full_name"] for m in members}) < len(members)
-                if identical:
-                    confidence = "medium"
-                    reasons.append("IDENTICAL name + company, but no birth date/CIK "
-                                   "to rule out a relative")
-                else:
-                    confidence = "high"
+                # One name at one company: one person, unless something says a
+                # father and his son (`same_person.doubt`). Until 2026-12-23 two
+                # entries with letter for letter the same name waited here for a
+                # human, on the user's word of 2026-09-11 — while the writers
+                # joined just such pairs by the name alone, 31 of them on dev,
+                # with no line in the merge log. The writers leave them to this
+                # line now, and the user chose to join them (findings item 276).
+                why_not = same_person.doubt(session, members)
+                confidence = "medium" if why_not else "high"
+                if why_not:
+                    reasons.append(why_not)
             else:
                 confidence = "medium" if distinctive else "low"
                 # Nothing is about these two but the name — unless their

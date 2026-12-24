@@ -85,7 +85,8 @@ A `Peer` records `name`, `base_url`, `credibility_score`, an optional
    no key still imports, but is marked **unverified**.
 3. **Import** (`import_snapshot`) — upsert each node, **reconciled on external id**
    (`wikidata_id` → `sec_cik` → `lei_id` → `companies_house_id`) and falling back
-   to normalized name; write `OWNS` edges. Everything is stamped with a
+   to normalized name — a person to what the same peer brought before, never to a namesake of
+   yours ([deduplication.md](deduplication.md#one-rule-two-doors)); write `OWNS` edges. Everything is stamped with a
    `Peer: <name>` `Source` carrying the peer's `credibility_score` plus
    `verified` / `key_id`.
 4. **Reconcile** — run `deduplicate_high_confidence()` (the same

@@ -32,12 +32,16 @@ def test_an_entity_created_by_name_is_keyed_when_its_cik_arrives(it_db):
     assert _upsert_entity_by_name("WARBURG PINCUS LLC", cik="0001162870", source_id="sec-edgar") == new
 
 
-def test_a_person_matched_by_name_is_keyed_when_their_cik_arrives(it_db):
+def test_a_person_met_again_at_the_company_is_keyed_when_their_cik_arrives(it_db):
     from app.node_ids import is_uuid
     from app.scraper.graph_writer import _upsert_person_by_name
-    old = _upsert_person_by_name("Steven Sarracino", source_id="sec-edgar")
+    from app.scraper.sec_writer import _upsert_role_sec
+    it_db.run_command("CREATE (:Entity {id: 'tpl', name: 'Triple Flag', type: 'company'})")
+    at = {"source_id": "sec-edgar", "company_id": "tpl"}
+    old = _upsert_person_by_name("Steven Sarracino", **at)
+    _upsert_role_sec(old, "tpl", "Director", "sec-edgar")
     assert is_uuid(old)
-    assert _upsert_person_by_name("Steven Sarracino", source_id="sec-edgar", sec_cik="1624037") == "sec:0001624037"
+    assert _upsert_person_by_name("Steven Sarracino", sec_cik="1624037", **at) == "sec:0001624037"
     assert [r["id"] for r in it_db.run_sql("SELECT id FROM Person")] == ["sec:0001624037"]
 
 

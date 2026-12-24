@@ -49,7 +49,7 @@ from app.entity_resolution import resolve_entity_id
 from app.models.federation import PeerCreate
 from app.scraper.mapper import coherent_ownership_type, normalize_entity_name
 from app.routers.persons import deduplicate_high_confidence
-from app import federation_keys
+from app import federation_keys, same_person
 
 router = APIRouter(prefix="/federation", tags=["Federation"])
 log = logging.getLogger(__name__)
@@ -352,13 +352,16 @@ def _upsert_person(session, ref: dict, source_id: str) -> str | None:
     full = (ref.get("full_name") or ref.get("name") or "").strip()
     if not full:
         return None
-    rec = session.run(
-        "MATCH (p:Person) WHERE ($wd IS NOT NULL AND p.wikidata_id=$wd) "
-        "OR ($cik IS NOT NULL AND p.sec_cik=$cik) OR p.full_name=$full "
-        "RETURN p.id AS id LIMIT 1",
-        wd=ref.get("wikidata_id"), cik=ref.get("sec_cik"), full=full).single()
-    if rec:
-        return rec["id"]
+    # by a number, else what this peer brought before — a namesake of ours is the
+    # duplicate check's to judge, which runs after the pull (`app.same_person`)
+    for field in ("wikidata_id", "sec_cik"):
+        rec = session.run(f"MATCH (p:Person) WHERE p.{field} = $v RETURN p.id AS id LIMIT 1",
+                          v=ref[field]).single() if ref.get(field) else None
+        if rec:
+            return rec["id"]
+    known = same_person.peer_entry(session, ref, source_id)
+    if known:
+        return known["id"]
     pid = str(uuid.uuid4())
     session.run(
         "CREATE (p:Person {id:$id, full_name:$full, first_name:$first, last_name:$last, "
