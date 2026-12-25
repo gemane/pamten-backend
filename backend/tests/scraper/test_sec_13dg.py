@@ -67,7 +67,7 @@ class TestStructuredScrapeEndToEnd:
         with patch.object(sec_client, "_get_text",
                           side_effect=_serve(atom, {url: _fixture("13ga_wellington.xml")})), \
              patch.object(sec_filer, "fetch_former_names", return_value=[]), \
-             patch.object(sec_filer, "fetch_filer_name", return_value="WELLINGTON MANAGEMENT GROUP LLP"):
+             patch.object(sec_client, "_submissions", return_value={"name": "WELLINGTON MANAGEMENT GROUP LLP"}):
             res = sec_13dg.fetch_ownership_filings("Nasdaq, Inc.", "1120193")
         assert len(res) == 1
         assert res[0]["investor_name"].lower() == "wellington management group llp"
@@ -462,7 +462,7 @@ class TestFilerIsNotTheFirstBlock:
         with patch.object(sec_client, "_get_text",
                           side_effect=_serve(self.ATOM, {self.URL: _fixture("13ga_berkshire_verisign.xml")})), \
              patch.object(sec_filer, "fetch_former_names", return_value=[]), \
-             patch.object(sec_filer, "fetch_filer_name", return_value=filer_name):
+             patch.object(sec_client, "_submissions", return_value={"name": filer_name}):
             return sec_13dg.fetch_ownership_filings("VeriSign, Inc.", "1014473")
 
     def test_berkshires_13g_is_berkshires_not_buffetts(self):
@@ -960,7 +960,7 @@ def test_a_structured_statement_says_that_it_assumes_its_own_conversion():
     url = "https://www.sec.gov/Archives/edgar/data/2029118/000095017025039546/primary_doc.xml"
     with patch.object(sec_client, "_get_text", side_effect=_serve(atom, {url: _fixture("13g_ngp_inr.xml")})), \
          patch.object(sec_filer, "fetch_former_names", return_value=[]), \
-         patch.object(sec_filer, "fetch_filer_name", return_value="NGP XI US Holdings, L.P."):
+         patch.object(sec_client, "_submissions", return_value={"name": "NGP XI US Holdings, L.P."}):
         res = sec_13dg.fetch_ownership_filings("Infinity Natural Resources, Inc.", "2029118")
     assert len(res) == 1
     assert (res[0]["stake_percent"], res[0]["shares"], res[0]["own_conversion"]) == (38.7, 9631441, True)

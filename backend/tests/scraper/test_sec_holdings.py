@@ -377,7 +377,7 @@ def _old_holdings(filings, cover=None, requested=None, former=()):
     from app.scraper import sec_filer
     with patch("app.scraper.sec_client._get", return_value=_subs(filings)), \
          patch("app.scraper.sec_client._get_text", side_effect=_old_docs(cover, requested)), \
-         patch.object(sec_filer, "fetch_filer_name", return_value="ALTABA INC."), \
+         patch.object(sec_filer, "names_since", return_value=["ALTABA INC."]), \
          patch.object(sec_filer, "fetch_former_names", return_value=list(former)):
         return fetch_filer_holdings(ALTABA)
 
@@ -402,10 +402,25 @@ class TestOldFilings:
         from app.scraper import sec_filer
         with patch("app.scraper.sec_client._get", return_value=_subs([("SC 13G/A", OLD_OUT, "2019-02-14")])), \
              patch("app.scraper.sec_client._get_text", side_effect=_old_docs()), \
-             patch.object(sec_filer, "fetch_filer_name", return_value="Altaba Holdings Hong Kong Limited"), \
+             patch.object(sec_filer, "names_since", return_value=["Altaba Holdings Hong Kong Limited"]), \
              patch.object(sec_filer, "fetch_former_names", return_value=[]):
             rows = fetch_filer_holdings(ALTABA)
         assert [r["stake_percent"] for r in rows] == [9.7]
+
+    def test_the_cover_page_is_the_one_of_the_name_the_filer_had_that_day(self):
+        # Wendy's Co was Triarc Companies: its old covers have no page of today's
+        # name, and were read from the document's first figures — 3.8 % of Encore
+        # Capital for the 4.3 % on Triarc's own (0000930413-07-003699, findings
+        # item 377). Here Altaba's filing, had the company been renamed since.
+        record = {**_subs([("SC 13G/A", OLD_OUT, "2019-02-14")]), "name": "NEW HORIZON CORP", "formerNames": [
+            {"name": "ALTABA HOLDINGS HONG KONG LTD", "to": "2020-06-30T04:00:00.000Z"},
+            {"name": "YAHOO INC", "to": "2017-06-15T04:00:00.000Z"}]}
+        asked = []
+        with patch("app.scraper.sec_client._get", side_effect=lambda url, params=None: asked.append(url) or record), \
+             patch("app.scraper.sec_client._get_text", side_effect=_old_docs()):
+            rows = fetch_filer_holdings(ALTABA)
+        assert [r["stake_percent"] for r in rows] == [9.7]             # its own page, not the first one's 11.0
+        assert len(asked) == 1                                          # one filer record for the whole scan
 
     def test_no_xml_is_asked_for_an_old_filing(self):
         requested: list[str] = []
@@ -451,7 +466,7 @@ class TestOldFilings:
                       ("SC 13G/A", OLD_OUT, "2019-02-14")])
         with patch("app.scraper.sec_client._get", return_value=subs), \
              patch("app.scraper.sec_client._get_text", side_effect=_get_text), \
-             patch.object(sec_filer, "fetch_filer_name", return_value="ALTABA INC."), \
+             patch.object(sec_filer, "names_since", return_value=["ALTABA INC."]), \
              patch.object(sec_filer, "fetch_former_names", return_value=[]):
             rows = fetch_filer_holdings(ALTABA)
         assert [(r["stake_percent"], r["until"], r["read_from"]) for r in rows] == [(11.0, "2025-02-14", "form")]
@@ -682,7 +697,7 @@ class TestFilerSideBloc:
         doc = _fixture("13da_brc_abinbev_2026.xml").replace(
             "<percentOfClass>52.3</percentOfClass>", "<percentOfClass>52.4</percentOfClass>", 1)
         with patch("app.scraper.sec_client._get_text", return_value=doc), \
-             patch("app.scraper.sec_filer.fetch_filer_name") as name:
+             patch("app.scraper.sec_filer.names_since") as name:
             row = _parse_holding_filing(BRC, "0001193125-26-226626")
         assert row["percent"] == 52.3
         name.assert_not_called()
@@ -690,7 +705,7 @@ class TestFilerSideBloc:
     def test_a_single_block_costs_no_name_lookup(self):
         with patch("app.scraper.sec_client._get_text",
                    return_value=XML.format(cik="0001555280", name="Zoetis Inc", pct="7.49")), \
-             patch("app.scraper.sec_filer.fetch_filer_name") as name:
+             patch("app.scraper.sec_filer.names_since") as name:
             assert _parse_holding_filing("0002100119", "a-1")["stake"] == 7.49
         name.assert_not_called()
 
@@ -717,15 +732,28 @@ class TestFilerSideBloc:
         # block has no CIK, so the filer's name picks its own block
         with patch("app.scraper.sec_client._get_text",
                    side_effect=_xml_for("13ga_berkshire_siriusxm_2025.xml")), \
-             patch("app.scraper.sec_filer.fetch_filer_name", return_value="NATIONAL INDEMNITY CO"):
+             patch("app.scraper.sec_filer.names_since", return_value=["NATIONAL INDEMNITY CO"]):
             row = _parse_holding_filing("0000070866", "a-1")
         assert (row["percent"], row["stake"], row["voting"]) == (31.9, 31.9, None)
 
-    def test_a_filer_named_in_no_block_falls_back_to_the_first(self):
+    def test_a_filer_named_in_no_block_has_no_figures(self, caplog):
+        # not the first block's: Buffett's 37.1 % is nobody else's (findings item 377).
+        # Unread, not nothing held, so the scan goes on to an older statement
         with patch("app.scraper.sec_client._get_text",
                    side_effect=_xml_for("13ga_berkshire_siriusxm_2025.xml")), \
-             patch("app.scraper.sec_filer.fetch_filer_name", return_value="SOMEBODY ELSE LLC"):
-            assert _parse_holding_filing("0000000001", "a-1")["percent"] == 37.1
+             patch("app.scraper.sec_filer.names_since", return_value=["SOMEBODY ELSE LLC"]):
+            row = _parse_holding_filing("0000000001", "a-1")
+        assert (row["percent"], row["stake"], row["shares"], row["co_filers"]) == (None, None, None, [])
+        assert "no reporting person of the 13G on 'SIRIUS XM HOLDINGS INC.' is the filer (CIK 0000000001, SOMEBODY ELSE LLC)" in caplog.text
+
+    def test_a_statement_about_the_filer_is_not_searched_for_its_row(self, caplog):
+        with patch("app.scraper.sec_client._get_text",
+                   side_effect=_xml_for("13ga_berkshire_siriusxm_2025.xml")), \
+             patch("app.scraper.sec_filer.names_since") as name:
+            row = _parse_holding_filing("0000908937", "a-1")          # Sirius XM's own index lists it too
+        assert row == {"subject_cik": "0000908937", "subject_name": "SIRIUS XM HOLDINGS INC.", "percent": None}
+        name.assert_not_called()
+        assert "no reporting person" not in caplog.text
 
     def test_the_scan_writes_the_bloc_as_voting_power(self):
         subs = _subs([("SCHEDULE 13D/A", "0001193125-26-226626", "2026-05-15")])
@@ -762,7 +790,7 @@ class TestFilerSideBlocOldCover:
             return next(body for key, body in pages.items() if url.endswith(key))
         with patch("app.scraper.sec_client._get", return_value=_subs([(form, self.ACC, "2016-04-13")])), \
              patch("app.scraper.sec_client._get_text", side_effect=_get_text), \
-             patch.object(sec_filer, "fetch_filer_name", return_value="BRC S.a.R.L."), \
+             patch.object(sec_filer, "names_since", return_value=["BRC S.a.R.L."]), \
              patch.object(sec_filer, "fetch_former_names", return_value=[]):
             return fetch_filer_holdings(BRC)
 
@@ -860,7 +888,7 @@ class TestTheShareCount:
         # is first, National Indemnity's own states 107,497,736
         with patch("app.scraper.sec_client._get_text",
                    side_effect=_xml_for("13ga_berkshire_siriusxm_2025.xml")), \
-             patch("app.scraper.sec_filer.fetch_filer_name", return_value="NATIONAL INDEMNITY CO"):
+             patch("app.scraper.sec_filer.names_since", return_value=["NATIONAL INDEMNITY CO"]):
             row = _parse_holding_filing("0000070866", "a-1")
         assert row["shares"] == 107497736
 

@@ -7,8 +7,8 @@ a file to point at.
 - [Keep the source's spelling](#keep-the-sources-spelling) — 3
 - [Persons](#persons) — 5
 - [Legal forms and decorations](#legal-forms-and-decorations) — 7
-- [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 7
-- [Matching by name](#matching-by-name) — 13
+- [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 9
+- [Matching by name](#matching-by-name) — 14
 
 ## Keep the source's spelling
 
@@ -186,6 +186,18 @@ a file to point at.
 
 ## Aliases, former names and names in time
 
+- [ ] **A register's record is about today, a document about its day.** A 13G names its parties
+      without a number, and the reader looked for the name in EDGAR's record of the filer.
+      Franklin Resources became "FRANKLIN TEMPLETON INC" on 2026-08-14, and from then on 118
+      statements it had signed before named nobody and were dropped (findings item 377).
+      Compare a document with the names in force on its date. Its older covers had the same
+      fault in the filer's own scrape: Triarc's were searched for "Wendy's Co".
+
+- [ ] **A step that finds nothing says so where somebody reads it.** Those statements were
+      dropped at INFO in every rebuild since October; a probe written for something else found
+      them. Where a reader gives up a document, log a WARNING with the document, what was looked
+      for and where, and put the line among the checks of a rebuild.
+
 - [ ] **A register's list of former names is a list of spellings, with the present one in it.**
       EDGAR's `formerNames` closes an entry at every check and every changed comma: Morgan
       Stanley was "formerly" MORGAN STANLEY until yesterday, Apple "APPLE INC" until 2019. The
@@ -285,6 +297,14 @@ a file to point at.
       an LLP's `right-to-share-surplus-assets` is its shares — both read as "no stake".
 
 ## Matching by name
+
+- [ ] **Choosing among the few names of one document is not matching names across the graph.**
+      The strict rule (the same words) is right where a wrong match writes into somebody else's
+      node. Among the four rows of a cover, one of which IS the filer, it dropped the statement
+      over a middle name or a "+" for an "&" (findings item 377). Take the nearest, with a floor,
+      and count the words of both names: by the shared words alone a sister fund with one word
+      more is as near. Measure it on every saved document, then on names spelled wrong on
+      purpose.
 
 - [ ] **A name-only row meets a node by every name its register gives it — never by a
       label someone else gave it.** A register's other current names (GLEIF's transliterations,

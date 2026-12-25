@@ -11,7 +11,8 @@ import html as html_lib
 import logging
 import xml.etree.ElementTree as ET
 
-from app.scraper import sec_13dg_text, sec_client, sec_filer
+from app.scraper import sec_13dg_text, sec_client
+from app.scraper.mapper import legal_form_of
 from app.scraper.names import without_shorthand
 
 log = logging.getLogger(__name__)
@@ -273,44 +274,77 @@ def _fetch_13dg_xml(subject_cik: str, accession: str) -> dict | None:
     return _parse_13dg_xml(raw)
 
 
-def _select_person(xml: dict, filer_cik: str | None, filer_name=None) -> dict | None:
-    """Which reporting person is *the investor* on this filing, with its CIK.
+#: How near a row's name has to come to the filer's when none is the same (`name_likeness`):
+#: about three words of four. On the 41 statements of 16 filers saved here that name their
+#: filer in a spelling of their own (findings item 377) the filer's row comes to 0.80 and
+#: more, the best other row beside it at least 0.2 lower.
+_NEAR_ENOUGH = 0.75
+
+
+def _row_of_the_name(rows: list[dict], names: list[str]) -> dict | None:
+    """The row of ``rows`` that bears one of the filer's ``names``, oldest name
+    first: the same words, in any order (`_same_filer_name`), and of two such
+    rows the one with the name's legal form — Abrams Capital Management, LLC
+    files beside Abrams Capital Management, L.P. Where no row does, the filer
+    spells itself another way than EDGAR ("Eric Paul Lefkofsky" for "Lefkofsky
+    Eric P", "Hotchkis and Wiley" for "HOTCHKIS & WILEY"): the row that comes
+    nearest, if it comes near."""
+    for name in names:
+        same = [p for p in rows if sec_13dg_text._same_filer_name(p["name"], name)]
+        if same:
+            return next((p for p in same if legal_form_of(p["name"]) == legal_form_of(name)), same[0])
+    near, at = max(((sec_13dg_text.name_likeness(p["name"], name), -at) for name in names
+                    for at, p in enumerate(rows)), default=(0.0, 0))      # of equals the first
+    if near < _NEAR_ENOUGH:
+        return None
+    log.info("SEC EDGAR: %r is taken for the filer, %s at EDGAR (%.2f alike)", rows[-at]["name"], names[-1], near)
+    return rows[-at]
+
+
+def _select_person(xml: dict, filer_cik: str | None, filer_names=None) -> dict | None:
+    """Which reporting person is *the investor* on this filing, with its CIK —
+    the filer itself, whoever asks: the scrape of the issuer, or the filer's own.
 
     A group files one schedule listing every member, so one block has to be
     chosen as the edge's owner and the rest become the group. Prefer the block
     whose CIK is the filer's. 13G blocks carry no CIK: a lone block is the
-    filer; among several, the block named as EDGAR names the filer
-    (``filer_name``, a callable CIK → name, asked only then). The chosen block
-    is given the filer's CIK only in those cases.
+    filer; among several, the block that bears a name of the filer's
+    (`_row_of_the_name`). ``filer_names`` gives them, a callable (CIK, day) →
+    the names EDGAR has for the filer since the statement's day
+    (`sec_filer.names_since`), asked only then: a filer renamed since signs
+    with the name of its day (findings item 377). The chosen block is given
+    the filer's CIK only in those cases.
 
     Never the first block on the filer's CIK: Berkshire's 13Gs list Warren E.
     Buffett first, and his name on Berkshire's CIK made a Person
     "sec:0001067983" holding twelve of Berkshire's stakes (findings item 21).
     A block of its own CIK is still taken when nothing matched; a CIK-less one
-    is not — None, the filing is skipped.
+    is not — None, the filing is skipped, and says so: 173 statements were
+    skipped unseen until item 377.
     """
     persons = xml.get("persons") or []
     if not persons:
         return None
+    names: list[str] = []
     if filer_cik:
         want = sec_client._cik_int(filer_cik)
         for p in persons:
             if p.get("cik") and sec_client._cik_int(p["cik"]) == want:
                 return p
-        if len(persons) == 1 and not persons[0].get("cik"):
+        without_cik = [p for p in persons if not p.get("cik")]
+        if len(persons) == 1 and without_cik:
             persons[0]["cik"] = filer_cik
             return persons[0]
-        name = filer_name(filer_cik) if filer_name else None
-        for p in persons:
-            if not p.get("cik") and name and sec_13dg_text._same_filer_name(p["name"], name):
-                p["cik"] = filer_cik
-                return p
+        names = filer_names(filer_cik, xml.get("event_date")) if filer_names and without_cik else []
+        if row := _row_of_the_name(without_cik, names):
+            row["cik"] = filer_cik
+            return row
     if persons[0].get("cik"):
         log.debug("SEC EDGAR: no reporting person matched filer CIK %s; using the first",
                   filer_cik)
         return persons[0]
-    log.info("SEC EDGAR: no reporting person is the filer (CIK %s); skipping the filing",
-             filer_cik)
+    log.warning("SEC EDGAR: no reporting person of the %s on %r is the filer (CIK %s, %s); skipping the filing",
+                xml.get("schedule") or "schedule", xml.get("issuer_name"), filer_cik, " / ".join(names) or "no name known")
     return None
 
 
@@ -475,31 +509,3 @@ def _votes_others_shares(rows: dict) -> bool:
     shared_vote = rows.get("shared_voting") or 0
     disposable = (rows.get("sole_dispositive") or 0) + (rows.get("shared_dispositive") or 0)
     return shared_vote > disposable
-
-
-def _filer_person(xml: dict, filer_cik: str, filer_name: str | None) -> dict | None:
-    """The reporting person block that is the FILER's own (findings item 98).
-
-    A joint schedule carries one block per reporting person, and the first is
-    whoever the filer listed first: BRC's 13D/A on AB InBev (May 2026) starts
-    with the Stichting, so its row 13 — the bloc's 52.3 % — was written as BRC's
-    stake. A 13D block states its CIK; a 13G block only a name. Falls back to
-    the first block when neither matches (what was read before)."""
-    persons = xml.get("persons") or []
-    if not persons:
-        return None
-    own = sec_client._cik_int(filer_cik).zfill(10)
-    for p in persons:
-        if p.get("cik") and sec_client._cik_int(p["cik"]).zfill(10) == own:
-            return p
-    if len(persons) == 1:
-        return persons[0]
-    if filer_name is None:
-        # only a joint 13G gets here (no CIK per block); the submissions
-        # document the scan already read — cached, no request
-        filer_name = sec_filer.fetch_filer_name(filer_cik) or ""
-    if filer_name:
-        for p in persons:
-            if p.get("name") and sec_13dg_text._same_filer_name(p["name"], filer_name):
-                return p
-    return persons[0]

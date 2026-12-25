@@ -49,7 +49,7 @@ def _run(docs: dict, entries: list[str]):
     feed = _Feed([_page(entries)], docs)
     with patch.object(sec_client, "_get_text", side_effect=feed), \
          patch.object(sec_filer, "fetch_former_names", return_value=[]), \
-         patch.object(sec_filer, "fetch_filer_name", side_effect=FILER_NAMES.get):
+         patch.object(sec_client, "_submissions", side_effect=lambda cik: {"name": FILER_NAMES.get(cik)}):
         return sec_13dg.fetch_ownership_filings("Sirius XM Holdings Inc.", ISSUER)
 
 
@@ -119,6 +119,6 @@ def test_the_newer_filers_own_name_under_another_cik_is_another_company():
                  {_xml_url(NEWER): BERKSHIRE, _xml_url(OLDER): namesake})
     with patch.object(sec_client, "_get_text", side_effect=feed), \
          patch.object(sec_filer, "fetch_former_names", return_value=[]), \
-         patch.object(sec_filer, "fetch_filer_name", side_effect=names.get):
+         patch.object(sec_client, "_submissions", side_effect=lambda cik: {"name": names.get(cik)}):
         res = sec_13dg.fetch_ownership_filings("Sirius XM Holdings Inc.", ISSUER)
     assert sorted(r["investor_cik"] for r in res) == ["0000999999", "0001067983"]

@@ -328,6 +328,19 @@ class TestAsking:
             se.ask(record)
 
 
+def test_a_statement_read_from_edgar_is_the_filers_own_case():
+    """A joint 13G: the case is about the filer's row, as the scrape finds it (findings item 377)."""
+    import pathlib
+    from unittest.mock import patch
+    from app.scraper import sec_client
+    doc = (pathlib.Path(__file__).parent / "fixtures" / "13ga_franklin_nrg_2026.xml").read_text()
+    record = {"name": "FRANKLIN TEMPLETON INC", "formerNames": [{"name": "FRANKLIN RESOURCES INC", "to": "2026-08-14T04:00:00.000Z"}]}
+    with patch.object(sec_client, "_get_text", return_value=doc), patch.object(sec_client, "_submissions", return_value=record), \
+         patch.object(se, "case_of", side_effect=lambda xml, person, accession: (xml["issuer_name"], person["name"], accession)):
+        assert se._case_from_edgar({"issuer_cik": "1013871", "accession": "0000038777-26-000207"}) == (
+            "NRG Energy, Inc.", "Franklin Resources, Inc.", "0000038777-26-000207")
+
+
 class TestTheManualPass:
     STATEMENTS = [{"issuer": "Wolfspeed, Inc.", "issuer_cik": "895419", "accession": ACC},
                   {"issuer": "Wolfspeed, Inc.", "issuer_cik": "895419", "accession": "0001104659-26-000001"},

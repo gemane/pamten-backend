@@ -24,8 +24,7 @@ ALTABA = (FIXTURES / "13ga_old_altaba_alibaba.txt").read_text()
 
 def _schedule(xml: str, cik: str, name: str) -> list[dict]:
     parsed = sec_13dg_xml._parse_13dg_xml(xml)
-    with patch.object(sec_filer, "fetch_filer_name", return_value=name):
-        return sec_13dg.co_filers_of_schedule(parsed, sec_13dg_xml._filer_person(parsed, cik, name))
+    return sec_13dg.co_filers_of_schedule(parsed, sec_13dg_xml._select_person(parsed, cik, lambda c, day: [name]))
 
 
 class TestTheRowAnEdgeKeeps:
@@ -182,7 +181,7 @@ class TestEveryReaderOfAStatement:
 
     def test_the_filer_side_reads_a_structured_schedule(self):
         with patch.object(sec_client, "_get_text", side_effect=_xml_for("13ga_berkshire_siriusxm_2025.xml")), \
-             patch.object(sec_filer, "fetch_filer_name", return_value="BERKSHIRE HATHAWAY INC"):
+             patch.object(sec_filer, "names_since", return_value=["BERKSHIRE HATHAWAY INC"]):
             row = _parse_holding_filing("0001067983", "a-1")
         assert len(row["co_filers"]) == 10 and row["co_filers"][0] == {"name": "Warren E. Buffett", "type": "IN"}
 
@@ -195,7 +194,7 @@ class TestEveryReaderOfAStatement:
         from tests.scraper.test_sec_ownership_one_statement import _both
         [filing] = _both()
         with patch.object(sec_client, "_get_text", side_effect=_xml_for("13ga_berkshire_siriusxm_2025.xml")), \
-             patch.object(sec_filer, "fetch_filer_name", return_value="BERKSHIRE HATHAWAY INC"):
+             patch.object(sec_filer, "names_since", return_value=["BERKSHIRE HATHAWAY INC"]):
             row = _parse_holding_filing("0001067983", "a-1")
         assert json.dumps(filing["co_filers"]) == json.dumps(row["co_filers"])
 

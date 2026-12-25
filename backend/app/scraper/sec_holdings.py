@@ -48,8 +48,7 @@ _HOLDING_FORMS = ("SCHEDULE 13G", "SCHEDULE 13D", "SC 13G", "SC 13D")
 MAKEUP_KEYS = ("own_conversion", "unissued_shares", "unissued_count", "held_shares", "held_percent")
 
 
-def _parse_holding_filing(filer_cik: str, accession: str,
-                          filer_name: str | None = None) -> dict | None:
+def _parse_holding_filing(filer_cik: str, accession: str) -> dict | None:
     """Subject company + stake from one 13D/13G, or None if it isn't parseable.
 
     Returns `percent` as a float — **0.0 is meaningful**, not missing: an
@@ -65,11 +64,19 @@ def _parse_holding_filing(filer_cik: str, accession: str,
     xml = sec_13dg_xml._fetch_13dg_xml(filer_cik, accession)
     if not xml or not xml.get("issuer_cik") or not xml.get("issuer_name"):
         return None
+    subject_cik = sec_client._cik_int(xml["issuer_cik"]).zfill(10)
+    if subject_cik == sec_client._cik_int(filer_cik).zfill(10):
+        # inbound, a statement about the filer: no row of it is the filer's,
+        # and the caller drops it, as it does the older ones below
+        return {"subject_cik": subject_cik, "subject_name": xml["issuer_name"], "percent": None}
 
     # Read the percent off the filer's own reporting person rather than the
     # document, because the same tag reappears under `items` with a different
     # value — Wellington's Nasdaq 13G/A carries 5.4 on the cover and 5.36 below.
-    person = sec_13dg_xml._filer_person(xml, filer_cik, filer_name)
+    # Which block that is, the issuer's scrape asks as well: one answer for both
+    # (findings item 377). This side fell back to the FIRST block where none had
+    # the filer's name — right only because a filer mostly lists itself first.
+    person = sec_13dg_xml._select_person(xml, filer_cik, sec_filer.names_since)
     percent = person.get("percent") if person else None
     # Row 13 is the bloc's figure for a party to a voting agreement: split it
     # into the filer's own stake and the bloc's voting power as the issuer side
@@ -95,7 +102,7 @@ def _parse_holding_filing(filer_cik: str, accession: str,
 
     return {
         **sec_13dg.makeup_fields(st),
-        "subject_cik":  sec_client._cik_int(xml["issuer_cik"]).zfill(10),
+        "subject_cik":  subject_cik,
         "subject_name": xml["issuer_name"],
         # the subject's security as the cover states it — the securities
         # bridge's input (findings item 71)
@@ -275,6 +282,7 @@ def _iter_filing_pages(cik: str):
             return
 
 
+@sec_client.one_filer_record_per_scrape()       # the filer's names are asked for at every joint statement
 def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
                          max_filings: int | None = None) -> list[dict]:
     """Companies this filer discloses a >5% stake in, newest disclosure per company.
@@ -317,7 +325,6 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
     closed_since: dict[str, str] = {}   # subject -> date of the newest 0% amendment
     done: set[str] = set()
     fetched = 0
-    filer_name: str | None = None       # for a joint old filing's cover page; asked once
 
     # Newest first, so the first non-zero filing seen for a subject is its most
     # recent real stake, and any 0% already seen for it is the exit that followed.
@@ -335,11 +342,12 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
         # Each filing in the format it has: a "SCHEDULE 13G" (since Dec 2024)
         # is XML, an "SC 13G" is a text/HTML cover (findings item 44).
         if sec_13dg_xml._is_structured(filing["form"]):
-            parsed = _parse_holding_filing(cik, filing["accession"], filer_name)
+            parsed = _parse_holding_filing(cik, filing["accession"])
         else:
-            if filer_name is None:
-                filer_name = sec_filer.fetch_filer_name(cik) or ""
-            parsed = _parse_holding_filing_text(cik, filing["accession"], filer_name,
+            # a joint cover's page is found by the name the filer had that day:
+            # Triarc Companies, not "Wendy's Co" (findings item 377)
+            names = sec_filer.names_since(cik, filing["date"])
+            parsed = _parse_holding_filing_text(cik, filing["accession"], names[0] if names else "",
                                                 filing["form"])
         fetched += 1
         if not parsed:

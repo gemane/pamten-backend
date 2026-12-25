@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.scraper.sec_filer import fetch_former_names, fetch_company_lei
+from app.scraper.sec_filer import fetch_former_names, fetch_company_lei, names_since
 
 
 class TestFetchFormerNames:
@@ -32,6 +32,31 @@ class TestFetchFormerNames:
     def test_swallows_fetch_error(self):
         with patch("app.scraper.sec_client._get", side_effect=RuntimeError("404")):
             assert fetch_former_names("x") == []
+
+
+class TestTheNamesSinceADay:
+    """What a statement of that day can call its filer (findings item 377)."""
+
+    @pytest.mark.parametrize("day, names", [
+        ("2019-12-31", ["Facebook Inc", "Meta Platforms, Inc."]),
+        ("2021-10-27", ["Facebook Inc", "Meta Platforms, Inc."]),                # the last day of the old name
+        ("2021-10-28", ["Meta Platforms, Inc."]),
+        ("2004-06-01", ["TheFacebook, Inc.", "Facebook Inc", "Meta Platforms, Inc."]),    # the oldest first
+        (None, ["Meta Platforms, Inc."]),
+    ])
+    def test_the_one_in_force_then_and_every_later_one(self, day, names):
+        with patch("app.scraper.sec_client._get", return_value=TestFetchFormerNames._SUBS):
+            assert names_since("0001326801", day) == names
+
+    def test_a_name_borne_again_counts_once_and_one_without_an_end_not_at_all(self):
+        subs = {"name": "ACME CORP", "formerNames": [{"name": "ACME CORP", "to": "2026-12-23T05:00:00.000Z"},
+                                                     {"name": "UNDATED INC"}, {"name": "", "to": "2026-12-23T05:00:00.000Z"}]}
+        with patch("app.scraper.sec_client._get", return_value=subs):
+            assert names_since("x", "2020-01-01") == ["ACME CORP"]
+
+    def test_a_record_that_does_not_come_gives_none(self):
+        with patch("app.scraper.sec_client._get", side_effect=RuntimeError("503")):
+            assert names_since("x", "2020-01-01") == []
 
 
 class TestFetchCompanyLei:

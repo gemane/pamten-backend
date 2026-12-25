@@ -245,7 +245,7 @@ class TestPersonSelection:
         from app.scraper.sec_13dg_xml import _select_person
         xml = {"persons": [{"name": "Warren E. Buffett", "cik": None},
                            {"name": "Berkshire Hathaway Inc.", "cik": None}]}
-        picked = _select_person(xml, "0001067983", lambda cik: "BERKSHIRE HATHAWAY INC")
+        picked = _select_person(xml, "0001067983", lambda cik, day: ["BERKSHIRE HATHAWAY INC"])
         assert picked == {"name": "Berkshire Hathaway Inc.", "cik": "0001067983"}
         assert xml["persons"][0]["cik"] is None            # never the filer's CIK on another name
 
@@ -253,15 +253,77 @@ class TestPersonSelection:
         from app.scraper.sec_13dg_xml import _select_person
         xml = {"persons": [{"name": "Berkshire Hathaway Inc.", "cik": None},
                            {"name": "Warren E. Buffett", "cik": None}]}
-        picked = _select_person(xml, "0000315090", lambda cik: "BUFFETT WARREN E")
+        picked = _select_person(xml, "0000315090", lambda cik, day: ["BUFFETT WARREN E"])
         assert picked["name"] == "Warren E. Buffett" and picked["cik"] == "0000315090"
 
-    def test_no_block_named_as_the_filer_skips_the_filing(self):
+    def test_no_block_named_as_the_filer_skips_the_filing(self, caplog):
         from app.scraper.sec_13dg_xml import _select_person
-        xml = {"persons": [{"name": "A Fund", "cik": None}, {"name": "B Fund", "cik": None}]}
-        assert _select_person(xml, "999", lambda cik: "SOMEONE ELSE LLC") is None
+        xml = {"persons": [{"name": "A Fund", "cik": None}, {"name": "B Fund", "cik": None}], "schedule": "13G", "issuer_name": "APPLE INC"}
+        assert _select_person(xml, "999", lambda cik, day: ["SOMEONE ELSE LLC"]) is None
+        # … and says so where a rebuild's log shows it (findings item 377)
+        assert [(r.levelname, r.message) for r in caplog.records] == [
+            ("WARNING", "SEC EDGAR: no reporting person of the 13G on 'APPLE INC' is the filer (CIK 999, SOMEONE ELSE LLC); skipping the filing")]
         assert _select_person(xml, "999") is None          # no name to match by
+        assert _select_person(xml, "999", lambda cik, day: []) is None and "CIK 999, no name known" in caplog.text
         assert all(p["cik"] is None for p in xml["persons"])
+
+    #: covers of 13Gs as filed: (the names EDGAR has for the filer since the statement's day, the rows, which is the filer's)
+    COVERS = [
+        # renamed since: the name of the statement's day comes first (findings item 377)
+        (["FRANKLIN RESOURCES INC", "FRANKLIN TEMPLETON INC"], ["Charles B. Johnson", "Rupert H. Johnson, Jr.", "Franklin Resources, Inc."], 2),
+        (["Sands Capital Ventures, LLC", "Sands Capital Alternatives, LLC"], [
+            "Sands Capital Global Innovation Fund II, L.P.", "SANDS CAPITAL MANAGEMENT, LLC", "Sands Capital Ventures, LLC"], 2),
+        (["BUFFETT WARREN E", "Estate of Warren E. Buffett, Deceased, Personal Corepresentatives"], ["Berkshire Hathaway Inc.", "Warren E. Buffett"], 1),
+        # spelled another way than EDGAR
+        (["LEFKOFSKY ERIC P"], ["Blue Media, LLC", "Gray Media, LLC", "Lefkofsky Family 2025 GRAT", "Eric Paul Lefkofsky"], 3),
+        (["Novogratz Michael"], ["Galaxy Group Investments LLC", "Michael E. Novogratz", "Novofam Macro LLC"], 1),
+        (["Wynn Kevyn Q."], ["Gillian Wynn", "Elaine P. Wynn Family Trust - 2016 dtd 5/24/2016", "Kevyn Wynn"], 2),
+        (["Liang Jianzhang"], ["Chung Lau", "Smart Charm Limited", "James Jianzhang Liang"], 2),
+        (["Finn Christopher Connor"], ["Eadwacer Holdings, LLC", "Christopher Finn"], 1),
+        (["HOTCHKIS & WILEY CAPITAL MANAGEMENT LLC"], ["Vanguard Windsor II Fund", "Hotchkis and Wiley Capital Management, LLC"], 1),
+        (["Oppenheimer & Close, LLC"], ["P. Oppenheimer Investment Parternship, LP", "Oppvest, LLC", "Carl K. Oppenheimer", "Oppenheimer + Close, LLC"], 3),
+        (["TORONTO DOMINION BANK"], ["TD Securities Inc.", "The Toronto-Dominion Bank"], 1),
+        (["Power Corp of Canada"], ["Great-West Lifeco Inc.", "PAFI, LLC", "Power Corporation of Canada"], 2),
+        (["SCHRODER INVESTMENT MANAGEMENT GROUP"], ["Schroder Investment Management Limited", "Schroder Investment Management North America Limited",
+                                                   "Schroders Investment Management Group"], 2),
+        # the same words are enough, however far the legal form puts the two apart
+        (["SUMMIT PARTNERS L P"], ["Summit Partners Growth Equity Fund IX-A, L.P.", "Summit Investors GE IX/VC IV, LLC", "Summit Partners, L.P."], 2),
+        (["Amundi"], ["Amundi Asset Management S.A.S", "Amundi S.A."], 1),
+        # both at once: the old name is the one it comes near
+        (["HOTCHKIS & WILEY CAPITAL MANAGEMENT LLC", "NEW HORIZON LLC"], ["Vanguard Windsor II Fund", "Hotchkis and Wiley Capital Management, LLC"], 1),
+        # two of one name: the legal form tells them apart; where it does not, the first
+        (["ABRAMS CAPITAL MANAGEMENT, L.P."], ["Abrams Capital Management, LLC", "Abrams Capital Management, L.P."], 1),
+        (["DEER IX & CO LTD"], ["Deer IX & Co. L.P.", "Deer IX & Co. Ltd."], 1),
+        (["ABRAMS CAPITAL MANAGEMENT"], ["Abrams Capital Management, LLC", "Abrams Capital Management, L.P."], 0),
+        # the same words come before the nearest row of an older name
+        (["Foo Alpha Beta Gamma LLC", "Foo Delta LLC"], ["Foo Alpha Beta Gama LLC", "Foo Delta LLC"], 1),
+        (["Foo Gamma Delta LLC"], ["Foo Gamma LLC", "Foo Delta LLC"], 0),                       # equally near: the first
+        # near enough, and not: four words of five, four of six
+        (["Foo Capital LP"], ["Bar Capital LP", "Foo LP"], 1), (["Foo Capital LP"], ["Bar Capital LP", "Foo Partners LP"], None),
+    ]
+
+    @pytest.mark.parametrize("names, rows, own", COVERS)
+    def test_the_filers_row_among_several(self, names, rows, own):
+        from app.scraper.sec_13dg_xml import _select_person
+        asked = []
+        xml = {"persons": [{"name": n, "cik": None} for n in rows], "event_date": "2026-06-30"}
+        picked = _select_person(xml, "0000000777", lambda cik, day: asked.append((cik, day)) or names)
+        assert (picked and picked["name"]) == (None if own is None else rows[own])
+        assert [p["cik"] for p in xml["persons"]] == ["0000000777" if i == own else None for i in range(len(rows))]
+        assert asked == [("0000000777", "2026-06-30")]
+
+    def test_no_name_is_asked_for_where_every_row_has_a_cik(self):
+        from app.scraper.sec_13dg_xml import _select_person
+        asked = []
+        xml = {"persons": [{"name": "Foo LLC", "cik": "0000000111"}, {"name": "Bar LLC", "cik": "0000000222"}]}
+        assert _select_person(xml, "999", lambda cik, day: asked.append(cik) or ["BAR LLC"])["name"] == "Foo LLC" and asked == []
+
+    def test_a_row_of_its_own_cik_is_never_the_filers_by_name(self):
+        # a 13D: the namesake's number is another party's
+        from app.scraper.sec_13dg_xml import _select_person
+        xml = {"persons": [{"name": "Bar LLC", "cik": "0000000111"}, {"name": "Foo LLC", "cik": "0000000222"}, {"name": "Foo, L.L.C.", "cik": None}]}
+        assert _select_person(xml, "999", lambda cik, day: ["FOO LLC"]) == {"name": "Foo, L.L.C.", "cik": "999"}
+        assert xml["persons"][1]["cik"] == "0000000222"
 
     def test_a_lone_cik_less_block_is_the_filer(self):
         from app.scraper.sec_13dg_xml import _select_person

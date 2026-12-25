@@ -385,7 +385,7 @@ def _case_from_edgar(statement: dict) -> dict | None:
     """Read one statement as the 13D/G reader does and return its case."""
     from app.scraper import sec_13dg_xml, sec_filer
     xml = sec_13dg_xml._fetch_13dg_xml(statement["issuer_cik"], statement["accession"])
-    person = sec_13dg_xml._select_person(xml, xml.get("filer_cik"), sec_filer.fetch_filer_name) if xml else None
+    person = sec_13dg_xml._select_person(xml, xml.get("filer_cik"), sec_filer.names_since) if xml else None
     return case_of(xml, person, statement["accession"]) if person else None
 
 

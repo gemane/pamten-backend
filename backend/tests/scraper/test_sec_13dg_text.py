@@ -1388,6 +1388,23 @@ class TestANameAsItsDocumentSpellsIt:
         assert spelled_by_document(record, written) is None
 
 
+@pytest.mark.parametrize("one, other, near", [
+    ("Eric Paul Lefkofsky", "LEFKOFSKY ERIC P", 0.83), ("Lefkofsky Family 2025 GRAT", "LEFKOFSKY ERIC P", 0.29), ("Blue Media, LLC", "LEFKOFSKY ERIC P", 0.0),
+    # another word order, legal form, accent, apostrophe, small words: no difference
+    ("The Toronto-Dominion Bank", "TORONTO DOMINION BANK", 1.0), ("Domino's Pizza, Incorporated", "DOMINOS PIZZA INC", 1.0),
+    ("Télé Foo S.A.", "TELE FOO SA", 1.0), ("Power Corporation of Canada", "Power Corp of Canada", 1.0),
+    ("Schroders Foo", "Schroder Foo", 0.95),                       # one letter
+    ("Foo Capital Fund LP", "Foo Capital LP", 0.86),               # a sister's further word counts against it
+    ("Foo LLC", "Foo LP", 0.5),                                    # the legal form is a word
+    ("Foo Foo", "Foo Bar", 0.5),                                   # each word is used once
+    ("A B Smith", "Smith Arthur B", 0.8),                          # an "A" alone is one of the small words
+    ("", "Foo", 0.0), ("Foo", "", 0.0), ("The", "Of", 0.0),
+])
+def test_how_near_two_spellings_of_a_name_are(one, other, near):
+    from app.scraper.sec_13dg_text import name_likeness
+    assert round(name_likeness(one, other), 2) == near == round(name_likeness(other, one), 2)
+
+
 class TestAHeaderMembersOwnCoverPage:
     """Findings item 185. The submission header names a group's co-filers and
     nothing else, so the shape of the name decided who is a human being:
