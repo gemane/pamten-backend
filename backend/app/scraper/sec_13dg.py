@@ -21,7 +21,7 @@ from app.share_class import same_security_words, without_par_value
 from app.scraper.edge_schema import PASSED_TO_ESTATE, READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix
 from app.scraper.names import without_titles
-from app.scraper import company_share, security_kind, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_lookup, sec_names, sec_shares
+from app.scraper import company_share, security_kind, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_last_report, sec_lookup, sec_names, sec_shares
 
 log = logging.getLogger(__name__)
 
@@ -412,7 +412,7 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         st.is_individual = sec_13dg_text._parse_reporter_type_from_text(cover)
         st.share_class = sec_13dg_text._parse_class_title_from_text(text)
         st.event_date = sec_13dg_text._parse_event_date_from_text(text)
-        st.final = sec_13dg_text._parse_final_report_from_text(text)
+        st.final = sec_last_report.of_typed(inv["form_type"], text)
         st.cover_cusip = sec_13dg_text._parse_cusip_from_text(text)
         aggregate = sec_13dg_text._parse_aggregate_from_text(cover)
         st.shares = sec_13dg_xml._shares_held(sec_13dg_text._parse_power_rows(cover), aggregate, in_group=bloc,

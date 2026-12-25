@@ -11,7 +11,7 @@ import html as html_lib
 import logging
 import xml.etree.ElementTree as ET
 
-from app.scraper import sec_13dg_text, sec_client
+from app.scraper import sec_13dg_text, sec_client, sec_last_report
 from app.scraper.mapper import legal_form_of
 from app.scraper.names import without_shorthand, without_titles
 
@@ -488,18 +488,19 @@ def _parse_13dg_xml(raw: str) -> dict | None:
         # "Ownership of 5 Percent or Less of a Class" — it has ceased to own
         # more than 5 % and files nothing more; a 13D states in Item 5(e) the
         # day it ceased (free text, "Not applicable." while it has not).
-        "final_report": _final_report_of_xml(root, schedule),
+        "final_report": _final_report_of_xml(root, schedule, raw),
     }
 
 
-def _final_report_of_xml(root, schedule: str) -> str | bool | None:
-    """True when a structured 13G ticks Item 5 (ceased to own more than 5 %),
-    the stated day when a 13D's Item 5(e) gives one, else None. BlackRock's
-    13G/A on Tesla of 2026-10-27 states 4.96 % with the box ticked."""
+def _final_report_of_xml(root, schedule: str, raw: str) -> str | bool | None:
+    """True when a structured 13G ticks Item 5 (ceased to own more than 5 %) —
+    BlackRock's 13G/A on Tesla of 2026-10-27 states 4.96 % with the box ticked —
+    and what a 13D says of it: the day, or True without one (`sec_last_report`,
+    findings item 390). Else None."""
     if schedule == "13G":
         box = (_xml_child(root, "classOwnership5PercentOrLess") or "").strip().upper()
         return True if box in ("Y", "YES", "TRUE", "X") else None
-    return sec_13dg_text._event_date(_xml_child(root, "date5PercentOwnership"))
+    return sec_last_report.of_structured_13d(_xml_child(root, "date5PercentOwnership"), raw)
 
 
 def _votes_others_shares(rows: dict) -> bool:

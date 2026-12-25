@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13D" xmlns:com="http://www.sec.gov/edgar/common">
+<schemaVersion>X0202</schemaVersion>
+<headerData>
+<submissionType>SCHEDULE 13D/A</submissionType>
+<filerInfo>
+<filer>
+<filerCredentials>
+<!-- Field: Pseudo-Tag; ID: Name; Data: GRAHAM DONALD -->
+<cik>0001018401</cik>
+<ccc>XXXXXXXX</ccc>
+</filerCredentials>
+</filer>
+<liveTestFlag>LIVE</liveTestFlag>
+</filerInfo>
+</headerData>
+<formData>
+<coverPageHeader>
+<amendmentNo>7</amendmentNo>
+<securitiesClassTitle>Common Stock, par value $0.01 per share</securitiesClassTitle>
+<dateOfEvent>10/16/2026</dateOfEvent>
+<previouslyFiledFlag>false</previouslyFiledFlag>
+<issuerInfo>
+<issuerCIK>0001632127</issuerCIK>
+<issuerCusips>
+<issuerCusipNumber>12685J105</issuerCusipNumber>
+</issuerCusips>
+<issuerName>Cable One, Inc.</issuerName>
+<address>
+<com:street1>-</com:street1>
+<com:city>Phoenix</com:city>
+<com:stateOrCountry>AZ</com:stateOrCountry>
+<com:zipCode>85012</com:zipCode>
+</address>
+</issuerInfo>
+<authorizedPersons>
+<notificationInfo>
+<personName>Graham Holdings Company</personName>
+<personPhoneNum>-</personPhoneNum>
+<personAddress>
+<com:street1>-</com:street1>
+<com:street2>-</com:street2>
+<com:city>Arlington</com:city>
+<com:stateOrCountry>VA</com:stateOrCountry>
+<com:zipCode>22209</com:zipCode>
+</personAddress>
+</notificationInfo>
+<notificationInfo>
+<personName>Copy to: Nicholas A. Dorsey</personName>
+<personPhoneNum>-</personPhoneNum>
+<personAddress>
+<com:street1>-</com:street1>
+<com:street2>-</com:street2>
+<com:city>New York</com:city>
+<com:stateOrCountry>NY</com:stateOrCountry>
+<com:zipCode>10001</com:zipCode>
+</personAddress>
+</notificationInfo>
+</authorizedPersons>
+</coverPageHeader>
+<reportingPersons>
+<reportingPersonInfo>
+<reportingPersonCIK>0001018401</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>Donald E. Graham</reportingPersonName>
+<memberOfGroup>b</memberOfGroup>
+<fundType>OO</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>X1</citizenshipOrOrganization>
+<soleVotingPower>55811.00</soleVotingPower>
+<sharedVotingPower>227071.00</sharedVotingPower>
+<soleDispositivePower>55811.00</soleDispositivePower>
+<sharedDispositivePower>227071.00</sharedDispositivePower>
+<aggregateAmountOwned>282882.00</aggregateAmountOwned>
+<isAggregateExcludeShares>N</isAggregateExcludeShares>
+<percentOfClass>4.99</percentOfClass>
+<typeOfReportingPerson>IN</typeOfReportingPerson>
+<commentContent>Note to row 13: Calculated based on 5,673,925 shares of common stock, par value $0.01 per share, of Cable One, Inc. outstanding as of July 31, 2026</commentContent>
+</reportingPersonInfo>
+</reportingPersons>
+<items1To7>
+<item1>
+<securityTitle>Common Stock, par value $0.01 per share</securityTitle>
+<issuerName>Cable One, Inc.</issuerName>
+<issuerPrincipalAddress>
+<com:street1>-</com:street1>
+<com:city>Phoenix</com:city>
+<com:stateOrCountry>AZ</com:stateOrCountry>
+<com:zipCode>85012</com:zipCode>
+</issuerPrincipalAddress>
+<commentText>Explanatory Note: This statement on Schedule 13D (this "Statement") relates to the common stock, par value $0.01 per share, of Cable One, Inc. The statement on Schedule 13D filed by Donald E. Graham dated July 2, 2015 (as amended as of November 13, 2015, as of December 22, 2017, as of January 18, 2018, as of December 16, 2019, as of May 8, 2023 and as of October 14, 2026, the "Schedule 13D"), is hereby amended and supplemented as set forth below. All capitalized terms not otherwise defined herein shall have the meanings ascribed to them in the Schedule 13D.</commentText>
+</item1>
+<item5>
+<percentageOfClassSecurities>Item 5(a) through Item 5(c) and Item 5(e) of the Schedule 13D is hereby amended in its entirety to read as follows:
+
+Interests of Mr. Graham:
+
+As of October 19, 2026, Mr. Graham was the beneficial owner (as determined in accordance with Rule 13d-3(a), (c) and (d) under the Act) of 282,882 shares of Common Stock, constituting approximately 4.99% of such shares outstanding (as determined in accordance with Rule 13d-3(d)(1) under the Act). Such beneficial ownership was as set forth in paragraphs (a) through (g) below. Except as to the extent of: (A) his shared fiduciary voting and investment power with respect to, and beneficial interest in, the shares held in the trust referred to in paragraph (g) below and (B) his shared fiduciary voting and investment power with respect to the shares held in the trust referred to in paragraph (f) below, Mr. Graham has no beneficial interest, and expressly disclaims any beneficial interest, in the shares referred to in such paragraphs (f) and (g).
+
+(a) 10,915 shares of Common Stock owned by Mr. Graham, as to which he had sole voting and investment power.
+
+(b) 44,896 shares of Common Stock held in a revocable trust for the benefit of Mr. Graham. Mr. Graham, as settlor, had sole voting and dispositive power with respect to such shares. Mr. Graham has the right to revoke such trust at any time.
+
+(c) 58,415 shares of Common Stock held in a trust for the benefit of Mr. Graham. Mr. Graham, as a trustee, shared voting and investment power with respect to such shares with Daniel L. Mosley, the other trustee.
+
+(d) 96,000 shares of Common Stock held in a trust for the benefit of Mr. Graham. Mr. Graham, as a trustee, shared voting and investment power with respect to such shares with Mr. Mosley, the other trustee.
+
+(e) 38,400 shares of Common Stock held in a trust for the benefit of Mr. Graham. Mr. Graham, as a trustee, shared voting and investment power with respect to such shares with Mr. Mosley, the other trustee.
+
+(f) 2,500 shares of Common Stock held in a trust for the benefit of another. Mr. Graham, as a trustee, shared voting and investment power with respect to such shares with Mr. Mosley, the other trustee.
+
+(g) 31,756 shares of Common Stock held in a trust for the benefit of Mr. Graham. Mr. Graham, as a trustee, shared voting and investment power with respect to such shares with Mr. Mosley, the other trustee.</percentageOfClassSecurities>
+<transactionDesc>Transactions During the Past Sixty Days:
+
+On October 13, 2026, (i) the trust set forth under (c) above sold 11,683 shares of Common Stock in the open market at a weighted average price of $11.72 per share, (ii) the trust set forth under (e) above sold 19,200 shares of Common Stock in the open market at a weighted average price of $13.02 per share, (iii) the trust set forth under (f) above sold 500 shares of Common Stock in the open market at a weighted average price of $11.72 per share, (iv) the trust set forth under (g) above sold 15,879 shares of Common Stock in the open market at a weighted average price of $13.02 per share and (v) trusts for the benefit of two persons of which Mr. Graham, as a trustee, shared voting and investment power with respect to such shares with Mr. Mosley, the other trustee, sold 1,044 shares of Common Stock in the open market at a weighted average price of $12.27 per share.
+
+On October 14, 2026, (i) the trust set forth under (c) above sold 11,683 shares of Common Stock in the open market at a weighted average price of $9.44 per share, (ii) the trust set forth under (e) above sold 9,600 shares of Common Stock in the open market at a weighted average price of $9.00 per share, (iii) the trust set forth under (f) above sold 500 shares of Common Stock in the open market at a weighted average price of $9.44 per share and (iv) the trust set forth under (g) above sold 7,940 shares of Common Stock in the open market at a weighted average price of $9.00 per share.
+
+On October 15, 2026, (i) the trust set forth under (c) above sold 11,683 shares of Common Stock in the open market at a weighted average price of $8.34 per share, (ii) the trust set forth under (e) above sold 9,600 shares of Common Stock in the open market at a weighted average price of $8.52 per share, (iii) the trust set forth under (f) above sold 500 shares of Common Stock in the open market at a weighted average price of $8.34 per share and (iv) the trust set forth under (g) above sold 7,940 shares of Common Stock in the open market at a weighted average price of $8.52 per share.
+
+On October 16, 2026, (i) Mr. Graham sold 5,459 shares of Common Stock he owned in the open market at a weighted average price of $7.58 per share, (ii) the trust set forth under (b) above sold 5,593 shares of Common Stock in the open market at a weighted average price of $7.23 per share, (iii) the trust set forth under (c) above sold 11,683 shares of Common Stock in the open market at a weighted average price of $7.98 per share, (iv) the trust set forth under (e) above sold 9,600 shares of Common Stock in the open market at a weighted average price of $7.58 per share, (v) the trust set forth under (f) above sold 500 shares of Common Stock in the open market at a weighted average price of $7.98 per share and (vi) the trust set forth under (g) above sold 7,940 shares of Common Stock in the open market at a weighted average price of $7.58 per share.
+
+On October 19, 2026, (i) Mr. Graham sold 1,820 shares of Common Stock he owned in the open market at a weighted average price of $6.07 per share, (ii) the trust set forth under (b) above sold 5,438 shares of Common Stock in the open market at a weighted average price of $6.15 per share, (iii) the trust set forth under (c) above sold 11,683 shares of Common Stock in the open market at a weighted average price of $6.63 per share, (iv) the trust set forth under (e) above sold 9,600 shares of Common Stock in the open market at a weighted average price of $6.07 per share, (v) the trust set forth under (f) above sold 500 shares of Common Stock in the open market at a weighted average price of $6.63 per share and (vi) the trust set forth under (g) above sold 7,940 shares of Common Stock in the open market at a weighted average price of $6.07 per share.</transactionDesc>
+<date5PercentOwnership>On October 19, 2026, the reporting person ceased to be the beneficial owner of more than five percent of the outstanding shares of Common Stock. This amendment constitutes an exit filing for the reporting person.</date5PercentOwnership>
+</item5>
+</items1To7>
+<signatureInfo>
+<signaturePerson>
+<signatureReportingPerson>Donald E. Graham</signatureReportingPerson>
+<signatureDetails>
+<signature>/s/ Donald E. Graham</signature>
+<title>Donald E. Graham</title>
+<date>10/19/2026</date>
+</signatureDetails>
+</signaturePerson>
+</signatureInfo>
+</formData>
+</edgarSubmission>

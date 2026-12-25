@@ -12,7 +12,7 @@ import httpx
 from app import former_names
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type
-from app.scraper import sec_13dg, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer
+from app.scraper import sec_13dg, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_last_report
 
 log = logging.getLogger(__name__)
 
@@ -219,7 +219,7 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
                             stated=sec_13dg_text._stated_totals(text))
     row.update(percent=percent, stake=stake, voting=voting, shares=shares, shares_outstanding=total,
                event_date=sec_13dg_text._parse_event_date_from_text(text),
-               final_report=sec_13dg_text._parse_final_report_from_text(text),
+               final_report=sec_last_report.of_typed(form_type, text),
                subject_cusip=sec_13dg_text._parse_cusip_from_text(text),
                share_class=sec_13dg_text._parse_class_title_from_text(text),
                # "Less than 5%": a ceiling, as the issuer side reads the same cover (item 291)
