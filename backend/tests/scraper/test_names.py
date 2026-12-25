@@ -141,6 +141,12 @@ def test_there_is_one_table_only():
     ("Alibaba Information Port (Wulanchabu) Co., Ltd.", "Alibaba Information Port (Wulanchabu) Co., Ltd.", None),
     ("Formerly Known As Holdings LLC", "Formerly Known As Holdings LLC", None),                    # nothing before it
     ('("RB")', '("RB")', None), ("", "", None), (None, "", None),
+    # a tax number (findings item 380), as two of Pfizer's 13Gs have it, and brackets that hold another number
+    ("Pfizer Inc. (IRS Identification No.: 13-5315170)", "Pfizer Inc.", None),
+    ("Pfizer Ventures (US) LLC (IRS Indentification No. 82-5524518 )", "Pfizer Ventures (US) LLC", None),
+    ("TCV X (A), L.P. (13-3669571)", "TCV X (A), L.P.", None), ("(13-3669571)", "(13-3669571)", None),
+    ("RWWM Inc. 401(k) Plan (2025-10)", "RWWM Inc. 401(k) Plan (2025-10)", None),
+    ("TCV X (A) 13-3669571 LP", "TCV X (A) 13-3669571 LP", None),                                  # not in brackets: left as typed
 ])
 def test_a_covers_shorthand_is_no_part_of_the_name(typed, name, former):
     from app.scraper.names import without_shorthand
@@ -157,5 +163,30 @@ def test_a_covers_shorthand_is_no_part_of_the_name(typed, name, former):
     ("Ana Bauer, Jr.", "Ana Bauer, Jr."), ("", ""), (None, ""),
 ])
 def test_titles_and_degrees_are_no_part_of_a_persons_name(typed, name):
+    from app.scraper.names import without_titles
+    assert without_titles(typed) == name
+
+
+@pytest.mark.parametrize("typed, name", [
+    # every way of saying it on the schedules saved here (findings item 380)
+    ("Philip A. Norcross, individually and in his capacity as Manager and Trustee", "Philip A. Norcross"),
+    ("Susan D. Hudson, in her capacity as Manager and a Trustee", "Susan D. Hudson"),
+    ("Ralph Lauren, individually and as trustee", "Ralph Lauren"),
+    ("G. Zachary Gund, as trustee, sole manager or co-manager", "G. Zachary Gund"),
+    ("Lindsey Gund, as trustee for the Zach and Lindsey Gund Foundation", "Lindsey Gund"),
+    ("Mark Pearson, as AXA Voting Trustee", "Mark Pearson"),
+    ("Wayne K. Goldstein (in the capacity described herein", "Wayne K. Goldstein"),     # the older reader drops the last bracket
+    ("David C. Brown (In his capacity as a member of the Employee Shareholders Committee)", "David C. Brown"),
+    ("BARBARA K. WHITMAN, TRUSTEE UNDER TRUST AGREEMENTS DATED DECEMBER 21, 2003", "BARBARA K. WHITMAN"),
+    ("Nancie Cooper and Monica Lavin as trustees of the Cooper 2020 Family Trust", "Nancie Cooper and Monica Lavin"),
+    # and the ways the phrase has besides
+    ("Ana Bauer, not individually but solely as Trustee", "Ana Bauer"), ("Ana Bauer solely as co-trustee", "Ana Bauer"),
+    ("Ana Bauer, acting in her individual capacity", "Ana Bauer"), ("Ana Bauer as the sole executor of an estate", "Ana Bauer"),
+    ("Dr. Ana Bauer, Jr., M.D., as trustee", "Ana Bauer, Jr."),
+    # a name is all there is, or holds such a word itself
+    ("Sole Andrew L.", "Sole Andrew L."), ("Khalid As Sudairi", "Khalid As Sudairi"), ("Manager John", "Manager John"),
+    ("(as trustee)", "(as trustee)"), ("Ana Bauer, Jr.", "Ana Bauer, Jr."),
+])
+def test_what_somebody_signs_as_is_no_part_of_their_name(typed, name):
     from app.scraper.names import without_titles
     assert without_titles(typed) == name
