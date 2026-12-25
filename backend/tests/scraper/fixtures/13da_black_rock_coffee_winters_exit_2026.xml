@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13D" xmlns:com="http://www.sec.gov/edgar/common">
+<schemaVersion>X0202</schemaVersion>
+<headerData>
+<submissionType>SCHEDULE 13D/A</submissionType>
+<filerInfo>
+<filer>
+<filerCredentials>
+<cik>0002155059</cik>
+<ccc>XXXXXXXX</ccc>
+</filerCredentials>
+</filer>
+<liveTestFlag>LIVE</liveTestFlag>
+</filerInfo>
+</headerData>
+<formData>
+<coverPageHeader>
+<amendmentNo>5</amendmentNo>
+<securitiesClassTitle>Class A Common Stock</securitiesClassTitle>
+<dateOfEvent>11/02/2026</dateOfEvent>
+<previouslyFiledFlag>false</previouslyFiledFlag>
+<issuerInfo>
+<issuerCIK>0002068577</issuerCIK>
+<issuerCusips>
+<issuerCusipNumber>092244102</issuerCusipNumber>
+</issuerCusips>
+<issuerName>Black Rock Coffee Bar, Inc.</issuerName>
+<address>
+<com:street1>-</com:street1>
+<com:street2>-</com:street2>
+<com:city>-</com:city>
+<com:stateOrCountry>AZ</com:stateOrCountry>
+<com:zipCode>-</com:zipCode>
+</address>
+</issuerInfo>
+<authorizedPersons>
+<notificationInfo>
+<personName>-</personName>
+<personPhoneNum>-</personPhoneNum>
+<personAddress>
+<com:street1>-</com:street1>
+<com:street2>-</com:street2>
+<com:city>-</com:city>
+<com:stateOrCountry>NV</com:stateOrCountry>
+<com:zipCode>-</com:zipCode>
+</personAddress>
+</notificationInfo>
+</authorizedPersons>
+</coverPageHeader>
+<reportingPersons>
+<reportingPersonInfo>
+<reportingPersonCIK>0002155059</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>Demi I. Winters</reportingPersonName>
+<fundType>OO</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>X1</citizenshipOrOrganization>
+<soleVotingPower>0.00</soleVotingPower>
+<sharedVotingPower>0.00</sharedVotingPower>
+<soleDispositivePower>0.00</soleDispositivePower>
+<sharedDispositivePower>0.00</sharedDispositivePower>
+<aggregateAmountOwned>0.00</aggregateAmountOwned>
+<isAggregateExcludeShares>N</isAggregateExcludeShares>
+<percentOfClass>0</percentOfClass>
+<typeOfReportingPerson>IN</typeOfReportingPerson>
+</reportingPersonInfo>
+</reportingPersons>
+<items1To7>
+<item1>
+<securityTitle>Class A Common Stock</securityTitle>
+<issuerName>Black Rock Coffee Bar, Inc.</issuerName>
+<issuerPrincipalAddress>
+<com:street1>-</com:street1>
+<com:street2>-</com:street2>
+<com:city>-</com:city>
+<com:stateOrCountry>AZ</com:stateOrCountry>
+<com:zipCode>-</com:zipCode>
+</issuerPrincipalAddress>
+<commentText>This Amendment No. 5 to the statement on Schedule 13D (this "Amendment") amends the Schedule 13D originally filed with the Securities and Exchange Commission on December 22, 2025, as amended by Amendment No. 1 filed on December 30, 2025, Amendment No. 2 filed on March 24, 2026, Amendment No. 3 filed on April 9, 2026 and Amendment No. 4 filed on May 19, 2026 (as so amended prior to the date hereof, the "Original Schedule 13D" and, as amended by this Amendment, the "Schedule 13D"). Capitalized terms used in this Amendment and not otherwise defined herein shall have the same meanings ascribed to them in the Original Schedule 13D. Except as otherwise provided herein, each Item of the Original Schedule 13D remains unchanged.</commentText>
+</item1>
+<item5>
+<percentageOfClassSecurities>See Items 11 and 13 of the cover page.</percentageOfClassSecurities>
+<numberOfShares>See Items 7, 8, 9 and 10 of the cover page.</numberOfShares>
+<transactionDesc>The Reporting Person has not effected any transactions of the Class A Common Stock during the 60 days preceding the date of this report.</transactionDesc>
+<date5PercentOwnership>On November 2, 2026, Demi Winters ceased to be beneficial owner of more than five percent of the Class A Common Stock.</date5PercentOwnership>
+</item5>
+</items1To7>
+<signatureInfo>
+<signaturePerson>
+<signatureReportingPerson>Demi I. Winters</signatureReportingPerson>
+<signatureDetails>
+<signature>/s/ Demi I. Winters</signature>
+<title>Demi I. Winters</title>
+<date>11/17/2026</date>
+</signatureDetails>
+</signaturePerson>
+</signatureInfo>
+</formData>
+</edgarSubmission>

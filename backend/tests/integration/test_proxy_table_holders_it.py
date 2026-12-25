@@ -1060,7 +1060,9 @@ def _joint_13d(as_of, *persons, filer):
 def test_an_exit_filed_since_the_table_ends_the_older_statement_of_a_co_filer(it_db, filer_index, left):
     """Mithril on BlackSky (findings item 328): the exit of 2026-08-20 went in
     under Mithril LP's number and names Mithril II LP too; Mithril II's own
-    13D/A of 2023, read by the older-statements step, stood as held today."""
+    13D/A of 2023, read by the older-statements step, stood as held today.
+    Where Mithril II still holds, the statement is no exit but the group's
+    newest word, though its filer reports nothing (findings item 376)."""
     table, subs, statements = _two_batches(it_db, filer_index)
     table["rows"] = [_row("Mithril II LP", 5.9, "Class A")]
     exit_, older = "0001193125-26-359281", "0001193125-26-108452"
@@ -1073,8 +1075,10 @@ def test_an_exit_filed_since_the_table_ends_the_older_statement_of_a_co_filer(it
                   older: _joint_13d("2025-12-31", *((n, c, 3100000, 5.9) for n, c in parties), filer="0001669609")}
     _read_newmark(table, subs, persons=(), statements=statements)
     [group] = it_db.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(:Entity {id: 'sec:0001690680'}) "
-                                "RETURN r.until AS u, r.source_date AS d")
-    assert (str(group["u"])[:10] if group["u"] else None, str(group["d"])[:10]) == ("2026-06-05" if left else None, "2026-02-13")
+                                "RETURN r.until AS u, r.source_date AS d, r.bloc_percent AS pct")
+    assert (str(group["u"])[:10] if group["u"] else None, str(group["d"])[:10]) == \
+        (("2026-06-05", "2026-02-13") if left else (None, "2026-08-20"))
+    assert group["pct"] == (5.9 if left else 1.7)
     # and the row of the table that quotes it is not written as a holding of today
     held = it_db.run_command("MATCH (a:Entity {sec_cik: '0001669609'})-[r:OWNS]->(:Entity {id: 'sec:0001690680'}) "
                              "WHERE r.until IS NULL RETURN r.filing_type AS ft")

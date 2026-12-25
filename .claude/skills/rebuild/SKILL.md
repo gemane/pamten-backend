@@ -299,6 +299,14 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   them), and seven the reading had wrong before (findings item 398): Dick's and Mobileye (a second class the app does not
   know), Franklin BSP Realty (a preferred series), Wolfspeed and Immunic (shares still to be issued), Avere and Fulcrum
   (statements from before and after a financing).
+- **What a 13D group holds together** (findings item 376, since the rebuild after 2026-12-25b): a group's
+  `bloc_percent` is the total its statement states, else its largest party's row, no longer the row of who files.
+  Expected: 48 of the 249 groups of 2026-12-25 higher by half a point or more, none lower by more than a newer share
+  total makes it (First Citizens B 66.87 and A 24.89, LENSAR 55.9, Lexicon 51.1, América Móvil 51.0, IPG 34.3, Wendy's
+  16.25, Forward Air's Ridgemont 16.5; QXO's stays near 27.6: divided again), and the Gabelli companies back, by a run on
+  a copy of the 2026-12-25b graph at Tredegar 21.1, L.B. Foster 10.2, Biglari 6.5, Tennant 6.0, Lennar 5.5, Matthews 5.0
+  (as filed 20.98, 10.17, 6.49, 6.0, 5.49, 5.02), Televisa 5.46; Herc's 4.8 is ended by its table (findings item 397).
+  Black Rock Coffee's Viking Cake group must be ENDED on 2026-11-02, when its last party left by a statement of her own.
 - **The two whole-graph checks** (findings item 97), printed by step 8's snapshot and kept
   in `after.json`: the companies whose disclosed stakes add up **over 100 %** (as the panel
   sums them in its OWNERSHIP reading — a holding with a share of the whole company counts with that, not with its filed percentage of one class (`app/stake_views.py`, item 176, since 2026-12-03: Smith Douglas, Infinity Natural Resources, Symbotic and NET Power were on the list for their filed class percentages alone and should be gone); a 13D/G holding whose count is known to hold shares still to be issued counts with the shares it HOLDS (`held_percent`, item 253 option B, since 2026-12-14: Wolfspeed stood on the list at 108 % and should be gone); an indirect owner beside a direct one and a 13D/G holder controlling another owner

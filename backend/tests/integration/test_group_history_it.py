@@ -112,6 +112,15 @@ def test_who_left_the_group_and_when(it_db, edgar):
     assert DEC not in edgar.asked                                 # the statement the group carries is not read again
 
 
+def test_an_older_statement_whose_filer_reports_nothing_itself_is_no_exit(it_db, edgar):
+    """Findings item 376: who files for a group may hold nothing (GAMCO Investors for the Gabelli companies);
+    the statement still says who was a party of it on its day."""
+    edgar.docs[NOV] = schedule("0001582090", party("Oasis Management Co Ltd.", "0001582090", "OO", shares=0, pct=0), FISCHER, HUDSON, CHAPEK)
+    _newest(it_db, edgar)
+    assert _history(edgar) == {"groups": 1, "read": 2, "written": 2, "schedules": 0, "lost": 0}
+    assert _lines(it_db)["Bryce Roberts"][1] == "2026-11-03"          # by November's roster
+
+
 def test_a_party_that_joined_later_has_a_stated_start(it_db, edgar):
     edgar.docs[NOV] = schedule("0001582090", OASIS, FISCHER)
     edgar.docs[SEP] = schedule("0001582090", OASIS, HUDSON, FISCHER)

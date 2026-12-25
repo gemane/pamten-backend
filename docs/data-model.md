@@ -897,9 +897,9 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
     table pass beside the statement's stake.
   - For a 13D filing group: what that table states for the party that speaks for it
     (`sec-edgar/13dg.md`, *What a group votes*).
-- **`bloc_percent`** — what a 13D filing group's statement reports, or that of one party
-  to a voting agreement, which repeats the bloc's: a percentage of ONE share class, with
-  its count in `voting_shares`. No stake (the parties hold the shares) and no share of
+- **`bloc_percent`** — what the parties of a 13D filing group hold together by their
+  statement (`sec_13d_group`), or what one party to a voting agreement reports of the
+  bloc: a percentage of ONE share class, with its count in `voting_shares`. No stake (the parties hold the shares) and no share of
   the votes: TPG's founders report 54 % of the Class A stock and cast 93.7 % of the
   votes. With one class of shares the two are the same number, which the voting reading
   says (`stake_views`, basis `bloc`). It stood in `voting_power_pct` until findings item

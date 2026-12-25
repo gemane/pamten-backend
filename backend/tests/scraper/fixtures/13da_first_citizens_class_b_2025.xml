@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13D" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<headerData>
+<submissionType>SCHEDULE 13D/A</submissionType>
+<filerInfo>
+<filer>
+<filerCredentials>
+<cik>0001065416</cik>
+<ccc>XXXXXXXX</ccc>
+</filerCredentials>
+</filer>
+<liveTestFlag>LIVE</liveTestFlag>
+</filerInfo>
+</headerData>
+<formData>
+<coverPageHeader>
+<amendmentNo>6</amendmentNo>
+<securitiesClassTitle>Class B Common Stock, $1.00 Par Value</securitiesClassTitle>
+<dateOfEvent>12/22/2025</dateOfEvent>
+<previouslyFiledFlag>false</previouslyFiledFlag>
+<issuerInfo>
+<issuerCIK>0000798941</issuerCIK>
+<issuerCUSIP>31946M202</issuerCUSIP>
+<issuerName>First Citizens BancShares, Inc.</issuerName>
+<address>
+<street1 xmlns="http://www.sec.gov/edgar/common">-</street1>
+<city xmlns="http://www.sec.gov/edgar/common">Raleigh</city>
+<stateOrCountry xmlns="http://www.sec.gov/edgar/common">NC</stateOrCountry>
+<zipCode xmlns="http://www.sec.gov/edgar/common">27609</zipCode>
+</address>
+</issuerInfo>
+<authorizedPersons>
+<notificationInfo>
+<personName>E. Knox Proctor V</personName>
+<personPhoneNum>-</personPhoneNum>
+<personAddress>
+<street1 xmlns="http://www.sec.gov/edgar/common">-</street1>
+<street2 xmlns="http://www.sec.gov/edgar/common">-</street2>
+<city xmlns="http://www.sec.gov/edgar/common">New Bern</city>
+<stateOrCountry xmlns="http://www.sec.gov/edgar/common">NC</stateOrCountry>
+<zipCode xmlns="http://www.sec.gov/edgar/common">28562</zipCode>
+</personAddress>
+</notificationInfo>
+</authorizedPersons>
+</coverPageHeader>
+<reportingPersons>
+<reportingPersonInfo>
+<reportingPersonCIK>0001065416</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>Frank B. Holding, Jr.</reportingPersonName>
+<memberOfGroup>b</memberOfGroup>
+<fundType>PF</fundType>
+<fundType>AF</fundType>
+<fundType>SC</fundType>
+<fundType>OO</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>X1</citizenshipOrOrganization>
+<soleVotingPower>91466</soleVotingPower>
+<sharedVotingPower>70185</sharedVotingPower>
+<soleDispositivePower>91466</soleDispositivePower>
+<sharedDispositivePower>70185</sharedDispositivePower>
+<aggregateAmountOwned>161651</aggregateAmountOwned>
+<isAggregateExcludeShares>Y</isAggregateExcludeShares>
+<percentOfClass>16.08</percentOfClass>
+<typeOfReportingPerson>IN</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonCIK>0001065415</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>Hope H. Bryant</reportingPersonName>
+<memberOfGroup>b</memberOfGroup>
+<fundType>PF</fundType>
+<fundType>AF</fundType>
+<fundType>SC</fundType>
+<fundType>OO</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>X1</citizenshipOrOrganization>
+<soleVotingPower>12973</soleVotingPower>
+<sharedVotingPower>38735</sharedVotingPower>
+<soleDispositivePower>12718</soleDispositivePower>
+<sharedDispositivePower>38735</sharedDispositivePower>
+<aggregateAmountOwned>51708</aggregateAmountOwned>
+<isAggregateExcludeShares>Y</isAggregateExcludeShares>
+<percentOfClass>5.14</percentOfClass>
+<typeOfReportingPerson>IN</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonCIK>0001563717</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>Olivia B. Holding</reportingPersonName>
+<memberOfGroup>b</memberOfGroup>
+<fundType>PF</fundType>
+<fundType>AF</fundType>
+<fundType>SC</fundType>
+<fundType>OO</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>X1</citizenshipOrOrganization>
+<soleVotingPower>140068</soleVotingPower>
+<sharedVotingPower>38689</sharedVotingPower>
+<soleDispositivePower>140068</soleDispositivePower>
+<sharedDispositivePower>38689</sharedDispositivePower>
+<aggregateAmountOwned>178757</aggregateAmountOwned>
+<isAggregateExcludeShares>Y</isAggregateExcludeShares>
+<percentOfClass>17.78</percentOfClass>
+<typeOfReportingPerson>IN</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonCIK>0001563815</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>Claire H. Bristow</reportingPersonName>
+<memberOfGroup>b</memberOfGroup>
+<fundType>PF</fundType>
+<fundType>AF</fundType>
+<fundType>SC</fundType>
+<fundType>OO</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>X1</citizenshipOrOrganization>
+<soleVotingPower>44899</soleVotingPower>
+<sharedVotingPower>66540</sharedVotingPower>
+<soleDispositivePower>44899</soleDispositivePower>
+<sharedDispositivePower>66462</sharedDispositivePower>
+<aggregateAmountOwned>111439</aggregateAmountOwned>
+<isAggregateExcludeShares>Y</isAggregateExcludeShares>
+<percentOfClass>11.09</percentOfClass>
+<typeOfReportingPerson>IN</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonCIK>0001564431</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>Carson H. Brice</reportingPersonName>
+<memberOfGroup>b</memberOfGroup>
+<fundType>PF</fundType>
+<fundType>AF</fundType>
+<fundType>SC</fundType>
+<fundType>OO</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>X1</citizenshipOrOrganization>
+<soleVotingPower>107951</soleVotingPower>
+<sharedVotingPower>563</sharedVotingPower>
+<soleDispositivePower>107951</soleDispositivePower>
+<sharedDispositivePower>563</sharedDispositivePower>
+<aggregateAmountOwned>108514</aggregateAmountOwned>
+<isAggregateExcludeShares>Y</isAggregateExcludeShares>
+<percentOfClass>10.80</percentOfClass>
+<typeOfReportingPerson>IN</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonCIK>0002004343</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>Lewis R. Holding II</reportingPersonName>
+<memberOfGroup>b</memberOfGroup>
+<fundType>PF</fundType>
+<fundType>AF</fundType>
+<fundType>SC</fundType>
+<fundType>OO</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>X1</citizenshipOrOrganization>
+<soleVotingPower>59794</soleVotingPower>
+<sharedVotingPower>321</sharedVotingPower>
+<soleDispositivePower>59794</soleDispositivePower>
+<sharedDispositivePower>321</sharedDispositivePower>
+<aggregateAmountOwned>60115</aggregateAmountOwned>
+<isAggregateExcludeShares>Y</isAggregateExcludeShares>
+<percentOfClass>5.98</percentOfClass>
+<typeOfReportingPerson>IN</typeOfReportingPerson>
+</reportingPersonInfo>
+</reportingPersons>
+<items1To7>
+<item1>
+<securityTitle>Class B Common Stock, $1.00 Par Value</securityTitle>
+<issuerName>First Citizens BancShares, Inc.</issuerName>
+<issuerPrincipalAddress>
+<street1 xmlns="http://www.sec.gov/edgar/common">-</street1>
+<city xmlns="http://www.sec.gov/edgar/common">Raleigh</city>
+<stateOrCountry xmlns="http://www.sec.gov/edgar/common">NC</stateOrCountry>
+<zipCode xmlns="http://www.sec.gov/edgar/common">27609</zipCode>
+</issuerPrincipalAddress>
+<commentText>This Amendment No. 6 amends and restates the Reporting Persons' joint Schedule 13D to (1) report a decrease by more than 1% in the percentage of outstanding shares of the Issuer's Class B Common Stock that may be deemed to be beneficially owned by Hope H. Bryant resulting from dispositions of shares of that class since the date of the previous amendment, and (2) reflect changes of less than 1% in the percentages of the outstanding shares of the class beneficially owned by each of the other Reporting Persons resulting from acquisitions and dispositions of shares since the date of the previous amendment.</commentText>
+</item1>
+<item2></item2>
+<item3></item3>
+<item4></item4>
+<item5>
+<percentageOfClassSecurities>The aggregate number of shares of Class B Common Stock that is, or may be deemed to be, beneficially owned by each Reporting Person, and the percentages of outstanding shares of Class B Common Stock as of December 22, 2025, represented by those shares, are listed below.
+
+Frank B. Holding Jr. - Mr. Holding is, or may be deemed to be, the beneficial owner of an aggregate of 161,651 shares of Class B Common Stock, amounting to 16.08% of the outstanding Class B Common Stock, as further described in Exhibit B to this Schedule 13D/A.
+
+Hope H. Bryant - Mrs. Bryant is, or may be deemed to be, the beneficial owner of an aggregate of 51,708 shares of Class B Common Stock, amounting to 5.14% of the outstanding Class B Common Stock, as further described in Exhibit B to this Schedule 13D/A.
+
+Olivia B. Holding - Ms. Holding is, or may be deemed to be, the beneficial owner of an aggregate of 178,757 shares of Class B Common Stock, amounting to 17.78% of the outstanding Class B Common Stock, as further described in Exhibit B to this Schedule 13D/A.
+
+Claire H. Bristow - Mrs.  Bristow is, or may be deemed to be, the beneficial owner of an aggregate of 111,439 shares of Class B Common Stock, amounting to 11.09% of the outstanding Class B Common Stock, as further described in Exhibit B to this Schedule 13D/A.
+
+Carson H. Brice - Mrs. Brice is, or may be deemed to be, the beneficial owner of an aggregate of 108,514 shares of Class B Common Stock, amounting to 10.80% of the outstanding Class B Common Stock, as further described in Exhibit B to this Schedule 13D/A.
+
+Lewis R. Holding II - Mr. Holding is, or may be deemed to be, the beneficial owner of an aggregate of 60,115 shares of Classs B Common Stock, amounting to 5.98% of the outstanding Class B Common Stock, as further described in Exhibit B to this Schedule 13D/A.
+
+In the aggregate, the Reporting Persons may be considered to beneficially own 672,184 shares of Class B Common Stock, or approximately 66.87% of the outstanding shares of that class.  Certain entities in which certain of the Reporting Persons are shareholders and serve as directors hold 27,099 shares of Class B Common Stock, or approximately 2.70% of the outstanding shares of the class.  Each of the Reporting Persons disclaims voting and dispositive power with respect to the shares held by those entities.  In addition to the shares of Class B Common Stock listed for them in Exhibit B, the Reporting Persons may be considered to beneficially own, in the aggregate, approximately 24.03% of the outstanding shares of the Issuer's Class A Common Stock, which is a separate class of common stock, and 0.80% of the Issuer's outstanding Series A Depositary Shares (each representing a 1/40th interest in a share of the Issuer's 5.375% Non-Cumulative Perpetual Preferred Stock, Series A), and certain entities in which certain of the Reporting Persons are shareholders and serve as directors hold approximately 4.17% of the outstanding shares of Class A Common Stock and 2.89% of the outstanding Series A Depositary Shares.  Each of the Reporting Persons disclaims beneficial ownership of the shares held by those entities.</percentageOfClassSecurities>
+<numberOfShares>Listings of shares of Class B Common Stock with respect to which each Reporting Person has, or may be deemed to have, sole and/or shared power to vote or direct the voting, or to dispose or direct the disposition, are contained in Exhibit B to this Schedule 13D/A.</numberOfShares>
+<transactionDesc>Descriptions of transactions effected during the past 60 days by each of the Reporting Persons are contained in Exhibit C to this Schedule 13D/A.</transactionDesc>
+<listOfShareholders>Descriptions of the right to receive or the power to direct the receipt of dividends from, or the proceeds from the sale of, the shares of Class B Common Stock each Reporting Person may be considered to beneficially own is contained in Exhibit D to this Schedule 13D/A.</listOfShareholders>
+<date5PercentOwnership>Not applicable.</date5PercentOwnership>
+</item5>
+<item6></item6>
+<item7></item7>
+</items1To7>
+<signatureInfo>
+<signaturePerson>
+<signatureReportingPerson>Frank B. Holding, Jr.</signatureReportingPerson>
+<signatureDetails>
+<signature>/s/ Frank B. Holding, Jr.</signature>
+<title>Frank B. Holding, Jr.</title>
+<date>12/22/2025</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>Hope H. Bryant</signatureReportingPerson>
+<signatureDetails>
+<signature>/s/ Hope H. Bryant</signature>
+<title>Hope H. Bryant</title>
+<date>12/22/2025</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>Olivia B. Holding</signatureReportingPerson>
+<signatureDetails>
+<signature>/s/ Olivia B. Holding</signature>
+<title>Olivia B. Holding</title>
+<date>12/22/2025</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>Claire H. Bristow</signatureReportingPerson>
+<signatureDetails>
+<signature>/s/ Claire H. Bristow</signature>
+<title>Claire H. Bristow</title>
+<date>12/22/2025</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>Carson H. Brice</signatureReportingPerson>
+<signatureDetails>
+<signature>/s/ Carson H. Brice</signature>
+<title>Carson H. Brice</title>
+<date>12/22/2025</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>Lewis R. Holding II</signatureReportingPerson>
+<signatureDetails>
+<signature>/s/ Lewis R. Holding II</signature>
+<title>Lewis R. Holding II</title>
+<date>12/22/2025</date>
+</signatureDetails>
+</signaturePerson>
+</signatureInfo>
+</formData>
+</edgarSubmission>

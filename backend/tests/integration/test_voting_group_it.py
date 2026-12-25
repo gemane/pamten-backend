@@ -383,6 +383,17 @@ class TestTheWholeScrapeWritesTheGroup:
              _no_registrant_unless_patched():
             return runner_sec.run_scrape_sec_edgar("Anheuser-Busch InBev")
 
+    def test_the_groups_holding_is_what_its_parties_hold_together(self, graph):
+        """Findings item 376: the filer's row says 0 (Gabelli) or its own part (First Citizens);
+        the group's holding carries the parties' total and its count — and stays open."""
+        self._scrape(graph, dict(self.FILING, stake_percent=0.0, bloc_percent=None, voting_shares=None,
+                                 group_percent=20.98, group_shares=7332244, voting_pact=False))
+        [e] = graph.run_command("MATCH (:VotingGroup)-[r:OWNS]->(:Entity {id:'abi'}) RETURN r.bloc_percent AS bloc, "
+                                "r.voting_shares AS n, r.stake_percent AS stake, r.until AS until, r.ownership_type AS kind")
+        assert (e["bloc"], e["n"], e["stake"], e["until"], e["kind"]) == (20.98, 7332244, None, None, "controlling")
+        # the filer is a party of it, and has no 0 % holding of its own
+        assert graph.run_command("MATCH (:Entity {name:'BRC S.a R.L.'})-[r:OWNS]->() RETURN count(r) AS n")[0]["n"] == 0
+
     def test_a_header_member_is_what_its_cover_page_says(self, graph):
         """Findings item 185. A co-filer from the submission header has a name
         and no CIK; with the type its own cover page states, a foundation of

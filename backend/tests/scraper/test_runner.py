@@ -2591,6 +2591,13 @@ class TestTheGroupsEdgeIsTypedByItsBloc:
         assert edge["ownership_type"] == "majority"
         assert edge["stake_percent"] is None
 
+    def test_what_the_parties_hold_together_stands_before_the_filers_row(self):
+        """First Citizens: 66.87 % of Class B in all, 16.08 % on the row of who files (findings item 376)."""
+        edge = self._group_edge(dict(self.FILING, bloc_percent=None, stake_percent=16.08, voting_shares=161651,
+                                     group_percent=66.87, group_shares=672184))
+        assert (edge["bloc_percent"], edge["voting_shares"], edge["stake_percent"]) == (66.87, 672184, None)
+        assert edge["ownership_type"] == "majority"
+
     def test_the_filers_stake_stands_in_for_a_missing_voting_power(self):
         edge = self._group_edge(dict(self.FILING, bloc_percent=None, stake_percent=26.7))
         assert edge["bloc_percent"] == 26.7

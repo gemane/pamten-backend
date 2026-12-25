@@ -728,7 +728,9 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             # the roster is this filing's now: who it no longer names has left, on its day
             sec_writer._settle_group_membership(group_id, day, joined)
 
-            bloc = filing.get("bloc_percent") or filing.get("stake_percent")
+            # the group's figure is what its parties hold together; the filer's
+            # row is one party's (`sec_13d_group`, findings item 376)
+            bloc = filing.get("group_percent") or filing.get("bloc_percent") or filing.get("stake_percent")
             sec_writer._upsert_owns_sec(
                 owner_id=group_id, owned_id=target_id, source_id=source_id,
                 owner_label="VotingGroup",
@@ -748,7 +750,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 bloc_percent=bloc,
                 # The bloc's count belongs on the group's edge above all: this
                 # is the one place it is not a number repeated by nine parties.
-                voting_shares=filing.get("voting_shares"),
+                voting_shares=filing.get("group_shares") or filing.get("voting_shares"),
                 share_class=filing.get("share_class"),
                 filing_type=filing.get("filing_type"),
                 source_url=filing.get("source_url"),
