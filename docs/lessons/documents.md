@@ -5,7 +5,7 @@ the case that taught it. A box is ticked like the checklist's own — with a com
 a file to point at.
 
 - [Whose document, and which one](#whose-document-and-which-one) — 9
-- [Tables and layout](#tables-and-layout) — 8
+- [Tables and layout](#tables-and-layout) — 11
 - [Fields, codes and captions](#fields-codes-and-captions) — 12
 - [Statements by several parties](#statements-by-several-parties) — 5
 - [Unreadable and empty](#unreadable-and-empty) — 1
@@ -205,6 +205,13 @@ a file to point at.
       and his own row would have kept Qurate's old Liberty 13D on Sirius XM open. A
       wrong match keeps a statement open; a missed one ends a true holding (findings
       item 99).
+- [ ] **A list is evidence only for what it is asked to name — read the rule that asks for
+      it.** The proxy's table lists the holders of more than 5 % of the VOTING classes
+      (Regulation S-K, Item 403). News Corp's and Fox's have a column for the non-voting
+      Class A and name nobody for holding it, so the day those two tables became readable
+      they would have ended Vanguard's 8.35 and 7.19 % and Dodge & Cox's 5.4 %, all of
+      Class A (findings item 384, 2026-12-25). When a reader learns a new layout, list what
+      the ABSENCE of a name in it would end, not only what its rows add.
 - [ ] **A table the reader does not recognise is silent — count the documents that gave
       nothing.** The ownership-table reader knew a table by a header cell saying "Name" or
       "Beneficial Owner". Franklin Covey heads its names column with the table's day ("As
@@ -219,6 +226,23 @@ a file to point at.
       Covey's table also took two equity-plan overhang tables ("Shares available for
       awards — 8.07 %"), four funds' tables of what a trustee holds of other companies,
       and two tables of preferred holders as if of the common stock.
+- [ ] **What a table holds says what it is, where its heading does not — and follow the case
+      that started it into the graph.** Those 119 documents were opened six weeks later: 80
+      were recent, and 72 of these stated a 5 % holder under nothing, a section line or
+      "Name | Total | %". Ralph Lauren's own company was one, his 100 % of Class B and
+      85.5 % of the votes in no graph. A line only such a table has ("5% Stockholders:", "…
+      as a group"), the address the rule asks for, or two of the large asset managers by
+      name tell it, and the names stand where the rows begin: 66 of the 80 read, no row
+      lost (findings item 384, 2026-12-25). A document read by HALF is worse than one not
+      read, where a missing name ends something: Cardinal Infrastructure's second table held
+      its three founders, and their 45, 29 and 29 % were ended as "no longer named". Only a
+      run of the real pass on a copy of the database showed it.
+      Three things the replay by counts did not show:
+      a percent column can be of something else (a share-ownership guideline "achieved":
+      61.01 % for a director), so read every changed row; an earlier finding's guard stood in
+      the way of two of the rules, and its test said why; and the row alone changed nothing
+      — "Ralph Lauren" has the name key of RALPH LAUREN CORP and was passed over as the
+      company itself, one function further on.
 
 ## Fields, codes and captions
 

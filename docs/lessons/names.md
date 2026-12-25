@@ -8,7 +8,7 @@ a file to point at.
 - [Persons](#persons) — 5
 - [Legal forms and decorations](#legal-forms-and-decorations) — 9
 - [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 9
-- [Matching by name](#matching-by-name) — 14
+- [Matching by name](#matching-by-name) — 15
 
 ## Keep the source's spelling
 
@@ -450,3 +450,9 @@ a file to point at.
       and Christina, Daniel and Daniela), or a number, an initial or the same page says two.
       Replay such a rule over every name on hand before it ships: 1,201 pairs of names on one
       company, one more join, right.
+- [ ] **A founder bears the company's name.** The lookup of a table's holder asked for a
+      company of the name or its key first, and "Ralph Lauren" has the key of RALPH LAUREN
+      CORP: the row of the man who holds 85.5 % of its votes found the company itself and was
+      passed over as its own (findings item 384, 2026-12-25). A name with no legal form is
+      never the company it is a row of; with one ("Flex Ltd." in Flex's table) it is. Try
+      every name lookup on the names the subject itself bears.

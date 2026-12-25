@@ -295,3 +295,43 @@ def test_a_holder_named_behind_entities_affiliated_with_stays_open(it_db):
     owners = _owners(it_db)
     assert owners[capital]["until"] is None and owners[rtw]["until"] is None
     assert owners[CNA]["why"] == "not_in_issuer_table"         # … and whom the table does not name still ends
+
+
+# ── a table that lists the holders of the voting class alone (findings item 384) ──
+
+NEWS = "sec:0001564708"
+DODGE, VCM, CLASS_B = "sec:0000200217", "sec:0002100119", "sec:0000000384"
+
+
+def _news_corp(it_db, rows=None):
+    """News Corp's 2026 table: who holds more than 5 % of the voting Class B, a column for the
+    non-voting Class A beside it. Three statements whose holders it does not name."""
+    from pathlib import Path
+    from app.scraper.proxy_statement import read_holder_rows
+    from app.scraper.sec_writer import _upsert_owns_sec, close_absent_from_table
+    it_db.run_command(f"CREATE (:Entity {{id: '{NEWS}', name: 'NEWS CORP', type: 'company', sec_cik: '0001564708'}})")
+    it_db.run_command(f"CREATE (:Source {{id: '{SID}', name: 'SEC EDGAR'}})")
+    for eid, name, cls, pct in ((DODGE, "DODGE & COX", "Class A Common Stock", 5.4),
+                                (VCM, "VANGUARD CAPITAL MANAGEMENT LLC", "Common Stock", 8.35),        # its statement names no class
+                                (CLASS_B, "Perpetua Partners LLC", "Class B Common Stock, par value $0.01 per share", 6.1)):
+        it_db.run_command(f"CREATE (:Entity {{id: '{eid}', name: '{name}', type: 'company'}})")
+        _upsert_owns_sec(owner_id=eid, owned_id=NEWS, source_id=SID, ownership_type="minority", file_date="2026-04-30",
+                         stake_percent=pct, share_class=cls, filing_type="13G", since_date="2026-04-30",
+                         since_basis="first_reported", source_url=_url(eid))
+    html = (Path(__file__).parents[1] / "scraper" / "fixtures" / "proxy_table" / "news_corp_def14a_2026.html").read_text()
+    filing = {"form": "DEF 14A", "date": "2026-09-23", "url": "https://www.sec.gov/Archives/edgar/data/1564708/x/news.htm"}
+    rows = rows(read_holder_rows(html)) if rows else read_holder_rows(html)
+    with patch("app.scraper.sec_writer.statement_persons", side_effect=lambda url: ["somebody else"]):
+        n = close_absent_from_table(NEWS, filing, rows)
+    return n, {r["a"]: r["until"] for r in it_db.run_command(
+        "MATCH (a)-[r:OWNS]->(b:Entity {id: $b}) RETURN a.id AS a, r.until AS until", {"b": NEWS})}
+
+
+def test_a_holder_of_the_non_voting_class_is_not_ended_by_the_table(it_db):
+    n, until = _news_corp(it_db)
+    assert until == {DODGE: None, VCM: None, CLASS_B: "2026-09-23"} and n == 1
+
+
+def test_a_table_that_calls_no_class_non_voting_ends_them_all(it_db):
+    n, until = _news_corp(it_db, rows=lambda rows: [{k: v for k, v in r.items() if k != "no_vote"} for r in rows])
+    assert set(until.values()) == {"2026-09-23"} and n == 3

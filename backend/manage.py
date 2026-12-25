@@ -936,6 +936,9 @@ def cmd_write_table_statements(args):
           f"{res['older']} of statements filed before it "
           f"({res['tables']} tables of {res['read']} companies read, {res['failed']} failed); "
           "the table pass (`close-absent-from-table`) writes the tables' own rows and closes")
+    if res["nobody"]:
+        print(f"  ! {len(res['nobody'])} table(s) name no holder of 5 % or more — the company has none, or the "
+              f"reader does not know the table's layout (findings item 384): {', '.join(res['nobody'])}")
 
 
 def _args_write_table_statements(subparsers):

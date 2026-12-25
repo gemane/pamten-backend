@@ -103,9 +103,23 @@ def test_the_statement_half_writes_the_statements_and_nothing_of_the_table(it_db
     assert sorted(opened) == sorted(["0000000042-26-000001", VANGUARD_EXIT])
     assert (res["companies"], res["tables"], res["statements"], res["older"], res["failed"]) == (1, 1, 1, 0, 0)
     assert res["lines"] == ["GCI Liberty Inc: 1 statement holders written — 13D/G filed since its DEF 14A of 2026-03-12"]
+    assert res["nobody"] == []
     kept = _kept(it_db)
     assert list(kept) == [GCI] and kept[GCI]["table"].endswith("def14a.htm")
     assert "The Vanguard Group" in kept[GCI]["exited"]
+
+
+@pytest.mark.parametrize("rows, silent", [
+    ([], True), ([_row("Jane Director", 1.2)], True),                                       # nobody, or the officers alone
+    ([{**_row("Entities affiliated with Citigroup Inc.", None), "voting_power_pct": 8.2}], False),   # SmartRent: votes only
+])
+def test_a_table_that_names_no_large_holder_is_said_by_the_companys_name(it_db, rows, silent):
+    """Findings item 384: seventy tables of a layout the reader did not know gave no row, and nothing said so."""
+    from app.scraper.sec_writer import write_table_statements
+    _seed(it_db)
+    with _edgar(), patch("app.scraper.proxy_statement.read_holder_table", return_value={"as_of": None, "rows": rows}):
+        res = write_table_statements()
+    assert res["nobody"] == (["GCI Liberty Inc"] if silent else []) and res["tables"] == 1
 
 
 def test_an_amended_annual_report_without_a_table_is_not_the_table(it_db):
