@@ -1702,6 +1702,9 @@ roster.**
 - Keying on the exact set orphans the node when one party joins or leaves.
 - Overlap survives both, while keeping AB InBev's two overlapping agreements — they
   share only the Stichting — as separate groups.
+- **And they report on the same shares** (findings item 358). Where both covers name a
+  class by its letter and none in common, it is the family's other schedule, a group of its
+  own: Bio-Rad's for Class A and the one for Class B.
 
 **Where no roster matches, a group is found by its schedule** (`_group_of_roster`,
 findings item 335). A group is one Schedule 13D and its amendments, whoever files them,
@@ -1717,8 +1720,7 @@ filing's `continues`).
 - The other way round — the older statement read after the newer — the group's
   `continued_days` name it: it is that group's older statement (item 304's rule), and
   gives the group the members it had then. Not when the two covers name different classes
-  (findings item 357): that is the family's other schedule, and its parties are not the
-  group's.
+  (findings item 357).
 - **They must share a party as well.** The days are read from prose, and holders of one
   company file on the same days: Richard B. Cohen's amendment lists the days of Janet L.
   Cohen's, the investors of an IPO all file on its day (Sionna, Life Time). Read over dev's

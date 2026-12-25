@@ -7,7 +7,7 @@ a file to point at.
 - [Whose document, and which one](#whose-document-and-which-one) — 9
 - [Tables and layout](#tables-and-layout) — 8
 - [Fields, codes and captions](#fields-codes-and-captions) — 12
-- [Statements by several parties](#statements-by-several-parties) — 4
+- [Statements by several parties](#statements-by-several-parties) — 5
 - [Unreadable and empty](#unreadable-and-empty) — 1
 - [Reading a statement out of prose](#reading-a-statement-out-of-prose) — 2
 - [Reading with a model](#reading-with-a-model) — 5
@@ -373,6 +373,15 @@ a file to point at.
       name IS the source's statement (the newer document lists the older filer) and
       the 13G's person blocks carry no id; only passive co-filers count — a 13D
       group's members each report shares of their own.
+
+- [ ] **"The filer's newest statement" is one per position, not one per filer.** Bio-Rad's
+      family files a Schedule 13D for Class A and another for Class B, under one number. The
+      reader took the newest of the filer, Class A's, and 97.2 % of the votes of Class B were
+      nowhere, without a line in any log (findings item 358). Before "newest wins", ask what
+      one filer may report on side by side: classes, funds, accounts. And before a second
+      position is written, ask for proof that it is one: a statement about the other class as
+      old as this one. Without that it may be the same shares under the name they had before
+      a merger.
 
 - [ ] **Read the form's own "last report" box, not a threshold on the number.** A 13G
       below 5 % ticks Item 5 and stops filing: a statement that ends the reporting,

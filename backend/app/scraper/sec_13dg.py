@@ -989,12 +989,15 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
 
 
 
-def read_group_statements(company_name: str, company_cik: str, entries: list[dict]) -> list[dict]:
+def read_group_statements(company_name: str, company_cik: str, entries: list[dict],
+                          exits: list[dict] | None = None) -> list[dict]:
     """The structured Schedule 13Ds among ``entries`` (rows of the 13D/G feed)
     that several parties file together and that state a position in the company,
-    each as `fetch_ownership_filings` returns a holder — for who files it. Every
-    one of them, not each filer's newest, and no count divided again: an older
-    statement is read for its parties alone (`group_history`, findings item 339)."""
+    each as `fetch_ownership_filings` returns a holder — for who files it — with
+    the row it was read from (``entry``). Every one of them, not each filer's
+    newest, and no count divided again: an older statement is read for its
+    parties alone (`group_history`, findings item 339). ``exits``: a list that
+    receives those that report no position, in the same shape (item 358)."""
     known_names: list[str] | None = None
     out: list[dict] = []
     for raw in entries:
@@ -1005,9 +1008,13 @@ def read_group_statements(company_name: str, company_cik: str, entries: list[dic
             known_names = [company_name] + former_names.names(sec_filer.fetch_former_names(company_cik))
         inv.update(form_type=raw["form_type"], file_date=str(raw["file_date"])[:10], accession=raw.get("accession"))
         st = _read_structured(inv, company_name, company_cik, known_names)
-        if st is None or not st.group_members or not (st.pct or st.voting):
+        if st is None or not st.group_members:
             continue
-        out.append(_holding(inv, st, None, None, None))
+        statement = dict(_holding(inv, st, None, None, None), entry=raw)
+        if st.pct or st.voting:
+            out.append(statement)
+        elif exits is not None and (st.reported is not None or st.pct is not None):      # nothing read is no exit
+            exits.append(statement)
     return out
 
 

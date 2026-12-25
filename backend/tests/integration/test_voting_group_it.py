@@ -510,27 +510,33 @@ class TestTheWholeScrapeWritesTheGroup:
         assert "Estate of William R. Berkley" in members and "William R. Berkley" not in members
 
     @pytest.mark.parametrize("held, title, member", [
-        ("Class A Common Stock", "Class B Common Stock", False),       # the family's other schedule (item 357)
+        ("Class A Common Stock", "Class B Common Stock", False),       # the family's other schedule (items 357, 358)
         ("Class A Common Stock", "Class A Common Stock", True),
         ("Class A Common Stock", "Common Stock", True),                # names no letter: contradicts nothing
         ("Class A Common Stock", None, True), (None, "Class B Common Stock", True)])
-    def test_an_older_statement_about_another_class_is_not_the_groups(self, graph, held, title, member):
-        self._scrape(graph, {**self.JULY, "share_class": held})
-        before = self._group(graph)
-        self._scrape(graph, {**self.MARCH, "share_class": title})
-        assert self._group(graph) == before                            # neither replaced nor a second group
-        assert ("William R. Berkley" in self._lines(graph)) is member
+    @pytest.mark.parametrize("order", [("held", "other"), ("other", "held")])
+    def test_a_statement_about_another_class_is_another_groups(self, graph, held, title, member, order):
+        both = {"held": {**self.JULY, "share_class": held}, "other": {**self.MARCH, "share_class": title}}
+        for which in order:
+            self._scrape(graph, both[which])
+        groups = {r["day"]: (r["bloc"], r["n"]) for r in graph.run_command(
+            "MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) OPTIONAL MATCH (m)-[q:MEMBER_OF]->(g) WHERE q.until IS NULL "
+            "RETURN r.source_date AS day, r.voting_power_pct AS bloc, count(m) AS n")}
+        july, march = len(self.JULY["group_members"]) + 1, len(self.MARCH["group_members"]) + 1
+        assert groups == ({"2026-07-21": (21.0, july)} if member else {"2026-07-21": (21.0, july), "2026-03-05": (22.5, march)})
 
-    def test_the_class_asked_is_that_of_the_groups_newest_statement(self, graph):
+    def test_the_class_of_a_group_is_that_of_its_newest_statement(self, graph):
         """A group with an ended holding beside the open one."""
-        from app.scraper.sec_writer import group_holds_another_class
+        from app.scraper.sec_writer import _member_key, newer_group_of
         self._scrape(graph, {**self.JULY, "share_class": "Class A Common Stock"})
         [g] = graph.run_command("MATCH (g:VotingGroup)-[:OWNS]->(e:Entity) RETURN g.id AS id, e.id AS eid")
         graph.run_command("MATCH (g:VotingGroup {id: $g}), (e:Entity {id: $e}) CREATE (g)-[:OWNS {source_id: 'old', "
                           "source_date: '2024-05-01', share_class: 'Class B Common Stock'}]->(e)", {"g": g["id"], "e": g["eid"]})
-        assert group_holds_another_class(g["id"], g["eid"], "Class B Common Stock") is True
-        assert group_holds_another_class(g["id"], g["eid"], "Class A Common Stock") is False
-        assert group_holds_another_class("no such group", g["eid"], "Class B Common Stock") is False
+        roster = [_member_key(self.JULY["investor_name"], self.JULY["investor_cik"]),
+                  *(_member_key(m["name"], m.get("cik")) for m in self.JULY["group_members"])]
+        assert newer_group_of(g["eid"], roster, "2026-01-01", "Class A Common Stock") == (g["id"], "2026-07-21")
+        assert newer_group_of(g["eid"], roster, "2026-01-01") == (g["id"], "2026-07-21")
+        assert newer_group_of(g["eid"], roster, "2026-01-01", "Class B Common Stock") is None
 
     def test_a_statement_of_the_same_day_is_written(self, graph):
         # an amendment filed the day of the original is the newer word
