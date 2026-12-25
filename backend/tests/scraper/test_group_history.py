@@ -16,12 +16,12 @@ def _statement(day, *keys, continues=(), share_class="Common Stock"):
     parties = [k.split("|") for k in keys]
     return {"file_date": day, "investor_name": parties[0][1], "investor_cik": parties[0][0] or None,
             "group_members": [{"name": n, "cik": c or None} for c, n in parties[1:]], "continues": list(continues),
-            "share_class": share_class}
+            "share_class": share_class, "entry": {"file_date": day, "accession": f"{day}|{'|'.join(keys)}"}}
 
 
 def _group(gid="g", day="2026-12-22", roster=(A, B, C), chain=(), share_class="Common Stock"):
-    return {"id": gid, "day": day, "share_class": share_class, "accession": None, "rosters": [list(roster)],
-            "chain": set(chain)}
+    return {"id": gid, "day": day, "share_class": share_class, "rosters": [list(roster)], "chain": set(chain),
+            "entry": {"file_date": day, "accession": f"{day}|{gid}"}}
 
 
 def _whose(statement, *groups):
@@ -67,6 +67,60 @@ def test_a_newer_statement_of_the_group_waits_for_the_scrape():
     assert group_history._not_taken_yet(_statement("2027-01-05", A, B, D), [_group()])
     assert not group_history._not_taken_yet(_statement("2026-11-03", A, B, D), [_group()])
     assert not group_history._not_taken_yet(_statement("2027-01-05", D, E), [_group()])           # another group's
+    # newer than the family's group about another class, older than its own: a scrape has been past it
+    assert not group_history._not_taken_yet(_statement("2026-11-03", A, B, D), [_group(), _group("b", "2025-10-30")])
+
+
+# ── a family's other schedule (findings item 358) ────────────────────────────
+
+CLASS_A, CLASS_B = "Class A Common Stock", "Class B Common Stock"
+NEWER_A, SAME_DAY_A = _group("a", "2026-12-16", share_class=CLASS_A), _group("a", "2025-10-30", share_class=CLASS_A)
+#: a statement about Class A as old as the one about Class B: the two ran side by side
+BESIDE = _statement("2025-10-28", A, B, C, share_class=CLASS_A)
+
+
+def _passed_over(statement, *groups, read=(BESIDE,)):
+    return group_history._passed_over(statement, list(groups), [*read, statement])
+
+
+def test_the_other_schedules_newest_word_is_one_no_scrape_takes():
+    b = _statement("2025-10-30", A, B, C, D, share_class=CLASS_B)
+    assert _passed_over(b, NEWER_A)
+    assert _passed_over(b, SAME_DAY_A, read=())                                          # both filed on one day
+    assert not _passed_over(b, _group("a", "2025-10-01", share_class=CLASS_A))           # the newest of all: the next scrape takes it
+    assert not _passed_over(b)                                                           # nobody of its parties here
+    assert not _passed_over(b, _group("a", "2026-12-16", (D, E), share_class=CLASS_A))
+    assert _passed_over(b, _group("a", "2026-12-16", (A, E), share_class=CLASS_A))       # one filer, who files with others
+    assert not _passed_over(b, _group("a", "2026-12-16", (E, A), share_class=CLASS_A))   # … not a party of somebody else's
+
+
+def test_the_other_schedule_with_a_group_of_its_own_is_only_brought_up_to_date():
+    b = _statement("2025-10-30", A, B, C, D, share_class=CLASS_B)
+    assert _passed_over(b, NEWER_A, _group("b", "2025-09-01", share_class=CLASS_B), read=())
+    assert not _passed_over(b, NEWER_A, _group("b", "2025-10-30", share_class=CLASS_B))
+    assert not _passed_over(b, NEWER_A, _group("b", "2026-02-01", share_class=CLASS_B))  # its older statement
+
+
+def test_an_earlier_title_of_the_same_schedule_is_no_other_one():
+    """A merger or a conversion gives the shares another letter: nothing about the new one is as old."""
+    b = _statement("2025-10-30", A, B, C, D, share_class=CLASS_B)
+    assert not _passed_over(b, NEWER_A, read=())
+    assert not _passed_over(b, NEWER_A, read=[_statement("2026-03-01", A, B, C, share_class=CLASS_A)])
+    assert not _passed_over(b, NEWER_A, read=[_statement("2025-10-28", D, E, share_class=CLASS_A)])      # somebody else's
+    assert not _passed_over(b, NEWER_A, read=[_statement("2025-10-28", A, B, C)])                        # a title without a letter
+
+
+@pytest.mark.parametrize("title", ["Common Stock", None, "Class A and Class B Common Stock", CLASS_A])
+def test_a_title_that_contradicts_none_is_no_other_schedule(title):
+    assert not _passed_over(_statement("2025-10-30", A, B, C, share_class=title), NEWER_A)
+
+
+def test_its_schedule_is_read_from_its_day_back_and_newest_first():
+    b, before, after = (_statement(day, A, B, C, share_class=CLASS_B) for day in ("2025-10-30", "2025-10-28", "2026-02-01"))
+    stranger = _statement("2025-10-01", D, E, share_class=CLASS_B)
+    own = _group("b", "2025-03-01", share_class=CLASS_B)
+    rows = group_history._its_schedule(b, [NEWER_A, own], [after, before, BESIDE, stranger, b])
+    assert rows == [b["entry"], before["entry"], own["entry"]]
 
 
 # ── which statements are read ────────────────────────────────────────────────
@@ -74,7 +128,7 @@ def test_a_newer_statement_of_the_group_waits_for_the_scrape():
 OASIS, FISCHER = party("Oasis Management Co Ltd.", "0001582090", "OO"), party("Seth Fischer", "0001582091")
 
 
-def _read(xml, form="SCHEDULE 13D/A"):
+def _read(xml, form="SCHEDULE 13D/A", **kw):
     def text(url, *a, **k):
         if xml and url.endswith("primary_doc.xml"):
             return xml
@@ -84,11 +138,12 @@ def _read(xml, form="SCHEDULE 13D/A"):
          patch.object(sec_filer, "fetch_filer_name", return_value=None), \
          patch("app.scraper.sec_names.lists_exactly", return_value=None):
         return sec_13dg.read_group_statements(ISSUER_NAME, ISSUER, [
-            {"form_type": form, "file_date": "2026-11-03", "accession": "0001-26-1", "index_url": "https://x.test/i.htm"}])
+            {"form_type": form, "file_date": "2026-11-03", "accession": "0001-26-1", "index_url": "https://x.test/i.htm"}], **kw)
 
 
 def test_a_joint_statement_is_read_for_its_parties():
     [got] = _read(schedule("0001582090", OASIS, FISCHER, party("Robert Chapek")))
+    assert got["entry"]["accession"] == "0001-26-1"                                       # the row it was read from
     assert (got["investor_name"], got["investor_cik"], got["file_date"]) == ("Oasis Management Co Ltd.", "0001582090", "2026-11-03")
     assert [(m["name"], m["cik"], m["type_code"]) for m in got["group_members"]] == [
         ("Seth Fischer", "0001582091", "IN"), ("Robert Chapek", None, "IN")]
@@ -103,6 +158,15 @@ def test_a_joint_statement_is_read_for_its_parties():
 ], ids=["alone", "exit", "another issuer", "no xml"])
 def test_what_is_no_statement_of_a_group_is_left_out(xml):
     assert _read(xml) == []
+
+
+@pytest.mark.parametrize("shares, pct, heard", [(0, 0, True), ("", "", False)], ids=["nothing held", "nothing read"])
+def test_an_exit_is_told_to_who_asks(shares, pct, heard):
+    exits: list = []
+    parties = party("Oasis Management Co Ltd.", "0001582090", "OO", shares, pct), party("Seth Fischer", "0001582091", "IN", shares, pct)
+    assert _read(schedule("0001582090", *parties, title="Class B Common Stock"), exits=exits) == []
+    assert [(e["investor_name"], e["share_class"], len(e["group_members"])) for e in exits] == (
+        [("Oasis Management Co Ltd.", "Class B Common Stock", 1)] if heard else [])
 
 
 # ── the command ──────────────────────────────────────────────────────────────
@@ -123,11 +187,12 @@ def _command(monkeypatch, capsys, on, **result):
 
 
 def test_the_command_says_what_it_read_and_wrote(monkeypatch, capsys):
-    code, out, run = _command(monkeypatch, capsys, True, companies=198, groups=285, read=607, written=443, failed=1,
+    code, out, run = _command(monkeypatch, capsys, True, companies=198, groups=285, read=607, written=443, schedules=2, failed=1,
                               lost=2, lines=["VAIL RESORTS INC: 2 older statement(s) of its 13D groups"])
     run.assert_called_once_with(limit=3, anew=True)
     assert code == 0 and "  VAIL RESORTS INC: 2 older" in out
-    assert "443 older 13D statements of 285 groups (607 statements on 198 companies read, 1 companies failed, 2 requests lost)" in out
+    assert ("443 older 13D statements of 285 groups and 2 schedules about another share class "
+            "(607 statements on 198 companies read, 1 companies failed, 2 requests lost)") in out
 
 
 def test_the_command_needs_the_scraper(monkeypatch, capsys):

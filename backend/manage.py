@@ -966,7 +966,8 @@ def cmd_write_group_history(args):
     res = write_group_histories(limit=args.limit, anew=args.anew)
     for line in res["lines"]:
         print(f"  {line}")
-    print(f"Wrote the parties of {res['written']} older 13D statements of {res['groups']} groups "
+    print(f"Wrote the parties of {res['written']} older 13D statements of {res['groups']} groups and "
+          f"{res['schedules']} schedules about another share class "
           f"({res['read']} statements on {res['companies']} companies read, {res['failed']} companies failed, "
           f"{res['lost']} requests lost)")
 

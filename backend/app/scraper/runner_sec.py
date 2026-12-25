@@ -530,7 +530,7 @@ def _group_carrying_newer(target_id: str, investor_name: str, filing: dict) -> t
         return None
     roster = [sec_writer._member_key(investor_name, filing.get("investor_cik"))]
     roster += [sec_writer._member_key(m["name"], m.get("cik")) for m in members]
-    return sec_writer.newer_group_of(target_id, roster, filing.get("file_date"))
+    return sec_writer.newer_group_of(target_id, roster, filing.get("file_date"), filing.get("share_class"))
 
 
 def _parties_the_group_knows(target_id: str, filing: dict) -> list[dict | None]:
@@ -550,7 +550,7 @@ def _parties_the_group_knows(target_id: str, filing: dict) -> list[dict | None]:
     if members and sec_writer._is_control_filing(filing.get("form_type")):
         with runner.db.get_session() as session:
             group_id, _ = sec_writer._group_of_roster(session, target_id, [sec_writer._member_key(*p) for p in parties],
-                                                      continues=filing.get("continues"))
+                                                      continues=filing.get("continues"), share_class=filing.get("share_class"))
         if group_id:
             return sec_writer.parties_the_group_has(group_id, parties)
     return [None] * len(parties)
@@ -630,15 +630,6 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
         # item 304): the group's roster, name and holding stay the newer one's,
         # and this one's parties are the members they were on its day (item 339)
         older = _group_carrying_newer(target_id, investor_name, filing)
-        if older and sec_writer.group_holds_another_class(older[0], target_id, filing.get("share_class")):
-            # the same family's schedule about another class (findings item 357):
-            # no older statement of the group, so its parties are not the
-            # group's — and not written as a group of its own either: a group is
-            # found by its roster, and this would replace the newer statement
-            runner.log.info("SEC EDGAR: %r's %s of %s on %r is about another class (%s) than the newer statement of "
-                            "%s its group carries — not written", investor_name, filing.get("filing_type"),
-                            filing.get("file_date"), target_name, filing.get("share_class"), older[1])
-            continue
         if older:
             write_older_group_statement(older[0], target_id, filing, source_id, scraped)
             runner.log.info("SEC EDGAR: %r's %s of %s on %r is an older statement of its group, which carries "
@@ -702,7 +693,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             group_id = sec_writer._upsert_voting_group(
                 subject_id=target_id, subject_name=target_name, roster=roster,
                 source_id=source_id, kind=sec_writer.VOTING_PACT if pact else sec_writer.JOINT_FILING, filer=investor_name,
-                continues=filing.get("continues"))
+                continues=filing.get("continues"), share_class=filing.get("share_class"))
             day = filing.get("file_date")
 
             # The filer joins as a member like everybody else; it gets no edge

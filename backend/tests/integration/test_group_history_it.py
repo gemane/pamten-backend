@@ -99,7 +99,7 @@ def test_who_left_the_group_and_when(it_db, edgar):
     _newest(it_db, edgar)
     before = _group(it_db)
     assert set(_lines(it_db)) == {"Oasis Management Co Ltd.", "Seth Fischer"}
-    assert _history(edgar) == {"groups": 1, "read": 2, "written": 2, "lost": 0}
+    assert _history(edgar) == {"groups": 1, "read": 2, "written": 2, "schedules": 0, "lost": 0}
     first, all_along = "2026-09-29", ("2026-09-29", None, "oldest_statement")
     assert _lines(it_db) == {
         "Oasis Management Co Ltd.": all_along, "Seth Fischer": all_along,
@@ -128,7 +128,7 @@ def test_a_list_is_read_once_and_then_only_what_is_new(it_db, edgar):
     assert it_db.run_command("MATCH (e:Entity {id: $i}) RETURN e.group_statements_read_until AS d", {"i": VAIL}) == [
         {"d": "2026-12-22"}]
     edgar.asked.clear()
-    assert _history(edgar) == {"groups": 1, "read": 0, "written": 0, "lost": 0} and edgar.asked == []
+    assert _history(edgar) == {"groups": 1, "read": 0, "written": 0, "schedules": 0, "lost": 0} and edgar.asked == []
     lines = _lines(it_db)
     assert _history(edgar, anew=True)["written"] == 2 and _lines(it_db) == lines        # … and again changes nothing
 
@@ -188,32 +188,145 @@ def test_another_groups_statement_is_not_this_ones(it_db, edgar):
     edgar.docs[NOV] = schedule("0001999999", party("Bain Capital Credit Member, LLC", "0001999999", "OO"), party("BCC Aggregator, L.P.", None, "PN"))
     edgar.docs[SEP] = schedule("0001582091", FISCHER, party("Somebody Else"))        # one shared party alone is no proof
     _newest(it_db, edgar)
-    assert _history(edgar) == {"groups": 1, "read": 2, "written": 0, "lost": 0}
+    assert _history(edgar) == {"groups": 1, "read": 2, "written": 0, "schedules": 0, "lost": 0}
     assert set(_lines(it_db)) == {"Oasis Management Co Ltd.", "Seth Fischer"}
     assert it_db.run_command("MATCH (:VotingGroup) RETURN count(*) AS n") == [{"n": 1}]
 
 
-def test_the_schedule_about_the_other_class_is_not_this_groups(it_db, edgar):
+NORMAN, TRUST = party("Norman D. Schwartz", "0000940805"), party("Alice N. Schwartz Revocable Trust", None, "OO")
+RAVEN, STEVEN, ALICE = party("Blue Raven Partners, L.P.", None, "PN"), party("Steven D. Schwartz"), party("Alice N. Schwartz")
+NORMAN_B = party("Norman D. Schwartz", "0000940805", "IN", 100, 97.2)
+CLASS_A, CLASS_B, FIRST = "Class A Common Stock", "Class B Common Stock", "0001104659-26-000008"
+BIO_RAD = {DEC: schedule("0000940805", NORMAN, TRUST, title=CLASS_A),
+           NOV: schedule("0000940805", NORMAN_B, STEVEN, RAVEN, TRUST, title=CLASS_B),
+           SEP: schedule("0000940805", NORMAN, TRUST, ALICE, title=CLASS_A),
+           FIRST: schedule("0000940805", NORMAN, TRUST, party("Nora Before"), title="Common Stock")}
+
+
+def _groups(it_db):
+    """share class → (the day of the statement, until, party → (since, until))"""
+    rows = it_db.run_command("MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup)-[o:OWNS]->(:Entity) RETURN o.share_class AS cls, o.source_date AS day, "
+                             "o.until AS until, coalesce(m.name, m.full_name) AS n, r.since AS a, r.until AS b")
+    return {cls: ({(r["day"], r["until"]) for r in rows if r["cls"] == cls}.pop(),
+                  {r["n"]: (r["a"], r["b"]) for r in rows if r["cls"] == cls}) for cls in {r["cls"] for r in rows}}
+
+
+def test_the_familys_schedule_about_the_other_class_is_a_group_of_its_own(it_db, edgar):
     """Bio-Rad's family files one schedule for Class A and one for Class B, under
-    one number: Blue Raven Partners and Steven D. Schwartz are parties of Class
-    B's alone, and stood as having left Class A's (findings item 357)."""
-    norman, trust = party("Norman D. Schwartz", "0000940805"), party("Alice N. Schwartz Revocable Trust", None, "OO")
-    raven, steven, alice = party("Blue Raven Partners, L.P.", None, "PN"), party("Steven D. Schwartz"), party("Alice N. Schwartz")
-    a, b, first = "Class A Common Stock", "Class B Common Stock", "0001104659-26-000008"
-    edgar.docs = {DEC: schedule("0000940805", norman, trust, title=a),
-                  NOV: schedule("0000940805", norman, steven, raven, trust, title=b),
-                  SEP: schedule("0000940805", norman, trust, alice, title=a),
-                  first: schedule("0000940805", norman, trust, party("Nora Before"), title="Common Stock")}
-    edgar.filed = [*FILED, ("SCHEDULE 13D", "2026-08-03", first)]
+    one number. Blue Raven Partners and Steven D. Schwartz are parties of Class
+    B's alone, and stood as having left Class A's (findings item 357); Class
+    B's itself, 97.2 % of that class, was nowhere: a scrape reads a filer's
+    newest statement, which is Class A's (item 358)."""
+    edgar.docs, edgar.filed = dict(BIO_RAD), [*FILED, ("SCHEDULE 13D", "2026-08-03", FIRST)]
     _newest(it_db, edgar)
     before = _group(it_db)
-    assert _history(edgar) == {"groups": 1, "read": 3, "written": 2, "lost": 0}
-    assert _lines(it_db) == {
-        "Norman D. Schwartz": ("2026-08-03", None, "oldest_statement"),
-        "Alice N. Schwartz Revocable Trust": ("2026-08-03", None, "oldest_statement"),
-        "Alice N. Schwartz": ("2026-09-29", "2026-12-22", "newly_listed"),              # Class A's own statement
-        "Nora Before": ("2026-08-03", "2026-09-29", "oldest_statement")}                # a title without a letter
-    assert _group(it_db) == before
+    assert _history(edgar) == {"groups": 1, "read": 3, "written": 2, "schedules": 1, "lost": 0}
+    assert _groups(it_db) == {
+        CLASS_A: (("2026-12-22", None), {
+            "Norman D. Schwartz": ("2026-08-03", None), "Alice N. Schwartz Revocable Trust": ("2026-08-03", None),
+            "Alice N. Schwartz": ("2026-09-29", "2026-12-22"),                         # Class A's own older statement
+            "Nora Before": ("2026-08-03", "2026-09-29")}),                             # a title without a letter
+        CLASS_B: (("2026-11-03", None), {n: ("2026-11-03", None) for n in (
+            "Norman D. Schwartz", "Steven D. Schwartz", "Blue Raven Partners, L.P.", "Alice N. Schwartz Revocable Trust")})}
+    [a] = it_db.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) WHERE r.share_class = $c RETURN g.name AS name, g.member_keys AS roster, "
+                            "r.source_date AS day, r.source_url AS url, r.voting_power_pct AS bloc, r.until AS until", {"c": CLASS_A})
+    assert a == before                                                                 # Class A's stays as it was
+    [b] = it_db.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) WHERE r.share_class = $c RETURN g.name AS name, r.voting_power_pct AS bloc, "
+                            "r.source_url AS url", {"c": CLASS_B})
+    assert (b["name"], b["bloc"]) == ("Joint filing · Norman D. Schwartz and 3 affiliates", 97.2) and NOV.replace("-", "") in b["url"]
+    # the two in both schedules are one node each
+    assert it_db.run_command("MATCH (n) WHERE coalesce(n.name, n.full_name) IN ['Norman D. Schwartz', 'Alice N. Schwartz Revocable Trust'] "
+                             "RETURN count(n) AS n") == [{"n": 2}]
+    # … and a second reading adds nothing
+    lines = _groups(it_db)
+    assert _history(edgar, anew=True)["schedules"] == 0 and _groups(it_db) == lines
+
+
+def test_the_other_schedules_older_statement_gives_it_the_members_it_had(it_db, edgar):
+    edgar.docs = {DEC: BIO_RAD[DEC], NOV: BIO_RAD[NOV], SEP: BIO_RAD[SEP],
+                  FIRST: schedule("0000940805", NORMAN, STEVEN, RAVEN, ALICE, title=CLASS_B)}
+    edgar.filed = [*FILED, ("SCHEDULE 13D", "2026-08-03", FIRST)]
+    _newest(it_db, edgar)
+    assert _history(edgar) == {"groups": 1, "read": 3, "written": 2, "schedules": 1, "lost": 0}
+    assert _groups(it_db)[CLASS_B][1] == {
+        "Norman D. Schwartz": ("2026-08-03", None), "Steven D. Schwartz": ("2026-08-03", None),
+        "Blue Raven Partners, L.P.": ("2026-08-03", None), "Alice N. Schwartz": ("2026-08-03", "2026-11-03"),
+        "Alice N. Schwartz Revocable Trust": ("2026-11-03", None)}
+
+
+def _gone(title):
+    return schedule("0000940805", *(party(n, c, k, 0, 0) for n, c, k in (
+        ("Norman D. Schwartz", "0000940805", "IN"), ("Steven D. Schwartz", None, "IN"), ("Blue Raven Partners, L.P.", None, "PN"),
+        ("Alice N. Schwartz Revocable Trust", None, "OO"))), title=title)
+
+
+@pytest.mark.parametrize("scraped", [True, False], ids=["its group is here", "no group of it yet"])
+def test_the_other_schedules_exit_ends_its_holding(it_db, edgar, scraped):
+    """The family turns its Class B into Class A and files both amendments on one
+    day: the scrape reads the one about Class A."""
+    exit_ = "0001104659-26-000010"
+    edgar.docs = {DEC: BIO_RAD[DEC], exit_: _gone(CLASS_B), NOV: BIO_RAD[NOV], SEP: BIO_RAD[SEP]}
+    edgar.filed = [FILED[0], ("SCHEDULE 13D/A", "2026-12-22", exit_), *FILED[1:]]
+    if scraped:
+        _newest(it_db, edgar, acc=NOV, day="2026-11-03")
+        it_db.run_command("MATCH (e:Entity {id: $i}) SET e.group_statements_read_until = '2026-11-03'", {"i": VAIL})
+    _newest(it_db, edgar)
+    assert _history(edgar)["schedules"] == 1
+    groups = _groups(it_db)
+    assert groups[CLASS_B][0] == ("2026-11-03", "2026-12-01") and groups[CLASS_A][0] == ("2026-12-22", None)    # the cover's date of event
+    assert it_db.run_command("MATCH (:VotingGroup)-[r:OWNS]->() RETURN count(r) AS n") == [{"n": 2}]
+
+
+def test_an_exit_from_the_class_we_have_is_no_schedule(it_db, edgar):
+    """An older exit, before the parties came back, ends nothing."""
+    edgar.docs = {DEC: BIO_RAD[DEC], NOV: _gone(CLASS_A), SEP: BIO_RAD[SEP]}
+    _newest(it_db, edgar)
+    assert _history(edgar) == {"groups": 1, "read": 2, "written": 1, "schedules": 0, "lost": 0}
+    assert set(_groups(it_db)) == {CLASS_A} and _groups(it_db)[CLASS_A][0] == ("2026-12-22", None)
+
+
+def test_the_first_schedules_older_statements_are_still_told_after_the_other_is_written(it_db, edgar):
+    """Class A's of August shares two parties with the one of November and one with today's; the
+    one of July is named by the one of November. Class B's is read between them."""
+    nov_a, july, hudson = "0001104659-26-000020", "0001104659-26-000007", party("M. Ashton Hudson", "0000940806")
+    edgar.docs = {DEC: BIO_RAD[DEC], nov_a: schedule("0000940805", NORMAN, TRUST, ALICE, HUDSON, title=CLASS_A,
+                                                     note="This Amendment amends the Schedule 13D filed on July 18, 2026, as amended."),
+                  NOV: schedule("0000940805", NORMAN_B, STEVEN, ALICE, HUDSON, title=CLASS_B),
+                  FIRST: schedule("0000940806", hudson, ALICE, CHAPEK, title=CLASS_A),
+                  july: schedule("0000940807", party("Picabo Street", "0000940807"), hudson, title=CLASS_A)}
+    edgar.filed = [FILED[0], ("SCHEDULE 13D/A", "2026-11-20", nov_a), FILED[1], ("SCHEDULE 13D/A", "2026-08-03", FIRST),
+                   ("SCHEDULE 13D", "2026-07-18", july)]
+    _newest(it_db, edgar)
+    assert _history(edgar) == {"groups": 1, "read": 4, "written": 3, "schedules": 1, "lost": 0}
+    lines = _groups(it_db)[CLASS_A][1]
+    assert lines["Robert Chapek"] == ("2026-08-03", "2026-11-20") and lines["Picabo Street"] == ("2026-07-18", "2026-08-03")
+
+
+def test_an_earlier_title_of_the_same_schedule_is_no_second_holding(it_db, edgar):
+    """Nothing about Class A is as old as the statement about Class B: a merger gave the shares another letter."""
+    edgar.docs = {DEC: BIO_RAD[DEC], NOV: BIO_RAD[NOV]}
+    edgar.filed = FILED[:2]
+    _newest(it_db, edgar)
+    assert _history(edgar)["schedules"] == 0 and set(_groups(it_db)) == {CLASS_A}
+
+
+def test_a_lost_statement_of_the_other_schedule_is_read_the_next_time(it_db, edgar):
+    edgar.docs, edgar.filed = {k: BIO_RAD[k] for k in (DEC, NOV, SEP)}, FILED
+    _newest(it_db, edgar)
+    edgar.lost.add(NOV)
+    assert _history(edgar)["schedules"] == 0 and set(_groups(it_db)) == {CLASS_A}
+    edgar.lost.clear()
+    assert _history(edgar)["schedules"] == 1 and set(_groups(it_db)) == {CLASS_A, CLASS_B}
+
+
+@pytest.mark.parametrize("order", [(NOV, DEC), (DEC, NOV)], ids=["class B first", "class A first"])
+def test_a_scrape_that_meets_both_schedules_keeps_both(it_db, edgar, order):
+    """Under two numbers, both are their filers' newest statements."""
+    edgar.docs = dict(BIO_RAD)
+    for acc in order:
+        _newest(it_db, edgar, acc=acc, day={DEC: "2026-12-22", NOV: "2026-11-03"}[acc])
+    assert {cls: (day, len(members)) for cls, (day, members) in _groups(it_db).items()} == {
+        CLASS_A: (("2026-12-22", None), 2), CLASS_B: (("2026-11-03", None), 4)}
 
 
 @pytest.mark.parametrize("older, newer", [
@@ -572,7 +685,7 @@ def test_only_the_structured_schedule_13ds_are_opened(it_db, edgar):
 
 def test_a_company_without_a_group_is_asked_nothing(it_db, edgar):
     it_db.run_command("CREATE (:Entity {id: $i, name: 'Vail', type: 'company', sec_cik: $c})", {"i": VAIL, "c": ISSUER})
-    assert _history(edgar) == {"groups": 0, "read": 0, "written": 0, "lost": 0} and edgar.asked == []
+    assert _history(edgar) == {"groups": 0, "read": 0, "written": 0, "schedules": 0, "lost": 0} and edgar.asked == []
 
 
 def test_the_whole_graph_pass_goes_on_after_a_company_it_cannot_read(it_db, edgar):

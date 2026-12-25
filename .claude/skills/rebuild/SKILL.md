@@ -173,7 +173,9 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   **Since the rebuild after 2026-12-23 every Schedule 13D since December 2024 on a group's company is read** (option
   B1): by the SEC part of each company's scrape for its own groups, and by step 7's second pass, `group history`
   (`write-group-history`), for the rest. Its last line reads "Wrote the parties of N older 13D statements of M groups
-  (…, 0 companies failed, 0 requests lost)" — N counts the companies the replay did not read already; "requests lost"
+  and K schedules about another share class (…, 0 companies failed, 0 requests lost)" — N counts the companies the
+  replay did not read already, K the families' other schedules (findings item 358: Bio-Rad's and First Citizens' for
+  Class B; 0 when the replay wrote them, since each company's scrape runs the same pass); "requests lost"
   above 0 means missing former members, named by the next run. On a copy of the 12-22b graph it gave 63 former
   members in 29 groups, beside the 7 there were: Vail Resorts' Robert Chapek and M. Ashton Hudson until
   2026-12-22, Bryce Roberts and Picabo Street until 2026-11-03; Newmark's Howard W. Lutnick until 2025-10-06. The

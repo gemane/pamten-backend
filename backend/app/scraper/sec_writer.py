@@ -133,10 +133,17 @@ def _voting_group_name(size: int, kind: str = VOTING_PACT, filer: str | None = N
 
 
 def _group_of_roster(session, subject_id: str, roster: list, file_date: str | None = None,
-                     continues: list | None = None) -> tuple[str | None, str | None]:
+                     continues: list | None = None, share_class: str | None = None) -> tuple[str | None, str | None]:
     """(id, day) of the group over ``subject_id`` that ``roster`` is — the one
     sharing the most parties among those whose rosters match — and the filing
     day of the newest statement its holding carries; (None, None) for none.
+
+    A group is told by its parties and the shares it reports on: one whose
+    newest statement is about another class than ``share_class``, the title on
+    the statement's cover, is not it, whoever files (findings item 358). A
+    family with two classes files one Schedule 13D for each: Bio-Rad's for
+    Class A by two parties, for Class B, 97.2 % of it, by the same two and two
+    more. Told by the roster alone, one replaced the other.
 
     Where no roster matches, the group is found by its SCHEDULE (findings item
     335): a group is one Schedule 13D and its amendments, whoever files them.
@@ -155,22 +162,24 @@ def _group_of_roster(session, subject_id: str, roster: list, file_date: str | No
 
     Either way they share a party as well: the days are read from prose, and
     a date of another kind in the passage must not join two schedules."""
-    best, best_shared, days, rosters, chains = None, 0, {}, {}, {}
-    for row in session.run(
+    best, best_shared, days, rosters, chains, held = None, 0, {}, {}, {}, {}
+    # a group with an ended holding beside the open one speaks by the newer, which comes last
+    for row in sorted(session.run(
             """MATCH (g:VotingGroup)-[r:OWNS]->(s:Entity {id: $sid})
                RETURN g.id AS id, g.member_keys AS roster, g.continued_days AS chain,
-                      r.source_date AS day""", sid=subject_id):
-        day = str(row.get("day") or "")[:10]
-        days[row["id"]] = max(days.get(row["id"], ""), day)
-        other = row["roster"] or []
-        rosters[row["id"]], chains[row["id"]] = other, row.get("chain") or []
-        if _rosters_match(roster, other):
-            shared = _roster_overlap(roster, other)
+                      r.source_date AS day, r.share_class AS held""", sid=subject_id), key=lambda r: str(r.get("day") or "")):
+        gid = row["id"]
+        days[gid], held[gid] = str(row.get("day") or "")[:10], row.get("held")
+        rosters[gid], chains[gid] = row["roster"] or [], row.get("chain") or []
+    newest_first = sorted((g for g in days if not of_another_class(share_class, held[g])), key=lambda g: days[g], reverse=True)
+    for gid in newest_first:
+        if _rosters_match(roster, rosters[gid]):
+            shared = _roster_overlap(roster, rosters[gid])
             if shared > best_shared:
-                best, best_shared = row["id"], shared
+                best, best_shared = gid, shared
     if not best:
         mine, own_day = set(continues or []), str(file_date or "")[:10]
-        for gid in sorted(days, key=lambda g: days[g], reverse=True):
+        for gid in newest_first:
             same_schedule = days[gid] in mine or (own_day and own_day in chains[gid])
             if same_schedule and _roster_overlap(roster, rosters[gid]):
                 best = gid
@@ -178,7 +187,8 @@ def _group_of_roster(session, subject_id: str, roster: list, file_date: str | No
     return best, (days.get(best) or None) if best else None
 
 
-def newer_group_of(subject_id: str, roster: list, file_date: str | None) -> tuple[str, str] | None:
+def newer_group_of(subject_id: str, roster: list, file_date: str | None,
+                   share_class: str | None = None) -> tuple[str, str] | None:
     """(id, day) of the roster's group when the statement it already carries is
     NEWER than a filing of ``file_date`` — which is then not the group's word:
     its roster, name and holding stay the newer statement's (findings item
@@ -199,34 +209,18 @@ def newer_group_of(subject_id: str, roster: list, file_date: str | None) -> tupl
         return None
     with db.get_session() as session:
         # … or by its schedule: a statement the group's own names among those it continues (item 335)
-        gid, day = _group_of_roster(session, subject_id, roster, file_date=file_date)
+        gid, day = _group_of_roster(session, subject_id, roster, file_date=file_date, share_class=share_class)
     return (gid, day) if gid and day and day > str(file_date)[:10] else None
-
-
-def group_holds_another_class(group_id: str, subject_id: str, share_class: str | None) -> bool:
-    """Whether the newest statement the group carries over ``subject_id`` is
-    about another share class than ``share_class``, the title on a statement's
-    cover (`share_class.of_another_class`, findings item 357)."""
-    with db.get_session() as session:
-        rows = session.run("MATCH (:VotingGroup {id: $gid})-[r:OWNS]->(:Entity {id: $sid}) "
-                           "RETURN r.source_date AS day, r.share_class AS held", gid=group_id, sid=subject_id)
-        newest = max(rows, key=lambda r: str(r.get("day") or ""), default=None)
-    return newest is not None and of_another_class(share_class, newest.get("held"))
-
-
-def newer_group_statement(subject_id: str, roster: list, file_date: str | None) -> str | None:
-    """The day of the newer statement the roster's group carries (`newer_group_of`), or None."""
-    found = newer_group_of(subject_id, roster, file_date)
-    return found[1] if found else None
 
 
 def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
                          source_id: str, kind: str = VOTING_PACT, filer: str | None = None,
-                         continues: list | None = None) -> str:
+                         continues: list | None = None, share_class: str | None = None) -> str:
     """The node standing for a 13D filing group, found by its roster — or by
     its schedule, where the lead filer and the roster changed (``continues``,
     the filing days of the statements this one says it continues:
-    `_group_of_roster`, findings item 335).
+    `_group_of_roster`, findings item 335) — among the groups that report on the
+    same shares (``share_class``, the title on the cover, item 358).
 
     Deliberately not routed through `_upsert_entity_by_name`: that resolves on
     `name_normalized`, so two groups whose names normalise alike would silently
@@ -235,7 +229,7 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
     """
     now = _now_iso()
     with db.get_session() as session:
-        best = _group_of_roster(session, subject_id, roster, continues=continues)[0]
+        best = _group_of_roster(session, subject_id, roster, continues=continues, share_class=share_class)[0]
         # the statements this one continues, by their filing days: what an
         # older statement of the schedule, read later, is known by (item 335)
         chain = sorted({str(d)[:10] for d in continues or []})

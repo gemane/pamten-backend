@@ -15,6 +15,10 @@ Not read: the text statements before December 2024 (option B2, not built). A
 third of a sample gave their parties, the names spelled differently from one to
 the next.
 
+One kind of statement is written whole, as a scrape writes one: the newest word
+of a family's OTHER schedule, about another class of shares, which no scrape
+takes (`_passed_over`, findings item 358).
+
 On dev (2026-12-23): 198 companies with 285 groups, 860 statements in three
 minutes; 160 groups have an older one, 34 a former member.
 """
@@ -40,20 +44,34 @@ def has_groups(owned_id: str) -> bool:
 
 def _groups_over(owned_id: str) -> list[dict]:
     """The 13D groups that hold ``owned_id``: {id, day — the filing day of the
-    statement they carry —, share_class — the title on its cover —, accession,
-    rosters — the parties of every statement known to be theirs, so far their
-    own —, chain — the filing days their statements say they continue}."""
+    statement they carry —, share_class — the title on its cover —, entry — that
+    statement as a row of the 13D/G feed —, rosters — the parties of every
+    statement known to be theirs, so far their own —, chain — the filing days
+    their statements say they continue}."""
     groups: dict[str, dict] = {}
     with db.get_session() as session:
         rows = sorted(session.run(
             """MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity {id: $id})
                RETURN g.id AS id, g.member_keys AS roster, g.continued_days AS chain,
-                      r.source_date AS day, r.source_url AS url, r.share_class AS share_class""", id=owned_id), key=lambda r: str(r.get("day") or ""))
+                      r.source_date AS day, r.source_url AS url, r.share_class AS share_class, r.filing_type AS form""",
+            id=owned_id), key=lambda r: str(r.get("day") or ""))
     for r in rows:                                    # a group with an ended holding beside the open one: the newer
-        groups[r["id"]] = {"id": r["id"], "day": str(r.get("day") or "")[:10], "share_class": r.get("share_class"),
-                           "accession": (_ACCESSION.findall(r.get("url") or "") or [None])[0],
+        day = str(r.get("day") or "")[:10]
+        entry = {"index_url": r.get("url"), "form_type": f"SCHEDULE {r.get('form') or '13D/A'}", "file_date": day,
+                 "accession": (_ACCESSION.findall(r.get("url") or "") or [None])[0]}
+        groups[r["id"]] = {"id": r["id"], "day": day, "share_class": r.get("share_class"), "entry": entry,
                            "rosters": [list(r.get("roster") or [])], "chain": set(r.get("chain") or [])}
     return list(groups.values())
+
+
+def _with_the_new(groups: list[dict], owned_id: str) -> list[dict]:
+    """The groups as the graph has them now, with the rosters and the days this pass has learnt."""
+    known = {g["id"]: g for g in groups}
+    now = _groups_over(owned_id)
+    for g in now:
+        g["rosters"] += known.get(g["id"], {}).get("rosters", [])
+        g["chain"] |= known.get(g["id"], {}).get("chain", set())
+    return now
 
 
 def _group_of(statement: dict, groups: list[dict]) -> dict | None:
@@ -88,13 +106,60 @@ def _group_of(statement: dict, groups: list[dict]) -> dict | None:
     return max(found, key=lambda f: f[:3])[3] if found else None
 
 
-def _not_taken_yet(statement: dict, groups: list[dict]) -> bool:
-    """A statement of a group here that is NEWER than the one it carries: no
-    scrape has read it as the group's word yet. Asked without the class, as a
-    scrape asks it: `sec_writer._upsert_voting_group` goes by the roster."""
+def _same_family(statement: dict, rosters: list[list[str]]) -> bool:
+    """Whether the statement is by the parties of one of ``rosters``, or by its
+    filer, who stands first: a scrape goes by the filer, and one family's two
+    schedules may share nobody else."""
     roster = _roster(statement)
-    return any(statement["file_date"] > g["day"] and any(sec_writer._rosters_match(roster, r) for r in g["rosters"])
-               for g in groups)
+    return any(sec_writer._rosters_match(roster, r) or (r and sec_writer._same_member(roster[0], r[0])) for r in rosters)
+
+
+def _not_taken_yet(statement: dict, groups: list[dict]) -> bool:
+    """A statement NEWER than every one its parties have here, about whichever
+    class: no scrape has read it yet, and the next one takes it, as its filer's
+    newest."""
+    days = [g["day"] for g in groups if _same_family(statement, g["rosters"])]
+    return bool(days) and statement["file_date"] > max(days)
+
+
+def _passed_over(statement: dict, groups: list[dict], read: list[dict]) -> bool:
+    """The newest word of its schedule, and no scrape takes it: a scrape reads
+    each filer's newest statement, and the same parties have filed one since, or
+    the same day, about another class (findings item 358). Bio-Rad's family files one schedule
+    for Class A and one for Class B; the scrape read Class A's of December 2026,
+    and Class B's of October 2025, 97.2 % of the votes of that class, was nowhere.
+
+    A schedule beside the other one, not the other one under an earlier title:
+    where a merger or a conversion gave the shares another letter, no statement
+    about the new class is as old as those about the old. So one has to be, among
+    the groups here or those ``read``, unless the graph has the group already."""
+    day, title = statement["file_date"], statement.get("share_class")
+    family = [g for g in groups if _same_family(statement, g["rosters"])]
+    others = [g for g in family if of_another_class(title, g["share_class"])]
+    own = [g for g in family if g not in others]
+    if any(g["day"] >= day for g in own) or not any(g["day"] >= day for g in others):
+        return False
+    return bool(own) or any(g["day"] <= day for g in others) or any(
+        s["file_date"] <= day and of_another_class(title, s.get("share_class")) and _same_family(statement, [_roster(s)])
+        for s in read)
+
+
+def _its_schedule(statement: dict, groups: list[dict], read: list[dict]) -> list[dict]:
+    """The rows of the 13D/G feed that are this statement's schedule from its day back, newest first."""
+    title, rows = statement.get("share_class"), {}
+    for s in read:
+        if s["file_date"] <= statement["file_date"] and not of_another_class(title, s.get("share_class")) \
+                and _same_family(statement, [_roster(s)]):
+            rows[s["entry"]["accession"]] = s["entry"]
+    for g in groups:
+        if g["entry"]["accession"] and not of_another_class(title, g["share_class"]) and _same_family(statement, g["rosters"]):
+            rows[g["entry"]["accession"]] = g["entry"]
+    return sorted(rows.values(), key=_newest, reverse=True)
+
+
+def _newest(row: dict) -> tuple[str, str]:
+    """The order statements are taken in: by the day, and on one day as EDGAR numbered them."""
+    return row["file_date"], (row.get("entry") or row).get("accession") or ""
 
 
 def _roster(statement: dict) -> list[str]:
@@ -112,41 +177,52 @@ def write_group_history(owned_id: str, name: str, cik: str, source_id: str,
     after it — ``anew`` reads all. A request lost to the network leaves the day
     where it was, and it never passes a statement no scrape has taken yet
     (`_not_taken_yet`): once a newer one of its filer is out, a scrape skips it,
-    and only this pass can still read whom it names. Returns {"groups", "read", "written"} — the groups, the
-    statements opened, those found to be an older one of a group — and "lost"."""
-    from app.scraper.runner_sec import write_older_group_statement
+    and only this pass can still read whom it names. A schedule no scrape reads
+    at all, a family's about another class of shares, is written whole
+    (`_passed_over`): its newest word as a scrape writes one, or the end of the
+    holding when that word is an exit; the statements before it are its older
+    ones. Returns {"groups", "read", "written"} — the groups, the statements
+    opened, those found to be an older one of a group —, "schedules", those of
+    another class, and "lost"."""
+    from app.scraper.runner_sec import _write_ownership_filings, write_older_group_statement
     groups = _groups_over(owned_id)
-    out = {"groups": len(groups), "read": 0, "written": 0, "lost": 0}
+    out = {"groups": len(groups), "read": 0, "written": 0, "schedules": 0, "lost": 0}
     if not groups:
         return out
     with db.get_session() as session:
         node = session.run("MATCH (e:Entity {id: $id}) RETURN e.group_statements_read_until AS day",
                            id=owned_id).single()
     since = STRUCTURED_SINCE if anew else str((node or {}).get("day") or STRUCTURED_SINCE)[:10]
-    held = {g["accession"] for g in groups}
+    held, exits = {g["entry"]["accession"] for g in groups}, []
     with sec_client.collect_lost_requests() as lost:
         entries = [e for e in sec_writer._statements_since(cik, since, submissions)
                    if sec_writer._is_control_filing(e["form_type"]) and sec_13dg_xml._is_structured(e["form_type"])]
         opened = [e for e in entries if e["accession"] not in held]
-        statements = sec_13dg.read_group_statements(name, cik, opened)
+        statements = sec_13dg.read_group_statements(name, cik, opened, exits=exits)
         out["read"] = len(opened)
         waiting = [s["file_date"] for s in statements if _not_taken_yet(s, groups)]
-        for statement in sorted(statements, key=lambda s: s["file_date"], reverse=True):
-            group = _group_of(statement, groups)
-            if not group:
-                continue
-            write_older_group_statement(group["id"], owned_id, statement, source_id, rosters=group["rosters"])
-            group["rosters"].append(_roster(statement))
-            group["chain"].update(statement.get("continues") or [])
-            out["written"] += 1
+        read = statements + exits
+        for statement in sorted(read, key=_newest, reverse=True):
+            group, exit_ = _group_of(statement, groups), not (statement["stake_percent"] or statement["voting_power_pct"])
+            if group and not exit_:
+                write_older_group_statement(group["id"], owned_id, statement, source_id, rosters=group["rosters"])
+                group["rosters"].append(_roster(statement))
+                group["chain"].update(statement.get("continues") or [])
+                out["written"] += 1
+            elif not group and _passed_over(statement, groups, read):
+                filings = sec_13dg.fetch_ownership_filings(name, cik, limit=1, entries=_its_schedule(statement, groups, read))
+                _write_ownership_filings(owned_id, name, filings, source_id, [])
+                groups = _with_the_new(groups, owned_id)
+                out["schedules"] += len(filings)
     out["lost"] = len(lost)
     read_until = max((d for e in entries if (d := e["file_date"]) < min(waiting, default="9999")), default=None)
     if read_until and not lost:
         with db.get_session() as session:
             session.run("MATCH (e:Entity {id: $id}) SET e.group_statements_read_until = $day",
                         id=owned_id, day=read_until)
-    if out["written"]:
-        log.info("SEC: %s — %d older statement(s) of its 13D groups written, of %d read", name, out["written"], out["read"])
+    if out["written"] or out["schedules"]:
+        log.info("SEC: %s — %d older statement(s) of its 13D groups written, %d schedule(s) about another class, of %d read",
+                 name, out["written"], out["schedules"], out["read"])
     return out
 
 
@@ -154,7 +230,7 @@ def write_group_histories(limit: int | None = None, anew: bool = False) -> dict:
     """`write_group_history` for every company a 13D group holds — after the
     statements around the tables are written, which bring groups of their own,
     and before the dedups, which fold the parties it writes. Returns
-    {companies, groups, read, written, failed, lost, lines}."""
+    {companies, groups, read, written, schedules, failed, lost, lines}."""
     from app.scraper.graph_writer import _ensure_source
     from app.scraper.runner import SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL
     source_id = _ensure_source(SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL, SEC_EDGAR_CREDIBILITY)
@@ -162,7 +238,8 @@ def write_group_histories(limit: int | None = None, anew: bool = False) -> dict:
         companies = sorted({(r["id"], r["cik"], r["name"]) for r in session.run(
             """MATCH (:VotingGroup)-[:OWNS]->(e:Entity) WHERE e.sec_cik IS NOT NULL
                RETURN DISTINCT e.id AS id, e.sec_cik AS cik, e.name AS name""")})[:limit]
-    out: dict = {"companies": len(companies), "groups": 0, "read": 0, "written": 0, "failed": 0, "lost": 0, "lines": []}
+    out: dict = {"companies": len(companies), "groups": 0, "read": 0, "written": 0, "schedules": 0, "failed": 0, "lost": 0,
+                 "lines": []}
     with sec_client.filer_records_for_a_pass():
         for eid, cik, name in companies:
             try:
@@ -171,8 +248,10 @@ def write_group_histories(limit: int | None = None, anew: bool = False) -> dict:
                 out["failed"] += 1
                 log.warning("SEC: the older 13D statements on %s (CIK %s) not read: %s", name, cik, exc)
                 continue
-            for key in ("groups", "read", "written", "lost"):
+            for key in ("groups", "read", "written", "schedules", "lost"):
                 out[key] += got[key]
             if got["written"]:
                 out["lines"].append(f"{name}: {got['written']} older statement(s) of its 13D groups")
+            if got["schedules"]:
+                out["lines"].append(f"{name}: {got['schedules']} schedule(s) of a group about another share class")
     return out
