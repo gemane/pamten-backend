@@ -6,7 +6,7 @@ a file to point at.
 
 - [Whose document, and which one](#whose-document-and-which-one) — 9
 - [Tables and layout](#tables-and-layout) — 11
-- [Fields, codes and captions](#fields-codes-and-captions) — 12
+- [Fields, codes and captions](#fields-codes-and-captions) — 14
 - [Statements by several parties](#statements-by-several-parties) — 5
 - [Unreadable and empty](#unreadable-and-empty) — 1
 - [Reading a statement out of prose](#reading-a-statement-out-of-prose) — 2
@@ -362,6 +362,18 @@ a file to point at.
       eleven days after the company's merger (findings item 271). A field that may be
       `None` needs its `None`s counted over the stored documents once — a reader that
       returns nothing for a third of them is not being careful, it is not reading.
+
+- [ ] **Read a free-text field by what people write in it, not by what it asks for.** Item
+      5(e) of a Schedule 13D asks for a date, and a date was all the reader took: 15 of the
+      203 answers that give one. "October 28, 2026." failed on its full stop, 175 are a
+      sentence, and 78 holdings stood as current beside a statement calling itself the
+      last (findings item 390, 2026-12-25). A field that is never read looks like a field
+      that is never filled. So list ALL its answers first, folded to their shapes (dates and
+      numbers replaced), and read every shape once. Then look for the same words outside
+      the field, and in the typed form from before there was one.
+      Test each wording by its misfires, not by its hits: "no longer required to file"
+      added nothing and was wrong once; "ceased … five percent" stands in contracts and
+      in the form's own caption.
 
 ## Statements by several parties
 
