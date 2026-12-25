@@ -144,6 +144,7 @@ def claim_props(
     source_id: str,
     stake_percent: float | None = None,
     voting_power_pct: float | None = None,
+    bloc_percent: float | None = None,
     ownership_type: str | None = None,
     role: str | None = None,
     since: str | None = None,
@@ -186,6 +187,8 @@ def claim_props(
         # the statement gives that percent as a ceiling, "Less than 5%" (findings item 291)
         "stake_is_upper_bound": stake_is_upper_bound,
         "voting_power_pct": voting_power_pct,
+        # what a 13D filing group's statement reports of its share class (item 378)
+        "bloc_percent": bloc_percent,
         "ownership_type": ownership_type,
         "role": role,
         "since": since,
@@ -400,6 +403,7 @@ def edge_values_from(claims: list[dict]) -> dict:
     return {
         "stake_percent": winner.get("stake_percent"),
         "voting_power_pct": winner.get("voting_power_pct"),
+        "bloc_percent": winner.get("bloc_percent"),
         "ownership_type": winner.get("ownership_type"),
         "since": winner.get("since"),
         "until": winner.get("until"),

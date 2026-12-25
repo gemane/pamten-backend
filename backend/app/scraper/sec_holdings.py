@@ -395,7 +395,7 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
             # the filer's own holding; a group member's bloc goes to voting
             # (findings item 98: BRC's 52.3 % of AB InBev was written as its stake)
             "stake_percent": parsed.get("stake"),
-            "voting_power_pct": parsed.get("voting"),
+            "bloc_percent": parsed.get("voting"),
             # the kind of holding, from the filer's own percentage and form, as
             # the issuer side's rows say it (`sec_13dg`): both writers of these
             # rows wrote 'minority' whatever the stake, and overwrote the issuer

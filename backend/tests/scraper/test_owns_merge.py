@@ -228,3 +228,15 @@ class TestBeneficialOverRecord:
             assert statement_rank({"filing_type": ft}) == 0, ft
         for ft in ("13G/A", "SC 13D", "SCHEDULE 13G/A", "13D", "EX-21", "RR", "13F", None):
             assert statement_rank({"filing_type": ft}) == 1, ft
+
+
+def test_a_groups_percentage_of_its_class_goes_with_the_statement():
+    """`bloc_percent` (findings item 378): of two holdings of one filing group folded into one, the newer
+    statement's — and none, where the newer one states a stake of the holder's own."""
+    older = {"source_id": "sec", "credibility_score": 98, "filing_type": "13D", "source_date": "2025-12-22",
+             "stake_percent": None, "bloc_percent": 39.9, "voting_shares": 6_000_000}
+    newer = {**older, "filing_type": "13D/A", "source_date": "2026-05-19", "bloc_percent": 14.8, "voting_shares": 3_754_151}
+    out = fold([older, newer], survivor=older)
+    assert (out["bloc_percent"], out["voting_shares"], out["source_date"]) == (14.8, 3_754_151, "2026-05-19")
+    alone = {**newer, "stake_percent": 6.1, "bloc_percent": None}
+    assert fold([older, alone], survivor=older)["bloc_percent"] is None

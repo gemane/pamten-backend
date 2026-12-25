@@ -69,7 +69,7 @@ class TestGroupNodeIdentity:
         from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
         first = _upsert_voting_group("abi", "Anheuser-Busch InBev", _roster(*ABI_ROSTER), "sec")
         _upsert_owns_sec(first, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup",
-                         voting_power_pct=52.3)
+                         bloc_percent=52.3)
         # Filed by a different member, one party gone, one added.
         later = ABI_ROSTER[1:] + (("Fonds Baillet Latour CV", None),)
         second = _upsert_voting_group("abi", "Anheuser-Busch InBev", _roster(*later), "sec")
@@ -81,7 +81,7 @@ class TestGroupNodeIdentity:
         from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         _upsert_owns_sec(gid, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup",
-                         voting_power_pct=52.3)
+                         bloc_percent=52.3)
         _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER[:4]), "sec")
         rows = graph.run_command("MATCH (g:VotingGroup) "
                                  "RETURN g.member_keys AS member_keys")
@@ -95,7 +95,7 @@ class TestGroupNodeIdentity:
         from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
         graph.run_command("CREATE (e:Entity {id:'other', name:'Other Co', type:'company'})")
         a = _upsert_voting_group("abi", "Anheuser-Busch InBev", _roster(*ABI_ROSTER), "sec")
-        _upsert_owns_sec(a, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup", voting_power_pct=52.3)
+        _upsert_owns_sec(a, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup", bloc_percent=52.3)
         b = _upsert_voting_group("other", "Other Co", _roster(*ABI_ROSTER), "sec")
 
         rows = graph.run_command(
@@ -114,7 +114,7 @@ class TestGroupNodeIdentity:
         from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
         first = _upsert_voting_group("abi", "Anheuser-Busch InBev", _roster(*ABI_ROSTER), "sec")
         _upsert_owns_sec(first, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup",
-                         voting_power_pct=52.3)
+                         bloc_percent=52.3)
         altria = _roster(("Altria Group, Inc.", "764180"), ("Bevco Lux S.a.r.l.", None),
                          ("Stichting Anheuser-Busch InBev", None))
         second = _upsert_voting_group("abi", "Anheuser-Busch InBev", altria,
@@ -128,7 +128,7 @@ class TestGroupNodeIdentity:
         from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
         graph.run_command("CREATE (e:Entity {id:'other', name:'Other Co', type:'company'})")
         a = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
-        _upsert_owns_sec(a, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup", voting_power_pct=52.3)
+        _upsert_owns_sec(a, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup", bloc_percent=52.3)
         b = _upsert_voting_group("other", "Other Co", _roster(*ABI_ROSTER), "sec")
         assert a != b
 
@@ -214,15 +214,21 @@ class TestTheProfileShowsTheParties:
         from app.routers.search import get_full_profile
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
         _upsert_owns_sec(gid, "abi", "sec", "unknown", "2025-02-07", None, owner_label="VotingGroup",
-                         voting_power_pct=52.3)
+                         bloc_percent=52.3)
         _upsert_group_membership("stichting", gid, "Entity", "sec")
         graph.run_command("CREATE (:Entity {id:'old', name:'Old Co', type:'company'})")
         graph.run_command("MATCH (g:VotingGroup {id:$g}), (b:Entity {id:'old'}) "
-                          "CREATE (g)-[:OWNS {source_id:'sec', voting_power_pct:30.0, until:'2020-01-01'}]->(b)", {"g": gid})
+                          "CREATE (g)-[:OWNS {source_id:'sec', bloc_percent:30.0, until:'2020-01-01'}]->(b)", {"g": gid})
         [g] = get_full_profile("stichting")["voting_groups"]
         assert g["group"]["id"] == gid
-        assert [(h["entity"]["id"], h["relationship"]["voting_power_pct"], h["relationship"].get("stake_percent"))
+        assert [(h["entity"]["id"], h["relationship"]["bloc_percent"], h["relationship"].get("stake_percent"))
                 for h in g["holds"]] == [("abi", 52.3, None)]
+        # with both readings: one class of shares, so the bloc's part of it is its vote (findings item 378) …
+        assert g["holds"][0]["relationship"]["views"]["voting"] == {"pct": 52.3, "basis": "bloc", "type": "majority"}
+        # … and at a company with several nobody has stated it
+        graph.run_command("MATCH (e:Entity {id:'abi'}) SET e.share_classes = 2")
+        [again] = get_full_profile("stichting")["voting_groups"]
+        assert again["holds"][0]["relationship"]["views"]["voting"]["pct"] is None
 
     def test_a_person_in_no_group_gets_an_empty_list(self, graph):
         from app.scraper.graph_writer import _upsert_person_by_name
@@ -299,11 +305,11 @@ def test_the_group_edge_carries_the_blocs_count(graph):
     from app.database import db as _db
     gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
     _upsert_owns_sec(gid, "abi", "sec", "unknown", "2025-02-07", None, owner_label="VotingGroup",
-                     voting_power_pct=52.3, voting_shares=1033081237)
+                     bloc_percent=52.3, voting_shares=1033081237)
     with _db.get_session() as s:
         r = list(s.run("""MATCH (g:VotingGroup)-[r:OWNS]->(b {id:'abi'})
                           RETURN r.voting_shares AS vs, r.shares AS sh,
-                                 r.voting_power_pct AS vp"""))[0]
+                                 r.bloc_percent AS vp"""))[0]
     assert r["vs"] == 1033081237
     assert r["vp"] == 52.3
     # Still no stake and no holding: the members own the shares, the group votes them.
@@ -319,11 +325,11 @@ def test_the_bloc_does_not_enter_the_disclosed_total(graph):
 
     gid = _upsert_voting_group("abi", "Anheuser-Busch InBev", _roster(*ABI_ROSTER), "sec")
     _upsert_owns_sec(gid, "abi", "sec", "unknown", "2025-02-07", None, owner_label="VotingGroup",
-                     voting_power_pct=52.3)
+                     bloc_percent=52.3)
     graph.run_command("CREATE (e:Entity {id:'altria', name:'Altria', type:'company'})")
     graph.run_command(
         "MATCH (a {id:'altria'}), (b {id:'abi'}) CREATE (a)-[:OWNS "
-        "{source_id:'sec', stake_percent:8.1, voting_power_pct:51.9}]->(b)")
+        "{source_id:'sec', stake_percent:8.1, bloc_percent:51.9}]->(b)")
 
     prof = get_full_profile("abi")
     assert prof["ownership"]["disclosed_pct"] == 8.1
@@ -334,7 +340,7 @@ def test_the_bloc_does_not_enter_the_disclosed_total(graph):
     # the bloc contributes nothing either way — but assert the absence plainly
     # rather than letting a future non-null value slip through.
     assert group_row["relationship"].get("stake_percent") is None
-    assert group_row["relationship"]["voting_power_pct"] == 52.3
+    assert group_row["relationship"]["bloc_percent"] == 52.3
 
 
 class TestTheWholeScrapeWritesTheGroup:
@@ -346,7 +352,7 @@ class TestTheWholeScrapeWritesTheGroup:
     FILING = {
         "investor_name": "BRC S.a R.L.", "investor_cik": "0001301486",
         "form_type": "SCHEDULE 13D/A", "file_date": "2026-05-15",
-        "stake_percent": None, "voting_power_pct": 52.3,
+        "stake_percent": None, "bloc_percent": 52.3,
         "ownership_type": "unknown", "is_individual": False,
         "share_class": "Ordinary Shares", "source_url": "https://sec.gov/x-index.htm",
         "voting_shares": 1033081237,
@@ -462,14 +468,14 @@ class TestTheWholeScrapeWritesTheGroup:
     #: the father's estate, March's under the father himself
     JULY = {"investor_name": "William R. Berkley Jr.", "investor_cik": "0001236253", "is_individual": True,
             "form_type": "SCHEDULE 13D/A", "filing_type": "13D/A", "file_date": "2026-07-21",
-            "stake_percent": None, "voting_power_pct": 21.0, "ownership_type": "unknown",
+            "stake_percent": None, "bloc_percent": 21.0, "ownership_type": "unknown",
             "source_url": "https://sec.gov/july-index.htm",
             "group_members": [
                 {"name": "Estate of William R. Berkley", "cik": None, "source": "xml", "type_code": "OO"},
                 {"name": "Marjorie J. Berkley", "cik": None, "source": "xml", "type_code": "IN"},
                 {"name": "WR Berkley & Others LLC", "cik": None, "source": "xml", "type_code": "OO"}]}
     MARCH = {**JULY, "investor_name": "William R. Berkley", "investor_cik": "0000918186", "file_date": "2026-03-05",
-             "voting_power_pct": 22.5, "source_url": "https://sec.gov/march-index.htm",
+             "bloc_percent": 22.5, "source_url": "https://sec.gov/march-index.htm",
              "group_members": [
                  {"name": "William R. Berkley Jr.", "cik": "0001236253", "source": "xml", "type_code": "IN"},
                  {"name": "Marjorie J. Berkley", "cik": None, "source": "xml", "type_code": "IN"},
@@ -478,7 +484,7 @@ class TestTheWholeScrapeWritesTheGroup:
     def _group(self, graph):
         [g] = graph.run_command(
             "MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) RETURN g.id AS id, g.name AS name, "
-            "r.source_date AS day, r.voting_power_pct AS bloc, r.source_url AS url")
+            "r.source_date AS day, r.bloc_percent AS bloc, r.source_url AS url")
         # the parties in force: a line a newer statement ended stays, with its `until` (item 339)
         members = sorted(r["n"] for r in graph.run_command(
             "MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup {id:$g}) WHERE r.until IS NULL "
@@ -521,7 +527,7 @@ class TestTheWholeScrapeWritesTheGroup:
             self._scrape(graph, both[which])
         groups = {r["day"]: (r["bloc"], r["n"]) for r in graph.run_command(
             "MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) OPTIONAL MATCH (m)-[q:MEMBER_OF]->(g) WHERE q.until IS NULL "
-            "RETURN r.source_date AS day, r.voting_power_pct AS bloc, count(m) AS n")}
+            "RETURN r.source_date AS day, r.bloc_percent AS bloc, count(m) AS n")}
         july, march = len(self.JULY["group_members"]) + 1, len(self.MARCH["group_members"]) + 1
         assert groups == ({"2026-07-21": (21.0, july)} if member else {"2026-07-21": (21.0, july), "2026-03-05": (22.5, march)})
 
@@ -568,17 +574,17 @@ class TestTheWholeScrapeWritesTheGroup:
     #: No. 6 by its filing day — one party shared of two, no roster match
     ALICE = {"investor_name": "Alice N. Schwartz", "investor_cik": "0001248076", "is_individual": True,
              "form_type": "SCHEDULE 13D/A", "filing_type": "13D/A", "file_date": "2025-07-18",
-             "stake_percent": None, "voting_power_pct": 11.0, "ownership_type": "unknown",
+             "stake_percent": None, "bloc_percent": 11.0, "ownership_type": "unknown",
              "source_url": "https://sec.gov/alice-index.htm", "continues": ["1982-02-16", "2017-06-29"],
              "group_members": [
                  {"name": "Alice N. Schwartz Revocable Trust", "cik": None, "source": "xml", "type_code": "OO"}]}
     NORMAN = {**ALICE, "investor_name": "Norman D. Schwartz", "investor_cik": "0000940805", "file_date": "2026-12-16",
-              "voting_power_pct": 10.5, "source_url": "https://sec.gov/norman-index.htm",
+              "bloc_percent": 10.5, "source_url": "https://sec.gov/norman-index.htm",
               "continues": ["1982-02-16", "2017-06-29", "2025-07-18", "2025-10-30"]}
 
     def _groups(self, graph):
         return graph.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) RETURN g.id AS id, r.source_date AS day, "
-                                 "r.voting_power_pct AS bloc, g.continued_days AS chain ORDER BY day")
+                                 "r.bloc_percent AS bloc, g.continued_days AS chain ORDER BY day")
 
     def test_an_amendment_naming_the_groups_statement_is_its_next_one(self, graph):
         self._scrape(graph, self.ALICE)
@@ -642,7 +648,7 @@ class TestTheWholeScrapeWritesTheGroup:
         # though it names the other's day
         self._scrape(graph, self.JULY)                                         # 2026-07-21, the Berkleys
         self._scrape(graph, self.ALICE)
-        later = {**self.MARCH, "file_date": "2026-12-01", "voting_power_pct": 20.0, "continues": ["2025-07-18"],
+        later = {**self.MARCH, "file_date": "2026-12-01", "bloc_percent": 20.0, "continues": ["2025-07-18"],
                  "group_members": self.MARCH["group_members"] + [
                      {"name": "Alice N. Schwartz Revocable Trust", "cik": None, "source": "xml", "type_code": "OO"}]}
         self._scrape(graph, later)
@@ -842,7 +848,7 @@ class TestTheWholeScrapeWritesTheGroup:
         self._scrape(graph, self.FILING)
         rows = graph.run_command(
             "MATCH (g:VotingGroup)-[r:OWNS]->(b:Entity) "
-            "RETURN r.stake_percent AS stake, r.voting_power_pct AS vote, "
+            "RETURN r.stake_percent AS stake, r.bloc_percent AS vote, "
             "r.voting_shares AS vshares")
         assert len(rows) == 1
         assert rows[0]["stake"] is None
@@ -863,7 +869,7 @@ class TestTheWholeScrapeWritesTheGroup:
         graph.run_command("CREATE (e:Entity {id:'brc', name:'BRC S.a R.L.', "
                           "type:'company', name_normalized:'brc rl', sec_cik:'0001301486'})")
         graph.run_command("MATCH (a {id:'brc'}), (b {id:'abi'}) CREATE (a)-[:OWNS "
-                          "{source_id:'sec', stake_percent:null, voting_power_pct:52.3}]->(b)")
+                          "{source_id:'sec', stake_percent:null, bloc_percent:52.3}]->(b)")
         self._scrape(graph, self.FILING)
         assert graph.run_command(
             "MATCH (a {id:'brc'})-[r:OWNS]->(b {id:'abi'}) RETURN r") == []
@@ -1012,7 +1018,7 @@ class TestTheWholeScrapeWritesTheGroup:
         # It keeps an ordinary edge of its own instead.
         assert graph.run_command(
             "MATCH (a:Entity)-[r:OWNS]->(b:Entity) WHERE a.name = 'State Street Corporation' "
-            "RETURN r.voting_power_pct AS v")[0]["v"] == 52.3
+            "RETURN r.bloc_percent AS v")[0]["v"] == 52.3
 
 
 class TestAMergeDoesNotLoseMembership:
@@ -1114,7 +1120,7 @@ def test_a_merge_keeps_the_share_counts(graph):
     _upsert_owns_sec("dead", "abi", "sec", "minority", "2025-02-07", 8.05,
                      share_class="Ordinary Shares", shares=159121937,
                      shares_outstanding=1975847422, voting_shares=1020598157,
-                     voting_power_pct=51.9)
+                     bloc_percent=51.9)
     _migrate_entity_edges("dead", "keep")
 
     r = graph.run_command(
@@ -1137,7 +1143,7 @@ class TestAGroupIsItsOwnVertexType:
         from app.scraper.sec_writer import _upsert_voting_group, _upsert_group_membership, _upsert_owns_sec
         gid = _upsert_voting_group("abi", "Anheuser-Busch InBev", _roster(*ABI_ROSTER), "sec")
         _upsert_owns_sec(gid, "abi", "sec", "unknown", "2025-02-07", None, owner_label="VotingGroup",
-                         voting_power_pct=52.3, source_url="https://sec.example.test/13d")
+                         bloc_percent=52.3, source_url="https://sec.example.test/13d")
         _upsert_group_membership("stichting", gid, "Entity", "sec")
         return gid
 
@@ -1162,7 +1168,7 @@ class TestAGroupIsItsOwnVertexType:
         # the company's side: the group among its owners, with its node kind
         owners = get_full_profile("abi")["owners"]
         bloc = next(o for o in owners if o["owner"]["id"] == gid)
-        assert bloc["owner"]["type"] == "voting_group" and bloc["relationship"]["voting_power_pct"] == 52.3
+        assert bloc["owner"]["type"] == "voting_group" and bloc["relationship"]["bloc_percent"] == 52.3
         events, _ = ownership_history_of(gid)
         assert [e["kind"] for e in events] == ["ownership_out"] and events[0]["party"]["id"] == "abi"
         paths, _ = ownership_tree_of(gid, depth=2)
@@ -1187,7 +1193,7 @@ class TestAGroupIsItsOwnVertexType:
         graph.run_command("CREATE (e:Entity {id:'abi2', name:'AB InBev (survivor)', type:'company'})")
         _migrate_entity_edges("abi", "abi2")
         rows = graph.run_command("MATCH (g:VotingGroup {id:$g})-[r:OWNS]->(b:Entity {id:'abi2'}) "
-                                 "RETURN r.voting_power_pct AS v", {"g": gid})
+                                 "RETURN r.bloc_percent AS v", {"g": gid})
         assert [r["v"] for r in rows] == [52.3]
         # the statement names its Voting Agreement: a pact (findings item 103)
         assert [r["k"] for r in graph.run_command("MATCH (g:VotingGroup) RETURN g.kind AS k")] == ["voting_pact"]

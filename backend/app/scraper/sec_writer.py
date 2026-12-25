@@ -608,6 +608,8 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             r.count_contradicts_percent = $contra,
             r.ownership_type   = $otype,
             r.voting_power_pct = $vote,
+            // the bloc's part of its class, as this statement reports it
+            r.bloc_percent     = $bloc,
             r.share_class      = $sclass,
             // what the percentage is of: this statement's class, or the company's shares
             r.security_kind    = $skind,
@@ -649,7 +651,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         surl=bag["source_url"], sdate=bag["source_date"], until=bag["until"],
         stake=bag["stake_percent"], bound=bag["stake_is_upper_bound"], otype=bag["ownership_type"],
         contra=bag["count_contradicts_percent"],
-        vote=bag["voting_power_pct"], sclass=bag["share_class"], skind=bag["security_kind"],
+        vote=bag["voting_power_pct"], bloc=bag["bloc_percent"], sclass=bag["share_class"], skind=bag["security_kind"],
         shares=bag["shares"], shtotal=bag["shares_outstanding"], vshares=bag["voting_shares"],
         ddate=bag["denominator_date"], edate=bag["event_date"], cof=bag["co_filers"],
         filed=bag["filed_stake_percent"],
@@ -730,6 +732,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                      stake_percent: float | None, source_url: str | None = None,
                      owner_label: str = "Entity", credibility_score: int = 98,
                      until: str | None = None, voting_power_pct: float | None = None,
+                     bloc_percent: float | None = None,
                      share_class: str | None = None,
                      shares: int | None = None,
                      shares_outstanding: int | None = None,
@@ -880,7 +883,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         since, basis = (file_date if filing_dates_the_stake else None), None
     record_claim(kind=KIND_OWNS, from_id=owner_id, to_id=owned_id, source_id=source_id,
                  stake_percent=stake_percent, ownership_type=ownership_type,
-                 voting_power_pct=voting_power_pct,
+                 voting_power_pct=voting_power_pct, bloc_percent=bloc_percent,
                  share_class=share_class, shares=shares,
                  shares_outstanding=shares_outstanding, voting_shares=voting_shares,
                  denominator_date=denominator_date, event_date=event_date,
@@ -901,7 +904,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
     # say. The CREATE clause is generated from the same schema, so the write
     # can never carry a property the merges do not know, and vice versa.
     bag = owns_props(
-        stake_percent=stake_percent, voting_power_pct=voting_power_pct,
+        stake_percent=stake_percent, voting_power_pct=voting_power_pct, bloc_percent=bloc_percent,
         ownership_type=ownership_type, since=since, since_basis=basis, until=until,
         since_source_url=since_source_url if since else None,
         source_id=source_id, credibility_score=credibility_score,
@@ -1000,8 +1003,8 @@ def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: 
         ownership_type=holding.get("ownership_type", "unknown"),   # the row's own (item 191)
         file_date=holding.get("file_date"),
         stake_percent=holding.get("stake_percent"), source_url=holding.get("source_url"),
-        # the bloc a group member votes within (item 98)
-        voting_power_pct=holding.get("voting_power_pct"),
+        # the bloc a group member votes within (item 98): its part of the class (item 378)
+        bloc_percent=holding.get("bloc_percent"),
         # Set when a later amendment reported 0 %: history, not a live position
         until=holding.get("until"),
         share_class=holding.get("share_class"),     # the class the percentage is of (item 157)
@@ -2009,12 +2012,20 @@ def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: 
     state one for about 115.
 
     Only a row the pass could pin to ONE owner (``holders``, as
-    `mark_counted_in` uses it), only its open SEC holding, and only a holding
-    with a stake of its own: a member of a bloc carries the bloc's figure
-    there (`voting_power_pct` with no stake), and so does a lone party to a
-    voting agreement — a figure the holder's own statement gave is the
-    holder's, and stays. A holding written FROM the table has the column
-    already (`write_table_holders`).
+    `mark_counted_in` uses it), and only its open SEC holding with a figure of
+    its own — a stake, or a bloc's percentage of its class. A holding written
+    FROM the table has the column already (`write_table_holders`).
+
+    A 13D filing group has no row; its votes are those the table states on the
+    row of the party that speaks for it (`_group_votes`, findings item 378).
+    What its own statement reports is a percentage of one class: the holding
+    said "votes 54 %" of TPG for 54 % of the Class A stock, and the table
+    states 93.7 % of the votes. The kind of holding follows the votes.
+
+    Where the table calls every other class non-voting (`voting_class`), a
+    holder's or a group's own percentage of the class that is left is its share
+    of the votes, with or without a row: Fox's table names LGC Holdco, LLC, the
+    13D of the same 38.7 % of Class B is Cruden 2, LLC's.
 
     The claim is `proxy_write`'s (item 46): the table's form as its filing
     type, so it shares no key with the pair's 13D/G claim, and no stake, so no
@@ -2025,37 +2036,95 @@ def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: 
     Never at the cost of the pass: a failure is logged and nothing is set."""
     from app.db.arcadedb import run_sql
     from app.scraper.edge_schema import READ_TABLE
+    from app.scraper.maintenance import restatement_family
+    from app.scraper.mapper import derive_ownership_type
+    from app.scraper.proxy_statement import _share_class
     from app.scraper.runner import SEC_EDGAR_CREDIBILITY
     try:
         stated = {holders[r["name"]]: r["voting_power_pct"] for r in table.get("rows") or []
                   if r.get("voting_power_pct") is not None and holders.get(r.get("name"))}
-        if not stated:
+        groups = _group_votes(owned_id, table, source_id)
+        votes_alone = table.get("voting_class")
+        if not stated and not groups and not votes_alone:
             return 0
         carry = 0
         day = str(filing["date"])[:10]
-        for e in run_sql("SELECT @rid AS rid, @out.id AS owner, stake_percent, voting_power_pct, filing_type FROM OWNS "
-                         "WHERE @in.id = :id AND until IS NULL AND source_id = :sid", {"id": owned_id, "sid": source_id}) or []:
-            pct = stated.get(e.get("owner"))
-            if pct is None or e.get("stake_percent") is None or is_table_filing(e.get("filing_type")):
+        for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, stake_percent, bloc_percent, "
+                         "voting_power_pct, share_class, filing_type "
+                         "FROM OWNS WHERE @in.id = :id AND until IS NULL AND source_id = :sid",
+                         {"id": owned_id, "sid": source_id}) or []:
+            group = e.get("olabel") == "VotingGroup"
+            of_class = e["bloc_percent"] if e.get("bloc_percent") is not None else e.get("stake_percent")
+            pct = (groups if group else stated).get(e.get("owner"))
+            if (pct is None and votes_alone and restatement_family(e.get("filing_type"))
+                    and _share_class(e.get("share_class")) == votes_alone):
+                pct = of_class
+            if pct is None or of_class is None or is_table_filing(e.get("filing_type")):
                 continue
-            ours = any(is_table_filing(c.get("filing_type")) and c.get("stake_percent") is None
-                       and c.get("voting_power_pct") is not None
-                       for c in claims_for(from_id=e["owner"], to_id=owned_id, kind=KIND_OWNS))
-            if e.get("voting_power_pct") is not None and not ours:
-                continue                  # the holder's own statement gave one: a bloc's, not the table's to replace
             record_claim(kind=KIND_OWNS, from_id=e["owner"], to_id=owned_id, source_id=source_id,
                          voting_power_pct=pct, source_url=filing["url"], source_date=day,
                          filing_type=filing["form"], read_from=READ_TABLE,
                          credibility_score=SEC_EDGAR_CREDIBILITY)
             carry += 1
             if e.get("voting_power_pct") != pct:
-                run_sql(f"UPDATE {e['rid']} SET voting_power_pct = :pct", {"pct": pct})
+                # a group's holding states no stake: the votes say what kind it is (item 204)
+                kind = ", ownership_type = :kind" if group else ""
+                run_sql(f"UPDATE {e['rid']} SET voting_power_pct = :pct{kind}",
+                        {"pct": pct, **({"kind": derive_ownership_type(pct)} if group else {})})
                 log.info("SEC: %s votes %s %% of %s (its %s of %s; the stake stays the holder's own statement's)",
                          e["owner"], pct, owned_id, filing["form"], filing["date"])
         return carry
     except Exception as exc:  # noqa: BLE001 — the voting figure must not fail the table pass
         log.warning("SEC: the voting power in %s's table was not written: %s", owned_id, exc)
         return 0
+
+
+#: how much of a class a party's row must state, against what the group's own
+#: statement reports of its class, to speak for the group and not for itself
+SPEAKS_FOR_THE_GROUP = 0.9
+
+
+def _group_votes(owned_id: str, table: dict, source_id: str) -> dict[str, float]:
+    """What the issuer's own table says of the votes of each 13D filing group
+    over it: group id → the largest voting power on the row of one of its
+    parties (findings item 378).
+
+    The table names persons and companies, not groups. The party that controls
+    the group's shares has them all on its row: TPG GP A, LLC 93.7 %, Dagmar
+    Dolby 83.4 %, Norman Schwartz 72.3 % (for both statements of the Bio-Rad
+    family). A party with a part of its own says nothing of the others, so a row
+    speaks for the group only when it states about as much of a class as the
+    group's statement does (`SPEAKS_FOR_THE_GROUP`): Olivia Holding's 17.8 % of
+    First Citizens' Class B, and with it her 14.04 % of the votes, are not the
+    family's 66.87 %. No row that does: the group's votes are not stated.
+
+    A row is pinned to a party as one is to a statement's holder
+    (`_pin_to_statement`): the same name, or a person's under another spelling."""
+    from app.db.arcadedb import run_query
+    rows = [r for r in table.get("rows") or [] if r.get("voting_power_pct") is not None]
+    if not rows:
+        return {}
+    bloc: dict[str, float] = {}
+    parties: dict[str, set[str]] = {}
+    label: dict[str, str] = {}
+    for p in run_query("MATCH (e:Entity {id: $id})<-[o:OWNS]-(g:VotingGroup)<-[m:MEMBER_OF]-(x) "
+                       "WHERE o.until IS NULL AND o.source_id = $sid AND m.until IS NULL "
+                       "RETURN g.id AS g, o.bloc_percent AS bloc, x.id AS party, labels(x)[0] AS label",
+                       {"id": owned_id, "sid": source_id}) or []:
+        bloc[p["g"]] = p.get("bloc") or 0
+        parties.setdefault(p["g"], set()).add(p["party"])
+        label[p["party"]] = p["label"]
+    names_of = {i: _holder_aliases(i, kind) for i, kind in label.items()}
+    pinned: dict[str, str] = {}
+    for r in rows:
+        _pin_to_statement(r, names_of, pinned, {i for i, kind in label.items() if kind == "Person"})
+    out: dict[str, float] = {}
+    for g, members in parties.items():
+        votes = [r["voting_power_pct"] for r in rows if pinned.get(r["name"]) in members
+                 and max(r.get("percents") or [r.get("stake_pct") or 0]) >= SPEAKS_FOR_THE_GROUP * bloc[g]]
+        if votes:
+            out[g] = max(votes)
+    return out
 
 
 def mark_counted_in(owned_id: str, filing: dict, holders: dict[str, str]) -> int:

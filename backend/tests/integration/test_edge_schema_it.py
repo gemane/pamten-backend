@@ -19,7 +19,7 @@ pytestmark = pytest.mark.integration
 #: checked field by field and a crossed wire (one property written into
 #: another's slot) cannot cancel out.
 _SAMPLE = {
-    "stake_percent": 8.05, "voting_power_pct": 51.9, "ownership_type": "minority",
+    "stake_percent": 8.05, "voting_power_pct": 51.9, "bloc_percent": 52.3, "ownership_type": "minority",
     "since": "2016-10-10", "until": None, "until_reason": None,
     "source_id": "src-sec", "credibility_score": 98,
     "source_url": "https://sec.example.test/f1", "source_date": "2025-02-07",

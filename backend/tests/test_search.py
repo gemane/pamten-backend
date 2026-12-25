@@ -566,6 +566,9 @@ class TestAControllersBeneficialStake:
 @pytest.mark.parametrize("edge, yes", [
     ({"filing_type": "EX-21"}, True), ({"source_id": "gleif"}, True), ({"ownership_type": "majority"}, True),
     ({"stake_percent": 50.1}, True), ({"voting_power_pct": 52.3, "ownership_type": "minority"}, True),
+    # a filing group's part of its class stands for its votes — until somebody states them (findings item 378)
+    ({"bloc_percent": 52.3, "ownership_type": "minority"}, True), ({"bloc_percent": 36.0, "voting_power_pct": 83.4}, True),
+    ({"bloc_percent": 52.6, "voting_power_pct": 3.3, "ownership_type": "minority"}, False),
     ({"stake_percent": 50.0}, False), ({"stake_percent": 7.0, "filing_type": "13G"}, False), ({}, False)])
 def test_what_control_is(edge, yes):
     from app.routers.search import controls

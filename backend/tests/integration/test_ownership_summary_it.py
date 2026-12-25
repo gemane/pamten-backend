@@ -89,7 +89,7 @@ def test_a_controller_s_13d_beside_the_company_it_controls_is_not_added(it_db):
     it_db.run_command("MATCH (a:Entity {id:'abi'}), (b:Entity {id:'ambev'}) "
                       "CREATE (a)-[:OWNS {stake_percent: 61.73, filing_type: 'EX-8.1', until: null}]->(b)")
     it_db.run_command("MATCH (a:Entity {id:'brc'}), (b:Entity {id:'abi'}) "
-                      "CREATE (a)-[:OWNS {voting_power_pct: 52.3, ownership_type: 'minority', "
+                      "CREATE (a)-[:OWNS {bloc_percent: 52.3, ownership_type: 'minority', "
                       "filing_type: '13D/A', until: null}]->(b)")
     own = get_full_profile("ambev")["ownership"]
     assert (own["disclosed_pct"], own["exceeds_100"], own["free_float_pct"]) == (61.73, False, None)

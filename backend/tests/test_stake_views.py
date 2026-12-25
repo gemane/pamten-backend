@@ -7,15 +7,22 @@ import pytest
 
 from app import stake_views as sv
 from app.routers.search import _ownership_summary, _summary_with_views
+from app.scraper.sec_writer import _member_key
 
 
-def _rel(filed=None, company=None, votes=None, cls="Class A Common Stock", otype="minority", **kw):
+def _rel(filed=None, company=None, votes=None, cls="Class A Common Stock", otype="minority", bloc=None, **kw):
     return {"stake_percent": filed, "company_percent": company, "voting_power_pct": votes, "share_class": cls,
-            "ownership_type": otype, "filing_type": "13G", **kw}
+            "bloc_percent": bloc, "ownership_type": otype, "filing_type": "13G", **kw}
 
 
-def _owner(oid, rel, kind="company"):
-    return {"owner": {"id": oid, "type": kind}, "relationship": rel}
+def _owner(oid, rel, kind="company", **node):
+    return {"owner": {"id": oid, "type": kind, **node}, "relationship": rel}
+
+
+def _group(oid, rel, *parties):
+    """A 13D filing group's node with its parties — (name, CIK) or a name — keyed as the writer keys them."""
+    keys = [_member_key(*(p if isinstance(p, tuple) else (p, None))) for p in parties]
+    return _owner(oid, rel, "voting_group", member_keys=keys)
 
 
 BRADBURY = _rel(81.2, 75.17, 88.0, otype="majority")
@@ -51,9 +58,20 @@ class TestOneHolding:
         assert sv.views(_rel(8.1, votes=51.9), False)[sv.VOTING] == {"pct": 51.9, "basis": "stated", "type": "majority"}
 
     def test_a_bloc_members_holding_has_no_ownership_number_and_the_blocs_vote(self):
-        v = sv.views(_rel(None, votes=52.3, otype="controlling"), False)
+        v = sv.views(_rel(None, bloc=52.3, otype="controlling"), False)
         assert v[sv.OWNERSHIP] == {"pct": None, "basis": None, "type": "controlling"}
-        assert v[sv.VOTING] == {"pct": 52.3, "basis": "stated", "type": "majority"}
+        assert v[sv.VOTING] == {"pct": 52.3, "basis": "bloc", "type": "majority"}
+
+    def test_a_blocs_part_of_one_of_several_classes_is_no_vote(self):
+        """Findings item 378: TPG's founders report 54 % of the Class A stock."""
+        assert sv.views(_rel(None, bloc=54.0), True)[sv.VOTING]["pct"] is None
+        # … the company's own table states what they vote, and stands before the class whatever the company has
+        for multi in (True, False):
+            assert sv.views(_rel(None, bloc=54.0, votes=93.7), multi)[sv.VOTING] == {"pct": 93.7, "basis": "stated", "type": "majority"}
+
+    def test_a_partys_own_stake_does_not_stand_for_the_blocs_vote(self):
+        assert sv.views(_rel(8.1, bloc=51.9), False)[sv.VOTING] == {"pct": 51.9, "basis": "bloc", "type": "majority"}
+        assert sv.views(_rel(8.1, bloc=51.9), False)[sv.OWNERSHIP]["pct"] == 8.1
 
     def test_nothing_stated_at_all(self):
         v = sv.views(_rel(None, otype="unknown"), False)
@@ -153,11 +171,65 @@ class TestTheSums:
         assert (v["disclosed_pct"], v["unknown_owners"], v["free_float_pct"]) == (98.0, 1, None)
 
     def test_a_blocs_figure_is_added_once_on_the_group_not_on_its_members(self):
-        bloc = _rel(None, votes=52.3, otype="controlling")
-        owners = [_owner("grp", dict(bloc), kind="voting_group"), _owner("m1", dict(bloc)), _owner("m2", dict(bloc)),
-                  _owner("f", _rel(6.0))]
+        bloc = _rel(None, bloc=52.3, otype="controlling")
+        owners = [_group("grp", dict(bloc)), _owner("m1", dict(bloc)), _owner("m2", dict(bloc)), _owner("f", _rel(6.0))]
         v = self._views(owners, multi=False)["views"][sv.VOTING]
+        # parties the group does not name: what they vote on their own nobody says
         assert (v["disclosed_pct"], v["exceeds_100"], v["unknown_owners"]) == (58.3, False, 2)
+
+    def test_a_party_of_a_listed_group_is_counted_in_it(self):
+        """Altria holds 8.1 % of AB InBev and votes 51.9 % in the bloc: beside the bloc's own 52.3 % that is
+        nothing more, and nothing unknown either."""
+        owners = [_group("grp", _rel(None, bloc=52.3), "BRC S.a.R.L.", ("ALTRIA GROUP, INC.", "764180")),
+                  _owner("altria", _rel(8.1, bloc=51.9), name="ALTRIA GROUP, INC.", sec_cik="0000764180"),
+                  _owner("brc", _rel(None, bloc=52.3), name="BRC S.a.R.L."), _owner("f", _rel(6.0), name="Fidelity")]
+        v = self._views(owners, multi=False)["views"][sv.VOTING]
+        assert (v["disclosed_pct"], v["unknown_owners"]) == (58.3, 0)
+        assert v["counted_in"] == [{"owner": "altria", "in": "grp"}, {"owner": "brc", "in": "grp"}]
+        # … in the ownership reading it holds what it holds
+        o = self._views(owners, multi=False)["views"][sv.OWNERSHIP]
+        assert o["disclosed_pct"] == 14.1 and o["counted_in"] == []
+
+    def test_a_party_that_votes_more_than_its_group_is_added(self):
+        owners = [_group("grp", _rel(None, votes=3.8), "Scott Hart"), _owner("hart", _rel(9.0, votes=9.0), full_name="Scott Hart")]
+        assert self._views(owners)["views"][sv.VOTING]["disclosed_pct"] == 12.8
+
+    def test_a_familys_two_statements_state_its_votes_once(self):
+        """Bio-Rad: one statement for 97.2 % of Class B, one for 10.5 % of Class A; the table: 72.3 % of the votes."""
+        owners = [_group("b", _rel(None, bloc=97.2, votes=72.3, cls="Class B Common Stock"), "Norman D. Schwartz", "Blue Raven Partners, L.P."),
+                  _group("a", _rel(None, bloc=10.5, votes=72.3), "Norman D. Schwartz"), _owner("f", _rel(3.5, votes=1.1))]
+        v = self._views(owners)["views"][sv.VOTING]
+        assert (v["disclosed_pct"], v["exceeds_100"], v["unknown_owners"]) == (73.4, False, 0)
+        assert v["counted_in"] == [{"owner": "a", "in": "b"}]
+
+    def test_a_family_below_half_of_the_votes_is_known_by_its_parties(self):
+        owners = [_group("b", _rel(None, votes=30.0), "Norman D. Schwartz", "Alice N. Schwartz"), _group("a", _rel(None, votes=30.0), "Alice N. Schwartz")]
+        assert self._views(owners)["views"][sv.VOTING]["disclosed_pct"] == 30.0
+
+    def test_a_partys_own_stated_votes_are_added_though_its_statement_gives_the_blocs(self):
+        """Its group is not listed: the bloc's 52.3 % is in no sum, the 12 % the company's table states of it are."""
+        v = self._views([_owner("x", _rel(None, bloc=52.3, votes=12.0)), _owner("f", _rel(6.0, votes=2.0))])["views"][sv.VOTING]
+        assert (v["disclosed_pct"], v["unknown_owners"]) == (14.0, 0)
+
+    def test_one_block_stated_for_two_groups_is_added_once(self):
+        """TKO: Endeavor's group and Silver Lake's, 63.9 % each — more than there is."""
+        owners = [_group("edr", _rel(None, bloc=62.6, votes=63.9), "Endeavor Group Holdings, Inc."), _group("sl", _rel(None, bloc=61.7, votes=63.9), "Silver Lake West VoteCo, L.L.C.")]
+        assert self._views(owners)["views"][sv.VOTING]["disclosed_pct"] == 63.9
+
+    def test_two_groups_of_strangers_with_one_small_figure_are_both_added(self):
+        owners = [_group("x", _rel(None, votes=3.0), "Alpha Partners LP"), _group("y", _rel(None, votes=3.0), "Beta Capital LLC")]
+        assert self._views(owners)["views"][sv.VOTING]["disclosed_pct"] == 6.0
+
+    def test_groups_whose_votes_nobody_states_leave_no_votes_total(self):
+        """Symbotic: four groups' percentages of the Class A stock made 125.5 % of the votes."""
+        owners = [_group(str(i), _rel(None, bloc=b)) for i, b in enumerate((58.2, 30.4, 29.0, 7.9))]
+        v = self._views(owners)["views"][sv.VOTING]
+        assert (v["disclosed_pct"], v["exceeds_100"], v["unknown_owners"]) == (None, False, 4)
+
+    def test_votes_a_register_states_without_a_stake_are_votes(self):
+        """A UK PSC with voting rights and no shares: the figure is its own, no bloc's."""
+        owners = [_owner("p", _rel(None, votes=25.0)), _owner("q", _rel(50.0, votes=50.0))]
+        assert self._views(owners, multi=False)["views"][sv.VOTING]["disclosed_pct"] == 75.0
 
     def test_a_stale_holding_is_left_out_of_a_reading_as_of_the_filed_sum(self):
         owners = [_owner("b", dict(BRADBURY)), _owner("old", {**_rel(9.0, 4.0), "stale": True})]

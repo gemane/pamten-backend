@@ -491,7 +491,7 @@ class TestAPercentTypedIntoThePowerRows:
 
 
 class TestTheBlocsOwnCount:
-    """`voting_power_pct` has a numerator too — row 11. Like the percentage it
+    """`bloc_percent` has a numerator too — row 11. Like the percentage it
     belongs to the GROUP and is repeated verbatim by every member, so it may
     never be summed across owners."""
 

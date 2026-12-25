@@ -744,10 +744,12 @@ def _group_parties(session, group_id: str, hidden: set, as_of: str | None) -> tu
 
 def _group_holdings(session, group_id: str, hidden: set) -> list[dict]:
     """What a filing group holds — the company its bloc controls, with the
-    edge (voting power, no stake). Returned with every group a member's
-    profile lists, so the graph can draw the line from the group on to the
-    company: Berkshire → its 13D group → DaVita read as a dead end until
-    2026-10-26, the group's edge known only to the group's own profile.
+    edge (its part of a share class, no stake) and the edge's two readings, so
+    the member's page says "votes" only of votes (findings item 378). Returned
+    with every group a member's profile lists, so the graph can draw the line
+    from the group on to the company: Berkshire → its 13D group → DaVita read
+    as a dead end until 2026-10-26, the group's edge known only to the group's
+    own profile.
     Current edges only, proven shortcuts excepted, as the sections are."""
     out = []
     for rec in session.run(
@@ -756,7 +758,8 @@ def _group_holdings(session, group_id: str, hidden: set) -> list[dict]:
                RETURN t, r""", id=group_id):
         held = dict(rec["t"])
         if held.get("id") not in hidden:
-            out.append({"entity": held, "relationship": dict(rec["r"])})
+            rel = dict(rec["r"])
+            out.append({"entity": held, "relationship": stake_views.attach(rel, stake_views.is_multi_class(held, [rel]))})
     return out
 
 
@@ -764,20 +767,22 @@ def _group_holdings(session, group_id: str, hidden: set) -> list[dict]:
 #: the user's definition of 2026-11-11): a parent/subsidiary link — a subsidiary
 #: list, GLEIF's relationship record, a full or majority holding — or more than
 #: 50 % of the shares or of the votes. BRC holds no stated stake in AB InBev but
-#: votes 52.3 % in its bloc: it controls AB InBev.
+#: votes in a bloc of 52.3 % (`bloc_percent`): it controls AB InBev.
 CONTROL_THRESHOLD = 50.0
 
 
 def controls(edge: dict) -> bool:
     """Whether one OWNS edge (`source_id`, `filing_type`, `ownership_type`,
-    `stake_percent`, `voting_power_pct`) makes its holder the controller of
-    the company held. The one definition `_controls_among` and the rebuild
-    kit's over-100 % check read."""
+    `stake_percent`, `voting_power_pct`, `bloc_percent`) makes its holder the
+    controller of the company held. The one definition `_controls_among` and
+    the rebuild kit's over-100 % check read. A filing group's percentage of its
+    class stands for its votes where nobody states them (findings item 378)."""
     if (edge.get("source_id") == "gleif" or edge.get("filing_type") in _SUBSIDIARY_FILINGS
             or edge.get("ownership_type") in _CONTROL_TYPES):
         return True
-    return any(isinstance(edge.get(k), (int, float)) and edge[k] > CONTROL_THRESHOLD
-               for k in ("stake_percent", "voting_power_pct"))
+    votes = edge.get("voting_power_pct")
+    return any(isinstance(pct, (int, float)) and pct > CONTROL_THRESHOLD
+               for pct in (edge.get("stake_percent"), votes if votes is not None else edge.get("bloc_percent")))
 
 
 def _controls_among(ids: list[str]) -> dict[str, set[str]]:
@@ -793,9 +798,9 @@ def _controls_among(ids: list[str]) -> dict[str, set[str]]:
                 "AND COALESCE(r.shortcut, false) <> true "
                 "RETURN a.id AS a, b.id AS b, r.source_id AS source_id, r.filing_type AS filing_type, "
                 "r.ownership_type AS ownership_type, r.stake_percent AS stake_percent, "
-                "r.voting_power_pct AS voting_power_pct", ids=ids):
+                "r.voting_power_pct AS voting_power_pct, r.bloc_percent AS bloc_percent", ids=ids):
             rec = {k: r.get(k) for k in ("a", "b", "source_id", "filing_type", "ownership_type",
-                                         "stake_percent", "voting_power_pct")}
+                                         "stake_percent", "voting_power_pct", "bloc_percent")}
             if rec["a"] and rec["b"] and rec["a"] != rec["b"] and controls(rec):
                 out.setdefault(rec["b"], set()).add(rec["a"])
     return out

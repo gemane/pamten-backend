@@ -28,9 +28,11 @@ from app.scraper import sec_13dg_text
 
 def group_ownership_type(bloc_pct: float | None, filed_type: str | None) -> str:
     """The kind of holding a voting group's or joint filing's edge is
-    (findings item 204, option A of 2026-12-04): the bloc's voting power on
+    (findings item 204, option A of 2026-12-04): the bloc's percentage on
     the thresholds every holding uses — the edge states that figure and no
-    stake. The filing's own type is the FILER's percentage (or, with none,
+    stake. Where the issuer's own table states its votes, the type is theirs
+    (`sec_writer.write_table_voting_power`, item 378).
+    The filing's own type is the FILER's percentage (or, with none,
     the form's): the Schwartz family's 97.2 % of Bio-Rad read 'minority',
     Embraer's 81.9 % of Eve 'controlling', Fairmount's 19.99 % of Jade
     'controlling'. With no bloc figure the filing's type stays."""
@@ -726,7 +728,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             # the roster is this filing's now: who it no longer names has left, on its day
             sec_writer._settle_group_membership(group_id, day, joined)
 
-            bloc = filing.get("voting_power_pct") or filing.get("stake_percent")
+            bloc = filing.get("bloc_percent") or filing.get("stake_percent")
             sec_writer._upsert_owns_sec(
                 owner_id=group_id, owned_id=target_id, source_id=source_id,
                 owner_label="VotingGroup",
@@ -740,7 +742,10 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 # Miller 60.4 % beside MP Alpha's 58.6 %) — counting it waits for
                 # those to be merged (findings item 107); the label is item 103's.
                 stake_percent=None,
-                voting_power_pct=bloc,
+                # … and it is a percentage of ONE share class: what the group
+                # votes at a company with several is the issuer's to state
+                # (`sec_writer.write_table_voting_power`, findings item 378)
+                bloc_percent=bloc,
                 # The bloc's count belongs on the group's edge above all: this
                 # is the one place it is not a number repeated by nine parties.
                 voting_shares=filing.get("voting_shares"),
@@ -781,7 +786,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             ownership_type=filing.get("ownership_type", "unknown"),
             file_date=filing.get("file_date"),
             stake_percent=filing.get("stake_percent"),
-            voting_power_pct=filing.get("voting_power_pct"),
+            bloc_percent=filing.get("bloc_percent"),
             share_class=filing.get("share_class"),
             shares=filing.get("shares"),
             shares_outstanding=filing.get("shares_outstanding"),

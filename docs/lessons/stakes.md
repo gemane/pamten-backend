@@ -4,7 +4,7 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [What a percentage means](#what-a-percentage-means) — 7
+- [What a percentage means](#what-a-percentage-means) — 8
 - [Counts and denominators](#counts-and-denominators) — 7
 - [Units, scaling and conversion](#units-scaling-and-conversion) — 4
 - [Plausibility and cross-checks](#plausibility-and-cross-checks) — 3
@@ -18,10 +18,20 @@ a file to point at.
       13D/A states 51.9 % of AB InBev, and 8.1 % is its own. Read the power rows (sole/shared
       voting and dispositive) and judge by their SHAPE, not by how many parties filed: votes
       beyond everything the holder can dispose of are somebody else's shares → that figure
-      is `voting_power_pct`, never `stake_percent`. Altria files alone, and the co-filer
+      is the bloc's (`bloc_percent`), never `stake_percent`. Altria files alone, and the co-filer
       test alone made it AB InBev's majority owner. And never *derive* other holders'
       voting from someone's bloc: pooled votes dilute nobody; only extra votes per share
       (a dual-class issuer) do, and then only the source's own class votes say by how much.
+
+- [ ] **One field holds one kind of percentage: ask what 100 % of it would be.** A filing
+      group's percentage is of one share class, a proxy's "voting power" of all votes. Both
+      went into `voting_power_pct`, right as long as companies had one class: AB InBev, the
+      case the field was built on. At companies with several the panel gave TPG's founders
+      54 % of the votes (the table: 93.7), Cynosure 52.6 % of Black Rock Coffee's (3.3), and
+      added two groups' percentages of two classes to 115 % at Bio-Rad (findings item 378,
+      2026-12-25). Nothing failed: each number was in the filing. The check that would have
+      shown it, a sum over 100 %, was run for ownership only — run a plausibility check on
+      every reading a user can switch to.
 
 - [ ] **A statement of what one may be deemed to own repeats shared holdings.** A Form 3/4
       counts every block the reporter may be deemed to beneficially own, and a family's

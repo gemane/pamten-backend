@@ -761,7 +761,7 @@ class TestFilerSideBloc:
              patch("app.scraper.sec_client._get_text", side_effect=_xml_for("13da_brc_abinbev_2026.xml")):
             rows = fetch_filer_holdings(BRC)
         assert len(rows) == 1
-        assert (rows[0]["stake_percent"], rows[0]["voting_power_pct"], rows[0]["until"]) == (None, 52.3, None)
+        assert (rows[0]["stake_percent"], rows[0]["bloc_percent"], rows[0]["until"]) == (None, 52.3, None)
 
     def test_a_lone_filers_stake_is_unchanged(self):
         subs = _subs([("SCHEDULE 13G", "a-1", "2026-04-30")])
@@ -769,7 +769,7 @@ class TestFilerSideBloc:
              patch("app.scraper.sec_client._get_text",
                    return_value=XML.format(cik="0000105770", name="West Pharmaceutical", pct="7.48")):
             rows = fetch_filer_holdings("0002100119")
-        assert (rows[0]["stake_percent"], rows[0]["voting_power_pct"]) == (7.48, None)
+        assert (rows[0]["stake_percent"], rows[0]["bloc_percent"]) == (7.48, None)
 
 
 class TestFilerSideBlocOldCover:
@@ -796,7 +796,7 @@ class TestFilerSideBlocOldCover:
 
     def test_a_family_holding_keeps_row_13_as_its_stake(self):
         rows = self._rows("SC 13D/A")
-        assert [(r["subject_name"], r["stake_percent"], r["voting_power_pct"]) for r in rows] == \
+        assert [(r["subject_name"], r["stake_percent"], r["bloc_percent"]) for r in rows] == \
             [("AMBEV S.A.", 71.9, None)]
 
     def test_an_old_cover_voting_others_shares_gives_the_bloc_as_voting_power(self):
@@ -804,7 +804,7 @@ class TestFilerSideBlocOldCover:
         cover = _fixture("13da_old_brc_ambev.txt").replace(
             self.FIRST_DISP, "10 Shared Dispositive Power: 5,000,000,000", 1)
         rows = self._rows("SC 13D/A", cover)
-        assert [(r["stake_percent"], r["voting_power_pct"]) for r in rows] == [(None, 71.9)]
+        assert [(r["stake_percent"], r["bloc_percent"]) for r in rows] == [(None, 71.9)]
 
 
 # ── The class a holding's percentage is OF (findings item 157) ────────────────

@@ -337,8 +337,13 @@ def _type(node: dict) -> str:
 
 
 def _rel_cells(rel: dict, sources: dict[str, str]) -> list[Cell]:
-    """The columns every holding shares: type, stake, votes, dates, source."""
-    return [rel.get("ownership_type"), _pct(rel.get("stake_percent")), _pct(rel.get("voting_power_pct")),
+    """The columns every holding shares: type, stake, votes, the percentage of
+    its class a filing group reports, dates, source."""
+    votes = rel.get("voting_power_pct")
+    reading = (rel.get("views") or {}).get("voting") or {}
+    if votes is None and reading.get("basis") == "bloc":
+        votes = reading["pct"]            # one class of shares: the group's part of it is its vote
+    return [rel.get("ownership_type"), _pct(rel.get("stake_percent")), _pct(votes), _pct(rel.get("bloc_percent")),
             rel.get("since"), rel.get("since_basis"), rel.get("until"), rel.get("until_reason"),
             rel.get("direct_or_indirect"), _source(rel.get("source_id"), sources),
             Link(rel["source_url"]) if rel.get("source_url") else None, rel.get("source_date"),
@@ -358,7 +363,7 @@ def source_names() -> dict[str, str]:
                 if r.get("id") and r.get("name")}
 
 
-REL_COLUMNS = ["Ownership type", "Stake", "Voting power", "Since", "Since basis", "Until", "Until reason",
+REL_COLUMNS = ["Ownership type", "Stake", "Voting power", "Group's share of the class", "Since", "Since basis", "Until", "Until reason",
                "Direct / indirect", "Source", "Source URL", "Source date", "Also asserted by"]
 ENTITY_COLUMNS = ["Type", "Country", "LEI", "Register id", "Companies House", "SEC CIK", "Wikidata"]
 
@@ -468,7 +473,7 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
         names[x["person"].get("id")] = _name(x["person"])
     claim_rows = [[c.get("kind"), names.get(c.get("from_id"), c.get("from_id")), names.get(c.get("to_id"), c.get("to_id")),
                    c.get("role"), c.get("ownership_type"), _pct(c.get("stake_percent")), _pct(c.get("voting_power_pct")),
-                   c.get("since"), c.get("since_basis"), c.get("until"), _source(c.get("source_id"), sources), c.get("filing_type"),
+                   _pct(c.get("bloc_percent")), c.get("since"), c.get("since_basis"), c.get("until"), _source(c.get("source_id"), sources), c.get("filing_type"),
                    Link(c["source_url"]) if c.get("source_url") else None, c.get("source_date"),
                    c.get("credibility_score"), c.get("first_seen_at"), c.get("last_seen_at"),
                    c.get("read_from")]
@@ -527,8 +532,8 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
         Sheet("Timeline", ["Kind", "Party", "Role", "Ownership type", "Stake", "Since", "Since basis", "Until",
                            "Current"], timeline_rows),
         Sheet("Sources", ["Source", "Type", "Credibility", "URL", "Record date", "Last read", "Filing"], source_rows),
-        Sheet("Claims", ["Kind", "From", "To", "Role", "Ownership type", "Stake", "Voting power", "Since",
-                         "Since basis", "Until", "Source", "Filing", "Source URL", "Source date", "Credibility",
+        Sheet("Claims", ["Kind", "From", "To", "Role", "Ownership type", "Stake", "Voting power",
+                         "Group's share of the class", "Since", "Since basis", "Until", "Source", "Filing", "Source URL", "Source date", "Credibility",
                          "First seen", "Last seen"], claim_rows),
         Sheet("Stake history", ["Kind", "Owner", "Company", "As of", "Stake", "Previous", "Source", "Filing",
                                 "Source URL", "Recorded", "Basis", "Share total"], stake_rows),

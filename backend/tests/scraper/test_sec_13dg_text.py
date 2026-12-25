@@ -343,7 +343,7 @@ class TestBeneficialOwnershipVsRealStake:
 
         assert len(res) == 1
         assert res[0]["stake_percent"] == pytest.approx(8.05, abs=0.01)
-        assert res[0]["voting_power_pct"] == 51.7
+        assert res[0]["bloc_percent"] == 51.7
 
     def test_the_date_of_event_reaches_the_scrape_result(self):
         from unittest.mock import patch
@@ -1104,7 +1104,7 @@ class TestThirteenGCoFilersAreAFamilyNotABloc:
         assert len(res) == 1
         row = res[0]
         assert row["is_individual"] is False
-        assert row["stake_percent"] == 6.7 and row["voting_power_pct"] is None
+        assert row["stake_percent"] == 6.7 and row["bloc_percent"] is None
         assert row["shares"] == 52_717_075
         assert row["shares_outstanding"] == 782_626_000
 

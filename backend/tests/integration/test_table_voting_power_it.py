@@ -28,10 +28,10 @@ TABLE = {"as_of": "2025-12-31", "rows": [_row("Thomas L. Bradbury", 90.0, 88.0),
 HOLDERS = {"Thomas L. Bradbury": BRADBURY, "Gregory S. Bennett": BENNETT, "Conifer Management, L.L.C.": CONIFER}
 
 
-def _statement(owner, pct, votes=None, label="Entity", form="13G", url=G13, day="2024-11-13"):
+def _statement(owner, pct, bloc=None, label="Entity", form="13G", url=G13, day="2024-11-13"):
     from app.scraper.sec_writer import _upsert_owns_sec
     _upsert_owns_sec(owner_id=owner, owned_id=SDH, source_id=SID, owner_label=label, ownership_type="minority",
-                     file_date=day, stake_percent=pct, voting_power_pct=votes, filing_type=form, source_url=url,
+                     file_date=day, stake_percent=pct, bloc_percent=bloc, filing_type=form, source_url=url,
                      share_class="Class A Common Stock", shares=1000000 if pct else None)
 
 
@@ -51,6 +51,11 @@ def _edges(it_db):
     return {r["a"]: (r["pct"], r["votes"], r["ft"]) for r in it_db.run_command(
         f"MATCH (a)-[r:OWNS]->(b:Entity {{id: '{SDH}'}}) RETURN a.id AS a, r.stake_percent AS pct, "
         "r.voting_power_pct AS votes, r.filing_type AS ft")}
+
+
+def _blocs(it_db):
+    return {r["a"]: r["bloc"] for r in it_db.run_command(
+        f"MATCH (a)-[r:OWNS]->(b:Entity {{id: '{SDH}'}}) WHERE r.bloc_percent IS NOT NULL RETURN a.id AS a, r.bloc_percent AS bloc")}
 
 
 def _voting_claims(owner):
@@ -81,14 +86,15 @@ def test_a_row_the_pass_could_not_pin_to_one_owner_writes_nothing(it_db):
     assert _edges(it_db)[BRADBURY] == (81.2, None, "13G")
 
 
-def test_the_blocs_figure_of_a_group_member_is_not_the_tables_to_replace(it_db):
-    # no stake of its own, the bloc's 52.3 % as voting power — as a 13D member is stored
+def test_a_party_that_states_only_its_blocs_percentage_gets_its_own_votes_beside_it(it_db):
+    # no stake of its own, the bloc's 52.3 % of the class — as a lone 13D party is stored; what the
+    # party votes is the table's to say, and the bloc's figure stays (findings item 378)
     _seed(it_db)
-    _statement(GROUPED, None, votes=52.3, form="13D/A")
+    _statement(GROUPED, None, bloc=52.3, form="13D/A")
     table = {"as_of": "2025-12-31", "rows": [_row("Founder Fund LLC", 90.0, 88.0)]}
-    assert _write(table, {"Founder Fund LLC": GROUPED}) == 0
-    assert _edges(it_db)[GROUPED] == (None, 52.3, "13D/A")
-    assert _voting_claims(GROUPED) == []
+    assert _write(table, {"Founder Fund LLC": GROUPED}) == 1
+    assert _edges(it_db)[GROUPED] == (None, 88.0, "13D/A") and _blocs(it_db) == {GROUPED: 52.3}
+    assert [c[1] for c in _voting_claims(GROUPED)] == [88.0]
 
 
 def test_a_holding_without_a_stake_gets_none_even_with_no_voting_figure(it_db):
@@ -117,26 +123,27 @@ def test_a_table_holding_without_the_figure_is_not_given_a_voting_only_claim(it_
     assert [(c[1], c[2]) for c in _voting_claims(FUND)] == [(None, 12.0)]
 
 
-def test_a_voting_figure_the_holders_own_statement_gave_stays(it_db):
+def test_the_blocs_percentage_stays_beside_the_tables_votes(it_db):
     # a lone party to a voting agreement: its own 8.1 %, the bloc's 51.9 % (Altria's shape)
     _seed(it_db)
-    _statement(GROUPED, 8.1, votes=51.9, form="13D")
+    _statement(GROUPED, 8.1, bloc=51.9, form="13D")
     table = {"as_of": "2025-12-31", "rows": [_row("Founder Fund LLC", 9.0, 30.0)]}
-    assert _write(table, {"Founder Fund LLC": GROUPED}) == 0
-    assert _edges(it_db)[GROUPED] == (8.1, 51.9, "13D")
+    assert _write(table, {"Founder Fund LLC": GROUPED}) == 1
+    assert _edges(it_db)[GROUPED] == (8.1, 30.0, "13D") and _blocs(it_db) == {GROUPED: 51.9}
 
 
-def test_an_old_table_holding_of_the_pair_does_not_make_the_statements_figure_the_tables(it_db):
-    # the holder was first written from a table (a claim WITH a stake), then filed a 13D
-    # that gives the bloc's figure: that figure is the statement's, whatever the old claim says
+def test_a_table_holding_of_the_pair_a_13d_has_taken_over_leaves_a_voting_claim(it_db):
+    # the holder was first written from a table (a claim WITH a stake), then filed a 13D:
+    # the statement speaks for the stake, and the table for the votes alone
     from app.claims import record_claim
     _seed(it_db)
     record_claim(kind="owns", from_id=GROUPED, to_id=SDH, source_id=SID, stake_percent=9.0, voting_power_pct=30.0,
                  filing_type="DEF 14A", source_url=FILING["url"], read_from="table", credibility_score=98)
-    _statement(GROUPED, 8.1, votes=51.9, form="13D")
+    _statement(GROUPED, 8.1, bloc=51.9, form="13D")
     table = {"as_of": "2025-12-31", "rows": [_row("Founder Fund LLC", 9.0, 30.0)]}
-    assert _write(table, {"Founder Fund LLC": GROUPED}) == 0
-    assert _edges(it_db)[GROUPED] == (8.1, 51.9, "13D")
+    assert _write(table, {"Founder Fund LLC": GROUPED}) == 1
+    assert _edges(it_db)[GROUPED] == (8.1, 30.0, "13D")
+    assert [(c[1], c[2]) for c in _voting_claims(GROUPED)] == [(30.0, None)]
 
 
 def test_a_holding_written_from_the_table_has_the_column_already(it_db):
@@ -318,3 +325,124 @@ def test_a_persons_row_under_a_shorter_first_name_carries_its_voting_power(it_db
     assert _write(table, holders) == 2
     assert _edges(it_db)[BRADBURY] == (81.2, 88.0, "13G")
     assert _edges(it_db)[BENNETT] == (32.4, 10.0, "13G")
+
+
+# ── a 13D filing group's votes (findings item 378) ──────────────────────────
+
+NORMAN, STEVEN, RAVEN = "sec:0001185148", "p:steven", "sec:0001420100"
+FAMILY = [_row("Norman Schwartz", 97.3, 72.3), _row("Steven Schwartz", 97.2, 71.6), _row("BlackRock, Inc.", 8.7, 2.2, "Class A")]
+FAMILY[0]["percents"], FAMILY[1]["percents"], FAMILY[2]["percents"] = [14.7, 97.3], [11.0, 97.2], [8.7]
+
+
+def _family(it_db, group="g-b", bloc=97.2, cls="Class B Common Stock", parties=(NORMAN, STEVEN, RAVEN), day="2026-02-13"):
+    """Bio-Rad's 13D group as the writer stores it: the group's own percentage of one class, no stake."""
+    from app.scraper.sec_writer import _upsert_group_membership, _upsert_owns_sec
+    if not it_db.run_command("MATCH (s:Source) RETURN s.id AS id"):
+        it_db.run_command(f"CREATE (:Source {{id: '{SID}', name: 'SEC EDGAR'}})")
+        it_db.run_command(f"CREATE (:Entity {{id: '{SDH}', name: 'BIO-RAD LABORATORIES INC', type: 'company'}})")
+        for pid, name in ((NORMAN, "Norman D. Schwartz"), (STEVEN, "Steven Schwartz")):
+            it_db.run_command(f"CREATE (:Person {{id: '{pid}', full_name: '{name}'}})")
+        it_db.run_command(f"CREATE (:Entity {{id: '{RAVEN}', name: 'Blue Raven Partners, L.P.', type: 'company'}})")
+    it_db.run_command(f"CREATE (:VotingGroup {{id: '{group}', name: 'Joint filing · Norman D. Schwartz and 2 affiliates', type: 'voting_group'}})")
+    for p in parties:
+        _upsert_group_membership(p, group, "Entity" if p == RAVEN else "Person", SID, day)
+    _upsert_owns_sec(owner_id=group, owned_id=SDH, source_id=SID, owner_label="VotingGroup", ownership_type="majority",
+                     file_date=day, stake_percent=None, bloc_percent=bloc, voting_shares=4900000, share_class=cls,
+                     filing_type="13D/A", source_url="https://www.sec.gov/x-index.htm")
+
+
+def _group_edge(it_db, group="g-b"):
+    [e] = it_db.run_command(f"MATCH (:VotingGroup {{id: '{group}'}})-[r:OWNS]->(:Entity) RETURN r.voting_power_pct AS votes, "
+                            "r.bloc_percent AS bloc, r.stake_percent AS stake, r.ownership_type AS kind")
+    return e["votes"], e["bloc"], e["stake"], e["kind"]
+
+
+def test_a_group_votes_what_the_table_states_of_the_party_that_speaks_for_it(it_db):
+    """The group has no row; Norman Schwartz's states all its shares, and 72.3 % of the votes —
+    not the 97.2 % of Class B its own statement reports."""
+    _family(it_db)
+    assert _write({"as_of": "2026-03-02", "rows": FAMILY}, {}) == 1
+    assert _group_edge(it_db) == (72.3, 97.2, None, "majority")
+    assert [(c[1], c[2]) for c in _voting_claims("g-b")] == [(72.3, None)]
+
+
+def test_two_statements_of_one_family_get_the_same_votes(it_db):
+    _family(it_db)
+    _family(it_db, "g-a", 10.5, "Class A Common Stock", (NORMAN, STEVEN))
+    assert _write({"as_of": "2026-03-02", "rows": FAMILY}, {}) == 2
+    assert _group_edge(it_db, "g-b")[0] == _group_edge(it_db, "g-a")[0] == 72.3
+
+
+def test_a_party_with_a_part_of_its_own_does_not_speak_for_the_group(it_db):
+    """First Citizens: the family's statement says 66.87 % of Class B, Olivia Holding's row 17.8 %
+    of it and 14.04 % of the votes — hers. Nobody states the family's."""
+    _family(it_db, bloc=66.87)
+    rows = [{**_row("Norman Schwartz", 17.8, 14.04), "percents": [8.47, 17.8]}]
+    assert _write({"as_of": "2026-03-02", "rows": rows}, {}) == 0
+    assert _group_edge(it_db) == (None, 66.87, None, "majority")
+
+
+def test_a_percentage_of_the_only_class_that_votes_is_a_share_of_the_votes(it_db):
+    """Fox: the table calls Class A non-voting. The 13D/A of Cruden 2, LLC, 38.7 % of Class B, has no row — the
+    table names LGC Holdco, another party of it. A holding of Class A, a Form 4 and a table without that word: nothing."""
+    from app.scraper.sec_writer import _upsert_owns_sec
+    _seed(it_db)
+    for owner, cls, pct, form in ((BRADBURY, "Class B Common Stock", 38.7, "13D/A"), (CONIFER, "Class A Common Stock", 5.4, "13G/A"),
+                                  (BENNETT, "Class B Common Stock", 0.02, "4")):
+        _upsert_owns_sec(owner_id=owner, owned_id=SDH, source_id=SID, owner_label="Person" if owner != CONIFER else "Entity",
+                         ownership_type="minority", file_date="2026-06-16", stake_percent=pct, filing_type=form,
+                         source_url=G13.replace("2404", "2604"), share_class=cls, shares=1000)
+    table = {"as_of": "2026-09-08", "rows": [_row("LGC Holdco, LLC", 38.76, 38.76)]}
+    assert _write(table, {}) == 0
+    assert _write({**table, "voting_class": "Class B"}, {}) == 1
+    e = _edges(it_db)
+    assert (e[BRADBURY][:2], e[CONIFER][1], e[BENNETT][1]) == ((38.7, 38.7), None, None)
+    assert [c[:3] for c in _voting_claims(BRADBURY)] == [("DEF 14A", 38.7, None)]
+
+
+def test_a_group_without_a_row_votes_its_percentage_of_the_only_voting_class(it_db):
+    _family(it_db, bloc=33.2)
+    none = {"as_of": "2026-09-08", "rows": [_row("SOF Ltd", 5.4, 5.4)]}
+    assert _write(none, {}) == 0
+    assert _write({**none, "voting_class": "Class B"}, {}) == 1
+    assert _group_edge(it_db) == (33.2, 33.2, None, "controlling")
+    # … and a party's row, where there is one, says it better
+    assert _write({"as_of": "2026-09-08", "voting_class": "Class B", "rows": [{**_row("Norman Schwartz", 34.8, 34.8), "percents": [34.8]}]}, {}) == 1
+    assert _group_edge(it_db)[:2] == (34.8, 33.2)
+
+
+def test_the_votes_say_what_kind_of_holding_a_groups_is(it_db):
+    """Cynosure's group reports 52.6 % of Black Rock Coffee's Class A, counted as converted, and votes 3.3 %."""
+    from app.routers.search import controls
+    _family(it_db, bloc=52.6, cls="Class A Common Stock")
+    rows = [{**_row("Norman Schwartz", 75.9, 3.3), "percents": [1.8, 75.9]}]
+    assert _write({"as_of": "2026-03-02", "rows": rows}, {}) == 1
+    votes, bloc, _, kind = _group_edge(it_db)
+    assert (votes, bloc, kind) == (3.3, 52.6, "minority")
+    assert not controls({"ownership_type": kind, "voting_power_pct": votes, "bloc_percent": bloc})
+
+
+def test_a_party_that_has_left_and_a_group_that_has_ended_say_nothing(it_db):
+    _family(it_db)
+    it_db.run_command("MATCH (:Person)-[m:MEMBER_OF]->(:VotingGroup) SET m.until = '2026-01-01'")
+    assert _write({"as_of": "2026-03-02", "rows": FAMILY}, {}) == 0
+    it_db.run_command("MATCH (:Person)-[m:MEMBER_OF]->(:VotingGroup) SET m.until = null")
+    it_db.run_command("MATCH (:VotingGroup)-[r:OWNS]->(:Entity) SET r.until = '2026-01-01'")
+    assert _write({"as_of": "2026-03-02", "rows": FAMILY}, {}) == 0
+
+
+def test_the_panel_shows_the_class_percentage_and_adds_the_votes_once(it_db):
+    from app.routers.search import get_full_profile
+    _family(it_db)
+    _family(it_db, "g-a", 10.5, "Class A Common Stock", (NORMAN, STEVEN))
+    it_db.run_command(f"MATCH (e:Entity {{id: '{SDH}'}}) SET e.share_classes = 2")
+    keys = "['0001185148|norman d schwartz', '|steven schwartz']"
+    it_db.run_command(f"MATCH (g:VotingGroup) SET g.member_keys = {keys}")
+    before = get_full_profile(SDH)["ownership"]["views"]["voting"]
+    assert (before["disclosed_pct"], before["unknown_owners"]) == (None, 2)        # until then: 107.7 % of the votes
+    _write({"as_of": "2026-03-02", "rows": FAMILY}, {})
+    prof = get_full_profile(SDH)
+    after = prof["ownership"]["views"]["voting"]
+    assert (after["disclosed_pct"], after["exceeds_100"], after["unknown_owners"]) == (72.3, False, 0)
+    b = next(o["relationship"] for o in prof["owners"] if o["owner"]["id"] == "g-b")
+    assert (b["bloc_percent"], b["views"]["voting"]["pct"], b["views"]["ownership"]["pct"]) == (97.2, 72.3, None)

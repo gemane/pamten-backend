@@ -101,7 +101,7 @@ Every number, flag and list a writer sets is **declared** on its type
 
 | Type | Properties |
 |---|---|
-| DOUBLE | `stake_percent`, `voting_power_pct`, `value_usd`, `revenue`, the coordinates; `shares`, `shares_outstanding` and `voting_shares` |
+| DOUBLE | `stake_percent`, `voting_power_pct`, `bloc_percent`, `value_usd`, `revenue`, the coordinates; `shares`, `shares_outstanding` and `voting_shares` |
 | INTEGER | `founded`, `employees`, `credibility_score`, `position` |
 | BOOLEAN | `is_nominee`, `active`, `stale`, `shortcut`, `also_ultimate`, `enabled` |
 | LIST | `aliases`, `other_names`, `former_names`, `gleif_former_names`, `gleif_trading_names`, `interest_types` and the other lists |
@@ -163,7 +163,7 @@ them (`app/db/schema.py`, `constraints()`, as `ALTER PROPERTY`):
 | `^[A-Z]{2}$` | `country` and `hq_country` |
 | `^[0-9]{4}(-[0-9]{2}){0,2}$` | **every date** |
 | `YYYY-MM-DDTHH:MM[:SS[.ffffff]]` with an offset (`+00:00`, or `Z`) | **every timestamp** |
-| between 0 and 100 | `stake_percent`, `voting_power_pct` and the StakeHistory percentages |
+| between 0 and 100 | `stake_percent`, `voting_power_pct`, `bloc_percent` and the StakeHistory percentages |
 | defaults to `false` | **every flag that means "not asserted"** — `OWNS.stale`, `shortcut`, `also_ultimate`, `Entity.is_nominee`, `Entity.on_demand_scraped`, `Person.on_demand_scraped` (`schema.FLAGS`) |
 
 Notes on the rules:
@@ -895,7 +895,15 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
   `votingRights` interests and DEF 14A proxies.
   - For a 13D/G holder: the figure the issuer's ownership table states, kept by the
     table pass beside the statement's stake.
-  - For a member of a 13D bloc: the bloc's percentage, from the statement itself.
+  - For a 13D filing group: what that table states for the party that speaks for it
+    (`sec-edgar/13dg.md`, *What a group votes*).
+- **`bloc_percent`** — what a 13D filing group's statement reports, or that of one party
+  to a voting agreement, which repeats the bloc's: a percentage of ONE share class, with
+  its count in `voting_shares`. No stake (the parties hold the shares) and no share of
+  the votes: TPG's founders report 54 % of the Class A stock and cast 93.7 % of the
+  votes. With one class of shares the two are the same number, which the voting reading
+  says (`stake_views`, basis `bloc`). It stood in `voting_power_pct` until findings item
+  378.
 - **`interest_types[]`** — BODS interest kinds behind the edge:
   shareholding/votingRights/appointmentOfBoard/….
 - **`ownership_type`** — see *The `ownership_type` vocabulary* below.
@@ -1652,7 +1660,7 @@ S.à r.l. for exactly that reason, when nine parties vote it and BRC merely file
 (BRC)───────┤ MEMBER_OF
 (EPS)───────┼─▶ (VotingGroup · 5 parties)──OWNS──▶ (AB InBev)
 (Lemann)────┘        type: voting_group        stake_percent: null
-                                               voting_power_pct: 52.3
+                                               bloc_percent: 52.3
 ```
 
 - **Only Schedule 13D.** A 13G reporting "shared voting power" is an asset manager

@@ -62,7 +62,7 @@ def _group(company, *parties, day=FILED, group=None):
     for pid, (_, _, person) in zip(ids, parties):
         w._upsert_group_membership(pid, gid, "Person" if person else "Entity", SEC, day)
     w._settle_group_membership(gid, day, set(ids))
-    w._upsert_owns_sec(gid, company, SEC, "minority", day, None, owner_label="VotingGroup", voting_power_pct=8.0)
+    w._upsert_owns_sec(gid, company, SEC, "minority", day, None, owner_label="VotingGroup", bloc_percent=8.0)
     return gid, ids
 
 
@@ -155,7 +155,7 @@ class TestAWriterMeetsItsOwnEntry:
         """Himself and as a trustee: one party, written before the group holds the company."""
         from app.scraper import runner_sec
         filing = {"investor_name": "Ada Trustee", "investor_cik": "0000333333", "is_individual": True, "form_type": "SCHEDULE 13D",
-                  "file_date": FILED, "voting_power_pct": 9.0, "ownership_type": "minority", "voting_pact": False,
+                  "file_date": FILED, "bloc_percent": 9.0, "ownership_type": "minority", "voting_pact": False,
                   "group_members": [{"name": "Ada Trustee", "cik": None, "type_code": "OO,IN"},
                                     {"name": "Bo Trustee", "cik": None, "type_code": "IN"},
                                     {"name": "Bo Trustee", "cik": None, "type_code": "IN"}]}
@@ -209,7 +209,7 @@ class TestEveryCallerSaysWhichCompany:
 
     def _statement(self, day, *names):
         return {"investor_name": "Trian Fund Management, L.P.", "investor_cik": "0001345471", "is_individual": False,
-                "form_type": "SCHEDULE 13D/A", "filing_type": "SCHEDULE 13D/A", "file_date": day, "voting_power_pct": 8.0,
+                "form_type": "SCHEDULE 13D/A", "filing_type": "SCHEDULE 13D/A", "file_date": day, "bloc_percent": 8.0,
                 "ownership_type": "minority", "voting_pact": False,
                 "group_members": [{"name": n, "cik": None, "type_code": "IN"} for n in names]}
 

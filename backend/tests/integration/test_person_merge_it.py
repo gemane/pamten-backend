@@ -95,7 +95,7 @@ def test_a_person_merge_carries_every_owns_property(it_db):
     from app.routers.persons import merge_person_records
     from app.scraper.edge_schema import OWNS_PROPS
 
-    sample = {"stake_percent": 8.05, "voting_power_pct": 51.9,
+    sample = {"stake_percent": 8.05, "voting_power_pct": 51.9, "bloc_percent": 52.3,
               "ownership_type": "minority", "since": "2020-01-01", "until": None,
               "until_reason": "withdrawn", "source_id": "sec",
               "credibility_score": 98, "source_url": "https://example.test/f",
