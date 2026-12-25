@@ -6,7 +6,7 @@ a file to point at.
 
 - [Keep the source's spelling](#keep-the-sources-spelling) — 3
 - [Persons](#persons) — 5
-- [Legal forms and decorations](#legal-forms-and-decorations) — 7
+- [Legal forms and decorations](#legal-forms-and-decorations) — 9
 - [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 7
 - [Matching by name](#matching-by-name) — 13
 
