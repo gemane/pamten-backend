@@ -50,6 +50,7 @@ Microsoft, Ford, Nike and Comcast (tests/scraper/fixtures/def14a_*.html).
 import logging
 import re
 import warnings
+from collections import Counter
 from datetime import date
 
 import httpx
@@ -161,15 +162,36 @@ _VALUE = re.compile(r"^[\s\d.,%*—–\-/()" + _SUPERSCRIPTS + r"]+$")
 # "beneficial owner" but not "Beneficial Ownership": Microsoft's director table
 # spans that heading over its figures, and as the name column it hid them all
 _NAME_HEADER = re.compile(r"\bname\b|beneficial owner\b", re.IGNORECASE)
-_VOTING = re.compile(r"voting\s+power", re.IGNORECASE)
+#: … and in the plural, where nothing says it in the singular: Skyworks' "Names
+#: and Addresses of Beneficial Owners", V.F.'s "Beneficial Owners of Common
+#: Stock" (findings item 384)
+_NAMES_HEADER = re.compile(r"\bnames\b|beneficial\s+owners\b", re.IGNORECASE)
+#: a column of the votes: "Voting Power", "Percentage of Aggregate Voting Power"
+#: — and the headings without the word "power" (findings item 384): "Total
+#: Voting %†" (Cloudflare, Okta, Eventbrite), "Voting %" (Carvana, Seer),
+#: "Percent (%) of Votes (All Classes)" (Expedia), "% of Total Vote"
+#: (QuantumScape), "Percentage of Total Votes" (First Citizens). Read as a
+#: percent of the class left of it, a founder's votes were lost — and stood as
+#: the stake where they were the larger figure (Renren's Joseph Chen: 48.7 % of
+#: the votes, 33.4 % of the shares). Not "Percent of Class of Voting Common
+#: Stock" (Customers Bancorp) or "Voting Shares … Class A %" (Alphabet): the
+#: class that votes is a class; nor "Non-Voting %"
+_VOTING = re.compile(r"voting\s+(?:power|interest)"
+                     r"|(?<!non-)(?<!non )\bvoting\s*[†‡*]*\s*(?:%|percent)"
+                     r"|(?:%|percent(?:age)?)\s*(?:\(%\)\s*)?of\s+(?:the\s+)?(?:(?:total|aggregate|combined|all)\s+)?votes?\b"
+                     r"(?!\s+cast)", re.IGNORECASE)
 _VOTING_TOTAL = re.compile(r"total|aggregate|combined|all classes", re.IGNORECASE)
 _PERCENT = re.compile(r"percent|%", re.IGNORECASE)
 _OWNED = re.compile(r"beneficial|owned|ownership|outstanding|to be voted", re.IGNORECASE)
 #: a percent that is no percent of a class: the votes a director nominee got
 #: last year. NovaGold's nominee table ("Name, Province … | Age | … | 2025 AGM
 #: Votes in Favor (%) | Meets Share Ownership Guidelines") read as an ownership
-#: table gave every director 85–99 % of the company (findings item 117)
-_NOT_A_STAKE = re.compile(r"votes?\s+(in\s+favou?r|for\b|cast\b|withheld)|\bAGM\b|\battendance\b", re.IGNORECASE)
+#: table gave every director 85–99 % of the company (findings item 117). Nor is
+#: how far a director meets the company's own rule about holding shares:
+#: Sensata's "% Shareholding Guideline Achieved", ARRIS's "% of Share Holding
+#: Requirement Met" (61.01 % for Andrew Barron, findings item 384)
+_NOT_A_STAKE = re.compile(r"votes?\s+(in\s+favou?r|for\b|cast\b|withheld)|\bAGM\b|\battendance\b"
+                          r"|\bguidelines?\b|\brequirements?\b|\bachieved\b|\btarget\b", re.IGNORECASE)
 #: A figure a header states is no percent sign of its own: the section heading
 #: "More than 5% owners:" stood in the class column of United States
 #: Antimony's table and read as a percent column (findings item 117). Only the
@@ -177,8 +199,10 @@ _NOT_A_STAKE = re.compile(r"votes?\s+(in\s+favou?r|for\b|cast\b|withheld)|\bAGM\
 #: commonest note on a percent column — is one, and with every header that
 #: states a figure refused, Whirlpool's director table read no row and no
 #: record date; the statements pass then began at the filing day instead and
-#: lost a 13D filed between the two (findings item 142).
-_FIGURE_PERCENT = re.compile(r"\d[\d.,]*\s*%")
+#: lost a 13D filed between the two (findings item 142). A figure in words is
+#: one too: "Greater than Five Percent Holders" heads the names of a table of
+#: purchased shares (Monte Rosa Therapeutics, findings item 384).
+_FIGURE_PERCENT = re.compile(r"\d[\d.,]*\s*(?:%|percent\b)|\b(?:five|ten)\s+percent\b", re.IGNORECASE)
 
 
 def _is_percent_header(text: str) -> bool:
@@ -301,15 +325,19 @@ def _parse_pct(text: str | None) -> tuple[float | None, bool]:
 
     "27.4", "19.8 %", "30.2 (2)", "33 1/3%" → the number; "*" (the proxies'
     "less than 1 %") → (None, True), never a made-up figure; "—", "" → (None,
-    False)."""
+    False). A figure set apart by its tags ("6. 6": ETHZilla) is one, and a
+    count's cell may hold its percent in brackets — "538,694 (55.9%)" under
+    "Shares (%)" (Graham Holdings, findings item 384)."""
     if not text:
         return None, False
     t = _FOOTNOTE_RE.sub("", text).replace("%", "").replace(",", "").strip()
     if t.startswith("*") or t.startswith("<"):
         return None, True
+    t = re.sub(r"(?<=\d)\.\s+(?=\d)", ".", t)
     m = re.match(r"^(\d+(?:\.\d+)?)(?:\s+(\d+)/(\d+))?$", t)
     if not m:
-        return None, False
+        m = re.search(r"\(\s*(\d{1,3}(?:\.\d+)?)\s*%\s*\)", text)
+        return (float(m.group(1)) if m and float(m.group(1)) <= 100 else None), False
     value = float(m.group(1))
     if m.group(2) and int(m.group(3)):
         value += int(m.group(2)) / int(m.group(3))
@@ -347,6 +375,11 @@ def _says_ownership(header: list) -> bool:
     return bool(_OWNED.search(" ".join(c[2] for c in header))) or _counts_and_percent_of_class(header)
 
 
+def _heads_a_figure(text: str) -> bool:
+    """A header cell over a count or a percent."""
+    return bool(_PERCENT.search(text) or _SHARE_COUNT_HEADER.search(text) or _VOTING.search(text))
+
+
 def _name_columns(header: list) -> list[tuple[int, int, str]]:
     """The header cells over the holders' names: those that say "Name" or
     "Beneficial Owner" — and, where none does, the first column of a table
@@ -370,6 +403,12 @@ def _name_columns(header: list) -> list[tuple[int, int, str]]:
     names = [c for c in header if _NAME_HEADER.search(c[2])]
     if names or not header:
         return names
+    # a cell over the names alone: the table's title ("Security Ownership of
+    # Certain Beneficial Owners") lies over its figures too
+    names = [c for c in header if _NAMES_HEADER.search(c[2]) and not _PERCENT.search(c[2])
+             and not any(o is not c and _overlaps(o, c) and _heads_a_figure(o[2]) for o in header)]
+    if names:
+        return names
     if not _counts_and_percent_of_class(header):
         return []
     if not (any(_OF_THE_CLASS_BY_NAME.search(c[2]) for c in header) or any(_HELD.search(c[2]) for c in header)):
@@ -380,6 +419,10 @@ def _name_columns(header: list) -> list[tuple[int, int, str]]:
     return [(0, first[0], "")]            # nothing stands over the names
 
 
+#: how many rows of a table are looked at for its first holder
+_HEADING_ROWS = 12
+
+
 def _first_data_row(grid) -> int | None:
     """Index of the first row with a name cell and a value right of it.
 
@@ -387,15 +430,130 @@ def _first_data_row(grid) -> int | None:
     first cell: Whirlpool's 5 % holders table opens every row with the day the
     Schedule 13G was filed ("4/5/2024 | BlackRock, Inc. … | 6,226,160 |
     11.01 %"), and with the date taken for the name's place the table had no
-    data row at all (findings item 143)."""
-    for i, row in enumerate(grid[:12]):
+    data row at all (findings item 143).
+
+    Looked for in the first twelve rows that hold anything: Hut 8 and TaskUs
+    space their headings with as many empty rows (findings item 384)."""
+    filled = 0
+    for i, row in enumerate(grid):
+        if not row:
+            continue
+        filled += 1
+        if filled > _HEADING_ROWS:
+            return None
         k = next((j for j, c in enumerate(row) if not _VALUE.match(c[2])), None)
         # a figure has a digit: Skydance's header row "Name of Beneficial
-        # Owner | Shares | % | Shares | %" is no data row (findings item 86)
-        if k is not None and any(
-                c[0] >= row[k][1] and _VALUE.match(c[2]) and re.search(r"\d", c[2]) for c in row[k + 1:]):
+        # Owner | Shares | % | Shares | %" is no data row (findings item 86),
+        # nor is "Name of Beneficial Owner | Number | % (1)" (TWFG, item 384):
+        # a footnote's mark is no figure
+        if k is not None and any(c[0] >= row[k][1] and _VALUE.match(c[2])
+                                 and re.search(r"\d", _FOOTNOTE_RE.sub("", c[2])) for c in row[k + 1:]):
             return i
     return None
+
+
+# ── A table whose heading does not say what it is (findings item 384) ────────
+#
+# The reader asked the HEADING for a names column ("Name", "Beneficial Owner")
+# and for a word of ownership, and gave the table up without them: 80 of the 724
+# proxies filed in the year and a half before 2026-12-25 gave no row, and 72 of
+# those state a holder of 5 % or more. Ralph Lauren's own table was one: nothing
+# stands over the names, so the man who holds 100 % of the Class B stock and
+# 85.5 % of the votes was in no graph. So were Roku's, Okta's and First Solar's;
+# Cloudflare writes a section line there ("Named Executive Officers and
+# Directors:"), NOV "5% Owners"; Citizens Financial's "Name | Total | %" and
+# Astronics' "Name & Address of Owner | Number | Percentage" have no word of
+# ownership. What the table HOLDS says it as well (`_lists_holders`), and the
+# names stand where its rows begin (`_names_by_position`).
+#
+# Narrow on purpose: with wider rules the reader took the overhang table of an
+# equity-plan proposal and a fund trustee's list of other companies for
+# ownership tables (findings item 334).
+
+#: small capitals, each word in two tags: "N AME AND A DDRESS OF B ENEFICIAL
+#: O WNER" (Wendy's) — not the letter of a class: "CLASS A AND CLASS B STOCK"
+_SMALL_CAPITALS = re.compile(r"(?<!CLASS )(?<!SERIES )\b([A-Z]) (?=[A-Z]{2,})")
+
+
+def _unspaced(text: str) -> str:
+    """A heading in small capitals with its words put together again — two of
+    them at least: a lone capital may be a word."""
+    return _SMALL_CAPITALS.sub(r"\1", text) if len(_SMALL_CAPITALS.findall(text)) >= 2 else text
+
+
+def _is_section_line(row: list) -> bool:
+    """One line over a group of holders — "5% Stockholders:", "Named Executive
+    Officers and Directors" — that heads no column: alone on its row, and no
+    word of a holding, a percent, the votes or a class. EchoStar's "Class A
+    Common Stock:" is no such line: it says which class the rows below are of."""
+    if len(row) != 1 or _VALUE.match(row[0][2]):
+        return False
+    text = _FIGURE_PERCENT.sub(" ", row[0][2])
+    return not (_NAME_HEADER.search(text) or _HELD.search(text) or _PERCENT.search(text)
+                or _VOTING.search(text) or _security(text))
+
+
+#: the share count of a row, with its footnote's mark: "12,477,080", "73,107 2"
+_SHARE_COUNT = re.compile(r"^\d{1,3}(?:,\d{3})+(?:\s*\(\w{1,2}\)|\s+\w{1,2})*$")
+#: a line only an ownership table has: "5% Stockholders:", "Beneficial Owners of
+#: 5% or More", "Principal Stockholders" …
+_HOLDERS_LINE = re.compile(r"(?:5|five)\s*(?:%|percent)[^.]{0,45}?(?:holders?|owners?)\b"
+                           r"|(?:holders?|owners?)\b[^.]{0,30}?(?:5|five)\s*(?:%|percent)"
+                           r"|^principal\s+(?:stock|share|unit|security)\s?holders?", re.IGNORECASE)
+#: … and the row every one of them ends with
+_GROUP_ROW = re.compile(r"\bas\s+a\s+group\b", re.IGNORECASE)
+#: the 5 % holders' addresses are asked for by the rule that asks for the table
+#: (Regulation S-K, Item 403): Hurco's heading is "Name and Address", no more
+_NAME_AND_ADDRESS = re.compile(r"\bnames?\s+(?:and|&)\s+address", re.IGNORECASE)
+_BENEFICIAL = re.compile(r"\bbeneficial", re.IGNORECASE)
+#: the asset managers that are among the 5 % holders of most companies: two of
+#: them in one table's first column are holders of its company
+_LARGE_MANAGERS = re.compile(r"\b(black\s?rock|vanguard|fmr|fidelity|state street|dimensional fund|wellington management"
+                             r"|t\. rowe price|capital (?:world|research|international)|jpmorgan|invesco|geode)\b", re.IGNORECASE)
+
+
+def _lists_holders(grid: list, first: int, header: list) -> bool:
+    """What a table holds says that it lists the company's holders: share
+    counts beside a percent — and "beneficial" or the votes over them, a line
+    or a row only an ownership table has, or two of the large asset managers by
+    name. "Owned" alone is no sign: "Shares Owned | Percent Vested"."""
+    first_cells = [r[0][2] for r in grid if r]
+    return (any(_SHARE_COUNT.match(c[2]) for r in grid[first:] for c in r[1:])
+            and (any(_is_percent_header(c[2]) for c in header) or bool(_percents_by_cell(header, grid[first:], 0)))
+            and (any(_BENEFICIAL.search(c[2]) or _VOTING.search(c[2]) or _NAME_AND_ADDRESS.search(c[2]) for c in header)
+                 or any(_GROUP_ROW.search(t) or (len(t) < 140 and _HOLDERS_LINE.search(t)) for t in first_cells)
+                 or len({re.sub(r"\s", "", m.group(1).lower()) for t in first_cells
+                         for m in [_LARGE_MANAGERS.search(t)] if m}) >= 2))
+
+
+def _names_by_position(grid: list, first: int) -> list[tuple[int, int, str]]:
+    """The names column of a table that heads none: where most of its rows
+    begin — past a column that names the security ("Common Stock | Frank
+    Cotroneo …": interclick) — up to their first figure."""
+    begins, figures = [], []
+    for row in grid[first:]:
+        name = next((c for c in row if not _VALUE.match(c[2]) and not _security(c[2])), None)
+        figure = next((c[0] for c in row if name and c[0] >= name[1] and _VALUE.match(c[2])), None)
+        if figure is not None:
+            begins.append(name[0])
+            figures.append((name[0], figure))
+    if not begins:
+        return []
+    begin = Counter(begins).most_common(1)[0][0]
+    return [(begin, min(f for b, f in figures if b == begin), "")]
+
+
+def _heading(grid: list, first: int) -> tuple[list, list]:
+    """(the heading's cells, the names column) of an ownership table — by the
+    heading's own words, else by what the table holds; no names column for any
+    other table."""
+    header = [c for row in grid[:first] if not _is_section_line(row) for c in row]
+    names = _name_columns(header)
+    if names and _says_ownership(header):
+        return header, names
+    if not _lists_holders(grid, first, header):
+        return header, []
+    return header, names or _names_by_position(grid, first)
 
 
 def _read_table(table, single_class: bool) -> dict | None:
@@ -407,17 +565,18 @@ def _read_table(table, single_class: bool) -> dict | None:
         return None
     header = [c for row in grid[:first] for c in row]
     names = _name_columns(header)
-    if not names:
-        return None
     voting = [c for c in header if _VOTING.search(c[2])]
     percent = [c for c in header if _PERCENT.search(c[2]) and not _VOTING.search(c[2])]
+    if not names:
+        # nothing heads the names: read by the row reader (findings item 384)
+        return _voting_of_rows(_holder_rows(table), single_class)
     if voting:
         column = ([c for c in voting if _VOTING_TOTAL.search(c[2])] or voting)[0]
         basis = "voting power"
     elif percent and single_class and _says_ownership(header):
         column, basis = percent[0], "percent of class (one voting class)"
     else:
-        return None
+        return _voting_of_rows(_holder_rows(table), single_class)      # … or nothing says ownership
 
     name_col = names[0]
     owners: list[dict] = []
@@ -442,6 +601,21 @@ def _read_table(table, single_class: bool) -> dict | None:
         pct, below = _parse_pct(o["cell"])
         out.append({"name": o["name"], "voting_power_pct": pct, "below_one_percent": below})
     return {"basis": basis, "column": column[2], "owners": out}
+
+
+def _voting_of_rows(rows: list[dict] | None, single_class: bool) -> dict | None:
+    """`_read_table`'s result from the row reader's rows, for a table whose
+    heading does not say what it is — Ralph Lauren's "% | Voting Power of Total
+    Common Stock %", the names under nothing. The owners it states a figure
+    for; one "below 1 %" (`*`) has none and is left out."""
+    stakes = [(r["name"], holder_stake(r["columns"], r["several_classes"])) for r in rows or [] if r.get("columns")]
+    voting = [(n, s["voting_power_pct"]) for n, s in stakes if s["voting_power_pct"] is not None]
+    if not voting and not single_class:
+        return None
+    figures = voting or [(n, s["stake_pct"]) for n, s in stakes if s["stake_pct"] is not None]
+    return {"basis": "voting power" if voting else "percent of class (one voting class)",
+            "column": "read by its rows",
+            "owners": [{"name": n, "voting_power_pct": p, "below_one_percent": False} for n, p in figures]}
 
 
 def read_ownership_tables(html: str) -> dict:
@@ -501,6 +675,7 @@ def holder_name(text: str) -> str:
 
 
 _PERCENT_CELL = re.compile(r"^\d[\d.,]*\s*%$")
+_FIGURE_CELL = re.compile(r"^\d{1,3}(?:\.\d+)?$")
 #: the header a percent column gets that stands under no header cell
 _UNHEADED_PERCENT = "Percent"
 
@@ -517,9 +692,44 @@ def _states_percent(rows: list, column: tuple[int, int, str]) -> bool:
     return False
 
 
-def _percent_columns(header: list, rows: list, name_col: tuple[int, int, str]) -> list[tuple[int, int, str]]:
-    """The table's percent columns, by their header — and where the header
-    does not say it, by the cells (findings items 139 and 144):
+def _percents_by_cell(header: list, rows: list, right_of: int) -> list[tuple[int, int, str]]:
+    """The one column under no header cell whose cells say that it is a
+    percent — "10.0%", or "11.6 | %" (Roper) — on two rows at least. One only:
+    a second would need a header to say which percent is which."""
+    spans: Counter = Counter()
+    for row in rows:
+        signs = {c[0] for c in row if c[2].strip() == "%"}
+        for c in row:
+            if (c[0] >= right_of and (_PERCENT_CELL.match(c[2]) or (_FIGURE_CELL.match(c[2]) and c[1] in signs))
+                    and not any(_overlaps(c, h) for h in header)):
+                spans[(c[0], c[1])] += 1
+    if len(spans) == 1:
+        (span, count), = spans.items()
+        if count >= 2:
+            return [(span[0], span[1], _UNHEADED_PERCENT)]
+    return []
+
+
+def _a_column_per_class(column: tuple[int, int, str], heading: list) -> list[tuple[int, int, str]]:
+    """The columns under one percent heading that spans several: News Corp's
+    "Percent of Class" over "Non-Voting Class A Common Stock | Voting Class B
+    Common Stock", Comcast's and Zillow's over a class each (findings item
+    384). Read as one column, the figures of a row were joined ("0.03 100")
+    and stated nothing. The column itself where the heading spans none."""
+    below: list = []
+    start = next((i for i, row in enumerate(heading) if column in row), len(heading))
+    for row in heading[start + 1:]:
+        inside = [c for c in row if c[0] >= column[0] and c[1] <= column[1]]
+        if len(inside) >= 2:
+            below = inside
+    return below or [column]
+
+
+def _percent_columns(header: list, rows: list, name_col: tuple[int, int, str],
+                     heading: list | None = None) -> list[tuple[int, int, str]]:
+    """The table's percent columns, by their header (`heading`: its rows, for a
+    header that spans a column per class) — and where the header does not say
+    it, by the cells (findings items 139 and 144):
 
     * a voting-power column headed without "percent" or "%": Liberty Global's
       "Voting Power" (John C. Malone 30.3 %), Restaurant Brands' and Penguin
@@ -527,22 +737,12 @@ def _percent_columns(header: list, rows: list, name_col: tuple[int, int, str]) -
     * a column under no header cell at all, when the header names no percent
       column anywhere: OneSpan's "Name and Address of Beneficial Owner |
       Amount and Nature of Beneficial Ownership" stands over "3,720,220 | (2)
-      | 10.0%". One such column only, stated on two rows at least — a second
-      one would need a header to say which percent is which."""
+      | 10.0%"."""
     percents = [c for c in header if _is_percent_header(c[2])
                 or (_VOTING.search(c[2]) and not _NOT_A_STAKE.search(c[2]) and _states_percent(rows, c))]
     if percents:
-        return percents
-    spans: dict[tuple[int, int], int] = {}
-    for row in rows:
-        for c in row:
-            if c[0] >= name_col[1] and _PERCENT_CELL.match(c[2]) and not any(_overlaps(c, h) for h in header):
-                spans[(c[0], c[1])] = spans.get((c[0], c[1]), 0) + 1
-    if len(spans) == 1:
-        (span, count), = spans.items()
-        if count >= 2:
-            return [(span[0], span[1], _UNHEADED_PERCENT)]
-    return []
+        return list(dict.fromkeys(c for p in percents for c in _a_column_per_class(p, heading or [])))
+    return _percents_by_cell(header, rows, name_col[1])
 
 
 _STREET_WORD = (r"(street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|way|plaza|place"
@@ -601,12 +801,12 @@ def _holder_rows(table) -> list[dict] | None:
     first = _first_data_row(grid)
     if first is None:
         return None
-    header = [c for row in grid[:first] for c in row]
-    names = _name_columns(header)
-    if not names or not _says_ownership(header):
+    grid = [[(a, b, _unspaced(s)) for a, b, s in row] for row in grid[:first]] + grid[first:]
+    header, names = _heading(grid, first)
+    if not names:
         return None
     name_col = names[0]
-    percents = _percent_columns(header, grid[first:], name_col)
+    percents = _percent_columns(header, grid[first:], name_col, grid[:first])
     if not percents:
         return None
     # a column of its own: "Title of Class" spanning the percent columns is a
@@ -651,6 +851,10 @@ def _holder_rows(table) -> list[dict] | None:
     # a table with a column per security (Class A beside Class B, common
     # beside a preferred series) names the security on every row it writes
     several = len(securities - {None}) > 1
+    # the classes the heading calls non-voting: the table owes nobody a list of
+    # their holders (`sec_writer.close_absent_from_table`)
+    no_vote = sorted({cls for h in headers.values() if _NON_VOTING.search(h) for cls in [_share_class(h)] if cls})
+    silent = {"no_vote": no_vote} if no_vote else {}
     # the class in force: a class cell in the header rows (Universal Display's
     # "Common Stock" stands above the first holder), then each one met
     in_force = next((t for r in grid[:first] for t in [row_class(r)] if t), None)
@@ -669,8 +873,10 @@ def _holder_rows(table) -> list[dict] | None:
         elif not _is_address_line(text):
             block.append(text)
 
-    # the first holder's name row has no figure, so it lies above the first data row
-    last_header = max((i for i, r in enumerate(grid[:first]) if any(c in names for c in r)), default=first)
+    # the first holder's name row has no figure, so it lies above the first data
+    # row — below the names' heading, or where nothing heads them below the figures'
+    last_header = max((i for i, r in enumerate(grid[:first]) if any(c in names for c in r)),
+                      default=max((i for i, r in enumerate(grid[:first]) if len(r) > 1), default=-1))
     for row in grid[last_header + 1:first]:
         if len(row) == 1 and _overlaps(row[0], name_col):
             alone(row[0][2])
@@ -702,7 +908,7 @@ def _holder_rows(table) -> list[dict] | None:
                 current = None
                 continue
             current = {"name": name, "percents": [], "raw": _clean_name(owner_cell),
-                       "several_classes": several, "classes": set(), "chain": False}
+                       "several_classes": several, **silent, "classes": set(), "chain": False}
             rows.append(current)
         if current is not None:
             if here:
@@ -741,6 +947,10 @@ def _drop_row_numbers(rows: list[dict]) -> None:
 _OTHER_SECURITY = "Other security"
 
 
+#: a column of every class together: "Total Ownership %", "% of All Shares"
+_OF_ALL_CLASSES = re.compile(r"\b(total|aggregate|combined|all)\b", re.IGNORECASE)
+
+
 def _column_header(header: list, column: tuple[int, int, str]) -> str:
     """Every header cell above a column, top to bottom: "Class A Common Stock"
     spanning "Shares | %" gives the percent column "Class A Common Stock %".
@@ -755,7 +965,12 @@ def _column_header(header: list, column: tuple[int, int, str]) -> str:
     over the same pair — is a percent of what THAT heading names: read with
     the class of the group left of it, SK Telecom's 100 % of the convertible
     preferred was 100 % of the common. A heading the reader has no word for is
-    marked as another security, which `holder_stake` keeps apart."""
+    marked as another security, which `holder_stake` keeps apart.
+
+    Nor a column of the TOTAL right of several classes (findings item 384):
+    ThredUp's and Okta's "Class A | Class B | Total Voting % | Total Ownership
+    %" is a percent of all shares, and with the class left of it BlackRock's
+    7.1 % of Class A stood as 7.1 % of Class B."""
     above = [c for c in header if _overlaps(c, column)]
     text = " ".join(c[2] for c in above)
     if _security(text):
@@ -763,6 +978,8 @@ def _column_header(header: list, column: tuple[int, int, str]) -> str:
     group = min((c for c in above if c[0] < column[0]), key=lambda c: c[0], default=None)
     left = [c for c in header if c[1] <= column[0] and _security(c[2])
             and (group is None or c[0] >= group[0])]
+    if left and _OF_ALL_CLASSES.search(column[2]) and len({_security(c[2]) for c in left}) > 1:
+        return text
     if left:
         return f"{max(left, key=lambda c: c[1])[2]} {text}"
     named_elsewhere = any(_security(c[2]) for c in header if c[1] <= (group or column)[0])
@@ -771,12 +988,15 @@ def _column_header(header: list, column: tuple[int, int, str]) -> str:
 
 def read_holder_rows(html: str) -> list[dict]:
     """Every holder the proxy's ownership tables name: [{"name", "percents"}],
-    in table order, a name listed twice kept once (its percents merged)."""
+    in table order, a name listed twice kept once (its percents merged). Where
+    the table's heading calls a class non-voting, each of its rows says so:
+    "no_vote": ["Class A"] at News Corp."""
     soup = BeautifulSoup(html, "lxml")
     out: dict[str, dict] = {}
     for table in soup.find_all("table"):
         for r in _holder_rows(table) or []:
-            row = out.setdefault(r["name"], {"name": r["name"], "percents": []})
+            row = out.setdefault(r["name"], {"name": r["name"], "percents": [],
+                                             **({"no_vote": r["no_vote"]} if r.get("no_vote") else {})})
             row["percents"] += r["percents"]
     return list(out.values())
 
@@ -876,7 +1096,7 @@ def holder_names(text: str) -> list[str]:
     return [p.strip(" ,") for p in name.split("/") if p.strip(" ,")] if name else []
 
 
-def _share_class(header: str) -> str | None:
+def _share_class(header: str | None) -> str | None:
     m = _class_match(header)
     return f"{m.group(1).title()} {m.group(2).upper()}" if m else None
 
@@ -886,8 +1106,10 @@ def _share_class(header: str) -> str | None:
 #: totals over every class, which are no preferred: "% of Total Capital Stock"
 #: (Victory Capital: Amundi's 27.8 %, beside 4.9 % of the common), "Total
 #: Shares of Voting Stock" (Arbor Realty)
+#: Voting and non-voting common stock are two: Prelude's table has a column of
+#: each — Baker Bros. 15.8 and 48.7 % (findings item 384)
 _SECURITY_KIND = re.compile(
-    r"\b((?:convertible\s+)?preferred|common|ordinary|capital|voting)\s+(stock|shares|units)\b"
+    r"\b((?:convertible\s+)?preferred|(?:(?:non-?\s?)?voting\s+)?(?:common|ordinary)|capital|voting)\s+(stock|shares|units)\b"
     # units of the operating company under an Up-C or an UPREIT, exchangeable
     # for the issuer's shares: "LLC Units" (Malibu Boats), "Partnership
     # Exchangeable Units" (Restaurant Brands), "OP Units" (findings item 117)
@@ -897,6 +1119,7 @@ _PREFERRED = re.compile(r"\bpreferred\b", re.IGNORECASE)
 _UNITS = re.compile(r"\b(?:llc|op|lp|ltip|partnership|membership|exchangeable|operating|holdco|opco)\s+units\b",
                     re.IGNORECASE)
 _COMMON = re.compile(r"\b(common|ordinary)\b", re.IGNORECASE)
+_NON_VOTING = re.compile(r"\bnon-?\s?voting\b", re.IGNORECASE)
 
 
 def _security(header: str | None) -> str | None:
@@ -943,7 +1166,8 @@ def holder_stake(columns: list[tuple[str, float]], several_classes: bool = False
     voting = [p for h, p in columns if _VOTING.search(h)]
     classes = [(p, h) for h, p in columns if not _VOTING.search(h)]
     pool = [c for c in classes if not _is_preferred(c[1])] or classes
-    best = max(pool, key=lambda c: c[0]) if pool else None
+    # of two equal figures the one of a class, not the total over all of them
+    best = max(pool, key=lambda c: (c[0], _security(c[1]) is not None)) if pool else None
     # a table of its own for the preferred holders names its security too
     # (findings item 334): Tortoise Energy's "Name and Address | Number of the
     # Company Preferred Shares | Percent of Class" is one class, and Prudential's

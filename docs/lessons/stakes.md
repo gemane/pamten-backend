@@ -4,7 +4,7 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [What a percentage means](#what-a-percentage-means) — 6
+- [What a percentage means](#what-a-percentage-means) — 7
 - [Counts and denominators](#counts-and-denominators) — 7
 - [Units, scaling and conversion](#units-scaling-and-conversion) — 4
 - [Plausibility and cross-checks](#plausibility-and-cross-checks) — 3
@@ -42,6 +42,14 @@ a file to point at.
       percentages for one holder, ask what each is a percentage OF before picking one, and
       store the security's name with the figure whenever the document has more than one.
 
+- [ ] **A total beside its parts is of no part, and the votes are headed in many words.**
+      ThredUp's table has "Class A | Class B | Total Voting % | Total Ownership %". The last
+      two took the class left of them, so BlackRock's 7.1 % of Class A, also 7.1 % of all
+      shares, stood as Class B; and the reader knew the votes only as "voting power", so
+      "Total Voting %" (Okta), "Percent of Votes" (Expedia) and "% of Total Vote"
+      (QuantumScape) were a percent of a class and Barry Diller's 32.6 % of the votes was
+      nowhere (findings item 384, 2026-12-25). List every heading that holds the word you
+      match on's root ("vot") over all documents held, and sort them by hand once.
 - [ ] **One holding, two figures: of record versus beneficial.** A source can state the
       same holding in two documents that answer different questions. Musk's Form 4 counts
       what is registered to him (1,123 M Tesla shares, 28.4 % — "controlling" by the 20 %

@@ -1187,3 +1187,47 @@ def test_a_node_with_a_register_id_or_no_legal_form_is_not_asked(it_db, node_id,
                                [("0001175523", "Leonard Green & Partners, L.P.")])
     assert asked == [] and out["written"] == 1
     assert set(_edges(it_db)) == {node_id}
+
+
+# ── a founder who bears the company's name (findings item 384) ──────────────
+
+RALPH = "sec:0001189817"
+RL_FILING = {"form": "DEF 14A", "date": "2026-06-18", "url": "https://www.sec.gov/Archives/edgar/data/1037038/x/rl-def14a.htm"}
+
+
+def _ralph_lauren(it_db, seated: bool, names: list[str] | None = None) -> dict:
+    """Ralph Lauren Corporation's own table, cut from its 2026 proxy, written."""
+    from pathlib import Path
+    from app.scraper.proxy_statement import read_holder_table
+    it_db.run_command(f"CREATE (:Source {{id: '{SID}', name: 'SEC EDGAR'}})")
+    it_db.run_command(f"CREATE (:Entity {{id: '{ISSUER}', name: 'RALPH LAUREN CORP', type: 'company', "
+                      "name_normalized: 'ralph lauren', sec_cik: '0001037038'})")
+    if seated:
+        it_db.run_command(f"CREATE (:Person {{id: '{RALPH}', full_name: 'Ralph Lauren'}})")
+        it_db.run_command(f"MATCH (p:Person {{id: '{RALPH}'}}), (e:Entity {{id: '{ISSUER}'}}) "
+                          "CREATE (p)-[:HAS_ROLE {role: 'Director', source_id: 'sec-edgar'}]->(e)")
+    html = (Path(__file__).parents[1] / "scraper" / "fixtures" / "proxy_table" / "ralph_lauren_def14a_2026.html").read_text()
+    table = read_holder_table(html)
+    return _write({**table, "rows": [r for r in table["rows"] if names is None or r["name"] in names]}, filing=RL_FILING)
+
+
+def test_a_founder_who_bears_the_companys_name_is_not_the_company(it_db):
+    """"Ralph Lauren" has the name key of RALPH LAUREN CORP: his row — 100 % of the Class B
+    stock, 85.5 % of the votes — was taken for the company's own and passed over."""
+    out = _ralph_lauren(it_db, seated=True)
+    [(owner, e)] = _edges(it_db).items()
+    assert (owner, e["pct"], e["cls"], e["ft"], e["rf"]) == (RALPH, 100.0, "Class B", "DEF 14A", "table")
+    assert it_db.run_command("MATCH (:Person)-[r:OWNS]->(:Entity) RETURN r.voting_power_pct AS v") == [{"v": 85.5}]
+    assert (out["written"], out["unresolved"]) == (1, 3)        # Vanguard's two and BlackRock: no node here
+
+
+def test_a_founder_nobody_knows_is_unresolved_and_no_loop_is_drawn(it_db):
+    out = _ralph_lauren(it_db, seated=False, names=["Ralph Lauren"])
+    assert _edges(it_db) == {} and (out["written"], out["unresolved"]) == (0, 1)
+
+
+def test_a_row_that_names_the_company_itself_is_still_passed_over(it_db):
+    """Flex's table lists "Flex Ltd." with 10 %: its own shares, by its full name."""
+    _seed(it_db)
+    out = _write({"as_of": None, "rows": [_row("Skydance Corp", 10.0)]})
+    assert _edges(it_db) == {} and (out["written"], out["unresolved"]) == (0, 0)

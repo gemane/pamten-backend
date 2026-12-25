@@ -149,6 +149,11 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   `grep "no reporting person of" <kit>/rebuild.log` should find nothing. Each line is a statement left out, with
   its issuer, the filer's CIK and the names looked for: a holding is missing, so name it in the verify. Before it
   173 statements of 24 filers were left out and the log did not say so.
+- Tables that name nobody (findings item 384, since the rebuild after 2026-12-25b): `grep "name no holder of" <kit>/rebuild.log`
+  — the last line of `table statements` lists the companies whose ownership table states no holder of 5 % or more.
+  Expected are those that have none (Digital Ally, SELLAS, Virgin Galactic, New Fortress) and those that print the
+  table as text (Expand Energy, Lesaka). Another name is a layout the reader does not know: open its proxy and name it
+  in the verify. Seventy such tables were silent before.
 - Requests a source REFUSED are not the network (findings item 132): `grep -c "REFUSED by EDGAR" <kit>/rebuild.log`
   and the `refused` kind in step 8's source calls should both be 0. Any is the source no longer
   accepting something we send — EDGAR's `count=5` cost one rebuild 540 name searches — and makes

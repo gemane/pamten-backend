@@ -114,7 +114,10 @@ Each `<table>` is expanded into columns — colspan and rowspan. The rows above 
 owner row name the columns, and every figure is read from under its header:
 
 - the **total voting power** column ("Total Voting Power", "Percentage of Aggregate
-  Voting Power"; a total beats a per-class voting column), or
+  Voting Power"; a total beats a per-class voting column) — also where the heading does
+  not say "power": "Total Voting %" (Okta), "Voting %" (Carvana), "Percent (%) of Votes"
+  (Expedia), "% of Total Vote" (QuantumScape), "Percentage of Total Votes" (First
+  Citizens), findings item 384; or
 - the **percent of class** column, but only when the company has **one** voting class.
 
 A filing that names a second class anywhere ("Class B common stock", "Class B Stock") is
@@ -136,6 +139,10 @@ voting power, and the reader returns none, with a note.
 - Footnote marks, superscripts and a street address after the name (Amazon, Microsoft)
   are dropped.
 - An owner listed twice (Tesla's Musk, as a 5 % holder and as an officer) is kept once.
+
+A table whose heading names no names column, or says no word of ownership, is read by its
+rows, as the table pass reads it (`_voting_of_rows`, findings item 384): Ralph Lauren's
+85.5 % of his company's votes. An owner below 1 % is left out there.
 
 #### Why a grid
 
@@ -248,6 +255,10 @@ the Series A beside 8.4 and 5.1 % of the common).
 
 A one-class table names none, as the 13D/G holders of the same class carry none.
 
+**Voting and non-voting common stock are two securities** (findings item 384): Prelude
+Therapeutics' table has a column of each, and Baker Bros. holds 15.8 % of the one and
+48.7 % of the other. The stake is 48.7 % of the "Non-Voting Common Stock", not 48.7 %.
+
 #### What a percent column is a percent OF
 
 Findings item 117.
@@ -261,12 +272,23 @@ Findings item 117.
   security named by its heading (Penguin Solutions' "Issued CPS").
 - Like a preferred, neither is the stake of a row that also states a percent of the
   stock, and either is kept, with its name, when it is all the row states.
+- A column of every class together, right of the classes — "Class A | Class B | Total
+  Voting % | Total Ownership %" (Okta, ThredUp) — is of no class, and of two equal
+  figures the one of a class is the stake (findings item 384).
 
 Why — read with the class of the group to the left:
 
 - Malibu Boats' own 98.6 % of the LLC was 98.6 % of its Class A;
 - SK Telecom's 100 % of Penguin's convertible preferred was 100 % of the common;
-- 3G's 90.7 % of Restaurant Brands' exchangeable units was 90.7 % of the common shares.
+- 3G's 90.7 % of Restaurant Brands' exchangeable units was 90.7 % of the common shares;
+- BlackRock's 7.1 % of ThredUp's Class A, also 7.1 % of all shares, was 7.1 % of Class B.
+
+**One percent heading over a column per class** (findings item 384): News Corp's "Percent
+of Class" spans "Non-Voting Class A Common Stock | Voting Class B Common Stock", Comcast's,
+Dick's and Zillow's a class each. The columns under it are read, each with its class
+(`_a_column_per_class`). As one column the figures of a row were joined ("0.03 100") and
+stated nothing: Brian L. Roberts' 100 % of Comcast's Class B, Edward W. Stack's 58 % of
+Dick's.
 
 #### A class named per row
 
@@ -294,8 +316,13 @@ of Class B.
 
 - A nominee table states the votes each director got last year ("2025 AGM Votes in Favor
   (%)", NovaGold: every director at 85–99 %).
-- A section heading states a threshold ("More than 5% owners:").
-- Neither is a percent column.
+- A section heading states a threshold ("More than 5% owners:", "Greater than Five
+  Percent Holders").
+- A table of the company's own rule about holding shares states how far each director
+  meets it: Sensata's "% Shareholding Guideline Achieved", ARRIS's "% of Share Holding
+  Requirement Met", Access National's "Ownership" over "Value vs. Requirement" (findings
+  item 384).
+- None of them is a percent column.
 - A section heading that stands in the class column, alone on its row ("Directors and
   Executive Officers"), is no class either.
 
@@ -356,6 +383,44 @@ the filers of the 410 days before the table — and BlackRock, 8.7 % in the tabl
 newest 13G/A was of April 2025, left the graph when the 2026 proxy became the newest.
 Of 944 newest proxies on dev 17 read differently with the rule, among them 14 that had
 given no row at all.
+
+**A heading that does not say what the table is** (findings item 384; `_heading`,
+`_lists_holders`, `_names_by_position`). Nothing stands over the names at Ralph Lauren,
+Roku, Okta and First Solar; a section line does at Cloudflare ("Named Executive Officers
+and Directors:"); NOV writes "5% Owners", Citizens Financial "Name | Total | %", Hurco
+"Name and Address" and nothing over the figures; Roper's table has no heading at all.
+What a table HOLDS says it then. It lists the company's holders when it has share counts
+beside a percent, and one of:
+
+| Sign | For example |
+|---|---|
+| "beneficial", the votes, or "Name and Address" in the heading | Roku, Ralph Lauren, Hurco |
+| a line only such a table has | "5% Stockholders:", "Principal Stockholders" |
+| the row it ends with | "All directors and executive officers as a group" |
+| two of the large asset managers by name | Citizens Financial, Columbia Banking, Roper |
+
+- "Owned" alone is no sign: "Shares Owned | Percent Vested" is a plan's table.
+- The names stand where most rows begin, past a column that names the security
+  (interclick: "Common Stock | Gerald Unterman …"), up to the first figure.
+- One line over a group of holders is no heading of a column, unless it names a class
+  (EchoStar's "Class A Common Stock:").
+- Also read: a heading in small capitals ("N AME AND A DDRESS", Wendy's), one spaced with
+  a dozen empty rows (Hut 8), "% (1)" in it, whose mark is no figure (TWFG), a percent in
+  the count's cell ("538,694 (55.9%)", Graham Holdings), "11.6 | %" under no heading.
+
+Why (2026-12-25): of the 724 proxies filed in the year and a half before, 80 gave no row,
+though most state a holder of 5 % or more. With the rules 66 of the 80 are read, no row of
+the proxies read before is lost, and 31 of these say more. Of the other 14, eight are
+funds, four name no such holder (Digital Ally: "5% or Greater Stockholders: None"), and two
+print the table as text, without a table's markup: Expand Energy and Lesaka.
+
+A proxy read by half did more harm than one not read. Dick's and Cardinal Infrastructure
+print a table of the investors and one of the directors, and only the first was read. So
+the proxy "no longer named" Edward W. Stack (45.94 % of Dick's votes) and Cardinal's three
+founders (45, 29 and 29 %), and the table pass ended their holdings.
+
+`write-table-statements` says at its end which companies' tables name no holder of 5 % or
+more: a new layout shows there, not a year later as a holder that is gone.
 
 **The holder named above its address row** — "BlackRock, Inc." alone on a row, the
 figures on "50 Hudson Yards | 6,085,591 | 13.87%" below.
@@ -746,7 +811,15 @@ read — roughly 1,500 requests a rebuild.
 
 **The end.** A newer table that no longer names the holder ends the holding on its date
 (`close_absent_from_table`, `until_reason` not_in_issuer_table); the table that wrote it
-never does.
+never does. Not a holding of a class the table's heading calls non-voting, nor one whose
+class nobody named beside such a class (findings item 384): the table owes a list of the
+VOTING classes' holders only (Regulation S-K, Item 403). News Corp's and Fox's name who
+holds the Class B stock; Vanguard and Dodge & Cox hold the non-voting Class A.
+
+**A founder who bears the company's name.** "Ralph Lauren" has the name key of RALPH LAUREN
+CORP, so his row was taken for the company's own and passed over. A name with no legal
+form is never the issuer's (`_table_holder_node`, findings item 384); "Flex Ltd." in
+Flex's table still is.
 
 ### When a request was lost
 

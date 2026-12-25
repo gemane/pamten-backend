@@ -1676,10 +1676,17 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     issuer: the officers' rows can sit in a table the reader missed).
     Kept too: a statement filed later, one under 5 % as filed or as its
     count stands against the newest share total (the table cannot
-    contradict it), a 13F. The claim stays. Returns how many closed."""
+    contradict it), a 13F, and a holding of a class the table's heading calls
+    non-voting — or of one its statement does not name, where the table has
+    such a class (findings item 384): the rule that asks for the table
+    (Regulation S-K, Item 403) asks for the holders of the VOTING classes.
+    News Corp's and Fox's tables list who holds the Class B stock; Vanguard's
+    8.35 and 7.19 % and Dodge & Cox's 5.4 % are of the non-voting Class A, and
+    their absence says nothing. The claim stays. Returns how many closed."""
     from datetime import date as _date, timedelta
     from app.db.arcadedb import run_sql
     from app.scraper.maintenance import restatement_family
+    from app.scraper.proxy_statement import _share_class
     big = [r["name"] for r in rows if any(p >= 5 for p in r.get("percents") or [])]
     insiders = _role_holders(owned_id)
     if not big or all(named_in_table([n], insiders) for n in big):
@@ -1690,11 +1697,17 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     table_day = str(filing["date"])[:10]
     cutoff = (_date.fromisoformat(table_day) - timedelta(days=TABLE_LEAD_DAYS)).isoformat()
     names = [r["name"] for r in rows]
+    # the classes this table owes no list of holders for, and the holding whose
+    # class nobody named among them
+    unlisted = {c for r in rows for c in r.get("no_vote") or []}
+    unlisted |= {None} if unlisted else set()
     closed = 0
     for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, filing_type, source_date, "
-                     "since, stake_percent, filed_stake_percent, stake_is_upper_bound, source_url FROM OWNS "
+                     "since, stake_percent, filed_stake_percent, stake_is_upper_bound, share_class, source_url FROM OWNS "
                      "WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.id = :id",
                      {"id": owned_id}) or []:
+        if _share_class(e.get("share_class")) in unlisted:
+            continue
         if is_table_filing(e.get("filing_type")):
             # a holding an earlier table stated (findings item 86): a newer
             # table that no longer names it ends it — no statement to read
@@ -1835,7 +1848,13 @@ def write_table_statements(limit: int | None = None) -> dict:
     (`keep_table_statements`): the table it was read against and who reported
     no position. An issuer whose index of filers did not answer is left out —
     the table pass asks again, minutes later (item 155).
-    Returns {companies, tables, read, failed, statements, older, lines}."""
+
+    ``nobody``: the companies whose table names no holder of
+    TABLE_HOLDER_MIN_PCT or more, by name (findings item 384). Few have none
+    (Digital Ally: "5% or Greater Stockholders: None"); the others' table has a
+    layout the reader does not know. Seventy such tables were silent for
+    months: a table read as holding nobody looks like one that does.
+    Returns {companies, tables, read, failed, statements, older, nobody, lines}."""
     from app.scraper import sec_client
     from app.scraper.graph_writer import _ensure_source
     from app.scraper.proxy_statement import latest_table, read_holder_table
@@ -1844,7 +1863,7 @@ def write_table_statements(limit: int | None = None) -> dict:
     source_id = _ensure_source(SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL, SEC_EDGAR_CREDIBILITY)
     issuers = _table_issuers(limit)
     out: dict = {"companies": len(issuers), "tables": 0, "read": 0, "failed": 0, "statements": 0, "older": 0,
-                 "lines": []}
+                 "nobody": [], "lines": []}
     kept: dict[str, dict] = {}
     with filer_records_for_a_pass():
         for eid, cik, name in issuers:
@@ -1856,8 +1875,11 @@ def write_table_statements(limit: int | None = None) -> dict:
                     continue
                 filing, html = found
                 _keep_footnotes(filing, html)
-                since, older = _write_statements_around(eid, name, cik, filing, read_holder_table(html),
-                                                        source_id, subs)
+                table = read_holder_table(html)
+                if not any(max(r.get("stake_pct") or 0, r.get("voting_power_pct") or 0) >= TABLE_HOLDER_MIN_PCT
+                           for r in table["rows"]):
+                    out["nobody"].append(name)
+                since, older = _write_statements_around(eid, name, cik, filing, table, source_id, subs)
             except Exception as exc:  # noqa: BLE001 — one company's filing lost is not the run's
                 out["failed"] += 1
                 log.warning("SEC: statements around the ownership table of %s (CIK %s) not read: %s", name, cik, exc)
@@ -2120,7 +2142,12 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: s
     before the table was read. Leonard Green & Partners, L.P. on Clarivate
     stood on sec:0001175523 while Clarivate's table was read before Life
     Time's 13D, whose group names it, and on a nameless-id node once every
-    statement was written first (rebuild 2026-12-16b)."""
+    statement was written first (rebuild 2026-12-16b).
+
+    A founder bears the company's name: "Ralph Lauren" has the name key of
+    RALPH LAUREN CORP, and the row of the man who holds 85.5 % of its votes was
+    taken for the company's own and passed over (findings item 384). A name
+    with no legal form is never the issuer's."""
     from app.db.arcadedb import run_query
     from app.node_ids import is_uuid
     from app.scraper import sec_lookup
@@ -2129,6 +2156,8 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: s
     found = run_query("MATCH (e:Entity) WHERE e.name = $n OR e.name_normalized = $k "
                       "RETURN DISTINCT e.id AS id, e.name AS name, e.sec_cik AS cik, e.lei_id AS lei LIMIT 3",
                       {"n": name, "k": normalize_entity_name(name)}) or []
+    if not has_entity_suffix(name):
+        found = [f for f in found if f["id"] != owned_id]
     if len(found) == 1:
         node = found[0]
         if is_uuid(node["id"]) and not node.get("cik") and not node.get("lei") \
