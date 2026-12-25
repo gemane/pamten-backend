@@ -11,7 +11,10 @@ Nothing matched, and the rebuild of 2026-12-17b lost the group, ten nodes and
 Dolby's controlling holder. First Trust's 13G, indexed under "FIRST TRUST
 PORTFOLIOS LP", met the row "First Trust Advisors" the same way.
 """
-from app.scraper.sec_writer import OLDER_13D_MAX, _older_entries, _older_statements_to_write, _statement_names
+import pytest
+
+from app.scraper.sec_writer import (OLDER_13D_MAX, _names_the_holder, _older_entries, _older_statements_to_write,
+                                    _pin_to_statement, _statement_names)
 
 TABLE_DAY = "2026-12-17"
 TRUST = "Dagmar Dolby Trust under the Dolby Family Trust Instrument dated May 7, 1999"
@@ -114,8 +117,67 @@ def test_an_older_13d_is_not_written_for_rows_a_newer_statement_speaks_for():
 
 
 def test_two_older_13ds_of_one_row_leave_the_newer():
-    older = _read(_filer("0000000009", "Dolby Thomas", "2010-01-05", "SC 13D"), "Thomas E. Dolby")
-    assert _older_statements_to_write([older, RAYS], {RAY["cik"], "0000000009"}, [["David Dolby"]]) == [RAYS]
+    older = _read(_filer("0000000009", "Dolby Ray M", "2010-01-05", "SC 13D"), "Ray M. Dolby")
+    assert _older_statements_to_write([older, RAYS], {RAY["cik"], "0000000009"}, [["Ray Dolby"]]) == [RAYS]
+
+
+# ── a person's row is the person's (findings item 395) ──────────────────────
+
+GRAT = _filer("0001663362", "Kevin T. Keane 2016 GRAT", "2016-01-21", "SC 13D")
+
+
+def test_a_relatives_old_13d_is_not_written_for_a_persons_row():
+    """Astronics' table of 2026 names Robert S. Keane; a trust Kevin T. Keane set up in 2016 reported 16.0 % of
+    the Class B stock then, and answered the row by the surname."""
+    keanes = _read(GRAT, "Kevin T. Keane 2016 GRAT", co_filers=["Kevin T. Keane"])
+    assert _older_statements_to_write([keanes], {GRAT["cik"]}, [["Robert S. Keane"], ["Peter J. Gundermann"]]) == []
+    assert _older_statements_to_write([keanes], {GRAT["cik"]}, [["Kevin T. Keane"]]) == [keanes]
+
+
+def test_a_relatives_newer_statement_leaves_the_row_to_the_persons_own():
+    sons = _read(_filer("0002100028", "Stack Michael E", "2026-11-07", "SCHEDULE 13D/A"), "Michael E. Stack")
+    own = _read(_filer("0001198911", "Stack Edward W", "2014-02-14", "SC 13D/A"), "Edward W. Stack")
+    assert _older_statements_to_write([sons, own], {"0001198911"}, [["Edward W. Stack"]]) == [sons, own]
+
+
+@pytest.mark.parametrize("cover, row, named", [
+    # more than the surname, in any order, on a trust's name too
+    (["Kevin T. Keane"], "Robert S. Keane", False), (["KEANE ROBERT S"], "Robert S. Keane", True),
+    (["William H. Miller III Living Trust dated April 17, 2017"], "William H. Miller III", True),
+    (["Philip Austin Singleton, Jr"], "P. Austin Singleton", True), (["Fritz Prinz"], "Prof. Dr. Fritz Prinz", True),
+    (["THE MILLER CHARITABLE FUND, LLLP"], "Stuart Miller", False), (["Ray Dolby"], "David Dolby", False),
+    (["Robert S. Miller"], "Robert S. Keane", False),
+    # a nickname is the person, a shared initial is not
+    (["Jeffrey T. Green"], "Jeff T. Green", True), (["Peter E. Haas, Jr."], "Patricia Haas", False),
+    # one of several names on the cover is enough
+    (["Virtuous Industries LLC", "Vivek Ramaswamy"], "Vivek Ramaswamy", True),
+    # a company as before: its first word — also one that only looks like a person's name
+    (["KKR Phoenix Aggregator L.P."], "KKR Stockholder", True), (["Vanguard Capital Management"], "The Vanguard Group", True),
+    (["Ray Dolby"], "Dagmar Dolby Trust under the Dolby Family Trust Instrument dated May 7, 1999", True),
+    (["Blackstone Management Associates III LLC"], "The Vanguard Group", False), ([], "Stuart Miller", False),
+])
+def test_who_a_cover_names(cover, row, named):
+    assert _names_the_holder(cover, [row]) is named
+
+
+# ── a party to a filing group is known by its own name (findings item 395) ──
+
+def _pinned(row, names_of, people=(), parties=()):
+    holders: dict[str, str] = {}
+    _pin_to_statement({"name": row, "names": [row]}, names_of, holders, set(people), list(parties))
+    return holders.get(row)
+
+
+def test_a_partys_row_is_nobody_elses():
+    """First Citizens' table: Lewis R. Holding II, 3.64 % of the votes. He is party to the family's 13D; the one
+    holder of the name last filed in 2007."""
+    uncle = {"sec:uncle": ["Lewis R. Holding"]}
+    assert _pinned("Lewis R. Holding II", uncle, ["sec:uncle"]) == "sec:uncle"                                  # until then
+    assert _pinned("Lewis R. Holding II", uncle, ["sec:uncle"], ["Lewis R. Holding II", "Olivia B. Holding"]) is None
+    # a holder of exactly the row's name stays the row's holder, party or not
+    assert _pinned("Lewis R. Holding", uncle, ["sec:uncle"], ["Lewis R. Holding"]) == "sec:uncle"
+    # … and a person under another spelling still is, where no party bears the name
+    assert _pinned("Jeff T. Green", {"g": ["Jeffrey T. Green"]}, ["g"], ["Lewis R. Holding II"]) == "g"
 
 
 def test_the_statements_keep_the_order_they_were_read_in():

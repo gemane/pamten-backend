@@ -712,7 +712,8 @@ What the code does: before the table's rows are written, `write_older_statements
   co-filer's row with it.
 - Not asked by the issuer's own scrape, which has read its statements.
 - A statement filed after the table stays `write_statements_since`'s, and one the graph
-  holds (by the filer's CIK) is not read again.
+  holds (by the filer's CIK) is not read again. Nor is one of a party to a filing group the
+  graph holds, see [below](#the-parties-of-a-filing-group-are-held-too).
 
 ##### Which older statements are read
 
@@ -749,15 +750,44 @@ What is read now, of the filers the graph holds no statement of:
    (`OLDER_13D_MAX`). A 13D is amended on a material change, not every year, so a family's
    may be years old and still its word. Its **cover** decides
    (`_older_statements_to_write`): it is written when one of its reporting persons is the
-   holder of a row no statement covers (`covers_row`, the table writer's own rule) — and
+   holder of a row no statement covers (`_names_the_holder`) — and
    no newer statement of the call speaks for that row already. Ray Dolby's 13D/A of 2013
    answers the family's rows too; Dagmar Dolby's of 2026 holds them, so his is read and
    not written.
+
+   A person's row is answered by the person: more than the surname in common, or a
+   nickname. By the surname alone (`covers_row`) "Kevin T. Keane 2016 GRAT", a trust that
+   held 16.0 % of Astronics' Class B stock ten years ago, stood in for Robert S. Keane
+   (findings item 395). Of the 96 old 13Ds on dev that answer a row, one does it by a
+   surname only.
 
 An older 13G that names no row is not read: it was due again every February, and one
 that was not filed again is no holder's word.
 
 The index is now asked for every table (before: only when a row was uncovered).
+
+##### The parties of a filing group are held too
+
+Findings item 395, the user's option A of 2026-12-25; `_parties_held`.
+
+A joint Schedule 13D stands in the graph on the group's node: "Voting group · 12 parties",
+with no CIK. The pass asked the holders it has for their names and their CIKs, and such a
+node has neither of its parties. So a party's row was open, and its last statement of its
+own was fetched for it and written as current, beside the newer one of its group:
+
+| Holder | Its own old statement | Its group's |
+|---|---|---|
+| Nelson Peltz, Wendy's | 26.02 %, 2011-12-02 | names him, 2026-10-28; the table: 16.2 % |
+| Cantor Fitzgerald, L.P., Satellogic | 17.7 %, 2024-11-27 | 4.7 %, its last report, 2026-05-19 |
+| Biglari Capital Corp., Biglari Holdings | 73.2 %, 2024-11-15 | 61.9 %, 2026-12-15 |
+
+- The parties in force (`MEMBER_OF` without `until`) count as holders with their names, so
+  their rows are covered, and as filers with their CIKs.
+- A statement of a party's own that is NEWER than the group's is read: at StepStone, Thomas
+  Keck's of December 2026 beside his group's of September 2025.
+- A row that bears exactly a party's name is that party's (`_pin_to_statement`): the votes
+  of Lewis R. Holding II, party to his family's 13D on First Citizens, went to Lewis R.
+  Holding, who last filed in 2007.
 
 Measured by a read-only replay over dev's 938 table issuers (2026-12-18, 642 tables):
 

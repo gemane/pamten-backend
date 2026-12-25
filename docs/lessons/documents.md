@@ -7,7 +7,7 @@ a file to point at.
 - [Whose document, and which one](#whose-document-and-which-one) — 9
 - [Tables and layout](#tables-and-layout) — 11
 - [Fields, codes and captions](#fields-codes-and-captions) — 14
-- [Statements by several parties](#statements-by-several-parties) — 5
+- [Statements by several parties](#statements-by-several-parties) — 6
 - [Unreadable and empty](#unreadable-and-empty) — 1
 - [Reading a statement out of prose](#reading-a-statement-out-of-prose) — 2
 - [Reading with a model](#reading-with-a-model) — 5
@@ -397,6 +397,16 @@ a file to point at.
       13G stood beside the old parent's on 32 companies — read as one stake twice
       (findings item 34, 2026-11-01). Tie the two through a stated control link
       (Exhibit 21, GLEIF), never a name, and keep a subsidiary's own later filing.
+
+- [ ] **A node that stands for several parties must be asked for each of them.** A filing
+      group is one node with one edge, "Voting group · 12 parties", and bears nobody's name
+      or CIK. Every query that asks who holds a company by the owner's name or number passes
+      its parties by. The table pass did: Nelson Peltz's row in Wendy's table counted as
+      open, his 13D/A of 2011 was fetched for it, and 26 % of fifteen years ago stood beside
+      the group's statement of 2026, which names him (findings item 395, 2026-12-25). When a
+      new kind of owner node appears, grep for every query that reads an owner's name, alias
+      or CIK and ask what it answers for that kind. 8,411 tests had passed; the real pass, run
+      on a copy of the database, showed it in one line.
 
 - [ ] **A joint statement is one statement, whichever co-filer's id it is filed under.**
       Deduplicate a holder by the co-filers the newer document names, not only by the

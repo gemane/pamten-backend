@@ -2328,13 +2328,37 @@ def _statements_held(owned_id: str, day: str) -> list[dict]:
     speak for a holder as of `day`: the open ones, and those that ended on or
     after it — Berkshire's 13G/A on Pool closed 2026-03-31, after the table's
     2026-03-26 filing. One that ended before says nothing about the table's
-    holders. [{owner, olabel, ocik, filing_type, source_url, until}]."""
+    holders. [{owner, olabel, ocik, filing_type, source_url, source_date, until}]."""
     from app.db.arcadedb import run_sql
     return [e for e in run_sql(
-        "SELECT @out.id AS owner, @out.@type AS olabel, @out.sec_cik AS ocik, filing_type, source_url, until "
+        "SELECT @out.id AS owner, @out.@type AS olabel, @out.sec_cik AS ocik, filing_type, source_url, source_date, until "
         "FROM OWNS WHERE source_id = 'sec-edgar' AND @in.id = :id", {"id": owned_id}) or []
         if is_beneficial_ownership_filing(e.get("filing_type"))
         and (not e.get("until") or str(e["until"])[:10] >= day)]
+
+
+def _parties_held(statements: list[dict]) -> list[dict]:
+    """The parties in force of the 13D filing groups among ``statements``
+    (`_statements_held`): [{names, cik, day}], "day" the group's statement's
+    (findings item 395).
+
+    A joint schedule is each party's own word, and the graph holds it on a node
+    of the group's: "Voting group · 12 parties" bears nobody's name and no CIK.
+    Asked by those two alone, the table pass took Nelson Peltz's row in Wendy's
+    table for uncovered and fetched the 13D/A he had filed in 2011: 26.02 %
+    beside the group's of 2026, which names him."""
+    from app.db.arcadedb import run_query
+    days: dict[str, str] = {}
+    for e in statements:
+        if e.get("olabel") == "VotingGroup":
+            days[e["owner"]] = max(days.get(e["owner"], ""), str(e.get("source_date") or "")[:10])
+    if not days:
+        return []
+    return [{"names": [n for n in dict.fromkeys([r.get("n"), *(r.get("al") or [])]) if n],
+             "cik": r.get("cik"), "day": days[r["g"]]}
+            for r in run_query("MATCH (x)-[m:MEMBER_OF]->(g:VotingGroup) WHERE g.id IN $ids AND m.until IS NULL "
+                               "RETURN g.id AS g, x.sec_cik AS cik, coalesce(x.name, x.full_name) AS n, "
+                               "x.aliases AS al", {"ids": sorted(days)}) or []]
 
 
 #: Schedule 13D/G under both of its names (the December-2024 rename), as
@@ -2509,7 +2533,8 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     Dagmar", her row 1.2 %, the block on her trust's row — the day Dolby's next
     proxy made it the older document. A statement filed after the table is
     `write_statements_since`'s, and one the graph holds (by the filer's CIK)
-    is not read again.
+    is not read again — nor one of a party to a filing group the graph holds,
+    unless it is newer than the group's (`_parties_held`, findings item 395).
 
     An exit among them is the holder's last word, though filed before the
     table (findings item 159): a proxy's 5 % row quotes the holder's own
@@ -2544,6 +2569,8 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     day = min(table_day, table.get("as_of") or table_day)
     held = _statements_held(owned_id, day)
     aliases = [a for e in {e["owner"]: e for e in held}.values() for a in _holder_aliases(e["owner"], e.get("olabel"))]
+    parties = _parties_held(held)
+    aliases += [n for p in parties for n in p["names"]]
     # the rows the table writer will find uncovered (`covers_row`, item 214) —
     # the same rule, or a row it writes "in no 13D/G" was never looked up here
     open_rows = [r for r in rows if not covers_row(aliases, r["names"])]
@@ -2553,6 +2580,12 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
         out["lost"] = True
         return out
     known = {sec_client._cik10(e["ocik"]) for e in held if e.get("ocik")}
+    spoken_for: dict[str, str] = {}
+    for p in parties:
+        if p["cik"]:
+            cik10 = sec_client._cik10(p["cik"])
+            spoken_for[cik10] = max(spoken_for.get(cik10, ""), p["day"])
+    filers = [f for f in filers if f["file_date"] > spoken_for.get(f["cik"], "")]
     entries, by_cover = _older_entries(filers, known, [n for r in open_rows for n in r["names"]], table_day)
     if not entries:
         return out
@@ -2584,12 +2617,40 @@ def _statement_names(f: dict) -> list[str]:
     return [n for n in dict.fromkeys(names) if n]
 
 
+def _names_the_holder(cover: list[str], row: list[str]) -> bool:
+    """Whether a statement's cover names the holder of a table row — closer
+    than `covers_row`, for a statement that is WRITTEN because it does
+    (findings item 395): a person's row by the person's own name, never by a
+    surname alone. "Kevin T. Keane 2016 GRAT", a trust of ten years ago,
+    answered Robert S. Keane's row at Astronics and stood there as a holder of
+    16 % of the Class B stock.
+
+    More than the surname in common ("William H. Miller III Living Trust", "P.
+    Austin Singleton" ~ "Philip Austin Singleton, Jr"), or the same person by a
+    nickname ("Jeff T. Green" ~ "Jeffrey T. Green"). A company's row as
+    `covers_row` has it — and one that only looks like a person's name, "KKR
+    Stockholder", meets its holder in its first word."""
+    from app.scraper.mapper import is_person_name
+    from app.scraper.sec_roster import match_owner
+    for name in row:
+        if not is_person_name(name):
+            if covers_row(cover, [name]):
+                return True
+            continue
+        surname = _name_words(name)[-1:]
+        for a in cover:
+            if _same_lead(a, name) and (set(_name_words(name)) & set(_name_words(a)) - set(surname)
+                                        or match_owner(name, [{"name": a}])):
+                return True
+    return False
+
+
 def _older_statements_to_write(filings: list[dict], by_cover: set, open_rows: list[list[str]]) -> list[dict]:
     """Of the statements `write_older_statements` read, those to write. One
     read for its cover (``by_cover``, the filers' CIKs — an older Schedule
     13D EDGAR's index lists under a name the table does not bear) is written
     only when one of its reporting persons is the holder of a row no statement
-    covers (``open_rows``, each row's names; `covers_row`) — and no newer
+    covers (``open_rows``, each row's names; `_names_the_holder`) — and no newer
     statement of the call covers that row already: Ray Dolby's 13D/A of 2013
     answers Dolby's family rows too, which Dagmar Dolby's of 2026 speaks for
     now (findings item 296)."""
@@ -2597,7 +2658,7 @@ def _older_statements_to_write(filings: list[dict], by_cover: set, open_rows: li
     kept: list[dict] = []
     for f in sorted(filings, key=lambda f: str(f.get("file_date") or ""), reverse=True):
         names = _statement_names(f)
-        mine = [r for r in left if covers_row(names, r)]
+        mine = [r for r in left if _names_the_holder(names, r)]
         if f.get("investor_cik") in by_cover and not mine:
             log.info("SEC: %r's %s of %s names no holder of a table row still uncovered — not written",
                      f.get("investor_name"), f.get("filing_type"), f.get("file_date"))
@@ -2676,7 +2737,8 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     stated_owners = {e["owner"] for e in statements}
     names_of = {e["owner"]: _holder_aliases(e["owner"], e.get("olabel"))
                 for e in {e["owner"]: e for e in statements}.values()}
-    aliases = [a for names in names_of.values() for a in names]
+    party_names = [n for p in _parties_held(statements) for n in p["names"]]
+    aliases = [a for names in names_of.values() for a in names] + party_names
     people = {e["owner"] for e in statements if e.get("olabel") == "Person"}
     persons: list[str] | None = None              # read once, only when needed
     for r in rows:
@@ -2687,11 +2749,11 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             # it reaches the holding (findings item 199: Thomas Bradbury's 88 %
             # of Smith Douglas Homes beside Founder Fund's row, David Duffield's
             # 69 % of Workday beside Aneel Bhusri's)
-            _pin_to_statement(r, names_of, holders, people)
+            _pin_to_statement(r, names_of, holders, people, party_names)
             continue
         if covers_row(aliases, r["names"]):
             out["covered"] += 1
-            _pin_to_statement(r, names_of, holders, people)
+            _pin_to_statement(r, names_of, holders, people, party_names)
             continue
         with sec_client.collect_lost_requests() as lost:
             node = next((n for n in (_table_holder_node(x, source_id, r.get("group"), owned_id)
@@ -2753,7 +2815,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
 
 
 def _pin_to_statement(row: dict, names_of: dict[str, list[str]], holders: dict[str, str],
-                      people: set[str] | frozenset = frozenset()) -> None:
+                      people: set[str] | frozenset = frozenset(), parties: list[str] | tuple = ()) -> None:
     """Put a table row on the ONE statement holder whose name it is
     (`_same_holder`, strictly) into ``holders`` — the map the voting power
     (`write_table_voting_power`) and the footnote marks (`mark_counted_in`)
@@ -2769,8 +2831,16 @@ def _pin_to_statement(row: dict, names_of: dict[str, list[str]], holders: dict[s
     degrees and a title tail left out, father and son told apart where both
     are there) — not a second one (findings item 220). Among ``people`` only,
     the holders that are persons: Berkshire Hathaway bears the alias "Warren
-    Buffett", and "Warren E. Buffett"'s row is not the company's."""
+    Buffett", and "Warren E. Buffett"'s row is not the company's.
+
+    ``parties``: the names of the parties to the filing groups held
+    (`_parties_held`). A row that bears exactly one of them is that party's:
+    Lewis R. Holding II is party to his family's 13D on First Citizens, and
+    his 3.64 % of the votes went to Lewis R. Holding, who last filed in 2007
+    (findings item 395)."""
     same = [o for o, names in names_of.items() if any(_same_holder(a, n) for a in names for n in row["names"])]
+    if not same and any(_same_holder(a, n) for a in parties for n in row["names"]):
+        return
     if not same and people:
         from app.scraper.sec_roster import match_owner
         # a holder under any of its names — each asked on its own, or two
