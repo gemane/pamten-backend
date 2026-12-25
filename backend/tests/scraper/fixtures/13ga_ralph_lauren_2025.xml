@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13g" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <headerData>
+    <submissionType>SCHEDULE 13G/A</submissionType>
+    <previousAccessionNumber>0000950142-98-000127</previousAccessionNumber>
+    <filerInfo>
+      <filer>
+        <filerCredentials>
+          <cik>0001040545</cik>
+        </filerCredentials>
+      </filer>
+    </filerInfo>
+  </headerData>
+  <formData>
+    <coverPageHeader>
+      <amendmentNo>23</amendmentNo>
+      <securitiesClassTitle>CLASS A COMMON STOCK, PAR VALUE $0.01 PER SHARE</securitiesClassTitle>
+      <eventDateRequiresFilingThisStatement>12/31/2024</eventDateRequiresFilingThisStatement>
+      <issuerInfo>
+        <issuerCik>0001037038</issuerCik>
+        <issuerName>RALPH LAUREN CORPORATION</issuerName>
+        <issuerCusip>751212101</issuerCusip>
+      </issuerInfo>
+      <designateRulesPursuantThisScheduleFiled>
+        <designateRulePursuantThisScheduleFiled>Rule 13d-1(d)</designateRulePursuantThisScheduleFiled>
+      </designateRulesPursuantThisScheduleFiled>
+    </coverPageHeader>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>Ralph Lauren, individually and as trustee</reportingPersonName>
+      <citizenshipOrOrganization>X1</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>12808794</soleVotingPower>
+        <sharedVotingPower>9546957</sharedVotingPower>
+        <soleDispositivePower>12808794</soleDispositivePower>
+        <sharedDispositivePower>9546957</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>22355751</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>36</classPercent>
+      <typeOfReportingPerson>IN</typeOfReportingPerson>
+      <comments>Aggregate Amount Beneficially Owned represents 21,881,276 shares of Class B Common Stock immediately convertible into an equal number of shares of Class A Common Stock and 474,475 shares of Class A Common Stock.</comments>
+    </coverPageHeaderReportingPersonDetails>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>Ricky Lauren, individually and as trustee of various trusts</reportingPersonName>
+      <citizenshipOrOrganization>X1</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>0</soleVotingPower>
+        <sharedVotingPower>4289028</sharedVotingPower>
+        <soleDispositivePower>0</soleDispositivePower>
+        <sharedDispositivePower>4289028</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>4289028</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>9.6</classPercent>
+      <typeOfReportingPerson>IN</typeOfReportingPerson>
+      <comments>Aggregate Amount Beneficially Owned represents shares of Class B Common Stock immediately convertible into an equal number of shares of Class A Common Stock.</comments>
+    </coverPageHeaderReportingPersonDetails>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>Lauren Family, L.L.C.</reportingPersonName>
+      <citizenshipOrOrganization>DE</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>0</soleVotingPower>
+        <sharedVotingPower>2842342</sharedVotingPower>
+        <soleDispositivePower>0</soleDispositivePower>
+        <sharedDispositivePower>2842342</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>2842342</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>6.6</classPercent>
+      <typeOfReportingPerson>OO</typeOfReportingPerson>
+      <comments>Aggregate Amount Beneficially Owned represents shares of Class B Common Stock immediately convertible into an equal number of shares of Class A Common Stock.</comments>
+    </coverPageHeaderReportingPersonDetails>
+    <items>
+      <item4>
+        <amountBeneficiallyOwned>See responses to Items 5, 6, 7, 8, 9, and 11 of Cover Pages. The calculation of beneficial ownership percentage, in each case, is based on shares of Class A Common Stock, par value $.01 per share ("Class A Common Stock") outstanding, plus, in each case, the number of shares of Class A Common Stock that may be received by each reporting person upon conversion of shares of Class B Common Stock, par value $.01 per share ("Class B Common Stock").</amountBeneficiallyOwned>
+        <classPercent>See Item 2(a) above.</classPercent>
+        <numberOfSharesPersonHas>
+          <solePowerOrDirectToVote>See each cover page hereof.</solePowerOrDirectToVote>
+          <sharedPowerOrDirectToVote>See each cover page hereof.</sharedPowerOrDirectToVote>
+          <solePowerOrDirectToDispose>See each cover page hereof.</solePowerOrDirectToDispose>
+          <sharedPowerOrDirectToDispose>See each cover page hereof.</sharedPowerOrDirectToDispose>
+        </numberOfSharesPersonHas>
+      </item4>
+    </items>
+    <signatureInformation>
+      <reportingPersonName>Ralph Lauren, individually and as trustee</reportingPersonName>
+      <signatureDetails>
+        <signature>/s/ Craig L. Smith</signature>
+        <title>Craig L. Smith, Attorney-in-Fact for Ralph Lauren</title>
+        <date>02/13/2025</date>
+      </signatureDetails>
+    </signatureInformation>
+    <signatureInformation>
+      <reportingPersonName>Ricky Lauren, individually and as trustee of various trusts</reportingPersonName>
+      <signatureDetails>
+        <signature>/s/ Craig L. Smith</signature>
+        <title>Craig L. Smith, Attorney-in-Fact for Ricky Lauren</title>
+        <date>02/13/2025</date>
+      </signatureDetails>
+    </signatureInformation>
+    <signatureInformation>
+      <reportingPersonName>Lauren Family, L.L.C.</reportingPersonName>
+      <signatureDetails>
+        <signature>/s/ Craig L. Smith</signature>
+        <title>Craig L. Smith, Attorney-in-Fact for Andrew Lauren</title>
+        <date>02/13/2025</date>
+      </signatureDetails>
+    </signatureInformation>
+  </formData>
+</edgarSubmission>

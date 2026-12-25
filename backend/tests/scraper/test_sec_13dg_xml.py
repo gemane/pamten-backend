@@ -753,6 +753,35 @@ class TestTheNamesOfACover:
             ('Trust No. F/0008 (the "Telmex Trust")', None),
             ("Dr. Reddy's Family Trust", None)]                                  # a title is a person's
 
+    def test_a_person_is_no_company_for_what_they_sign_as(self):
+        """findings item 380, Mid Penn Bancorp's 13D/As: the "as" is no legal form (A/S), and no part of the name."""
+        from unittest.mock import patch
+        from app.scraper import runner_sec
+        from tests.scraper.group_history_docs import party
+        dolby = "Dagmar Dolby, as Trustee of the Ray Dolby 2002 Trust A dated April 19, 2002"
+        found = self._read(party("Philip A. Norcross, individually and in his capacity as Manager and Trustee", "0001582090"),
+                           party("Susan D. Hudson, in her capacity as Manager and a Trustee"),
+                           party(dolby, "0001316241", "OO"), party("Dr. Ana Bauer, as trustee", None, "OO"),
+                           party("Pfizer Ventures (US) LLC (IRS Indentification No. 82-5524518 )", None, "OO"))
+        assert found["investor_name"] == "Philip A. Norcross" and found["is_individual"] is True
+        assert [m["name"] for m in found["group_members"]] == [
+            "Susan D. Hudson", dolby, "Dr. Ana Bauer, as trustee",                # the filer calls these two no person
+            "Pfizer Ventures (US) LLC"]
+        with patch.object(runner_sec, "_vertex_holding_cik", return_value=None):
+            assert [runner_sec._is_individual(n, True, None) for n in (found["investor_name"], "Susan D. Hudson")] == [True, True]
+            assert runner_sec._is_individual(dolby, False, None) is False
+
+    def test_the_filers_row_is_found_by_the_name_alone(self):
+        """findings item 380: a 13G's rows carry no CIK, and EDGAR calls Ralph Lauren "LAUREN RALPH"."""
+        from app.scraper import sec_13dg
+        from app.scraper.sec_13dg_xml import _filer_person, _parse_13dg_xml, _select_person
+        xml = _parse_13dg_xml(_fixture("13ga_ralph_lauren_2025.xml"))
+        person = _select_person(xml, xml["filer_cik"], lambda cik: "LAUREN RALPH")
+        assert (person["name"], person["cik"], person["percent"]) == ("Ralph Lauren", "0001040545", 36.0)
+        assert _filer_person(xml, "0001040545", "LAUREN RALPH") is person
+        assert [(c["name"], c["percent"]) for c in sec_13dg.co_filers_of_schedule(xml, person)] == [
+            ("Ricky Lauren", 9.6), ("Lauren Family, L.L.C.", 6.6)]
+
 
 class TestWhoSigned:
     """findings item 184: the signature is where a structured schedule may

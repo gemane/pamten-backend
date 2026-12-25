@@ -1472,6 +1472,39 @@ class TestAHeaderMembersOwnCoverPage:
         # the page's name is cut at its last period; the header's is kept
         assert [m["name"] for m in got] == ["Volkswagen Aktiengesellschaft", "Volkswagen Group of America, Inc."]
 
+    #: AllianceBernstein Holding's (0001193125-17-150227), Victory Capital's (0001104659-24-079039) and
+    #: Flagship's (0001193125-22-189531) pages, and Ridgegate's (0001193125-17-209480), a company
+    CAPACITIES = "".join(
+        f"1 Name of Reporting Person {name} 2 Check the Appropriate Box if a Member of a Group (a) x (b) ¨ "
+        f"3 SEC Use Only 14 Type of Reporting Person (See Instructions) {code} "
+        for name, code in (("Henri de Castries, as AXA Voting Trustee", "IN"), ("Noubar B. Afeyan, Ph.D", "IN"),
+                           ("Mannik S. Dhillon (In his capacity as a member of the Employee Shareholders Committee)", "IN"),
+                           ("Ridgegate Proprietary Limited, as Trustee", "OO")))
+
+    def test_a_person_is_found_by_the_name_without_what_they_sign_as(self):
+        # findings item 380: on either side, the header has it on one name and not on the next
+        from app.scraper.sec_13dg_text import _own_cover_page, _type_members_from_covers
+        got = _type_members_from_covers(self._members(
+            "HENRI DE CASTRIES", "NOUBAR B. AFEYAN, PH.D", "MANNIK S. DHILLON", "RIDGEGATE PROPRIETARY LIMITED, AS TRUSTEE"),
+            self.CAPACITIES)
+        assert [(m["name"], m["type_code"]) for m in got] == [
+            ("Henri de Castries", "IN"),                              # as the page spells it, not "Henri De Castries"
+            ("Noubar B. Afeyan", "IN"), ("Mannik S. Dhillon", "IN"),
+            ("Ridgegate Proprietary Limited, as Trustee", "OO")]      # a company as a trustee is a party of its own
+        assert _own_cover_page(self.CAPACITIES, "RIDGEGATE PROPRIETARY LIMITED") is None
+
+    def test_the_filers_page_is_found_by_the_name_without_what_they_sign_as(self):
+        # the Gunds' 13G/A on Align Technology (0001193125-24-030121): both names hold "Gordon" and "Gund",
+        # and the foundation's has fewer words beside them
+        from app.scraper.sec_13dg_text import _cover_page_for, _parse_percent_from_text
+        gunds = "".join(
+            f"1. Names of Reporting Persons {name} 2. Check the Appropriate Box if a Member of a Group (a) ☐ (b) ☐ 3. SEC Use Only "
+            f"11. Percent of Class Represented by Amount in Row (9) {pct}% 12. Type of Reporting Person (See Instructions) IN "
+            for name, pct in (("G. Zachary Gund, as trustee for the Z Coppermine Trust", 1.7),
+                              ("Gordon Gund, as the sole manager of Gund CLAT Investments, LLC", 1.1),
+                              ("Gordon & Llura Gund Foundation", 0.6)))
+        assert _parse_percent_from_text(_cover_page_for(gunds, "GUND GORDON")) == 1.1
+
     def test_a_page_of_other_words_spells_nobody(self):
         from app.scraper.sec_13dg_text import _type_members_from_covers
         # the page is found with the legal form aside — but its words are not the member's
