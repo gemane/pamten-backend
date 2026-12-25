@@ -216,6 +216,26 @@ def former_name_entries(sub: dict | None) -> list[str]:
     return out
 
 
+def names_since(cik: str, day: str | None) -> list[str]:
+    """The names EDGAR has for a filer since ``day`` (ISO), oldest first: the one
+    in force on that day and every later one, the present one last. What a
+    statement of that day can call its filer (findings item 377).
+
+    EDGAR's record is about today. Franklin Resources is "FRANKLIN TEMPLETON
+    INC" there since 2026-08-14, and its statements of the year before, looked
+    through under that name alone, named nobody. A name given up before the
+    day is left out: another party may bear it by then. Without a day the
+    present name only; [] when the record could not be read."""
+    try:
+        subs = sec_client._submissions(cik)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("SEC EDGAR: name fetch failed for CIK=%s: %s", cik, exc)
+        return []
+    borne = sorted(((f.get("to") or "")[:10], (f.get("name") or "").strip()) for f in subs.get("formerNames") or [])
+    names = [name for until, name in borne if day and until >= str(day)[:10]] + [(subs.get("name") or "").strip()]
+    return list(dict.fromkeys(n for n in names if n))
+
+
 def person_before_estate(cik: str, estate: str | None) -> tuple[str, str | None] | None:
     """The person whose number an estate files under: (their name in EDGAR's
     record, the last day it applied), or None — for anybody but an estate, and

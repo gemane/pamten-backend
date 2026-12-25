@@ -242,7 +242,7 @@ def _filer_of(raw: dict, company_cik: str) -> dict | None:
         # The XML names the filer, so the index page is not needed at all —
         # one request instead of two — and `_filing_index_url` still gives a
         # readable link for provenance without fetching it.
-        person = sec_13dg_xml._select_person(xml, xml.get("filer_cik"), sec_filer.fetch_filer_name)
+        person = sec_13dg_xml._select_person(xml, xml.get("filer_cik"), sec_filer.names_since)
         if person is None:
             return None
         investor_name = person["name"]

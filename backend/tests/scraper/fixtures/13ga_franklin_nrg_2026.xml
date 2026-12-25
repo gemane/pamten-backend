@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13g" xmlns:com="http://www.sec.gov/edgar/common">
+  <schemaVersion>X0202</schemaVersion>
+<headerData>
+    <submissionType>SCHEDULE 13G</submissionType>
+    <filerInfo>
+      <filer>
+      <filerCredentials>
+      <!-- Field: Pseudo-Tag; ID: Name; Data: FRANKLIN RESOURCES INC -->
+      <cik>0000038777</cik>
+      </filerCredentials>
+      </filer>
+    </filerInfo>
+  </headerData>
+  <formData>
+    <coverPageHeader>
+      <securitiesClassTitle>Common Stock, par value $0.01</securitiesClassTitle>
+      <eventDateRequiresFilingThisStatement>06/30/2026</eventDateRequiresFilingThisStatement>
+      <issuerInfo>
+      <issuerCik>0001013871</issuerCik>
+      <issuerName>NRG Energy, Inc.</issuerName>
+      <issuerCusips>
+      <issuerCusipNumber>629377508</issuerCusipNumber>
+      </issuerCusips>
+      </issuerInfo>
+      <designateRulesPursuantThisScheduleFiled>
+      <designateRulePursuantThisScheduleFiled>Rule 13d-1(b)</designateRulePursuantThisScheduleFiled>
+      </designateRulesPursuantThisScheduleFiled>
+    </coverPageHeader>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>Franklin Resources, Inc.</reportingPersonName>
+      <citizenshipOrOrganization>DE</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+      <soleVotingPower>13019657.00</soleVotingPower>
+      <sharedVotingPower>0.00</sharedVotingPower>
+      <soleDispositivePower>13049226.00</soleDispositivePower>
+      <sharedDispositivePower>123.00</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>13049349.00</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>6.2</classPercent>
+      <typeOfReportingPerson>HC</typeOfReportingPerson>
+      <typeOfReportingPerson>CO</typeOfReportingPerson>
+    </coverPageHeaderReportingPersonDetails>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>Charles B. Johnson</reportingPersonName>
+      <citizenshipOrOrganization>X1</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+      <soleVotingPower>0.00</soleVotingPower>
+      <sharedVotingPower>0.00</sharedVotingPower>
+      <soleDispositivePower>0.00</soleDispositivePower>
+      <sharedDispositivePower>0.00</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>0.00</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>0</classPercent>
+      <typeOfReportingPerson>HC</typeOfReportingPerson>
+      <typeOfReportingPerson>IN</typeOfReportingPerson>
+    </coverPageHeaderReportingPersonDetails>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>Rupert H. Johnson, Jr.</reportingPersonName>
+      <citizenshipOrOrganization>X1</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+      <soleVotingPower>0.00</soleVotingPower>
+      <sharedVotingPower>0.00</sharedVotingPower>
+      <soleDispositivePower>0.00</soleDispositivePower>
+      <sharedDispositivePower>0.00</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>0.00</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>0</classPercent>
+      <typeOfReportingPerson>HC</typeOfReportingPerson>
+      <typeOfReportingPerson>IN</typeOfReportingPerson>
+    </coverPageHeaderReportingPersonDetails>
+    <items>
+      <item4>
+      <amountBeneficiallyOwned>13,049,349</amountBeneficiallyOwned>
+      <classPercent>6.2%</classPercent>
+      <numberOfSharesPersonHas>
+      <solePowerOrDirectToVote>Franklin Resources, Inc.:  0
+Charles B. Johnson:    0
+Rupert H. Johnson, Jr.:  0
+Brandywine Global Investment Management, LLC: 320,307
+Franklin Advisory Services, LLC:  7,024
+Franklin Advisers, Inc.:  1,069,595
+Fiduciary Trust Company International:  284
+Fiduciary Trust International LLC:  6,171
+Fiduciary Trust International of California: 19
+Fiduciary Trust Co International Of Pennsylvania:  500
+Fiduciary Trust International of the South: 162
+Franklin Templeton International Services S.a r.l:  13,159
+The Putnam Advisory Company, LLC:  2,654,453
+Putnam Investment Management, LLC:  8,961,142</solePowerOrDirectToVote>
+      <sharedPowerOrDirectToVote>0</sharedPowerOrDirectToVote>
+      <solePowerOrDirectToDispose>Franklin Resources, Inc.:  0
+Charles B. Johnson:    0
+Rupert H. Johnson, Jr.:  0
+Brandywine Global Investment Management, LLC: 320,307
+Franklin Advisory Services, LLC:  7,024
+Franklin Advisers, Inc.:  1,074,809
+Fiduciary Trust Company International:  435
+Fiduciary Trust International LLC:  6,171
+Fiduciary Trust International of California: 19
+Fiduciary Trust Co International Of Pennsylvania:  500
+Fiduciary Trust International of the South: 162
+Franklin Templeton International Services S.a r.l:  13,159
+The Putnam Advisory Company, LLC:  2,654,330
+Putnam Investment Management, LLC:  8,972,310</solePowerOrDirectToDispose>
+      <sharedPowerOrDirectToDispose>The Putnam Advisory Company, LLC:  123</sharedPowerOrDirectToDispose>
+      </numberOfSharesPersonHas>
+      </item4>
+    </items>
+    <signatureInformation>
+      <reportingPersonName>Franklin Resources, Inc.</reportingPersonName>
+      <signatureDetails>
+      <signature>/s/Thomas C. Mandia</signature>
+      <title>Thomas C. Mandia, Assistant Secretary of Franklin Resources, Inc.</title>
+      <date>07/28/2026</date>
+      </signatureDetails>
+    </signatureInformation>
+    <signatureInformation>
+      <reportingPersonName>Charles B. Johnson</reportingPersonName>
+      <signatureDetails>
+      <signature>/s/Thomas C. Mandia</signature>
+      <title>Attorney in Fact for Charles B. Johnson pursuant to Power of Attorney attached to this Schedule 13G</title>
+      <date>07/28/2026</date>
+      </signatureDetails>
+    </signatureInformation>
+    <signatureInformation>
+      <reportingPersonName>Rupert H. Johnson, Jr.</reportingPersonName>
+      <signatureDetails>
+      <signature>/s/Thomas C. Mandia</signature>
+      <title>Attorney in Fact for Rupert H. Johnson, Jr. pursuant to Power of Attorney attached to this Schedule 13G</title>
+      <date>07/28/2026</date>
+      </signatureDetails>
+    </signatureInformation>
+  </formData>
+</edgarSubmission>

@@ -145,6 +145,10 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   table pass reads a table again whose holder's name search was lost, and says what the second reading
   wrote; `STILL NOT LOOKED UP` (and the `!` line under the command's summary) means a real holder is
   missing from this rebuild — name it in the verify.
+- A joint 13G whose filer has no row (findings item 377, since the rebuild after 2026-12-25):
+  `grep "no reporting person of" <kit>/rebuild.log` should find nothing. Each line is a statement left out, with
+  its issuer, the filer's CIK and the names looked for: a holding is missing, so name it in the verify. Before it
+  173 statements of 24 filers were left out and the log did not say so.
 - Requests a source REFUSED are not the network (findings item 132): `grep -c "REFUSED by EDGAR" <kit>/rebuild.log`
   and the `refused` kind in step 8's source calls should both be 0. Any is the source no longer
   accepting something we send — EDGAR's `count=5` cost one rebuild 540 name searches — and makes

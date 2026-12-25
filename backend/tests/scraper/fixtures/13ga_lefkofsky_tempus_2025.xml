@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13g" xmlns:com="http://www.sec.gov/edgar/common">
+  <headerData>
+    <submissionType>SCHEDULE 13G/A</submissionType>
+    <previousAccessionNumber>0000950170-24-125615</previousAccessionNumber>
+      <filerInfo>
+      <filer>
+      <filerCredentials>
+      <cik>0001114357</cik>
+      </filerCredentials>
+      </filer>
+    </filerInfo>
+  </headerData>
+  <formData>
+    <coverPageHeader>
+    <amendmentNo>2</amendmentNo>
+      <securitiesClassTitle>Class A Common Stock, $0.0001 Par Value Per Share</securitiesClassTitle>
+      <eventDateRequiresFilingThisStatement>12/31/2025</eventDateRequiresFilingThisStatement>
+      <issuerInfo>
+      <issuerCik>0001717115</issuerCik>        <issuerName>TEMPUS AI, INC.</issuerName>        <issuerCusip>88023B103</issuerCusip>
+      </issuerInfo>
+      <designateRulesPursuantThisScheduleFiled>
+      <designateRulePursuantThisScheduleFiled>Rule 13d-1(d)</designateRulePursuantThisScheduleFiled>
+      </designateRulesPursuantThisScheduleFiled>
+    </coverPageHeader>
+      <coverPageHeaderReportingPersonDetails>
+    <reportingPersonName>Eric Paul Lefkofsky</reportingPersonName>
+     <citizenshipOrOrganization>X1</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+      <soleVotingPower>1478213.00</soleVotingPower>
+      <sharedVotingPower>41289784.00</sharedVotingPower>
+      <soleDispositivePower>1478213.00</soleDispositivePower>
+      <sharedDispositivePower>41289784.00</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>42767997.00</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <classPercent>24.0</classPercent>
+      <typeOfReportingPerson>IN</typeOfReportingPerson>
+    </coverPageHeaderReportingPersonDetails>
+      <coverPageHeaderReportingPersonDetails>
+    <reportingPersonName>Blue Media, LLC</reportingPersonName>
+     <citizenshipOrOrganization>DE</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+      <soleVotingPower>0.00</soleVotingPower>
+      <sharedVotingPower>21053773.00</sharedVotingPower>
+      <soleDispositivePower>0.00</soleDispositivePower>
+      <sharedDispositivePower>21053773.00</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>21053773.00</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <classPercent>11.8</classPercent>
+      <typeOfReportingPerson>OO</typeOfReportingPerson>
+    </coverPageHeaderReportingPersonDetails>
+      <coverPageHeaderReportingPersonDetails>
+    <reportingPersonName>Gray Media, LLC</reportingPersonName>
+     <citizenshipOrOrganization>DE</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+      <soleVotingPower>0.00</soleVotingPower>
+      <sharedVotingPower>8974783.00</sharedVotingPower>
+      <soleDispositivePower>0.00</soleDispositivePower>
+      <sharedDispositivePower>8974783.00</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>8974783.00</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <classPercent>5.2</classPercent>
+      <typeOfReportingPerson>OO</typeOfReportingPerson>
+    </coverPageHeaderReportingPersonDetails>
+      <coverPageHeaderReportingPersonDetails>
+    <reportingPersonName>Lefkofsky Family 2025 GRAT</reportingPersonName>
+     <citizenshipOrOrganization>IL</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+      <soleVotingPower>0.00</soleVotingPower>
+      <sharedVotingPower>10000000.00</sharedVotingPower>
+      <soleDispositivePower>0.00</soleDispositivePower>
+      <sharedDispositivePower>10000000.00</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>10000000.00</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <classPercent>5.8</classPercent>
+      <typeOfReportingPerson>OO</typeOfReportingPerson>
+    </coverPageHeaderReportingPersonDetails>
+    <items>
+    <item4>
+    <amountBeneficiallyOwned>Mr. Lefkofsky beneficially owns 42,767,997 shares which consists of: (i) 1,440,713 shares of the Issuer's Class A Common Stock, (ii) 37,500 shares of the Issuer's Class A Common Stock issuable upon the vesting of restricted stock units within 60 days of December 31, 2025, (iii) 206 shares of the Issuer's Class A Common Stock held by Black Media, LLC ("Black Media"), (iv) 16,188,469 shares of the Issuer's Class A Common Stock held by Blue Media, (v) 8,974,783 shares of the Issuer's Class A Common Stock held by Gray Media, (vi) 832,131 shares of the Issuer's Class A Common Stock held by Lefkofsky Family Foundation DTD 9/5/06 Eric Lefkofsky TTEE (the "Foundation"), (vii) 406 shares of the Issuer's Class A Common Stock held by 346 Long LLC, (viii) 10,000,000 shares of the Issuer's Class A Common Stock held by the GRAT, (ix) 250,000 shares of the Issuer's Class A Common Stock held by Vas.org Foundation, (x) 178,485 shares of the Issuer's Class A Common Stock issuable upon conversion of 178,485 shares of the Issuer's Class B Common Stock held by Black Media, (xi) 4,865,304 shares of the Issuer's Class A Common Stock issuable upon conversion of 4,865,304 shares of the Issuer's Class B Common Stock held by Blue Media. Mr. Lefkofsky is the sole manager of each of Black Media, Blue Media and Gray Media and a member of, and controls a limited liability company that is a member of, 346 Long LLC. Mr. Lefkofsky and his wife, Elizabeth Lefkofsky, serve as trustees of the Foundation. Mr. Lefkofsky serves as the trustee of Vas.org Foundation, and Ms. Lefkofsky serves as the trustee of the GRAT. Mr. Lefkofsky holds shared voting and dispositive power of the securities reported herein.
+Blue Media beneficially owns 21,053,773 shares which consists of: (i) 16,188,469 shares of the Issuer's Class A Common Stock held by Blue Media and (ii) 4,865,304 shares of the Issuer's Class A Common Stock issuable upon conversion of 4,865,304 shares of the Issuer's Class B Common Stock held by Blue Media. Mr. Lefkofsky is the sole manager of Blue Media and shares voting and dispositive power of the securities reported herein.
+Gray Media beneficially owns 8,974,783 shares of Class A Common Stock. Mr. Lefkofsky is the sole manager of Gray Media and shares voting and dispositive power of the securities reported herein.
+The GRAT  beneficially owns 10,000,000 shares of Class A Common Stock. Ms. Lefkofsky serves as the trustee of the GRAT.</amountBeneficiallyOwned>    <classPercent>Mr. Lefkofsky owns 24.0% of Class A Common Stock and 24.0% of combined Common Stock.
+Blue Media owns 11.8% of Class A Common Stock and 11.8% of combined Common Stock.
+Gray Media owns 5.2% of Class A Common Stock and 5.0% of combined Common Stock.
+The GRAT owns 5.8% of Class A Common Stock and 5.6% of combined Common Stock.
+These percentages are calculated based upon (i) 173,235,428 shares of the Issuer's Class A Common Stock and (ii) 5,043,789 shares of the Issuer's Class B Common Stock outstanding as of December 31, 2025, as provided by the Issuer.
+In addition, calculation of the percentage of Class A Common Stock beneficially owned by each Reporting Person includes shares of Class A Common Stock issuable upon conversion of shares of Class B Common Stock beneficially owned by such Reporting Person, which are treated as converted into Class A Common Stock only for the purpose of computing the Class A Common Stock beneficial ownership percentage of such Reporting Person.
+Calculation of the percentages of Class A Common Stock and combined Common Stock beneficially owned by each Reporting Person also includes shares of the Issuer's Class A Common Stock issuable upon the vesting of restricted stock units within 60 days of December 31, 2025.</classPercent>
+      <numberOfSharesPersonHas>
+      <solePowerOrDirectToVote>Sole power to vote or to direct the vote: See responses to Item 5 on the attached cover pages.</solePowerOrDirectToVote>
+      <sharedPowerOrDirectToVote>Shared power to vote or to direct the vote: See responses to Item 6 on the attached cover pages.</sharedPowerOrDirectToVote>
+      <solePowerOrDirectToDispose>Sole power to dispose or to direct the disposition of: See responses to Item 7 on the attached cover pages.</solePowerOrDirectToDispose>
+      <sharedPowerOrDirectToDispose>Shared power to dispose or to direct the disposition of: See responses to Item 8 on the attached cover pages. </sharedPowerOrDirectToDispose>
+      </numberOfSharesPersonHas>
+    </item4>
+    </items>
+      <signatureInformation>
+      <reportingPersonName>Eric Paul Lefkofsky</reportingPersonName>
+      <signatureDetails>
+      <signature>/s/ Eric Paul Lefkofsky</signature>
+      <title>Eric Paul Lefkofsky</title>
+      <date>02/10/2026</date>
+      </signatureDetails>
+    </signatureInformation>
+      <signatureInformation>
+      <reportingPersonName>Blue Media, LLC</reportingPersonName>
+      <signatureDetails>
+      <signature>/s/ Eric Paul Lefkofsky</signature>
+      <title>Eric Paul Lefkofsky, Manager</title>
+      <date>02/10/2026</date>
+      </signatureDetails>
+    </signatureInformation>
+      <signatureInformation>
+      <reportingPersonName>Gray Media, LLC</reportingPersonName>
+      <signatureDetails>
+      <signature>/s/ Eric Paul Lefkofsky</signature>
+      <title>Eric Paul Lefkofsky, Manager</title>
+      <date>02/10/2026</date>
+      </signatureDetails>
+    </signatureInformation>
+      <signatureInformation>
+      <reportingPersonName>Lefkofsky Family 2025 GRAT</reportingPersonName>
+      <signatureDetails>
+      <signature>/s/ Elizabeth Lefkofsky</signature>
+      <title>Elizabeth Lefkofsky, Trustee</title>
+      <date>02/10/2026</date>
+      </signatureDetails>
+    </signatureInformation>
+  </formData>
+    </edgarSubmission>

@@ -1387,6 +1387,47 @@ def _same_filer_name(block_name: str, edgar_name: str) -> bool:
     return bool(a) and sorted(a) == sorted(b)
 
 
+#: the words that come and go with a spelling: "The Toronto-Dominion Bank",
+#: "Hotchkis & Wiley", "Power Corporation of Canada"
+_SMALL_WORDS = frozenset({"the", "and", "of", "for", "in", "a"})
+
+
+def _spelled_words(name: str) -> list[str]:
+    """A name's words as `name_likeness` counts them: the legal form is one of
+    them, spelled one way ("Corp." is "Corporation"); accents, apostrophes and
+    the small words are gone."""
+    from app.scraper.sec_ex21 import _form_plain
+    plain = unicodedata.normalize("NFKD", _form_plain(fold_apostrophes(name))).encode("ascii", "ignore").decode()
+    return [w for w in re.findall(r"[a-z0-9]+", join_dotted_letters(plain)) if w not in _SMALL_WORDS]
+
+
+def _initial_for(a: str, b: str) -> bool:
+    return min(len(a), len(b)) == 1 and a[0] == b[0]
+
+
+def name_likeness(one: str, other: str) -> float:
+    """How near two spellings of a name are, from 0 to 1: twice the words they
+    share over all the words of both (findings item 377). A word one typing slip
+    away counts 0.9, an initial for its word 0.5: "Eric Paul Lefkofsky" and
+    EDGAR's "Lefkofsky Eric P" come to 0.83, "Lefkofsky Family 2025 GRAT" on
+    the same cover to 0.29.
+
+    Counted over BOTH names, so that a sister company loses by the word it has
+    more: "Foo Capital Fund LP" holds every word of "Foo Capital LP". A measure
+    to choose among the parties of ONE statement by, never to tell whether two
+    names are one party."""
+    a, b = _spelled_words(one), _spelled_words(other)
+    count, shared = len(a) + len(b), 0.0
+    for alike, worth in ((str.__eq__, 1.0), (_one_slip, 0.9), (_initial_for, 0.5)):
+        for word in list(a):
+            match = next((w for w in b if alike(word, w)), None)
+            if match is not None:
+                a.remove(word)
+                b.remove(match)
+                shared += worth
+    return 2 * shared / count if count else 0.0
+
+
 def _person_words(name: str) -> list[str]:
     """A person's name as lower-case words without accents or punctuation."""
     import unicodedata
