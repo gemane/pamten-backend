@@ -183,14 +183,18 @@ def _entity_name_variants(name: str) -> list[str]:
 #: that one too: `sec_ex21._DEFINED_TERM`.)
 _SHORTHAND = _re.compile(r"\s*\(\s*(?:[“\"][^”\"]{1,90}[”\"]|[‘'][^’']{1,90}[’'])\s*\)")
 _FORMERLY = _re.compile(r",?\s+(?:formerly(?:\s+known\s+as)?|f/k/a|fka)\s+(?P<other>\S.*)$", _re.I)
+#: the party's tax number: "Pfizer Inc. (IRS Identification No.: 13-5315170)"
+#: (findings item 380). Known by its shape, as the text covers' reader does
+#: (`sec_13dg_text._COVER_NAME_END`)
+_TAX_NUMBER = _re.compile(r"\s*\([^()]*\b\d{2}-\d{7}\b[^()]*\)")
 
 
 def without_shorthand(name: str | None) -> tuple[str, str | None]:
     """A party's name as a cover page types it → (the name, the one it had
     before when the page says it): 'Control Empresarial de Capitales S.A. de
     C.V, formerly known as Inversora Carso, S.A. de C.V. ("Control
-    Empresarial")' is one of each and a shorthand."""
-    plain = _SHORTHAND.sub("", name or "").strip(" ,;")
+    Empresarial")' is one of each and a shorthand. Its tax number goes too."""
+    plain = _TAX_NUMBER.sub("", _SHORTHAND.sub("", name or "")).strip(" ,;")
     if m := _FORMERLY.search(plain):
         return plain[:m.start()].strip(" ,;"), m.group("other").strip(" ,;")
     return plain or (name or "").strip(), None
@@ -204,7 +208,27 @@ _DEGREE = _re.compile(
     r"(?:\s*,\s*(?:ph\.?\s?d|m\.?\s?d|j\.?\s?d|d\.?\s?phil|m\.?\s?b\.?\s?a|cfa|cpa|esq|esquire)\b\.?)+\s*$", _re.I)
 
 
+#: what somebody holds shares as for others
+_PART = (r"(?:co-?\s?)?(?:trustee|executor|executrix|administrator|administratrix|guardian|custodian|manager"
+         r"|personal\s+representative)s?")
+#: In what capacity a human being signs, behind their name (findings item 380):
+#: "Philip A. Norcross, individually and in his capacity as Manager and Trustee",
+#: "Mark Pearson, as AXA Voting Trustee", "Barbara K. Whitman, Trustee under Trust
+#: Agreements dated …", "Wayne K. Goldstein (in the capacity described herein)".
+#: "as" alone says so only behind a comma or a bracket, else the part has to follow it.
+_CAPACITY = _re.compile(
+    r"(?<=\S)(?:[\s,(]+(?:(?:not|acting)\s+)?(?:individually|solely|in\s+(?:his|her|their|the)\s+(?:\w+\s+)?capacity"
+    rf"|as\s+(?:(?:an?|the|sole|successor)\s+)*{_PART})"
+    rf"|\s*[,(]\s*(?:(?:acting\s+)?as|{_PART}))\b.*$", _re.I | _re.S)
+
+
 def without_titles(name: str | None) -> str:
-    """A human being's name without the title before it and the degrees behind
-    it: "Dr. Maha Katabi", "Athena Countouriotis, M.D."."""
-    return _DEGREE.sub("", _CIVIL_TITLE.sub("", (name or "").strip())).strip()
+    """A human being's name without the title before it, the degrees behind
+    it and the capacity they sign in: "Dr. Maha Katabi", "Athena Countouriotis,
+    M.D.", "Ralph Lauren, individually and as trustee".
+
+    For a party the filer calls an individual, and for no other: "Dagmar Dolby,
+    as Trustee of the Ray Dolby 2002 Trust A dated April 19, 2002" is a trust
+    that is named by its trustee, with a number of its own at EDGAR."""
+    plain = _CAPACITY.sub("", (name or "").strip())
+    return _DEGREE.sub("", _CIVIL_TITLE.sub("", plain)).strip()

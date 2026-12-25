@@ -6,7 +6,7 @@ a file to point at.
 
 - [Keep the source's spelling](#keep-the-sources-spelling) — 3
 - [Persons](#persons) — 5
-- [Legal forms and decorations](#legal-forms-and-decorations) — 7
+- [Legal forms and decorations](#legal-forms-and-decorations) — 9
 - [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 9
 - [Matching by name](#matching-by-name) — 14
 
@@ -177,6 +177,15 @@ a file to point at.
       The reader of the old text covers cut all of that, because there the name had to be
       found first. When a source moves from text to fields, carry the cleaning over; run the
       cleaner over every name the graph has and read what it changes.
+- [ ] **Clean a name where it is read, not where it is shown — and on both sides of a comparison.**
+      Titles and degrees were taken off in the functions that show a name. The rows of a
+      schedule were still compared as typed, so "Arie Belldegrun, M.D." was not EDGAR's
+      "BELLDEGRUN ARIE" and seven of his statements were dropped; and "Philip A. Norcross,
+      individually and in his capacity as Manager and Trustee" was judged a company before
+      anybody cleaned it, by the "as" (findings item 380). The first attempt at the older
+      covers then cut the page's name alone: a header that types "NOUBAR B. AFEYAN, PH.D" no
+      longer found the page it had always found. Reading every saved document with the old
+      and the new code showed it, no test did.
 - [ ] **A holder's name in someone else's document carries words about its scope.**
       A proxy table writes "BlackRock, Inc. and affiliates"; the holder's own 13D/G
       says "BlackRock, Inc." and already counts its subsidiaries. A strict name match

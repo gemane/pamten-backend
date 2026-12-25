@@ -492,6 +492,29 @@ def test_a_party_stands_under_its_name_alone(it_db, edgar):
         "Control Empresarial de Capitales S.A. de C.V": ["Inversora Carso, S.A. de C.V."], "GFI Holdings LLC": ["GF Old LLC"]}
 
 
+MANAGER = ("Philip A. Norcross, individually and in his capacity as Manager and Trustee", "Susan D. Hudson, in her capacity as Manager and a Trustee")
+ASSISTANT = "Philip A. Norcross, individually and in his capacity as Assistant Manager and Trustee"
+DOLBY = "Dagmar Dolby, as Trustee of the Ray Dolby 2002 Trust A dated April 19, 2002"
+
+
+@pytest.mark.parametrize("order", [(DEC, NOV), (NOV, DEC)])
+def test_a_person_is_one_whatever_they_sign_as(it_db, edgar, order):
+    """Mid Penn Bancorp, 2026: Susan D. Hudson files with Philip A. Norcross, then he does, each naming the capacity they
+    sign in. All three names were companies on dev, him twice (findings item 380). A trust its trustee's name stands
+    for, Dolby Laboratories', stays a party of its own."""
+    edgar.docs = {DEC: schedule("0001548007", party(MANAGER[0], "0001548007"), party("GAH Capital, LLC", None, "OO")),
+                  NOV: schedule("0002044313", party(MANAGER[1], "0002044313"), party("General American Capital, LLC", None, "OO"),
+                                party(ASSISTANT), party(DOLBY, "0001316241", "OO"))}
+    for acc in order:
+        _newest(it_db, edgar, acc, day="2026-12-22" if acc == DEC else "2026-11-03")
+    assert sorted((r["n"], r["c"]) for r in it_db.run_command("MATCH (p:Person) RETURN p.full_name AS n, p.sec_cik AS c")) == [
+        ("Philip A. Norcross", "0001548007"), ("Susan D. Hudson", "0002044313")]
+    assert sorted(r["n"] for r in it_db.run_command("MATCH (:VotingGroup)<-[:MEMBER_OF]-(e:Entity) RETURN e.name AS n")) == [
+        DOLBY, "GAH Capital, LLC", "General American Capital, LLC"]
+    assert sorted(r["n"] for r in it_db.run_command("MATCH (g:VotingGroup) RETURN g.name AS n")) == [
+        "Joint filing · Philip A. Norcross and 1 affiliate", "Joint filing · Susan D. Hudson and 3 affiliates"]
+
+
 def test_a_registers_name_on_the_node_does_not_hide_the_party(it_db, edgar):
     """EDGAR calls the number the newest statement gives SB Northstar GP; the
     statements call the party SB Northstar LP, both of them."""

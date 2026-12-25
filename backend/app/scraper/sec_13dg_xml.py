@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 
 from app.scraper import sec_13dg_text, sec_client
 from app.scraper.mapper import legal_form_of
-from app.scraper.names import without_shorthand
+from app.scraper.names import without_shorthand, without_titles
 
 log = logging.getLogger(__name__)
 
@@ -416,6 +416,14 @@ def _parse_13dg_xml(raw: str) -> dict | None:
         name, former = without_shorthand(_xml_child(b, "reportingPersonName"))
         if not name:
             continue
+        code = _xml_child(b, "typeOfReportingPerson")
+        if sec_13dg_text._individual_by_code(code) is True:
+            # … nor what a human being signs as: 'Philip A. Norcross, individually
+            # and in his capacity as Manager and Trustee' (findings item 380). Taken
+            # off here, before anybody compares the name: the "as" reads as a legal
+            # form (A/S) and made a company of him against his own type code, and no
+            # name with a capacity is EDGAR's for the filer (`_select_person`)
+            name = without_titles(name)
         persons.append({
             "name":               name,
             "former_name":        former,
@@ -426,7 +434,7 @@ def _parse_13dg_xml(raw: str) -> dict | None:
             "shared_dispositive": _xml_num(b, "sharedDispositivePower"),
             "aggregate":          _xml_num(b, agg_tag),
             "percent":            _xml_num(b, pct_tag, as_int=False),
-            "type_code":          _xml_child(b, "typeOfReportingPerson"),
+            "type_code":          code,
         })
     if not persons:
         return None

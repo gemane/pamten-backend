@@ -815,6 +815,39 @@ class TestTheNamesOfACover:
             ('Trust No. F/0008 (the "Telmex Trust")', None),
             ("Dr. Reddy's Family Trust", None)]                                  # a title is a person's
 
+    def test_a_person_is_no_company_for_what_they_sign_as(self):
+        """findings item 380, Mid Penn Bancorp's 13D/As: the "as" is no legal form (A/S), and no part of the name."""
+        from unittest.mock import patch
+        from app.scraper import runner_sec
+        from tests.scraper.group_history_docs import party
+        dolby = "Dagmar Dolby, as Trustee of the Ray Dolby 2002 Trust A dated April 19, 2002"
+        found = self._read(party("Philip A. Norcross, individually and in his capacity as Manager and Trustee", "0001582090"),
+                           party("Susan D. Hudson, in her capacity as Manager and a Trustee"),
+                           party(dolby, "0001316241", "OO"), party("Dr. Ana Bauer, as trustee", None, "OO"),
+                           party("Pfizer Ventures (US) LLC (IRS Indentification No. 82-5524518 )", None, "OO"))
+        assert found["investor_name"] == "Philip A. Norcross" and found["is_individual"] is True
+        assert [m["name"] for m in found["group_members"]] == [
+            "Susan D. Hudson", dolby, "Dr. Ana Bauer, as trustee",                # the filer calls these two no person
+            "Pfizer Ventures (US) LLC"]
+        with patch.object(runner_sec, "_vertex_holding_cik", return_value=None):
+            assert [runner_sec._is_individual(n, True, None) for n in (found["investor_name"], "Susan D. Hudson")] == [True, True]
+            assert runner_sec._is_individual(dolby, False, None) is False
+
+    def test_the_filers_row_is_found_by_the_name_alone(self):
+        """findings item 380: a 13G's rows carry no CIK, and EDGAR calls Ralph Lauren "LAUREN RALPH". The issuer's
+        scrape and the filer's own look for his row alike."""
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client
+        from app.scraper.sec_holdings import _parse_holding_filing
+        family = [("Ricky Lauren", 9.6), ("Lauren Family, L.L.C.", 6.6)]
+        with patch.object(sec_client, "_get_text", return_value=_fixture("13ga_ralph_lauren_2025.xml")), \
+             patch.object(sec_client, "_submissions", return_value={"name": "LAUREN RALPH", "formerNames": []}):
+            found = sec_13dg._filer_of({"form_type": "SCHEDULE 13G/A", "accession": "0000950170-25-020065"}, "0001037038")
+            own = _parse_holding_filing("0001040545", "0000950170-25-020065")
+        assert (found["investor_name"], found["investor_cik"], found["person"]["percent"]) == ("Ralph Lauren", "0001040545", 36.0)
+        assert [(c["name"], c["percent"]) for c in sec_13dg.co_filers_of_schedule(found["xml"], found["person"])] == family
+        assert own["percent"] == 36.0 and [(c["name"], c["percent"]) for c in own["co_filers"]] == family
+
 
 class TestWhoSigned:
     """findings item 184: the signature is where a structured schedule may

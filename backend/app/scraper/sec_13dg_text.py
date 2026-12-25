@@ -1011,9 +1011,16 @@ _TRADING_AS = re.compile(r"[\s,.]+(?:d\s*/\s*b\s*/\s*a\b\s*/?|dba\b|doing\s+busi
 def _page_name_tokens(page: str) -> set:
     """The words of the name a cover page is headed with — what follows the
     row label up to the next row, the trade name behind a "d/b/a" aside: it is
-    how the filer is known, not what it is called."""
+    how the filer is known, not what it is called — nor is what a human being
+    signs as ("Franco Ravanetti, in his capacity as a guardian", item 380)."""
     name = _page_name(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1))
+    if _is_a_persons_page(page):
+        name = without_titles(name)
     return _significant_tokens(_TRADING_AS.sub("", name))
+
+
+def _is_a_persons_page(page: str) -> bool:
+    return _individual_by_code(_reporter_type_code(page)) is True
 
 
 def _cover_page_for(text: str, filer_name: str | None) -> str:
@@ -1070,15 +1077,17 @@ def _own_cover_page(text: str, name: str | None) -> str | None:
     co-filer known only from the submission header, who may have no page the
     reader can tell apart. Here the page's name must be the same words
     (`_significant_tokens` — capitals, punctuation and legal forms aside), so
-    "Sands Family Foundation" never takes Richard Sands's page."""
-    wanted = _significant_tokens(name or "")
-    if not wanted:
+    "Sands Family Foundation" never takes Richard Sands's page. A person's page
+    is compared without title, degree and capacity on either side: the header
+    types them on one name ("NOUBAR B. AFEYAN, PH.D") and leaves them off the
+    next ("FRANCO RAVANETTI", item 380)."""
+    if not _significant_tokens(name or ""):
         return None
     plain = _plain_text(text)
     starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
     for start, end in zip(starts, starts[1:] + [len(plain)]):
         page = plain[start:end]
-        if _page_name_tokens(page) == wanted:
+        if _page_name_tokens(page) == _significant_tokens(without_titles(name) if _is_a_persons_page(page) else name):
             return page
     return None
 
@@ -1159,9 +1168,12 @@ def _type_members_from_covers(members: list[dict], text: str) -> list[dict]:
             if not member.get("type_code"):
                 member["type_code"] = _reporter_type_code(page)
             written = re.sub(r"\s+", " ", _page_name(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1)))
-            if _is_capitals(member["name"]) and _all_words(written) == _all_words(member["name"]):
+            typed = member["name"]
+            if _is_a_persons_page(page):       # "Henri de Castries, as AXA Voting Trustee"
+                written, typed = without_titles(written), without_titles(typed)
+            if _is_capitals(typed) and _all_words(written) == _all_words(typed):
                 # the page's name is cut at its last period ("Beckton Corp", "… L.P")
-                member["name"] = written + ("." if member["name"].endswith(".") and not written.endswith(".") else "")
+                member["name"] = written + ("." if typed.endswith(".") and not written.endswith(".") else "")
         member["name"] = shown_member_name(member["name"], member.get("type_code"))
     return members
 
