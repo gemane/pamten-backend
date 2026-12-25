@@ -226,7 +226,7 @@ def _write_issuer_side(it_db, filings, holdings=None):
 def _filing(**over):
     base = {"investor_name": "The Vanguard Group", "investor_cik": "0000102909",
             "form_type": "SCHEDULE 13G/A", "file_date": "2025-02-10",
-            "stake_percent": 7.48, "voting_power_pct": None, "ownership_type": "minority",
+            "stake_percent": 7.48, "bloc_percent": None, "ownership_type": "minority",
             "share_class": "Common Stock", "shares": None, "shares_outstanding": None,
             "voting_shares": None, "is_individual": False, "until": None,
             "source_url": "https://sec.gov/x/1", "group_members": []}
@@ -325,7 +325,7 @@ def test_a_scraped_company_s_own_holdings_and_a_voting_group_carry_the_date(it_d
                "form_type": "SCHEDULE 13G/A", "filing_type": "13G/A", "until": None,
                "source_url": "https://sec.gov/x/4"}
     bloc = _filing(investor_name="Brc S.A R.L.", investor_cik="0001301486",
-                   form_type="SCHEDULE 13D/A", stake_percent=None, voting_power_pct=52.3,
+                   form_type="SCHEDULE 13D/A", stake_percent=None, bloc_percent=52.3,
                    voting_shares=1033081237, event_date="2026-05-13",
                    group_members=[{"name": "Stichting Anheuser-Busch InBev", "cik": None,
                                    "source": "xml", "type_code": "OO"}], voting_pact=True)
@@ -333,7 +333,7 @@ def test_a_scraped_company_s_own_holdings_and_a_voting_group_carry_the_date(it_d
         _write_issuer_side(it_db, [bloc], holdings=[holding])
     assert _edge_with_stake(it_db, 6.25).get("event_date") == "2026-03-31"
     assert _edge_with_stake(it_db, 6.25).get("filing_type") == "13G/A"
-    group_edge = next(e for e in _edges(it_db) if e.get("voting_power_pct") == 52.3)
+    group_edge = next(e for e in _edges(it_db) if e.get("bloc_percent") == 52.3)
     assert group_edge.get("event_date") == "2026-05-13"
 
 
@@ -447,7 +447,7 @@ def test_a_holding_without_a_cusip_writes_none(it_db):
 # bloc's 52.3 % is voting power, never the member's stake — through both
 # writers of filer-side holdings.
 BLOC_HOLDING = {"subject_cik": "0001668717", "subject_name": "Anheuser-Busch InBev SA/NV",
-                "stake_percent": None, "voting_power_pct": 52.3, "file_date": "2026-05-15",
+                "stake_percent": None, "bloc_percent": 52.3, "file_date": "2026-05-15",
                 "event_date": "2026-05-13", "form_type": "SCHEDULE 13D/A", "filing_type": "13D/A",
                 "until": None, "source_url": "https://sec.gov/x/brc"}
 
@@ -459,13 +459,13 @@ def _bloc_edge(it_db):
 def test_the_holdings_run_writes_a_members_bloc_as_voting_power(it_db):
     _run(it_db, holdings=[BLOC_HOLDING], cik="0001301486", name="BRC S.a.R.L.")
     edge = _bloc_edge(it_db)
-    assert edge.get("stake_percent") is None and edge.get("voting_power_pct") == 52.3
+    assert edge.get("stake_percent") is None and edge.get("bloc_percent") == 52.3
 
 
 def test_a_scraped_companys_own_holding_writes_a_members_bloc_as_voting_power(it_db):
     _write_issuer_side(it_db, [], holdings=[BLOC_HOLDING])
     edge = _bloc_edge(it_db)
-    assert edge.get("stake_percent") is None and edge.get("voting_power_pct") == 52.3
+    assert edge.get("stake_percent") is None and edge.get("bloc_percent") == 52.3
 
 
 def test_a_parent_filing_with_its_own_subsidiaries_is_a_joint_filing(it_db):
@@ -474,14 +474,14 @@ def test_a_parent_filing_with_its_own_subsidiaries_is_a_joint_filing(it_db):
     # votes — one holder with its affiliates: a "Joint filing", not a "Voting
     # group". Its figure is shown as before and not added (item 107).
     family = _filing(investor_name="BERKSHIRE HATHAWAY INC", investor_cik="0001067983",
-                     form_type="SCHEDULE 13D/A", stake_percent=None, voting_power_pct=45.0,
+                     form_type="SCHEDULE 13D/A", stake_percent=None, bloc_percent=45.0,
                      group_members=[{"name": "Warren E. Buffett", "cik": None, "source": "xml", "type_code": "IN"},
                                     {"name": "National Indemnity Company", "cik": None, "source": "xml",
                                      "type_code": "IC"}], voting_pact=False)
     with patch("app.scraper.sec_filer.fetch_filer_country", return_value="US"):
         _write_issuer_side(it_db, [family])
     [g] = it_db.run_command("MATCH (g:VotingGroup)-[r:OWNS]->() RETURN g.kind AS kind, g.name AS name, "
-                            "g.description AS d, r.stake_percent AS stake, r.voting_power_pct AS votes")
+                            "g.description AS d, r.stake_percent AS stake, r.bloc_percent AS votes")
     assert g["kind"] == "joint_filing" and g["name"] == "Joint filing · BERKSHIRE HATHAWAY INC and 2 affiliates"
     assert "no agreement over the votes" in g["d"]
     assert (g["stake"], g["votes"]) == (None, 45.0)

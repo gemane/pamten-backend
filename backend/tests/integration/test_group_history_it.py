@@ -91,7 +91,7 @@ def _lines(it_db):
 
 def _group(it_db):
     [g] = it_db.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) RETURN g.name AS name, g.member_keys AS roster, "
-                            "r.source_date AS day, r.source_url AS url, r.voting_power_pct AS bloc, r.until AS until")
+                            "r.source_date AS day, r.source_url AS url, r.bloc_percent AS bloc, r.until AS until")
     return g
 
 
@@ -229,9 +229,9 @@ def test_the_familys_schedule_about_the_other_class_is_a_group_of_its_own(it_db,
         CLASS_B: (("2026-11-03", None), {n: ("2026-11-03", None) for n in (
             "Norman D. Schwartz", "Steven D. Schwartz", "Blue Raven Partners, L.P.", "Alice N. Schwartz Revocable Trust")})}
     [a] = it_db.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) WHERE r.share_class = $c RETURN g.name AS name, g.member_keys AS roster, "
-                            "r.source_date AS day, r.source_url AS url, r.voting_power_pct AS bloc, r.until AS until", {"c": CLASS_A})
+                            "r.source_date AS day, r.source_url AS url, r.bloc_percent AS bloc, r.until AS until", {"c": CLASS_A})
     assert a == before                                                                 # Class A's stays as it was
-    [b] = it_db.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) WHERE r.share_class = $c RETURN g.name AS name, r.voting_power_pct AS bloc, "
+    [b] = it_db.run_command("MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity) WHERE r.share_class = $c RETURN g.name AS name, r.bloc_percent AS bloc, "
                             "r.source_url AS url", {"c": CLASS_B})
     assert (b["name"], b["bloc"]) == ("Joint filing · Norman D. Schwartz and 3 affiliates", 97.2) and NOV.replace("-", "") in b["url"]
     # the two in both schedules are one node each

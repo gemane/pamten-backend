@@ -69,8 +69,10 @@ def test_one_percent_heading_over_a_column_per_class():
     voting Class B — read as one column, "8.9% 5.2 %" stated nothing."""
     html = _text("news_corp_def14a_2026.html")
     stakes = {n.split(",")[0].split("(")[0].strip()[:28]: s for n, s in _stakes(html).items()}
-    assert stakes == {"Independent Franchise Partne": (8.9, "Class A", None), "LGC Holdco": (34.8, "Class B", None),
-                      "SOF Ltd": (5.4, "Class B", None), "Lachlan K. Murdoch": (34.8, "Class B", None)}
+    # … and only the Class B votes, so its percent is the share of the votes (findings item 378)
+    assert stakes == {"Independent Franchise Partne": (8.9, "Class A", 5.2), "LGC Holdco": (34.8, "Class B", 34.8),
+                      "SOF Ltd": (5.4, "Class B", 5.4), "Lachlan K. Murdoch": (34.8, "Class B", 34.8)}
+    assert read_holder_table(html)["voting_class"] == "Class B"
     # the table lists who holds the voting stock: it owes nobody a list of the Class A holders
     assert {tuple(r["no_vote"]) for r in read_holder_rows(html)} == {("Class A",)}
 
@@ -88,10 +90,41 @@ def test_the_founders_a_half_read_proxy_no_longer_named():
         assert named_in_table([filed_as], names)
     stakes = _stakes(html)
     assert (stakes["Jeremy Spivey"], stakes["Erik West"]) == ((44.4, "Class A", 28.5), (28.6, "Class A", 14.3))
+@pytest.mark.parametrize("headings, alone", [
+    (["Non-Voting Class A Common Stock", "Voting Class B Common Stock"], "Voting Class B Common Stock"),
+    (["Class A Non-Voting Shares %", "Class B Shares %"], "Class B Shares %"),
+    # a second class that votes, a preferred that may, or no word of it at all
+    (["Class A Common Stock", "Class B Common Stock", "Class C Non-Voting Common Stock"], None),
+    (["Voting Common Stock", "Non-Voting Common Stock", "Series A Preferred Stock"], None),
+    (["Class A Common Stock", "Class B Common Stock"], None), (["Non-Voting Class A Common Stock"], None), ([], None),
+    # a column of no class, or of the votes, is no class
+    (["Non-Voting Class A Common Stock", "Class B Common Stock", "Total Ownership %"], "Class B Common Stock"),
+    (["Non-Voting Class A Common Stock", "Class B Common Stock", "Percent of Total Voting Power"], "Class B Common Stock"),
+])
+def test_the_one_class_that_votes(headings, alone):
+    """Findings item 378: where every other class is called non-voting."""
+    assert ps._only_voting_class(headings) == alone
+
+
+def test_a_column_of_the_votes_beats_the_only_voting_class():
+    columns = [("Class B Common Stock", 100.0), ("% of Total Voting Power", 85.5)]
+    assert holder_stake(columns, only_vote="Class B Common Stock")["voting_power_pct"] == 85.5
+    assert holder_stake(columns[:1], only_vote="Class B Common Stock")["voting_power_pct"] == 100.0
+    assert holder_stake([("Non-Voting Class A Common Stock", 8.4)], only_vote="Class B Common Stock")["voting_power_pct"] is None
+
+
+def test_the_voting_reader_takes_the_only_voting_class():
+    """`read_ownership_tables`: News Corp states no voting power, and had no owner in it."""
+    read = read_ownership_tables(_text("news_corp_def14a_2026.html"))
+    assert read["basis"] == ["voting power: read by its rows"]
+    assert {o["name"].split(",")[0].split("(")[0].strip(): o["voting_power_pct"] for o in read["owners"]} == {
+        "Independent Franchise Partners": 5.2, "LGC Holdco": 34.8, "SOF Ltd": 5.4, "Lachlan K. Murdoch": 34.8}
 
 
 def test_a_table_that_says_nothing_of_the_votes_leaves_no_class_out():
-    assert not any("no_vote" in r for r in read_holder_rows(_text("cloudflare_def14a_2026.html")))
+    html = _text("cloudflare_def14a_2026.html")
+    assert not any("no_vote" in r for r in read_holder_rows(html))
+    assert read_holder_table(html)["voting_class"] is None
 
 
 def test_name_and_address_alone_over_names_on_a_line_of_their_own():
@@ -142,8 +175,9 @@ def test_voting_and_non_voting_common_stock_are_two_securities():
     """Prelude: Baker Bros. holds 15.8 % of the voting and 48.7 % of the
     non-voting common stock — not 48.7 % of the company."""
     stakes = _stakes(_text("prelude_def14a_2026.html"))
-    assert stakes["Baker Bros. Advisors LP and Affiliates"] == (48.7, "Non-Voting Common Stock", None)
-    assert stakes["Krishna Vaddi"] == (10.0, "Voting Common Stock", None)
+    # the votes are the voting stock's alone (findings item 378)
+    assert stakes["Baker Bros. Advisors LP and Affiliates"] == (48.7, "Non-Voting Common Stock", 15.8)
+    assert stakes["Krishna Vaddi"] == (10.0, "Voting Common Stock", 10.0)
 
 
 def test_a_heading_without_a_word_of_ownership():

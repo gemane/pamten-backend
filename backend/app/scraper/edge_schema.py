@@ -73,6 +73,15 @@ OWNS_PROPS: tuple = (
     # to the source holding the answer (owns_merge.ANSWER_FIELDS); the SEC
     # writer sets or clears it with every write of the edge.
     "co_filers",
+    # The percentage of its SHARE CLASS a 13D filing group's statement reports —
+    # or the statement of one party to a voting agreement, which repeats the
+    # bloc's — with the bloc's own count (`voting_shares`). No stake, the
+    # parties hold the shares; and no share of the votes: TPG's founders report
+    # 54 % of the Class A stock and cast 93.7 % of the votes. It stood in
+    # `voting_power_pct` until findings item 378, and every reader took it for
+    # that. With one class of shares the two are the same number, which is the
+    # reading's to say (`app.stake_views`).
+    "bloc_percent",
     "voting_shares",
     "stale",
     # WHY the edge is dimmed and SINCE WHEN — the evidence behind `stale`, so

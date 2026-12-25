@@ -283,18 +283,21 @@ def _print_checks(P: dict, N: dict) -> None:
         return
     had = "over_100" in P
     mp, mn = names(P) if had else {}, names(N)
-    a = {mp.get(r[0], r[0]): r for r in P.get("over_100") or []}
-    b = {mn.get(r[0], r[0]): r for r in N["over_100"]}
-    print(f"\n== over 100 %: {len(a) if had else '-'} -> {len(b)}; "
-          f"gone {len(set(a) - set(b))}, new {len(set(b) - set(a))}"
-          + ("" if had else " (no check in the previous snapshot, before item 97)"))
-    for k in sorted(set(a) - set(b), key=str):
-        print(f"  - {a[k][2]:7.2f}  {a[k][1]}" + ("" if k == a[k][1] else f"  {k}"))
-    for k in sorted(set(b) - set(a), key=str):
-        print(f"  + {b[k][2]:7.2f}  {b[k][1]}" + ("" if k == b[k][1] else f"  {k}"))
-    for k in sorted(set(a) & set(b), key=str):
-        if a[k][2] != b[k][2]:
-            print(f"  ~ {a[k][2]:7.2f} -> {b[k][2]:7.2f}  {b[k][1]}  {k}")
+    for field, title, since in (("over_100", "over 100 %", "97"), ("over_100_votes", "over 100 % of the votes", "378")):
+        if field not in N:
+            continue
+        a = {mp.get(r[0], r[0]): r for r in P.get(field) or []}
+        b = {mn.get(r[0], r[0]): r for r in N[field]}
+        print(f"\n== {title}: {len(a) if field in P else '-'} -> {len(b)}; "
+              f"gone {len(set(a) - set(b))}, new {len(set(b) - set(a))}"
+              + ("" if field in P else f" (no check in the previous snapshot, before item {since})"))
+        for k in sorted(set(a) - set(b), key=str):
+            print(f"  - {a[k][2]:7.2f}  {a[k][1]}" + ("" if k == a[k][1] else f"  {k}"))
+        for k in sorted(set(b) - set(a), key=str):
+            print(f"  + {b[k][2]:7.2f}  {b[k][1]}" + ("" if k == b[k][1] else f"  {k}"))
+        for k in sorted(set(a) & set(b), key=str):
+            if a[k][2] != b[k][2]:
+                print(f"  ~ {a[k][2]:7.2f} -> {b[k][2]:7.2f}  {b[k][1]}  {k}")
     if "counted_in" in N:
         # the holders an issuer's table counts in another's row (the footnote reader):
         # they come from the answers stored in the bucket, so a rebuild should repeat them

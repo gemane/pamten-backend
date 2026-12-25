@@ -492,14 +492,14 @@ class TestNewestDenominator:
     def filings(self):
         return [
             {"investor_name": "Brc S.A R.L.", "file_date": "2026-05-15", "form_type": "SCHEDULE 13D/A",
-             "stake_percent": None, "voting_power_pct": 52.3, "shares": 769317631,
+             "stake_percent": None, "bloc_percent": 52.3, "shares": 769317631,
              "shares_outstanding": 1972133054, "share_class": self.ORD_ADS, "until": None,
              "total_stated": True},              # BRC's schedule writes the total (findings item 248)
             {"investor_name": "Altria Group, Inc.", "file_date": "2025-02-07", "form_type": "SCHEDULE 13D/A",
-             "stake_percent": 8.0965, "voting_power_pct": 51.9, "shares": 159121937,
+             "stake_percent": 8.0965, "bloc_percent": 51.9, "shares": 159121937,
              "shares_outstanding": 1965328900, "share_class": self.ORD, "until": None},
             {"investor_name": "Bevco Lux S.A.R.L.", "file_date": "2020-03-10", "form_type": "SC 13D/A",
-             "stake_percent": 5.9, "voting_power_pct": None, "shares": 102862718,
+             "stake_percent": 5.9, "bloc_percent": None, "shares": 102862718,
              "shares_outstanding": 1730242027, "share_class": self.ORD, "until": None},
         ]
 
@@ -575,10 +575,10 @@ class TestNewestDenominator:
         # STOCK" — one class, so the total FMR's newer statement writes is BlackRock's too
         from app.scraper.sec_13dg import _restate_against_newest_denominator
         blackrock = {"investor_name": "BlackRock, Inc.", "investor_cik": "0002012383", "file_date": "2026-07-27",
-                     "stake_percent": 7.6, "voting_power_pct": None, "shares": 7935962,
+                     "stake_percent": 7.6, "bloc_percent": None, "shares": 7935962,
                      "shares_outstanding": 104420553, "share_class": "Class A Stock", "until": None}
         fmr = {"investor_name": "FMR LLC", "investor_cik": "0000315066", "file_date": "2026-08-06",
-               "stake_percent": 5.9, "voting_power_pct": None, "shares": 5979436, "total_stated": True,
+               "stake_percent": 5.9, "bloc_percent": None, "shares": 5979436, "total_stated": True,
                "shares_outstanding": 101261624, "share_class": "CLASS A COMMON STOCK", "until": None}
         _restate_against_newest_denominator([blackrock, fmr])
         assert blackrock["denominator_date"] == "2026-08-06" and blackrock["shares_outstanding"] == 101261624
@@ -624,7 +624,7 @@ class TestNewestDenominator:
         assert bevco["filed_stake_percent"] == 5.9                          # what it filed stays known (item 213)
         assert "filed_stake_percent" not in brc
         assert altria["stake_percent"] == pytest.approx(8.0685, abs=0.001)
-        assert altria["voting_power_pct"] == 51.9                           # the bloc is the bloc
+        assert altria["bloc_percent"] == 51.9                           # the bloc is the bloc
         # the newest filing is its own denominator; a bloc-only row has no stake to restate
         assert brc["stake_percent"] is None and brc["denominator_date"] is None
 
@@ -688,7 +688,7 @@ class TestRestatementNeedsACountThatIsTheStake:
         # Bevco: 102,862,718 / 1,730,242,027 = 5.945 %, filed as "5.9"
         from app.scraper.sec_13dg import _restate_against_newest_denominator
         fs = [{"investor_name": "New", "file_date": "2026-05-15", "stake_percent": None,
-               "voting_power_pct": 52.3, "shares": 1, "shares_outstanding": 1972133054, "total_stated": True,
+               "bloc_percent": 52.3, "shares": 1, "shares_outstanding": 1972133054, "total_stated": True,
                "share_class": "Ordinary Shares", "until": None, "form_type": "SCHEDULE 13D/A"},
               {"investor_name": "Bevco", "file_date": "2020-03-10", "stake_percent": 5.9,
                "shares": 102862718, "shares_outstanding": 1730242027,
@@ -924,7 +924,7 @@ class TestAPercentThatAssumesTheFilersOwnConversion:
         assert assumes_own_conversion(OVERBROOK, 12056390, None) is False
 
     def _filings(self):
-        common = {"form_type": "SCHEDULE 13G", "voting_power_pct": None, "share_class": "Class A Common Stock", "until": None}
+        common = {"form_type": "SCHEDULE 13G", "bloc_percent": None, "share_class": "Class A Common Stock", "until": None}
         return [
             {**common, "investor_name": "American Century", "file_date": "2026-08-14", "stake_percent": 11.4,
              "shares": 2138714, "shares_outstanding": 18760649, "total_stated": True},

@@ -148,10 +148,10 @@ class CompanySide:
                     "MATCH (o:Entity)-[r:OWNS]->(e:Entity {id: $id}) WHERE r.until IS NULL "
                     "RETURN o.id AS id, r.source_id AS source_id, r.filing_type AS filing_type, "
                     "r.ownership_type AS ownership_type, r.stake_percent AS stake_percent, "
-                    f"r.voting_power_pct AS voting_power_pct LIMIT {COMPANY_MAX_TIES}", id=company)
+                    f"r.voting_power_pct AS voting_power_pct, r.bloc_percent AS bloc_percent LIMIT {COMPANY_MAX_TIES}", id=company)
                 if r.get("id") and r.get("id") != company and controls(
                     {k: r.get(k) for k in ("source_id", "filing_type", "ownership_type", "stake_percent",
-                                           "voting_power_pct")})}
+                                           "voting_power_pct", "bloc_percent")})}
         return self._parents[company]
 
     def one_group(self, companies_a: set, companies_b: set) -> bool:

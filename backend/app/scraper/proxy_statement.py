@@ -608,7 +608,8 @@ def _voting_of_rows(rows: list[dict] | None, single_class: bool) -> dict | None:
     heading does not say what it is — Ralph Lauren's "% | Voting Power of Total
     Common Stock %", the names under nothing. The owners it states a figure
     for; one "below 1 %" (`*`) has none and is left out."""
-    stakes = [(r["name"], holder_stake(r["columns"], r["several_classes"])) for r in rows or [] if r.get("columns")]
+    stakes = [(r["name"], holder_stake(r["columns"], r["several_classes"], r.get("only_vote")))
+              for r in rows or [] if r.get("columns")]
     voting = [(n, s["voting_power_pct"]) for n, s in stakes if s["voting_power_pct"] is not None]
     if not voting and not single_class:
         return None
@@ -855,6 +856,10 @@ def _holder_rows(table) -> list[dict] | None:
     # their holders (`sec_writer.close_absent_from_table`)
     no_vote = sorted({cls for h in headers.values() if _NON_VOTING.search(h) for cls in [_share_class(h)] if cls})
     silent = {"no_vote": no_vote} if no_vote else {}
+    # … and the one class that is left to vote: its percent is a percent of the votes
+    only_vote = _only_voting_class(list(headers.values()))
+    if only_vote:
+        silent["only_vote"] = only_vote
     # the class in force: a class cell in the header rows (Universal Display's
     # "Common Stock" stands above the first holder), then each one met
     in_force = next((t for r in grid[:first] for t in [row_class(r)] if t), None)
@@ -925,6 +930,17 @@ def _holder_rows(table) -> list[dict] | None:
         r.pop("chain", None)
     _drop_row_numbers(rows)
     return rows
+
+
+def _only_voting_class(headings: list[str]) -> str | None:
+    """The heading of the one class that votes, where a table calls every
+    other class non-voting (findings item 378): News Corp's and Fox's "Voting
+    Class B Common Stock" beside the "Non-Voting Class A", Prelude's "Voting
+    Common Stock". None where a second class has no such word — it votes too,
+    a preferred may — and where no class has it."""
+    classes = {h for h in headings if _security(h)}
+    left = [h for h in classes if not _NON_VOTING.search(h)]
+    return left[0] if len(left) == 1 < len(classes) else None
 
 
 def _drop_row_numbers(rows: list[dict]) -> None:
@@ -1144,7 +1160,8 @@ def _is_preferred(header: str) -> bool:
     return bool(_PREFERRED.search(header)) and not _COMMON.search(header)
 
 
-def holder_stake(columns: list[tuple[str, float]], several_classes: bool = False) -> dict:
+def holder_stake(columns: list[tuple[str, float]], several_classes: bool = False,
+                 only_vote: str | None = None) -> dict:
     """A row's percent columns → {"stake_pct", "share_class", "voting_power_pct"}:
     the largest stated percent of a class is the stake (Better Home's Vishal
     Garg: 13.2 % of Class A, 40.4 % of Class B → 40.4, "Class B"), a
@@ -1162,8 +1179,14 @@ def holder_stake(columns: list[tuple[str, float]], several_classes: bool = False
     named even where the header gives it no letter ("Common Stock") — a
     preferred-only holder beside holders of an unnamed class would be added
     to them (LENSAR: 100 % of the Series A beside 8.4 and 5.1 % of the common).
-    A one-class table names none, as before."""
-    voting = [p for h, p in columns if _VOTING.search(h)]
+    A one-class table names none, as before.
+
+    ``only_vote``: the heading of the one class that votes
+    (`_only_voting_class`). Without a column of the votes its percent is the
+    voting power: State Street's 6.36 % of Fox's Class B, beside 8.68 % of the
+    Class A that has none."""
+    voting = ([p for h, p in columns if _VOTING.search(h)]
+              or [p for h, p in columns if only_vote and h == only_vote])
     classes = [(p, h) for h, p in columns if not _VOTING.search(h)]
     pool = [c for c in classes if not _is_preferred(c[1])] or classes
     # of two equal figures the one of a class, not the total over all of them
@@ -1183,10 +1206,12 @@ def holder_stake(columns: list[tuple[str, float]], several_classes: bool = False
 def read_holder_table(html: str) -> dict:
     """The holders an ownership table states a percent for, with what the
     graph needs to write them: {"as_of", "rows": [{"name", "names", "group",
-    "stake_pct", "share_class", "voting_power_pct"}]} — a name listed twice
-    kept once (its first row)."""
+    "percents", "stake_pct", "share_class", "voting_power_pct"}], "voting_class"} —
+    a name listed twice kept once (its first row). "voting_class": the class
+    that votes alone ("Class B"), where the heading calls every other one
+    non-voting (`_only_voting_class`)."""
     soup = BeautifulSoup(html, "lxml")
-    as_of = None
+    as_of = voting_class = None
     out: dict[str, dict] = {}
     for table in soup.find_all("table"):
         rows = _holder_rows(table)
@@ -1198,6 +1223,7 @@ def read_holder_table(html: str) -> dict:
             header_text = " ".join(c[2] for row in grid[:first] for c in row)
             before = " ".join(reversed([t.strip() for t in table.find_all_previous(string=True, limit=40)]))
             as_of = table_as_of(header_text, before)
+        voting_class = voting_class or _share_class(rows[0].get("only_vote"))
         for r in rows:
             if r["name"] in out or not r.get("columns"):
                 continue
@@ -1206,8 +1232,11 @@ def read_holder_table(html: str) -> dict:
                               # "Entities affiliated with X", "X and affiliated
                               # entities": the stake is the group's, not X's own
                               "group": bool(_AFFILIATED_PREFIX.search(raw) or _GROUP_WORDS.search(raw)),
-                              **holder_stake(r["columns"], r.get("several_classes", False))}
-    return {"as_of": as_of, "rows": list(out.values())}
+                              # every class percentage of the row, the stake being the largest
+                              # (`sec_writer._group_votes`)
+                              "percents": [p for h, p in r["columns"] if not _VOTING.search(h)],
+                              **holder_stake(r["columns"], r.get("several_classes", False), r.get("only_vote"))}
+    return {"as_of": as_of, "rows": list(out.values()), "voting_class": voting_class}
 
 
 #: the forms that carry the ownership table: the proxy, and a 10-K/A whose

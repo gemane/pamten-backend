@@ -665,9 +665,11 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         "stake_percent":    st.pct,
         # "Less than 5%": the number is a ceiling (findings item 291)
         "stake_is_upper_bound": st.upper_bound,
-        # The bloc a group member votes within — see _own_stake_and_voting.
-        # None for a lone filer, whose stake already is its whole position.
-        "voting_power_pct": st.voting,
+        # The bloc a group member votes within — see _own_stake_and_voting —
+        # as a percentage of the CLASS the statement is about, never of all
+        # votes (findings item 378). None for a lone filer, whose stake
+        # already is its whole position.
+        "bloc_percent":     st.voting,
         "ownership_type":   derive_ownership_type(st.pct, inv["form_type"]),
         # The security this percentage is a percentage OF.
         "share_class":      st.share_class,
@@ -685,7 +687,7 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         "since":            since,
         "since_basis":      since_basis,
         # The bloc's own count. Belongs to the group, repeated by every
-        # member — never summed, exactly like voting_power_pct.
+        # member — never summed, exactly like bloc_percent.
         "voting_shares":    st.voting_shares,
         "is_individual":    st.is_individual,   # None = unknown (use name heuristic)
         # Set when a NEWER filing by this investor reported nothing: the

@@ -291,6 +291,14 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   (John C. Malone → Liberty Media, Donald E. Graham → Cable One, Barry Diller → Expedia, Naspers → Trip.com, SoftBank →
   SoFi) —, none closed; the companies' totals fall by them. StepStone's group of 2025-09-18 must NOT be one: two of its
   parties hold 6.0 and 5.2 % (needs item 376's figure for the group).
+- **The votes of a filing group** (findings item 378, since the rebuild after 2026-12-25b): a 13D group's holding
+  carries its percentage of the class in `bloc_percent`, and in `voting_power_pct` only what the issuer's table states;
+  the log line of the table pass "N holder(s) of a 13D/G carry the voting power …" counts the groups too (about 25
+  more). The snapshot has a second list, "over 100 % of the votes". TKO, Symbotic and Bio-Rad, over 100 until then, must
+  NOT be on it. Expected, by a run on a copy of the 2026-12-25b graph: Pagaya (three founders, as its own table states
+  them), and seven the reading had wrong before (findings item 398): Dick's and Mobileye (a second class the app does not
+  know), Franklin BSP Realty (a preferred series), Wolfspeed and Immunic (shares still to be issued), Avere and Fulcrum
+  (statements from before and after a financing).
 - **The two whole-graph checks** (findings item 97), printed by step 8's snapshot and kept
   in `after.json`: the companies whose disclosed stakes add up **over 100 %** (as the panel
   sums them in its OWNERSHIP reading — a holding with a share of the whole company counts with that, not with its filed percentage of one class (`app/stake_views.py`, item 176, since 2026-12-03: Smith Douglas, Infinity Natural Resources, Symbotic and NET Power were on the list for their filed class percentages alone and should be gone); a 13D/G holding whose count is known to hold shares still to be issued counts with the shares it HOLDS (`held_percent`, item 253 option B, since 2026-12-14: Wolfspeed stood on the list at 108 % and should be gone); an indirect owner beside a direct one and a 13D/G holder controlling another owner

@@ -247,6 +247,7 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     # OWNS — the stake and the counts behind it
     ("OWNS", "stake_percent",      "DOUBLE"),
     ("OWNS", "voting_power_pct",   "DOUBLE"),
+    ("OWNS", "bloc_percent",       "DOUBLE"),      # a filing group's percent of its class (item 378)
     # Share counts are DOUBLE, not LONG: a Form 4 reports fractional shares
     # (dividend reinvestment, plan units — 562,701.427 sat on a dev edge and
     # ArcadeDB refused the LONG declaration over it, the first deploy of the
@@ -289,6 +290,7 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     # Claim — the same facts a source asserts, typed alike
     ("Claim", "stake_percent",      "DOUBLE"),
     ("Claim", "voting_power_pct",   "DOUBLE"),
+    ("Claim", "bloc_percent",       "DOUBLE"),
     ("Claim", "shares",             "DOUBLE"),
     ("Claim", "shares_outstanding", "DOUBLE"),
     ("Claim", "voting_shares",      "DOUBLE"),
@@ -649,8 +651,8 @@ def constraints() -> list[tuple[str, str, str, str]]:
     # before). `Entity.active` stays three-valued on purpose: null means no
     # register has said whether the company still exists.
     rules += [(vtype, prop, "DEFAULT", "false") for vtype, prop in FLAGS]
-    for vtype, prop in (("OWNS", "stake_percent"), ("OWNS", "voting_power_pct"),
-                        ("Claim", "stake_percent"), ("Claim", "voting_power_pct"),
+    for vtype, prop in (("OWNS", "stake_percent"), ("OWNS", "voting_power_pct"), ("OWNS", "bloc_percent"),
+                        ("Claim", "stake_percent"), ("Claim", "voting_power_pct"), ("Claim", "bloc_percent"),
                         ("StakeHistory", "stake_percent"), ("StakeHistory", "previous_percent")):
         rules += [(vtype, prop, attr, v) for attr, v in pct]
     return rules

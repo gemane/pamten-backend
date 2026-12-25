@@ -2524,7 +2524,7 @@ class TestTheFinalReportReachesTheWriter:
                      "filing_type": "13G/A", "stake_percent": 4.96, "file_date": "2026-10-27",
                      "is_individual": False, "final_report": "2026-09-30"},
                     {"investor_name": "Member Fund", "investor_cik": "0000000001", "form_type": "SCHEDULE 13D/A",
-                     "filing_type": "13D/A", "stake_percent": None, "voting_power_pct": 4.0,
+                     "filing_type": "13D/A", "stake_percent": None, "bloc_percent": 4.0,
                      "file_date": "2026-05-01", "is_individual": False, "final_report": "2026-04-30",
                      "group_members": [{"name": "Other Fund", "cik": None, "type_code": "PN"}],
                      "voting_pact": True}],
@@ -2581,19 +2581,19 @@ class TestTheGroupsEdgeIsTypedByItsBloc:
         return next(kw for kw in owns if kw["owner_id"] == "grp")
 
     FILING = {"investor_name": "Norman D. Schwartz", "investor_cik": "0001234567", "form_type": "SCHEDULE 13D/A",
-              "filing_type": "13D/A", "stake_percent": 5.0, "voting_power_pct": 97.2, "ownership_type": "minority",
+              "filing_type": "13D/A", "stake_percent": 5.0, "bloc_percent": 97.2, "ownership_type": "minority",
               "file_date": "2026-02-10", "is_individual": True,
               "group_members": [{"name": "Schwartz Family Trust", "cik": None, "type_code": "OO"}]}
 
     def test_the_bloc_types_the_group_edge(self):
         edge = self._group_edge(dict(self.FILING))
-        assert edge["voting_power_pct"] == 97.2
+        assert edge["bloc_percent"] == 97.2
         assert edge["ownership_type"] == "majority"
         assert edge["stake_percent"] is None
 
     def test_the_filers_stake_stands_in_for_a_missing_voting_power(self):
-        edge = self._group_edge(dict(self.FILING, voting_power_pct=None, stake_percent=26.7))
-        assert edge["voting_power_pct"] == 26.7
+        edge = self._group_edge(dict(self.FILING, bloc_percent=None, stake_percent=26.7))
+        assert edge["bloc_percent"] == 26.7
         assert edge["ownership_type"] == "controlling"
 
 
@@ -2664,7 +2664,7 @@ class TestOnlyTheFilerSideDefersToARestatement:
         two runners each listed the arguments, and each missed some)."""
         from app.scraper import sec_writer
         holding = {"read_from": "field", "ownership_type": "minority", "file_date": "2026-05-11", "stake_percent": 39.9,
-                   "source_url": "https://www.sec.gov/x", "voting_power_pct": 52.3, "until": "2026-09-30",
+                   "source_url": "https://www.sec.gov/x", "bloc_percent": 52.3, "until": "2026-09-30",
                    "share_class": "Common Stock", "shares": 18_745_855, "shares_outstanding": 46_982_093,
                    "held_shares": 16_852_372, "held_percent": 37.3761, "filing_type": "13G/A",
                    "event_date": "2026-05-01", "since": "2026-05-01", "since_basis": "amendment",

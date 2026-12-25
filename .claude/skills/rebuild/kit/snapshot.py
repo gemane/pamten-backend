@@ -166,8 +166,14 @@ def take(q, cy) -> dict:
               # a count its own percent contradicts: in no sum (item 289)
               "o.count_contradicts_percent AS ccp, "
               # a holder the issuer's table counts in another's row (the footnote reader)
-              "o.counted_in AS ci, o.counted_in_extent AS cx, o.counted_in_basis AS cb")
+              "o.counted_in AS ci, o.counted_in_extent AS cx, o.counted_in_basis AS cb, "
+              # what a filing group reports of its class, who its parties are, and whether the
+              # company has several classes: the voting reading (item 378)
+              "o.bloc_percent AS bp, labels(a)[0] AS al, a.sec_cik AS ac, a.member_keys AS mk, b.share_classes AS sc")
     snap["over_100"] = over_100(live)
+    # … and in the reading of the votes, which nobody looked at: Bio-Rad's 115 %, TKO's 133 %
+    # and Symbotic's 126 % were found by hand (findings item 378)
+    snap["over_100_votes"] = over_100(live, "voting")
     # the holders an issuer's table counts in another's row: [owner, issuer, the other
     # owner, extent, basis] — set by the table pass from the footnote answers in the bucket
     snap["counted_in"] = sorted([r["a"], r["b"], r["ci"], r.get("cx"), r.get("cb")] for r in live if r.get("ci"))
@@ -197,7 +203,7 @@ def timings(path: str | None = None) -> list:
     return out
 
 
-def over_100(rows: list) -> list:
+def over_100(rows: list, view: str = "ownership") -> list:
     """[issuer id, name, disclosed %, [[owner id, name, %, filing type, stale]…]]
     for every company the panel flags `exceeds_100`: the app's own summary over
     the owners the profile lists — self-loops dropped, one row per owner (its
@@ -206,7 +212,8 @@ def over_100(rows: list) -> list:
     As the panel's OWNERSHIP reading adds them up (`app.stake_views`, findings
     item 176): a holding with a share of the whole company counts with that,
     not with its filed percentage of one class — until 2026-12-03 the filed
-    ones were added, and four companies stood here for that alone."""
+    ones were added, and four companies stood here for that alone.
+    ``view`` "voting": as its VOTING POWER reading does (findings item 378)."""
     from app import stake_views
     from app.routers.search import _looked_through, _ownership_summary, controls
     by: dict = {}
@@ -218,13 +225,15 @@ def over_100(rows: list) -> list:
         if cur is None or (r.get("p") or -1) > (cur.get("p") or -1):
             by[r["b"]][r["a"]] = r
         if controls({"source_id": r.get("s"), "filing_type": r.get("f"), "ownership_type": r.get("ot"),
-                     "stake_percent": r.get("p"), "voting_power_pct": r.get("v")}):
+                     "stake_percent": r.get("p"), "voting_power_pct": r.get("v"), "bloc_percent": r.get("bp")}):
             controlled.setdefault(r["b"], set()).add(r["a"])
     out = []
     for issuer, owners in by.items():
         listed = list(owners.values())
-        rel = [{"owner": {"id": o["a"]},
+        rel = [{"owner": {"id": o["a"], "name": o.get("an"), "sec_cik": o.get("ac"), "member_keys": o.get("mk"),
+                          "type": "voting_group" if o.get("al") == "VotingGroup" else None},
                 "relationship": {"stake_percent": o.get("p"), "share_class": o.get("c"),
+                                 "voting_power_pct": o.get("v"), "bloc_percent": o.get("bp"),
                                  # an indirect holding beside a direct owner (item 101) and
                                  # an owner controlling another owner (item 102) are not added
                                  "direct_or_indirect": o.get("d"), "filing_type": o.get("f"),
@@ -237,7 +246,8 @@ def over_100(rows: list) -> list:
                                  "security_kind": o.get("sk"), "stake_is_upper_bound": o.get("ub"),
                                  "count_contradicts_percent": o.get("ccp")}}
                for o in listed]
-        rel = stake_views.as_read(rel, stake_views.OWNERSHIP, stake_views.is_multi_class(None, [r["relationship"] for r in rel]))
+        classes = {"share_classes": next(iter(owners.values())).get("sc")} if view == stake_views.VOTING else None
+        rel = stake_views.as_read(rel, view, stake_views.is_multi_class(classes, [r["relationship"] for r in rel]))
         listed = [{**o, "p": r["relationship"]["stake_percent"]} for o, r in zip(listed, rel)]
         among = {k: v & set(owners) for k, v in controlled.items() if k in owners}
         summary = _ownership_summary(rel, among)
@@ -307,12 +317,13 @@ def main() -> None:
     json.dump(snap, open(out, "w"), indent=1, default=str)
     print("snapshot:", out, "| entities", snap["counts"].get("Entity"), "| persons", snap["counts"].get("Person"),
           "| OWNS", snap["counts"].get("OWNS"), "| claims", snap["counts"].get("Claim"), "| runs", len(snap["runs"]))
-    # step 8 prints both checks in full: each one is a finding or a known case
-    print(f"over 100 %: {len(snap['over_100'])}")
-    for issuer, name, total, owners in snap["over_100"]:
-        print(f"  {total:7.2f}  {name}  {issuer}")
-        for oid, oname, pct, ft, stale in owners[:6]:
-            print(f"           {pct:8.3f} {ft or '-':<6} {'stale' if stale else '':<5} {oname} ({oid})")
+    # step 8 prints the checks in full: each one is a finding or a known case
+    for title, field in (("over 100 %", "over_100"), ("over 100 % of the votes", "over_100_votes")):
+        print(f"{title}: {len(snap[field])}")
+        for issuer, name, total, owners in snap[field]:
+            print(f"  {total:7.2f}  {name}  {issuer}")
+            for oid, oname, pct, ft, stale in owners[:6]:
+                print(f"           {pct:8.3f} {ft or '-':<6} {'stale' if stale else '':<5} {oname} ({oid})")
     print(f"ownership cycles: {len(snap['cycles'])}")
     names = {e[0]: e[1] for e in snap["entities"]}
     for comp in snap["cycles"]:

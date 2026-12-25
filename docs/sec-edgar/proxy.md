@@ -118,6 +118,10 @@ owner row name the columns, and every figure is read from under its header:
   not say "power": "Total Voting %" (Okta), "Voting %" (Carvana), "Percent (%) of Votes"
   (Expedia), "% of Total Vote" (QuantumScape), "Percentage of Total Votes" (First
   Citizens), findings item 384; or
+- the percent of the **one class that votes**, where the heading calls every other class
+  non-voting (`_only_voting_class`, findings item 378): News Corp's and Fox's "Voting
+  Class B Common Stock" beside "Non-Voting Class A", Prelude's "Voting Common Stock"; not
+  where a second class, or a preferred, has no such word; or
 - the **percent of class** column, but only when the company has **one** voting class.
 
 A filing that names a second class anywhere ("Class B common stock", "Class B Stock") is
@@ -466,7 +470,10 @@ read on dev (2026-11-28) had one.
 
 #### What goes on the edge
 
-- A voting-power column is `voting_power_pct`.
+- A voting-power column is `voting_power_pct`, and so is the percent of the only class
+  that votes. A holder with a 13D/G of its own gets it beside the statement's stake, a 13D
+  filing group from the row of the party that speaks for it (`13dg.md`, *What a group
+  votes*).
 - The table's **record date** ("Shares Beneficially Owned as of April 2, 2026" in the
   header, else "as of …" in the text before it) is the start, as a lower bound
   (`since_basis` first_reported) and `event_date`.

@@ -112,7 +112,7 @@ class TestEdgeValues:
         assert edge_values_from([]) == {}
 
     @pytest.mark.parametrize("field", [
-        "stake_percent", "voting_power_pct", "ownership_type", "since", "until",
+        "stake_percent", "voting_power_pct", "bloc_percent", "ownership_type", "since", "until",
         "source_id", "source_url", "source_date", "credibility_score",
     ])
     def test_carries_every_field_the_edge_needs(self, field):

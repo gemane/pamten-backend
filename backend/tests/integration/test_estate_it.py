@@ -180,7 +180,7 @@ def test_an_estate_in_a_group_is_a_company_whatever_its_type_code_says(it_db):
     # W. R. Berkley's 13D/A of 2026-07-21 types the father's estate IN
     _scrape([{"investor_name": "W. Robert Berkley, Jr.", "investor_cik": "0001236253", "is_individual": True,
               "form_type": "SCHEDULE 13D/A", "filing_type": "13D/A", "file_date": "2026-07-21", "stake_percent": None,
-              "voting_power_pct": 25.67, "ownership_type": "unknown", "source_url": URL.format("berkley"),
+              "bloc_percent": 25.67, "ownership_type": "unknown", "source_url": URL.format("berkley"),
               "group_members": [{"name": "Estate of William R. Berkley", "cik": None, "source": "xml", "type_code": "IN"},
                                 {"name": "Marjorie J. Berkley", "cik": None, "source": "xml", "type_code": "IN"}]}],
             name="W R Berkley Corp", cik="0000011544")

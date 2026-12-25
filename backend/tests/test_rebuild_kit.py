@@ -486,6 +486,37 @@ class TestOver100:
         assert snapshot.over_100(rows) == [["co", "CO", 115.0, [["x", "X", 70.0, "13D/A", False],
                                                                  ["y", "Y", 45.0, "13D/A", False]]]]
 
+    def _g(self, a, b, bloc, votes=None, keys=()):
+        """A 13D filing group's holding: a percentage of its class, no stake (findings item 378)."""
+        return {**_o(a, b, None), "bp": bloc, "v": votes, "al": "VotingGroup", "mk": list(keys), "sc": 2}
+
+    def test_the_votes_are_checked_as_the_voting_reading_adds_them(self):
+        # Pagaya: three founders, as its own table states them
+        rows = [{**_o(n, "pgy", 10.0, "Class B", "DEF 14A"), "v": v, "sc": 2} for n, v in (("a", 43.3), ("b", 42.5), ("c", 40.1))]
+        assert snapshot.over_100(rows) == []
+        assert snapshot.over_100(rows, "voting") == [["pgy", "PGY", 125.9, [["a", "A", 43.3, "DEF 14A", False],
+                                                                            ["b", "B", 42.5, "DEF 14A", False],
+                                                                            ["c", "C", 40.1, "DEF 14A", False]]]]
+
+    def test_a_groups_part_of_its_class_is_no_vote_and_its_votes_count_once(self):
+        two = [self._g("g1", "bio", 97.2, keys=["0000000001|schwartz"]), self._g("g2", "bio", 10.5, keys=["0000000001|schwartz"])]
+        assert snapshot.over_100(two, "voting") == []                             # nobody states what they vote
+        stated = [{**r, "v": 72.3} for r in two]
+        assert snapshot.over_100(stated, "voting") == []                          # 72.3 once, not 144.6
+        assert snapshot.over_100([*stated, {**_o("x", "bio", 5.0), "v": 30.0, "sc": 2}], "voting")[0][2] == 102.3
+        # with one class of shares the group's part of it is its vote, and a party of it adds nothing
+        one = [{**self._g("g", "abi", 60.0, keys=["0000000007|altria"]), "sc": 1},
+               {**_o("altria", "abi", 8.1), "bp": 59.0, "ac": "0000000007", "sc": 1}]
+        assert snapshot.over_100(one, "voting") == []
+        assert snapshot.over_100([*one, {**_o("z", "abi", 41.0), "sc": 1}], "voting")[0][2] == 101.0
+        # … with votes stated for it as well: known by the group's own list of its parties
+        assert snapshot.over_100([one[0], {**one[1], "v": 59.0}], "voting") == []
+        assert snapshot.over_100([{**one[0], "mk": []}, {**one[1], "v": 59.0}], "voting")[0][2] == 119.0
+
+    def test_a_group_that_controls_an_owner_by_its_part_of_the_class_is_looked_through(self):
+        rows = [_o("brc", "ambev", 71.9), _o("abi", "ambev", 61.73, f="EX-8.1"), {**_o("brc", "abi", None), "bp": 52.3}]
+        assert snapshot.over_100(rows) == []
+
     def test_a_company_over_100_is_listed_with_its_owners_highest_first(self):
         out = snapshot.over_100([_o("x", "sirius", 49.5), _o("y", "sirius", 40.15), _o("z", "sirius", 37.1)])
         assert out == [["sirius", "SIRIUS", 126.75, [["x", "X", 49.5, "13D/A", False],
@@ -593,6 +624,15 @@ class TestChecksDiff:
         assert "ownership cycles: 1 -> 1; gone 1, new 1" in out
         assert "- CHEVRON (sec:C) <-> Texaco (sec:T)" in out
         assert "+ self-loop SIRIUS XM (lei:S)" in out
+
+    def test_the_votes_over_100_have_a_list_of_their_own(self, capsys):
+        diff._print_checks({**self._s([], []), "over_100_votes": [["sec:T", "Texaco", 132.6, []]]},
+                           {**self._s([], []), "over_100_votes": [["sec:C", "CHEVRON", 125.9, []]]})
+        out = capsys.readouterr().out
+        assert "over 100 % of the votes: 1 -> 1; gone 1, new 1" in out
+        assert "-  132.60  Texaco" in out and "+  125.90  CHEVRON" in out
+        diff._print_checks(self._s([], []), {**self._s([], []), "over_100_votes": []})
+        assert "of the votes: - -> 0; gone 0, new 0 (no check in the previous snapshot, before item 378)" in capsys.readouterr().out
 
     def test_a_previous_snapshot_without_the_checks_lists_all_as_new(self, capsys):
         diff._print_checks({"entities": [], "persons": []}, self._s([["lei:S", "SIRIUS XM", 213.59, []]], []))

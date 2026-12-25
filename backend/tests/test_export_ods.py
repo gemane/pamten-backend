@@ -464,3 +464,24 @@ class TestCors:
         exposed = {h.lower() for h in cors.kwargs["expose_headers"]}
         assert "content-disposition" in exposed
         assert "x-result-truncated" in exposed            # the ones that were there stay
+
+
+class TestTheVotesOfAFilingGroup:
+    """Findings item 378: a 13D group states a percentage of one class; what it votes is another number."""
+    HEAD = mod.REL_COLUMNS
+
+    def _cells(self, **rel):
+        cells = mod._rel_cells(rel, {})
+        return {h: (c.value if hasattr(c, "value") else c) for h, c in zip(self.HEAD, cells)}, len(cells)
+
+    def test_the_class_percentage_and_the_votes_have_a_column_each(self):
+        row, n = self._cells(bloc_percent=54.0, voting_power_pct=93.7, views={"voting": {"pct": 93.7, "basis": "stated"}})
+        assert (row["Voting power"], row["Group's share of the class"], row["Stake"], n) == (93.7, 54.0, None, len(self.HEAD))
+
+    def test_with_one_class_the_groups_part_of_it_is_its_vote(self):
+        assert self._cells(bloc_percent=52.3, views={"voting": {"pct": 52.3, "basis": "bloc"}})[0]["Voting power"] == 52.3
+
+    def test_with_several_and_nothing_stated_the_votes_stay_empty(self):
+        assert self._cells(bloc_percent=54.0, views={"voting": {"pct": None, "basis": None}})[0]["Voting power"] is None
+        # a votes figure is not made up from a stake either
+        assert self._cells(stake_percent=9.0, views={"voting": {"pct": 9.0, "basis": "ownership"}})[0]["Voting power"] is None

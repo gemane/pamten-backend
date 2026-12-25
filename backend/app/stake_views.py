@@ -13,7 +13,13 @@ An edge states several numbers and none of them is "the" stake everywhere:
   classes and the count can be trusted;
 * `voting_power_pct` is the share of the vote — the issuer's ownership table
   states it (`sec_writer.write_table_voting_power`), a register states it (UK
-  PSC's voting-rights band), and for a member of a 13D bloc it is the bloc's.
+  PSC's voting-rights band);
+* `bloc_percent` is what a 13D filing group's statement reports, and every
+  party's repeats: a percentage of ONE share class. With one class of shares
+  it is the group's share of the votes; with several it is not — TPG's
+  founders report 54 % of the Class A stock and cast 93.7 % of the votes
+  (findings item 378; until then it stood in `voting_power_pct`, and Bio-Rad's
+  97.2 % of Class B beside 10.5 % of Class A made 115 % of the votes).
 
 * `merger_percent` is an ESTIMATE of what a holder of both companies of a
   share merger holds of the merged one, where its statement is from before
@@ -25,12 +31,12 @@ stands on and the ownership type that percentage makes:
 
     ownership  company_percent, else the merger estimate,        basis company | merger | filed
                else the filed percentage
-    voting     the stated voting power; for an issuer with ONE   basis stated | ownership
-               class the ownership percentage (one share, one
-               vote); for an issuer with several classes and
-               nothing stated: no number — the votes per share
-               of each class are not read, and nothing is
-               estimated
+    voting     the stated voting power; for an issuer with ONE   basis stated | bloc |
+               class a filing group's percentage of it, else           ownership
+               the ownership percentage (one share, one vote);
+               for an issuer with several classes and nothing
+               stated: no number — the votes per share of each
+               class are not read, and nothing is estimated
 
 `summaries(owners, …)` adds up each reading with the rules the filed sum has
 always had (`routers.search._ownership_summary`: stale holdings, an owner
@@ -42,9 +48,12 @@ unknown), and says when a reading has no total:
   denominator, and with one such holder among them there is no total
   (`multi_class`, as the filed sum says it);
 * voting: a holder without a number makes the rest partial (`unknown_owners`).
-  A bloc's figure on a member's stake-less holding is the bloc's, repeated by
-  every member: shown, never added — only the group's own holding carries it
-  into the sum.
+  A group's votes are its parties' together, so they are added once
+  (`_count_blocs_once`): a party listed with a holding of its own is counted in
+  the group's, and so is a second group with the same votes — the Bio-Rad
+  family files one statement per class, Endeavor and Silver Lake one each for
+  the same block of TKO. A bloc's figure on the holding of a party whose group
+  is not listed is shown, never added: nobody says how much of it is its own.
 
 A 13D/G's percentage is "beneficial ownership": it counts the shares the
 holder may still receive — warrants, options, convertible notes — in the count
@@ -107,9 +116,11 @@ def views(rel: dict, multi_class: bool) -> dict:
     own = company if company is not None else merger if merger is not None else filed
     own_basis = ("company" if company is not None else "merger" if merger is not None
                  else "filed" if filed is not None else None)
-    stated = _num(rel.get("voting_power_pct"))
+    stated, bloc = _num(rel.get("voting_power_pct")), _num(rel.get("bloc_percent"))
     if stated is not None:
         vote, vote_basis = stated, "stated"
+    elif bloc is not None and not multi_class:
+        vote, vote_basis = bloc, "bloc"
     elif own is not None and not multi_class:
         vote, vote_basis = own, "ownership"
     else:
@@ -183,10 +194,50 @@ def _for_sum(owner: dict, view: str, multi_class: bool, mixed: bool) -> dict:
             # denominator, named or not
             title = title or AS_FILED
     else:
-        if pct is not None and _num(rel.get("stake_percent")) is None and not _is_group(owner):
-            pct = None                    # a bloc's figure on a member's holding: the group carries it
         title = ALL_VOTES if pct is not None else title
     return {**owner, "relationship": {**rel, "stake_percent": pct, "share_class": title}}
+
+
+def _count_blocs_once(owners: list[dict]) -> None:
+    """Leave every filing group's votes once in the voting reading's sum
+    (``owners``: `_for_sum`'s copies, changed in place). A party of a listed
+    group, and a group whose votes another listed group has, get the mark the
+    sum obeys (`counted_in`, `routers.search._counted_inside` — which still
+    adds a holder whose figure is larger than the one it is part of).
+
+    Two groups have the same votes when the figure is the same and they share a
+    party — the Bio-Rad family's two statements, one per class — or when it is
+    one block by arithmetic: Endeavor's group and Silver Lake's both vote 63.9 %
+    of TKO, and twice that is more than there is.
+
+    A bloc's figure on a party's own holding, its group not listed, leaves the
+    sum: nobody says how much of it is the party's."""
+    from app.scraper.sec_writer import _member_key, _same_member
+
+    def pct(o):
+        return _num(o["relationship"].get("stake_percent"))
+
+    def inside(o, group, extent):
+        o["relationship"].update(counted_in=group["owner"].get("id"), counted_in_extent=extent)
+
+    def share_a_party(a, b):
+        return any(_same_member(x, y) for x in a["owner"].get("member_keys") or [] for y in b["owner"].get("member_keys") or [])
+
+    groups = sorted((o for o in owners if _is_group(o) and pct(o) is not None), key=lambda o: -pct(o))
+    for i, g in enumerate(groups):
+        same = next((h for h in groups[:i] if pct(h) == pct(g) and (2 * pct(g) > 100 or share_a_party(g, h))), None)
+        if same is not None:
+            inside(g, same, "same_block")
+    for o in owners:
+        if _is_group(o) or pct(o) is None:
+            continue
+        who, rel = o.get("owner") or {}, o["relationship"]
+        me = _member_key(who.get("name") or who.get("full_name") or "", who.get("sec_cik")) if groups else ""
+        group = next((g for g in groups if any(_same_member(me, k) for k in g["owner"].get("member_keys") or [])), None)
+        if group is not None:
+            inside(o, group, "full")
+        elif _num(rel.get("voting_power_pct")) is None and _num(rel.get("bloc_percent")) is not None:
+            rel["stake_percent"] = None
 
 
 def _is_group(owner: dict) -> bool:
@@ -203,7 +254,10 @@ def as_read(owners: list[dict], view: str, multi_class: bool) -> list[dict]:
     mixed = (view == OWNERSHIP
              and any((o["relationship"].get("views") or views(o["relationship"], multi_class))[OWNERSHIP]["basis"] == "company"
                      for o in owners))
-    return [_for_sum(o, view, multi_class, mixed) for o in owners]
+    read = [_for_sum(o, view, multi_class, mixed) for o in owners]
+    if view == VOTING:
+        _count_blocs_once(read)
+    return read
 
 
 def summaries(owners: list[dict], controlled: dict | None, multi_class: bool, summarise) -> dict:
