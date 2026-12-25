@@ -1,0 +1,342 @@
+"""What the parties of a joint Schedule 13D hold together (`app/scraper/sec_13d_group.py`,
+findings item 376): the total the statement states, else the largest party's row, never a
+sum — and a group that has not left while one of its parties holds. The two XML fixtures
+are real amendments with the addresses and the unused items cut."""
+import re
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from app.scraper import sec_13d_group, sec_13dg, sec_13dg_xml, sec_client, sec_filer
+from app.scraper.sec_13d_group import together, together_on_covers
+
+FIXTURES = Path(__file__).parent / "fixtures"
+HOLDINGS, GABELLI, ABI = ("13da_first_citizens_class_b_2025.xml", "13da_gabelli_tredegar_2026.xml", "13da_brc_abinbev_2026.xml")
+
+
+def _xml(name: str) -> dict:
+    return sec_13dg_xml._parse_13dg_xml((FIXTURES / name).read_text())
+
+
+def _rows(*rows) -> list[dict]:
+    return [{"percent": p, "aggregate": n} for p, n in rows]
+
+
+# ── the real statements ─────────────────────────────────────────────────────
+
+def test_the_total_a_familys_statement_states():
+    """First Citizens, Class B: six rows from 5.14 to 17.78 %, "in the aggregate … 672,184 shares … 66.87%"."""
+    x = _xml(HOLDINGS)
+    assert max(p["percent"] for p in x["persons"]) == 17.78
+    assert together(x["persons"], x["raw_text"]) == (66.87, 672184, True)
+
+
+def test_the_number_of_securities_the_schedule_relates_to_is_the_groups():
+    """Every 13D of the Gabelli family: the filer's own row is empty, the text says 20.98 % of Tredegar."""
+    x = _xml(GABELLI)
+    assert (x["persons"][0]["percent"], x["persons"][0]["aggregate"]) == (0.0, 0)
+    assert together(x["persons"], x["raw_text"]) == (20.98, 7332244, True)
+
+
+def test_the_parties_of_a_pact_all_state_the_bloc():
+    x = _xml(ABI)
+    g = together(x["persons"], x["raw_text"])
+    assert (g.percent, g.stated) == (max(p["percent"] for p in x["persons"]), False)
+
+
+# ── which figure ────────────────────────────────────────────────────────────
+
+FAMILY = _rows((5.0, 5_000_000), (3.0, 3_000_000), (2.0, 2_000_000))          # of 100,000,000 shares
+
+
+def test_without_a_stated_total_it_is_the_largest_row():
+    assert together(FAMILY, "Each of them holds what the cover says.") == (5.0, 5_000_000, False)
+    assert together(FAMILY, None) == (5.0, 5_000_000, False)
+
+
+def test_a_party_that_states_no_percentage_is_passed_over_and_none_at_all_is_nothing_read():
+    assert together(_rows((None, 1_000), (4.0, 4_000_000)), "") == (4.0, 4_000_000, False)
+    assert together(_rows((None, None), (None, 10)), "") is None
+    assert together(_rows((0.0, 0), (0.0, 0)), "").percent == 0.0
+
+
+@pytest.mark.parametrize("sentence", [
+    "In the aggregate, the Reporting Persons may be considered to beneficially own 9,000,000 shares, or approximately 9.0% of that class",
+    "Collectively, the Reporting Persons beneficially own an aggregate of 9,000,000 shares of common stock, which represents 9% of the class",
+    "The Filing Persons beneficially owned, in the aggregate, 9,000,000 shares of Common Stock, representing approximately 9.02% of it",
+    "As a group, the Reporting Persons would hold 9,000,000 shares of Common Stock, or 9.0 percent of the outstanding Common Stock",
+    "Waldo 3,000,000 3.0% Total for Group 9,000,000 9.0%",
+    "The aggregate number of Securities to which this Schedule 13D relates is 9,000,000 shares, representing 9.00% of the shares outstanding",
+    "The aggregate number of shares to which this Statement relates is 9,000,000, representing 9.0% of the class",
+])
+def test_the_wordings_that_state_a_total(sentence):
+    assert together(FAMILY, f"Item 5. {sentence}. Item 6.") == (pytest.approx(9.0, abs=0.03), 9_000_000, True)
+
+
+@pytest.mark.parametrize("sentence", [
+    # Tripadvisor: what swaps give exposure to is held by nobody here
+    "Taking into account the Subject Shares, the Reporting Persons collectively have economic exposure to an aggregate of 9,000,000 Shares, or 9.0%",
+    # HireRight: another group's parties, who file for themselves
+    "In the aggregate, the Reporting Persons and the Stone Point Reporting Persons may be deemed to beneficially own 9,000,000 shares, or 9.0%",
+    "Previously the Reporting Persons held an aggregate of 9,000,000 shares, or 9.0%",
+    "Each of the Reporting Persons of the group may be deemed to own 9,000,000 shares, or 9.0%",
+    "There are 9,000,000 shares of which 9.0% are restricted",                                                   # nobody's
+    "The Reporting Persons bought 9,000,000 shares, 9.0% of the class",                                            # not said to be all
+    "An aggregate of 9,000,000 shares, or 9.0%, were issued under the plan",                                       # said to be all, not theirs
+    "In the aggregate the Reporting Persons beneficially own 9,000,000 shares, or 11.0%",                          # another class's percentage
+    "In the aggregate the Reporting Persons beneficially own 4,000,000 shares, or 4.0%",                           # less than one of them
+    "In the aggregate the Reporting Persons beneficially own 11,000,000 shares, or 11.0%",                         # more than all of them
+    "In the aggregate the Reporting Persons beneficially own 9,000,000 shares. Another 9.0% are options",          # of the next sentence
+])
+def test_a_number_that_is_not_the_groups(sentence):
+    assert together(FAMILY, f"Item 5. {sentence}. Item 6.") == (5.0, 5_000_000, False)
+
+
+def test_a_total_below_the_largest_row_is_no_total_though_its_percentage_rounds_to_it():
+    assert together(FAMILY, "In the aggregate the Reporting Persons beneficially own 4,990,000 shares, or 5.0%.") == (5.0, 5_000_000, False)
+
+
+def test_of_two_totals_the_larger_stands_and_a_block_reported_by_all_needs_none():
+    two = "In the aggregate the Reporting Persons own 7,000,000 shares, or 7.0%. In the aggregate the Reporting Persons own 9,000,000 shares, or 9.0%"
+    assert together(FAMILY, two).shares == 9_000_000
+    assert together(_rows((5.0, 5_000_000), (5.0, 5_000_000)), two) == (5.0, 5_000_000, False)
+
+
+# ── an older schedule, off its cover pages ──────────────────────────────────
+
+def _cover(name: str, count: str, percent: str) -> str:
+    return (f"<p>1. NAME OF REPORTING PERSON {name} I.R.S. IDENTIFICATION NO.</p><p>11. AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH "
+            f"REPORTING PERSON {count}</p><p>13. PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW (11) {percent}</p>")
+
+
+def test_a_typed_schedules_parties_are_read_off_their_pages():
+    """Ridgemont on Forward Air: the L.P.'s page says 2.3 %, the LLC's, which controls it, 16.5 %."""
+    doc = _cover("Ridgemont Equity Management III, L.P.", "703,466", "2.3%") + _cover("Ridgemont Equity Management III, LLC", "5,096,414", "16.5%")
+    assert together_on_covers(doc) == (16.5, 5_096_414, False)
+    total = doc + "<p>As a group, the Reporting Persons would hold 5,600,000 shares, or 18.1% of the class.</p>"
+    assert together_on_covers(total) == (18.1, 5_600_000, True)
+
+
+def test_one_page_is_no_group():
+    assert together_on_covers(_cover("Alpha LLC", "703,466", "2.3%")) is None
+
+
+# ── through the reader of an issuer's statements ────────────────────────────
+
+def _fetch(fixture: str, name: str, cik: str, accession: str, exits=None) -> list[dict]:
+    entries = [{"index_url": "https://x.test/a.htm", "form_type": "SCHEDULE 13D/A", "file_date": "2026-08-24", "accession": accession}]
+    with patch.object(sec_client, "_get_text", return_value=(FIXTURES / fixture).read_text()), \
+         patch.object(sec_filer, "fetch_former_names", return_value=[]):
+        return sec_13dg.fetch_ownership_filings(name, cik, entries=entries, exits=exits)
+
+
+def test_a_group_whose_filer_reports_nothing_has_not_left():
+    """GAMCO Investors files with 0 shares for GAMCO Asset Management's 16.6 %: read as an exit, nobody held Tredegar."""
+    exits: list = []
+    [filing] = _fetch(GABELLI, "Tredegar Corp", "0000850429", "0000807249-26-000074", exits)
+    assert exits == [] and filing["until"] is None
+    assert (filing["group_percent"], filing["group_shares"], filing["stake_percent"] or 0) == (20.98, 7332244, 0)
+    assert len(filing["group_members"]) == 8
+
+
+def test_a_group_all_of_whose_parties_report_nothing_has():
+    raw = (FIXTURES / GABELLI).read_text()
+    gone = re.sub(r"<(percentOfClass|aggregateAmountOwned|sole\w+Power|shared\w+Power)>[^<]*<", r"<\1>0<", raw)
+    entries = [{"index_url": "https://x.test/a.htm", "form_type": "SCHEDULE 13D/A", "file_date": "2026-08-24", "accession": "0000807249-26-000074"}]
+    exits: list = []
+    with patch.object(sec_client, "_get_text", return_value=gone), patch.object(sec_filer, "fetch_former_names", return_value=[]):
+        assert sec_13dg.fetch_ownership_filings("Tredegar Corp", "0000850429", entries=entries, exits=exits) == []
+    assert exits
+
+
+def _typed(doc: str, filer: str, members=("GAMCO Asset Management Inc.",)):
+    """A schedule from before December 2024 through the reader of covers; the co-filers from the submission header."""
+    inv = {"primary_url": "https://x.test/sc13da.htm", "investor_name": filer, "form_type": "SC 13D/A", "file_date": "2024-09-10",
+           "accession": "0000807249-24-000115"}
+    asked: list = []
+    head = "<p>SCHEDULE 13D</p><p>Dril-Quip, Inc.</p><p>(Name of Issuer)</p>"
+    with patch.object(sec_client, "_get_text", return_value=head + doc), \
+         patch.object(sec_13dg_xml, "_sgml_group_members", side_effect=lambda cik, acc: asked.append(acc) or [{"name": m, "cik": None} for m in members]):
+        return sec_13dg._read_cover(inv, "Dril-Quip, Inc.", "0001042893", ["Dril-Quip, Inc."]), asked
+
+
+# Black Rock Coffee Bar: the 13D/A of 2026-05-19 has four of five parties at zero, Demi I. Winters
+# at 14.8 %; her own of 2026-11-17 reports none since 2026-11-02
+LAST_PARTY, HER_EXIT = "13da_black_rock_coffee_last_party_2026.xml", "13da_black_rock_coffee_winters_exit_2026.xml"
+
+
+def _coffee(exit_day="2026-11-17", exit_xml=None, group_xml=None, together=True, **more) -> list[dict]:
+    """The two statements in one call; without ``together`` the exit reaches the group's by `left_before`."""
+    docs = {"0001493152-26-052824": exit_xml or (FIXTURES / HER_EXIT).read_text(),
+            "0001493152-26-024349": group_xml or (FIXTURES / LAST_PARTY).read_text()}
+    entry = {a: {"index_url": f"https://x.test/{a}-index.htm", "form_type": "SCHEDULE 13D/A", "file_date": d, "accession": a}
+             for a, d in (("0001493152-26-052824", exit_day), ("0001493152-26-024349", "2026-05-19"))}
+    hers, theirs = entry.values()
+
+    def text(url, *a, **k):
+        return next(t for acc, t in docs.items() if acc.replace("-", "") in url or acc in url)
+
+    def read(entries, **k):
+        return sec_13dg.fetch_ownership_filings("Black Rock Coffee Bar, Inc.", "0002068577", entries=entries, **k)
+    with patch.object(sec_client, "_get_text", side_effect=text), patch.object(sec_filer, "fetch_former_names", return_value=[]), \
+         patch.object(sec_13dg, "_issuer_counts", return_value=None), patch.object(sec_13dg, "_rights_changes", return_value=None):
+        if together:
+            return read(sorted((hers, theirs), key=lambda e: e["file_date"], reverse=True))
+        left: list = []
+        assert read([hers], left=left) == []
+        return read([theirs], left_before=left)
+
+
+def test_a_group_ends_when_the_last_of_its_parties_leaves_on_her_own():
+    [group] = _coffee()
+    assert (group["group_percent"], group["until"]) == (14.8, "2026-11-02")
+    [group] = _coffee(together=False)                # the exit read by the table pass's other call
+    assert group["until"] == "2026-11-02"
+
+
+def test_a_group_stays_while_another_party_holds_or_the_exit_is_not_its_own():
+    raw = (FIXTURES / LAST_PARTY).read_text()
+    zero = re.search(r"<percentOfClass>0(?:\.0+)?</percentOfClass>", raw).group(0)
+    [group] = _coffee(group_xml=raw.replace(zero, "<percentOfClass>6.1</percentOfClass>", 1))
+    assert group["until"] is None                    # Viking Cake BR, LLC still holds 6.1 %
+    assert [g["until"] for g in _coffee(exit_day="2026-03-06") if g["group_percent"]] == [None]      # filed before the group's
+    hers = (FIXTURES / HER_EXIT).read_text()
+    assert [g["until"] for g in _coffee(exit_xml=hers.replace("Class A Common Stock", "Class B Common Stock"))] == [None]
+    assert [g["until"] for g in _coffee(exit_xml=hers.replace("Demi I. Winters", "Dana J. Summers"))] == [None]
+
+
+def test_the_day_is_the_last_partys():
+    from app.scraper.sec_13dg import _all_left_since, _Exit
+    group = {"file_date": "2026-01-10", "xml": {"persons": [
+        {"name": "Alpha Fund, L.P.", "aggregate": 100, "percent": 6.0}, {"name": "Jane B. Roe", "aggregate": 50, "percent": 3.0},
+        {"name": "Alpha GP LLC", "aggregate": 0, "percent": 0.0}]}}
+    st = type("St", (), {"share_class": "Common Stock"})()
+    fund = _Exit(day="2026-03-01", filed="2026-03-05", share_class="Common Stock", names=("ALPHA FUND LP",))
+    jane = _Exit(day="2026-06-01", filed="2026-06-02", share_class=None, names=("Jane B. Roe",))
+    again = _Exit(day="2026-09-01", filed="2026-09-02", share_class=None, names=("Jane B. Roe",))
+    assert _all_left_since(group, st, [again, jane, fund]) == "2026-06-01"        # a repeated exit is no later end
+    assert _all_left_since(group, st, [fund]) is None
+    before = _Exit(day="2026-01-02", filed="2026-01-08", share_class=None, names=("Alpha Fund, L.P.",))
+    assert _all_left_since(group, st, [jane, before]) is None                     # it holds again by this statement
+    assert _all_left_since({**group, "xml": None}, st, [fund, jane]) is None      # a typed cover gives the filer's row alone
+
+
+def test_the_group_history_reads_it_as_a_statement_and_not_as_an_exit():
+    """`read_group_statements`, for the parties a group had: Viking Cake files with 0 beside Demi I. Winters' 14.8 %."""
+    entry = {"index_url": "https://x.test/a-index.htm", "form_type": "SCHEDULE 13D/A", "file_date": "2026-05-19", "accession": "0001493152-26-024349"}
+    raw, exits = (FIXTURES / LAST_PARTY).read_text(), []
+
+    def read(xml):
+        exits.clear()
+        with patch.object(sec_client, "_get_text", return_value=xml), patch.object(sec_filer, "fetch_former_names", return_value=[]):
+            return sec_13dg.read_group_statements("Black Rock Coffee Bar, Inc.", "0002068577", [entry], exits=exits)
+    [statement] = read(raw)
+    assert (statement["group_percent"], len(statement["group_members"]), exits) == (14.8, 4, [])
+    gone = re.sub(r"<(percentOfClass|aggregateAmountOwned|sole\w+Power|shared\w+Power)>[^<]*<", r"<\1>0<", raw)
+    assert read(gone) == [] and len(exits) == 1
+
+
+def test_an_older_statement_whose_filer_reports_nothing_is_the_groups():
+    """GAMCO's typed 13D/A on Dril-Quip: its own page 0, GAMCO Asset Management's 3.1 %, "relates is 2,893,596 shares … 4.34%"."""
+    doc = (_cover("GAMCO Investors, Inc. et al", "0", "0.00%") + _cover("GAMCO Asset Management Inc.", "2,066,666", "3.10%")
+           + _cover("Gabelli Funds LLC", "900,000", "1.35%")
+           + "<p>The aggregate number of Securities to which this Schedule 13D relates is 2,893,596 shares, representing 4.34% of the shares outstanding.</p>")
+    st, asked = _typed(doc, "GAMCO INVESTORS, INC. ET AL")
+    assert st.holds() and st.together == (4.34, 2893596, True)
+    assert [m["name"] for m in st.group_members] == ["GAMCO Asset Management Inc."] and asked     # its parties are read, as for a bloc
+
+
+def test_an_older_statement_of_a_filer_with_its_own_stake_stays_that_filers():
+    """A party that can dispose of what it reports: its holding is its own, no group is made of it (as before)."""
+    st, asked = _typed(_cover("GAMCO Investors, Inc. et al", "2,066,666", "3.10%") + _cover("Gabelli Funds LLC", "900,000", "1.35%"),
+                       "GAMCO INVESTORS, INC. ET AL")
+    assert st.holds() and st.together.percent == 3.1
+    assert bool(asked) is bool(st.voting)
+
+
+def test_a_last_report_of_a_group_is_judged_by_what_its_parties_hold():
+    """Item 5's box is one for all: ticked by a filer at 2 %, whose group holds 16 %, it is no last report (item 306)."""
+    inv = {"investor_name": "Alpha LP", "investor_cik": "0000000001", "form_type": "SCHEDULE 13D/A", "file_date": "2026-08-24"}
+    st = sec_13dg._Statement(pct=2.0, reported=2.0, final="2026-08-01", together=sec_13d_group.Together(16.0, 1, False))
+    assert sec_13dg._holding(inv, st, None, None, None)["final_report"] is None
+    st.together = sec_13d_group.Together(4.0, 1, False)
+    assert sec_13dg._holding(inv, st, None, None, None)["final_report"] == "2026-08-01"
+
+
+def test_the_filers_own_figures_stay_beside_the_groups():
+    [filing] = _fetch(HOLDINGS, "First Citizens BancShares, Inc.", "0000798941", "0001193125-25-329053")
+    assert (filing["group_percent"], filing["group_shares"]) == (66.87, 672184)
+    assert (filing["bloc_percent"] or filing["stake_percent"]) == pytest.approx(16.08, abs=0.01)
+
+
+def test_a_statement_filed_alone_has_no_group_figure():
+    x = _xml(HOLDINGS)
+    x["persons"] = x["persons"][:1]
+    inv = {"xml": x, "person": x["persons"][0], "investor_name": "Frank B. Holding, Jr."}
+    st = sec_13dg._read_structured(inv, "First Citizens BancShares, Inc.", "0000798941", ["First Citizens BancShares, Inc."])
+    assert st.together is None and st.holds()
+    assert sec_13d_group.together(x["persons"], "").percent == 16.08
+
+
+# ── divided again by the class's newest total ───────────────────────────────
+
+def _filing(name, day, percent, shares, group=None, **more) -> dict:
+    """A holder as `fetch_ownership_filings` has it before the recalculation; the total worked back from its numbers."""
+    return {"investor_name": name, "investor_cik": f"{abs(hash(name)) % 10**9:010d}", "form_type": "SCHEDULE 13D/A", "file_date": day,
+            "event_date": day, "share_class": "Common Stock", "stake_percent": percent, "shares": shares, "until": None,
+            "shares_outstanding": round(shares / percent * 100) if shares and percent else None, "total_stated": False,
+            "own_conversion": False, "unissued_shares": False, "unissued_count": None, "held_shares": None, "bloc_percent": None,
+            "group_percent": group[0] if group else None, "group_shares": group[1] if group else None, **more}
+
+
+def _divided(filing: dict, total: int, day: str = "2026-11-10") -> tuple:
+    """(the filer's percentage, the group's) once a newer statement writes the class's ``total``."""
+    newest = _filing("The Vanguard Group", day, 10.0, total // 10, shares_outstanding=total, total_stated=True)
+    sec_13dg._restate_against_newest_denominator([filing, newest])
+    return filing["stake_percent"], filing["group_percent"]
+
+
+def test_the_groups_figure_moves_with_the_filers():
+    """Amtech Systems: Piton Capital files, 600,000 shares, 4.1 %; Robert Averick, who runs it, 2,986,341, 20.6 %."""
+    assert _divided(_filing("Piton Capital Partners LLC", "2026-06-01", 4.1, 600_000, (20.6, 2_986_341)), 17_508_024) \
+        == (pytest.approx(3.427, abs=0.001), pytest.approx(17.057, abs=0.001))
+
+
+def test_shares_still_to_be_issued_stay_in_the_groups_total():
+    """QXO: both rows count the company's 219,000,000 warrant and preferred shares — the same total, 27.5 % and not 32.6."""
+    qxo = _filing("Jacobs Private Equity II, LLC", "2026-04-18", 35.7, 394_218_132, (35.9, 395_600_215),
+                  unissued_shares=True, unissued_count=219_000_000)
+    own, group = _divided(qxo, 1_215_178_000)
+    assert (own, group) == (pytest.approx(27.487, abs=0.01), pytest.approx(27.584, abs=0.01))
+
+
+def test_a_group_whose_filer_reports_nothing_is_divided_on_its_own_numbers():
+    assert _divided(_filing("GAMCO Investors, Inc.", "2026-08-21", 0.0, 0, (20.98, 7_332_244)), 36_000_000) \
+        == (0.0, pytest.approx(20.367, abs=0.001))
+
+
+@pytest.mark.parametrize("filing,group", [
+    # the party counts units only it can exchange: 20,000,000 of 119.8 M, where the filer divides by 100 M
+    (_filing("Alpha LP", "2026-05-13", 1.2, 1_200_000, (16.7, 20_000_000)), 16.7),
+    # shares still to be issued, nobody knows how many
+    (_filing("Alpha LP", "2026-05-13", 5.0, 5_000_000, (9.0, 9_000_000), unissued_shares=True), 9.0),
+    # it has ended
+    (_filing("Alpha LP", "2026-05-13", 5.0, 5_000_000, (9.0, 9_000_000), until="2026-10-01"), 9.0),
+])
+def test_a_groups_figure_that_stays_as_filed(filing, group):
+    assert _divided(filing, 125_000_000)[1] == group
+
+
+def test_a_pacts_bloc_stays_as_its_parties_state_it():
+    """AB InBev: nine parties, each with the bloc's 52.3 %; the group does not read another figure than its members."""
+    abi = _filing("BRC S.a R.L.", "2026-05-13", None, None, (52.3, 1_033_081_237), bloc_percent=52.3)
+    assert _divided(abi, 2_100_000_000)[1] == 52.3
+
+
+def test_a_total_the_statement_writes_is_the_groups_too():
+    """… and a figure that is not its count of that total is no share of it: left as filed, as a holder's is."""
+    kw = {"shares_outstanding": 100_000_000, "total_stated": True}
+    assert _divided(_filing("Alpha LP", "2026-05-13", 5.0, 5_000_000, (9.0, 9_000_000), **kw), 125_000_000) == (4.0, 7.2)
+    assert _divided(_filing("Alpha LP", "2026-05-13", 5.0, 5_000_000, (12.0, 9_000_000), **kw), 125_000_000) == (4.0, 12.0)
+    assert _divided(_filing("Alpha LP", "2026-05-13", 0.0, 0, (12.0, 9_000_000), **kw), 125_000_000) == (0.0, 12.0)

@@ -1,0 +1,304 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13D" xmlns:com="http://www.sec.gov/edgar/common">
+<schemaVersion>X0202</schemaVersion>
+<headerData>
+<submissionType>SCHEDULE 13D/A</submissionType>
+<previousAccessionNumber>0000807249-07-000385</previousAccessionNumber>
+<filerInfo>
+<filer>
+<filerCredentials>
+<cik>0000807249</cik>
+<ccc>XXXXXXXX</ccc>
+</filerCredentials>
+</filer>
+<liveTestFlag>LIVE</liveTestFlag>
+</filerInfo>
+</headerData>
+<formData>
+<coverPageHeader>
+<amendmentNo>34</amendmentNo>
+<securitiesClassTitle>Common Stock</securitiesClassTitle>
+<dateOfEvent>08/21/2026</dateOfEvent>
+<previouslyFiledFlag>false</previouslyFiledFlag>
+<issuerInfo>
+<issuerCIK>0000850429</issuerCIK>
+<issuerCusips>
+<issuerCusipNumber>894650100</issuerCusipNumber>
+</issuerCusips>
+<issuerName>TREDEGAR CORP</issuerName>
+<address>
+<com:street1>-</com:street1>
+<com:street2>-</com:street2>
+<com:city>RICHMOND</com:city>
+<com:stateOrCountry>VA</com:stateOrCountry>
+<com:zipCode>23225</com:zipCode>
+</address>
+</issuerInfo>
+<authorizedPersons>
+<notificationInfo>
+<personName>DAVID GOLDMAN</personName>
+<personPhoneNum>-</personPhoneNum>
+<personAddress>
+<com:street1>-</com:street1>
+<com:city>GREENWICH</com:city>
+<com:stateOrCountry>CT</com:stateOrCountry>
+<com:zipCode>06830</com:zipCode>
+</personAddress>
+</notificationInfo>
+</authorizedPersons>
+</coverPageHeader>
+<reportingPersons>
+<reportingPersonInfo>
+<reportingPersonCIK>0000807249</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>GAMCO INVESTORS, INC. ET AL</reportingPersonName>
+<fundType>WC</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>DE</citizenshipOrOrganization>
+<soleVotingPower>0.00</soleVotingPower>
+<sharedVotingPower>0.00</sharedVotingPower>
+<soleDispositivePower>0.00</soleDispositivePower>
+<sharedDispositivePower>0.00</sharedDispositivePower>
+<aggregateAmountOwned>0.00</aggregateAmountOwned>
+<isAggregateExcludeShares>Y</isAggregateExcludeShares>
+<percentOfClass>0.0</percentOfClass>
+<typeOfReportingPerson>CO</typeOfReportingPerson>
+<typeOfReportingPerson>HC</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonCIK>0001081407</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>GABELLI FUNDS LLC</reportingPersonName>
+<fundType>OO</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>NY</citizenshipOrOrganization>
+<soleVotingPower>1232000.00</soleVotingPower>
+<sharedVotingPower>0.00</sharedVotingPower>
+<soleDispositivePower>1232000.00</soleDispositivePower>
+<sharedDispositivePower>0.00</sharedDispositivePower>
+<aggregateAmountOwned>1232000.00</aggregateAmountOwned>
+<isAggregateExcludeShares>N</isAggregateExcludeShares>
+<percentOfClass>3.5</percentOfClass>
+<typeOfReportingPerson>CO</typeOfReportingPerson>
+<typeOfReportingPerson>IA</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonCIK>0001460612</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>GAMCO Asset Management Inc.</reportingPersonName>
+<fundType>OO</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>NY</citizenshipOrOrganization>
+<soleVotingPower>5409444.00</soleVotingPower>
+<sharedVotingPower>0.00</sharedVotingPower>
+<soleDispositivePower>5793944.00</soleDispositivePower>
+<sharedDispositivePower>0.00</sharedDispositivePower>
+<aggregateAmountOwned>5793944.00</aggregateAmountOwned>
+<isAggregateExcludeShares>N</isAggregateExcludeShares>
+<percentOfClass>16.6</percentOfClass>
+<typeOfReportingPerson>CO</typeOfReportingPerson>
+<typeOfReportingPerson>IA</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonNoCIK>Y</reportingPersonNoCIK>
+<reportingPersonName>GABELLI FOUNDATION, INC.</reportingPersonName>
+<fundType>WC</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>NV</citizenshipOrOrganization>
+<soleVotingPower>185000.00</soleVotingPower>
+<sharedVotingPower>0.00</sharedVotingPower>
+<soleDispositivePower>185000.00</soleDispositivePower>
+<sharedDispositivePower>0.00</sharedDispositivePower>
+<aggregateAmountOwned>185000.00</aggregateAmountOwned>
+<isAggregateExcludeShares>N</isAggregateExcludeShares>
+<percentOfClass>0.5</percentOfClass>
+<typeOfReportingPerson>OO</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonNoCIK>Y</reportingPersonNoCIK>
+<reportingPersonName>MJG ASSOCIATES, INC.</reportingPersonName>
+<fundType>OO</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>CT</citizenshipOrOrganization>
+<soleVotingPower>4300.00</soleVotingPower>
+<sharedVotingPower>0.00</sharedVotingPower>
+<soleDispositivePower>4300.00</soleDispositivePower>
+<sharedDispositivePower>0.00</sharedDispositivePower>
+<aggregateAmountOwned>4300.00</aggregateAmountOwned>
+<isAggregateExcludeShares>N</isAggregateExcludeShares>
+<percentOfClass>0.0</percentOfClass>
+<typeOfReportingPerson>CO</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonCIK>0002086025</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>Teton Advisors, LLC</reportingPersonName>
+<fundType>OO</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>WY</citizenshipOrOrganization>
+<soleVotingPower>113000.00</soleVotingPower>
+<sharedVotingPower>0.00</sharedVotingPower>
+<soleDispositivePower>113000.00</soleDispositivePower>
+<sharedDispositivePower>0.00</sharedDispositivePower>
+<aggregateAmountOwned>113000.00</aggregateAmountOwned>
+<isAggregateExcludeShares>N</isAggregateExcludeShares>
+<percentOfClass>0.3</percentOfClass>
+<typeOfReportingPerson>CO</typeOfReportingPerson>
+<typeOfReportingPerson>IA</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonCIK>0001238894</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>GGCP, INC.</reportingPersonName>
+<fundType>WC</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>WY</citizenshipOrOrganization>
+<soleVotingPower>0.00</soleVotingPower>
+<sharedVotingPower>0.00</sharedVotingPower>
+<soleDispositivePower>0.00</soleDispositivePower>
+<sharedDispositivePower>0.00</sharedDispositivePower>
+<aggregateAmountOwned>0.00</aggregateAmountOwned>
+<isAggregateExcludeShares>Y</isAggregateExcludeShares>
+<percentOfClass>0.0</percentOfClass>
+<typeOfReportingPerson>CO</typeOfReportingPerson>
+<typeOfReportingPerson>HC</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonCIK>0001642122</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>Associated Capital Group, Inc.</reportingPersonName>
+<fundType>WC</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>DE</citizenshipOrOrganization>
+<soleVotingPower>4000.00</soleVotingPower>
+<sharedVotingPower>0.00</sharedVotingPower>
+<soleDispositivePower>4000.00</soleDispositivePower>
+<sharedDispositivePower>0.00</sharedDispositivePower>
+<aggregateAmountOwned>4000.00</aggregateAmountOwned>
+<isAggregateExcludeShares>Y</isAggregateExcludeShares>
+<percentOfClass>0.0</percentOfClass>
+<typeOfReportingPerson>CO</typeOfReportingPerson>
+<typeOfReportingPerson>HC</typeOfReportingPerson>
+</reportingPersonInfo>
+<reportingPersonInfo>
+<reportingPersonCIK>0001185533</reportingPersonCIK>
+<reportingPersonNoCIK>N</reportingPersonNoCIK>
+<reportingPersonName>GABELLI MARIO J</reportingPersonName>
+<fundType>PF</fundType>
+<legalProceedings>N</legalProceedings>
+<citizenshipOrOrganization>X1</citizenshipOrOrganization>
+<soleVotingPower>0.00</soleVotingPower>
+<sharedVotingPower>0.00</sharedVotingPower>
+<soleDispositivePower>0.00</soleDispositivePower>
+<sharedDispositivePower>0.00</sharedDispositivePower>
+<aggregateAmountOwned>0.00</aggregateAmountOwned>
+<isAggregateExcludeShares>Y</isAggregateExcludeShares>
+<percentOfClass>0.0</percentOfClass>
+<typeOfReportingPerson>IN</typeOfReportingPerson>
+</reportingPersonInfo>
+</reportingPersons>
+<items1To7>
+<item1>
+<securityTitle>Common Stock</securityTitle>
+<issuerName>TREDEGAR CORP</issuerName>
+<issuerPrincipalAddress>
+<com:street1>-</com:street1>
+<com:street2>-</com:street2>
+<com:city>RICHMOND</com:city>
+<com:stateOrCountry>VA</com:stateOrCountry>
+<com:zipCode>23225</com:zipCode>
+</issuerPrincipalAddress>
+</item1>
+<item2></item2>
+<item4></item4>
+<item5>
+<percentageOfClassSecurities>The aggregate number of Securities to which this Schedule 13D relates is 7,332,244 shares, representing 20.98% of the 34,944,164 shares outstanding as reported in the Issuer's most recently filed Form 10-Q for the quarterly period ended June 30, 2026. The Reporting Persons beneficially own those Securities as follows: GAMCO 5,793,944 shares 16.58%, Gabelli Funds 1,232,000 shares 3.53%, AC 4,000 shares 0.01%, Foundation 185,000 shares 0.53%, MJG Associates 4,300 shares 0.01%, and Teton Advisors 113,000 shares 0.32%.</percentageOfClassSecurities>
+<numberOfShares>Each of the Reporting Persons and Covered Persons has the sole power to vote or direct the vote and sole power to dispose or to direct the disposition of the Securities reported for it, either for its own benefit or for the benefit of its investment clients or its partners, as the case may be, except that (i) GAMCO does not have authority to vote 384,500 of the reported shares, (ii) Gabelli Funds has sole dispositive and voting power with respect to the shares of the Issuer held by the Funds so long as the aggregate voting interest of all joint filers does not exceed 25% of their total voting interest in the Issuer and, in that event, the Proxy Voting Committee of each Fund shall respectively vote that Funds shares, (iii) at any time, the Proxy Voting Committee of each such Fund may take and exercise in its sole discretion the entire voting power with respect to the shares held by such fund under special  circumstances such as regulatory considerations, and (iv) the power of Mario Gabelli, AC, GBL, and GGCP is indirect with respect to Securities beneficially owned directly by other Reporting Persons.</numberOfShares>
+<transactionDesc>Information with respect to all transactions in the Securities which were effected during the past sixty days or since the most recent filing on Schedule 13D, whichever is less, by each of the Reporting Persons and Covered Persons is set forth below:
+
+		DATE	SHARES PURCHASED	PRICE
+			/SOLD
+
+GAMCO ASSET MANAGEMENT INC.
+		8/21/2026	-5,000	7.8714
+		8/11/2026	-1,000	8.2307
+</transactionDesc>
+<listOfShareholders>The investment advisory clients of, or partnerships managed by, GAMCO, Gabelli Funds, Teton Advisors and MJG Associates have the sole right to receive and, subject to the notice, withdrawal and/or termination provisions of such advisory contracts and partnership arrangements, the sole power to direct the receipt of dividends from, and the proceeds of sale of, any of the Securities beneficially owned by such Reporting Persons on behalf of such clients or partnerships.  Except as noted, no such client or partnership has an interest by virtue of such relationship that relates to more than 5% of the Securities.</listOfShareholders>
+<date5PercentOwnership>Not applicable. </date5PercentOwnership>
+</item5>
+</items1To7>
+<signatureInfo>
+<signaturePerson>
+<signatureReportingPerson>GAMCO INVESTORS, INC. ET AL</signatureReportingPerson>
+<signatureDetails>
+<signature>DAVID GOLDMAN</signature>
+<title>CHIEF LEGAL OFFICER</title>
+<date>08/24/2026</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>GABELLI FUNDS LLC</signatureReportingPerson>
+<signatureDetails>
+<signature>DAVID GOLDMAN</signature>
+<title>GENERAL COUNSEL</title>
+<date>08/24/2026</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>GAMCO Asset Management Inc.</signatureReportingPerson>
+<signatureDetails>
+<signature>DOUGLAS R. JAMIEON</signature>
+<title>PRESIDENT</title>
+<date>08/24/2026</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>GABELLI FOUNDATION, INC.</signatureReportingPerson>
+<signatureDetails>
+<signature>DAVID GOLDMAN</signature>
+<title>ATTORNEY-IN-FACT</title>
+<date>08/24/2026</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>MJG ASSOCIATES, INC.</signatureReportingPerson>
+<signatureDetails>
+<signature>DAVID GOLDMAN</signature>
+<title>ATTORNEY-IN-FACT</title>
+<date>08/24/2026</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>Teton Advisors, LLC</signatureReportingPerson>
+<signatureDetails>
+<signature>DAVID GOLDMAN</signature>
+<title>COUNSEL</title>
+<date>08/24/2026</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>GGCP, INC.</signatureReportingPerson>
+<signatureDetails>
+<signature>DAVID GOLDMAN</signature>
+<title>ATTORNEY-IN-FACT</title>
+<date>08/24/2026</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>Associated Capital Group, Inc.</signatureReportingPerson>
+<signatureDetails>
+<signature>DAVID GOLDMAN</signature>
+<title>GENERAL COUNSEL</title>
+<date>08/24/2026</date>
+</signatureDetails>
+</signaturePerson>
+<signaturePerson>
+<signatureReportingPerson>GABELLI MARIO J</signatureReportingPerson>
+<signatureDetails>
+<signature>DAVID GOLDMAN</signature>
+<title>ATTORNEY-IN-FACT</title>
+<date>08/24/2026</date>
+</signatureDetails>
+</signaturePerson>
+</signatureInfo>
+</formData>
+</edgarSubmission>

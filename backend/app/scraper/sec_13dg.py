@@ -21,7 +21,7 @@ from app.share_class import same_security_words, without_par_value
 from app.scraper.edge_schema import PASSED_TO_ESTATE, READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix
 from app.scraper.names import without_titles
-from app.scraper import company_share, security_kind, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_last_report, sec_lookup, sec_names, sec_shares
+from app.scraper import company_share, security_kind, sec_13d_group, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_last_report, sec_lookup, sec_names, sec_shares
 
 log = logging.getLogger(__name__)
 
@@ -208,6 +208,8 @@ class _Statement:
     #: the statement writes the total its percent is of (not worked back from count and percent)
     total_stated: bool = False
     voting_shares: int | None = None
+    #: what the parties of a joint 13D hold together (`sec_13d_group`, findings item 376)
+    together: sec_13d_group.Together | None = None
     event_date: str | None = None
     final: str | bool | None = None  # the filer's last report (Item 5), findings item 35
     group_members: list[dict] = field(default_factory=list)
@@ -227,6 +229,11 @@ class _Statement:
     voting_pact: bool = False  # co-filers who vote each other's shares (item 103)
     #: the filing days of the statements a 13D amendment says it continues (item 335)
     continues: list[str] = field(default_factory=list)
+
+    def holds(self) -> bool:
+        """Whether the statement reports a position: the filer's own, the bloc
+        it votes in, or that of another party of its group (findings item 376)."""
+        return bool(self.pct or self.voting or (self.together and self.together.percent))
 
 
 def _filer_of(raw: dict, company_cik: str) -> dict | None:
@@ -357,6 +364,7 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
     st.total_stated = sec_13dg_text.states_total_of(xml.get("comment_text"), person.get("aggregate"),
                                                        person.get("percent"))
     st.voting_shares = sec_13dg_xml._shares_voted(person.get("aggregate"), st.voting)
+    st.together = None if alone else sec_13d_group.together(xml.get("persons") or [], xml.get("raw_text"))
     st.is_individual = sec_13dg_text._individual_by_code(person.get("type_code"))
     st.group_members = [{"name": sec_13dg_text.shown_member_name(_member_name(o), o.get("type_code")),
                          "cik": o["cik"], "source": "xml",
@@ -424,7 +432,8 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         st.total_stated = bool(st.shares_total)
         st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)
         st.co_filers = sec_13dg_text._co_filers_from_covers(text, inv["investor_name"], inv["form_type"])
-        if st.voting and inv.get("accession"):
+        st.together = sec_13d_group.together_on_covers(text) if bloc else None
+        if (st.voting or (not st.pct and st.holds())) and inv.get("accession"):
             # A bloc without an XML membership list: the SGML header
             # names the co-filers. Only fetched for the few filings that
             # actually report one — 3 of AB InBev's 40, not all 40.
@@ -611,6 +620,28 @@ def _ended_elsewhere(inv: dict, share_class: str | None, left_before: list | Non
     return min(days, default=None)
 
 
+def _all_left_since(inv: dict, st: "_Statement", gone: list) -> str | None:
+    """The day a joint 13D's group ended by exits its parties filed for
+    themselves: every party that held shares by this statement has reported
+    none since, and the last of them that day. None while one still holds.
+
+    The 13D/A on Black Rock Coffee Bar of 2026-05-19 has four of Viking Cake's
+    five parties at zero and Demi I. Winters at 14.8 %; on 2026-11-02 she
+    reported none, in a statement of her own. The group's filer had left in
+    May, so nothing newer of its own ends it (findings item 376)."""
+    persons = (inv.get("xml") or {}).get("persons") or []
+    filed, mine, days = str(inv["file_date"])[:10], _class_key(st.share_class), []
+    for p in persons:
+        if not p.get("name") or not (p.get("aggregate") or p.get("percent")):
+            continue
+        left = [e.day for e in gone if e.filed > filed and sec_13dg_text._named_in(p["name"], list(e.names))
+                and not (mine and _class_key(e.share_class) and _class_key(e.share_class) != mine)]
+        if not left:
+            return None
+        days.append(min(left))
+    return max(days, default=None)
+
+
 def _another_schedule(exit_: _Exit, share_class: str | None, file_date) -> bool:
     """Whether an exit and a statement of the same filer are two schedules
     side by side, not one position that ended: filed the same day, each
@@ -670,6 +701,12 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         # votes (findings item 378). None for a lone filer, whose stake
         # already is its whole position.
         "bloc_percent":     st.voting,
+        # What the parties of a joint 13D hold together, for the group's own
+        # holding: the total the statement states, else the largest party's
+        # row (`sec_13d_group`, findings item 376) — `bloc_percent` is the
+        # filer's row, one party's.
+        "group_percent":    st.together.percent if st.together else None,
+        "group_shares":     st.together.shares if st.together else None,
         "ownership_type":   derive_ownership_type(st.pct, inv["form_type"]),
         # The security this percentage is a percentage OF.
         "share_class":      st.share_class,
@@ -700,9 +737,11 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         "took_over":        None,
         # The filer's last report — Item 5 ticked, "5 percent or less": the
         # holding stays, dimmed from this day, never closed (findings item 35)
-        # — unless this holder's own cover states more than 5 % (item 306)
+        # — unless the holder's own cover states more than 5 % (item 306), or
+        # the parties of the group together do (item 376)
         "final_report":     sec_13dg_text._final_since(st.final, st.event_date, inv["file_date"],
-                                                       st.reported if st.reported is not None else st.pct),
+                                                       st.together.percent if st.together
+                                                       else st.reported if st.reported is not None else st.pct),
         # Provenance: the filing index page (readable), with the primary doc
         # as a fallback. file_date is the filing's date.
         "source_url":       inv.get("index_url") or inv.get("primary_url"),
@@ -886,7 +925,7 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
                                   "event_date": inv.get("set_aside_event_date")})
             continue
 
-        if st.reported is None and st.pct is None and not st.voting:
+        if st.reported is None and st.pct is None and not st.holds():
             # Nothing READ — not "nothing held". This used to count as an exit
             # and closed a live holding whenever a cover defeated the parser.
             # The investor is not marked seen, so its older, readable filing
@@ -897,11 +936,12 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
                 set_aside.append({"why": SET_ASIDE_UNREAD, "event_date": st.event_date})
             continue
 
-        if not st.pct and not st.voting:
+        if not st.holds():
             # Nothing held and no bloc voted: an exit, not a holding. `voting`
             # is what separates this from a group member who can dispose of
             # nothing alone — BRC reports a null stake beside a real 52.3% bloc
-            # and must stay. The CIK is deliberately NOT marked seen, so this
+            # and must stay; and a group has not left while a party of it holds,
+            # whoever files (findings item 376). The CIK is deliberately NOT marked seen, so this
             # investor's older, non-zero filing is still read and emitted below,
             # closed with this date — which is what builds the timeline.
             #
@@ -960,6 +1000,8 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
                           if sec_13dg_text._named_in(inv["investor_name"], n)), None)
         if until is None:
             until = _ended_elsewhere(inv, st.share_class, left_before)
+        if until is None and st.together:
+            until = _all_left_since(inv, st, [e for read in closed_since.values() for e in read] + list(left_before or []))
         log.info(
             "SEC EDGAR: investor %r (CIK=%s) stake=%s is_individual=%s",
             inv["investor_name"], inv["investor_cik"], st.pct, st.is_individual,
@@ -1013,7 +1055,7 @@ def read_group_statements(company_name: str, company_cik: str, entries: list[dic
         if st is None or not st.group_members:
             continue
         statement = dict(_holding(inv, st, None, None, None), entry=raw)
-        if st.pct or st.voting:
+        if st.holds():
             out.append(statement)
         elif exits is not None and (st.reported is not None or st.pct is not None):      # nothing read is no exit
             exits.append(statement)
@@ -1532,6 +1574,32 @@ def _on_own_basis(f: dict, day: str, total: int, by_issuer: bool, split_day: str
     return sec_13dg_text._pct_of(count, total + unissued), total + unissued
 
 
+def _group_as_a_statement(f: dict) -> dict | None:
+    """What the parties of a joint 13D hold together (`sec_13d_group`) as one
+    more statement to divide again: the group's count and percentage are a
+    second pair of numbers in the filing, and the class's total moves under
+    them as under the filer's. QXO: 35.7 % for the company that files, 35.9 %
+    for Bradley Jacobs, who owns it — 27.5 % of the shares there are since, and
+    the group's holding would have gone on saying 35.9 (findings item 376).
+
+    None where there is nothing to divide: a voting pact's bloc, which stays as
+    its parties state it, and a row that is of another total than the filer's —
+    it counts shares still to be issued to that party alone. What the filer's
+    count holds of such shares, the group's does too: it is of the same total."""
+    count, pct = f.get("group_shares"), f.get("group_percent")
+    if not count or not pct or f.get("bloc_percent"):
+        return None
+    g = {**f, "investor_name": f"the group of {f.get('investor_name')}", "stake_percent": pct, "shares": count,
+         "held_shares": None, "unissued_count": None}
+    if not f.get("total_stated"):
+        g["shares_outstanding"] = round(count / pct * 100)
+    if f.get("stake_percent") and f.get("shares") and f.get("shares_outstanding"):
+        if _gap(_total_range(f), _total_range(g)) > _SAME_TOTAL_SLACK:
+            return None
+        g["unissued_count"] = f.get("unissued_count")
+    return g
+
+
 def _restate_against_newest_denominator(filings: list[dict], count_at=None, issuer: str | None = None,
                                         rights_changed=None) -> None:
     """Re-divide each holder's count by the newest total its class has.
@@ -1576,6 +1644,10 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
     count; the RBC Millennium trust's 60.3 % of Symbotic read 86.6 % — or only
     spoken of (`unissued_shares`, findings item 248: warrants, notes, a
     blocker). Such a stake stays as filed.
+
+    What the parties of a joint 13D hold together (`group_percent`) is divided
+    again on the same terms (`_group_as_a_statement`), also where the filer
+    itself reports nothing.
     """
     plain = [f for f in filings
              if f.get("shares_outstanding") and f.get("file_date")
@@ -1633,7 +1705,8 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
         return split_days[k]
 
     changes, held = [], []
-    for f in filings:
+    groups = [(f, g) for f in filings if (g := _group_as_a_statement(f))]
+    for f in [*filings, *(g for _, g in groups)]:
         f.setdefault("denominator_date", None)
         k = _class_key(f.get("share_class"))
         if k not in newest or f.get("until") or f.get("stake_percent") is None or not f.get("shares"):
@@ -1703,3 +1776,5 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
         f["shares_outstanding"] = total
         f["denominator_date"] = day
         f["ownership_type"] = derive_ownership_type(pct, f.get("form_type") or "")
+    for f, g in groups:
+        f["group_percent"] = g["stake_percent"]

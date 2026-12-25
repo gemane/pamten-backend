@@ -7,7 +7,7 @@ a file to point at.
 - [Whose document, and which one](#whose-document-and-which-one) — 9
 - [Tables and layout](#tables-and-layout) — 11
 - [Fields, codes and captions](#fields-codes-and-captions) — 14
-- [Statements by several parties](#statements-by-several-parties) — 6
+- [Statements by several parties](#statements-by-several-parties) — 7
 - [Unreadable and empty](#unreadable-and-empty) — 1
 - [Reading a statement out of prose](#reading-a-statement-out-of-prose) — 2
 - [Reading with a model](#reading-with-a-model) — 5
@@ -390,6 +390,24 @@ a file to point at.
       line that most pre-2015 covers put BEFORE the name, so 102 of dev's joint
       filings had no page recognised and were read with page one's numbers (findings
       item 190).
+
+- [ ] **Who files for a group is one of its parties, not the group.** The holding of a joint
+      13D took the row of the filer: 16.08 % for the family that holds 66.87 % of First
+      Citizens' Class B, and "0 %, gone" for the Gabelli companies, whose filer never holds a
+      share itself (findings item 376, 2026-12-25). It was right for AB InBev's pact, where
+      every party reports the bloc, and that was the case it was written for. Ask of a
+      document with several rows which of them speaks for all; read the total where it states
+      one, and prove it (between the largest row and the sum of the rows, with the percentage
+      that fits); else take the largest row as the least, never the sum. And call a group
+      gone only when all of it is.
+      The first wording found covered 48 statements and looked complete. What showed the
+      second one, Gabelli's, was listing every sentence whose NUMBERS fitted and whose
+      words the rule had passed over: three in 700 were left, each read by eye.
+      And a new figure takes the old one's whole way, not only its place: the filer's
+      percentage is divided again by newer share totals after the reading, the group's was
+      not, and QXO would have gone from 27.5 back to the 35.9 % it once filed. No replay of
+      the reader could show it. It showed when each group ON THE GRAPH was matched to its
+      own document.
 
 - [ ] **A newer statement can come from another filer of the same group.** Supersede by
       corporate group, not only by filer id: a parent holding company reports its

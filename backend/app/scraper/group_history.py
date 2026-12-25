@@ -203,7 +203,8 @@ def write_group_history(owned_id: str, name: str, cik: str, source_id: str,
         waiting = [s["file_date"] for s in statements if _not_taken_yet(s, groups)]
         read = statements + exits
         for statement in sorted(read, key=_newest, reverse=True):
-            group, exit_ = _group_of(statement, groups), not (statement["stake_percent"] or statement["bloc_percent"])
+            group = _group_of(statement, groups)
+            exit_ = not (statement["stake_percent"] or statement["bloc_percent"] or statement.get("group_percent"))
             if group and not exit_:
                 write_older_group_statement(group["id"], owned_id, statement, source_id, rosters=group["rosters"])
                 group["rosters"].append(_roster(statement))
