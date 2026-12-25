@@ -772,15 +772,19 @@ class TestTheNamesOfACover:
             assert runner_sec._is_individual(dolby, False, None) is False
 
     def test_the_filers_row_is_found_by_the_name_alone(self):
-        """findings item 380: a 13G's rows carry no CIK, and EDGAR calls Ralph Lauren "LAUREN RALPH"."""
-        from app.scraper import sec_13dg
-        from app.scraper.sec_13dg_xml import _filer_person, _parse_13dg_xml, _select_person
-        xml = _parse_13dg_xml(_fixture("13ga_ralph_lauren_2025.xml"))
-        person = _select_person(xml, xml["filer_cik"], lambda cik: "LAUREN RALPH")
-        assert (person["name"], person["cik"], person["percent"]) == ("Ralph Lauren", "0001040545", 36.0)
-        assert _filer_person(xml, "0001040545", "LAUREN RALPH") is person
-        assert [(c["name"], c["percent"]) for c in sec_13dg.co_filers_of_schedule(xml, person)] == [
-            ("Ricky Lauren", 9.6), ("Lauren Family, L.L.C.", 6.6)]
+        """findings item 380: a 13G's rows carry no CIK, and EDGAR calls Ralph Lauren "LAUREN RALPH". The issuer's
+        scrape and the filer's own look for his row alike."""
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client
+        from app.scraper.sec_holdings import _parse_holding_filing
+        family = [("Ricky Lauren", 9.6), ("Lauren Family, L.L.C.", 6.6)]
+        with patch.object(sec_client, "_get_text", return_value=_fixture("13ga_ralph_lauren_2025.xml")), \
+             patch.object(sec_client, "_submissions", return_value={"name": "LAUREN RALPH", "formerNames": []}):
+            found = sec_13dg._filer_of({"form_type": "SCHEDULE 13G/A", "accession": "0000950170-25-020065"}, "0001037038")
+            own = _parse_holding_filing("0001040545", "0000950170-25-020065")
+        assert (found["investor_name"], found["investor_cik"], found["person"]["percent"]) == ("Ralph Lauren", "0001040545", 36.0)
+        assert [(c["name"], c["percent"]) for c in sec_13dg.co_filers_of_schedule(found["xml"], found["person"])] == family
+        assert own["percent"] == 36.0 and [(c["name"], c["percent"]) for c in own["co_filers"]] == family
 
 
 class TestWhoSigned:
