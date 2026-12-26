@@ -8,3 +8,4 @@ pytest               # MIT
 pytest-asyncio       # Apache-2.0
 pytest-xdist         # MIT — the integration suite runs its per-test databases in parallel (CI -n auto)
 ruff                 # MIT
+import-linter        # BSD-2-Clause — which module may import which (importlinter.toml, CI job Lint)

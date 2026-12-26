@@ -4,8 +4,8 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [Switches and entry points](#switches-and-entry-points) — 9
-- [Run log and freshness](#run-log-and-freshness) — 4
+- [Switches and entry points](#switches-and-entry-points) — 10
+- [Run log and freshness](#run-log-and-freshness) — 5
 - [Order of passes](#order-of-passes) — 11
 - [Finishing steps and commands](#finishing-steps-and-commands) — 5
 - [Re-runs](#re-runs) — 3
@@ -38,6 +38,19 @@ a file to point at.
       `SCRAPER_SEC_EDGAR_ENABLED` check and no `ScrapeRun` row, so a failed read showed
       nowhere (findings item 42). Route an endpoint through a runner function that checks
       the flags (PermissionError → 403) and opens `record_run` with the company's `entity_id`.
+
+- [ ] **The API imports the scrapers, never the other way round.** Eight scraper modules
+      took a rule from a router, in seventeen lines, each inside a function: the company
+      a name means (`resolve_best_entity`), the merge of duplicate persons, the panel's
+      key of a share class. A change made for a page then changes what is written to the
+      graph, and whoever edits a router does not expect it. Import Linter refuses it in
+      CI since 2026-12-26 (findings item 403), detours included: with the eight left
+      out, 64 of the 77 scraper modules still reached a router, through
+      `app.person_evidence` or `app.same_person`. The imports of that day are listed by
+      name and go when the function has moved
+      ([how](../development.md#which-module-may-import-which)). **Take each entry of
+      such a list out once and see the check fail:** the count by hand had said twelve,
+      and one of them no scraper reaches.
 
 - [ ] **`register()` validates against the catalogue** — the `KNOWN_SOURCES` entry must
       exist, the kind must match, and the settings flag must be real (Pydantic rejects

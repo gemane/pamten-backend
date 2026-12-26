@@ -1,6 +1,6 @@
 # Development
 
-Working on the backend: the branch rules GitHub enforces, keeping the dependencies patched, and the Python locks with their licence check. The short version — branch model, setup — is in the [README](../README.md).
+Working on the backend: the branch rules GitHub enforces, keeping the dependencies patched, the Python locks with their licence check, and which module may import which. The short version — branch model, setup — is in the [README](../README.md).
 
 ## Branch protection
 
@@ -40,4 +40,34 @@ is fine under the permissive one, but its metadata cannot say "or", so the check
 it until it is recorded in that file's `DUAL_LICENSED` — the licence taken, where the
 offer is stated, who checked it when; the licence taken must itself be allowed and the
 package must be in the lock. The production image installs only `requirements.txt` —
-pytest and ruff do not ship.
+pytest and the linters do not ship.
+
+## Which module may import which
+
+The API starts the scrapers and reads what they wrote, never the other way round: a module
+in `app/scraper/` imports none in `app/routers/` — not at its top, not inside a function,
+not through a module between the two. [Import Linter](https://import-linter.readthedocs.io)
+checks it in CI's `Lint` job (`backend/importlinter.toml`, findings item 403). Before a
+push, from `backend/`:
+
+```bash
+ruff check app --select E,F,W --ignore E501
+lint-imports --no-cache
+```
+
+A failure names the import and its line, and every step of a detour:
+
+```
+-   app.scraper.sec_ex21 -> app.former_names (l.34)
+    app.former_names -> app.export_ods (l.172)
+    app.export_ods -> app.routers.relationships (l.381)
+```
+
+What to do: move the function out of the router into a module both can import (`app/`, or
+`app/scraper/` when only scrapers need it), and import it from there on both sides.
+
+- **An exception is no way out.** The eleven in the file are the imports that were there
+  when the rule was made. Each goes when what it takes has moved: the linter refuses an
+  entry that matches nothing any more, `tests/test_import_rule.py` a new one.
+- **What the rule does not see:** a second function taken from the same router by a module
+  that already has an exception for it.
