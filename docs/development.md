@@ -66,8 +66,8 @@ A failure names the import and its line, and every step of a detour:
 What to do: move the function out of the router into a module both can import (`app/`, or
 `app/scraper/` when only scrapers need it), and import it from there on both sides.
 
-- **An exception is no way out.** The eleven in the file are the imports that were there
-  when the rule was made. Each goes when what it takes has moved: the linter refuses an
+- **An exception is no way out.** Those in the file are what is left of the imports that were
+  there when the rule was made. Each goes when what it takes has moved: the linter refuses an
   entry that matches nothing any more, `tests/test_import_rule.py` a new one.
 - **What the rule does not see:** a second function taken from the same router by a module
   that already has an exception for it.

@@ -2,7 +2,7 @@
 
 How Owlgraph finds and resolves duplicates. Three kinds, each with its own signals:
 
-- **Persons** — same person named differently across sources (`app/routers/persons.py`). Covered below.
+- **Persons** — same person named differently across sources (`app/person_dedup.py`). Covered below.
 - **Entities** — the same company as multiple nodes (`app/scraper/maintenance.py`). See [Entity deduplication](#entity-deduplication).
 - **OWNS edges** — the same ownership fact recorded twice. See [OWNS edge deduplication](#owns-edge-deduplication).
 
@@ -93,8 +93,10 @@ How Owlgraph finds and resolves duplicates. Three kinds, each with its own signa
 
 # Person deduplication
 
-Implementation lives in `app/routers/persons.py`; the UI is the Scraper tab's **Review
-duplicate persons** modal.
+The scan and the merge of the certain groups are `app/person_dedup.py`, what makes two names or
+two birth dates one is `app/person_names.py`, and every merge goes through `app/person_merge.py`.
+`app/routers/persons.py` holds the routes; the UI is the Scraper tab's **Review duplicate
+persons** modal.
 
 ## Why duplicates happen
 

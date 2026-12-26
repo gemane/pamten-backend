@@ -148,7 +148,7 @@ def _run_instant_sources(query: str, decision: ScrapeDecision, country: str | No
 
     **Wrapped in `@_with_autodedup` so all sources share ONE dedup scope.** The person
     auto-merge only groups duplicates that were touched *together* in one scope (candidate
-    expansion is exact-name only — persons.py `_candidate_persons`), so running Wikidata +
+    expansion is exact-name only — person_dedup.py `_candidate_persons`), so running Wikidata +
     SEC under a single scope is what merges cross-source pairs like Wikidata "Larry Page"
     ↔ SEC "Page Lawrence". Separate per-source scopes miss them. Mirrors `run_scrape_all`.
     The nested runners (each `@_with_autodedup`) become no-ops for dedup/freshness and feed

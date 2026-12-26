@@ -501,7 +501,7 @@ def cmd_dedupe_persons(args):
     instead (188 s for 1,480 on dev, the same groups). High-confidence groups
     merge; the rest are reported for review, as after a scrape."""
     _apply_direct_db_url(args)
-    from app.routers.persons import ScanTooLarge, deduplicate_high_confidence
+    from app.person_dedup import ScanTooLarge, deduplicate_high_confidence
     seeds = _hard_id_person_ids() if getattr(args, "scraped_only", False) else None
     dry = getattr(args, "dry_run", False)
     try:
@@ -542,7 +542,7 @@ def cmd_prove_persons(args):
         print("prove-persons reads EDGAR: set SCRAPER_ENABLED=true and "
               "SCRAPER_SEC_EDGAR_ENABLED=true to run it")
         sys.exit(1)
-    from app.routers.persons import ScanTooLarge
+    from app.person_dedup import ScanTooLarge
     from app.scraper.person_proof import join_proved_persons
     try:
         res = join_proved_persons(apply=not args.dry_run, max_pairs=args.limit,

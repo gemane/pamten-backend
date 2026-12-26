@@ -55,7 +55,7 @@ def test_a_person_the_register_wrote_first_stays_the_registers(it_db):
 
 def test_a_wikidata_survivor_that_takes_its_twins_cik_is_the_registers(it_db):
     # the dedup keeps the Wikidata node on purpose: its label is the name, EDGAR's an alias
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
     _person(it_db, "wd:Q317521", "Elon Musk", "wikidata", wikidata_id="Q317521")
     _person(it_db, "sec:0001494730", "Elon R. Musk", "sec-edgar", sec_cik="0001494730")
     assert merge_person_records("wd:Q317521", "sec:0001494730") == "sec:0001494730"
@@ -66,7 +66,7 @@ def test_a_wikidata_survivor_that_takes_its_twins_cik_is_the_registers(it_db):
 
 def test_whichever_of_the_two_was_written_first(it_db):
     # the other order: the register's person is kept and takes the item
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
     _person(it_db, "sec:0001494730", "Elon R. Musk", "sec-edgar", sec_cik="0001494730")
     _person(it_db, "wd:Q317521", "Elon Musk", "wikidata", wikidata_id="Q317521")
     assert merge_person_records("sec:0001494730", "wd:Q317521") == "sec:0001494730"
@@ -74,7 +74,7 @@ def test_whichever_of_the_two_was_written_first(it_db):
 
 
 def test_a_merge_without_a_cik_leaves_the_source(it_db):
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
     _person(it_db, "wd:Q7", "Grace Hopper", "wikidata", wikidata_id="Q7")
     _person(it_db, "chpsc:x", "Grace M. Hopper", "uk-psc")
     survivor = merge_person_records("wd:Q7", "chpsc:x")
@@ -82,7 +82,8 @@ def test_a_merge_without_a_cik_leaves_the_source(it_db):
 
 
 def test_an_undone_merge_gives_each_its_source_back(it_db):
-    from app.routers.persons import merge_log, merge_person_records, undo_merge
+    from app.routers.persons import merge_log, undo_merge
+    from app.person_merge import merge_person_records
     user = {"sub": "it", "role": "admin"}
     _person(it_db, "wd:Q317521", "Elon Musk", "wikidata", wikidata_id="Q317521")
     _person(it_db, "sec:0001494730", "Elon R. Musk", "sec-edgar", sec_cik="0001494730")

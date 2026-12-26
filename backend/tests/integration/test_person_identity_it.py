@@ -35,7 +35,8 @@ def test_a_person_nobody_was_merged_into_says_so(it_db):
 def test_the_entries_a_person_was_made_of_each_say_how_sure(it_db):
     """Three merges into one person: the scan's on a rare name and a birth
     month, the scan's on the month beside a shared company, and one by hand."""
-    from app.routers.persons import deduplicate_high_confidence, merge_person_records
+    from app.person_dedup import deduplicate_high_confidence
+    from app.person_merge import merge_person_records
     _person(it_db, "chpsc:a", "Tadashi Yanai", "1949-02")
     _person(it_db, "chpsc:b", "Tadashi Yanai", "1949-02")
     assert deduplicate_high_confidence(apply=True)["merged_count"] == 1
@@ -52,7 +53,7 @@ def test_the_entries_a_person_was_made_of_each_say_how_sure(it_db):
 
 
 def test_a_merge_beside_a_shared_company_is_strong_and_the_person_as_sure_as_its_weakest(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     for i, m in enumerate(MONTHS[1:]):
         _person(it_db, f"chpsc:o{i}", birth=m)
     _person(it_db, "chpsc:a", birth=MONTHS[0])
@@ -69,7 +70,7 @@ def test_entries_follow_the_person_through_a_later_merge_and_a_new_id(it_db):
     """A was merged into B, then B into the Wikidata person, who took the SEC
     twin's filer number and its id with it: the page of the survivor lists
     all of them, under whatever id each merge was logged."""
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
     _person(it_db, "p-a", "Lachlan K Murdoch")
     _person(it_db, "p-b", "Lachlan Keith Murdoch")
     _person(it_db, "wd:Q1", "Lachlan Murdoch", wikidata_id="Q1")
@@ -85,7 +86,8 @@ def test_entries_follow_the_person_through_a_later_merge_and_a_new_id(it_db):
 
 
 def test_an_undone_merge_is_not_listed(it_db):
-    from app.routers.persons import merge_log, merge_person_records, undo_merge
+    from app.routers.persons import merge_log, undo_merge
+    from app.person_merge import merge_person_records
     _person(it_db, "p-a", "Jane Mary Smith")
     _person(it_db, "p-b", "Jane M Smith")
     merge_person_records("p-a", "p-b")

@@ -4,6 +4,7 @@ re-keyed survivor and reports that id; the merge endpoint answers with it."""
 from unittest.mock import patch
 
 from app.models.person import PersonMergeRequest
+from app import person_dedup
 from app.routers import persons
 
 GROUP = {"confidence": "high", "likely_distinct": False, "suggested_keep_id": "wd:Q912811",
@@ -23,9 +24,9 @@ def test_the_auto_dedup_follows_the_survivor_to_its_new_id():
 
     # the scan after the merges finds the group gone (the run repeats its scan
     # while a pass merges anything, findings item 145)
-    with patch.object(persons, "scan_duplicate_groups", side_effect=[[GROUP], []]) as scan, \
-         patch.object(persons, "merge_person_records", side_effect=merge):
-        res = persons.deduplicate_high_confidence(apply=True)
+    with patch.object(person_dedup, "scan_duplicate_groups", side_effect=[[GROUP], []]) as scan, \
+         patch.object(person_dedup, "merge_person_records", side_effect=merge):
+        res = person_dedup.deduplicate_high_confidence(apply=True)
     assert scan.call_count == 2 and res["passes"] == 2
     # the second twin is merged into the RE-KEYED survivor, not the id it had
     assert calls == [("wd:Q912811", "sec:0001195071"), ("sec:0001195071", "u-3")]
@@ -34,9 +35,9 @@ def test_the_auto_dedup_follows_the_survivor_to_its_new_id():
 
 
 def test_a_dry_run_reports_the_suggested_survivor_unchanged():
-    with patch.object(persons, "scan_duplicate_groups", return_value=[GROUP]), \
-         patch.object(persons, "merge_person_records") as merge:
-        res = persons.deduplicate_high_confidence(apply=False)
+    with patch.object(person_dedup, "scan_duplicate_groups", return_value=[GROUP]), \
+         patch.object(person_dedup, "merge_person_records") as merge:
+        res = person_dedup.deduplicate_high_confidence(apply=False)
     merge.assert_not_called()
     assert res["merged"][0]["keep_id"] == "wd:Q912811"
 

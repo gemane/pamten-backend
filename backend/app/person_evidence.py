@@ -88,7 +88,7 @@ class CompanySide:
         (id, is a person); ``entities`` the companies it owns or is owned by."""
         if pid in self._people:
             return self._people[pid]
-        from app.routers.persons import _birth_parts, _name_key
+        from app.person_names import _birth_parts, _name_key
         out: dict = {}
         rows = list(self.session.run(
             "MATCH (x:Person {id: $id})-[]-(e:Entity) RETURN DISTINCT e.id AS id, "

@@ -73,12 +73,12 @@ def _people(db, name=None):
 
 
 def _check(seeds=None):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     return deduplicate_high_confidence(apply=True, seed_ids=seeds)
 
 
 def _groups():
-    from app.routers.persons import scan_duplicate_groups
+    from app.person_dedup import scan_duplicate_groups
     return {tuple(sorted(m["id"] for m in g["members"])): g for g in scan_duplicate_groups()}
 
 
@@ -132,7 +132,7 @@ class TestAWriterMeetsItsOwnEntry:
         seat both state can be cited to either: the next scrape writes nobody new."""
         _person(graph, "wd:Q265852", "Tim Cook", "wen", WD, "Chairperson", wikidata_id="Q265852", aliases=["Timothy Donald Cook"])
         _sec("Timothy D Cook", "wen", role="Chairperson")
-        from app.routers.persons import merge_person_records
+        from app.person_merge import merge_person_records
         [sec] = [p for p in _people(graph) if not p.startswith("wd:")]
         keep = merge_person_records("wd:Q265852", sec)
         assert _sec("Timothy D Cook", "wen", role="Chairperson") == keep and len(_people(graph)) == 1
@@ -281,7 +281,7 @@ class TestTheCheckJoinsWhatTheWritersLeaveApart:
 
     def test_a_knowledge_bases_seat_does_not_take_the_citation(self, graph):
         """The other way round: the SEC's entry is kept, Wikidata's seat folds into it."""
-        from app.routers.persons import merge_person_records
+        from app.person_merge import merge_person_records
         _sec("Elon Musk", "wen", cik="0001494730", role="CEO", since="2008-10-01")
         _person(graph, "wd:Q317521", "Elon Musk", "wen", WD, "CEO", wikidata_id="Q317521")
         merge_person_records("sec:0001494730", "wd:Q317521")

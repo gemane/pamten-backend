@@ -27,11 +27,6 @@ ignored_imports = [
     "app.scraper.runner -> app.routers.search",
     # _class_key: the panel's key of a share class
     "app.scraper.statement_overlaps -> app.routers.search",
-    # the duplicate persons: the scan, the merge
-    "app.scraper.graph_writer -> app.routers.persons",
-    "app.scraper.person_proof -> app.routers.persons",
-    # the detours: modules between the two that take a rule about persons from a router
-    "app.person_evidence -> app.routers.persons",
+    # a detour: a module between the two that takes a rule from a router
     "app.person_evidence -> app.routers.search",
-    "app.same_person -> app.routers.persons",
 ]

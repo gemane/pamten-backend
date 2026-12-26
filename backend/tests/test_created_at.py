@@ -111,13 +111,13 @@ class TestMergeKeepsTheEarlier:
         and both merges call it."""
         import inspect
         from app.created_at import earliest
-        from app.routers import persons
+        from app import person_merge
         from app.scraper import maintenance
         assert earliest("2026-03-01T00:00:00+00:00", "2025-01-01T00:00:00+00:00") == "2025-01-01T00:00:00+00:00"
         assert earliest(None, "2025-01-01T00:00:00+00:00") == "2025-01-01T00:00:00+00:00"
         assert earliest(None, None) is None
-        assert "earliest(" in inspect.getsource(persons._earliest_birth)
+        assert "earliest(" in inspect.getsource(person_merge._earliest_birth)
         assert "earliest(" in inspect.getsource(maintenance._merge_entity_props)
-        assert "< keep.created_at" not in inspect.getsource(persons.merge_person_records)
+        assert "< keep.created_at" not in inspect.getsource(person_merge.merge_person_records)
 
 

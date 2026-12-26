@@ -207,7 +207,7 @@ _BY_NAME = re.compile(r":Person\s*\{\s*full_name\s*:|\bWHERE\b(?:(?!\bSET\b|\bRE
 #: … among one company's own people, which is what the rule asks of a name
 _AT_A_COMPANY = re.compile(r":Entity\s*\{\s*id\s*:")
 #: who may ask the whole graph: the rule itself, the check it serves, and a person page's list of namesakes
-_THE_RULE = {"same_person.py", "routers/persons.py", "person_identity.py"}
+_THE_RULE = {"same_person.py", "person_dedup.py", "person_identity.py"}
 
 
 def _strings(source: str) -> list[str]:

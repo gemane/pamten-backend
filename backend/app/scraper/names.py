@@ -9,7 +9,7 @@ import re as _re
 # The one table of short given names and the formal names they stand for, used
 # by every place that compares people's first names: the proxy writer's name
 # variants, the seat and table-row matcher (`sec_roster.match_owner`) and the
-# duplicate-person scan (`routers/persons`). There were two, and they drifted
+# duplicate-person scan (`person_dedup`). There were two, and they drifted
 # (findings item 224): the scan knew 51 short names, the scrapers 30, so a proxy's
 # "Greg Abel" met no owner "ABEL GREGORY E" while the scan paired the two — and
 # they disagreed on "Steve" and "Ted". A short name can stand for several formal

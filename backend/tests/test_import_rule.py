@@ -7,7 +7,7 @@ from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent
 
-#: the imports that were there when the rule was made (2026-12-26)
+#: what is left of the imports that were there when the rule was made (2026-12-26); an entry that goes, goes here too
 KNOWN = {
     "app.scraper.ondemand -> app.routers.search",
     "app.scraper.proxy_write -> app.routers.search",
@@ -15,11 +15,7 @@ KNOWN = {
     "app.scraper.runner_sec_filings -> app.routers.search",
     "app.scraper.runner -> app.routers.search",
     "app.scraper.statement_overlaps -> app.routers.search",
-    "app.scraper.graph_writer -> app.routers.persons",
-    "app.scraper.person_proof -> app.routers.persons",
-    "app.person_evidence -> app.routers.persons",
     "app.person_evidence -> app.routers.search",
-    "app.same_person -> app.routers.persons",
 }
 
 

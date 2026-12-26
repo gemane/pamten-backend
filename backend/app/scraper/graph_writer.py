@@ -172,7 +172,7 @@ def join_written_persons() -> int:
     if not bucket or not settings.SCRAPER_AUTODEDUP_ENABLED:
         return 0
     try:
-        from app.routers.persons import deduplicate_high_confidence
+        from app.person_dedup import deduplicate_high_confidence
         done = deduplicate_high_confidence(apply=True, seed_ids=list(bucket))
     except Exception as exc:  # noqa: BLE001 - never fail a scrape on dedup; the end of it tries again
         log.error("Joining the persons written so far failed: %s", exc)
@@ -192,7 +192,7 @@ def _run_scoped_autodedup(touched_persons: list, touched_entities: list, joined_
     if not settings.SCRAPER_AUTODEDUP_ENABLED:
         return out
     try:
-        from app.routers.persons import deduplicate_high_confidence
+        from app.person_dedup import deduplicate_high_confidence
         dd = deduplicate_high_confidence(apply=True, seed_ids=touched_persons)
         out["deduplication"] = {"merged_count": dd["merged_count"] + joined_early, "review_count": dd["review_count"]}
     except Exception as exc:  # noqa: BLE001 - never fail a scrape on dedup
@@ -1515,7 +1515,7 @@ def register_is_the_source(session, person_id: str) -> None:
     every path ("Tim Cook", EDGAR's "Timothy D. Cook" an alias) — the person
     dedup keeps the Wikidata node on purpose. Called where a person can gain
     a CIK: the stamp of a name match or a seat holder's own Form 4, and the
-    merge of two records (`routers.persons.merge_person_records`). Another
+    merge of two records (`person_merge.merge_person_records`). Another
     register's person (Companies House) keeps its source."""
     from app.scraper.sources import KNOWN_SOURCES
     session.run("MATCH (p:Person {id: $id}) WHERE p.sec_cik IS NOT NULL AND p.source_id = $kb "

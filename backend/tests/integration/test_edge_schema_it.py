@@ -141,7 +141,7 @@ class TestEveryPropertySurvivesAPersonMerge:
 
     @pytest.mark.parametrize("prop", OWNS_PROPS)
     def test_owns(self, graph, prop):
-        from app.routers.persons import merge_person_records
+        from app.person_merge import merge_person_records
         graph.run_command("CREATE (p:Person {id:'p-dead', full_name:'Dupe'})")
         graph.run_command("CREATE (p:Person {id:'p-keep', full_name:'Real'})")
         _create_edge(graph, "OWNS", OWNS_PROPS, frm="p-dead", from_label="Person")
@@ -156,7 +156,7 @@ class TestEveryPropertySurvivesAPersonMerge:
         # merge used to sever them from their bloc. MEMBER_OF since 2026-10-26,
         # recreated from `MEMBER_OF_PROPS`.
         from app.scraper.edge_schema import MEMBER_OF_PROPS
-        from app.routers.persons import merge_person_records
+        from app.person_merge import merge_person_records
         graph.run_command("CREATE (p:Person {id:'p-dead', full_name:'Dupe'})")
         graph.run_command("CREATE (p:Person {id:'p-keep', full_name:'Real'})")
         graph.run_command("CREATE (g:VotingGroup {id:'grp', name:'Voting group · 3 parties', type:'voting_group'})")
@@ -209,7 +209,7 @@ class TestClaimsFollowTheSurvivor:
         # Direct calls prove migrate_claims works; this proves the merges USE
         # it — the wiring a refactor can silently drop.
         from app.claims import claim_key
-        from app.routers.persons import merge_person_records
+        from app.person_merge import merge_person_records
         from app.scraper.maintenance import _migrate_entity_edges
         graph.run_command(
             "CREATE (c:Claim {claim_key:$k, kind:'owns', from_id:'dead', "

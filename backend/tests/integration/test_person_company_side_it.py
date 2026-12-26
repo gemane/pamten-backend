@@ -40,7 +40,7 @@ def _office(it_db, eid, office, postcode):
 
 
 def _run():
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     return deduplicate_high_confidence(apply=True)
 
 

@@ -107,7 +107,7 @@ def test_the_snapshot_lists_who_was_joined_with_whom_and_why(it_db):
     """Findings item 359: the merge log goes with the database at the next
     rebuild. The rows are written by the two merges themselves, so a column
     renamed there shows here."""
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
     from app.scraper.maintenance import _record_entity_merge_log
     for i, name in (("choff:832", "Nelson Peltz"), ("5e61a273-uuid", "Nelson Peltz"), ("wd:Q92747", "Eric Schmidt"),
                     ("sec:0001242463", "Eric E. Schmidt"), ("a-uuid", "Wrongly Joined"), ("b-uuid", "Joined Wrongly")):

@@ -6,7 +6,7 @@ the country of another.
 """
 import pytest
 
-from app.routers.persons import _merged_birth_country
+from app.person_merge import _merged_birth_country
 
 
 @pytest.mark.parametrize("keep, dup, expected", [

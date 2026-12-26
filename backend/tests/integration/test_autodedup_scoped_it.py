@@ -21,7 +21,7 @@ def _person(it_db, pid, full_name):
 
 
 def test_autodedup_scoped_to_touched(it_db):
-    from app.routers.persons import deduplicate_high_confidence, scan_duplicate_groups
+    from app.person_dedup import deduplicate_high_confidence, scan_duplicate_groups
     from app.scraper.graph_writer import _touched_persons
     from app.scraper.graph_writer import _upsert_person_by_name
 
@@ -60,7 +60,7 @@ def test_a_full_scan_reads_the_companies_in_one_query(it_db, monkeypatch):
     of one company are a group for their shared company, a third namesake with
     no company at all stands apart from that reason."""
     from app.database import _Session as ArcadeSession
-    from app.routers.persons import scan_duplicate_groups
+    from app.person_dedup import scan_duplicate_groups
     for pid, name in (("p-a", "Jordan Quillfeather"), ("p-b", "Jordan Quillfeather"),
                       ("p-c", "Jordan Quillfeather"), ("p-other", "Somebody Else Entirely")):
         _person(it_db, pid, name)

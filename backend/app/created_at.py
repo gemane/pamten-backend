@@ -3,7 +3,7 @@
 Every creation site stamps it (the scrape-path CREATEs, the manual endpoints,
 the federation import, the bulk writer's UPSERT with COALESCE so a re-import
 is not a birth) and a merge keeps the earlier of the two
-(`maintenance._merge_entity_props`, `persons.merge_person_records`). Until
+(`maintenance._merge_entity_props`, `person_merge.merge_person_records`). Until
 2026-10-24 no node carried a creation time at all — 0 of 6,138 on dev — so
 "new this week" and any age-based reading had nothing to stand on.
 

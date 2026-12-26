@@ -54,7 +54,7 @@ def test_it_reads_edgar_only_with_the_scraper_on(calls, monkeypatch, capsys):
 
 
 def test_a_graph_too_large_for_the_full_scan_says_how(calls, monkeypatch, capsys):
-    from app.routers.persons import ScanTooLarge
+    from app.person_dedup import ScanTooLarge
     from app.scraper import person_proof
 
     def refuse(**_kw):

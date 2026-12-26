@@ -45,7 +45,7 @@ def _softbank(it_db, paypay=None, advisers=None):
 
 
 def _group(it_db):
-    from app.routers.persons import scan_duplicate_groups
+    from app.person_dedup import scan_duplicate_groups
     groups = [g for g in scan_duplicate_groups() if {m["id"] for m in g["members"]} == {SEC, CH}]
     assert len(groups) == 1
     return groups[0]
@@ -63,7 +63,7 @@ def test_two_companies_of_one_parent_are_a_hint(it_db):
 
 
 def test_and_nobody_is_merged_on_it(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _people(it_db)
     _softbank(it_db, paypay=MAJORITY_13G, advisers=RR)
     assert deduplicate_high_confidence(apply=True)["merged_count"] == 0

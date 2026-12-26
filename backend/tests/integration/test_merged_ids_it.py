@@ -12,7 +12,7 @@ import pytest
 
 from app.database import db
 from app.merged_ids import record_merge, resolve_current_id
-from app.routers.persons import merge_person_records
+from app.person_merge import merge_person_records
 from app.routers import search
 
 pytestmark = pytest.mark.integration

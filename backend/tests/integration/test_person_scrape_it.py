@@ -323,7 +323,7 @@ class TestBirthCountry:
 ])
 def test_a_merge_keeps_the_country_with_its_place(it_db, keep_props, dup_props, expected):
     from app.database import db
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
     it_db.run_command(f"CREATE (:Person {{id:'bk', full_name:'Carlos Brito', created_at:'2025-01-01T00:00:00+00:00', {keep_props}}})")
     it_db.run_command(f"CREATE (:Person {{id:'bd', full_name:'Carlos Brito', created_at:'2025-01-02T00:00:00+00:00', {dup_props}}})")
     merge_person_records(keep="bk", dup="bd")

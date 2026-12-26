@@ -6,7 +6,9 @@ import pytest
 
 from app import merge_undo
 from app.claims import record_claim
-from app.routers.persons import deduplicate_high_confidence, merge_log, merge_person_records, undo_merge
+from app.routers.persons import merge_log, undo_merge
+from app.person_dedup import deduplicate_high_confidence
+from app.person_merge import merge_person_records
 
 pytestmark = pytest.mark.integration
 
