@@ -17,7 +17,7 @@ class OwnershipType(str, Enum):
     percentage — was missing, so the manual create endpoint rejected the very
     thing the importers produce. Meanwhile `partnership` was accepted but never
     written by anything, and `free_float` is not an edge at all: the widely-held
-    remainder is derived on read as `free_float_pct` (see routers/search.py),
+    remainder is derived on read as `free_float_pct` (see ownership_summary.py),
     because nobody *holds* the free float. Both are gone.
     """
     full = "full"                # >= 99% — essentially wholly owned

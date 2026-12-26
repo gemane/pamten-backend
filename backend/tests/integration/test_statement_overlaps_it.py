@@ -75,7 +75,7 @@ def _marks(it_db):
 
 def _summary():
     from app.db.arcadedb import run_query
-    from app.routers.search import _ownership_summary
+    from app.ownership_summary import _ownership_summary
     rows = run_query(f"MATCH (o)-[r:OWNS]->(e:Entity {{id: '{ISSUER}'}}) WHERE r.until IS NULL RETURN o.id AS id, r") or []
     return _ownership_summary([{"owner": {"id": x["id"]}, "relationship": dict(x["r"])} for x in rows])
 

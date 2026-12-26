@@ -117,7 +117,7 @@ class TestTheMergeAndTheHistory:
     def test_a_real_acquisition_is_marked_as_such_with_its_price(self):
         """The SEC acquisition reader's closing date is the one start a source
         STATES as a purchase; the timeline may say "Acquired" for it."""
-        from app.routers.relationships import _start
+        from app.timeline import _start
         deal = {"filing_type": "10-Q XBRL", "since": "2026-03-11", "since_basis": None,
                 "value_usd": 2.95e10, "since_source_url": "https://www.sec.gov/Archives/edgar/data/1/0002/goog-20260331_htm.xml"}
         assert _start(deal) == {"start_kind": "acquired", "value_usd": 2.95e10,
@@ -134,7 +134,7 @@ class TestTheMergeAndTheHistory:
         assert _start({"filing_type": "RR", "since": "2015-01-01", "since_basis": None, "since_source_url": None}) == {}
 
     def test_an_ended_holding_carries_how_the_source_says_it_ended(self):
-        from app.routers.relationships import _end
+        from app.timeline import _end
         assert _end({"until": "2024-02-13", "until_reason": None, "filing_type": "13G/A",
                      "source_url": "https://www.sec.gov/Archives/edgar/data/1/0001/x.xml"}) == {
             "until_reason": None, "filing_type": "13G/A",
@@ -143,7 +143,7 @@ class TestTheMergeAndTheHistory:
         assert _end({"until": None, "until_reason": "ceased"}) == {}       # not ended: nothing to say
 
     def test_the_history_hands_the_timeline_why_and_since_when(self):
-        from app.routers.relationships import _staleness
+        from app.timeline import _staleness
         r = {"stale": True, "stale_since": "2026-06-30", "stale_reason": "13f_not_confirmed",
              "stale_source_url": None, "filing_type": "13F", "source_date": "2026-05-15"}
         assert _staleness(r) == {"stale": True, "stale_since": "2026-06-30",

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app import export_ods as mod
 from app.export_ods import (MIME, ExportOptions, Link, Pct, Sheet, build_workbook,
                             column_widths, keeps_stake, ods_bytes)
-from app.routers.relationships import SUBTREE_MAX_NODES
+from app.subsidiary_tree import SUBTREE_MAX_NODES
 
 NS = {"table": "urn:oasis:names:tc:opendocument:xmlns:table:1.0",
       "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
@@ -229,10 +229,8 @@ STAKE_ROWS = [{"from_id": "br", "to_id": "ms", "source_id": "sec", "stake_percen
 def readers(monkeypatch):
     """The API's readers replaced; each records what it was asked."""
     calls = {}
-    import app.routers.search as search
-    import app.routers.relationships as rels
+    from app import claims, profile as profiles, subsidiary_tree, timeline
     import app.routers.sources as sources
-    import app.claims as claims
 
     def profile(entity_id, limit=None, as_of=None):
         calls["profile"] = (entity_id, limit, as_of)
@@ -245,9 +243,9 @@ def readers(monkeypatch):
         return EVENTS, False
     def claims_for(from_id=None, to_id=None, kind=None):
         return CLAIMS_TO if to_id else CLAIMS_FROM
-    monkeypatch.setattr(search, "get_full_profile", profile)
-    monkeypatch.setattr(rels, "subsidiary_tree_of", tree)
-    monkeypatch.setattr(rels, "ownership_history_of", history)
+    monkeypatch.setattr(profiles, "of_company", profile)
+    monkeypatch.setattr(subsidiary_tree, "subsidiary_tree_of", tree)
+    monkeypatch.setattr(timeline, "ownership_history_of", history)
     monkeypatch.setattr(sources, "get_sources_for_entity", lambda eid: SOURCES)
     monkeypatch.setattr(claims, "claims_for", claims_for)
     monkeypatch.setattr(mod, "source_names", lambda: {"sec": "SEC EDGAR"})
@@ -331,8 +329,7 @@ class TestTheWorkbook:
         assert overview["As of"] == "2019-12-31"
 
     def test_a_capped_tree_whose_count_also_gave_up_still_says_more_exist(self, readers, monkeypatch):
-        import app.routers.relationships as rels
-        monkeypatch.setattr(rels, "subsidiary_tree_of", lambda *a, **k: {**TREE, "total": None})
+        monkeypatch.setattr("app.subsidiary_tree.subsidiary_tree_of", lambda *a, **k: {**TREE, "total": None})
         _, data = build_workbook("ms", ExportOptions(all_levels=True))
         overview = {r[0][1]: r[1][1] for r in sheets_of(data)["Overview"][1:] if r[0][1]}
         assert overview["Subsidiaries"] == "all levels (capped, more exist)"
@@ -378,7 +375,7 @@ class TestTheWorkbook:
     def test_a_share_total_on_the_timeline_names_the_total(self, readers, monkeypatch):
         total = {"kind": "share_total", "party": None, "since": "2026-11-16", "until": None, "active": None,
                  "shares_outstanding": 52_000_000.0, "share_class": "Common Stock", "holders": 5}
-        monkeypatch.setattr("app.routers.relationships.ownership_history_of", lambda eid, limit=None: ([total], False))
+        monkeypatch.setattr("app.timeline.ownership_history_of", lambda eid, limit=None: ([total], False))
         _, data = build_workbook("ms", ExportOptions())
         row = sheets_of(data)["Timeline"][1]
         assert row[:2] == [("string", "Share total"), ("string", "52,000,000 shares · Common Stock")]
@@ -389,7 +386,7 @@ class TestTheWorkbook:
         for every event that was neither an edge nor a rename."""
         own = [{"kind": k, "party": None, "since": d, "until": None, "active": False}
                for k, d in (("dissolved", "2023-03-15"), ("incorporated", "1977-01-03"), ("founded", "1976"))]
-        monkeypatch.setattr("app.routers.relationships.ownership_history_of", lambda eid, limit=None: (own, False))
+        monkeypatch.setattr("app.timeline.ownership_history_of", lambda eid, limit=None: (own, False))
         _, data = build_workbook("ms", ExportOptions())
         s = sheets_of(data)["Timeline"]
         assert [v for _, v in column(s, "Kind")] == ["dissolved", "Incorporated", "Founded"]

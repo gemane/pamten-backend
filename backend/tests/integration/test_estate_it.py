@@ -136,7 +136,7 @@ def test_only_his_holding_of_this_issuer_ends(it_db):
 
 
 def test_time_travel_shows_one_holder_on_every_day(it_db):
-    from app.routers.search import _active_clause
+    from app.db.edge_filters import _active_clause
     _scrape([ESTATE, HIS], [FORM4])
 
     def on(day):

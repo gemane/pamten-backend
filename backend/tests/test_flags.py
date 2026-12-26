@@ -245,7 +245,7 @@ def test_the_guard_hides_a_suppressed_node_and_every_edge_that_touches_it():
 
 
 def test_a_timeline_event_is_hidden_by_the_holding_or_seat_it_states():
-    from app.routers.relationships import _event_hidden
+    from app.timeline import _event_hidden
     from app.suppressions import Guard
     shown = Guard({"gone"}, {("owns", "holder", "co", ""), ("owns", "co", "sub", ""), ("role", "p", "co", "CEO")})
     ev = lambda kind, party, **more: {"kind": kind, "party": {"id": party}, **more}     # noqa: E731

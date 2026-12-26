@@ -377,13 +377,13 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
     """`(filename, bytes)` for this company. Raises the profile's HTTPException
     (404) when the company does not exist."""
     # the API's own readers: the sheets say what the panel says
-    from app.routers.search import get_full_profile
-    from app.routers.relationships import (subsidiary_tree_of, ownership_history_of,
-                                           SUBTREE_MAX_NODES, HISTORY_MAX_LIMIT)
+    from app.profile import of_company
+    from app.subsidiary_tree import subsidiary_tree_of, SUBTREE_MAX_NODES
+    from app.timeline import ownership_history_of, HISTORY_MAX_LIMIT
     from app.routers.sources import get_sources_for_entity
     from app.claims import claims_for
 
-    profile = get_full_profile(entity_id, limit=EXPORT_SECTION_LIMIT, as_of=opt.as_of)
+    profile = of_company(entity_id, limit=EXPORT_SECTION_LIMIT, as_of=opt.as_of)
     entity = profile["entity"]
     entity_id = entity.get("id") or entity_id   # a merged id was followed
     name = _name(entity)

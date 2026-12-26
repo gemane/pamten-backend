@@ -4,9 +4,9 @@ itself is exercised end-to-end in tests/integration/test_person_profile_it.py.
 """
 import pytest
 
-from app.routers.search import (
-    _dedupe_positions, _dedupe_holdings, _clean, _ownership_summary, _class_key,
-)
+from app.name_search import _clean
+from app.ownership_summary import _ownership_summary, _class_key
+from app.profile import _dedupe_positions, _dedupe_holdings
 
 
 def _owner(stake, share_class=None):
@@ -362,7 +362,7 @@ class TestAliasAwareRank:
 
     @staticmethod
     def _key(node, q):
-        from app.routers.search import _rank
+        from app.name_search import _rank
         return _rank(node, q, q.split(), 0, __import__(
             "app.scraper.mapper", fromlist=["normalize_entity_name"]
         ).normalize_entity_name(q))
@@ -441,7 +441,7 @@ class TestAliasAwareRank:
         assert self._key(self.GROUP, q)[0] == 0 and self._key(self.ADVISER_BY_NAME, q)[0] == 3
 
     def test_an_alias_in_other_words_is_an_alias(self):
-        from app.routers.search import _same_words
+        from app.name_search import _same_words
         assert _same_words("price t rowe associates", "t rowe price associates")
         assert not _same_words("price t rowe group", "t rowe price associates")
         assert not _same_words("", "") and not _same_words("acme", "")
@@ -480,7 +480,7 @@ class TestAPersonIsRankedByTheirName:
 
     @staticmethod
     def _key(node, q, idx=0):
-        from app.routers.search import _rank
+        from app.name_search import _rank
         from app.scraper.mapper import normalize_entity_name
         q = q.lower()
         return _rank(node, q, q.split(), idx, normalize_entity_name(q))
@@ -516,7 +516,7 @@ class TestAPersonIsRankedByTheirName:
         assert self._key(node, "walker dialysis")[0] == 0
 
     def test_without_a_normalised_query_nothing_is_exact(self):
-        from app.routers.search import _rank
+        from app.name_search import _rank
         assert _rank(self.WALKER, "john kent walker", ["john", "kent", "walker"], 0, None)[:3] == (3, -3, 0)
 
     def test_a_node_without_any_name_ranks_last(self):
@@ -571,7 +571,7 @@ class TestAControllersBeneficialStake:
     ({"bloc_percent": 52.6, "voting_power_pct": 3.3, "ownership_type": "minority"}, False),
     ({"stake_percent": 50.0}, False), ({"stake_percent": 7.0, "filing_type": "13G"}, False), ({}, False)])
 def test_what_control_is(edge, yes):
-    from app.routers.search import controls
+    from app.stake_views import controls
     assert controls(edge) is yes
 
 
@@ -621,7 +621,7 @@ class TestCountedInAnotherOwnersRow:
         assert _ownership_summary(owners)["disclosed_pct"] == 60.5
 
     def test_the_owner_is_still_listed_and_the_mark_adds_nothing_else(self):
-        from app.routers.search import _looked_through
+        from app.ownership_summary import _looked_through
         owners = [_row_owner("blavatnik", 99.8), _row_owner("aieh", 99.3, **_inside("blavatnik")), _row_owner("x", 0.1)]
         assert _looked_through(owners) == {1}
 

@@ -138,11 +138,11 @@ class CompanySide:
         return self._ties[oid]
 
     def parents(self, company: str) -> set:
-        """The companies that control one (`routers.search.controls`: GLEIF's
+        """The companies that control one (`stake_views.controls`: GLEIF's
         consolidation parent, a filer's own subsidiary list, a stated or
         counted majority — never a 13F/13G minority stake), open edges only."""
         if company not in self._parents:
-            from app.routers.search import controls
+            from app.stake_views import controls
             self._parents[company] = {
                 r.get("id") for r in self.session.run(
                     "MATCH (o:Entity)-[r:OWNS]->(e:Entity {id: $id}) WHERE r.until IS NULL "

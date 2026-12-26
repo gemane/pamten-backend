@@ -39,7 +39,7 @@ stands on and the ownership type that percentage makes:
                class are not read, and nothing is estimated
 
 `summaries(owners, …)` adds up each reading with the rules the filed sum has
-always had (`routers.search._ownership_summary`: stale holdings, an owner
+always had (`ownership_summary._ownership_summary`: stale holdings, an owner
 looked through, shares counted in another's row, no free float beside an
 unknown), and says when a reading has no total:
 
@@ -202,7 +202,7 @@ def _count_blocs_once(owners: list[dict]) -> None:
     """Leave every filing group's votes once in the voting reading's sum
     (``owners``: `_for_sum`'s copies, changed in place). A party of a listed
     group, and a group whose votes another listed group has, get the mark the
-    sum obeys (`counted_in`, `routers.search._counted_inside` — which still
+    sum obeys (`counted_in`, `ownership_summary._counted_inside` — which still
     adds a holder whose figure is larger than the one it is part of).
 
     Two groups have the same votes when the figure is the same and they share a
@@ -280,3 +280,31 @@ def summaries(owners: list[dict], controlled: dict | None, multi_class: bool, su
                 if _held_for_sum(o["relationship"], (o["relationship"].get("views") or views(o["relationship"], multi_class))[OWNERSHIP]) is not None)
         out[view] = s
     return out
+
+
+#: the edges that make one company a group's subsidiary: GLEIF's consolidation
+#: parent (RR), a filer's own list of subsidiaries (Exhibit 21 / 20-F 8.1), or
+#: a stated majority — never a 13F/13G/Form 4 stake
+_SUBSIDIARY_FILINGS = frozenset({"RR", "EX-21", "EX-8.1"})
+_CONTROL_TYPES = frozenset({"full", "majority"})
+
+#: A holding that makes its holder the company's controller (findings item 102,
+#: the user's definition of 2026-11-11): a parent/subsidiary link — a subsidiary
+#: list, GLEIF's relationship record, a full or majority holding — or more than
+#: 50 % of the shares or of the votes. BRC holds no stated stake in AB InBev but
+#: votes in a bloc of 52.3 % (`bloc_percent`): it controls AB InBev.
+CONTROL_THRESHOLD = 50.0
+
+
+def controls(edge: dict) -> bool:
+    """Whether one OWNS edge (`source_id`, `filing_type`, `ownership_type`,
+    `stake_percent`, `voting_power_pct`, `bloc_percent`) makes its holder the
+    controller of the company held. The one definition `_controls_among` and
+    the rebuild kit's over-100 % check read. A filing group's percentage of its
+    class stands for its votes where nobody states them (findings item 378)."""
+    if (edge.get("source_id") == "gleif" or edge.get("filing_type") in _SUBSIDIARY_FILINGS
+            or edge.get("ownership_type") in _CONTROL_TYPES):
+        return True
+    votes = edge.get("voting_power_pct")
+    return any(isinstance(pct, (int, float)) and pct > CONTROL_THRESHOLD
+               for pct in (edge.get("stake_percent"), votes if votes is not None else edge.get("bloc_percent")))

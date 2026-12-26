@@ -37,7 +37,7 @@ What the answers DO: the table pass puts the relations in force on the
 holders' edges (`counted_in`, `sec_writer.mark_counted_in` — the `counted_in*`
 properties, `edge_schema.COUNTED_IN`), and a company's total leaves out a
 holder whose shares are wholly counted in another listed holder's row
-(`routers.search._looked_through`). The stake stays as filed.
+(`ownership_summary._looked_through`). The stake stays as filed.
 """
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ EXTENTS = ("full", "partial", "same_block", "unclear")
 STATED, INFERRED = "stated", "inferred"
 BASES = (STATED, INFERRED)
 #: the extents that put ALL of the inner row's shares in the outer row — what
-#: a sum may leave out (app.routers.search._looked_through)
+#: a sum may leave out (app.ownership_summary._looked_through)
 WHOLLY = ("full", "same_block")
 #: what the marks of this reader say they were read from (`counted_in_read_from`;
 #: `statement_overlaps` writes "statement")

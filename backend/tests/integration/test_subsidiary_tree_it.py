@@ -3,7 +3,7 @@ adjacency walk (SQL `expand(outE())` from vertex rids), which is exactly the
 kind of query a mocked session accepts and a real server may not."""
 import pytest
 
-from app.routers.relationships import subsidiary_tree_of
+from app.subsidiary_tree import subsidiary_tree_of
 
 pytestmark = pytest.mark.integration
 

@@ -15,18 +15,3 @@ broken_contract_guidance = """
 Move the function out of the router, into a module both sides can import, and import it from there.
 New code gets no exception. docs/development.md says how.
 """
-# The imports that were there when the rule was made (findings item 403, 2026-12-26). Each goes when what it takes
-# has moved out of the router. An entry that matches nothing any more fails the check, so the list only gets shorter.
-ignored_imports = [
-    # the company or person a name means: resolve_best_entity, resolve_best_person, the profiles
-    "app.scraper.ondemand -> app.routers.search",
-    "app.scraper.proxy_write -> app.routers.search",
-    "app.scraper.runner_sec -> app.routers.search",
-    "app.scraper.runner_sec_filings -> app.routers.search",
-    # _clean: a node's properties as the API shows them
-    "app.scraper.runner -> app.routers.search",
-    # _class_key: the panel's key of a share class
-    "app.scraper.statement_overlaps -> app.routers.search",
-    # a detour: a module between the two that takes a rule from a router
-    "app.person_evidence -> app.routers.search",
-]

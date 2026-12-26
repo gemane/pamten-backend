@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from app import searchable as sb
-from app.routers.search import _credible_match, _rank
+from app.name_search import _credible_match, _rank
 from app.scraper.mapper import normalize_entity_name
 
 ROOT = Path(__file__).resolve().parents[1]

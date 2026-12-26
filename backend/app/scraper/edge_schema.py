@@ -161,7 +161,7 @@ OWNS_PROPS: tuple = (
     # holds no owner for; `_model` the model that read it; `_source_url` the
     # filing. Set and cleared together (COUNTED_IN) by the table pass
     # (`sec_writer.mark_counted_in`); the stake itself stays as filed, the sum
-    # leaves it out (`routers.search._looked_through`).
+    # leaves it out (`ownership_summary._looked_through`).
     # The same mark says that ANOTHER HOLDER'S OWN STATEMENT counts these
     # shares (a Form 3 row "By Spouse", a 13D's shared block — findings item
     # 170, app/scraper/statement_overlaps.py): `_read_from` tells the two

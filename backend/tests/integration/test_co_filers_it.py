@@ -78,7 +78,7 @@ def test_the_claim_records_them(it_db):
 
 
 def test_the_profiles_serve_a_list(it_db):
-    from app.routers.relationships import subsidiary_tree_of
+    from app.subsidiary_tree import subsidiary_tree_of
     from app.routers.search import get_full_profile
     _run(it_db, holdings=[dict(HOLOGIC, co_filers=PARTS), dict(HOLDINGS[1], until=None)])
     [filer] = it_db.run_sql("SELECT id FROM Entity WHERE sec_cik = '0002100119'")

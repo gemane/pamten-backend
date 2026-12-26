@@ -413,7 +413,7 @@ def test_a_group_without_a_row_votes_its_percentage_of_the_only_voting_class(it_
 
 def test_the_votes_say_what_kind_of_holding_a_groups_is(it_db):
     """Cynosure's group reports 52.6 % of Black Rock Coffee's Class A, counted as converted, and votes 3.3 %."""
-    from app.routers.search import controls
+    from app.stake_views import controls
     _family(it_db, bloc=52.6, cls="Class A Common Stock")
     rows = [{**_row("Norman Schwartz", 75.9, 3.3), "percents": [1.8, 75.9]}]
     assert _write({"as_of": "2026-03-02", "rows": rows}, {}) == 1

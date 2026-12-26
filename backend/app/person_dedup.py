@@ -131,7 +131,7 @@ def _fulltext_name_candidates(name: str) -> list[dict]:
     """Persons whose search text carries `name`'s surname as a word and its given
     name anywhere — the fetch for spellings longer than the seed's.
 
-    `CONTAINSTEXT` is OR-only over its tokens (reference: routers/search.py), so
+    `CONTAINSTEXT` is OR-only over its tokens (reference: `search` in routers/search.py), so
     the indexed word is ONE token, the surname — the rarer word of a name — and
     the given name narrows that set with a LIKE, which composes with the index
     lookup as an AND filter. Word order does not matter: both words must be

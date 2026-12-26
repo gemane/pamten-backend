@@ -6,7 +6,7 @@ and 10 % of the vote. Conifer: 15.0 % of Class A, 2.66 % of the company."""
 import pytest
 
 from app import stake_views as sv
-from app.routers.search import _ownership_summary, _summary_with_views
+from app.ownership_summary import _ownership_summary, _summary_with_views
 from app.scraper.group_members import _member_key
 
 

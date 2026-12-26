@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.routers.search import _ownership_summary
+from app.ownership_summary import _ownership_summary
 from app.scraper import company_share, merger_share, sec_13dg, sec_writer
 from app.scraper.sec_shares import SharesOutstanding
 

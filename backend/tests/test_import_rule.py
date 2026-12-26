@@ -1,22 +1,10 @@
 """The scrapers import no API router (`importlinter.toml`, findings item 403).
-Import Linter checks the code in CI's Lint job, and refuses an exception that
-matches nothing any more. These tests hold the rule itself: no new exception,
-no way round it, and a job that runs it."""
+Import Linter checks the code in CI's Lint job. These tests hold the rule
+itself: no exception, no way round it, and a job that runs it."""
 import tomllib
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent
-
-#: what is left of the imports that were there when the rule was made (2026-12-26); an entry that goes, goes here too
-KNOWN = {
-    "app.scraper.ondemand -> app.routers.search",
-    "app.scraper.proxy_write -> app.routers.search",
-    "app.scraper.runner_sec -> app.routers.search",
-    "app.scraper.runner_sec_filings -> app.routers.search",
-    "app.scraper.runner -> app.routers.search",
-    "app.scraper.statement_overlaps -> app.routers.search",
-    "app.person_evidence -> app.routers.search",
-}
 
 
 def _contract() -> dict:
@@ -25,16 +13,16 @@ def _contract() -> dict:
     return contract
 
 
-def test_no_exception_is_added():
-    new = set(_contract()["ignored_imports"]) - KNOWN
-    assert not new, "move the function out of the router instead (docs/development.md)"
+def test_there_is_no_exception():
+    # eleven when the rule was made; the last seven went when search and profile left the router (item 407)
+    assert not _contract().get("ignored_imports"), "move the function out of the router instead (docs/development.md)"
 
 
 def test_the_rule_covers_every_scraper_every_router_and_the_detours():
     contract = _contract()
     assert contract["type"] == "forbidden"
     assert contract["source_modules"] == ["app.scraper"] and contract["forbidden_modules"] == ["app.routers"]
-    # each of these would let an import pass that is no exception on the list
+    # each of these would let an import pass
     assert not {"allow_indirect_imports", "allowed_imports", "ignore_imports", "as_packages",
                 "unmatched_ignored_imports_alerting"} & set(contract)
 

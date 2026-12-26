@@ -1,5 +1,5 @@
 """The footnote relations on the holders' edges, against a real ArcadeDB
-(`sec_writer.mark_counted_in`, `routers.search._looked_through`). Warner
+(`sec_writer.mark_counted_in`, `ownership_summary._looked_through`). Warner
 Music's Class B: Len Blavatnik 99.8 %, AI Entertainment Holdings 99.3 % and
 Entertainment Holdings II 33.3 % — two companies he controls, whose shares the
 proxy's footnotes count in the row above. The answers come from the bucket (a
@@ -74,7 +74,7 @@ def _marks(it_db):
 
 def _summary():
     from app.db.arcadedb import run_query
-    from app.routers.search import _ownership_summary
+    from app.ownership_summary import _ownership_summary
     rows = run_query(f"MATCH (o)-[r:OWNS]->(e:Entity {{id: '{ISSUER}'}}) WHERE r.until IS NULL RETURN o.id AS id, r") or []
     return _ownership_summary([{"owner": {"id": x["id"]}, "relationship": dict(x["r"])} for x in rows])
 

@@ -312,7 +312,7 @@ class TestTimelineCrossings:
     def test_only_the_crossings_reach_the_timeline_with_their_party(self, client, fake_db, monkeypatch):
         fake_db.queue([], [], [])
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: self.ROWS)
-        monkeypatch.setattr("app.routers.relationships._nodes_by_id",
+        monkeypatch.setattr("app.timeline._nodes_by_id",
                             lambda ids: {"br": {"id": "br", "name": "BlackRock"}})
         events = client.get("/v1/relationships/history/ms").json()
         stakes = [e for e in events if e["kind"].startswith("stake_")]
@@ -326,7 +326,7 @@ class TestTimelineCrossings:
         fake_db.queue([], [], [])
         monkeypatch.setattr("app.stake_history.history_for_entity",
                             lambda eid: [row(3.0, 7.0, "2025-01-01", frm="ms", to="li")])
-        monkeypatch.setattr("app.routers.relationships._nodes_by_id", lambda ids: {})
+        monkeypatch.setattr("app.timeline._nodes_by_id", lambda ids: {})
         e = [e for e in client.get("/v1/relationships/history/ms").json() if e["kind"].startswith("stake_")][0]
         assert e["kind"] == "stake_dropped" and e["direction"] == "out" and e["party"] == {"id": "li"}
 
@@ -355,7 +355,7 @@ class TestStakeHistoryEndpoint:
 
 class TestTimeTravelStake:
     def test_the_stake_on_the_date_replaces_the_edges_where_history_exists(self, monkeypatch):
-        from app.routers.search import _attach_stake_history
+        from app.profile import _attach_stake_history
         rows = [row(4.8, None, "2024-02-13"), row(7.3, 4.8, "2025-02-13"),
                 row(100.0, 40.0, "2020-01-01", src="gleif", frm="ms", to="li")]
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: rows)
@@ -371,7 +371,7 @@ class TestTimeTravelStake:
         assert subs[0]["relationship"]["stake_percent"] == 100.0 and subs[0]["relationship"]["stake_as_of"] == "2020-01-01"
 
     def test_in_the_present_the_rows_are_only_marked(self, monkeypatch):
-        from app.routers.search import _attach_stake_history
+        from app.profile import _attach_stake_history
         monkeypatch.setattr("app.stake_history.history_for_entity",
                             lambda eid: [row(4.8, None, "2024-02-13"), row(7.3, 4.8, "2025-02-13")])
         owners = [{"owner": {"id": "br"}, "relationship": {"stake_percent": 6.1, "source_id": "sec"}},
@@ -382,14 +382,14 @@ class TestTimeTravelStake:
 
     def test_the_mark_is_per_pair_whatever_the_source(self, monkeypatch):
         # another source's series still means "there is history behind this row"
-        from app.routers.search import _attach_stake_history
+        from app.profile import _attach_stake_history
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [row(4.8, None, "2024-02-13", src="13f")])
         owners = [{"owner": {"id": "br"}, "relationship": {"stake_percent": 7.3, "source_id": "sec"}}]
         _attach_stake_history("ms", owners, [], "2024-12-31")
         assert owners[0]["relationship"] == {"stake_percent": 7.3, "source_id": "sec", "stake_history": True}
 
     def test_an_unreadable_table_leaves_the_profile_standing(self, monkeypatch):
-        from app.routers.search import _attach_stake_history
+        from app.profile import _attach_stake_history
         def boom(eid):
             raise RuntimeError("no such type")
         monkeypatch.setattr("app.stake_history.history_for_entity", boom)
@@ -398,14 +398,14 @@ class TestTimeTravelStake:
         assert owners[0]["relationship"] == {"stake_percent": 7.3, "source_id": "sec"}
 
     def test_another_sources_history_does_not_touch_the_stake(self, monkeypatch):
-        from app.routers.search import _attach_stake_history
+        from app.profile import _attach_stake_history
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [row(4.8, None, "2024-02-13", src="13f")])
         owners = [{"owner": {"id": "br"}, "relationship": {"stake_percent": 7.3, "source_id": "sec"}}]
         _attach_stake_history("ms", owners, [], "2024-12-31")
         assert "stake_as_of" not in owners[0]["relationship"] and owners[0]["relationship"]["stake_percent"] == 7.3
 
     def test_no_history_means_no_work(self, monkeypatch):
-        from app.routers.search import _attach_stake_history
+        from app.profile import _attach_stake_history
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [])
         owners = [{"owner": {"id": "br"}, "relationship": {"stake_percent": 7.3, "source_id": "sec"}}]
         _attach_stake_history("ms", owners, [], "2024-12-31")
@@ -780,7 +780,7 @@ class TestShareTotals:
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [
             rrow(5.5, None, "2026-09-30"), rrow(3.93, 5.5, "2026-11-16", total=1.4e8, cls="Common Stock"),
             rrow(6.0, None, "2026-09-30", frm="other"), rrow(4.3, 6.0, "2026-11-16", total=1.4e8, cls="Common Stock", frm="other")])
-        monkeypatch.setattr("app.routers.relationships._reported_deals", lambda eid: [])
+        monkeypatch.setattr("app.timeline._reported_deals", lambda eid: [])
         events = client.get("/v1/relationships/history/ms").json()
         assert not [e for e in events if e["kind"].startswith("stake_")]
         totals = [e for e in events if e["kind"] == "share_total"]
@@ -793,7 +793,7 @@ class TestShareTotals:
         fake_db.queue([], [], [])
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [
             rrow(7.0, None, "2026-09-30"), rrow(4.485, 7.0, "2026-10-30", total=2.3485e8, cls="Common Stock")])
-        monkeypatch.setattr("app.routers.relationships._reported_deals", lambda eid: [
+        monkeypatch.setattr("app.timeline._reported_deals", lambda eid: [
             "2026-10-05|share_merger|0001604778|Qorvo, Inc.|https://www.sec.gov/x-index.htm",
             "2025-02-01|completion|||https://www.sec.gov/old-index.htm"])            # before the statements
         (total,) = [e for e in client.get("/v1/relationships/history/ms").json() if e["kind"] == "share_total"]
@@ -805,7 +805,7 @@ class TestShareTotals:
         fake_db.queue([], [], [])
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [
             rrow(7.3, None, "2026-09-30"), rrow(7.1, 7.3, "2026-11-16", total=5.2e7, cls="Common Stock")])
-        monkeypatch.setattr("app.routers.relationships._reported_deals",
+        monkeypatch.setattr("app.timeline._reported_deals",
                             lambda eid: pytest.fail("no rise, nothing to read"))
         (total,) = [e for e in client.get("/v1/relationships/history/ms").json() if e["kind"] == "share_total"]
         assert (total["rise_percent"], total["deals"]) == (None, [])

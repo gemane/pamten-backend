@@ -235,7 +235,7 @@ class TestClaimsFollowTheSurvivor:
         # The user-facing consequence: the profile's corroboration count must
         # not reset to zero because the owner was deduplicated.
         from app.claims import migrate_claims, claim_key
-        from app.routers.search import _corroborations_for
+        from app.profile import _corroborations_for
         graph.run_command("CREATE (s:Source {id:'src-sec', name:'SEC EDGAR'})")
         graph.run_command("CREATE (s:Source {id:'src-wd', name:'Wikidata'})")
         for src in ("src-sec", "src-wd"):

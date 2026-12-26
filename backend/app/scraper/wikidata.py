@@ -285,7 +285,7 @@ def rank_by_name(candidates: list[dict], query: str) -> list[dict]:
     so "barclays" in the United Kingdom comes back with the Premier League first:
     it was the Barclays Premier League for years and the alias is still there.
     Ranking on the label puts the bank back on top. Same shape as `_rank` in
-    routers/search.py, for the same reason.
+    name_search.py, for the same reason.
 
     Names are compared folded — accents stripped, legal suffix dropped — so
     "Nestle" matches "Nestlé" exactly instead of losing to "Nestle Nido", and

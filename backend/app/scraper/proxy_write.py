@@ -28,7 +28,7 @@ def _find_company(company: str, entity_id: str | None) -> dict | None:
             {"id": entity_id},
         )
         return rows[0] if rows else None
-    from app.routers.search import resolve_best_entity
+    from app.name_search import resolve_best_entity
     found = resolve_best_entity(company, None)
     return ({"id": found["id"], "name": found.get("name"), "sec_cik": found.get("sec_cik")}
             if found else None)

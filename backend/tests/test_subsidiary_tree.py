@@ -3,7 +3,7 @@ and the node cap's bounds. The walk itself runs against a real ArcadeDB in
 tests/integration/test_subsidiary_tree_it.py."""
 from unittest.mock import patch
 
-from app.routers.relationships import SUBTREE_MAX_NODES
+from app.subsidiary_tree import SUBTREE_MAX_NODES
 
 
 def test_a_missing_company_is_404(client):

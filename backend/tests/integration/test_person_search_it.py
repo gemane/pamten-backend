@@ -103,7 +103,7 @@ class TestAPersonLeadsForTheirOwnName:
         assert _find("Paul Walker")[0] == ("Person", "Paul Walker")
 
     def test_the_resolver_names_the_same_person(self, people):
-        from app.routers.search import resolve_best_person
+        from app.name_search import resolve_best_person
         assert resolve_best_person("John Kent Walker")["full_name"] == "John Kent Walker"
         assert resolve_best_person("john walker")["full_name"] == "John Kent Walker"
 

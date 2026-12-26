@@ -34,7 +34,7 @@ def _run(entity_id="goog", resolved=None, proxy=PROXY, edge=True, filing_type=No
          patch("app.claims.record_claim", lambda **k: claims.append(k)), \
          patch("app.scraper.graph_writer._ensure_source", return_value="sec-src"), \
          patch("app.scraper.proxy_statement.fetch_proxy_ownership", side_effect=fetch), \
-         patch("app.routers.search.resolve_best_entity", return_value=resolved):
+         patch("app.name_search.resolve_best_entity", return_value=resolved):
         out = proxy_write.write_proxy_ownership("Alphabet Inc.", entity_id)
     return out, queries, commands, claims, fetched
 

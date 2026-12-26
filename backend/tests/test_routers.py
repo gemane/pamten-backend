@@ -3,6 +3,8 @@ Tests for the CRUD routers: auth enforcement on writes, pagination caps,
 and basic read/write behaviour. ArcadeDB is faked; auth runs for real.
 """
 
+from contextlib import contextmanager
+
 import pytest
 from unittest.mock import patch
 
@@ -276,12 +278,14 @@ def test_stats_never_500s_on_db_error(client, monkeypatch):
 
 # ── Search endpoint ────────────────────────────────────────────────────────────
 
+@contextmanager
 def _patch_search(entities, persons=(), exact=(), notable=(), fallback=()):
-    """Patch the search router's SQL layer, dispatching by query shape (not call
+    """Patch the search's SQL layer, dispatching by query shape (not call
     order, since the substring fallback only fires when the entity FULL_TEXT query
     is empty): the exact name_normalized lookup, the notable (wikidata) lookup, the
     entity CONTAINSTEXT query, the person CONTAINSTEXT query, and the LIKE fallback.
-    fake_db still backs the suppressed-node lookup after."""
+    The companies are read in `app.name_search`, the persons in the route. fake_db
+    still backs the suppressed-node lookup after."""
     def _dispatch(sql, params=None):
         if "CONTAINSTEXT" in sql and "Person" in sql:
             return list(persons)
@@ -295,7 +299,9 @@ def _patch_search(entities, persons=(), exact=(), notable=(), fallback=()):
             return list(entities)
         return []
 
-    return patch("app.routers.search.run_sql", side_effect=_dispatch)
+    with patch("app.name_search.run_sql", side_effect=_dispatch), \
+         patch("app.routers.search.run_sql", side_effect=_dispatch):
+        yield
 
 
 def test_search_returns_entity_results(client, fake_db):

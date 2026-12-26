@@ -58,16 +58,13 @@ lint-imports --no-cache
 A failure names the import and its line, and every step of a detour:
 
 ```
--   app.scraper.sec_ex21 -> app.former_names (l.34)
+-   app.scraper.maintenance -> app.former_names (l.12)
     app.former_names -> app.export_ods (l.172)
-    app.export_ods -> app.routers.relationships (l.381)
+    app.export_ods -> app.routers.sources (l.383)
 ```
 
 What to do: move the function out of the router into a module both can import (`app/`, or
-`app/scraper/` when only scrapers need it), and import it from there on both sides.
-
-- **An exception is no way out.** Those in the file are what is left of the imports that were
-  there when the rule was made. Each goes when what it takes has moved: the linter refuses an
-  entry that matches nothing any more, `tests/test_import_rule.py` a new one.
-- **What the rule does not see:** a second function taken from the same router by a module
-  that already has an exception for it.
+`app/scraper/` when only scrapers need it), and import it from there on both sides. The
+route stays where it is and calls the function, as `get_full_profile` calls
+`profile.of_company`. There is no exception to the rule, and `tests/test_import_rule.py`
+refuses a new one.

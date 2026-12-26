@@ -14,7 +14,7 @@ def _own(events):
 
 
 def test_the_timeline_begins_with_the_founding_and_the_incorporation(it_db):
-    from app.routers.relationships import ownership_history_of
+    from app.timeline import ownership_history_of
     it_db.run_command("CREATE (:Entity {id:'a', name:'Apple Inc.', name_normalized:'apple inc', "
                       "founded:1976, incorporated_on:'1977-01-03'})")
     it_db.run_command("CREATE (:Entity {id:'s', name:'Sub', name_normalized:'sub'})")
@@ -29,7 +29,7 @@ def test_the_timeline_begins_with_the_founding_and_the_incorporation(it_db):
 
 
 def test_one_fact_alone_and_a_beginning_beside_an_end(it_db):
-    from app.routers.relationships import ownership_history_of
+    from app.timeline import ownership_history_of
     it_db.run_command("CREATE (:Entity {id:'y', name:'Year Only', name_normalized:'year only', founded:1690})")
     it_db.run_command("CREATE (:Entity {id:'d', name:'Day Only', name_normalized:'day only', "
                       "incorporated_on:'1985-04-18', dissolved_on:'2023-03-15'})")

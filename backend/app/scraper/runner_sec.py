@@ -227,7 +227,7 @@ def _stored_entity(company_name: str, country: str | None = None) -> dict | None
     cannot hand the scrape a neighbour's CIK. Best-effort: an unreachable
     database means the name search, as before."""
     try:
-        from app.routers.search import resolve_best_entity
+        from app.name_search import resolve_best_entity
         return resolve_best_entity(company_name, country)
     except Exception as exc:  # noqa: BLE001 — the lookup only saves a search
         runner.log.warning("SEC EDGAR runner: stored-CIK lookup failed for %r: %s", company_name, exc)

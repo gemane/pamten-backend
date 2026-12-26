@@ -21,7 +21,8 @@ def _seed(it_db):
 
 def test_america_movil_finds_the_group_first(it_db):
     import manage
-    from app.routers.search import resolve_best_entity, search
+    from app.routers.search import search
+    from app.name_search import resolve_best_entity
     _seed(it_db)
     it_db.run_command("MATCH (a:Entity {id:'lei:5493000FNR3UCEAONM59'}), (b:Entity {id:'lei:724500AVF7ZU7L61BL70'}) "
                       "CREATE (a)-[:OWNS {source_id:'gleif', filing_type:'RR', ownership_type:'unknown'}]->(b)")
@@ -33,7 +34,7 @@ def test_america_movil_finds_the_group_first(it_db):
 
 def test_a_stake_or_an_ended_edge_moves_nothing(it_db):
     import manage
-    from app.routers.search import resolve_best_entity
+    from app.name_search import resolve_best_entity
     _seed(it_db)
     it_db.run_command("MATCH (a:Entity {id:'lei:5493000FNR3UCEAONM59'}), (b:Entity {id:'lei:724500AVF7ZU7L61BL70'}) "
                       "CREATE (a)-[:OWNS {source_id:'sec-edgar', filing_type:'13G', ownership_type:'minority'}]->(b)")

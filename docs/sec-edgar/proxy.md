@@ -1111,7 +1111,7 @@ AIEH, EH is counted in Blavatnik's.
 
 #### The stake stays as filed
 
-- The total (`routers.search._looked_through`) leaves out a holder marked as counted in
+- The total (`ownership_summary._looked_through`) leaves out a holder marked as counted in
   another *listed* holder with a stated stake of the same security that is not smaller
   (one point of tolerance: the rows can be of different days).
 - Of holders counted in each other in a ring, the largest stays.

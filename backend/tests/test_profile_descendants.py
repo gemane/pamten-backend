@@ -23,7 +23,7 @@ def _tree(truncated=False):
 def no_sql():
     # the profile's claim lookups go through run_sql, outside the fake session —
     # a mocked suite must never reach a real server (the brute-force lockout)
-    with patch("app.routers.search.run_sql", return_value=[]), \
+    with patch("app.profile.run_sql", return_value=[]), \
          patch("app.claims.run_sql", return_value=[], create=True), \
          patch("app.db.arcadedb.run_sql", return_value=[]):
         yield
@@ -37,7 +37,7 @@ def _profile(client, fake_db, **params):
 
 
 def test_each_subsidiary_carries_the_companies_below_it_as_of_the_same_day(client, fake_db, no_sql):
-    with patch("app.routers.relationships.subsidiary_tree_of", return_value=_tree()) as walk:
+    with patch("app.subsidiary_tree.subsidiary_tree_of", return_value=_tree()) as walk:
         body = _profile(client, fake_db, as_of="2019-12-31")
     walk.assert_called_once_with("e1", as_of="2019-12-31")
     by = {s["entity"]["id"]: s["relationship"] for s in body["subsidiaries"]}
@@ -47,18 +47,18 @@ def test_each_subsidiary_carries_the_companies_below_it_as_of_the_same_day(clien
 
 
 def test_a_capped_walk_is_said_so(client, fake_db, no_sql):
-    with patch("app.routers.relationships.subsidiary_tree_of", return_value=_tree(truncated=True)):
+    with patch("app.subsidiary_tree.subsidiary_tree_of", return_value=_tree(truncated=True)):
         assert _profile(client, fake_db)["descendants_truncated"] is True
 
 
 def test_the_present_walks_the_present(client, fake_db, no_sql):
-    with patch("app.routers.relationships.subsidiary_tree_of", return_value=_tree()) as walk:
+    with patch("app.subsidiary_tree.subsidiary_tree_of", return_value=_tree()) as walk:
         _profile(client, fake_db)
     walk.assert_called_once_with("e1", as_of=None)
 
 
 def test_nothing_below_means_no_walk(client, fake_db, no_sql):
-    with patch("app.routers.relationships.subsidiary_tree_of") as walk:
+    with patch("app.subsidiary_tree.subsidiary_tree_of") as walk:
         fake_db.queue([ENTITY])
         body = client.get("/v1/search/entity/e1/full-profile").json()
     walk.assert_not_called()
@@ -68,7 +68,7 @@ def test_nothing_below_means_no_walk(client, fake_db, no_sql):
 @pytest.mark.parametrize("outcome", [RuntimeError("db down"), None])
 def test_a_failed_walk_loses_the_figures_not_the_profile(client, fake_db, no_sql, outcome):
     kw = {"side_effect": outcome} if isinstance(outcome, Exception) else {"return_value": outcome}
-    with patch("app.routers.relationships.subsidiary_tree_of", **kw):
+    with patch("app.subsidiary_tree.subsidiary_tree_of", **kw):
         body = _profile(client, fake_db)
     assert [s["entity"]["id"] for s in body["subsidiaries"]] == ["s1", "s2"]
     assert all("descendants" not in s["relationship"] for s in body["subsidiaries"])

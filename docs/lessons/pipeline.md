@@ -46,11 +46,13 @@ a file to point at.
       graph, and whoever edits a router does not expect it. Import Linter refuses it in
       CI since 2026-12-26 (findings item 403), detours included: with the eight left
       out, 64 of the 77 scraper modules still reached a router, through
-      `app.person_evidence` or `app.same_person`. The imports of that day are listed by
-      name and go when the function has moved
-      ([how](../development.md#which-module-may-import-which)). **Take each entry of
-      such a list out once and see the check fail:** the count by hand had said twelve,
-      and one of them no scraper reaches.
+      `app.person_evidence` or `app.same_person`. What a scraper and a page both need has a
+      module of its own since then, and the route calls it: `app/person_dedup.py`,
+      `app/name_search.py`, `app/profile.py`
+      ([how](../development.md#which-module-may-import-which)). **A rule made for
+      code that breaks it starts with a list of exceptions: take each entry out once and
+      see the check fail.** The count by hand had said twelve, and one of them no scraper
+      reached; the last was gone the same day (items 406, 407).
 
 - [ ] **`register()` validates against the catalogue** — the `KNOWN_SOURCES` entry must
       exist, the kind must match, and the settings flag must be real (Pydantic rejects

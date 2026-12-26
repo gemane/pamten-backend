@@ -41,7 +41,7 @@ The model is asked by `manage.py statement-overlaps` only. What the answers
 DO: `manage.py mark-statement-overlaps` (a finishing step, no model, no
 EDGAR) puts the `counted_in*` mark (`edge_schema.COUNTED_IN`,
 ``counted_in_read_from`` = "statement") on the inner holder's edge, and a
-company's total leaves that holder out (`routers.search._looked_through`).
+company's total leaves that holder out (`ownership_summary._looked_through`).
 The stake stays as filed.
 """
 from __future__ import annotations
@@ -244,7 +244,7 @@ def holders_in_graph() -> dict[str, list[dict]]:
 
 
 def _class_key(title: str | None) -> str | None:
-    from app.routers.search import _class_key as key
+    from app.ownership_summary import _class_key as key
     return key(title)
 
 

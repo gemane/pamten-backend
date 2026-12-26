@@ -149,7 +149,7 @@ def run_sec_ex21(company: str, force: bool = False) -> dict:
         raise PermissionError("SEC EDGAR scraper is disabled. "
                               "Set SCRAPER_SEC_EDGAR_ENABLED=true to enable.")
 
-    from app.routers.search import resolve_best_entity
+    from app.name_search import resolve_best_entity
     from app.scraper.run_log import record_run
     from app.scraper.sec_filer import fetch_filer_identity
     from app.scraper.sec_ex21 import (_at_home, _is_filer, fetch_subsidiaries, jurisdiction_country,
@@ -410,7 +410,7 @@ def run_sec_acquisitions(company: str, force: bool = False,
         raise PermissionError("SEC EDGAR scraper is disabled. "
                               "Set SCRAPER_SEC_EDGAR_ENABLED=true to enable.")
 
-    from app.routers.search import resolve_best_entity
+    from app.name_search import resolve_best_entity
     from app.scraper.run_log import record_run
     from app.scraper.maintenance import mark_shortcut_for_pair
     from app.scraper.sec_acquisitions import FILING_TYPE, MAX_FILINGS, fetch_acquisitions
@@ -520,7 +520,7 @@ def run_sec_ex21_history(company: str, max_filings: int | None = None) -> dict:
     if not runner.settings.SCRAPER_SEC_EDGAR_ENABLED:
         raise PermissionError("SEC EDGAR scraper is disabled. "
                               "Set SCRAPER_SEC_EDGAR_ENABLED=true to enable.")
-    from app.routers.search import resolve_best_entity
+    from app.name_search import resolve_best_entity
     from app.scraper.run_log import record_run
     from app.scraper.sec_ex21 import (HISTORY_MAX_FILINGS, earliest_listing,
                                        fetch_subsidiary_history)
@@ -621,7 +621,7 @@ def run_proxy_statement(company: str) -> dict:
     SCRAPER_ENABLED and SCRAPER_SEC_EDGAR_ENABLED, which every other SEC run
     honours, and left no ScrapeRun row, so a failed read showed nowhere."""
     _proxy_flags()
-    from app.routers.search import resolve_best_entity
+    from app.name_search import resolve_best_entity
     from app.scraper.proxy_statement import fetch_proxy_ownership
     from app.scraper.run_log import record_run
     from app.scraper.sec_client import collect_lost_requests
@@ -679,7 +679,7 @@ def run_sec_formd(company: str, force: bool = False) -> dict:
         raise PermissionError("SEC EDGAR scraper is disabled. "
                               "Set SCRAPER_SEC_EDGAR_ENABLED=true to enable.")
 
-    from app.routers.search import resolve_best_entity
+    from app.name_search import resolve_best_entity
     from app.scraper.run_log import record_run
     from app.scraper.sec_ex21 import jurisdiction_country, jurisdiction_subdivision
     from app.scraper.sec_formd import latest_form_d
@@ -784,7 +784,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         raise PermissionError("SEC EDGAR scraper is disabled. "
                               "Set SCRAPER_SEC_EDGAR_ENABLED=true to enable.")
 
-    from app.routers.search import resolve_best_entity
+    from app.name_search import resolve_best_entity
     from app.scraper.run_log import record_run
     from app.scraper.sec_13dg_text import _pct_of
     from app.scraper.sec_13f import (_13F_WINDOW_DAYS, fetch_13f_holders, latest_13f_deadline,

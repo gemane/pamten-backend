@@ -15,7 +15,7 @@ def _index():
 
 
 def test_a_whole_name_does_not_take_a_longer_one(it_db):
-    from app.routers.search import resolve_best_entity
+    from app.name_search import resolve_best_entity
     it_db.run_command("CREATE (:Entity {id:'sec:0001721695', name:'Citadel Securities GP LLC', "
                       "name_normalized:'citadel securities gp', type:'company', sec_cik:'0001721695'})")
     _index()
@@ -30,7 +30,7 @@ def test_a_whole_name_does_not_take_a_longer_one(it_db):
 
 
 def test_a_whole_name_s_form_must_be_the_node_s(it_db):
-    from app.routers.search import resolve_best_entity
+    from app.name_search import resolve_best_entity
     it_db.run_command("CREATE (:Entity {id:'lei:TESLALLC0000000000001', name:'Tesla LLC', "
                       "name_normalized:'tesla', type:'company', lei_id:'TESLALLC0000000000001'})")
     it_db.run_command("CREATE (:Entity {id:'lei:ROCHE000000000000001', name:'ROCHE HOLDING LTD', "

@@ -25,7 +25,7 @@ class TestVocabulary:
         assert OwnershipType.unknown.value == "unknown"
 
     def test_free_float_is_not_storable(self):
-        # It is computed on read (routers/search.py), never written to an edge.
+        # It is computed on read (ownership_summary.py), never written to an edge.
         assert "free_float" not in {t.value for t in OwnershipType}
 
 

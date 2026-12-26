@@ -4,7 +4,7 @@
 entries. The timeline had the end (dissolved, merged) and no beginning."""
 import pytest
 
-from app.routers.relationships import _beginning_events, _year
+from app.timeline import _beginning_events, _year
 
 
 def _kinds(events):

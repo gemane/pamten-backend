@@ -81,7 +81,7 @@ def test_different_positions_stay_separate_edges(it_db, pair):
 
 
 def test_corroboration_counts_per_position_not_per_pair(it_db, pair):
-    from app.routers.search import _corroborations_for, _attach_corroboration
+    from app.profile import _corroborations_for, _attach_corroboration
     _upsert_role("pm", "sx", "Board Member", pair["wd"], credibility_score=80)
     _upsert_role("pm", "sx", "CEO", pair["wd"], credibility_score=80)
     _upsert_role_sec("pm", "sx", "Director", pair["sec"], credibility_score=98)

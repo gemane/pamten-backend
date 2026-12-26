@@ -1170,7 +1170,9 @@ class TestAGroupIsItsOwnVertexType:
     def test_the_profile_the_history_and_the_tree_open_a_group(self, graph):
         from app.routers.search import get_full_profile
         from app.routers.sources import get_sources_for_entity
-        from app.routers.relationships import ownership_history_of, ownership_tree_of, subsidiary_tree_of
+        from app.routers.relationships import ownership_tree_of
+        from app.subsidiary_tree import subsidiary_tree_of
+        from app.timeline import ownership_history_of
         gid = self._group(graph)
         prof = get_full_profile(gid)
         assert prof["entity"]["type"] == "voting_group" and prof["entity"]["id"] == gid

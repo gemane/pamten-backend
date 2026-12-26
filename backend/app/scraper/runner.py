@@ -1043,7 +1043,7 @@ def _stored_person_item(query: str) -> str | None:
     if len(words) < 2:
         return None
     try:
-        from app.routers.search import _clean
+        from app.name_search import _clean
         from app.db.arcadedb import run_sql
         rows = [_clean(r) for r in run_sql(
             "SELECT id, full_name, wikidata_id FROM Person WHERE search_text CONTAINSTEXT :q LIMIT 25",

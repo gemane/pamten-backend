@@ -293,7 +293,7 @@ What the code does:
   one company controls, the group is `medium` with the reason "their companies belong to
   one group — rule out a relative".
 - The test is `CompanySide.one_group`, one step up; control as
-  `routers.search.controls` defines it — GLEIF's parent, a subsidiary list, a majority;
+  `stake_views.controls` defines it — GLEIF's parent, a subsidiary list, a majority;
   never an investor's 13G stake; open edges only.
 - It is **never merged on it**, and it has no grade in `merge_quality` for that reason.
 

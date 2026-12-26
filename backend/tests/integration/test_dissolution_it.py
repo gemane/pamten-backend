@@ -91,7 +91,7 @@ def test_the_heal_closes_what_was_written_before_the_rule(it_db):
 
 
 def test_the_timeline_ends_with_the_dissolution(it_db):
-    from app.routers.relationships import ownership_history_of
+    from app.timeline import ownership_history_of
     _seed(it_db)
     events, _ = ownership_history_of("x")
     end = [e for e in events if e["kind"] == "dissolved"]
@@ -106,7 +106,7 @@ def test_a_merged_company_ends_as_merged_and_its_timeline_names_the_successor(it
     2015-09-01 — its edges end `merged`, not `dissolution`, and the timeline's
     end event is `merged` with the successor GLEIF links."""
     from app.dissolution import end_at_dissolution
-    from app.routers.relationships import ownership_history_of
+    from app.timeline import ownership_history_of
     it_db.run_command("CREATE (:Entity {id:'old', name:'Old Samsung C&T', name_normalized:'old samsung c&t', "
                       "dissolved_on:'2015-09-01', end_kind:'merged', active:false})")
     it_db.run_command("CREATE (:Entity {id:'new', name:'SAMSUNG C&T CORPORATION', name_normalized:'samsung c&t', type:'company'})")

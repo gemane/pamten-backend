@@ -2,7 +2,7 @@
 
 Two readers compare share-class titles: the 13D/G recalculation
 (`_class_key`, which decides whose share total reaches whom) and the
-ownership panel (`routers/search._class_key`, which decides which percentages
+ownership panel (`ownership_summary._class_key`, which decides which percentages
 are added up). Each strips the wording around a title in its own way — the
 panel keeps a list of securities as a set of parts — but which words mean the
 same security is one question with one answer, and it lives here: the first

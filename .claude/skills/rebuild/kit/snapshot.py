@@ -215,7 +215,8 @@ def over_100(rows: list, view: str = "ownership") -> list:
     ones were added, and four companies stood here for that alone.
     ``view`` "voting": as its VOTING POWER reading does (findings item 378)."""
     from app import stake_views
-    from app.routers.search import _looked_through, _ownership_summary, controls
+    from app.ownership_summary import _looked_through, _ownership_summary
+    from app.stake_views import controls
     by: dict = {}
     controlled: dict = {}            # controlled id → its controllers (findings item 102)
     for r in rows:
