@@ -8,7 +8,7 @@ two nodes each after the 2026-10-29b rebuild. A name alone is not enough to
 join them — Domino's Pizza, Inc. and its subsidiary Domino's Pizza LLC share
 one name key and one street — so `same_legal_entity` asks four things:
 
-1. **The same legal name, legal form kept** (`sec_ex21.legal_name_key`): any
+1. **The same legal name, legal form kept** (`mapper.legal_name_key`): any
    of GLEIF's names (the legal name, its other and transliterated names)
    against EDGAR's current name or the former name in force on the record's
    reference day. "Domino's Pizza LLC" is not "DOMINOS PIZZA INC". A GLEIF
@@ -166,7 +166,7 @@ def names_at(filer: Filer, day: str) -> list[str]:
 
 
 def _same_name(gleif_names: list[str], filer_names: list[str]) -> bool:
-    from app.scraper.sec_ex21 import legal_name_key
+    from app.scraper.mapper import legal_name_key
     keys = {legal_name_key(n) for n in filer_names if n} - {""}
     return any(legal_name_key(n) in keys for n in gleif_names if n)
 
@@ -207,7 +207,7 @@ def _same_name_by_form_code(node: dict, filer_names: list[str]) -> bool:
     (findings item 19, 2026-10-30). The form is still compared — it comes
     from the code: "Anheuser-Busch InBev Inc." would not pass."""
     from app.scraper.gleif_reference import legal_form_abbreviations, legal_form_name
-    from app.scraper.sec_ex21 import legal_name_key
+    from app.scraper.mapper import legal_name_key
     code = node.get("legal_form_code")
     forms = {_compact(a) for a in legal_form_abbreviations(code)} - {""}
     if not forms:
@@ -395,7 +395,7 @@ def same_legal_entity(node: dict, filer: Filer, *, today: str | None = None,
                       evidence: Evidence | None = None) -> tuple[str, str]:
     """(JOIN, evidence) when the GLEIF record on ``node`` and the EDGAR filer
     are one legal entity, else (REFUSE, reason). See the module docstring."""
-    from app.scraper.sec_ex21 import legal_name_key
+    from app.scraper.mapper import legal_name_key
     evidence = evidence or Evidence()
     today = today or _today()
     day = reference_day(node, today)

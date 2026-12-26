@@ -56,9 +56,10 @@ def _group(company, *parties, day=FILED, group=None):
     """A 13D of ``parties`` [(name, cik or None, is a person)] on the company, as the scrape writes it."""
     from app.scraper import sec_writer as w
     from app.scraper.graph_writer import _upsert_entity_by_name, _upsert_person_by_name
+    from app.scraper.group_members import _member_key
     ids = [_upsert_person_by_name(n, source_id=SEC, sec_cik=c, company_id=company) if person
            else _upsert_entity_by_name(name=n, entity_type="company", cik=c, source_id=SEC) for n, c, person in parties]
-    gid = group or w._upsert_voting_group(company, company, [w._member_key(n, c) for n, c, _ in parties], SEC)
+    gid = group or w._upsert_voting_group(company, company, [_member_key(n, c) for n, c, _ in parties], SEC)
     for pid, (_, _, person) in zip(ids, parties):
         w._upsert_group_membership(pid, gid, "Person" if person else "Entity", SEC, day)
     w._settle_group_membership(gid, day, set(ids))

@@ -29,7 +29,7 @@ def graph(it_db):
 
 
 def _roster(*parties):
-    from app.scraper.sec_writer import _member_key
+    from app.scraper.group_members import _member_key
     return [_member_key(n, c) for n, c in parties]
 
 
@@ -544,7 +544,8 @@ class TestTheWholeScrapeWritesTheGroup:
 
     def test_the_class_of_a_group_is_that_of_its_newest_statement(self, graph):
         """A group with an ended holding beside the open one."""
-        from app.scraper.sec_writer import _member_key, newer_group_of
+        from app.scraper.group_members import _member_key
+        from app.scraper.sec_writer import newer_group_of
         self._scrape(graph, {**self.JULY, "share_class": "Class A Common Stock"})
         [g] = graph.run_command("MATCH (g:VotingGroup)-[:OWNS]->(e:Entity) RETURN g.id AS id, e.id AS eid")
         graph.run_command("MATCH (g:VotingGroup {id: $g}), (e:Entity {id: $e}) CREATE (g)-[:OWNS {source_id: 'old', "

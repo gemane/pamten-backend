@@ -1,13 +1,17 @@
 """The words a filing uses for the shares themselves, read as one.
 
 Two readers compare share-class titles: the 13D/G recalculation
-(`sec_13dg._class_key`, which decides whose share total reaches whom) and the
+(`_class_key`, which decides whose share total reaches whom) and the
 ownership panel (`routers/search._class_key`, which decides which percentages
 are added up). Each strips the wording around a title in its own way — the
 panel keeps a list of securities as a set of parts — but which words mean the
 same security is one question with one answer, and it lives here: the first
 reader learned it in findings item 324 and the second was left behind until
 item 326 (a class's holders stood in two sums at 131 companies on dev).
+
+Which class a title names by its letter is asked here too (`class_letter`): the
+recalculation and the share of the whole company (`company_share`) look up the
+count of that class with it.
 """
 import re
 
@@ -111,3 +115,64 @@ def class_name(title: str | None, company: str) -> tuple[frozenset[str], str]:
     letters = frozenset(_CLASS_LETTERS.findall(t))
     known = _ANY_CLASS | letters | set(_WORDS.findall(company.lower()))
     return letters, "".join(w for w in _WORDS.findall(t) if w not in known)
+
+
+#: "Class A common stock", "Class V-1", a 13F table's "CL A" / "CLA" / "CL B
+#: NEW" — the letter a holding's title names.
+_LETTER = re.compile(r"\bclass\s*([a-z])(?![a-z])|\bcl\s+([a-z])(?![a-z])|\bcl([a-c])\b", re.I)
+_PREFERRED = re.compile(r"prefer|\bpfd\b|\bpref\b", re.I)
+_COMMON = re.compile(r"common|ordinary", re.I)
+
+
+def class_letter(title: str | None) -> str | None:
+    """The `by_class` key of the class a holding's title names: its letter, ""
+    for common or ordinary shares without one, None for a preferred class or a
+    title that says neither."""
+    t = title or ""
+    if _PREFERRED.search(t):
+        return None
+    if m := _LETTER.search(t):
+        return next(g for g in m.groups() if g).upper()
+    return series_letter(t) or ("" if _COMMON.search(t) else None)
+
+
+def names_a_class(title: str | None) -> bool:
+    """Does a holding's title name a lettered class — the sign its issuer has
+    more than one?"""
+    return bool(_LETTER.search(title or ""))
+
+
+def _class_key(title: str | None) -> str:
+    """The share class a cover's title names, without the wording around it.
+
+    BRC's 2026 schedule on AB InBev covers "Ordinary Shares, without nominal
+    value and American Depositary Shares, each of which represents one (1)
+    Ordinary Share, without nominal value"; Altria's and Bevco's cover
+    "Ordinary Shares, without nominal value". Same shares: the depositary
+    receipts are only how some of them trade, and the counts are stated in
+    ordinary shares. A different class — "Class A Common Stock" beside
+    "Class B" — keeps a different key.
+
+    The par value is wording too, in either order (findings item 242): Weiss's
+    13G on Semler Scientific covers "Common Stock, $0.001 par value per share",
+    Citadel's "Common Stock, par value $0.001 per share", BlackRock's "Common
+    Stock". Read as two classes, Weiss's newer total never reached the other
+    two — on dev 373 keys stood for 236 classes.
+
+    So are the words for the shares themselves (findings item 324): "Common
+    Shares" is "Common Stock", "Ordinary Shares" the same in a foreign
+    issuer's words, and a lettered class is its letter — BlackRock covers
+    "Class A Stock" where every other holder writes "Class A Common Stock",
+    one writes "Class A Ordinary Shares", "Common Stock, Class B" or a bare
+    "Class A". On dev such a statement stood alone at 139 of 1,200 issuers:
+    it gave its total to nobody, took nobody's and bore no other holder out
+    (Amplitude: BlackRock's 7.6 % against the count of May where FMR's stood
+    against August's). What names another security stays in the key — a
+    second letter, "preferred", "series", "units", "depositary".
+    """
+    t = (title or "").lower()
+    t = re.split(r"\s+and\s+american\s+depositary", t)[0]
+    t = re.sub(r"\([^)]*\)", " ", t)
+    t = without_par_value(t)
+    # the words for the shares themselves: one rule with the panel's key (item 326)
+    return same_security_words(" ".join(re.sub(r"[^a-z0-9]+", " ", t).split()))

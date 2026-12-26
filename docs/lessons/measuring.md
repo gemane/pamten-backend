@@ -5,9 +5,9 @@ the case that taught it. A box is ticked like the checklist's own — with a com
 a file to point at.
 
 - [Before writing a parser](#before-writing-a-parser) — 6
-- [Measuring a rule](#measuring-a-rule) — 8
+- [Measuring a rule](#measuring-a-rule) — 9
 - [Guards and replays](#guards-and-replays) — 3
-- [Changing existing code](#changing-existing-code) — 5
+- [Changing existing code](#changing-existing-code) — 10
 
 ## Before writing a parser
 
@@ -247,6 +247,22 @@ a file to point at.
       function through the module (`sec_client._get(...)`), because a test patches a
       function where it lives — an imported copy (`from sec_client import _get`)
       would keep calling the real one and the test would reach the network.
+
+- [ ] **A helper several modules need stands below all of them.** `mapper.py`, which 44
+      modules import, took one function from `sec_ex21.py` — inside a function, so
+      nothing complained. That line closed a circle: `mapper` reached 103 of 164
+      modules, and 67 imported each other, the readers, the writers and the API's
+      routers among them. Fifteen small functions stood where they were first needed (a
+      CUSIP's check digit in the securities bridge, the countries in the bulk importer,
+      a group's member keys in the writer). Moved to modules that import none of their
+      callers, they left circles of 24 and 14, and the seven readers that had to import
+      the writer, the securities bridge, the maintenance or the bulk importer for a
+      helper no longer do (findings item 402, 2026-12-26). An import inside a function
+      hides a circle, it does not break one: count them with `ruff analyze graph
+      --preview app manage.py`. And look for the name in its new home first: `mapper`
+      had a `_LEADING_THE` of its own, for finished keys in lower case, where
+      `sec_ex21`'s took a name as typed — the later of two definitions wins, without a
+      word.
 
 - [ ] **The path a better one replaces is removed in the same change.** The first person
       dedup stayed reachable as an admin route for five months after the scan replaced it,

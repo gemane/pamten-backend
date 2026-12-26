@@ -470,10 +470,9 @@ def _plain_name(name: str) -> str:
 def legal_form_of(name: str) -> str:
     """The legal form a name ends in — the part `normalize_entity_name` strips
     (a partnership's "& Co. KG" too) — spelled one way ("Ltd." is "limited",
-    as `sec_ex21.legal_name_key` spells it); "" for none. "Citadel Securities
+    as `legal_name_key` spells it); "" for none. "Citadel Securities
     Llc" ends in "llc"; "Citadel Securities" and "Investor AB" (an
     abbreviation the key keeps) end in none (findings item 104)."""
-    from app.scraper.sec_ex21 import _form_key
     plain = _plain_name(name or "")
     base = strip_trailing_forms(strip_partnership_form(plain))
     if not plain or base == plain or not plain.startswith(base):
@@ -507,3 +506,44 @@ def normalize_entity_name(name: str) -> str:
     # EDGAR's "NEW YORK TIMES CO" (2026-10-29b). Kept when nothing else is
     # left — "The Limited" is a name.
     return _LEADING_THE.sub("", key) or key
+
+
+# ── A legal name's key: the legal form kept ───────────────────────────────────
+
+# "Northwest Natural Gas Company (dba NW Natural)": the name is before it
+_ALIAS = re.compile(r"\s*\((?:dba|d/b/a|fka|f/k/a|formerly|aka|a/k/a)\b[^()]*\)", re.I)
+#: of a name as typed; `_LEADING_THE` above is for a finished key, in lower case already
+_LEADING_THE_ANY_CASE = re.compile(r"^\s*the\s+", re.I)
+
+# One legal form, spelled either way.
+_FORM_SPELLING = ((r"\blimited\b", "ltd"), (r"\bcorporation\b", "corp"), (r"\bincorporated\b", "inc"),
+                  (r"\bcompany\b", "co"), (r"\bpublic limited company\b", "plc"))
+
+
+def _form_plain(name: str) -> str:
+    """The name casefolded, accents and EDGAR's state tag dropped, each legal
+    form in one spelling: "Ltd." is "Limited"."""
+    plain = unicodedata.normalize("NFKD", strip_edgar_tag(name)).casefold()
+    for long, short in sorted(_FORM_SPELLING, key=lambda p: -len(p[0])):
+        plain = re.sub(long, short, plain)
+    return plain
+
+
+def _form_key(name: str) -> str:
+    """``sec_ex21._compact`` with each legal form in one spelling: "Ltd." is "Limited"."""
+    return re.sub(r"[^a-z0-9]", "", _form_plain(name))
+
+
+def _own_name(name: str) -> str:
+    """A name without what is not the name: a leading "The", an alias in
+    brackets ("(dba NW Natural)")."""
+    return _LEADING_THE_ANY_CASE.sub("", _ALIAS.sub("", name or ""))
+
+
+def legal_name_key(name: str) -> str:
+    """One legal entity's name, however it is typeset: a leading "The", an
+    alias in brackets, EDGAR's state tag, punctuation, accents and case
+    dropped, the legal form kept and spelled one way — "The New York Times
+    Company" and "NEW YORK TIMES CO" agree, "PBF Energy Limited" and "PBF
+    Energy Inc." do not (`sec_ex21._is_filer`, `legal_identity`)."""
+    return _form_key(_own_name(name))

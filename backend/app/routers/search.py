@@ -10,7 +10,7 @@ from app.db.arcadedb import run_sql
 from app.db.anchors import label_or_entity
 from app.roles import canonical_role
 from app.share_class import same_security_words, without_par_value
-from app.scraper.mapper import legal_form_of, normalize_entity_name, states_legal_form
+from app.scraper.mapper import legal_form_of, legal_name_key, normalize_entity_name, states_legal_form
 from app.suppressions import load_keys, is_suppressed, load_suppressed_nodes
 from app.pins import load_pins, apply_pin
 from app.merged_ids import resolve_current_id
@@ -161,10 +161,9 @@ def _pointerless(node: dict) -> bool:
 def _base_name_key(node: dict) -> str:
     """The node's name without the legal form its register's code states
     (GLEIF's ELF abbreviations: "GRUPO BIMBO S A B DE C V" with L9JC →
-    "grupobimbo"), as `sec_ex21.legal_name_key` compares names; the plain key
+    "grupobimbo"), as `mapper.legal_name_key` compares names; the plain key
     when the code gives no abbreviation the name ends in."""
     from app.scraper.gleif_reference import legal_form_abbreviations
-    from app.scraper.sec_ex21 import legal_name_key
     name = node.get("name") or ""
     key = legal_name_key(name)
     compact = re.sub(r"[^a-z0-9]", "", name.casefold())

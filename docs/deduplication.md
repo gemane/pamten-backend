@@ -1509,7 +1509,7 @@ What the code does:
   "GmbH & Co." before them goes as a legal form too, and the dangling "&" with it:
   "Siemens Beteiligungen GmbH & Co. KG" keys `siemens beteiligungen`, "Henkel AG & Co.
   KGaA" `henkel`.
-- `sec_ex21._form_key` keeps legal forms on purpose (the filer test, #489) and is
+- `mapper._form_key` keeps legal forms on purpose (the filer test, #489) and is
   unchanged.
 
 What follows from it:
@@ -1743,7 +1743,7 @@ evidence or the reason.
 
 ### Step 1 — the same legal name, legal form kept
 
-`sec_ex21.legal_name_key`, #489's key: any of GLEIF's names (legal, other,
+`mapper.legal_name_key`, #489's key: any of GLEIF's names (legal, other,
 transliterated — Tencent's legal name is Chinese) against EDGAR's current name or the
 former name in force on the reference day `D`.
 

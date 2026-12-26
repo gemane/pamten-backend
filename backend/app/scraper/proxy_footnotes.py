@@ -277,8 +277,9 @@ def over_100(rows: list[dict]) -> list[dict]:
     """The share classes of a table whose 5 % rows add up past 100 %:
     [{"share_class", "sum", "rows": [(name, percent), …]}], largest row first.
     Rows of the SAME percent in one class are one block the writer already
-    leaves out (`sec_writer._shared_blocks`) and are not counted here."""
-    from app.scraper.sec_writer import TABLE_HOLDER_MIN_PCT, _shared_blocks
+    leaves out (`proxy_statement._shared_blocks`) and are not counted here."""
+    from app.scraper.proxy_statement import _shared_blocks
+    from app.scraper.sec_writer import TABLE_HOLDER_MIN_PCT
     rows = [{**r, "names": r.get("names") or [r["name"]]} for r in rows or []
             if (r.get("stake_pct") or 0) >= TABLE_HOLDER_MIN_PCT]
     shared = _shared_blocks(rows)
@@ -375,7 +376,8 @@ def signs(record: dict | None) -> list[dict]:
 
     The same PERCENT is no sign: Vanguard and BlackRock both at 5.8 % of
     Lumentum is two holders. A class over 100 % is `over_100`'s."""
-    from app.scraper.sec_writer import TABLE_HOLDER_MIN_PCT, _shared_blocks
+    from app.scraper.proxy_statement import _shared_blocks
+    from app.scraper.sec_writer import TABLE_HOLDER_MIN_PCT
     record = record or {}
     rows = [{**r, "names": r.get("names") or [r["name"]]} for r in record.get("rows") or []
             if (r.get("stake_pct") or 0) >= TABLE_HOLDER_MIN_PCT]

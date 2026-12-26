@@ -1,0 +1,199 @@
+"""The countries by their ISO codes, and the code of a country or a nationality however a source writes it."""
+
+# ISO 3166-1 alpha-2 → full English country name
+_ISO2_COUNTRY: dict[str, str] = {
+    "AF": "Afghanistan", "AX": "Åland Islands", "AL": "Albania", "DZ": "Algeria",
+    "AS": "American Samoa", "AD": "Andorra", "AO": "Angola", "AI": "Anguilla",
+    "AQ": "Antarctica", "AG": "Antigua and Barbuda", "AR": "Argentina",
+    "AM": "Armenia", "AW": "Aruba", "AU": "Australia", "AT": "Austria",
+    "AZ": "Azerbaijan", "BS": "Bahamas", "BH": "Bahrain", "BD": "Bangladesh",
+    "BB": "Barbados", "BY": "Belarus", "BE": "Belgium", "BZ": "Belize",
+    "BJ": "Benin", "BM": "Bermuda", "BT": "Bhutan", "BO": "Bolivia",
+    "BQ": "Bonaire, Sint Eustatius and Saba", "BA": "Bosnia and Herzegovina",
+    "BW": "Botswana", "BV": "Bouvet Island", "BR": "Brazil",
+    "IO": "British Indian Ocean Territory", "BN": "Brunei", "BG": "Bulgaria",
+    "BF": "Burkina Faso", "BI": "Burundi", "CV": "Cabo Verde", "KH": "Cambodia",
+    "CM": "Cameroon", "CA": "Canada", "KY": "Cayman Islands",
+    "CF": "Central African Republic", "TD": "Chad", "CL": "Chile", "CN": "China",
+    "CX": "Christmas Island", "CC": "Cocos (Keeling) Islands", "CO": "Colombia",
+    "KM": "Comoros", "CG": "Congo", "CD": "Congo, Democratic Republic",
+    "CK": "Cook Islands", "CR": "Costa Rica", "CI": "Côte d'Ivoire",
+    "HR": "Croatia", "CU": "Cuba", "CW": "Curaçao", "CY": "Cyprus",
+    "CZ": "Czech Republic", "DK": "Denmark", "DJ": "Djibouti", "DM": "Dominica",
+    "DO": "Dominican Republic", "EC": "Ecuador", "EG": "Egypt",
+    "SV": "El Salvador", "GQ": "Equatorial Guinea", "ER": "Eritrea",
+    "EE": "Estonia", "SZ": "Eswatini", "ET": "Ethiopia",
+    "FK": "Falkland Islands", "FO": "Faroe Islands", "FJ": "Fiji",
+    "FI": "Finland", "FR": "France", "GF": "French Guiana",
+    "PF": "French Polynesia", "TF": "French Southern Territories", "GA": "Gabon",
+    "GM": "Gambia", "GE": "Georgia", "DE": "Germany", "GH": "Ghana",
+    "GI": "Gibraltar", "GR": "Greece", "GL": "Greenland", "GD": "Grenada",
+    "GP": "Guadeloupe", "GU": "Guam", "GT": "Guatemala", "GG": "Guernsey",
+    "GN": "Guinea", "GW": "Guinea-Bissau", "GY": "Guyana", "HT": "Haiti",
+    "HM": "Heard Island and McDonald Islands", "VA": "Holy See", "HN": "Honduras",
+    "HK": "Hong Kong", "HU": "Hungary", "IS": "Iceland", "IN": "India",
+    "ID": "Indonesia", "IR": "Iran", "IQ": "Iraq", "IE": "Ireland",
+    "IM": "Isle of Man", "IL": "Israel", "IT": "Italy", "JM": "Jamaica",
+    "JP": "Japan", "JE": "Jersey", "JO": "Jordan", "KZ": "Kazakhstan",
+    "KE": "Kenya", "KI": "Kiribati", "KP": "Korea, North", "KR": "Korea, South",
+    "KW": "Kuwait", "KG": "Kyrgyzstan", "LA": "Laos", "LV": "Latvia",
+    "LB": "Lebanon", "LS": "Lesotho", "LR": "Liberia", "LY": "Libya",
+    "LI": "Liechtenstein", "LT": "Lithuania", "LU": "Luxembourg",
+    "MO": "Macao", "MG": "Madagascar", "MW": "Malawi", "MY": "Malaysia",
+    "MV": "Maldives", "ML": "Mali", "MT": "Malta", "MH": "Marshall Islands",
+    "MQ": "Martinique", "MR": "Mauritania", "MU": "Mauritius", "YT": "Mayotte",
+    "MX": "Mexico", "FM": "Micronesia", "MD": "Moldova", "MC": "Monaco",
+    "MN": "Mongolia", "ME": "Montenegro", "MS": "Montserrat", "MA": "Morocco",
+    "MZ": "Mozambique", "MM": "Myanmar", "NA": "Namibia", "NR": "Nauru",
+    "NP": "Nepal", "NL": "Netherlands", "NC": "New Caledonia", "NZ": "New Zealand",
+    "NI": "Nicaragua", "NE": "Niger", "NG": "Nigeria", "NU": "Niue",
+    "NF": "Norfolk Island", "MK": "North Macedonia",
+    "MP": "Northern Mariana Islands", "NO": "Norway", "OM": "Oman",
+    "PK": "Pakistan", "PW": "Palau", "PS": "Palestine", "PA": "Panama",
+    "PG": "Papua New Guinea", "PY": "Paraguay", "PE": "Peru",
+    "PH": "Philippines", "PN": "Pitcairn", "PL": "Poland", "PT": "Portugal",
+    "PR": "Puerto Rico", "QA": "Qatar", "RE": "Réunion", "RO": "Romania",
+    "RU": "Russia", "RW": "Rwanda", "BL": "Saint Barthélemy",
+    "SH": "Saint Helena", "KN": "Saint Kitts and Nevis", "LC": "Saint Lucia",
+    "MF": "Saint Martin", "PM": "Saint Pierre and Miquelon",
+    "VC": "Saint Vincent and the Grenadines", "WS": "Samoa", "SM": "San Marino",
+    "ST": "Sao Tome and Principe", "SA": "Saudi Arabia", "SN": "Senegal",
+    "RS": "Serbia", "SC": "Seychelles", "SL": "Sierra Leone", "SG": "Singapore",
+    "SX": "Sint Maarten", "SK": "Slovakia", "SI": "Slovenia",
+    "SB": "Solomon Islands", "SO": "Somalia", "ZA": "South Africa",
+    "GS": "South Georgia and the South Sandwich Islands", "SS": "South Sudan",
+    "ES": "Spain", "LK": "Sri Lanka", "SD": "Sudan", "SR": "Suriname",
+    "SJ": "Svalbard and Jan Mayen", "SE": "Sweden", "CH": "Switzerland",
+    "SY": "Syria", "TW": "Taiwan", "TJ": "Tajikistan", "TZ": "Tanzania",
+    "TH": "Thailand", "TL": "Timor-Leste", "TG": "Togo", "TK": "Tokelau",
+    "TO": "Tonga", "TT": "Trinidad and Tobago", "TN": "Tunisia", "TR": "Turkey",
+    "TM": "Turkmenistan", "TC": "Turks and Caicos Islands", "TV": "Tuvalu",
+    "UG": "Uganda", "UA": "Ukraine", "AE": "United Arab Emirates",
+    "GB": "United Kingdom", "US": "United States", "UM": "United States Minor Outlying Islands",
+    "UY": "Uruguay", "UZ": "Uzbekistan", "VU": "Vanuatu", "VE": "Venezuela",
+    "VN": "Vietnam", "VG": "Virgin Islands, British", "VI": "Virgin Islands, U.S.",
+    "WF": "Wallis and Futuna", "EH": "Western Sahara", "YE": "Yemen",
+    "ZM": "Zambia", "ZW": "Zimbabwe",
+    # GLEIF special codes
+    "XI": "International",
+    "XK": "Kosovo",
+}
+
+
+# Alternate country spellings seen in external data that the canonical
+# _ISO2_COUNTRY map does not carry (matched case-insensitively).
+_COUNTRY_NAME_VARIANTS: dict[str, str] = {
+    # Long-form official names, as annual-report exhibits write them
+    # ("The People's Republic of China" — Vera Bradley's Ex-21).
+    "people's republic of china": "CN",
+    "republic of korea": "KR",
+    "republic of ireland": "IE",
+    "russian federation": "RU",
+    "UAE": "AE",
+    "South Korea": "KR",
+    "Korea, Republic of": "KR",
+    "Republic of Korea": "KR",
+    "North Korea": "KP",
+    "Korea, Democratic People's Republic of": "KP",
+    "Czechia": "CZ",
+    "United States of America": "US",
+    "USA": "US",
+    "Russian Federation": "RU",
+    "Viet Nam": "VN",
+    "Türkiye": "TR",
+    "Turkiye": "TR",
+    "The Netherlands": "NL",
+    "Ivory Coast": "CI",
+    "Côte d'Ivoire": "CI",
+    "Republic of Ireland": "IE",
+    "Great Britain": "GB",
+    "Taiwan, Province of China": "TW",
+    "Hong Kong SAR": "HK",
+    "Macau": "MO",
+    "Brunei Darussalam": "BN",
+    "Lao People's Democratic Republic": "LA",
+    "Syrian Arab Republic": "SY",
+    "Moldova, Republic of": "MD",
+    "Tanzania, United Republic of": "TZ",
+    "Iran, Islamic Republic of": "IR",
+    "Venezuela, Bolivarian Republic of": "VE",
+    "Bolivia, Plurinational State of": "BO",
+}
+
+
+# ── Nationality ───────────────────────────────────────────────────────────────
+#
+# Two sources write Person.nationality in two different shapes. Wikidata gives an
+# ISO-2 code (P297), while Companies House PSC gives a **demonym** typed by the
+# filer — "British", not "United Kingdom" and not "GB". So the field held a mix of
+# `GB` and `British` meaning the same thing, which is unusable for grouping and
+# looks like two nationalities wherever both appear.
+#
+# ISO-2 wins as the canonical form: it is what Wikidata already writes, what
+# Entity.country already uses, and a demonym is recoverable from a code for display
+# while the reverse needs this table.
+#
+# Demonyms only — country names are handled by _COUNTRY_NAME_VARIANTS above and are
+# also accepted here, since PSC filers sometimes type "Ireland" instead of "Irish".
+_DEMONYM_ISO2: dict[str, str] = {
+    # The UK, where most PSC filings come from. Companies House sees all of these.
+    "british": "GB", "briton": "GB", "english": "GB", "scottish": "GB",
+    "welsh": "GB", "northern irish": "GB", "uk": "GB", "u.k.": "GB",
+    "united kingdom": "GB", "great britain": "GB", "gb": "GB", "gbr": "GB",
+    # Ireland — distinct from Northern Irish above, and frequently confused
+    "irish": "IE", "ireland": "IE",
+    # Europe
+    "german": "DE", "austrian": "AT", "french": "FR", "italian": "IT",
+    "spanish": "ES", "portuguese": "PT", "dutch": "NL", "netherlands": "NL",
+    "belgian": "BE", "luxembourgish": "LU", "luxembourger": "LU", "swiss": "CH",
+    "danish": "DK", "swedish": "SE", "norwegian": "NO", "finnish": "FI",
+    "icelandic": "IS", "polish": "PL", "czech": "CZ", "slovak": "SK",
+    "hungarian": "HU", "romanian": "RO", "bulgarian": "BG", "greek": "GR",
+    "cypriot": "CY", "maltese": "MT", "croatian": "HR", "slovenian": "SI",
+    "serbian": "RS", "bosnian": "BA", "albanian": "AL", "estonian": "EE",
+    "latvian": "LV", "lithuanian": "LT", "ukrainian": "UA", "russian": "RU",
+    "belarusian": "BY", "moldovan": "MD", "turkish": "TR", "georgian": "GE",
+    "armenian": "AM", "azerbaijani": "AZ",
+    # Americas
+    "american": "US", "united states": "US", "usa": "US", "canadian": "CA",
+    "mexican": "MX", "brazilian": "BR", "argentine": "AR", "argentinian": "AR",
+    "chilean": "CL", "colombian": "CO", "peruvian": "PE", "venezuelan": "VE",
+    "uruguayan": "UY", "cuban": "CU", "jamaican": "JM", "bahamian": "BS",
+    "barbadian": "BB", "panamanian": "PA", "costa rican": "CR",
+    # Asia-Pacific
+    "chinese": "CN", "hong kong": "HK", "hongkonger": "HK", "taiwanese": "TW",
+    "japanese": "JP", "korean": "KR", "south korean": "KR", "indian": "IN",
+    "pakistani": "PK", "bangladeshi": "BD", "sri lankan": "LK", "nepalese": "NP",
+    "singaporean": "SG", "malaysian": "MY", "indonesian": "ID", "thai": "TH",
+    "vietnamese": "VN", "filipino": "PH", "philippine": "PH", "australian": "AU",
+    "new zealander": "NZ", "new zealand": "NZ", "kiwi": "NZ",
+    # Middle East and Africa
+    "israeli": "IL", "emirati": "AE", "uae": "AE", "saudi": "SA",
+    "saudi arabian": "SA", "qatari": "QA", "kuwaiti": "KW", "bahraini": "BH",
+    "omani": "OM", "jordanian": "JO", "lebanese": "LB", "iranian": "IR",
+    "iraqi": "IQ", "egyptian": "EG", "moroccan": "MA", "tunisian": "TN",
+    "algerian": "DZ", "south african": "ZA", "nigerian": "NG", "kenyan": "KE",
+    "ghanaian": "GH", "ethiopian": "ET", "tanzanian": "TZ", "ugandan": "UG",
+    "zimbabwean": "ZW", "mauritian": "MU", "seychellois": "SC",
+}
+
+
+def nationality_to_iso2(raw: str | None) -> str | None:
+    """A nationality as an ISO-2 code, or None if it cannot be recognised.
+
+    None means "leave it alone", not "discard it". A nationality we cannot map is
+    still what the register said, and overwriting or blanking it would lose data
+    the source published — so callers keep the original text.
+    """
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None
+    if len(cleaned) == 2 and cleaned.upper() in _ISO2_COUNTRY:
+        return cleaned.upper()          # already a code, possibly lowercase
+    key = cleaned.lower().rstrip(".")
+    if code := _DEMONYM_ISO2.get(key):
+        return code
+    # A full country name ("Brazil"), which PSC filers do sometimes type.
+    name_to_code = {name.lower(): code for code, name in _ISO2_COUNTRY.items()}
+    name_to_code.update({n.lower(): c for n, c in _COUNTRY_NAME_VARIANTS.items()})
+    return name_to_code.get(key)

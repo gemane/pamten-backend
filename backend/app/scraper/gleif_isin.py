@@ -60,6 +60,8 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
+from app.scraper.cusip import _char_value, cusip_valid
+
 log = logging.getLogger(__name__)
 
 MAPPING_API = "https://mapping.gleif.org/api/v2/isin-lei"
@@ -69,44 +71,8 @@ MAX_AGE_DAYS = 3
 #: where the day's file is kept: a real disk, never /tmp (a 2 GB tmpfs here)
 DEFAULT_DIR = os.path.expanduser("~/.cache/gleif-isin")
 
-_CUSIP = re.compile(r"^[0-9A-Z*@#]{8}[0-9]$")
-
 
 # ── identifiers ───────────────────────────────────────────────────────────────
-
-def _char_value(c: str) -> int:
-    if c.isdigit():
-        return int(c)
-    if c.isalpha():
-        return ord(c) - ord("A") + 10
-    return {"*": 36, "@": 37, "#": 38}[c]
-
-
-#: What a filer types where an issuer has no CUSIP — an unlisted fund's shares
-#: mostly. Its check digit is right, so the check alone let it through: nine of
-#: dev's 4,871 13D/G covers state it, and four unrelated companies carried it as
-#: their security (findings item 227). Only this code: real CUSIPs begin with
-#: zeros ("000360206"), and no other code of one repeated character passes the
-#: check digit.
-PLACEHOLDER_CUSIP = "000000000"
-
-
-def cusip_valid(cusip: str | None) -> bool:
-    """A nine-character CUSIP whose check digit is right — a 13F table's
-    typo or a truncated value is no security, and an ISIN derived from it
-    could name another issuer. Nine zeros are no security either
-    (`PLACEHOLDER_CUSIP`)."""
-    c = (cusip or "").strip().upper()
-    if not _CUSIP.match(c) or c == PLACEHOLDER_CUSIP:
-        return False
-    total = 0
-    for i, ch in enumerate(c[:8]):
-        v = _char_value(ch)
-        if i % 2 == 1:
-            v *= 2
-        total += v // 10 + v % 10
-    return (10 - total % 10) % 10 == int(c[8])
-
 
 def us_isin(cusip: str | None) -> str | None:
     """The US ISIN of a CUSIP — "US" + the CUSIP + the ISIN check digit (ISO

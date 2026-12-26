@@ -27,7 +27,7 @@ change of behaviour. All of it is in `backend/app/scraper/`:
 | Module | What it holds |
 |---|---|
 | `sec_edgar.py` | `scrape_company`: one company's scrape, calling the readers below |
-| `sec_client.py` | The HTTP client, the retry, requests lost to the network, the filer record (`_submissions`) with its per-scrape and per-pass memo, CIK and URL helpers |
+| `sec_client.py` | The HTTP client, the retry, requests lost to the network, the filer record (`_submissions`) with its per-scrape and per-pass memo, the full-text index and which of its hits are about an issuer, CIK and URL helpers |
 | `sec_lookup.py` | A name → its filer: the tickers file, EDGAR's name index, the bulk name list, a person's CIKs |
 | `sec_filer.py` | What a filer's own record says: country, headquarters, website, SIC, former names, LEI, the annual report's cover |
 | `sec_13dg.py` | An issuer's 13D/G statements (`fetch_ownership_filings`) |
@@ -44,6 +44,17 @@ test that patches a function in its home module reaches every caller. The
 other SEC readers (`sec_ex21.py`, `sec_roster.py`, `sec_formd.py`, `sec_f6.py`, `sec_ads.py`,
 `sec_class_end.py`, `sec_acquisitions.py`, `sec_names.py`, `proxy_statement.py`)
 and the writer (`sec_writer.py`) were separate files before.
+
+What several of them need stands below them, in small modules that import no reader and
+no writer (findings item 402; `tests/test_base_modules.py` holds them there):
+
+| Module | What it answers |
+|---|---|
+| `mapper.py` | What a name is: a person, a company, its keys with and without the legal form |
+| `cusip.py` | Whether nine characters are a CUSIP: the check digit |
+| `group_members.py` | The parties of a joint 13D/G as keys, and when two are one party |
+| `countries.py` | The ISO code of a country or a nationality, however it is written |
+| `app/share_class.py` | Which share class a title names |
 
 ---
 

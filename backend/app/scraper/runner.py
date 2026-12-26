@@ -30,7 +30,8 @@ from app.searchable import asked_for, searchable
 from app.scraper.wikidata import (classify_candidates, search_by_statement, search_entity,
                                   search_entity_in_country, fetch_company_data, pick_candidate)
 from app.scraper.sources import KNOWN_SOURCES
-from app.scraper.mapper import infer_entity_type, parse_full_name, normalize_entity_name, is_nominee_name, normalize_cik, strip_edgar_tag
+from app.scraper.mapper import (infer_entity_type, is_nominee_name, legal_name_key, normalize_cik, normalize_entity_name,
+                                parse_full_name, strip_edgar_tag)
 from app.scraper.sources import get_source_enabled
 from app.scraper.graph_writer import (
     _record_touched, _record_touched_entity, _with_autodedup, join_written_persons,
@@ -623,13 +624,12 @@ def _upsert_person(
 def _anchored(anchor: str, wikidata_id: str, item_names: list[str]) -> str | None:
     """The node the query named, when the item bears one of its names — the
     node's own name or a register's other name, legal form kept
-    (`sec_ex21.legal_name_key`) — and the node carries no item yet; else None
+    (`mapper.legal_name_key`) — and the node carries no item yet; else None
     (findings item 60). Not the node's aliases: a knowledge base's labels and
     other filers' spellings name brands and relatives (findings item 62). The
     item's label is often a brand ("Shentel"); its aliases hold the legal
     name ("Shenandoah Telecommunications Company"), which EDGAR's "SHENANDOAH
     TELECOMMUNICATIONS CO/VA/" keys alike."""
-    from app.scraper.sec_ex21 import legal_name_key
     with db.get_session() as session:
         rec = session.run("MATCH (e:Entity {id: $id}) RETURN e.wikidata_id AS qid, e.name AS name, "
                           "e.other_names AS other", id=anchor).single()

@@ -25,7 +25,7 @@ from app.scraper.edge_schema import OWNS_PROPS, edge_create_clause, owns_props
 from app.node_ids import key_on_learning, mint_node_id
 from app import addresses, same_person
 from app.searchable import asked_for, searchable
-from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, name_key, normalize_cik, normalize_entity_name,
+from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, legal_name_key, name_key, normalize_cik, normalize_entity_name,
                                 parse_full_name)
 import logging
 import re
@@ -888,7 +888,6 @@ def _has_legal_form(name: str) -> bool:
     """Whether a name states a legal form: its form-keeping key differs from
     its form-stripped one ("Flex Co., Ltd." does, "Apple Operations Europe"
     does not)."""
-    from app.scraper.sec_ex21 import legal_name_key
     stripped = re.sub(r"[^a-z0-9]", "", normalize_entity_name(name) or "")
     return bool(name) and legal_name_key(name) != stripped
 
@@ -900,7 +899,7 @@ def _form_disagrees(row_name: str, node: dict) -> bool:
     met FLEX LTD. — the Singapore electronics group, an EDGAR filer, whose
     node had no country yet and learned "China" from the row. A register id
     is the company, a name is not; and the form is part of the legal name
-    (`sec_ex21.legal_name_key`, the rule of items 58 and 62): when the row
+    (`mapper.legal_name_key`, the rule of items 58 and 62): when the row
     states a form and every name the node bears states one, and none agrees,
     the row is another company — a node of its own, as a namesake registered
     abroad gets one. Rows without a form ("Apple Operations Europe") keep
@@ -910,7 +909,6 @@ def _form_disagrees(row_name: str, node: dict) -> bool:
     names "Nederlandse Reassurantie Groep N.V.", GLEIF's record became
     "… B.V." on 2025-12-29 — a legal-form change of one entity, kept in the
     node's former names."""
-    from app.scraper.sec_ex21 import legal_name_key
     if not any(node.get(k) for k in ("sec_cik", "lei_id", "register_id", "companies_house_id")):
         return False
     if not _has_legal_form(row_name):
@@ -941,7 +939,7 @@ def _namesakes_by_other_name(name: str, name_norm: str, country: str | None) -> 
     """The nodes that bear ``name`` otherwise than as their `name` (findings
     item 62): a register's other current name, legal form kept — GLEIF's
     transliteration "Tencent Holdings Limited" of 騰訊控股有限公司, "APPLE KOREA
-    LIMITED" of 애플코리아 유한회사 (`sec_ex21.legal_name_key`) — and the node's
+    LIMITED" of 애플코리아 유한회사 (`mapper.legal_name_key`) — and the node's
     own name with its words in another order, three or more words besides the
     legal form — EDGAR's "PRICE T ROWE ASSOCIATES INC" for "T. Rowe Price
     Associates, Inc." (`sec_ex21._unordered_key`, the rule of findings item
@@ -957,7 +955,7 @@ def _namesakes_by_other_name(name: str, name_norm: str, country: str | None) -> 
     beside the register's node (7 + 1 on dev); the GLEIF→filer direction
     (`register_pointer._join_filer`) read the other names all along."""
     from app.db.arcadedb import run_sql
-    from app.scraper.sec_ex21 import _unordered_key, legal_name_key
+    from app.scraper.sec_ex21 import _unordered_key
     if not name_norm:
         return []
     key = legal_name_key(name)

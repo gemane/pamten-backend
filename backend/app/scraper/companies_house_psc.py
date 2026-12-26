@@ -179,7 +179,7 @@ def _nationality(raw: str | None) -> str:
     An unrecognised value is kept **verbatim**: it is free text and the tail is
     long, and what the register said is worth more than a tidy blank.
     """
-    from app.scraper.maintenance import nationality_to_iso2
+    from app.scraper.countries import nationality_to_iso2
     return nationality_to_iso2(raw) or (raw or "").strip()
 
 
@@ -336,7 +336,7 @@ def _iso2_country(name: str | None) -> str | None:
         return "GB"
     if n in _COUNTRY_SPELLINGS:
         return _COUNTRY_SPELLINGS[n]
-    from app.scraper.bulk_import import _ISO2_COUNTRY
+    from app.scraper.countries import _ISO2_COUNTRY
     from app.scraper.gleif_reference import _US_STATE_NAMES
     hit = {v.lower(): k for k, v in _ISO2_COUNTRY.items()}.get(n)
     if hit:

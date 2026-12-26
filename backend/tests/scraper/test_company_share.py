@@ -7,6 +7,7 @@ import pytest
 
 from app.scraper import company_share as cs
 from app.scraper.sec_shares import SharesOutstanding
+from app.share_class import class_letter, names_a_class
 
 SDH = {"A": 8372261.0, "B": 42435897.0}                 # Smith Douglas Homes, 2026-10-30
 CLASS_A = "Class A Common Stock, $0.0001 par value per share"
@@ -66,7 +67,7 @@ class TestTheOrdinaryClasses:
     (None, None),
 ])
 def test_the_class_a_title_names(title, letter):
-    assert cs.class_letter(title) == letter
+    assert class_letter(title) == letter
 
 
 @pytest.mark.parametrize("title, named", [
@@ -74,7 +75,7 @@ def test_the_class_a_title_names(title, letter):
     ("Classic Common Stock", False), (None, False),
 ])
 def test_a_title_that_names_a_lettered_class(title, named):
-    assert cs.names_a_class(title) is named
+    assert names_a_class(title) is named
 
 
 class TestTheShareOfTheWholeCompany:

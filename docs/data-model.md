@@ -1371,7 +1371,7 @@ below 5 %" of United States Antimony on the day of a share issue, having filed n
 
 **The company's timeline tells the new total once** (`share_total`:
 `stake_history.share_totals`, one entry per day and class, however many holders it
-moved). The class is as the recalculation compares it (`sec_13dg._class_key`), so
+moved). The class is as the recalculation compares it (`share_class._class_key`), so
 "Common Stock" and "COMMON STOCK, par value $0.001 per share" are one entry, shown in
 the wording most holders use (findings item 216).
 

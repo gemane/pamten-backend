@@ -235,20 +235,20 @@ def test_a_one_class_table_names_no_class():
 # ── the writer's rules ──────────────────────────────────────────────────────
 
 def test_a_block_several_rows_report_is_written_on_its_one_company():
-    from app.scraper.sec_writer import _shared_blocks
+    from app.scraper.proxy_statement import _shared_blocks
     rows = [r for r in _table("skydance_10ka_2026.html")["rows"] if (r["stake_pct"] or 0) >= 5]
     assert _shared_blocks(rows) == {"David Ellison"}           # Harbor Lights holds it
 
 
 def test_a_block_several_companies_share_is_written_on_none():
-    from app.scraper.sec_writer import _shared_blocks
+    from app.scraper.proxy_statement import _shared_blocks
     rows = [r for r in _table("molson_coors_def14a_2026.html")["rows"] if (r["stake_pct"] or 0) >= 5]
     assert _shared_blocks(rows) == {"Adolph Coors Company LLC", "Adolph Coors Jr. Trust",
                                     "Pentland Securities Inc.", "4280661 Canada Inc."}
 
 
 def test_equal_stakes_that_fit_in_the_class_are_two_holders():
-    from app.scraper.sec_writer import _shared_blocks
+    from app.scraper.proxy_statement import _shared_blocks
     rows = [{"name": "A Inc.", "names": ["A Inc."], "stake_pct": 30.0, "share_class": None},
             {"name": "B Inc.", "names": ["B Inc."], "stake_pct": 30.0, "share_class": None}]
     assert _shared_blocks(rows) == set()

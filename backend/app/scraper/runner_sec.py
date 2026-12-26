@@ -17,6 +17,7 @@ from app.scraper import runner
 from app.scraper.sec_insiders import holding_source
 from app.scraper import mapper
 from app.scraper import graph_writer
+from app.scraper import group_members
 from app.scraper import country_match
 from app import same_person
 from app import stake_history
@@ -108,12 +109,11 @@ def _learn_stated_number(member: dict, name: str, cik: str) -> str:
     cik = runner.normalize_cik(cik)
     if not cik or _vertex_holding_cik(cik):
         return member["id"]
-    from app.scraper.sec_ex21 import legal_name_key
     from app.scraper.sec_filer import fetch_filer_name
     record, person = fetch_filer_name(cik), member["label"] == "Person"
     theirs = bool(record) and (
         sec_13dg_text._same_person(sec_13dg_text._person_words(name), sec_13dg_text._person_words(record)) if person
-        else legal_name_key(name) == legal_name_key(record))
+        else mapper.legal_name_key(name) == mapper.legal_name_key(record))
     if not theirs:
         runner.log.info("SEC EDGAR: an older statement gives %r the CIK %s, which is %s — not taken",
                         name, cik, f"{record!r} at EDGAR" if record else "nobody's EDGAR answered for")
@@ -530,8 +530,8 @@ def _group_carrying_newer(target_id: str, investor_name: str, filing: dict) -> t
     members = filing.get("group_members") or []
     if not members or not sec_writer._is_control_filing(filing.get("form_type")):
         return None
-    roster = [sec_writer._member_key(investor_name, filing.get("investor_cik"))]
-    roster += [sec_writer._member_key(m["name"], m.get("cik")) for m in members]
+    roster = [group_members._member_key(investor_name, filing.get("investor_cik"))]
+    roster += [group_members._member_key(m["name"], m.get("cik")) for m in members]
     return sec_writer.newer_group_of(target_id, roster, filing.get("file_date"), filing.get("share_class"))
 
 
@@ -551,7 +551,7 @@ def _parties_the_group_knows(target_id: str, filing: dict) -> list[dict | None]:
     parties = [(filing["investor_name"].strip(), filing.get("investor_cik")), *((m["name"], m.get("cik")) for m in members)]
     if members and sec_writer._is_control_filing(filing.get("form_type")):
         with runner.db.get_session() as session:
-            group_id, _ = sec_writer._group_of_roster(session, target_id, [sec_writer._member_key(*p) for p in parties],
+            group_id, _ = sec_writer._group_of_roster(session, target_id, [group_members._member_key(*p) for p in parties],
                                                       continues=filing.get("continues"), share_class=filing.get("share_class"))
         if group_id:
             return sec_writer.parties_the_group_has(group_id, parties)
@@ -690,8 +690,8 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 for m, party in zip(members, known[1:])]
             members = [m if m["individual"] else dict(m, cik=_not_a_persons(m.get("cik")) or sec_writer._group_member_cik(m["name"]))
                        for m in members]
-            roster = [sec_writer._member_key(investor_name, investor_cik)]
-            roster += [sec_writer._member_key(m["name"], m.get("cik")) for m in members]
+            roster = [group_members._member_key(investor_name, investor_cik)]
+            roster += [group_members._member_key(m["name"], m.get("cik")) for m in members]
             group_id = sec_writer._upsert_voting_group(
                 subject_id=target_id, subject_name=target_name, roster=roster,
                 source_id=source_id, kind=sec_writer.VOTING_PACT if pact else sec_writer.JOINT_FILING, filer=investor_name,

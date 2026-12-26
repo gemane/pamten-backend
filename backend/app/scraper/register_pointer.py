@@ -313,13 +313,13 @@ def ordered_leis(leis: list[str], names: list[str] | None = None) -> list[str]:
     entity, so an LEI GLEIF names as the parent of another stated LEI comes
     first (`legal_identity.gleif_parents`); among the rest, one whose record
     bears the item's label or an alias with the legal form kept
-    (`sec_ex21.legal_name_key`: "Barclays PLC" is BARCLAYS PLC, "Barclays
+    (`mapper.legal_name_key`: "Barclays PLC" is BARCLAYS PLC, "Barclays
     Bank" is not BARCLAYS BANK PLC); then the stated order. A single LEI is
     asked nothing."""
     if len(leis) < 2:
         return list(leis)
     from app.scraper.legal_identity import gleif_parents
-    from app.scraper.sec_ex21 import legal_name_key
+    from app.scraper.mapper import legal_name_key
     stated = list(dict.fromkeys(leis))
     parents_of: dict[str, set[str]] = {}
     for lei in stated:

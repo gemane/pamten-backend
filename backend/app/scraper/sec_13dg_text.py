@@ -16,7 +16,8 @@ import unicodedata
 import logging
 
 import httpx
-from app.scraper.mapper import (fold_apostrophes, join_dotted_letters, normalize_entity_name, strip_partnership_form)
+from app.scraper.mapper import (_form_plain, fold_apostrophes, join_dotted_letters, normalize_entity_name,
+                                strip_partnership_form)
 from app import co_filers
 from app.scraper import sec_client, sec_lookup
 from app.scraper.names import without_titles
@@ -744,7 +745,7 @@ def _cover_cusip(raw: str | None) -> str | None:
     ("82968B 10 3"), and only nine characters whose check digit is right are a
     CUSIP. A wrong one would hand the securities bridge (findings item 71) an
     ISIN of another issuer; a typo almost never survives the check digit."""
-    from app.scraper.gleif_isin import cusip_valid
+    from app.scraper.cusip import cusip_valid
     c = re.sub(r"[\s\-]", "", raw or "").upper()
     return c if cusip_valid(c) else None
 
@@ -1396,7 +1397,6 @@ def _spelled_words(name: str) -> list[str]:
     """A name's words as `name_likeness` counts them: the legal form is one of
     them, spelled one way ("Corp." is "Corporation"); accents, apostrophes and
     the small words are gone."""
-    from app.scraper.sec_ex21 import _form_plain
     plain = unicodedata.normalize("NFKD", _form_plain(fold_apostrophes(name))).encode("ascii", "ignore").decode()
     return [w for w in re.findall(r"[a-z0-9]+", join_dotted_letters(plain)) if w not in _SMALL_WORDS]
 

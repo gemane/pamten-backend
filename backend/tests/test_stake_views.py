@@ -7,7 +7,7 @@ import pytest
 
 from app import stake_views as sv
 from app.routers.search import _ownership_summary, _summary_with_views
-from app.scraper.sec_writer import _member_key
+from app.scraper.group_members import _member_key
 
 
 def _rel(filed=None, company=None, votes=None, cls="Class A Common Stock", otype="minority", bloc=None, **kw):

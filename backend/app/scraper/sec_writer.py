@@ -9,7 +9,6 @@ from here, where it is defined — runner passes none of them on.
 """
 import logging
 import re
-import unicodedata
 import uuid
 from datetime import datetime, timezone
 
@@ -22,6 +21,7 @@ from app.db.anchors import label_or_entity
 from app.searchable import searchable
 from app.scraper.edge_schema import OWNS_PROPS, PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause, owns_props
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _relabel_if_more_credible, _same_seat
+from app.scraper.group_members import _member_key, _same_member, _split_member_key
 from app.scraper.mapper import coherent_ownership_type, normalize_cik, normalize_entity_name
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
 from app.share_class import of_another_class
@@ -53,46 +53,6 @@ def _is_control_filing(form_type: str | None) -> bool:
 #: orphans the node the moment one party joins or leaves a continuing agreement.
 _GROUP_MATCH_MIN_SHARED = 2
 _GROUP_MATCH_MIN_RATIO = 0.5
-
-
-def _member_key(name: str, cik: str | None) -> str:
-    """Both identifiers for one party, encoded "cik|name".
-
-    EDGAR gives a CIK only to members that are registrants — of AB InBev's nine
-    reporting persons exactly one is — and pre-2024 filings carry names alone.
-    Keeping both, and matching on either, is what lets a member that has a CIK in
-    a post-2024 XML filing still match itself in an older SGML amendment.
-
-    Encoded as a string rather than kept as a dict because the roster is stored
-    on the node, and ArcadeDB rejects a property whose list contains maps
-    ("InvalidPropertyType - Property values can not contain map values"). A list
-    of scalars is fine — `interest_types` on PSC edges is the precedent.
-    """
-    from app.scraper.sec_client import _cik_int
-    # Fold diacritics before normalising. EDGAR writes these names in ASCII —
-    # "Eugenie Patri Sebastien S.A.", "BRC S.a R.L." — while every other source
-    # accents them, and `normalize_entity_name` preserves accents, so the same
-    # party would otherwise key two different ways ('brc rl' vs 'brc sà rl').
-    # Folded here rather than in the shared normaliser: that one drives entity
-    # dedup graph-wide and changing it is a separate decision.
-    folded = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode()
-    norm = normalize_entity_name(folded) or folded.strip().lower()
-    return f"{_cik_int(cik).zfill(10) if cik else ''}|{norm}"
-
-
-def _split_member_key(key: str) -> tuple:
-    cik, _, norm = (key or "").partition("|")
-    return (cik or None), norm
-
-
-def _same_member(a: str, b: str) -> bool:
-    """One party seen twice. Either identifier suffices, because which one a
-    filing carries depends on the era it was filed in."""
-    a_cik, a_name = _split_member_key(a)
-    b_cik, b_name = _split_member_key(b)
-    if a_cik and b_cik:
-        return a_cik == b_cik
-    return bool(a_name) and a_name == b_name
 
 
 def _roster_overlap(a: list, b: list) -> int:
@@ -2283,29 +2243,6 @@ def _group_member_cik(name: str) -> str | None:
     return None
 
 
-def _shared_blocks(rows: list[dict]) -> set[str]:
-    """The rows that report one block between them: the same percent of the
-    same class on several rows adding up to more than 100 % — Skydance's
-    Harbor Lights (holder) and David Ellison (deemed, as its controller) both
-    at 100 % of Class A; Molson Coors' Coors and Pentland sides of the voting
-    trust, four rows at 96.2 %. The block is written once, on the one company
-    among them (Harbor Lights); with several companies (Molson's) on none — the
-    table does not say which holds it. Returns the names NOT to write."""
-    from app.scraper.mapper import has_entity_suffix
-    groups: dict = {}
-    for r in rows:
-        if r.get("stake_pct"):
-            groups.setdefault((r["stake_pct"], r.get("share_class")), []).append(r)
-    skip: set[str] = set()
-    for (pct, _), group in groups.items():
-        if len(group) < 2 or pct * len(group) <= 100:
-            continue
-        companies = [r for r in group if any(has_entity_suffix(n) for n in r["names"])]
-        keep = companies[0]["name"] if len(companies) == 1 else None
-        skip.update(r["name"] for r in group if r["name"] != keep)
-    return skip
-
-
 def _same_holder(a: str | None, b: str | None) -> bool:
     """Two spellings of one holder's name — strictly: the same name key, in
     any word order ("Medtronic plc" ~ "MEDTRONIC PLC"; "Warren E. Buffett" ~
@@ -2447,41 +2384,13 @@ STATEMENT_INDEX_MAX = 300
 STATEMENT_INDEX_SCAN = 3000
 
 
-def _hits_about(hits: list[dict], own: str) -> list[dict]:
-    """The hits that are statements ABOUT the issuer, of all the index returned
-    for its CIK. `ciks=<issuer>` matches the issuer as subject AND as filer: an
-    issuer that files statements itself gets its own statements about other
-    companies back too — State Street 5,091 hits, nearly all its portfolio,
-    which read as its "filers" and used up the cap (findings item 166).
-
-    The hit says who is who only by order — the subject first — and that order
-    is wrong in a few of a hundred hits, either way (Verisign's index lists
-    Macquarie Bank before it on two 13G/As about Verisign). What holds is the
-    SEC file number, one per hit and the SUBJECT's: every statement about
-    Verisign carries 005-54923 since 2003. So the issuer's numbers are those it
-    opens at least as many hits of as it does not, and a hit is about the
-    issuer when it carries one of them."""
-    from app.scraper import sec_client
-    opened: dict[str, int] = {}
-    other: dict[str, int] = {}
-    for hit in hits:
-        src = hit.get("_source") or {}
-        number = "/".join(src.get("file_num") or [])
-        parties = src.get("ciks") or []
-        first = sec_client._cik10(parties[0]) if parties else None
-        tally = opened if first == own else other
-        tally[number] = tally.get(number, 0) + 1
-    mine = {n for n, count in opened.items() if count >= other.get(n, 0)}
-    return [h for h in hits if "/".join((h.get("_source") or {}).get("file_num") or []) in mine]
-
-
 def _statement_filers(cik: str) -> list[dict] | None:
     """Who filed a Schedule 13D/G about the issuer, each with its newest one:
     [{cik, name, file_date, form_type, accession, index_url}], newest first —
     from EDGAR's full-text index, which lists a filing with every party's CIK
     and name: one request for an issuer's whole list (a page per 100 filings),
     where the 13D/G feed names no filer and each filing would have to be
-    opened. Only the statements about the issuer count (`_hits_about`), up to
+    opened. Only the statements about the issuer count (`sec_client._hits_about`), up to
     `STATEMENT_INDEX_MAX` of them among `STATEMENT_INDEX_SCAN` hits. None when
     the index did not answer — not "nobody filed"."""
     import httpx
@@ -2495,7 +2404,7 @@ def _statement_filers(cik: str) -> list[dict] | None:
             res = sec_client.search({"ciks": own, "forms": _STATEMENT_FORMS, "from": len(hits)})
             page = (res.get("hits") or {}).get("hits") or []
             hits += page
-            about = _hits_about(hits, own)
+            about = sec_client._hits_about(hits, own)
             total = ((res.get("hits") or {}).get("total") or {}).get("value") or 0
             if not page or len(hits) >= total:
                 break
@@ -2748,7 +2657,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     least" (`since_basis` first_reported) and as the event date.
 
     Not written: a registered fund's table (`is_registered_fund`); a row under
-    TABLE_HOLDER_MIN_PCT; a block several rows share (`_shared_blocks`); a
+    TABLE_HOLDER_MIN_PCT; a block several rows share (`proxy_statement._shared_blocks`); a
     holder no strict lookup finds (`_table_holder_node`) — a group row ("Entities
     affiliated with X") only as the company X, never as the person; a pair a
     13D/G statement holds, open OR closed (Berkshire's 13G/A on Pool closed
@@ -2787,6 +2696,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     from app.scraper import sec_client
     from app.scraper.edge_schema import READ_TABLE
     from app.scraper.mapper import derive_ownership_type
+    from app.scraper.proxy_statement import _shared_blocks
     out = {"written": 0, "covered": 0, "unresolved": 0, "lost": 0, "shared": 0, "exited": 0, "fund": False}
     holders = {} if holders is None else holders
     if is_registered_fund(submissions):

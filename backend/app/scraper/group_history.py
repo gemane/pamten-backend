@@ -26,7 +26,7 @@ import logging
 import re
 
 from app.database import db
-from app.scraper import sec_13dg, sec_13dg_xml, sec_client, sec_writer
+from app.scraper import group_members, sec_13dg, sec_13dg_xml, sec_client, sec_writer
 from app.share_class import of_another_class
 
 log = logging.getLogger(__name__)
@@ -111,7 +111,7 @@ def _same_family(statement: dict, rosters: list[list[str]]) -> bool:
     filer, who stands first: a scrape goes by the filer, and one family's two
     schedules may share nobody else."""
     roster = _roster(statement)
-    return any(sec_writer._rosters_match(roster, r) or (r and sec_writer._same_member(roster[0], r[0])) for r in rosters)
+    return any(sec_writer._rosters_match(roster, r) or (r and group_members._same_member(roster[0], r[0])) for r in rosters)
 
 
 def _not_taken_yet(statement: dict, groups: list[dict]) -> bool:
@@ -163,8 +163,8 @@ def _newest(row: dict) -> tuple[str, str]:
 
 
 def _roster(statement: dict) -> list[str]:
-    return [sec_writer._member_key(statement["investor_name"], statement.get("investor_cik")),
-            *(sec_writer._member_key(m["name"], m.get("cik")) for m in statement["group_members"])]
+    return [group_members._member_key(statement["investor_name"], statement.get("investor_cik")),
+            *(group_members._member_key(m["name"], m.get("cik")) for m in statement["group_members"])]
 
 
 def write_group_history(owned_id: str, name: str, cik: str, source_id: str,

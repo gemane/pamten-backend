@@ -212,7 +212,7 @@ def _count_blocs_once(owners: list[dict]) -> None:
 
     A bloc's figure on a party's own holding, its group not listed, leaves the
     sum: nobody says how much of it is the party's."""
-    from app.scraper.sec_writer import _member_key, _same_member
+    from app.scraper.group_members import _member_key, _same_member
 
     def pct(o):
         return _num(o["relationship"].get("stake_percent"))

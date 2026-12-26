@@ -327,6 +327,11 @@ def run_scrape_mysource(company_name: str, country: str | None = None) -> dict:
 **Import inside the function.** This avoids circular imports and keeps
 cold-start fast (the module is only loaded when the scraper actually runs).
 
+That holds for running a scraper. A **helper** other modules need does not stay in the
+scraper that needed it first: it goes into a module that imports none of its callers
+(`mapper.py`, `countries.py`, `cusip.py`, `app/share_class.py`). An import inside a
+function hides a circle, it does not break one.
+
 Then **register** it so `run_scrape_all` picks it up — no edits to the orchestrator,
 which iterates the registry (`app/scraper/scraper_registry.py`):
 

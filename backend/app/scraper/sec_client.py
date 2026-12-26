@@ -336,6 +336,33 @@ def search(params: dict) -> dict:
     raise exc
 
 
+def _hits_about(hits: list[dict], own: str) -> list[dict]:
+    """The hits that are statements ABOUT the issuer, of all the index returned
+    for its CIK. `ciks=<issuer>` matches the issuer as subject AND as filer: an
+    issuer that files statements itself gets its own statements about other
+    companies back too — State Street 5,091 hits, nearly all its portfolio,
+    which read as its "filers" and used up the cap (findings item 166).
+
+    The hit says who is who only by order — the subject first — and that order
+    is wrong in a few of a hundred hits, either way (Verisign's index lists
+    Macquarie Bank before it on two 13G/As about Verisign). What holds is the
+    SEC file number, one per hit and the SUBJECT's: every statement about
+    Verisign carries 005-54923 since 2003. So the issuer's numbers are those it
+    opens at least as many hits of as it does not, and a hit is about the
+    issuer when it carries one of them."""
+    opened: dict[str, int] = {}
+    other: dict[str, int] = {}
+    for hit in hits:
+        src = hit.get("_source") or {}
+        number = "/".join(src.get("file_num") or [])
+        parties = src.get("ciks") or []
+        first = _cik10(parties[0]) if parties else None
+        tally = opened if first == own else other
+        tally[number] = tally.get(number, 0) + 1
+    mine = {n for n, count in opened.items() if count >= other.get(n, 0)}
+    return [h for h in hits if "/".join((h.get("_source") or {}).get("file_num") or []) in mine]
+
+
 # ── Sections a scrape lost to the network (findings item 41) ──────────────────
 #
 # A whole section of a company scrape rests on one request: the 13D/G list on

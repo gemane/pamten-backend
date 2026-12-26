@@ -262,7 +262,7 @@ class TestShareClassIdentity:
 
     def test_the_key_is_the_recalculations_for_the_same_title(self):
         # one rule (`share_class.same_security_words`), two readers: they once disagreed
-        from app.scraper.sec_13dg import _class_key as restated
+        from app.share_class import _class_key as restated
         for title in ("Common Shares", "Class A Stock", "Class A Ordinary Shares", "Common Stock, Class B",
                       "Ordinary Shares", "Class V-1 Common Stock", "Series A Preferred Stock"):
             assert _class_key(title) == restated(title), title

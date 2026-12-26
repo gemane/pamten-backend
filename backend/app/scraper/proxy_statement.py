@@ -56,7 +56,7 @@ from datetime import date
 import httpx
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
-from app.scraper.bulk_import import _ISO2_COUNTRY
+from app.scraper.countries import _ISO2_COUNTRY
 
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
@@ -1237,6 +1237,29 @@ def read_holder_table(html: str) -> dict:
                               "percents": [p for h, p in r["columns"] if not _VOTING.search(h)],
                               **holder_stake(r["columns"], r.get("several_classes", False), r.get("only_vote"))}
     return {"as_of": as_of, "rows": list(out.values()), "voting_class": voting_class}
+
+
+def _shared_blocks(rows: list[dict]) -> set[str]:
+    """The rows that report one block between them: the same percent of the
+    same class on several rows adding up to more than 100 % — Skydance's
+    Harbor Lights (holder) and David Ellison (deemed, as its controller) both
+    at 100 % of Class A; Molson Coors' Coors and Pentland sides of the voting
+    trust, four rows at 96.2 %. The block is written once, on the one company
+    among them (Harbor Lights); with several companies (Molson's) on none — the
+    table does not say which holds it. Returns the names NOT to write."""
+    from app.scraper.mapper import has_entity_suffix
+    groups: dict = {}
+    for r in rows:
+        if r.get("stake_pct"):
+            groups.setdefault((r["stake_pct"], r.get("share_class")), []).append(r)
+    skip: set[str] = set()
+    for (pct, _), group in groups.items():
+        if len(group) < 2 or pct * len(group) <= 100:
+            continue
+        companies = [r for r in group if any(has_entity_suffix(n) for n in r["names"])]
+        keep = companies[0]["name"] if len(companies) == 1 else None
+        skip.update(r["name"] for r in group if r["name"] != keep)
+    return skip
 
 
 #: the forms that carry the ownership table: the proxy, and a 10-K/A whose
