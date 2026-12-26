@@ -2390,7 +2390,7 @@ def _args_geocode(subparsers):
 def cmd_backfill_industry(args):
     """Give every company a sector its sources already know (app.industry):
     EDGAR's SIC code for SEC filers, the register's SIC codes for UK companies."""
-    from app.industry import backfill
+    from app.scraper.industry_fill import backfill
     res = backfill(limit=args.limit)
     for c in res["sec_changes"][:20]:
         print(f"  {c['name'][:40]:42} SIC {c['code']}  → NACE {c['nace'] or '—'}")

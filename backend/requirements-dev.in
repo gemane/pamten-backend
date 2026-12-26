@@ -9,3 +9,4 @@ pytest-asyncio       # Apache-2.0
 pytest-xdist         # MIT — the integration suite runs its per-test databases in parallel (CI -n auto)
 ruff                 # MIT
 import-linter        # BSD-2-Clause — which module may import which (importlinter.toml, CI job Lint)
+grimp                # BSD-2-Clause — the import graph under it: no module imports itself through others (tests/test_import_rule.py)

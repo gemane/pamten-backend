@@ -18,7 +18,7 @@ from app.routers import (entities, persons, relationships, search, sources, fede
                          flags, stats, app_version, export, media,
                          analytics as analytics_router)
 from app.scraper import router as scraper_router
-from app.scraper import sources as scraper_sources
+from app.scraper import sources_router
 from app.auth import router as auth_router
 
 # Emit app INFO logs (scrape/import progress) — without this the root logger
@@ -167,7 +167,7 @@ _ROUTERS = [
     flags.router,
     analytics_router.router,
     scraper_router.router,
-    scraper_sources.router,
+    sources_router.router,
     auth_router.router,
     app_version.router,
     media.router,

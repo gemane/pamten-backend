@@ -9,6 +9,7 @@ the full profile serves the tree with its EN and DE labels.
 """
 import pytest
 
+from app.scraper import industry_fill
 from app import industry
 from app.db.arcadedb import run_sql
 
@@ -82,7 +83,7 @@ def test_the_uk_bulk_sync_writes_dated_statements_per_position(it_db):
             uk_sic_codes=["23320 - Manufacture of bricks, tiles and construction products, in baked clay",
                           "46730 - Wholesale of wood, construction materials and sanitary equipment"])
     _entity(it_db, "gb-coh:00000003", "Nothing Ltd", companies_house_id="00000003")
-    written = industry.sync_uk_sic(snapshot_date="2026-07-01", source_id="s-ch")
+    written = industry_fill.sync_uk_sic(snapshot_date="2026-07-01", source_id="s-ch")
     assert written == 2
     rows = sorted(run_sql("SELECT FROM IndustryCode WHERE entity_id = 'gb-coh:00000002'"),
                   key=lambda r: r["position"])
@@ -92,7 +93,7 @@ def test_the_uk_bulk_sync_writes_dated_statements_per_position(it_db):
     assert _nace("gb-coh:00000002") == "23.32"                 # the principal activity
     assert run_sql("SELECT FROM IndustryCode WHERE entity_id = 'gb-coh:00000003'") == []
     # a second run restates, never duplicates
-    assert industry.sync_uk_sic(snapshot_date="2026-08-01", source_id="s-ch") == 2
+    assert industry_fill.sync_uk_sic(snapshot_date="2026-08-01", source_id="s-ch") == 2
     assert len(run_sql("SELECT FROM IndustryCode WHERE entity_id = 'gb-coh:00000002'")) == 2
 
 
@@ -100,7 +101,7 @@ def test_the_sync_can_be_scoped(it_db):
     _source(it_db, "s-ch", "Companies House Register")
     for n in ("00000004", "00000005"):
         _entity(it_db, f"gb-coh:{n}", f"Co {n}", companies_house_id=n, uk_sic_codes=["01110 - Growing of cereals"])
-    assert industry.sync_uk_sic(entity_ids=["gb-coh:00000004"], source_id="s-ch") == 1
+    assert industry_fill.sync_uk_sic(entity_ids=["gb-coh:00000004"], source_id="s-ch") == 1
     assert _nace("gb-coh:00000004") == "01.11" and _nace("gb-coh:00000005") is None
 
 
@@ -108,10 +109,10 @@ def test_the_backfill_fetches_sec_filers_without_a_statement(it_db):
     _source(it_db, "s-ch", "Companies House Register")
     _entity(it_db, "e5", "Tesla, Inc.", sec_cik="0001318605")
     _entity(it_db, "e6", "Already Stated Inc", sec_cik="0000000001")
-    sec = industry._companies_house_source_id()  # any Source node will do for the pre-existing row
+    sec = industry_fill._companies_house_source_id()  # any Source node will do for the pre-existing row
     industry.record("e6", "us-sic", "2834", "Pharmaceutical Preparations", source_id=sec)
     fetched = []
-    res = industry.backfill(fetch=lambda cik: fetched.append(cik) or ("3711", "Motor Vehicles & Passenger Car Bodies"))
+    res = industry_fill.backfill(fetch=lambda cik: fetched.append(cik) or ("3711", "Motor Vehicles & Passenger Car Bodies"))
     assert fetched == ["0001318605"]                           # the stated filer is not re-fetched
     assert res["sec_filled"] == 1 and _nace("e5") == "29.10"
 
@@ -130,17 +131,17 @@ def test_a_cik_without_a_filing_list_is_marked_rested_and_asked_again(it_db):
         asked.append(cik)
         raise NoFilerRecord(cik)
 
-    res = industry.backfill(fetch=missing)
+    res = industry_fill.backfill(fetch=missing)
     assert asked == ["0002043143"] and res["sec_no_filer_record"] == 1
     today = date.today().isoformat()
     assert run_sql("SELECT sec_no_filer_record_at AS d FROM Entity WHERE id = 'zt'")[0]["d"] == today
 
-    res = industry.backfill(fetch=missing)                    # rests: not asked again
+    res = industry_fill.backfill(fetch=missing)                    # rests: not asked again
     assert asked == ["0002043143"] and res["sec_no_filer_record_resting"] == 1 and res["sec_candidates"] == 0
 
-    old = (date.today() - timedelta(days=industry.NO_FILER_RECORD_RECHECK_DAYS)).isoformat()
+    old = (date.today() - timedelta(days=industry_fill.NO_FILER_RECORD_RECHECK_DAYS)).isoformat()
     run_sql("UPDATE Entity SET sec_no_filer_record_at = :d WHERE id = 'zt'", {"d": old})
-    res = industry.backfill(fetch=lambda cik: asked.append(cik) or ("6719", "Offices of Holding Companies"))
+    res = industry_fill.backfill(fetch=lambda cik: asked.append(cik) or ("6719", "Offices of Holding Companies"))
     assert asked == ["0002043143", "0002043143"] and res["sec_filled"] == 1   # expired: asked, it files now
     assert run_sql("SELECT sec_no_filer_record_at AS d FROM Entity WHERE id = 'zt'")[0]["d"] is None
 

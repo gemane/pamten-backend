@@ -471,7 +471,7 @@ and edges dated after it excepted.
 - **`sec_no_filer_record_at`** — the day (ISO date) EDGAR had no filing list for the
   node's `sec_cik`: the submissions document answered 404, a co-reporting vehicle of a
   joint 13D/G that never filed itself (findings item 210, Alibaba ZT Investment
-  Limited). `industry.backfill` skips the node for `NO_FILER_RECORD_RECHECK_DAYS` (90),
+  Limited). `industry_fill.backfill` skips the node for `NO_FILER_RECORD_RECHECK_DAYS` (90),
   then asks again; cleared (null) once the CIK has a filing list. Only the industry fill
   sets and reads it.
 - **`scrape_incomplete_at`** — set by the freshness stamp of an on-demand scrape that
@@ -530,7 +530,7 @@ and edges dated after it excepted.
 - **`wikidata_id`**, **`sec_cik`**.
 - **`source_id`** — the source that wrote the person first, filled only where it is empty —
   with one exception (findings item 279): a person Wikidata wrote first is the SEC's
-  once an SEC CIK is on the node (`graph_writer.register_is_the_source`, at the stamp of
+  once an SEC CIK is on the node (`sources.register_is_the_source`, at the stamp of
   a CIK and at a merge). A CIK is only ever written from a filing, and "who came first"
   was the order of the scrapes: Elon Musk read `sec-edgar` in one rebuild and `wikidata`
   in the next, and of dev's 152 `sec:` persons with a Wikidata item 51 read one way and
@@ -1443,7 +1443,7 @@ appended.
 | Scheme | What it is | Written by |
 |---|---|---|
 | `us-sic` | the SIC code EDGAR assigns every filer (`sic`/`sicDescription` in the submissions document) | whenever the SEC scrape upserts an entity with a CIK: the target, its 13D/G investors, a holdings scrape's filer and subjects |
-| `uk-sic` | Companies House's UK SIC 2007 codes, up to four per company with the first the principal activity, from the BasicCompanyData snapshot | `ch-company-data` stores the cells on the entity and ends by turning them into statements dated by the snapshot (`industry.sync_uk_sic`) |
+| `uk-sic` | Companies House's UK SIC 2007 codes, up to four per company with the first the principal activity, from the BasicCompanyData snapshot | `ch-company-data` stores the cells on the entity and ends by turning them into statements dated by the snapshot (`industry_fill.sync_uk_sic`) |
 
 `manage.py backfill-industry` (and `POST /scraper/backfill-industry`, which the scrape
 scripts call after their passes) fills both for companies the sources already know.
@@ -2574,8 +2574,9 @@ record.
 
 Companies House publishes **no delta files**: one full snapshot, overwritten every
 morning, and nothing else. So `manage.py ch-psc-update` computes the delta locally —
-digest today's snapshot, compare against the digest of the last one applied, and write
-only what moved (`app/scraper/ch_psc_incremental.py`).
+digest today's snapshot, compare against the digest of the last one applied
+(`app/scraper/ch_psc_digest.py`), and write only what moved
+(`app/scraper/ch_psc_incremental.py`).
 
 #### What the diff does to the graph
 

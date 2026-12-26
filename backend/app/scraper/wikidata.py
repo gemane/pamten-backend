@@ -62,13 +62,12 @@ import httpx
 from functools import lru_cache
 
 from app.models.relationship import RoleType
+from app.scraper.user_agent import HEADERS
 
 log = logging.getLogger(__name__)
 
 WIKIDATA_API  = "https://www.wikidata.org/w/api.php"
 SPARQL_URL    = "https://query.wikidata.org/sparql"
-USER_AGENT    = "Owlgraph/1.0 (https://pamten-frontend.onrender.com)"
-HEADERS       = {"User-Agent": USER_AGENT}
 REQUEST_DELAY = 0.4   # polite spacing between Wikidata calls
 _MAX_RETRIES  = 4     # retries on a transient rate-limit / gateway error or a lost request
 _MAX_BACKOFF  = 30.0  # cap on the backoff wait (seconds)

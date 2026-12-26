@@ -683,7 +683,7 @@ def _process(rec: dict, batch: "_BatchWriter", source_id: str, credibility_score
 def _snapshot_date_or_none(entry_name: str) -> str | None:
     """The snapshot's date from its entry name, None (with a warning) when the
     name carries none — a hand-made file; the edges then date by `notified_on`."""
-    from app.scraper.ch_psc_incremental import snapshot_date
+    from app.scraper.ch_psc_digest import snapshot_date
     try:
         return snapshot_date(entry_name)
     except ValueError:
@@ -747,7 +747,7 @@ def import_ch_psc(filepath: str, source_id: str, credibility_score: int,
     # import itself.
     digest_sink = None
     if digest_out:
-        from app.scraper.ch_psc_incremental import DigestSink
+        from app.scraper.ch_psc_digest import DigestSink
         digest_sink = DigestSink(digest_out)
     matched: set[str] = set()
     if bulk_load:

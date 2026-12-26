@@ -85,9 +85,8 @@ def run_import_ch_psc(local_file: str, limit: int | None = None,
     # --limit or --only means the graph holds part of the register, so a refresh
     # must run in only-existing mode; recording *which* lets the refusal say why
     # rather than claim PSC was never loaded.
-    from app.scraper.ch_psc_incremental import (
-        mark_psc_load_done, snapshot_date, snapshot_entry, write_last_snapshot,
-    )
+    from app.scraper.ch_psc_incremental import mark_psc_load_done, write_last_snapshot
+    from app.scraper.ch_psc_digest import snapshot_date, snapshot_entry
     mark_psc_load_done("subset" if (limit or only_companies) else "full")
     # A digest written here IS the baseline for this snapshot, so record which
     # snapshot that was. Without it the first refresh cannot tell how big a gap it
@@ -126,6 +125,7 @@ def run_ch_psc_update(local_file: str, digest: str | None = None,
             "Scraper is disabled. Set SCRAPER_ENABLED=true in the environment to enable.")
 
     from app.db.schema import ensure_indexes
+    from app.scraper import ch_psc_digest
     from app.scraper import ch_psc_incremental as inc
     from app.scraper.run_log import record_run
 
@@ -134,17 +134,17 @@ def run_ch_psc_update(local_file: str, digest: str | None = None,
     # full-scan every edge, per batch.
     ensure_indexes()
 
-    digest = digest or inc.default_digest_path(local_file)
-    entry = inc.snapshot_entry(zipfile.ZipFile(local_file)) if local_file.lower().endswith(".zip") \
+    digest = digest or ch_psc_digest.default_digest_path(local_file)
+    entry = ch_psc_digest.snapshot_entry(zipfile.ZipFile(local_file)) if local_file.lower().endswith(".zip") \
         else os.path.basename(local_file)
-    snap_date = inc.snapshot_date(entry)
+    snap_date = ch_psc_digest.snapshot_date(entry)
 
     if rebuild_digest:
         # Escape hatch: re-establish the baseline digest without touching the graph.
         # Loud, because it silently forfeits whatever changed since the last one.
         log.warning("CH PSC: rebuilding the digest from %s — this FORFEITS any changes "
                     "since the last applied snapshot", entry)
-        counts = inc.write_digest(local_file, digest, limit=limit)
+        counts = ch_psc_digest.write_digest(local_file, digest, limit=limit)
         inc.write_last_snapshot(snap_date, counts["records"])
         return {"status": "ok", "source": sources.UK_PSC_SOURCE_NAME, "rebuilt": True, **counts}
 
@@ -168,20 +168,20 @@ def run_ch_psc_update(local_file: str, digest: str | None = None,
                            "already holds, ignoring the rest of the register")
 
         last = inc.read_last_snapshot() or {}
-        if last.get("projection_version") not in (None, inc.PROJECTION_VERSION) and not force:
+        if last.get("projection_version") not in (None, ch_psc_digest.PROJECTION_VERSION) and not force:
             raise RuntimeError(
                 f"the stored digest was built by projection v{last.get('projection_version')}, "
-                f"this code is v{inc.PROJECTION_VERSION} — every digest is invalidated by "
+                f"this code is v{ch_psc_digest.PROJECTION_VERSION} — every digest is invalidated by "
                 "that change. Rebuild with --rebuild-digest.")
         if last.get("snapshot_date") and snap_date <= last["snapshot_date"] and not force:
             return {"status": "skipped", "source": sources.UK_PSC_SOURCE_NAME,
                     "reason": f"snapshot {snap_date} is not newer than the last applied "
                               f"{last['snapshot_date']}"}
 
-        new_digest = inc.new_digest_tempfile(digest)
+        new_digest = ch_psc_digest.new_digest_tempfile(digest)
         log.info("CH PSC refresh: digesting %s", entry)
-        dcounts = inc.write_digest(local_file, new_digest, limit=limit)
-        diff = inc.diff_digests(digest, new_digest)
+        dcounts = ch_psc_digest.write_digest(local_file, new_digest, limit=limit)
+        diff = ch_psc_digest.diff_digests(digest, new_digest)
         gap = inc.days_since(last.get("snapshot_date"))
         ok, why = inc.churn_allowed(diff, max_churn_pct, gap)
         summary = {"snapshot_date": snap_date, "added": diff.added, "changed": diff.changed,
@@ -200,7 +200,7 @@ def run_ch_psc_update(local_file: str, digest: str | None = None,
                                  batch_size=batch_size)
         # Only now: a crash before this leaves tomorrow's diff a superset of today's,
         # which is redone idempotently. Rotating first would lose it outright.
-        inc.rotate_digest(new_digest, digest)
+        ch_psc_digest.rotate_digest(new_digest, digest)
         inc.write_last_snapshot(snap_date, dcounts["records"])
         run["total"] = diff.total
 

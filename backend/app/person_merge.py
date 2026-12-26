@@ -208,7 +208,7 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None, evidenc
 
         # … and a Wikidata-written survivor that took its twin's CIK is the
         # register's now (findings item 279): the name stays the item's label
-        from app.scraper.graph_writer import register_is_the_source
+        from app.scraper.sources import register_is_the_source
         register_is_the_source(session, keep)
 
         from app.node_ids import key_on_learning

@@ -41,7 +41,8 @@ from urllib.parse import quote, unquote
 import httpx
 
 from app import objectstore
-from app.scraper.wikidata import HEADERS, REQUEST_DELAY
+from app.scraper.user_agent import HEADERS
+from app.scraper.wikidata import REQUEST_DELAY
 
 log = logging.getLogger(__name__)
 

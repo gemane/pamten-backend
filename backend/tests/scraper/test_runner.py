@@ -19,7 +19,8 @@ from app.scraper.runner import (run_scrape, run_scrape_all, _upsert_entity, _ups
                                 _upsert_succession, _scrape_node, _upsert_role, _wikidata_url)
 from app.scraper.runner_oc import _opencorporates_url
 from app.scraper.sources import WIKIDATA_CREDIBILITY, SEC_EDGAR_CREDIBILITY, OPENCORPORATES_CREDIBILITY
-from app.scraper.graph_writer import _upsert_entity_by_name, _merge_aliases
+from app.scraper.graph_writer import _upsert_entity_by_name
+from app.scraper.names import _merge_aliases
 from app.scraper.sec_writer import _upsert_role_sec
 from app.scraper.runner_oc import run_scrape_open_corporates
 from app.scraper.runner_sec import run_scrape_sec_edgar

@@ -162,9 +162,9 @@ def _sec_statement_index() -> None:
 def _gleif_record() -> None:
     import httpx
 
-    from app.scraper.gleif_incremental import _HEADERS
     from app.scraper.legal_identity import GLEIF_API
-    r = httpx.get(GLEIF_API.format(lei=APPLE_LEI, rel="").rstrip("/"), headers=_HEADERS,
+    from app.scraper.user_agent import HEADERS
+    r = httpx.get(GLEIF_API.format(lei=APPLE_LEI, rel="").rstrip("/"), headers=HEADERS,
                   timeout=30, follow_redirects=True)
     r.raise_for_status()
     entity = ((r.json().get("data") or {}).get("attributes") or {}).get("entity") or {}

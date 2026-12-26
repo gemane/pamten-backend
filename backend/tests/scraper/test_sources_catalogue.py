@@ -66,7 +66,7 @@ class TestRunnerReadsTheCatalogue:
 
 class TestListSources:
     def _rows(self):
-        from app.scraper import sources
+        from app.scraper import sources, sources_router
 
         records = [{"name": n, "enabled": True, "description": m["description"],
                     "kind": m["kind"], "data_mode": None}   # pre-field rows read as full
@@ -75,7 +75,7 @@ class TestListSources:
         ctx = type("C", (), {"__enter__": lambda s: session, "__exit__": lambda *a: False})()
         with patch.object(sources, "_ensure_sources"), \
              patch.object(sources.db, "get_session", return_value=ctx):
-            return sources.list_sources()
+            return sources_router.list_sources()
 
     def test_serves_the_catalogue_fields(self):
         row = next(r for r in self._rows() if r["name"] == "sec_edgar")

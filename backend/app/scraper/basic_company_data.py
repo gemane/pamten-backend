@@ -53,7 +53,8 @@ from app.scraper.bulk_import import (
     _rebuild_indexes, keep_better_names,
 )
 from app import former_names
-from app.industry import parse_uk_sic, sync_uk_sic
+from app.industry import parse_uk_sic
+from app.scraper.industry_fill import sync_uk_sic
 from app.scraper.companies_house_psc import mark_first_year_lower_bounds
 from app.scraper.mapper import is_nominee_name, normalize_entity_name
 
@@ -127,7 +128,7 @@ def _sic_codes(row: dict) -> list[str]:
     """SICCode.SicText_1..4 as the register writes them ("23320 - Manufacture
     of bricks…"), in order — the first is the principal activity. A cell that
     is no code ("None Supplied", blank) is dropped. Kept on the entity as
-    `uk_sic_codes`; `industry.sync_uk_sic` turns them into statements."""
+    `uk_sic_codes`; `industry_fill.sync_uk_sic` turns them into statements."""
     out: list[str] = []
     for i in range(1, 5):
         text = (row.get(f"SICCode.SicText_{i}") or "").strip()

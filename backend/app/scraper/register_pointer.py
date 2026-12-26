@@ -116,8 +116,8 @@ def fetch_gleif_record(lei: str) -> dict | None:
     GLEIF does not know the LEI. A failure to ask raises."""
     import httpx
 
-    from app.scraper.gleif_incremental import _HEADERS
-    r = httpx.get(GLEIF_RECORD_URL.format(lei=lei), headers=_HEADERS, timeout=30, follow_redirects=True)
+    from app.scraper.user_agent import HEADERS
+    r = httpx.get(GLEIF_RECORD_URL.format(lei=lei), headers=HEADERS, timeout=30, follow_redirects=True)
     if r.status_code == 404:
         return None
     r.raise_for_status()

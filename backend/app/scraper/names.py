@@ -1,7 +1,8 @@
 """Name-matching helpers shared by the proxy-statement writer.
 
 Pure functions: generate reversed-name / nickname / article-and-punctuation
-variants used to match EDGAR and proxy names against DB node names.
+variants used to match EDGAR and proxy names against DB node names, and the
+union of two alias lists every writer stores a node's names with.
 """
 import re as _re
 
@@ -232,3 +233,19 @@ def without_titles(name: str | None) -> str:
     that is named by its trustee, with a number of its own at EDGAR."""
     plain = _CAPACITY.sub("", (name or "").strip())
     return _DEGREE.sub("", _CIVIL_TITLE.sub("", plain)).strip()
+
+
+def _merge_aliases(existing: list[str] | None, new: list[str] | None,
+                   current_name: str | None = None) -> list[str]:
+    """Union of `existing` + `new` aliases, order-preserving, deduped
+    case-insensitively, excluding the entity's current legal name."""
+    out: list[str] = []
+    seen: set[str] = set()
+    skip = (current_name or "").strip().lower()
+    for a in list(existing or []) + list(new or []):
+        a = (a or "").strip()
+        k = a.lower()
+        if a and k != skip and k not in seen:
+            seen.add(k)
+            out.append(a)
+    return out

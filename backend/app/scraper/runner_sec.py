@@ -218,7 +218,7 @@ def run_scrape_sec_edgar(company_name: str, country: str | None = None) -> dict:
 
 
 def _scrape_sec_edgar(company_name: str, country: str | None) -> dict:
-    # Import here to avoid circular imports and to keep the cold-start fast
+    # imported here to keep the cold start fast
     from app.scraper.sec_edgar import scrape_company
     from app.scraper.sec_filer import fetch_filer_country
 

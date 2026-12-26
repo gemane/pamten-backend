@@ -170,7 +170,7 @@ def keep_better_name(node_id: str, props: dict, held: dict[str, dict]) -> bool:
     if not was or not props.get("name") or was["name"] == props["name"] \
             or (was["cred"] or 0) <= (props.get("name_credibility") or 0):
         return False
-    from app.scraper.graph_writer import _merge_aliases
+    from app.scraper.names import _merge_aliases
     incoming = props["name"]
     props["aliases"] = _merge_aliases(was["aliases"], [incoming, *(props.get("aliases") or [])], was["name"])
     props["search_text"] = searchable(was["name"], *was["aliases"], props.get("search_text"))

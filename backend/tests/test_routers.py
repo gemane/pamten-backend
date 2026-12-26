@@ -203,7 +203,7 @@ def test_backfill_industry_requires_contributor(client, make_token):
 
 def test_backfill_industry_delegates_and_returns_counts(client, make_token, monkeypatch):
     from app.config import settings
-    import app.industry as industry
+    from app.scraper import industry_fill
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", True)
     monkeypatch.setattr(settings, "SCRAPER_SEC_EDGAR_ENABLED", True)
     seen = {}
@@ -213,7 +213,7 @@ def test_backfill_industry_delegates_and_returns_counts(client, make_token, monk
         return {"sec_candidates": 30, "sec_filled": 25,
                 "sec_changes": [{"id": f"e{i}", "name": f"Co {i}", "code": "2834", "nace": "21"} for i in range(25)],
                 "uk_companies": 2, "uk_statements": 3}
-    monkeypatch.setattr(industry, "backfill", fake)
+    monkeypatch.setattr(industry_fill, "backfill", fake)
     tok = {"Authorization": f"Bearer {make_token(role='contributor')}"}
     r = client.post("/v1/scraper/backfill-industry", params={"limit": 40}, headers=tok)
     assert r.status_code == 200
@@ -225,8 +225,8 @@ def test_backfill_industry_delegates_and_returns_counts(client, make_token, monk
 
 def test_backfill_industry_is_gated_like_the_sec_scrape(client, make_token, monkeypatch):
     from app.config import settings
-    import app.industry as industry
-    monkeypatch.setattr(industry, "backfill", lambda **k: pytest.fail("reached EDGAR while disabled"))
+    from app.scraper import industry_fill
+    monkeypatch.setattr(industry_fill, "backfill", lambda **k: pytest.fail("reached EDGAR while disabled"))
     tok = {"Authorization": f"Bearer {make_token(role='contributor')}"}
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", False)
     assert client.post("/v1/scraper/backfill-industry", headers=tok).status_code == 403

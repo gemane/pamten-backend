@@ -377,7 +377,7 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         "no_direct_parent_reason", "no_ultimate_parent_reason",
         # the day EDGAR had no filing list for the node's CIK (a co-reporting
         # vehicle that never filed itself); the industry fill rests it for
-        # app.industry.NO_FILER_RECORD_RECHECK_DAYS (findings item 210)
+        # app.scraper.industry_fill.NO_FILER_RECORD_RECHECK_DAYS (findings item 210)
         "sec_no_filer_record_at",
     ),
     "Person": (

@@ -272,9 +272,16 @@ a file to point at.
       a group's member keys in the writer). Moved to modules that import none of their
       callers, they left circles of 24 and 14, and the seven readers that had to import
       the writer, the securities bridge, the maintenance or the bulk importer for a
-      helper no longer do (findings item 402, 2026-12-26). An import inside a function
-      hides a circle, it does not break one: count them with `ruff analyze graph
-      --preview app manage.py`. And look for the name in its new home first: `mapper`
+      helper no longer do (findings item 402, 2026-12-26). The rest went the same day
+      (items 406–409): the 24 were 19 once the routers had given up the search, the
+      profile and the rules about persons; the 14 were the runner and the parts split off
+      it, which still took their constants from it; and what held the 19 together was
+      small again: a request header, the byte scan of one file, two helpers of the writer,
+      the catalogue's routes beside its table, a bulk pass that asks EDGAR for the codes
+      the module beside it only stores. An import inside a function hides a circle, it
+      does not break one, so the check that keeps them out counts it
+      (`tests/test_import_rule.py`, [how](../development.md#which-module-may-import-which)).
+      And look for the name in its new home first: `mapper`
       had a `_LEADING_THE` of its own, for finished keys in lower case, where
       `sec_ex21`'s took a name as typed — the later of two definitions wins, without a
       word.

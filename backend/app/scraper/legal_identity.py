@@ -576,8 +576,8 @@ def filing_address_at(cik: str, day: str) -> tuple[str, str, str | None] | None:
 def _gleif_get(lei: str, rel: str) -> dict | None:
     import httpx
 
-    from app.scraper.gleif_incremental import _HEADERS
-    r = httpx.get(GLEIF_API.format(lei=lei, rel=rel), headers=_HEADERS, timeout=30,
+    from app.scraper.user_agent import HEADERS
+    r = httpx.get(GLEIF_API.format(lei=lei, rel=rel), headers=HEADERS, timeout=30,
                   follow_redirects=True, params={"page[size]": 200})
     if r.status_code == 404:
         return None
