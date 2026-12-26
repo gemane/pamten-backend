@@ -1,0 +1,17 @@
+# Which module may import which. Run from backend/:  lint-imports --no-cache
+# CI runs it in the job Lint. How to read a failure, and what to do: docs/development.md.
+root_package = "app"
+
+[[contracts]]
+id = "scraper-routers"
+name = "The scrapers do not import the API's routers"
+type = "forbidden"
+# A scraper that takes a rule from a router depends on the code that answers requests: a change made for one
+# page changes what is written to the graph, and each of the two needs the other to load. Detours count too:
+# a scraper reaches a router just as well through a module between them.
+source_modules = ["app.scraper"]
+forbidden_modules = ["app.routers"]
+broken_contract_guidance = """
+Move the function out of the router, into a module both sides can import, and import it from there.
+New code gets no exception. docs/development.md says how.
+"""

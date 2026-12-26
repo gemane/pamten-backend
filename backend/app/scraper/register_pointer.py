@@ -116,8 +116,8 @@ def fetch_gleif_record(lei: str) -> dict | None:
     GLEIF does not know the LEI. A failure to ask raises."""
     import httpx
 
-    from app.scraper.gleif_incremental import _HEADERS
-    r = httpx.get(GLEIF_RECORD_URL.format(lei=lei), headers=_HEADERS, timeout=30, follow_redirects=True)
+    from app.scraper.user_agent import HEADERS
+    r = httpx.get(GLEIF_RECORD_URL.format(lei=lei), headers=HEADERS, timeout=30, follow_redirects=True)
     if r.status_code == 404:
         return None
     r.raise_for_status()
@@ -162,7 +162,8 @@ def write_from_gleif(lei: str, candidates: list[str] | None = None, by_name: boo
     from app.scraper.bulk_import import _BatchWriter
     from app.scraper.gleif_lei_cdf import _entity_props, hold_end_of_live_filer, not_an_entity
     from app.scraper.gleif_succession import _successor_leis
-    from app.scraper.runner import BODS_GLEIF_CREDIBILITY, GLEIF_SOURCE_NAME, GLEIF_SOURCE_URL, _ensure_source
+    from app.scraper import graph_writer
+    from app.scraper.sources import BODS_GLEIF_CREDIBILITY, GLEIF_SOURCE_NAME, GLEIF_SOURCE_URL
 
     survivor = canonical_id(f"lei:{lei}")
     if survivor != f"lei:{lei}":
@@ -175,7 +176,7 @@ def write_from_gleif(lei: str, candidates: list[str] | None = None, by_name: boo
         live = _successor_leis(rec)
         log.info("GLEIF's LEI %s is a duplicate/annulled registration; its live record: %s", lei, live)
         return write_from_gleif(live[0], candidates, by_name, _hops - 1) if live and _hops > 0 else None
-    source_id = _ensure_source(GLEIF_SOURCE_NAME, GLEIF_SOURCE_URL, BODS_GLEIF_CREDIBILITY)
+    source_id = graph_writer._ensure_source(GLEIF_SOURCE_NAME, GLEIF_SOURCE_URL, BODS_GLEIF_CREDIBILITY)
     built = _entity_props(rec, source_id, BODS_GLEIF_CREDIBILITY)
     if not built:
         return None
@@ -260,9 +261,8 @@ def write_from_edgar(cik: str, candidates: list[str] | None = None, lei: str | N
     comparison are not asked (findings item 63)."""
     import httpx
 
-    from app.scraper.graph_writer import _upsert_entity_by_name
-    from app.scraper.runner import (SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME,
-                                    SEC_EDGAR_SOURCE_URL, _ensure_source)
+    from app.scraper import graph_writer
+    from app.scraper.sources import SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL
     from app.scraper.sec_client import _submissions
     from app.scraper.sec_filer import former_name_entries, sec_country, sec_headquarters, sec_website
     try:
@@ -275,8 +275,8 @@ def write_from_edgar(cik: str, candidates: list[str] | None = None, lei: str | N
     name = (sub or {}).get("name")
     if not name:
         return None
-    source_id = _ensure_source(SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL, SEC_EDGAR_CREDIBILITY)
-    return _upsert_entity_by_name(name=name, entity_type="company", cik=cik, lei=lei, source_id=source_id,
+    source_id = graph_writer._ensure_source(SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL, SEC_EDGAR_CREDIBILITY)
+    return graph_writer._upsert_entity_by_name(name=name, entity_type="company", cik=cik, lei=lei, source_id=source_id,
                                   register_name=True, country=sec_country(sub),
                                   headquarters=sec_headquarters(sub), website=sec_website(sub),
                                   former_names=former_name_entries(sub) or None,
@@ -313,13 +313,13 @@ def ordered_leis(leis: list[str], names: list[str] | None = None) -> list[str]:
     entity, so an LEI GLEIF names as the parent of another stated LEI comes
     first (`legal_identity.gleif_parents`); among the rest, one whose record
     bears the item's label or an alias with the legal form kept
-    (`sec_ex21.legal_name_key`: "Barclays PLC" is BARCLAYS PLC, "Barclays
+    (`mapper.legal_name_key`: "Barclays PLC" is BARCLAYS PLC, "Barclays
     Bank" is not BARCLAYS BANK PLC); then the stated order. A single LEI is
     asked nothing."""
     if len(leis) < 2:
         return list(leis)
     from app.scraper.legal_identity import gleif_parents
-    from app.scraper.sec_ex21 import legal_name_key
+    from app.scraper.mapper import legal_name_key
     stated = list(dict.fromkeys(leis))
     parents_of: dict[str, set[str]] = {}
     for lei in stated:

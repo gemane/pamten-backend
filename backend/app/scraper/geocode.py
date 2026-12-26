@@ -90,7 +90,7 @@ def geocode_address(address: dict) -> Coord | None:
     # This path had only the per-process dict, so every rebuild re-asked
     # Nominatim for every distinct address at one request a second — 2,740
     # lookups, 36 minutes, after a test import whose answers were all known.
-    from app.scraper import geo_cache          # local: avoids an import cycle
+    from app.scraper import geo_cache
     ckey = structured_cache_key(params)
     cached = geo_cache.lookup(ckey)
     if cached is not None:
@@ -156,7 +156,7 @@ def geocode_full(query: str) -> tuple[Coord, str] | None:
     # heavily — one registered agent's building serves 24 companies in the dev
     # graph — and misses are cached too, since re-asking about an address
     # OpenStreetMap does not have is the most wasteful thing this could do.
-    from app.scraper import geo_cache          # local: avoids an import cycle
+    from app.scraper import geo_cache
     cached = geo_cache.lookup(q)
     if cached is not None:
         coord, precision = cached

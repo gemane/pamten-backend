@@ -1,5 +1,5 @@
 """The footnote relations on the holders' edges, against a real ArcadeDB
-(`sec_writer.mark_counted_in`, `routers.search._looked_through`). Warner
+(`table_pass.mark_counted_in`, `ownership_summary._looked_through`). Warner
 Music's Class B: Len Blavatnik 99.8 %, AI Entertainment Holdings 99.3 % and
 Entertainment Holdings II 33.3 % — two companies he controls, whose shares the
 proxy's footnotes count in the row above. The answers come from the bucket (a
@@ -74,13 +74,13 @@ def _marks(it_db):
 
 def _summary():
     from app.db.arcadedb import run_query
-    from app.routers.search import _ownership_summary
+    from app.ownership_summary import _ownership_summary
     rows = run_query(f"MATCH (o)-[r:OWNS]->(e:Entity {{id: '{ISSUER}'}}) WHERE r.until IS NULL RETURN o.id AS id, r") or []
     return _ownership_summary([{"owner": {"id": x["id"]}, "relationship": dict(x["r"])} for x in rows])
 
 
 def test_the_rows_inside_another_are_marked_and_left_out_of_the_total(it_db, bucket):
-    from app.scraper.sec_writer import mark_counted_in
+    from app.scraper.table_pass import mark_counted_in
     _seed(it_db)
     assert _summary()["exceeds_100"] is True                      # 232.4 % as filed
     _answer(bucket, RELATIONS)
@@ -95,7 +95,7 @@ def test_the_rows_inside_another_are_marked_and_left_out_of_the_total(it_db, buc
 
 
 def test_a_row_without_a_node_is_looked_through(it_db, bucket):
-    from app.scraper.sec_writer import mark_counted_in
+    from app.scraper.table_pass import mark_counted_in
     _seed(it_db, owners=(LEN, EH))                                # no edge for AI Entertainment Holdings
     _answer(bucket, RELATIONS)
     assert mark_counted_in(ISSUER, FILING, {ROWS[0][0]: LEN, ROWS[2][0]: EH}) == 1
@@ -105,7 +105,7 @@ def test_a_row_without_a_node_is_looked_through(it_db, bucket):
 
 
 def test_marking_twice_changes_nothing_and_a_dropped_relation_takes_the_mark_off(it_db, bucket):
-    from app.scraper.sec_writer import mark_counted_in
+    from app.scraper.table_pass import mark_counted_in
     _seed(it_db)
     _answer(bucket, RELATIONS)
     mark_counted_in(ISSUER, FILING, HOLDERS)
@@ -119,7 +119,7 @@ def test_marking_twice_changes_nothing_and_a_dropped_relation_takes_the_mark_off
 
 
 def test_a_newer_table_nobody_asked_about_takes_the_old_marks_off(it_db, bucket):
-    from app.scraper.sec_writer import mark_counted_in
+    from app.scraper.table_pass import mark_counted_in
     _seed(it_db)
     _answer(bucket, RELATIONS)
     mark_counted_in(ISSUER, FILING, HOLDERS)
@@ -129,7 +129,7 @@ def test_a_newer_table_nobody_asked_about_takes_the_old_marks_off(it_db, bucket)
 
 def test_a_bucket_that_does_not_answer_keeps_this_tables_marks(it_db, bucket, monkeypatch):
     from app.scraper import proxy_footnotes as pf
-    from app.scraper.sec_writer import mark_counted_in
+    from app.scraper.table_pass import mark_counted_in
     _seed(it_db)
     _answer(bucket, RELATIONS)
     mark_counted_in(ISSUER, FILING, HOLDERS)
@@ -142,7 +142,7 @@ def test_a_bucket_that_does_not_answer_keeps_this_tables_marks(it_db, bucket, mo
 
 
 def test_an_answer_below_the_minimum_model_marks_nothing(it_db, bucket):
-    from app.scraper.sec_writer import mark_counted_in
+    from app.scraper.table_pass import mark_counted_in
     _seed(it_db)
     _answer(bucket, RELATIONS, model="claude-sonnet-5-5")
     assert mark_counted_in(ISSUER, FILING, HOLDERS) == 0
@@ -152,7 +152,7 @@ def test_an_answer_below_the_minimum_model_marks_nothing(it_db, bucket):
 def test_the_table_pass_marks_the_holders_it_wrote(it_db, bucket):
     """`read_table_and_close(write=True)`: the rows are written, then marked from the stored answer."""
     from app.scraper import sec_lookup
-    from app.scraper.sec_writer import read_table_and_close
+    from app.scraper.table_pass import read_table_and_close
     _seed(it_db, owners=())
     for eid, name in ((AIEH, "ai entertainment holdings"), (EH, "entertainment holdings ii")):
         it_db.run_command(f"MATCH (e:Entity {{id: '{eid}'}}) SET e.name_normalized = '{name}'")
@@ -168,8 +168,8 @@ def test_the_table_pass_marks_the_holders_it_wrote(it_db, bucket):
          patch.object(sec_lookup, "_browse_index", return_value=[]), \
          patch("app.scraper.proxy_statement.read_holder_rows", return_value=[{"name": n, "percents": [p]} for n, p in ROWS]), \
          patch("app.scraper.proxy_statement.read_holder_table", return_value=table), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]), \
-         patch("app.scraper.sec_writer._statement_filers", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]), \
+         patch("app.scraper.table_pass._statement_filers", return_value=[]):
         res = read_table_and_close(ISSUER, "1319161", subs, write=True, source_id=SID)
     assert (res["written"]["written"], res["written"]["counted_in"]) == (3, 2)
     assert _summary()["disclosed_pct"] == 99.8

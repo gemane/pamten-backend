@@ -1,6 +1,6 @@
 # Development
 
-Working on the backend: the branch rules GitHub enforces, keeping the dependencies patched, and the Python locks with their licence check. The short version — branch model, setup — is in the [README](../README.md).
+Working on the backend: the branch rules GitHub enforces, keeping the dependencies patched, the Python locks with their licence check, and which module may import which. The short version — branch model, setup — is in the [README](../README.md).
 
 ## Branch protection
 
@@ -40,4 +40,49 @@ is fine under the permissive one, but its metadata cannot say "or", so the check
 it until it is recorded in that file's `DUAL_LICENSED` — the licence taken, where the
 offer is stated, who checked it when; the licence taken must itself be allowed and the
 package must be in the lock. The production image installs only `requirements.txt` —
-pytest and ruff do not ship.
+pytest and the linters do not ship.
+
+## Which module may import which
+
+The API starts the scrapers and reads what they wrote, never the other way round: a module
+in `app/scraper/` imports none in `app/routers/` — not at its top, not inside a function,
+not through a module between the two. [Import Linter](https://import-linter.readthedocs.io)
+checks it in CI's `Lint` job (`backend/importlinter.toml`, findings item 403).
+
+And no module imports itself through others: if `a` uses `b`, nothing that `b` uses may use
+`a` (findings item 409). `tests/test_import_rule.py` checks that, with an import inside a
+function counted like any other. So every module can be read, loaded and tested with only
+what stands below it. Before a push, from `backend/`:
+
+```bash
+ruff check app --select E,F,W --ignore E501
+lint-imports --no-cache
+pytest tests/test_import_rule.py
+```
+
+A scraper that reaches a router: the failure names the import and its line, and every step
+of a detour.
+
+```
+-   app.scraper.maintenance -> app.former_names (l.12)
+    app.former_names -> app.export_ods (l.172)
+    app.export_ods -> app.routers.sources (l.383)
+```
+
+Move the function out of the router into a module both can import (`app/`, or
+`app/scraper/` when only scrapers need it), and import it from there on both sides. The
+route stays where it is and calls the function, as `get_full_profile` calls
+`profile.of_company`. There is no exception to the rule, and `tests/test_import_rule.py`
+refuses a new one.
+
+A circle: the failure lists the shortest first, each import with its line.
+
+```
+app.industry (line 318) -> app.scraper.sec_filer (line 167) -> app.industry
+```
+
+One of the imports is there for a small thing that does not belong where it stands, a
+constant, a helper, a bulk pass beside the rule it uses. Move that to a module below both
+sides, or the pass to one above them: `industry_fill.py` asks EDGAR for the codes that
+`industry.py` stores, and the SEC reader uses `industry.py`. An import moved into a function
+changes nothing, the check sees it there too.

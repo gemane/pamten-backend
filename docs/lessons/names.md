@@ -247,7 +247,7 @@ a file to point at.
       item id decide, so the scrape list's "T. Rowe Price Associates, Inc." meant the
       Group whenever Wikidata had answered and the adviser when it had not (findings item
       54, 2026-11-05). Rank the node's own name and the register's other names above an
-      alias (`routers/search._rank`); an alias still finds the node when no node bears
+      alias (`name_search._rank`); an alias still finds the node when no node bears
       the name. When a knowledge base conflates two legal entities, name BOTH in the
       scrape list, each by the name its register uses.
 

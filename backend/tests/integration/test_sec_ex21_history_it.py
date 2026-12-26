@@ -116,7 +116,7 @@ class TestTheRunner:
         monkeypatch.setattr(settings, "SCRAPER_ENABLED", True)
         monkeypatch.setattr(settings, "SCRAPER_SEC_EDGAR_ENABLED", True)
         _seed(it_db)
-        with patch("app.routers.search.resolve_best_entity",
+        with patch("app.name_search.resolve_best_entity",
                    return_value={"id": "nc", "sec_cik": "0001564708"}), \
              patch("app.scraper.sec_ex21.fetch_subsidiary_history", return_value=_history()):
             res = runner_sec_filings.run_sec_ex21_history("News Corp")
@@ -140,7 +140,7 @@ class TestTheRunner:
         assert res["readable"] == 3 and res["earliest_dated"] == "2024-06-30"
 
     def test_the_timeline_says_it_is_a_lower_bound(self, it_db):
-        from app.routers.relationships import ownership_history_of
+        from app.timeline import ownership_history_of
         from app.scraper.sec_writer import set_since_lower_bound
         _seed(it_db)
         set_since_lower_bound("nc", "dj", "2014-08-14", "https://www.sec.gov/2014.htm")

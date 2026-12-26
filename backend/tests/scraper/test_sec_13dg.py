@@ -504,7 +504,7 @@ class TestNewestDenominator:
         ]
 
     def test_the_class_key_sees_through_the_wording(self):
-        from app.scraper.sec_13dg import _class_key
+        from app.share_class import _class_key
         assert _class_key(self.ORD) == _class_key(self.ORD_ADS) == "common stock"
         assert _class_key("Common Stock, par value $0.001 per share") == "common stock"
         assert _class_key("Class A Common Stock") != _class_key("Class B Common Stock")
@@ -528,7 +528,7 @@ class TestNewestDenominator:
         ("Common Shares, without par value", "common stock"),
     ])
     def test_the_par_value_is_wording_in_either_order(self, title, key):
-        from app.scraper.sec_13dg import _class_key
+        from app.share_class import _class_key
         assert _class_key(title) == key
 
     @pytest.mark.parametrize("title, key", [
@@ -545,7 +545,7 @@ class TestNewestDenominator:
         ("Class B Common Stock, par value $1.00 per share", "class b stock"),
     ])
     def test_what_names_the_class_stays(self, title, key):
-        from app.scraper.sec_13dg import _class_key
+        from app.share_class import _class_key
         assert _class_key(title) == key
 
     @pytest.mark.parametrize("titles", [
@@ -559,11 +559,11 @@ class TestNewestDenominator:
         ("Class 1 Common Stock", "Class 1 Stock"),
     ])
     def test_the_words_for_the_shares_are_wording(self, titles):
-        from app.scraper.sec_13dg import _class_key
+        from app.share_class import _class_key
         assert len({_class_key(t) for t in titles}) == 1, {t: _class_key(t) for t in titles}
 
     def test_what_names_another_security_keeps_its_own_key(self):
-        from app.scraper.sec_13dg import _class_key
+        from app.share_class import _class_key
         titles = ["Common Stock", "Class A Common Stock", "Class B Common Stock", "Class A Preferred Stock",
                   "Preferred Stock", "Series A Preferred Stock", "Class A Units", "Class A-1 Common Stock",
                   "American Depositary Shares", "Class A Common Stock and Class B Common Stock",

@@ -44,7 +44,7 @@ def test_a_node_read_whole_does_not_carry_them_and_a_named_read_does(client):  #
 
 
 def test_the_duplicate_scan_lists_its_members_without_them(client):  # noqa: F811
-    from app.routers.persons import scan_duplicate_groups
+    from app.person_dedup import scan_duplicate_groups
     _give_keys()
     run_sql("INSERT INTO Person SET id = 'p-twin', full_name = 'Visible Person', match_keys = :k", {"k": KEYS})
     groups = scan_duplicate_groups()

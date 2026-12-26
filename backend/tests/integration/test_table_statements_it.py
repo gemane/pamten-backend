@@ -73,11 +73,11 @@ def _edgar(index=()):
          patch.object(sec_13dg_xml, "_fetch_13dg_xml", side_effect=statement), \
          patch.object(sec_filer, "fetch_former_names", return_value=[]), \
          patch.object(sec_lookup, "_browse_index", return_value=[]), \
-         patch("app.scraper.sec_writer._statement_filers", return_value=index if index is None else list(index)), \
+         patch("app.scraper.table_pass._statement_filers", return_value=index if index is None else list(index)), \
          patch("app.scraper.proxy_statement.read_holder_table", return_value=TABLE), \
          patch("app.scraper.proxy_statement.read_holder_rows",
                return_value=[{"name": r["name"], "percents": [r["stake_pct"]]} for r in TABLE["rows"]]), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         yield opened
 
 
@@ -93,7 +93,7 @@ def _kept(it_db):
 
 
 def test_the_statement_half_writes_the_statements_and_nothing_of_the_table(it_db):
-    from app.scraper.sec_writer import write_table_statements
+    from app.scraper.table_pass import write_table_statements
     _seed(it_db)
     with _edgar() as opened:
         res = write_table_statements()
@@ -115,7 +115,7 @@ def test_the_statement_half_writes_the_statements_and_nothing_of_the_table(it_db
 ])
 def test_a_table_that_names_no_large_holder_is_said_by_the_companys_name(it_db, rows, silent):
     """Findings item 384: seventy tables of a layout the reader did not know gave no row, and nothing said so."""
-    from app.scraper.sec_writer import write_table_statements
+    from app.scraper.table_pass import write_table_statements
     _seed(it_db)
     with _edgar(), patch("app.scraper.proxy_statement.read_holder_table", return_value={"as_of": None, "rows": rows}):
         res = write_table_statements()
@@ -128,7 +128,7 @@ def test_an_amended_annual_report_without_a_table_is_not_the_table(it_db):
     around the proxy, as before the amendment was filed — Cox's 13D of August
     is one filed SINCE the table, not one older than a table of December."""
     from app.scraper import sec_client
-    from app.scraper.sec_writer import write_table_statements
+    from app.scraper.table_pass import write_table_statements
     _seed(it_db)
     recent = SUBS["filings"]["recent"]
     subs = {"cik": GCI, "filings": {"recent": {
@@ -150,7 +150,7 @@ def test_an_amended_annual_report_without_a_table_is_not_the_table(it_db):
 
 
 def test_the_table_half_takes_over_what_the_statement_half_read(it_db):
-    from app.scraper.sec_writer import close_absent_from_tables, write_table_statements
+    from app.scraper.table_pass import close_absent_from_tables, write_table_statements
     _seed(it_db)
     with _edgar() as opened:
         write_table_statements()
@@ -165,7 +165,7 @@ def test_the_table_half_takes_over_what_the_statement_half_read(it_db):
 
 
 def test_run_alone_the_table_half_reads_the_statements_itself(it_db):
-    from app.scraper.sec_writer import close_absent_from_tables
+    from app.scraper.table_pass import close_absent_from_tables
     _seed(it_db)
     with _edgar() as opened:
         res = close_absent_from_tables()
@@ -179,7 +179,7 @@ def test_run_alone_the_table_half_reads_the_statements_itself(it_db):
 def test_a_reading_that_is_old_or_of_another_table_is_not_taken_over(it_db, change):
     """A table pass run by hand days later, or after the issuer filed a new
     proxy: statements were filed since, and it reads them itself."""
-    from app.scraper.sec_writer import close_absent_from_tables, write_table_statements
+    from app.scraper.table_pass import close_absent_from_tables, write_table_statements
     _seed(it_db)
     with _edgar() as opened:
         write_table_statements()
@@ -200,7 +200,7 @@ def test_an_issuer_whose_index_did_not_answer_is_read_again_by_the_table_half(it
     """The index of the issuer's filers lost to the network (item 155): what
     the statement half read is not the whole of it, so nothing is kept and the
     table half asks again, minutes later."""
-    from app.scraper.sec_writer import close_absent_from_tables, write_table_statements
+    from app.scraper.table_pass import close_absent_from_tables, write_table_statements
     _seed(it_db)
     with _edgar(index=None) as opened:
         write_table_statements()
@@ -212,7 +212,7 @@ def test_an_issuer_whose_index_did_not_answer_is_read_again_by_the_table_half(it
 
 
 def test_a_trial_run_leaves_no_record(it_db):
-    from app.scraper.sec_writer import write_table_statements
+    from app.scraper.table_pass import write_table_statements
     _seed(it_db)
     with _edgar():
         assert write_table_statements(limit=1)["statements"] == 1

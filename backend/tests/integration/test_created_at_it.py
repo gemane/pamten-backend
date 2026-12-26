@@ -60,7 +60,7 @@ def test_an_entity_merge_keeps_the_earlier_birth(it_db):
 
 
 def test_a_person_merge_keeps_the_earlier_birth(it_db):
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
 
     for pid, born in (("keep-1", "2026-03-01T00:00:00+00:00"), ("dup-1", "2025-01-01T00:00:00+00:00")):
         it_db.run_command("CREATE (:Person {id:$id, first_name:'Ada', last_name:'L', full_name:'Ada L', "

@@ -15,14 +15,14 @@ def _result(**over):
 
 
 def _wire(monkeypatch, result):
-    from app.routers import persons
+    from app import person_dedup
     calls = []
 
     def fake_dedup(apply=True, seed_ids=None):
         calls.append({"apply": apply, "seed_ids": seed_ids})
         return result
 
-    monkeypatch.setattr(persons, "deduplicate_high_confidence", fake_dedup)
+    monkeypatch.setattr(person_dedup, "deduplicate_high_confidence", fake_dedup)
     monkeypatch.setattr(manage, "_hard_id_person_ids", lambda: ["sec:0001242818", "wd:Q3215817"])
     return calls
 
@@ -71,11 +71,11 @@ def test_a_graph_too_large_for_the_full_scan_says_how_to_scan_it(monkeypatch, ca
     graph the command says so and names the scoped scan, and writes nothing."""
     import pytest
 
-    from app.routers import persons
+    from app import person_dedup
 
     def refuse(apply=True, seed_ids=None):
-        raise persons.ScanTooLarge("14,010,118 persons: … manage.py dedupe-persons --scraped-only")
-    monkeypatch.setattr(persons, "deduplicate_high_confidence", refuse)
+        raise person_dedup.ScanTooLarge("14,010,118 persons: … manage.py dedupe-persons --scraped-only")
+    monkeypatch.setattr(person_dedup, "deduplicate_high_confidence", refuse)
     with pytest.raises(SystemExit) as stop:
         manage.cmd_dedupe_persons(SimpleNamespace(scraped_only=False, dry_run=False, db_url=None))
     assert stop.value.code == 1
@@ -86,11 +86,13 @@ def test_the_scan_routes_answer_409_on_a_graph_too_large(monkeypatch):
     import pytest
     from fastapi import HTTPException
 
+    from app import person_dedup
     from app.routers import persons
 
     def refuse(*args, **kwargs):
-        raise persons.ScanTooLarge("too many persons")
+        raise person_dedup.ScanTooLarge("too many persons")
     monkeypatch.setattr(persons, "scan_duplicate_groups", refuse)
+    monkeypatch.setattr(person_dedup, "scan_duplicate_groups", refuse)
     for call in (lambda: persons.find_duplicate_persons({}), lambda: persons.deduplicate_persons(True, {})):
         with pytest.raises(HTTPException) as err:
             call()

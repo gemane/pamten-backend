@@ -173,7 +173,7 @@ the ownership table of its 10-K/A (2026-04-24, Part III Item 12): Harbor Lights
 Entertainment, Inc. with 31,500,087 Class A shares = 100 %.
 
 The issuer's own SEC scrape now writes the table's 5 % holders where no statement speaks
-for the pair (`sec_writer.write_table_holders`, called by
+for the pair (`table_pass.write_table_holders`, called by
 `read_table_and_close(..., write=True)` beside the absence rule — [*When the issuer's own table no longer names the
 holder*](13dg.md#when-the-issuers-own-table-no-longer-names-the-holder) — the same
 filing, one request).
@@ -655,7 +655,7 @@ What the code does:
 - For each of them the pass first reads the statements filed after the table's record
   date and writes them exactly as the issuer's own scrape would
   (`fetch_ownership_filings` given those filings,
-  `runner_sec._write_ownership_filings`).
+  `ownership_filings._write_ownership_filings`).
 - The filings come from the submissions document the pass already holds — it lists the
   filings a company is the subject of beside its own — or, where its recent list does
   not reach back to the table (a bank's thousand newest filings span days), from the
@@ -1060,7 +1060,7 @@ of processing, pamten-legal). A refusal, a cut-off answer or an API error stores
 
 ### What the answers do
 
-`sec_writer.mark_counted_in`, `proxy_footnotes.counted_in`.
+`table_pass.mark_counted_in`, `proxy_footnotes.counted_in`.
 
 The table pass — the issuer's own scrape and `close-absent-from-table`, so every rebuild
 — reads the filing's record from the bucket after it wrote the table's holders, and puts
@@ -1111,7 +1111,7 @@ AIEH, EH is counted in Blavatnik's.
 
 #### The stake stays as filed
 
-- The total (`routers.search._looked_through`) leaves out a holder marked as counted in
+- The total (`ownership_summary._looked_through`) leaves out a holder marked as counted in
   another *listed* holder with a stated stake of the same security that is not smaller
   (one point of tolerance: the rows can be of different days).
 - Of holders counted in each other in a ring, the largest stays.

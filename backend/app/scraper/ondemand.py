@@ -148,7 +148,7 @@ def _run_instant_sources(query: str, decision: ScrapeDecision, country: str | No
 
     **Wrapped in `@_with_autodedup` so all sources share ONE dedup scope.** The person
     auto-merge only groups duplicates that were touched *together* in one scope (candidate
-    expansion is exact-name only — persons.py `_candidate_persons`), so running Wikidata +
+    expansion is exact-name only — person_dedup.py `_candidate_persons`), so running Wikidata +
     SEC under a single scope is what merges cross-source pairs like Wikidata "Larry Page"
     ↔ SEC "Page Lawrence". Separate per-source scopes miss them. Mirrors `run_scrape_all`.
     The nested runners (each `@_with_autodedup`) become no-ops for dedup/freshness and feed
@@ -224,12 +224,12 @@ def _person_result(person_id: str | None, reason: str, scraped: bool,
     sees `entity_id: None` and a profile it can ignore — plus `kind` and
     `person_id`, so a caller that does understand people can render them.
     """
-    from app.routers.search import get_person_profile
+    from app.profile import of_person
 
     profile = None
     if person_id:
         try:
-            profile = get_person_profile(person_id)
+            profile = of_person(person_id)
         except Exception:  # noqa: BLE001 - 404 / suppressed → no profile
             profile = None
     return {"scraped": scraped, "reason": reason, "kind": "person",
@@ -244,7 +244,7 @@ def _scrape_person(query: str, country: str | None, person: dict | None,
     Returns None when nothing person-shaped came of it, so the caller can fall
     back to reporting a company miss.
     """
-    from app.routers.search import resolve_best_person
+    from app.name_search import resolve_best_person
     from app.scraper.runner import run_scrape_person
 
     if not decision.should_scrape:
@@ -281,7 +281,8 @@ def ensure_scrape(query: str, depth: int = 1, force: bool = False,
     told to reject a match found elsewhere, and the re-resolve afterwards is scoped the
     same way. Without it the German query "Alphabet" would be answered — from the DB or
     from Wikidata — with the company in Mountain View."""
-    from app.routers.search import resolve_best_entity, get_full_profile
+    from app.name_search import resolve_best_entity
+    from app.profile import of_company
 
     depth = max(0, min(int(depth), 3))
     country = (country or "").strip().upper() or None
@@ -291,7 +292,7 @@ def ensure_scrape(query: str, depth: int = 1, force: bool = False,
     # the company sources about it produces either nothing or something wrong —
     # the top Wikidata hit for "Larry Page" is the man.
     if entity is None:
-        from app.routers.search import resolve_best_person
+        from app.name_search import resolve_best_person
 
         person = resolve_best_person(query)
         if person:
@@ -309,7 +310,7 @@ def ensure_scrape(query: str, depth: int = 1, force: bool = False,
         if not eid:
             return None
         try:
-            return get_full_profile(eid)
+            return of_company(eid)
         except Exception:  # noqa: BLE001 - 404 / suppressed → no profile
             return None
 

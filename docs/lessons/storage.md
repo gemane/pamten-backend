@@ -229,7 +229,7 @@ parser. Anything that does not map is either a new property (document it) or noi
       number is a page that does not exist (`…/company/`), and it looks like a bug in
       the panel, not in the data. Build the link only when the number is known, fall
       back to the number inside the node id (`gb-coh:05299520`), and otherwise store
-      no URL at all (`industry.ch_company_url`). Test the empty case.
+      no URL at all (`industry_fill.ch_company_url`). Test the empty case.
 
 - [ ] **A source that speaks in several document families about one pair gets one claim
       per family.** A claim is keyed on (kind, pair, source) — and, for an ownership

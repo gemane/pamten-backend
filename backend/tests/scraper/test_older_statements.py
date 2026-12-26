@@ -13,8 +13,8 @@ PORTFOLIOS LP", met the row "First Trust Advisors" the same way.
 """
 import pytest
 
-from app.scraper.sec_writer import (OLDER_13D_MAX, _names_the_holder, _older_entries, _older_statements_to_write,
-                                    _pin_to_statement, _statement_names)
+from app.scraper.table_pass import (OLDER_13D_MAX, _names_the_holder, _older_entries,
+                                    _older_statements_to_write, _pin_to_statement, _statement_names)
 
 TABLE_DAY = "2026-12-17"
 TRUST = "Dagmar Dolby Trust under the Dolby Family Trust Instrument dated May 7, 1999"

@@ -302,7 +302,7 @@ class TestDedupFolds:
 
 
 def test_the_timeline_lists_a_shared_pair_once(it_db):
-    from app.routers.relationships import ownership_history_of
+    from app.timeline import ownership_history_of
     _nodes(it_db, "nc", "dj")
     _gleif_edge(it_db)
     _sec_ex21()

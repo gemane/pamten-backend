@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.scraper import runner, runner_sec, runner_sec_filings
+from app.scraper import ownership_filings, runner, runner_sec, runner_sec_filings
 
 pytestmark = pytest.mark.integration
 
@@ -414,14 +414,14 @@ def test_an_edge_carries_the_cusip_of_the_statement_it_cites(it_db):
     [node] = it_db.run_sql("SELECT id FROM Entity WHERE sec_cik = '0000859737'")
     [filer] = it_db.run_sql("SELECT id FROM Entity WHERE sec_cik = '0002100119'")
     # a statement the writer let the edge's own stand against leaves no word on it
-    runner_sec._keep_cover_cusip(node["id"], "436440200", owner_id=filer["id"], source_url="https://sec.gov/x/other")
+    ownership_filings._keep_cover_cusip(node["id"], "436440200", owner_id=filer["id"], source_url="https://sec.gov/x/other")
     assert _stated(it_db) == {"0002100119": "436440101"}
-    runner_sec._keep_cover_cusip(node["id"], "436440200", owner_id=filer["id"], source_url=HOLOGIC["source_url"])
+    ownership_filings._keep_cover_cusip(node["id"], "436440200", owner_id=filer["id"], source_url=HOLOGIC["source_url"])
     assert _stated(it_db) == {"0002100119": "436440200"}
     # ... and only the holder's own edge takes it
     _files(it_db, "blackrock", dict(HOLOGIC, subject_cusip="436440101"))
     assert _stated(it_db) == {"0002100119": "436440200", "0001364742": "436440101"}
-    runner_sec._keep_cover_cusip(node["id"], "436440309", owner_id=filer["id"],
+    ownership_filings._keep_cover_cusip(node["id"], "436440309", owner_id=filer["id"],
                                  source_url=HOLOGIC["source_url"] + "/blackrock")
     assert _stated(it_db) == {"0002100119": "436440200", "0001364742": "436440101"}
 

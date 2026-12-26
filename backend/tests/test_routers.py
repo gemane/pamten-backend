@@ -3,6 +3,8 @@ Tests for the CRUD routers: auth enforcement on writes, pagination caps,
 and basic read/write behaviour. ArcadeDB is faked; auth runs for real.
 """
 
+from contextlib import contextmanager
+
 import pytest
 from unittest.mock import patch
 
@@ -103,9 +105,7 @@ def test_scraper_status_includes_wikidata_enabled(client):
 
 def test_scraper_registry_lists_builtins(client, monkeypatch):
     # the built-ins' enabled() consults the per-source toggle (DB) — stub it here
-    monkeypatch.setattr("app.scraper.runner.get_source_enabled", lambda name: True)
-    # the registry's derived enabled() reads its own binding
-    monkeypatch.setattr("app.scraper.scraper_registry.get_source_enabled", lambda name: True)
+    monkeypatch.setattr("app.scraper.sources.get_source_enabled", lambda name: True)
     r = client.get("/v1/scraper/registry")
     assert r.status_code == 200
     # registers first, aggregators next, knowledge bases last (findings item 60)
@@ -113,9 +113,7 @@ def test_scraper_registry_lists_builtins(client, monkeypatch):
 
 
 def test_scraper_source_status_known_and_unknown(client, monkeypatch):
-    monkeypatch.setattr("app.scraper.runner.get_source_enabled", lambda name: True)
-    # the registry's derived enabled() reads its own binding
-    monkeypatch.setattr("app.scraper.scraper_registry.get_source_enabled", lambda name: True)
+    monkeypatch.setattr("app.scraper.sources.get_source_enabled", lambda name: True)
     assert client.get("/v1/scraper/source/wikidata/status").status_code == 200
     assert client.get("/v1/scraper/source/nope/status").status_code == 404   # unknown → 404 before any DB check
 
@@ -205,7 +203,7 @@ def test_backfill_industry_requires_contributor(client, make_token):
 
 def test_backfill_industry_delegates_and_returns_counts(client, make_token, monkeypatch):
     from app.config import settings
-    import app.industry as industry
+    from app.scraper import industry_fill
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", True)
     monkeypatch.setattr(settings, "SCRAPER_SEC_EDGAR_ENABLED", True)
     seen = {}
@@ -215,7 +213,7 @@ def test_backfill_industry_delegates_and_returns_counts(client, make_token, monk
         return {"sec_candidates": 30, "sec_filled": 25,
                 "sec_changes": [{"id": f"e{i}", "name": f"Co {i}", "code": "2834", "nace": "21"} for i in range(25)],
                 "uk_companies": 2, "uk_statements": 3}
-    monkeypatch.setattr(industry, "backfill", fake)
+    monkeypatch.setattr(industry_fill, "backfill", fake)
     tok = {"Authorization": f"Bearer {make_token(role='contributor')}"}
     r = client.post("/v1/scraper/backfill-industry", params={"limit": 40}, headers=tok)
     assert r.status_code == 200
@@ -227,8 +225,8 @@ def test_backfill_industry_delegates_and_returns_counts(client, make_token, monk
 
 def test_backfill_industry_is_gated_like_the_sec_scrape(client, make_token, monkeypatch):
     from app.config import settings
-    import app.industry as industry
-    monkeypatch.setattr(industry, "backfill", lambda **k: pytest.fail("reached EDGAR while disabled"))
+    from app.scraper import industry_fill
+    monkeypatch.setattr(industry_fill, "backfill", lambda **k: pytest.fail("reached EDGAR while disabled"))
     tok = {"Authorization": f"Bearer {make_token(role='contributor')}"}
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", False)
     assert client.post("/v1/scraper/backfill-industry", headers=tok).status_code == 403
@@ -276,12 +274,14 @@ def test_stats_never_500s_on_db_error(client, monkeypatch):
 
 # ── Search endpoint ────────────────────────────────────────────────────────────
 
+@contextmanager
 def _patch_search(entities, persons=(), exact=(), notable=(), fallback=()):
-    """Patch the search router's SQL layer, dispatching by query shape (not call
+    """Patch the search's SQL layer, dispatching by query shape (not call
     order, since the substring fallback only fires when the entity FULL_TEXT query
     is empty): the exact name_normalized lookup, the notable (wikidata) lookup, the
     entity CONTAINSTEXT query, the person CONTAINSTEXT query, and the LIKE fallback.
-    fake_db still backs the suppressed-node lookup after."""
+    The companies are read in `app.name_search`, the persons in the route. fake_db
+    still backs the suppressed-node lookup after."""
     def _dispatch(sql, params=None):
         if "CONTAINSTEXT" in sql and "Person" in sql:
             return list(persons)
@@ -295,7 +295,9 @@ def _patch_search(entities, persons=(), exact=(), notable=(), fallback=()):
             return list(entities)
         return []
 
-    return patch("app.routers.search.run_sql", side_effect=_dispatch)
+    with patch("app.name_search.run_sql", side_effect=_dispatch), \
+         patch("app.routers.search.run_sql", side_effect=_dispatch):
+        yield
 
 
 def test_search_returns_entity_results(client, fake_db):

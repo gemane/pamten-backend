@@ -160,7 +160,7 @@ class TestTheRunnerPassesTheStoredCik:
     def _run(self, stored):
         with patch.object(settings, "SCRAPER_ENABLED", True), \
              patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
-             patch("app.scraper.runner.get_source_enabled", return_value=True), \
+             patch("app.scraper.sources.get_source_enabled", return_value=True), \
              patch("app.scraper.runner_sec._stored_entity",
                    return_value={"id": "x", "sec_cik": stored} if stored else None) as lookup, \
              patch("app.scraper.sec_edgar.scrape_company", return_value=None) as scrape:
@@ -180,19 +180,19 @@ class TestTheRunnerPassesTheStoredCik:
 
 class TestStoredSecCik:
     def test_the_resolved_nodes_cik(self):
-        with patch("app.routers.search.resolve_best_entity",
+        with patch("app.name_search.resolve_best_entity",
                    return_value={"id": "x", "sec_cik": "0000792990"}) as resolve:
             assert runner_sec._stored_sec_cik("Nestlé", "CH") == "0000792990"
         resolve.assert_called_once_with("Nestlé", "CH")
 
     def test_no_node_or_no_cik_is_none(self):
-        with patch("app.routers.search.resolve_best_entity", return_value=None):
+        with patch("app.name_search.resolve_best_entity", return_value=None):
             assert runner_sec._stored_sec_cik("Nobody") is None
-        with patch("app.routers.search.resolve_best_entity", return_value={"id": "x", "sec_cik": ""}):
+        with patch("app.name_search.resolve_best_entity", return_value={"id": "x", "sec_cik": ""}):
             assert runner_sec._stored_sec_cik("Unilever") is None
 
     def test_a_failing_lookup_is_the_name_search_not_a_failed_scrape(self):
-        with patch("app.routers.search.resolve_best_entity", side_effect=RuntimeError("db down")):
+        with patch("app.name_search.resolve_best_entity", side_effect=RuntimeError("db down")):
             assert runner_sec._stored_sec_cik("Nestlé") is None
 
 
@@ -248,7 +248,7 @@ class TestTheStoredNodesLeiForTheFiler:
         scraped = self._data(former_names=[], ownership_filings=[], holdings=[], executives=[])
         with patch.object(settings, "SCRAPER_ENABLED", True), \
              patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
-             patch("app.scraper.runner.get_source_enabled", return_value=True), \
+             patch("app.scraper.sources.get_source_enabled", return_value=True), \
              patch("app.scraper.runner_sec._stored_entity", return_value=dict(self.STORED)), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=scraped), \
              patch("app.scraper.sec_filer.fetch_filer_country", return_value="GB"), \

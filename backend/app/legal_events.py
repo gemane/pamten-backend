@@ -26,7 +26,7 @@ writes the list (the full load, the daily delta and the register pointer,
 through `gleif_lei_cdf._entity_props`), and overwrites it on every read, so
 it is always what the register states today.
 
-What reads it: the timeline (`routers.relationships`) turns each entry into a
+What reads it: the timeline (`app.timeline`) turns each entry into a
 `legal_event` row ("Liquidation — in progress since 2025-04-28"); the panel
 derives the current state from the raw list (a type whose latest entry is
 IN_PROGRESS: "In liquidation since …").

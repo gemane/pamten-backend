@@ -8,7 +8,7 @@ directors do. Unilever, 2025-01-16: "Judith McKenna, non-executive director of
 the Company, has been appointed as a director of Delta Air Lines, Inc." — and
 the officer of Unilever and Delta's insider are one person, with a document that
 says so. The duplicate check leaves such pairs to a human
-(`routers.persons.scan_duplicate_groups`); this pass takes them from its review
+(`person_dedup.scan_duplicate_groups`); this pass takes them from its review
 list, asks EDGAR's full-text index for the filings of either company that name
 the person's surname and the other company, and joins the two where a passage
 gives the person a post there. The filing stays on the merge log's line.
@@ -400,7 +400,8 @@ def join_proved_persons(apply: bool = True, seed_ids: list[str] | None = None, m
     Returns {"asked", "proved": [{keep_id, keep_name, name, url, form, filed,
     quote}], "followed": what the check joined after them, "lost", "left": pairs
     beyond ``max_pairs``}."""
-    from app.routers.persons import deduplicate_high_confidence, merge_person_records, scan_duplicate_groups
+    from app.person_dedup import deduplicate_high_confidence, scan_duplicate_groups
+    from app.person_merge import merge_person_records
     pairs = pairs_to_ask(scan_duplicate_groups(seed_ids=seed_ids))
     out = {"asked": 0, "proved": [], "followed": 0, "lost": 0, "left": max(0, len(pairs) - max_pairs)}
     moved: dict[str, str] = {}                                  # an entry this run merged away or re-keyed → where it lives

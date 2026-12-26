@@ -43,7 +43,7 @@ os.environ["SCRAPER_ENABLED"] = "true"
 os.environ["SCRAPER_SEC_EDGAR_ENABLED"] = "true"
 logging.basicConfig(level=logging.WARNING)
 
-from app.industry import backfill as industry_backfill  # noqa: E402
+from app.scraper.industry_fill import backfill as industry_backfill  # noqa: E402
 from app.scraper.runner import run_scrape_all  # noqa: E402
 from app.scraper.runner_sec_filings import (run_sec_ex21, run_sec_ex21_history,  # noqa: E402
                                             run_sec_acquisitions, run_sec_13f)

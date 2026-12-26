@@ -393,7 +393,8 @@ class TestEdgarTag:
     ])
     def test_every_key_agrees(self, edgar, other):
         from app.scraper.graph_writer import _name_key
-        from app.scraper.sec_ex21 import _form_key, _same_company
+        from app.scraper.mapper import _form_key
+        from app.scraper.sec_ex21 import _same_company
         assert normalize_entity_name(edgar) == normalize_entity_name(other)
         assert _name_key(edgar) == _name_key(other)
         assert _same_company(edgar, other)

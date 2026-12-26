@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from app.scraper import proxy_statement as ps
-from app.scraper.sec_writer import covers_row, named_in_table
+from app.scraper.table_pass import covers_row, named_in_table
 
 FIX = pathlib.Path(__file__).parent / "fixtures" / "proxy_table"
 

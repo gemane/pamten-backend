@@ -56,7 +56,7 @@ from datetime import date
 import httpx
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
-from app.scraper.bulk_import import _ISO2_COUNTRY
+from app.scraper.countries import _ISO2_COUNTRY
 
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
@@ -64,7 +64,6 @@ SUBMISSIONS_URL = "https://data.sec.gov/submissions"
 ARCHIVES_URL    = "https://www.sec.gov/Archives/edgar/data"
 
 log = logging.getLogger(__name__)
-
 
 
 # ── HTTP helpers ───────────────────────────────────────────────────────────────
@@ -853,7 +852,7 @@ def _holder_rows(table) -> list[dict] | None:
     # beside a preferred series) names the security on every row it writes
     several = len(securities - {None}) > 1
     # the classes the heading calls non-voting: the table owes nobody a list of
-    # their holders (`sec_writer.close_absent_from_table`)
+    # their holders (`table_pass.close_absent_from_table`)
     no_vote = sorted({cls for h in headers.values() if _NON_VOTING.search(h) for cls in [_share_class(h)] if cls})
     silent = {"no_vote": no_vote} if no_vote else {}
     # … and the one class that is left to vote: its percent is a percent of the votes
@@ -1233,10 +1232,33 @@ def read_holder_table(html: str) -> dict:
                               # entities": the stake is the group's, not X's own
                               "group": bool(_AFFILIATED_PREFIX.search(raw) or _GROUP_WORDS.search(raw)),
                               # every class percentage of the row, the stake being the largest
-                              # (`sec_writer._group_votes`)
+                              # (`table_pass._group_votes`)
                               "percents": [p for h, p in r["columns"] if not _VOTING.search(h)],
                               **holder_stake(r["columns"], r.get("several_classes", False), r.get("only_vote"))}
     return {"as_of": as_of, "rows": list(out.values()), "voting_class": voting_class}
+
+
+def _shared_blocks(rows: list[dict]) -> set[str]:
+    """The rows that report one block between them: the same percent of the
+    same class on several rows adding up to more than 100 % — Skydance's
+    Harbor Lights (holder) and David Ellison (deemed, as its controller) both
+    at 100 % of Class A; Molson Coors' Coors and Pentland sides of the voting
+    trust, four rows at 96.2 %. The block is written once, on the one company
+    among them (Harbor Lights); with several companies (Molson's) on none — the
+    table does not say which holds it. Returns the names NOT to write."""
+    from app.scraper.mapper import has_entity_suffix
+    groups: dict = {}
+    for r in rows:
+        if r.get("stake_pct"):
+            groups.setdefault((r["stake_pct"], r.get("share_class")), []).append(r)
+    skip: set[str] = set()
+    for (pct, _), group in groups.items():
+        if len(group) < 2 or pct * len(group) <= 100:
+            continue
+        companies = [r for r in group if any(has_entity_suffix(n) for n in r["names"])]
+        keep = companies[0]["name"] if len(companies) == 1 else None
+        skip.update(r["name"] for r in group if r["name"] != keep)
+    return skip
 
 
 #: the forms that carry the ownership table: the proxy, and a 10-K/A whose
@@ -1244,6 +1266,9 @@ def read_holder_table(html: str) -> dict:
 TABLE_FORMS = ("DEF 14A", "10-K/A")
 #: a table older than this says nothing about today's holders
 TABLE_MAX_AGE_DAYS = 550
+
+#: a table row below this states no 5 % holding: the directors' "*" rows
+TABLE_HOLDER_MIN_PCT = 5.0
 
 
 def table_filings(submissions: dict, today: date | None = None) -> list[dict]:

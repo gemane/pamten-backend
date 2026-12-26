@@ -38,7 +38,7 @@ def sec_country(submissions: dict) -> str | None:
     filer's newest tagged cover states comes first (`report_cover`): EDGAR's company
     record put Alibaba in Hong Kong, its 20-F in the Cayman Islands.
     """
-    from app.scraper.maintenance import nationality_to_iso2
+    from app.scraper.countries import nationality_to_iso2
 
     if stated := stated_incorporation(submissions):              # the report first
         return stated.split("-")[0]
@@ -76,7 +76,7 @@ def sec_headquarters(submissions: dict) -> dict | None:
     anything else is one of SEC's own foreign codes. None when there is no
     address, or when it is too sparse to place.
     """
-    from app.scraper.maintenance import nationality_to_iso2
+    from app.scraper.countries import nationality_to_iso2
 
     if stated := stated_headquarters(submissions):              # the report first
         return stated
@@ -432,7 +432,7 @@ def incorporation_place(submissions: dict) -> str | None:
     does not say. Incorporation only — never the business address (see
     `sec_country`). The filer's newest tagged cover first
     (`stated_incorporation`), EDGAR's header field when it has none."""
-    from app.scraper.maintenance import nationality_to_iso2
+    from app.scraper.countries import nationality_to_iso2
 
     if stated := stated_incorporation(submissions):
         return stated

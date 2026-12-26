@@ -34,10 +34,10 @@ is four times the tokens, more names sent to the model, and more chances of
 a wrong mark (`in_question`).
 
 What the answers DO: the table pass puts the relations in force on the
-holders' edges (`counted_in`, `sec_writer.mark_counted_in` — the `counted_in*`
+holders' edges (`counted_in`, `table_pass.mark_counted_in` — the `counted_in*`
 properties, `edge_schema.COUNTED_IN`), and a company's total leaves out a
 holder whose shares are wholly counted in another listed holder's row
-(`routers.search._looked_through`). The stake stays as filed.
+(`ownership_summary._looked_through`). The stake stays as filed.
 """
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ EXTENTS = ("full", "partial", "same_block", "unclear")
 STATED, INFERRED = "stated", "inferred"
 BASES = (STATED, INFERRED)
 #: the extents that put ALL of the inner row's shares in the outer row — what
-#: a sum may leave out (app.routers.search._looked_through)
+#: a sum may leave out (app.ownership_summary._looked_through)
 WHOLLY = ("full", "same_block")
 #: what the marks of this reader say they were read from (`counted_in_read_from`;
 #: `statement_overlaps` writes "statement")
@@ -277,8 +277,9 @@ def over_100(rows: list[dict]) -> list[dict]:
     """The share classes of a table whose 5 % rows add up past 100 %:
     [{"share_class", "sum", "rows": [(name, percent), …]}], largest row first.
     Rows of the SAME percent in one class are one block the writer already
-    leaves out (`sec_writer._shared_blocks`) and are not counted here."""
-    from app.scraper.sec_writer import TABLE_HOLDER_MIN_PCT, _shared_blocks
+    leaves out (`proxy_statement._shared_blocks`) and are not counted here."""
+    from app.scraper.proxy_statement import _shared_blocks
+    from app.scraper.proxy_statement import TABLE_HOLDER_MIN_PCT
     rows = [{**r, "names": r.get("names") or [r["name"]]} for r in rows or []
             if (r.get("stake_pct") or 0) >= TABLE_HOLDER_MIN_PCT]
     shared = _shared_blocks(rows)
@@ -375,7 +376,8 @@ def signs(record: dict | None) -> list[dict]:
 
     The same PERCENT is no sign: Vanguard and BlackRock both at 5.8 % of
     Lumentum is two holders. A class over 100 % is `over_100`'s."""
-    from app.scraper.sec_writer import TABLE_HOLDER_MIN_PCT, _shared_blocks
+    from app.scraper.proxy_statement import _shared_blocks
+    from app.scraper.proxy_statement import TABLE_HOLDER_MIN_PCT
     record = record or {}
     rows = [{**r, "names": r.get("names") or [r["name"]]} for r in record.get("rows") or []
             if (r.get("stake_pct") or 0) >= TABLE_HOLDER_MIN_PCT]
@@ -522,7 +524,7 @@ def counted_in(record: dict | None, holders: dict[str, str]) -> dict[str, dict]:
     "counted_in_source_url"} (`edge_schema.COUNTED_IN`).
 
     ``holders``: table row → the owner the table pass found for it
-    (`sec_writer.write_table_holders`). Only the relations a sum may act on
+    (`table_pass.write_table_holders`). Only the relations a sum may act on
     (`WHOLLY`). A row is counted in the NEAREST row above it that is another
     owner in the graph: Warner Music's EH is inside AIEH, AIEH inside
     Blavatnik's row — with no node for AIEH, EH is counted in Blavatnik's,
@@ -581,8 +583,7 @@ def ask(company: str, record: dict, model: str | None = None, by: str = "operato
             continue
         try:
             case = case_text(company, group, record)
-            # the table reader's own prompt is the model module's default
-            reply = footnote_model.ask(case, model, prompt) if group["trigger"] == SIGN else footnote_model.ask(case, model)
+            reply = footnote_model.ask(case, model, prompt)
         except footnote_model.Unavailable:
             if out["asked"]:
                 save(record)        # the classes answered before this one were paid for
@@ -677,8 +678,7 @@ def read_tables(company: str | None = None, limit: int | None = None, dry_run: b
             if again or not any(a.get("model") == asked_model for a in _answers(record, g)):
                 out["to_ask"] += 1
                 version, prompt = prompt_of(g)
-                out["worst_case"] += footnote_model.worst_case(case_text(t["name"] or t["id"], g, record),
-                                                               prompt if g["trigger"] == SIGN else None)
+                out["worst_case"] += footnote_model.worst_case(case_text(t["name"] or t["id"], g, record), prompt)
         if dry_run:
             continue
         try:

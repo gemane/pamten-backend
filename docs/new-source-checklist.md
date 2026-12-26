@@ -191,6 +191,8 @@ Map the source onto the model in [`data-model.md`](data-model.md) before writing
 - [ ] **`SCRAPER_<SOURCE>_ENABLED` defaults to `False`**; every entry point honours the
       switches and writes a run row; keys come from `settings`; `/scraper/status` reports
       the flag; a heavy scrape is an explicit, role-gated action. → [Passes, order, switches, rollout and documentation · Switches and entry points](lessons/pipeline.md#switches-and-entry-points)
+- [ ] **A scraper imports nothing from the API's routers**, through another module
+      neither; what both need stands in a module of its own. → [Passes, order, switches, rollout and documentation · Switches and entry points](lessons/pipeline.md#switches-and-entry-points)
 - [ ] **The run is wrapped in `record_run`, re-runs are gated by the source's own clock,
       and a dry run writes nothing.** → [Passes, order, switches, rollout and documentation · Run log and freshness](lessons/pipeline.md#run-log-and-freshness)
 - [ ] **A writer that reads the graph depends on the order of the scrapes**: a rule that

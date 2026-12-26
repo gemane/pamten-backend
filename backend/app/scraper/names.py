@@ -1,7 +1,8 @@
 """Name-matching helpers shared by the proxy-statement writer.
 
 Pure functions: generate reversed-name / nickname / article-and-punctuation
-variants used to match EDGAR and proxy names against DB node names.
+variants used to match EDGAR and proxy names against DB node names, and the
+union of two alias lists every writer stores a node's names with.
 """
 import re as _re
 
@@ -9,7 +10,7 @@ import re as _re
 # The one table of short given names and the formal names they stand for, used
 # by every place that compares people's first names: the proxy writer's name
 # variants, the seat and table-row matcher (`sec_roster.match_owner`) and the
-# duplicate-person scan (`routers/persons`). There were two, and they drifted
+# duplicate-person scan (`person_dedup`). There were two, and they drifted
 # (findings item 224): the scan knew 51 short names, the scrapers 30, so a proxy's
 # "Greg Abel" met no owner "ABEL GREGORY E" while the scan paired the two — and
 # they disagreed on "Steve" and "Ted". A short name can stand for several formal
@@ -232,3 +233,19 @@ def without_titles(name: str | None) -> str:
     that is named by its trustee, with a number of its own at EDGAR."""
     plain = _CAPACITY.sub("", (name or "").strip())
     return _DEGREE.sub("", _CIVIL_TITLE.sub("", plain)).strip()
+
+
+def _merge_aliases(existing: list[str] | None, new: list[str] | None,
+                   current_name: str | None = None) -> list[str]:
+    """Union of `existing` + `new` aliases, order-preserving, deduped
+    case-insensitively, excluding the entity's current legal name."""
+    out: list[str] = []
+    seen: set[str] = set()
+    skip = (current_name or "").strip().lower()
+    for a in list(existing or []) + list(new or []):
+        a = (a or "").strip()
+        k = a.lower()
+        if a and k != skip and k not in seen:
+            seen.add(k)
+            out.append(a)
+    return out

@@ -299,13 +299,13 @@ def share_totals(rows: list[dict], issuer_id: str) -> list[dict]:
     a merger or a share sale lies in between, and the recalculated
     percentages are an estimate across it (findings item 257).
 
-    The class is the one the recalculation itself compares (`sec_13dg._class_key`),
+    The class is the one the recalculation itself compares (`share_class._class_key`),
     not each cover's wording: "Common Stock", "COMMON STOCK" and "Common Stock,
     par value $0.001 per share" are one total told once (findings item 216 —
     690 entries on dev where 541 totals were). Shown is the wording most
     holders use, the shortest among equals."""
     from app import share_deals
-    from app.scraper.sec_13dg import _class_key
+    from app.share_class import _class_key
     totals: dict[tuple, dict] = {}
     for r in rows:
         if not r.get("restated") or r.get("to_id") != issuer_id or not r.get("shares_outstanding") or not r.get("as_of"):

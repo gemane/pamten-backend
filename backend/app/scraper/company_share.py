@@ -53,10 +53,9 @@ a value never outlives the statement it was computed from.
 from __future__ import annotations
 
 import logging
-import re
 
 from app.scraper import sec_13dg_text, sec_shares
-from app.share_class import series_letter
+from app.share_class import _LETTER, class_letter, names_a_class
 
 log = logging.getLogger(__name__)
 
@@ -74,12 +73,6 @@ DRIFT = 2.0
 #: one for one trade within a few percent of each other.
 PRICE_GAP = 1.5
 
-#: "Class A common stock", "Class V-1", a 13F table's "CL A" / "CLA" / "CL B
-#: NEW" — the letter a holding's title names.
-_LETTER = re.compile(r"\bclass\s*([a-z])(?![a-z])|\bcl\s+([a-z])(?![a-z])|\bcl([a-c])\b", re.I)
-_PREFERRED = re.compile(r"prefer|\bpfd\b|\bpref\b", re.I)
-_COMMON = re.compile(r"common|ordinary", re.I)
-
 
 def ordinary_classes(detail: "sec_shares.SharesOutstanding | None") -> dict[str, float]:
     """The issuer's classes of ordinary shares with their counts — the lettered
@@ -91,24 +84,6 @@ def ordinary_classes(detail: "sec_shares.SharesOutstanding | None") -> dict[str,
         return {}
     kept = {k: v for k, v in (detail.by_class or {}).items() if v and (k == "" or (len(k) == 1 and k.isalpha()))}
     return kept if len(kept) >= 2 else {}
-
-
-def class_letter(title: str | None) -> str | None:
-    """The `by_class` key of the class a holding's title names: its letter, ""
-    for common or ordinary shares without one, None for a preferred class or a
-    title that says neither."""
-    t = title or ""
-    if _PREFERRED.search(t):
-        return None
-    if m := _LETTER.search(t):
-        return next(g for g in m.groups() if g).upper()
-    return series_letter(t) or ("" if _COMMON.search(t) else None)
-
-
-def names_a_class(title: str | None) -> bool:
-    """Does a holding's title name a lettered class — the sign its issuer has
-    more than one?"""
-    return bool(_LETTER.search(title or ""))
 
 
 def company_percent(shares: float | None, filed_percent: float | None, filed_total: float | None,

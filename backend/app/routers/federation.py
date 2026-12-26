@@ -49,7 +49,7 @@ from app.entity_resolution import resolve_entity_id
 from app.models.federation import PeerCreate
 from app.searchable import searchable
 from app.scraper.mapper import coherent_ownership_type, normalize_entity_name
-from app.routers.persons import deduplicate_high_confidence
+from app.person_dedup import deduplicate_high_confidence
 from app import federation_keys, same_person
 
 router = APIRouter(prefix="/federation", tags=["Federation"])

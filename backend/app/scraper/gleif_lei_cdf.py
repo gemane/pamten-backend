@@ -33,7 +33,9 @@ from app.scraper.bulk_import import (
 )
 from app.scraper.gleif_reference import (
     legal_form_name, make_register_id, registration_authority_name)
-from app.scraper.gleif_succession import _iter_lei_records, _legal_name, _v
+from app.scraper.gleif_succession import (
+    _LEI_RECORD_RE, _extract_json_object, _iter_lei_records, _legal_name, _v,
+)
 from app.scraper.mapper import is_nominee_name, normalize_entity_name
 
 log = logging.getLogger(__name__)
@@ -523,38 +525,8 @@ def _entity_props(rec: dict, source_id: str, credibility_score: int) -> tuple[st
 
 
 # ── Fast subset path (only_leis) ──────────────────────────────────────────────
-# ijson's pure-Python parse of the whole 3.4M-record file takes ~15 min, which is far
-# too slow for a handful of test companies. When importing a small allow-list we skip
-# ijson entirely: a C-level regex finds each record start + its LEI in the decompressed
-# stream, and we json.loads only the matching records. Each record is a
-# `{ "LEI": { "$": "<LEI>" }, ... }` element of the `records` array; the golden copy is
-# pretty-printed, so the pattern is whitespace-tolerant.
-_LEI_RECORD_RE = re.compile(rb'\{\s*"LEI"\s*:\s*\{\s*"\$"\s*:\s*"([0-9A-Z]{20})"')
-
-
-def _extract_json_object(buf: bytes, start: int) -> bytes | None:
-    """The balanced `{...}` object beginning at buf[start] (string/escape aware), or
-    None if it is not yet fully present in buf (the caller should read more)."""
-    depth = in_str = esc = 0
-    for k in range(start, len(buf)):
-        c = buf[k]
-        if in_str:
-            if esc:
-                esc = 0
-            elif c == 0x5C:          # backslash
-                esc = 1
-            elif c == 0x22:          # closing quote
-                in_str = 0
-        elif c == 0x22:              # opening quote
-            in_str = 1
-        elif c == 0x7B:              # {
-            depth += 1
-        elif c == 0x7D:              # }
-            depth -= 1
-            if depth == 0:
-                return buf[start:k + 1]
-    return None
-
+# Importing a small allow-list skips ijson: the byte scan of `gleif_succession`
+# finds each record's start, and only the listed ones are parsed.
 
 def _iter_records_for_leis(raw: IO[bytes], targets: set[str], chunk_size: int = 8 << 20):
     """Yield the LEI-CDF records for `targets`, scanning the stream and parsing only

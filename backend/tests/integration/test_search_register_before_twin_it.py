@@ -12,7 +12,8 @@ pytestmark = pytest.mark.integration
 
 def test_grupo_bimbo_finds_the_register_s_node_first(it_db):
     import manage
-    from app.routers.search import resolve_best_entity, search
+    from app.routers.search import search
+    from app.name_search import resolve_best_entity
     it_db.run_command("CREATE (:Entity {id:'wd:Q775031', name:'Grupo Bimbo', name_normalized:'grupo bimbo', "
                       "type:'company', wikidata_id:'Q775031'})")
     it_db.run_command("CREATE (:Entity {id:'lei:984500FEES8936E86D53', name:'GRUPO BIMBO UK LIMITED', "

@@ -34,7 +34,7 @@ def graph(it_db):
 
 
 def _scrape(holding):
-    from app.scraper import runner, runner_sec, sec_edgar, sec_filer, sec_insiders
+    from app.scraper import ownership_filings, runner, runner_sec, sec_edgar, sec_filer, sec_insiders, sources
     asked = []
 
     def fake_holding(name, cik, shares_out, person_cik=None):
@@ -48,8 +48,8 @@ def _scrape(holding):
          patch.object(sec_filer, "fetch_filer_website", return_value=None), \
          patch.object(sec_insiders, "fetch_departures", return_value=[]), \
          patch.object(sec_insiders, "fetch_insider_holding", side_effect=fake_holding), \
-         patch.object(runner_sec, "_record_sec_industry", return_value=None), \
-         patch.object(runner, "get_source_enabled", return_value=True), \
+         patch.object(ownership_filings, "_record_sec_industry", return_value=None), \
+         patch.object(sources, "get_source_enabled", return_value=True), \
          patch.object(runner.settings, "SCRAPER_ENABLED", True), \
          patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
         runner_sec.run_scrape_sec_edgar("Tesla, Inc.")
@@ -61,7 +61,7 @@ def test_the_pass_alone_writes_the_holding_of_a_seat_added_after_the_scrape(grap
     arrive after the SEC part ran; run-all asks the seats once more at the end
     (`run_sec_seat_holders`) — Denholm's open seats are looked up, Eberhard's
     ended one is not, the holding and the CIK land as on the SEC's own run."""
-    from app.scraper import runner, runner_sec, sec_insiders, sec_shares
+    from app.scraper import runner, runner_sec, sec_insiders, sec_shares, sources
     asked = []
 
     def fake_holding(name, cik, shares_out, person_cik=None):
@@ -73,7 +73,7 @@ def test_the_pass_alone_writes_the_holding_of_a_seat_added_after_the_scrape(grap
     with patch.object(sec_shares, "fetch_shares_outstanding_detail", return_value=None), \
          patch.object(sec_insiders, "fetch_departures", return_value=[]), \
          patch.object(sec_insiders, "fetch_insider_holding", side_effect=fake_holding), \
-         patch.object(runner, "get_source_enabled", return_value=True), \
+         patch.object(sources, "get_source_enabled", return_value=True), \
          patch.object(runner.settings, "SCRAPER_ENABLED", True), \
          patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
         out = runner_sec.run_sec_seat_holders("tsla", "0001318605", "Tesla, Inc.")
@@ -175,7 +175,7 @@ def test_the_rerun_finds_a_filer_re_keyed_after_the_sec_run(it_db):
 
 def _ask_alone(found=None):
     """`run_sec_seat_holders` with EDGAR answering `found[name]` (nothing by default) → the names asked."""
-    from app.scraper import runner, runner_sec, sec_insiders, sec_shares
+    from app.scraper import runner, runner_sec, sec_insiders, sec_shares, sources
     asked = []
 
     def fake_holding(name, cik, shares_out, person_cik=None):
@@ -184,7 +184,7 @@ def _ask_alone(found=None):
     with patch.object(sec_shares, "fetch_shares_outstanding_detail", return_value=None), \
          patch.object(sec_insiders, "fetch_departures", return_value=[]), \
          patch.object(sec_insiders, "fetch_insider_holding", side_effect=fake_holding), \
-         patch.object(runner, "get_source_enabled", return_value=True), \
+         patch.object(sources, "get_source_enabled", return_value=True), \
          patch.object(runner.settings, "SCRAPER_ENABLED", True), \
          patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
         runner_sec.run_sec_seat_holders("tsla", "0001318605", "Tesla, Inc.")
@@ -198,7 +198,7 @@ def test_seat_holders_are_asked_in_turn(graph):
     time of the ask goes on the seat; those never asked come first, then those
     asked longest ago."""
     from app.db import schema
-    from app.scraper import runner
+    from app.scraper import runner_sec
     graph.run_command("MATCH (p:Person {id:'wd:Q58345040'})-[r:HAS_ROLE]->() DELETE r")     # the fixture's own seats
     names = [f"Director {i:02d}" for i in range(1, 19)]
     for i, name in enumerate(names, 1):
@@ -210,7 +210,7 @@ def test_seat_holders_are_asked_in_turn(graph):
                       "CREATE (p)-[:HAS_ROLE {role:'Chair', source_id:'wd'}]->(e)")
     graph.run_command("MATCH (p:Person {id:'p01'}), (e:Entity {id:'tsla'}) "
                       "CREATE (p)-[:HAS_ROLE {role:'Chief Executive Officer', until:'2020-01-01', source_id:'wd'}]->(e)")
-    assert runner.MAX_INSIDER_LOOKUPS == 15
+    assert runner_sec.MAX_INSIDER_LOOKUPS == 15
 
     assert _ask_alone() == names[:15]                             # nobody asked yet: by id
     marks = {(r["id"], r["role"]): r["at"] for r in graph.run_command(

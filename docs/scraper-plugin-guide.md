@@ -224,40 +224,40 @@ MY_SOURCE_API_KEY=
 
 ## Step 4 — Add runner functions
 
-**File:** `backend/app/scraper/runner.py`, or a module beside it for a pipeline of
-its own. The runner was one file of 4,000 lines until November 2026 and is five
-modules now, split with no change of behaviour:
+**File:** a module beside `backend/app/scraper/runner.py`, for a pipeline of its own.
+The runner was one file of 4,000 lines until November 2026 and is five modules now,
+split with no change of behaviour:
 
 | Module | What it holds |
 |---|---|
-| `runner.py` | What every pipeline shares: the entity and person upserts, the recursive scrape, the Wikidata scrape, a person, run-all, the scraper registry |
+| `runner.py` | The Wikidata scrape with its entity and person upserts, a person's scrape, run-all, the scraper registry |
 | `runner_sec.py` | The SEC EDGAR scrape of one company (`run_scrape_sec_edgar`) and its seat holders |
 | `runner_sec_filings.py` | The SEC pipelines with their own command: Exhibit 21 and its history, acquisitions, the proxy statement, Form D, 13F, a filer's holdings |
 | `runner_oc.py` | The OpenCorporates scrape |
 | `runner_imports.py` | The GLEIF and Companies House imports and deltas |
 
-`runner.py` imports the database, the settings and the write layer, and the
-other four reach them **through it** (`runner.db`, `runner.settings`,
-`runner._upsert_role`) instead of importing them again. That is deliberate:
-several hundred tests replace `runner.db` or `runner.get_source_enabled` to
-keep a scrape away from the database, and one patch on the runner has to cover
-every pipeline. A new pipeline module does the same; a module that imported
-`db` itself would run against the real database in those tests. `runner.py`
-imports the pipeline modules at its end, just above the registry, because they
-reach back into it.
+`runner.py` imports the modules whose scrapes its registry calls, and **no pipeline
+imports `runner.py`** (findings item 408). What a pipeline needs of another module it
+calls through the module that defines it: `graph_writer._upsert_role`,
+`sources.get_source_enabled`, `sec_writer._upsert_owns_sec`, `mapper.derive_ownership_type`.
+A test replaces a function there, once, and every pipeline meets the replacement. An
+imported copy (`from app.scraper.graph_writer import _ensure_source`) would keep calling
+the real one, and in a test the real one writes to a database.
 
-That covers what the runner uses itself — the database, the settings, the source
-switches, the few writers it calls. Everything else a pipeline needs comes from the
-module that defines it (`sec_writer._upsert_owns_sec`, `graph_writer._upsert_entity_by_name`,
-`mapper.derive_ownership_type`), and a test patches it there. `runner.py` passes no
-name on that it does not use.
+The database and the settings are one object each for the whole process, so there a test
+replaces the attribute, by whichever module's name (`app.database.db.get_session`,
+`app.config.settings.SCRAPER_ENABLED`), never the object: `patch.object(some_module, "db")`
+reaches that module alone.
 
-Add constants at the top:
+The names a source is written under come from its catalogue entry. Add them to
+`backend/app/scraper/sources.py`, below `KNOWN_SOURCES`:
 
 ```python
-MYSOURCE_SOURCE_NAME  = "My Source"
-MYSOURCE_SOURCE_URL   = "https://mysource.com"
-MYSOURCE_CREDIBILITY  = 85   # see credibility table below
+_MY = KNOWN_SOURCES["my_source"]
+
+MYSOURCE_SOURCE_NAME  = _MY["label"]
+MYSOURCE_SOURCE_URL   = _MY["url"]
+MYSOURCE_CREDIBILITY  = _MY["credibility"]   # see credibility table below
 ```
 
 ### Credibility scores
@@ -276,9 +276,10 @@ sources. Assign your source a score based on how authoritative it is.
 **`_ensure_<source>_source() -> str`**
 
 ```python
-from app.scraper.graph_writer import _ensure_source
+from app.scraper import graph_writer, sources
 
-source_id = _ensure_source(MYSOURCE_SOURCE_NAME, MYSOURCE_SOURCE_URL, MYSOURCE_CREDIBILITY)
+source_id = graph_writer._ensure_source(sources.MYSOURCE_SOURCE_NAME, sources.MYSOURCE_SOURCE_URL,
+                                        sources.MYSOURCE_CREDIBILITY)
 # → the catalogue entry's stable `id` ("my-source"), the same on every instance;
 #   the node is created on first use and carries the catalogue key and switches.
 ```
@@ -295,7 +296,7 @@ def run_scrape_mysource(company_name: str, country: str | None = None) -> dict:
         raise PermissionError("Scraper is disabled. Set SCRAPER_ENABLED=true.")
     if not settings.SCRAPER_MYSOURCE_ENABLED:
         raise PermissionError("My Source scraper is disabled. Set SCRAPER_MYSOURCE_ENABLED=true.")
-    if not get_source_enabled("my_source"):
+    if not sources.get_source_enabled("my_source"):
         raise PermissionError("My Source is disabled. Enable it in the Scraper panel.")
 
     from app.scraper.my_source import scrape_company   # import inside function
@@ -306,26 +307,31 @@ def run_scrape_mysource(company_name: str, country: str | None = None) -> dict:
     source_id = _ensure_mysource_source()
     scraped: list[dict] = []
 
-    target_id = _upsert_entity_by_name(name=data["name"], entity_type="company")
+    target_id = graph_writer._upsert_entity_by_name(name=data["name"], entity_type="company")
     scraped.append({"type": "entity", "name": data["name"], "role": "target"})
 
     for officer in data.get("officers", []):
         name = officer["name"].strip()
         if not name:
             continue
-        if is_person_name(name):
-            person_id = _upsert_person_by_name(name, source_id=source_id, company_id=target_id)
+        if mapper.is_person_name(name):
+            person_id = graph_writer._upsert_person_by_name(name, source_id=source_id, company_id=target_id)
             # create HAS_ROLE edge...
             scraped.append({"type": "person", "name": name, "role": officer["role"]})
         else:
-            _upsert_entity_by_name(name=name, entity_type="company")
+            graph_writer._upsert_entity_by_name(name=name, entity_type="company")
             scraped.append({"type": "entity", "name": name, "role": officer["role"]})
 
     return {"status": "ok", "company": company_name, "total": len(scraped), "scraped": scraped}
 ```
 
-**Import inside the function.** This avoids circular imports and keeps
-cold-start fast (the module is only loaded when the scraper actually runs).
+**Import inside the function.** This keeps the cold start fast (the module is only
+loaded when the scraper actually runs).
+
+A **helper** other modules need does not stay in the scraper that needed it first: it goes
+into a module that imports none of its callers (`mapper.py`, `countries.py`, `cusip.py`,
+`app/share_class.py`). An import inside a function hides a circle, it does not break one,
+and a test refuses it ([which module may import which](development.md#which-module-may-import-which)).
 
 Then **register** it so `run_scrape_all` picks it up — no edits to the orchestrator,
 which iterates the registry (`app/scraper/scraper_registry.py`):
@@ -337,7 +343,7 @@ register(ScraperSpec(
     "my_source",
     # (query, depth, country) — ignore depth if your source doesn't traverse.
     lambda q, d, c=None: run_scrape_mysource(q, c),
-    lambda: settings.SCRAPER_MYSOURCE_ENABLED and get_source_enabled("my_source"),
+    lambda: settings.SCRAPER_MYSOURCE_ENABLED and sources.get_source_enabled("my_source"),
 ))
 ```
 

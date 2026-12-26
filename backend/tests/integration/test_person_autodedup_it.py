@@ -27,7 +27,7 @@ def _high_and_medium(it_db):
 
 
 def test_autodedup_merges_high_confidence_only(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _high_and_medium(it_db)
 
     res = deduplicate_high_confidence(apply=True)
@@ -45,7 +45,7 @@ def test_autodedup_merges_high_confidence_only(it_db):
 
 
 def test_autodedup_dry_run_reports_without_merging(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _high_and_medium(it_db)
 
     res = deduplicate_high_confidence(apply=False)
@@ -82,7 +82,7 @@ def _alphabet_pair(it_db):
 def test_the_scoped_scan_reaches_a_node_recorded_under_an_alias(it_db):
     """SEC writes "Page Lawrence"; the Wikidata node carries it only as an ALIAS.
     _candidate_persons promised to match aliases and only ever queried full_name."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _alphabet_pair(it_db)
 
     res = deduplicate_high_confidence(apply=True, seed_ids=["sec-larry"])
@@ -96,7 +96,7 @@ def test_the_scoped_scan_reaches_a_node_recorded_under_an_alias(it_db):
 def test_the_scoped_scan_reaches_a_middle_initial_spelling(it_db):
     """"Eric E. Schmidt" vs "Eric Schmidt": neither an exact name nor an alias
     match, and the initial also split the surname bucket ("eschmidt")."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _alphabet_pair(it_db)
 
     res = deduplicate_high_confidence(apply=True, seed_ids=["sec-eric"])
@@ -112,7 +112,7 @@ def test_two_people_who_share_only_an_initial_are_not_merged(it_db):
     match every Smith in the graph. Run through the FULL scan — the scoped one
     would not fetch the second Smith as a candidate anyway, so it would pass
     whatever the key logic did."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     it_db.run_command("CREATE (:Entity {id:'co', name:'Some Co', type:'company'})")
     it_db.run_command("CREATE (:Person {id:'js', full_name:'J. Smith'})")
     it_db.run_command("CREATE (:Person {id:'as', full_name:'A. Smith'})")
@@ -133,7 +133,7 @@ def test_a_middle_initial_does_not_split_the_surname_bucket(it_db):
     to last_name "E. Schmidt". Keying the surname on the whole field put him in
     an "eschmidt" bucket that nothing else could ever land in — so even the
     surname+company variant path could not pair him with "Eric Schmidt"."""
-    from app.routers.persons import _surname_key
+    from app.person_names import _surname_key
     assert _surname_key("E. Schmidt", "Eric E. Schmidt") == _surname_key("Schmidt", "Eric Schmidt")
     assert _surname_key("Edward Page", "Lawrence Edward Page") == "page"
     assert _surname_key(None, "Lawrence Page") == "page"      # unparsed fallback
@@ -155,7 +155,7 @@ def _seat(it_db, pid):
 
 
 def test_two_wikidata_items_are_two_people(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _berkshire(it_db)
     it_db.run_command("CREATE (:Person {id:'sr', full_name:'Thomas Murphy', wikidata_id:'Q3525537', "
                       "aliases: ['Thomas S. Murphy']})")
@@ -172,7 +172,7 @@ def test_two_wikidata_items_are_two_people(it_db):
 
 
 def test_sr_against_jr_is_definitive_without_any_id(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _berkshire(it_db)
     it_db.run_command("CREATE (:Person {id:'sr', full_name:'Thomas Murphy', aliases: ['Thomas Murphy, Sr.']})")
     it_db.run_command("CREATE (:Person {id:'jr', full_name:'Thomas Murphy', aliases: ['Thomas Murphy, Jr.']})")
@@ -188,7 +188,7 @@ def test_sr_against_jr_is_definitive_without_any_id(it_db):
 def test_snr_against_jnr_is_the_same_verdict(it_db):
     """Findings item 147: the UK register's filers write "Snr" / "Jnr"; read as
     no mark, a father and son whose records share a name at one company merge."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _berkshire(it_db)
     it_db.run_command("CREATE (:Person {id:'snr', full_name:'Thomas Murphy', aliases: ['Thomas Murphy Snr']})")
     it_db.run_command("CREATE (:Person {id:'jnr', full_name:'Thomas Murphy', aliases: ['Thomas Murphy (Jnr)']})")
@@ -202,7 +202,7 @@ def test_snr_against_jnr_is_the_same_verdict(it_db):
 
 
 def test_a_mark_on_one_side_only_waits_for_a_human(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _berkshire(it_db)
     it_db.run_command("CREATE (:Person {id:'plain', full_name:'Thomas Murphy', wikidata_id:'Q3525537'})")
     it_db.run_command("CREATE (:Person {id:'jr', full_name:'Thomas S Murphy Jr', aliases: ['Thomas Murphy']})")
@@ -220,7 +220,7 @@ def test_the_same_mark_on_both_sides_still_merges(it_db):
     """SEC's "Gates William H Iii" and the Wikidata node whose alias is
     "William H. Gates III": one mark, one person — the merge that must keep
     working."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     it_db.run_command("CREATE (:Entity {id:'msft', name:'Microsoft', type:'company'})")
     it_db.run_command("CREATE (:Person {id:'bg', full_name:'Bill Gates', wikidata_id:'Q5284', aliases: ['William H. Gates III']})")
     it_db.run_command("CREATE (:Person {id:'sec', full_name:'Gates William H Iii'})")
@@ -256,7 +256,7 @@ def _news_corp(it_db, *pids):
 
 
 def test_the_shorter_spelling_reaches_the_longer_one(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _person_with_search_text(it_db, "sec-lachlan", "Lachlan K. Murdoch", sec_cik="0001242818")
     _person_with_search_text(it_db, "wd-lachlan", "Lachlan Murdoch", wikidata_id="Q3215817")
     _news_corp(it_db, "sec-lachlan", "wd-lachlan")
@@ -268,7 +268,7 @@ def test_the_shorter_spelling_reaches_the_longer_one(it_db):
 
 
 def test_an_alias_reaches_the_longer_spelling_too(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _person_with_search_text(it_db, "sec-thomson", "Robert J Thomson", sec_cik="0001579380")
     _person_with_search_text(it_db, "wd-thomson", "Robert James Thomson", aliases=["Robert Thomson"],
                              wikidata_id="Q7346054")
@@ -284,7 +284,7 @@ def test_the_wider_fetch_still_keeps_relatives_apart(it_db):
     A Wikidata "Thomas Murphy" whose item states one CIK, beside an EDGAR
     "Thomas S. Murphy" filing under another, is a father and son — fetched,
     grouped, and left alone."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _person_with_search_text(it_db, "sec-sr", "Thomas S. Murphy", sec_cik="0000001111")
     _person_with_search_text(it_db, "wd-tm", "Thomas Murphy", wikidata_id="Q3525537", sec_cik="0000002222")
     _news_corp(it_db, "sec-sr", "wd-tm")
@@ -300,7 +300,7 @@ def test_an_initial_alone_fetches_no_namesakes(it_db):
     """"J. Smith" has one substantive word; fetching every Smith would hand the
     scorer the whole graph for nothing (its own `_name_key` keeps the initial
     for the same reason). Scoped from that seed, the other Smith is never seen."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _person_with_search_text(it_db, "js", "J. Smith")
     _person_with_search_text(it_db, "jsmith", "John Smith")
     _news_corp(it_db, "js", "jsmith")
@@ -315,7 +315,7 @@ def test_an_initial_alone_fetches_no_namesakes(it_db):
 def test_the_accent_and_the_plain_letter_are_one_name_from_either_side(it_db, seed):
     """Altria's director: "George Muñoz" in Wikidata, "George Munoz" on his Form 4."""
     from app import searchable
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _person_with_search_text(it_db, "sec-munoz", "George Munoz", sec_cik="0001238129")
     _person_with_search_text(it_db, "wd-munoz", "George Muñoz", wikidata_id="Q5542738")
     it_db.run_command("MATCH (p:Person) SET p.search_text = p.full_name")
@@ -331,7 +331,7 @@ def test_the_accent_and_the_plain_letter_are_one_name_from_either_side(it_db, se
 @pytest.mark.parametrize("seed", ["a", "b"])
 def test_both_plain_spellings_of_an_umlaut_meet_the_name(it_db, plain, seed):
     from app import searchable
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     for pid, name in (("a", plain), ("b", "Mathias Döpfner")):
         it_db.run_command("CREATE (:Person {id:$id, full_name:$n, search_text:$t, birth_date:'1963-01'})",
                           {"id": pid, "n": name, "t": searchable.searchable(name)})
@@ -340,7 +340,7 @@ def test_both_plain_spellings_of_an_umlaut_meet_the_name(it_db, plain, seed):
 
 def test_a_written_out_name_is_the_same_name_not_a_variant_of_it(it_db):
     """Three entries of one person at one company are one group, not that and two pairs beside it."""
-    from app.routers.persons import scan_duplicate_groups
+    from app.person_dedup import scan_duplicate_groups
     for pid, name in (("a", "Søren Brinck"), ("b", "Søren Brinck"), ("c", "Soeren Brinck")):
         _person_with_search_text(it_db, pid, name)
     _news_corp(it_db, "a", "b", "c")
@@ -363,7 +363,7 @@ def _alive(it_db):
 def test_a_person_without_a_birth_date_does_not_merge_along(it_db):
     """Two register officers share name and birth month; a third carries the
     name and no date. The whole group merged — the third on its name alone."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _people(it_db, ("choff:a", "Paul Edelstyn", "1966-02"), ("p-b", "Paul Edelstyn", "1966-02-14"),
             ("choff:c", "Paul Edelstyn", None))
     res = deduplicate_high_confidence(apply=True)
@@ -378,7 +378,7 @@ def test_a_person_without_a_birth_date_does_not_merge_along(it_db):
 def test_a_day_and_the_month_it_lies_in_are_one_birth_date(it_db):
     """Wikidata's 1957-08-11 and the register's 1957-08 read as two dates kept
     Masayoshi Son apart as "likely distinct"; the person keeps the day."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     it_db.run_command("CREATE (:Person {id: 'choff:son', full_name: 'Masayoshi Son', birth_date: '1957-08'})")
     it_db.run_command("CREATE (:Person {id: 'p-son', full_name: 'Masayoshi Son', birth_date: '1957-08-11'})")
     # the register's node is the better connected one, so it is the one kept
@@ -392,7 +392,7 @@ def test_a_day_and_the_month_it_lies_in_are_one_birth_date(it_db):
 
 
 def test_two_dates_that_disagree_stay_two_people(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _people(it_db, ("p-a", "Vishal Sikka", "1967-06-01"), ("choff:b", "Vishal Sikka", "1967-05"))
     res = deduplicate_high_confidence(apply=True)
     assert res["merged_count"] == 0 and len(_alive(it_db)) == 2
@@ -400,7 +400,7 @@ def test_two_dates_that_disagree_stay_two_people(it_db):
 
 
 def test_a_year_alone_that_agrees_merges_nobody(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _people(it_db, ("p-a", "John Turner", "1957-00-00"), ("p-b", "John Turner", "1957-00-00"))
     res = deduplicate_high_confidence(apply=True)
     assert res["merged_count"] == 0 and len(_alive(it_db)) == 2
@@ -408,7 +408,7 @@ def test_a_year_alone_that_agrees_merges_nobody(it_db):
 
 
 def test_the_two_who_share_a_month_merge_beside_a_namesake_born_in_another(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _people(it_db, ("choff:a", "Mark Stephen Jones", "1959-11"), ("choff:b", "Mark Stephen Jones", "1959-11"),
             ("choff:c", "Mark Stephen Jones", "1971-03"))
     res = deduplicate_high_confidence(apply=True)
@@ -419,7 +419,8 @@ def test_the_two_who_share_a_month_merge_beside_a_namesake_born_in_another(it_db
 
 
 def test_two_full_dates_are_logged_as_a_date_and_a_manual_merge_as_manual(it_db):
-    from app.routers.persons import deduplicate_high_confidence, merge_person_records
+    from app.person_dedup import deduplicate_high_confidence
+    from app.person_merge import merge_person_records
     _people(it_db, ("p-a", "Jane Mary Smith", "1979-10-04"), ("p-b", "Jane Mary Smith", "1979-10-04"),
             ("p-c", "Omar Khan", None), ("p-d", "O. Khan", None))
     deduplicate_high_confidence(apply=True)
@@ -454,7 +455,7 @@ def _david_smiths(it_db, months):
 def test_a_shared_birth_month_merges_only_under_a_rare_name(it_db, months, merged):
     """The full UK register has 331 birth months of "David Smith"; two of them
     born in the same one are two people more often than the old rule allowed."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _david_smiths(it_db, months)
     res = deduplicate_high_confidence(apply=True)
     assert res["merged_count"] == merged
@@ -466,7 +467,7 @@ def test_a_shared_birth_month_merges_only_under_a_rare_name(it_db, months, merge
 
 
 def test_under_a_common_name_the_month_counts_beside_a_shared_company(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _david_smiths(it_db, ["1961-03", "1958-07", "1974-11", "1980-01"])
     _works_at(it_db, "acme", "chpsc:ds0", "chpsc:twin")
     res = deduplicate_high_confidence(apply=True)
@@ -477,7 +478,7 @@ def test_under_a_common_name_the_month_counts_beside_a_shared_company(it_db):
 def test_only_the_two_a_company_links_merge_not_the_third_of_the_month(it_db):
     """Three David Smiths born in March 1961, two of them at one company: the
     company is a fact about those two."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _david_smiths(it_db, ["1961-03", "1958-07", "1974-11", "1980-01"])
     _people(it_db, ("chpsc:third", "David Smith", "1961-03"))
     _works_at(it_db, "acme", "chpsc:ds0", "chpsc:twin")
@@ -487,7 +488,7 @@ def test_only_the_two_a_company_links_merge_not_the_third_of_the_month(it_db):
 
 
 def test_a_full_birth_date_still_stands_alone_under_a_common_name(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _people(it_db, ("wd:a", "David Smith", "1961-03-04"), ("p-b", "David Smith", "1961-03-04"),
             *[(f"chpsc:o{i}", "David Smith", m) for i, m in enumerate(["1958-07", "1974-11", "1980-01", "1990-05"])])
     res = deduplicate_high_confidence(apply=True)
@@ -497,7 +498,7 @@ def test_a_full_birth_date_still_stands_alone_under_a_common_name(it_db):
 def test_a_day_and_the_registers_month_do_not_merge_under_a_common_name(it_db):
     """Wikidata's David Smith of 4 March 1961 and the register's of March 1961:
     the register side states a month, and the name is common."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _people(it_db, ("wd:a", "David Smith", "1961-03-04"), ("chpsc:b", "David Smith", "1961-03"),
             *[(f"chpsc:o{i}", "David Smith", m) for i, m in enumerate(["1958-07", "1974-11", "1980-01"])])
     res = deduplicate_high_confidence(apply=True)
@@ -508,7 +509,7 @@ def test_one_shared_company_does_not_merge_the_whole_group_of_a_name(it_db):
     """No birth dates at all: two spellings of one person at one company, and a
     third bearer of the name elsewhere. One pair sharing a company used to
     make the whole group "high"."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _people(it_db, ("sec:1", "Monica C. Lozano", None), ("p-2", "Monica C Lozano", None),
             ("p-3", "Lozano Monica C", None))
     _works_at(it_db, "acme", "sec:1", "p-2")
@@ -524,7 +525,7 @@ def test_one_shared_company_does_not_merge_the_whole_group_of_a_name(it_db):
 def test_a_chain_of_shared_companies_links_all_of_them(it_db):
     """A and B at one company, B and C at another: B is the same person in
     both, so the three are one."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _people(it_db, ("sec:1", "Monica C. Lozano", None), ("p-2", "Monica C Lozano", None),
             ("p-3", "Lozano Monica C", None))
     _works_at(it_db, "acme", "sec:1", "p-2")
@@ -536,7 +537,7 @@ def test_a_chain_of_shared_companies_links_all_of_them(it_db):
 def test_the_scoped_scan_counts_the_names_months_among_the_candidates(it_db):
     """Seeded from one David Smith, the scan fetches the others of the name —
     and sees that the name is common."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _david_smiths(it_db, ["1961-03", "1958-07", "1974-11", "1980-01"])
     res = deduplicate_high_confidence(apply=True, seed_ids=["chpsc:twin"])
     assert res["merged_count"] == 0 and len(_alive(it_db)) == 5
@@ -546,7 +547,7 @@ def test_a_full_scan_is_refused_on_a_graph_too_large_to_load(it_db):
     from unittest.mock import patch
 
     from app.config import settings
-    from app.routers.persons import ScanTooLarge, deduplicate_high_confidence, scan_duplicate_groups
+    from app.person_dedup import ScanTooLarge, deduplicate_high_confidence, scan_duplicate_groups
     _people(it_db, ("p-a", "Jane Mary Smith", "1979-10-04"), ("p-b", "Jane Mary Smith", "1979-10-04"))
     with patch.object(settings, "PERSON_FULL_SCAN_MAX", 1):
         with pytest.raises(ScanTooLarge, match="2 persons.*--scraped-only"):
@@ -562,7 +563,7 @@ def test_a_day_and_its_month_count_as_one_birth_month_of_the_name(it_db):
     """Three birth months, one of them stated once as a day and once as the
     month: still three, still a rare name — Masayoshi Son's case under a name
     two more people carry."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _people(it_db, ("wd:a", "Tadashi Yanai", "1949-02-07"), ("chpsc:b", "Tadashi Yanai", "1949-02"),
             ("chpsc:c", "Tadashi Yanai", "1961-05"), ("chpsc:d", "Tadashi Yanai", "1975-09"))
     res = deduplicate_high_confidence(apply=True)
@@ -589,7 +590,7 @@ def _masseys(it_db):
 
 
 def test_a_pair_whose_record_was_just_merged_away_is_merged_by_the_next_pass(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _masseys(it_db)
     res = deduplicate_high_confidence(apply=True)
     assert _alive(it_db) == ["choff:kept"]
@@ -610,7 +611,7 @@ def test_a_second_pass_judges_the_pair_again_and_may_refuse_it(it_db):
     Wikidata items — the folded record carried none, so its pair was rated
     high — and the pair waits for a human instead of merging on the folded
     record's evidence."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _masseys(it_db)
     it_db.run_command("MATCH (p:Person {id: 'choff:kept'}) SET p.wikidata_id = 'Q111'")
     it_db.run_command("MATCH (p:Person {id: 'choff:short'}) SET p.wikidata_id = 'Q222'")
@@ -621,7 +622,7 @@ def test_a_second_pass_judges_the_pair_again_and_may_refuse_it(it_db):
 
 
 def test_the_scoped_run_goes_on_from_the_survivor(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _masseys(it_db)
     # seeded with the pair only: the survivor of the first pass is not among the
     # seeds, and nothing but its id leads the second pass to it
@@ -630,25 +631,25 @@ def test_the_scoped_run_goes_on_from_the_survivor(it_db):
 
 
 def test_a_dry_run_is_one_pass_and_merges_nothing(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _masseys(it_db)
     res = deduplicate_high_confidence(apply=False)
     assert res["passes"] == 1 and _alive(it_db) == ["choff:folded", "choff:kept", "choff:short"]
 
 
 def test_a_run_that_merges_nothing_scans_once(it_db):
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _people(it_db, ("p-a", "Ada Lovelace", "1815-12"), ("p-b", "Grace Hopper", "1906-12"))
     res = deduplicate_high_confidence(apply=True)
     assert res["passes"] == 1 and res["merging_passes"] == 0
 
 
 def test_the_passes_are_capped(it_db, monkeypatch):
-    from app.routers import persons
+    from app import person_dedup
     scans = []
     group = {"confidence": "high", "likely_distinct": False, "reason": "r", "suggested_keep_id": "a",
              "members": [{"id": "a", "full_name": "A"}, {"id": "b", "full_name": "B"}]}
-    monkeypatch.setattr(persons, "scan_duplicate_groups", lambda seed_ids=None: scans.append(1) or [group])
-    monkeypatch.setattr(persons, "merge_person_records", lambda keep, dup, reason=None: keep)
-    res = persons.deduplicate_high_confidence(apply=True)
-    assert len(scans) == persons.DEDUP_MAX_PASSES == res["passes"]
+    monkeypatch.setattr(person_dedup, "scan_duplicate_groups", lambda seed_ids=None: scans.append(1) or [group])
+    monkeypatch.setattr(person_dedup, "merge_person_records", lambda keep, dup, reason=None: keep)
+    res = person_dedup.deduplicate_high_confidence(apply=True)
+    assert len(scans) == person_dedup.DEDUP_MAX_PASSES == res["passes"]

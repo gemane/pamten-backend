@@ -145,7 +145,7 @@ def _sec_full_text() -> None:
 
 def _sec_statement_index() -> None:
     """The full-text index asked for the 13D/G statements about one company
-    (`sec_writer._statement_filers`): a form must come back WITH its
+    (`table_pass._statement_filers`): a form must come back WITH its
     amendments. The index returned the amendments alone while the list named
     them beside their forms, and no original 13G reached the table pass for
     two days of rebuilds (findings item 164) — every hit was a good one, so
@@ -162,9 +162,9 @@ def _sec_statement_index() -> None:
 def _gleif_record() -> None:
     import httpx
 
-    from app.scraper.gleif_incremental import _HEADERS
     from app.scraper.legal_identity import GLEIF_API
-    r = httpx.get(GLEIF_API.format(lei=APPLE_LEI, rel="").rstrip("/"), headers=_HEADERS,
+    from app.scraper.user_agent import HEADERS
+    r = httpx.get(GLEIF_API.format(lei=APPLE_LEI, rel="").rstrip("/"), headers=HEADERS,
                   timeout=30, follow_redirects=True)
     r.raise_for_status()
     entity = ((r.json().get("data") or {}).get("attributes") or {}).get("entity") or {}

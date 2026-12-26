@@ -25,7 +25,7 @@ def _smiths(it_db, keys_a, keys_b):
 
 
 def _run():
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     return deduplicate_high_confidence(apply=True)
 
 
@@ -49,7 +49,7 @@ def test_the_same_verification_day_links_two_entries_of_a_common_name(it_db):
 def test_the_scan_after_a_scrape_sees_the_day_too(it_db):
     """It fetches an entry under a longer spelling through the full-text index, by a
     query of its own, which did not ask for the keys (findings item 355)."""
-    from app.routers.persons import deduplicate_high_confidence
+    from app.person_dedup import deduplicate_high_confidence
     _smiths(it_db, ["v:2026-01-05"], None)
     _person(it_db, "chpsc:long", MONTHS[0], ["v:2026-01-05"], name="David J. Smith")
     run_sql("UPDATE Person SET search_text = full_name")
@@ -90,7 +90,7 @@ def test_the_merged_person_carries_the_keys_of_both_entries(it_db):
 
 
 def test_a_merge_of_two_persons_without_keys_adds_no_empty_list(it_db):
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
     _person(it_db, "p-a", name="Jane Mary Smith")
     _person(it_db, "p-b", name="Jane Mary Smith")
     merge_person_records("p-a", "p-b")

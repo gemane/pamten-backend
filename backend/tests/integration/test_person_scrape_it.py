@@ -46,7 +46,7 @@ DETAIL = {
 def wikidata(it_db, monkeypatch):
     """A runner wired to canned Wikidata answers."""
     from app.config import settings
-    from app.scraper import runner
+    from app.scraper import runner, sources
 
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", True)
     monkeypatch.setattr(settings, "SCRAPER_WIKIDATA_ENABLED", True)
@@ -57,7 +57,7 @@ def wikidata(it_db, monkeypatch):
     # explicitly: the tests used to pass or fail with whatever mode the shared
     # cache had read from the previous test's database.
     monkeypatch.setattr(settings, "SCRAPER_WIKIDATA_DATA_MODE", "full")
-    monkeypatch.setattr(runner, "get_source_enabled", lambda _n: True)
+    monkeypatch.setattr(sources, "get_source_enabled", lambda _n: True)
     monkeypatch.setattr(runner, "search_entity", lambda q, limit=3: [{"id": "Q4934", "label": q}])
     # `run_scrape_person` asks Wikidata to classify the hits before choosing one.
     # Left live, this reached query.wikidata.org for real — nine SPARQL calls per
@@ -323,7 +323,7 @@ class TestBirthCountry:
 ])
 def test_a_merge_keeps_the_country_with_its_place(it_db, keep_props, dup_props, expected):
     from app.database import db
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
     it_db.run_command(f"CREATE (:Person {{id:'bk', full_name:'Carlos Brito', created_at:'2025-01-01T00:00:00+00:00', {keep_props}}})")
     it_db.run_command(f"CREATE (:Person {{id:'bd', full_name:'Carlos Brito', created_at:'2025-01-02T00:00:00+00:00', {dup_props}}})")
     merge_person_records(keep="bk", dup="bd")

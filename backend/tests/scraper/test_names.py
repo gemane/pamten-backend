@@ -119,10 +119,10 @@ def test_person_variants_take_every_formal_name():
 
 def test_there_is_one_table_only():
     # a second table drifts: 51 names in the duplicate scan beside the scrapers' 30
-    from app.routers import persons
+    from app import person_names
     from app.scraper import sec_roster
-    assert not hasattr(persons, "_NICKNAMES") and not hasattr(sec_roster, "_NICKNAMES")
-    assert persons.same_given_name is same_given_name and sec_roster.same_given_name is same_given_name
+    assert not hasattr(person_names, "_NICKNAMES") and not hasattr(sec_roster, "_NICKNAMES")
+    assert person_names.same_given_name is same_given_name and sec_roster.same_given_name is same_given_name
 
 
 # ── What a cover page writes around a name (findings item 354) ───────────────

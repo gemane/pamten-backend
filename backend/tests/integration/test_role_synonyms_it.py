@@ -6,7 +6,7 @@ import pytest
 
 from app.scraper.graph_writer import _upsert_role
 from app.scraper.sec_writer import _upsert_role_sec
-from app.scraper import runner
+from app.scraper import graph_writer
 
 pytestmark = pytest.mark.integration
 
@@ -17,8 +17,8 @@ def pair(it_db):
                       "search_text: 'Elon Musk'})")
     it_db.run_command("CREATE (:Entity {id: 'sx', name: 'SpaceX', "
                       "name_normalized: 'spacex', search_text: 'SpaceX', type: 'company'})")
-    wd = runner._ensure_source("Wikidata", "https://www.wikidata.org", 80, "knowledge_base")
-    sec = runner._ensure_source("SEC EDGAR", "https://www.sec.gov", 98, "regulator")
+    wd = graph_writer._ensure_source("Wikidata", "https://www.wikidata.org", 80, "knowledge_base")
+    sec = graph_writer._ensure_source("SEC EDGAR", "https://www.sec.gov", 98, "regulator")
     return {"wd": wd, "sec": sec}
 
 
@@ -81,7 +81,7 @@ def test_different_positions_stay_separate_edges(it_db, pair):
 
 
 def test_corroboration_counts_per_position_not_per_pair(it_db, pair):
-    from app.routers.search import _corroborations_for, _attach_corroboration
+    from app.profile import _corroborations_for, _attach_corroboration
     _upsert_role("pm", "sx", "Board Member", pair["wd"], credibility_score=80)
     _upsert_role("pm", "sx", "CEO", pair["wd"], credibility_score=80)
     _upsert_role_sec("pm", "sx", "Director", pair["sec"], credibility_score=98)

@@ -179,7 +179,7 @@ def _nationality(raw: str | None) -> str:
     An unrecognised value is kept **verbatim**: it is free text and the tail is
     long, and what the register said is worth more than a tidy blank.
     """
-    from app.scraper.maintenance import nationality_to_iso2
+    from app.scraper.countries import nationality_to_iso2
     return nationality_to_iso2(raw) or (raw or "").strip()
 
 
@@ -336,7 +336,7 @@ def _iso2_country(name: str | None) -> str | None:
         return "GB"
     if n in _COUNTRY_SPELLINGS:
         return _COUNTRY_SPELLINGS[n]
-    from app.scraper.bulk_import import _ISO2_COUNTRY
+    from app.scraper.countries import _ISO2_COUNTRY
     from app.scraper.gleif_reference import _US_STATE_NAMES
     hit = {v.lower(): k for k, v in _ISO2_COUNTRY.items()}.get(n)
     if hit:
@@ -683,7 +683,7 @@ def _process(rec: dict, batch: "_BatchWriter", source_id: str, credibility_score
 def _snapshot_date_or_none(entry_name: str) -> str | None:
     """The snapshot's date from its entry name, None (with a warning) when the
     name carries none — a hand-made file; the edges then date by `notified_on`."""
-    from app.scraper.ch_psc_incremental import snapshot_date
+    from app.scraper.ch_psc_digest import snapshot_date
     try:
         return snapshot_date(entry_name)
     except ValueError:
@@ -747,7 +747,7 @@ def import_ch_psc(filepath: str, source_id: str, credibility_score: int,
     # import itself.
     digest_sink = None
     if digest_out:
-        from app.scraper.ch_psc_incremental import DigestSink
+        from app.scraper.ch_psc_digest import DigestSink
         digest_sink = DigestSink(digest_out)
     matched: set[str] = set()
     if bulk_load:

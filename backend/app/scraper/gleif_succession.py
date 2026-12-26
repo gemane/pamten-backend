@@ -97,6 +97,40 @@ def _iter_lei_records(stream: IO[bytes]) -> Iterator[dict]:
     yield from ijson.items(stream, "records.item")
 
 
+# ── One record without parsing the file ───────────────────────────────────────
+# ijson's pure-Python parse of the whole 3.4M-record file takes ~15 min, far too slow
+# where a few records are wanted. A C-level regex finds each record's start and its LEI
+# in the decompressed stream, and only the matching records are parsed (json.loads):
+# the succession scan below, and the entity import's allow-list (`gleif_lei_cdf`). Each
+# record is a `{ "LEI": { "$": "<LEI>" }, ... }` element of the `records` array; the
+# golden copy is pretty-printed, so the pattern is whitespace-tolerant.
+_LEI_RECORD_RE = re.compile(rb'\{\s*"LEI"\s*:\s*\{\s*"\$"\s*:\s*"([0-9A-Z]{20})"')
+
+
+def _extract_json_object(buf: bytes, start: int) -> bytes | None:
+    """The balanced `{...}` object beginning at buf[start] (string/escape aware), or
+    None if it is not yet fully present in buf (the caller should read more)."""
+    depth = in_str = esc = 0
+    for k in range(start, len(buf)):
+        c = buf[k]
+        if in_str:
+            if esc:
+                esc = 0
+            elif c == 0x5C:          # backslash
+                esc = 1
+            elif c == 0x22:          # closing quote
+                in_str = 0
+        elif c == 0x22:              # opening quote
+            in_str = 1
+        elif c == 0x7B:              # {
+            depth += 1
+        elif c == 0x7D:              # }
+            depth -= 1
+            if depth == 0:
+                return buf[start:k + 1]
+    return None
+
+
 _SUCCESSOR_RE = re.compile(rb'"SuccessorLEI"\s*:\s*\{\s*"\$"\s*:\s*"([0-9A-Z]{20})"')
 
 
@@ -106,9 +140,8 @@ def _iter_succession_records(raw: IO[bytes], targets: set[str], chunk_size: int 
     (a company of ours that replaced another). The whole stream is read: a
     predecessor can sit anywhere in the file, so unlike the entity importer's
     scan this one cannot stop early — but it parses only the hits. A byte
-    scan finds the record starts (`gleif_lei_cdf._LEI_RECORD_RE`); a record
+    scan finds the record starts (`_LEI_RECORD_RE`); a record
     without the bytes "SuccessorLEI" is skipped unparsed (3.4 M of 3.5 M)."""
-    from app.scraper.gleif_lei_cdf import _LEI_RECORD_RE, _extract_json_object
     want = {t.encode() for t in targets}
     buf = b""
     while True:

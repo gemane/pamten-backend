@@ -18,10 +18,9 @@ import zipfile
 
 import pytest
 
-from app.scraper.ch_psc_incremental import (
-    DiffResult, churn_allowed, churn_pct, days_since, diff_digests, record_digest,
-    self_link_of, snapshot_date, snapshot_entry, write_digest,
-)
+from app.scraper.ch_psc_incremental import churn_allowed, churn_pct, days_since
+from app.scraper.ch_psc_digest import (DiffResult, diff_digests, record_digest, self_link_of, snapshot_date,
+                                       snapshot_entry, write_digest)
 
 LINK = "/company/07434180/persons-with-significant-control/individual/abc123"
 
@@ -327,7 +326,7 @@ class TestTheBaselineIsRotatedNotOverwritten:
     def test_one_generation_is_kept(self, tmp_path):
         # A run applied against the wrong baseline should be re-derivable rather
         # than needing a full re-import of a 2.2 GB snapshot.
-        from app.scraper.ch_psc_incremental import rotate_digest
+        from app.scraper.ch_psc_digest import rotate_digest
 
         live = tmp_path / "psc-digest.tsv.gz"
         live.write_bytes(b"old")
@@ -341,7 +340,7 @@ class TestTheBaselineIsRotatedNotOverwritten:
         assert not new.exists(), "the new digest should be moved into place, not copied"
 
     def test_the_first_rotation_needs_no_previous(self, tmp_path):
-        from app.scraper.ch_psc_incremental import rotate_digest
+        from app.scraper.ch_psc_digest import rotate_digest
 
         live = tmp_path / "psc-digest.tsv.gz"
         new = tmp_path / "new.tsv.gz"

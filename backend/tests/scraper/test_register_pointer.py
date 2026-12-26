@@ -110,7 +110,7 @@ class TestFetching:
                "addresses": {"business": {"street1": "50 Hudson Yards", "city": "New York",
                                           "stateOrCountry": "NY", "zipCode": "10001"}}}
         with patch("app.scraper.sec_client._submissions", return_value=sub), \
-             patch("app.scraper.runner._ensure_source", return_value="sec-edgar"), \
+             patch("app.scraper.graph_writer._ensure_source", return_value="sec-edgar"), \
              patch("app.scraper.graph_writer._upsert_entity_by_name", return_value="sec:0001364742") as up:
             assert rp.write_from_edgar("0001364742") == "sec:0001364742"
         kw = up.call_args.kwargs
@@ -123,7 +123,7 @@ class TestFetching:
                "formerNames": [{"name": "BlackRock Inc.", "from": "2006-10-05T00:00:00.000Z",
                                 "to": "2024-09-26T00:00:00.000Z"}]}
         with patch("app.scraper.sec_client._submissions", return_value=sub), \
-             patch("app.scraper.runner._ensure_source", return_value="sec-edgar"), \
+             patch("app.scraper.graph_writer._ensure_source", return_value="sec-edgar"), \
              patch("app.scraper.graph_writer._upsert_entity_by_name", return_value="sec:0001364742") as up:
             rp.write_from_edgar("0001364742")
         assert up.call_args.kwargs["former_names"] == ["BlackRock Inc.|2024-09-26"]
@@ -142,7 +142,7 @@ class TestFollowingThePointer:
         with patch("app.merged_ids.canonical_id", side_effect=lambda i: i), \
              patch.object(rp, "fetch_gleif_record",
                           return_value=rp.golden_copy_record(_api()["data"]["attributes"])), \
-             patch("app.scraper.runner._ensure_source", return_value="gleif"), \
+             patch("app.scraper.graph_writer._ensure_source", return_value="gleif"), \
              patch("app.scraper.bulk_import._BatchWriter", Batch), \
              patch.object(rp, "_join_filer", return_value=None):
             assert rp.write_from_gleif("549300LRIF3NWCU26A80") == "lei:549300LRIF3NWCU26A80"
@@ -594,7 +594,7 @@ def test_a_pointer_at_a_duplicate_registration_follows_it_to_the_live_record():
     with patch("app.merged_ids.canonical_id", side_effect=lambda i: i), \
          patch.object(rp, "fetch_gleif_record", side_effect=lambda lei: {
              "549300YBCMRP1ZVOWM12": dup, "549300ITS31QK8VRBQ14": live}.get(lei)), \
-         patch("app.scraper.runner._ensure_source", return_value="gleif"), \
+         patch("app.scraper.graph_writer._ensure_source", return_value="gleif"), \
          patch("app.scraper.bulk_import._BatchWriter", Batch), \
          patch.object(rp, "_join_filer", return_value=None):
         assert rp.write_from_gleif("549300YBCMRP1ZVOWM12") == "lei:549300ITS31QK8VRBQ14"

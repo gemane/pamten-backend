@@ -48,19 +48,19 @@ def _setup(monkeypatch, entity, *, enable_oc=False, resolved=None):
     mk("gleif", "bulk", False)                                   # bulk — must never run
 
     # Resolve/profile without touching the DB.
-    import app.routers.search as search
+    from app import name_search, profile
 
     def _resolve(q, country=None):
         if resolved is not None:
             resolved.append(country)
         return entity
 
-    monkeypatch.setattr(search, "resolve_best_entity", _resolve)
-    # The person branch queries through `search.run_sql`, a separate binding from
+    monkeypatch.setattr(name_search, "resolve_best_entity", _resolve)
+    # The person branch queries through `name_search.run_sql`, a separate binding from
     # `app.db.arcadedb.run_sql` — stubbing that one does not cover this, and the
     # calls go straight to a real server. Nobody here is a person.
-    monkeypatch.setattr(search, "resolve_best_person", lambda q: None)
-    monkeypatch.setattr(search, "get_full_profile",
+    monkeypatch.setattr(name_search, "resolve_best_person", lambda q: None)
+    monkeypatch.setattr(profile, "of_company",
                         lambda eid: {"entity": {"id": eid, "scrape_depth": 1}})
     return calls
 

@@ -399,7 +399,7 @@ def test_the_history_walks_the_tree(it_db):
                {"as_of": "2019-12-31", "filing_date": "2020-02-17", "form": "10-K",
                 "url": "https://www.sec.gov/2020.htm",
                 "names": {n("Aquarion Company"), n("Aquarion Water Company"), n("Abenaki Water Co., Inc.")}}]
-    with patch("app.routers.search.resolve_best_entity", return_value={"id": "es", "sec_cik": "0000072741"}), \
+    with patch("app.name_search.resolve_best_entity", return_value={"id": "es", "sec_cik": "0000072741"}), \
          patch("app.scraper.sec_ex21.fetch_subsidiary_history", return_value=history):
         res = runner_sec_filings.run_sec_ex21_history("Eversource")
     assert res["status"] == "ok" and res["total"] == 3

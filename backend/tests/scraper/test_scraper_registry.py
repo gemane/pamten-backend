@@ -137,12 +137,12 @@ class TestTheSpecIsACompleteDeclaration:
         register(ScraperSpec("probe", lambda q, d, c=None: {},
                              settings_flag="SCRAPER_SEC_EDGAR_ENABLED"))
         spec = get("probe")
-        with patch("app.scraper.scraper_registry.get_source_enabled", return_value=True):
+        with patch("app.scraper.sources.get_source_enabled", return_value=True):
             assert spec.enabled() is True
-        with patch("app.scraper.scraper_registry.get_source_enabled", return_value=False):
+        with patch("app.scraper.sources.get_source_enabled", return_value=False):
             assert spec.enabled() is False
         monkeypatch.setattr(settings, "SCRAPER_SEC_EDGAR_ENABLED", False)
-        with patch("app.scraper.scraper_registry.get_source_enabled") as toggle:
+        with patch("app.scraper.sources.get_source_enabled") as toggle:
             assert spec.enabled() is False
             assert not toggle.called, "the flag must short-circuit — no DB read when off"
 

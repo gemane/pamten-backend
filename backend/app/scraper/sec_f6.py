@@ -20,7 +20,7 @@ What the filings taught (findings item 72, 2026-11-07):
 - the form of receipt is a TEMPLATE in most filings: "CUSIP NUMBER: _______"
   is a blank to fill in, and "a CUSIP number that is different from any CUSIP
   number…" is prose — only a nine-character code whose check digit holds is
-  taken (`gleif_isin.cusip_valid`);
+  taken (`cusip.cusip_valid`);
 - the CUSIP sits in an exhibit, not in the primary document, and in a
   different exhibit per filing — the full submission text (`<accession>.txt`)
   carries every document of the filing in one request;
@@ -41,7 +41,7 @@ import logging
 import re
 
 from app.scraper import sec_client
-from app.scraper.gleif_isin import cusip_valid
+from app.scraper.cusip import cusip_valid
 from app.scraper.sec_client import ARCHIVES_URL, _cik_int, _iso_date
 
 # The requests go through `sec_edgar.<helper>` at call time, never a name bound

@@ -30,7 +30,7 @@ def _env():
     with patch.object(settings, "SCRAPER_ENABLED", True), \
          patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
          patch("app.scraper.run_log.record_run", _fake_run), \
-         patch("app.routers.search.resolve_best_entity",
+         patch("app.name_search.resolve_best_entity",
                return_value={"id": "e-goog", "sec_cik": "0001652044"}):
         yield
 

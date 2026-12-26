@@ -78,7 +78,7 @@ def test_the_item_naming_the_old_filer_by_an_ended_name_is_refused(it_db):
 
 
 def test_the_lookup_answers_with_the_company_that_bears_the_name_now(it_db):
-    from app.routers.search import resolve_best_entity
+    from app.name_search import resolve_best_entity
     from app.scraper.graph_writer import _upsert_entity_by_name
     _seed_new_parent(it_db)
     _old_filer_from_an_old_13g()

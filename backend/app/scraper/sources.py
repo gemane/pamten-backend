@@ -17,19 +17,15 @@ The switches are independent of the master SCRAPER_ENABLED env flag.
 import logging
 import re
 
-from fastapi import APIRouter, HTTPException, Depends
 from app.database import db
 from app.config import settings
-from app.auth.dependencies import require_admin
 
 log = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/scraper/sources", tags=["Scraper"])
-
 # The catalogue of everything this instance can draw on. One entry per source, and
-# the single definition of its metadata: `runner.py` reads the label/url/credibility
-# from here rather than keeping its own copies, so the public catalogue and the
-# provenance stamped onto scraped data can never disagree.
+# the single definition of its metadata: the names below (`SEC_EDGAR_SOURCE_NAME` …)
+# read the label/url/credibility from here rather than keeping copies, so the public
+# catalogue and the provenance stamped onto scraped data can never disagree.
 #
 # KIND — "instant" (query-driven, per-company, run on demand by the search-triggered
 # scrape) or "bulk" (whole-dataset import — GLEIF/UK PSC, never triggered by search).
@@ -133,6 +129,37 @@ SOURCE_ID: dict[str, str] = {key: meta["id"] for key, meta in KNOWN_SOURCES.item
 _KEY_BY_ID: dict[str, str] = {meta["id"]: key for key, meta in KNOWN_SOURCES.items()}
 _KEY_BY_LABEL: dict[str, str] = {meta["label"]: key for key, meta in KNOWN_SOURCES.items()}
 
+# What a pipeline stamps onto the data it writes, from the one definition above, so
+# the provenance and the public source list cannot drift apart.
+_WD, _SEC = KNOWN_SOURCES["wikidata"], KNOWN_SOURCES["sec_edgar"]
+_OC, _GLEIF, _PSC = (KNOWN_SOURCES["open_corporates"], KNOWN_SOURCES["bods_gleif"],
+                     KNOWN_SOURCES["bods_uk_psc"])
+
+WIKIDATA_SOURCE_NAME  = _WD["label"]
+WIKIDATA_SOURCE_URL   = _WD["url"]
+WIKIDATA_CREDIBILITY  = _WD["credibility"]
+
+SEC_EDGAR_SOURCE_NAME = _SEC["label"]
+SEC_EDGAR_SOURCE_URL  = _SEC["url"]
+SEC_EDGAR_CREDIBILITY = _SEC["credibility"]        # legally mandated filings
+
+OPENCORPORATES_SOURCE_NAME = _OC["label"]
+OPENCORPORATES_SOURCE_URL  = _OC["url"]
+OPENCORPORATES_CREDIBILITY = _OC["credibility"]
+
+GLEIF_SOURCE_NAME        = _GLEIF["label"]
+GLEIF_SOURCE_URL         = _GLEIF["url"]
+BODS_GLEIF_CREDIBILITY   = _GLEIF["credibility"]   # authoritative LEI data, CC0
+
+UK_PSC_SOURCE_NAME       = _PSC["label"]
+UK_PSC_SOURCE_URL        = _PSC["url"]
+BODS_UK_PSC_CREDIBILITY  = _PSC["credibility"]     # statutory UK legal register, CC0
+
+# Companies House BasicCompanyData (the UK company register) — names/addresses for
+# the number-keyed companies the PSC import creates. Enrichment only, no edges, and
+# no toggle of its own, so it is not in the catalogue.
+CH_REGISTER_CREDIBILITY  = 97   # statutory UK register, authoritative for the name
+
 
 def source_key_for(label_or_id: str | None) -> str | None:
     """The catalogue key behind a Source node's label ("GLEIF") or id ("gleif");
@@ -218,48 +245,6 @@ def get_source_enabled(name: str) -> bool:
         return bool(rec["enabled"]) if rec else False
 
 
-@router.get("")
-def list_sources():
-    _ensure_sources()
-    with db.get_session() as session:
-        records = session.run(
-            "MATCH (s:Source) WHERE s.registry_key IS NOT NULL "
-            "RETURN s.registry_key AS name, s.id AS id, s.enabled AS enabled, "
-            "s.description AS description, s.kind AS kind, s.data_mode AS data_mode"
-        )
-        rows = []
-        for r in records:
-            meta = KNOWN_SOURCES.get(r["name"], {})
-            rows.append({
-                "name": r["name"],
-                "id": r.get("id") or meta.get("id"),
-                "enabled": bool(r["enabled"]),
-                "description": r["description"],
-                # `kind` may be null on rows created before this field existed → fall
-                # back to the declared kind (or "instant" for anything unknown).
-                "kind": r["kind"] or meta.get("kind", "instant"),
-                # Catalogue metadata, served to everyone: this endpoint is public, and
-                # where the data comes from and how far to trust it is the case for the
-                # whole platform rather than something to keep behind a login.
-                "label": meta.get("label", r["name"]),
-                "url": meta.get("url"),
-                "credibility": meta.get("credibility"),
-                "quality": meta.get("quality"),
-                # What the source is authoritative for, and where — catalogue-
-                # served like label/url, so edits apply without touching the
-                # DB node (whose description is ON CREATE only).
-                "region": meta.get("region"),
-                "coverage": meta.get("coverage"),
-                # `full` draws edges; `claims_only` records claims and enriches
-                # entities but never draws structure. Null on pre-field rows
-                # reads as the source's configured default (full for all but
-                # Wikidata: SCRAPER_WIKIDATA_DATA_MODE, claims_only by default).
-                "data_mode": r["data_mode"] or default_data_mode(r["name"]),
-            })
-        return rows
-
-
-
 # data_mode per Source-NODE id, cached briefly: the bulk importers consult
 # this once per edge, and a 60-second lag on an admin mode flip is invisible
 # while a per-edge point read at GLEIF scale is not. Same pattern as the
@@ -321,71 +306,25 @@ def edge_writes_suppressed(source_id: str | None) -> bool:
         return False
 
 
-@router.patch("/{name}/mode")
-def set_source_mode(name: str, mode: str, _: dict = Depends(require_admin)):
-    """Set a source's data mode: ``full`` draws edges, ``claims_only``
-    records claims and enriches entities but never draws OWNERSHIP structure
-    (OWNS/SUCCEEDED_BY). People-roles (HAS_ROLE) are always drawn.
+def register_is_the_source(session, person_id: str) -> None:
+    """A person a knowledge base wrote first is the register's once the
+    register's id is on them: `source_id` goes from Wikidata's to the SEC's
+    where the person carries an SEC CIK (findings item 279).
 
-    Does NOT touch existing edges — removing what a source already drew is
-    the explicitly destructive POST /{name}/sweep-edges. Reverting is
-    mode=full plus a re-scrape/re-import."""
-    if name not in KNOWN_SOURCES:
-        raise HTTPException(status_code=404, detail=f"Unknown source: {name}")
-    if mode not in _DATA_MODES:
-        raise HTTPException(status_code=422,
-                            detail=f"mode must be one of {_DATA_MODES}")
-    _ensure_sources()
-    with db.get_session() as session:
-        rec = session.run(
-            "MATCH (s:Source {id: $id}) SET s.data_mode = $mode "
-            "RETURN s.data_mode AS data_mode",
-            id=SOURCE_ID[name], mode=mode).single()
-        if not rec:
-            raise HTTPException(status_code=404, detail="Source not found")
-    _MODE_CACHE["at"] = None   # a mode flip should not wait out the cache
-    return {"name": name, "data_mode": rec["data_mode"]}
+    The field said who wrote FIRST, and that is the order of the scrapes: Elon
+    Musk was `sec-edgar` in one rebuild and `wikidata` in the next with no
+    line of his code paths changed, and of dev's 152 `sec:` persons with a
+    Wikidata item 51 read one way and 101 the other. A CIK is only ever
+    written from an SEC filing, so with one on the node the register has
+    written it, whoever came first — as an entity's register writes and
+    Wikidata points.
 
-
-@router.post("/{name}/sweep-edges")
-def sweep_source_edges(name: str, confirm: str, _: dict = Depends(require_admin)):
-    """Delete every ownership-structure edge this source drew — nodes,
-    claims and HAS_ROLE edges stay.
-
-    The retro half of claims-only: flipping the mode stops new structure,
-    this removes the old. Destructive, so the wipe-source retype guard,
-    HTTP-shaped: ``confirm`` must equal the source name exactly."""
-    if name not in KNOWN_SOURCES:
-        raise HTTPException(status_code=404, detail=f"Unknown source: {name}")
-    if confirm != name:
-        raise HTTPException(status_code=422,
-                            detail="confirm must equal the source name exactly")
-    from app.scraper.maintenance import wipe_source_edges
-    label = KNOWN_SOURCES[name]["label"]
-    try:
-        # Ownership STRUCTURE only — HAS_ROLE stays, mirroring what claims-only
-        # suppresses (people are not structure; see graph_writer._upsert_role).
-        result = wipe_source_edges(label, edge_types=[
-            "OWNS", "SUCCEEDED_BY", "RELATED_TO", "MEMBER_OF", "DUAL_LISTED_WITH"])
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-    return {"name": name, "source": label, **result}
-
-
-@router.patch("/{name}/toggle")
-def toggle_source(name: str, _: dict = Depends(require_admin)):
-    if name not in KNOWN_SOURCES:
-        raise HTTPException(status_code=404, detail=f"Unknown source: {name}")
-    _ensure_sources()
-    with db.get_session() as session:
-        rec = session.run(
-            """
-            MATCH (s:Source {id: $id})
-            SET s.enabled = NOT s.enabled
-            RETURN s.enabled AS enabled
-            """,
-            id=SOURCE_ID[name],
-        ).single()
-        if not rec:
-            raise HTTPException(status_code=404, detail="Source not found")
-        return {"name": name, "enabled": bool(rec["enabled"])}
+    The NAME stays: a person with a Wikidata item shows the item's label on
+    every path ("Tim Cook", EDGAR's "Timothy D. Cook" an alias) — the person
+    dedup keeps the Wikidata node on purpose. Called where a person can gain
+    a CIK: the stamp of a name match or a seat holder's own Form 4, and the
+    merge of two records (`person_merge.merge_person_records`). Another
+    register's person (Companies House) keeps its source."""
+    session.run("MATCH (p:Person {id: $id}) WHERE p.sec_cik IS NOT NULL AND p.source_id = $kb "
+                "SET p.source_id = $register",
+                id=person_id, kb=KNOWN_SOURCES["wikidata"]["id"], register=KNOWN_SOURCES["sec_edgar"]["id"])

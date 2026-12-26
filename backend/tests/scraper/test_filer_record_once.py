@@ -10,8 +10,7 @@ import httpx
 import pytest
 
 from app.config import settings
-from app.scraper import (runner, runner_sec, runner_sec_filings, sec_client, sec_edgar, sec_insiders,
-                         sec_lookup)
+from app.scraper import runner_sec, runner_sec_filings, sec_client, sec_edgar, sec_insiders, sec_lookup, sources
 
 APPLE, BNY = "0000320193", "0001390777"
 
@@ -132,7 +131,7 @@ def test_the_runner_shares_it_between_the_scrape_and_its_writer(edgar):
         return {"status": "ok"}
     with patch.object(settings, "SCRAPER_ENABLED", True), \
          patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
-         patch.object(runner, "get_source_enabled", return_value=True), \
+         patch.object(sources, "get_source_enabled", return_value=True), \
          patch.object(runner_sec, "_scrape_sec_edgar", side_effect=scrape_and_write):
         fn = getattr(runner_sec.run_scrape_sec_edgar, "__wrapped__", runner_sec.run_scrape_sec_edgar)
         out = fn("Bank Of New York Mellon Corp")
@@ -222,7 +221,7 @@ def test_a_pass_that_fails_ends_its_block(edgar):
 
 
 def test_the_table_pass_opens_the_block_around_all_its_companies():
-    from app.scraper import sec_writer
+    from app.scraper import table_pass
     seen: list = []
 
     def read(eid, cik, **kw):
@@ -231,8 +230,8 @@ def test_the_table_pass_opens_the_block_around_all_its_companies():
     rows = [{"id": f"sec:{_cik(n)}", "cik": _cik(n), "name": f"Issuer {n}", "filing_type": "13G"} for n in (1, 2, 3)]
     with patch("app.db.arcadedb.run_sql", return_value=rows), \
          patch("app.scraper.graph_writer._ensure_source", return_value="src"), \
-         patch.object(sec_writer, "read_table_and_close", side_effect=read):
-        res = sec_writer.close_absent_from_tables()
+         patch.object(table_pass, "read_table_and_close", side_effect=read):
+        res = table_pass.close_absent_from_tables()
     assert res["read"] == 3 and len(seen) == 3
     assert seen[0] is not None and seen[0] is seen[1] is seen[2]       # one block for the whole run
     assert seen[0].keep == sec_client.FILER_RECORDS_KEPT

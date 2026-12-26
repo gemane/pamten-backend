@@ -10,7 +10,9 @@ import pytest
 from app.database import db
 from app.db.arcadedb import run_sql
 from app.merged_ids import resolve_current_id
-from app.routers.persons import deduplicate_high_confidence, merge_person_records, merge_persons
+from app.routers.persons import merge_persons
+from app.person_dedup import deduplicate_high_confidence
+from app.person_merge import merge_person_records
 from app.models.person import PersonMergeRequest
 
 pytestmark = pytest.mark.integration

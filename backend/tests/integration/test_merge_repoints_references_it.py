@@ -64,7 +64,7 @@ def test_an_entity_merge_moves_the_moderation_records_and_runs(it_db):
 
 
 def test_a_person_merge_moves_them_too(it_db):
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
 
     for pid in ("keep-1", "dup-1"):
         it_db.run_command(f"CREATE (:Person {{id:'{pid}', first_name:'Ada', last_name:'L', full_name:'Ada L'}})")

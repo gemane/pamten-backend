@@ -49,8 +49,8 @@ def namesakes(session, person: dict, guard) -> dict | None:
     """The other persons of this name and birth month: {"count", "entries":
     [{"id", "full_name", "birth_date", "companies"}]} — None when the person
     states no birth month (a name alone is shared by too many to list)."""
-    from app.routers.persons import (_PERSON_RETURN, _birth_parts, _name_key, _name_lookup_variants,
-                                     _person_row, births_compare)
+    from app.person_dedup import _PERSON_RETURN, _person_row
+    from app.person_names import _birth_parts, _name_key, _name_lookup_variants, births_compare
     birth = person.get("birth_date")
     if len(_birth_parts(birth)) < 2:
         return None

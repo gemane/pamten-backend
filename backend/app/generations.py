@@ -2,7 +2,7 @@
 and the British "Jnr" / "Snr".
 
 A father and son share a name and often a company; the mark is the one thing
-in the NAME that tells them apart. The duplicate scan (routers.persons) used
+in the NAME that tells them apart. The duplicate scan (app.person_dedup) used
 to see "Thomas Murphy" (aliases "…, Sr.") and "Thomas S. Murphy, Jr." as one
 person once the son's "Thomas Murphy" alias matched and Berkshire corroborated
 it, and the post-scrape auto-merge folded Berkshire's 2022 director into his

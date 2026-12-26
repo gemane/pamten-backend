@@ -235,33 +235,33 @@ def test_a_one_class_table_names_no_class():
 # ── the writer's rules ──────────────────────────────────────────────────────
 
 def test_a_block_several_rows_report_is_written_on_its_one_company():
-    from app.scraper.sec_writer import _shared_blocks
+    from app.scraper.proxy_statement import _shared_blocks
     rows = [r for r in _table("skydance_10ka_2026.html")["rows"] if (r["stake_pct"] or 0) >= 5]
     assert _shared_blocks(rows) == {"David Ellison"}           # Harbor Lights holds it
 
 
 def test_a_block_several_companies_share_is_written_on_none():
-    from app.scraper.sec_writer import _shared_blocks
+    from app.scraper.proxy_statement import _shared_blocks
     rows = [r for r in _table("molson_coors_def14a_2026.html")["rows"] if (r["stake_pct"] or 0) >= 5]
     assert _shared_blocks(rows) == {"Adolph Coors Company LLC", "Adolph Coors Jr. Trust",
                                     "Pentland Securities Inc.", "4280661 Canada Inc."}
 
 
 def test_equal_stakes_that_fit_in_the_class_are_two_holders():
-    from app.scraper.sec_writer import _shared_blocks
+    from app.scraper.proxy_statement import _shared_blocks
     rows = [{"name": "A Inc.", "names": ["A Inc."], "stake_pct": 30.0, "share_class": None},
             {"name": "B Inc.", "names": ["B Inc."], "stake_pct": 30.0, "share_class": None}]
     assert _shared_blocks(rows) == set()
 
 
 def test_a_registered_fund_is_recognised_by_what_it_files():
-    from app.scraper.sec_writer import is_registered_fund
+    from app.scraper.table_pass import is_registered_fund
     assert is_registered_fund({"filings": {"recent": {"form": ["DEF 14A", "N-CSR", "485BPOS"]}}})
     assert not is_registered_fund({"filings": {"recent": {"form": ["DEF 14A", "10-K", "8-K"]}}})
 
 
 def test_a_funds_table_writes_nothing():
-    from app.scraper.sec_writer import write_table_holders
+    from app.scraper.table_pass import write_table_holders
     with patch("app.db.arcadedb.run_sql") as sql:
         out = write_table_holders("fund", {"form": "DEF 14A", "date": "2025-09-09", "url": "u"},
                                   {"as_of": None, "rows": [{"name": "Individual Investor", "names": ["Individual Investor"],
@@ -325,7 +325,7 @@ def _submissions(*filings):
 
 def _since(submissions, feed=(), day="2026-08-21", own_account=()):
     from app.scraper import sec_13dg
-    from app.scraper.sec_writer import _statements_since
+    from app.scraper.table_pass import _statements_since
     with patch.object(sec_13dg, "_ownership_feed_entries", return_value=iter(feed)) as asked, \
          patch.object(sec_13dg, "_own_account_statements", return_value=set(own_account)) as index:
         out = _statements_since(MINIMED, day, submissions)
@@ -396,7 +396,7 @@ def test_no_submissions_means_the_feed():
     ("and affiliates", "", False),
 ])
 def test_an_exit_is_matched_to_a_row_by_the_whole_name(a, b, same):
-    from app.scraper.sec_writer import _same_holder
+    from app.scraper.table_pass import _same_holder
     assert _same_holder(a, b) is same
 
 
@@ -898,7 +898,7 @@ def test_a_sub_row_without_a_name_of_its_own_does_not_add_to_the_holder_above():
     (["Bradbury Family Trust"], None),                             # one shared word is not the holder
 ])
 def test_a_row_is_pinned_to_the_one_statement_holder_of_its_name(names, pinned):
-    from app.scraper.sec_writer import _pin_to_statement
+    from app.scraper.table_pass import _pin_to_statement
     holders: dict = {}
     _pin_to_statement({"name": names[0], "names": names},
                       {"sec:bradbury": ["Thomas L. Bradbury"], "sec:bennett": ["Gregory S. Bennett"]}, holders)
@@ -906,7 +906,7 @@ def test_a_row_is_pinned_to_the_one_statement_holder_of_its_name(names, pinned):
 
 
 def test_a_row_two_statement_holders_answer_to_is_not_pinned():
-    from app.scraper.sec_writer import _pin_to_statement
+    from app.scraper.table_pass import _pin_to_statement
     holders: dict = {}
     _pin_to_statement({"name": "Thomas L. Bradbury", "names": ["Thomas L. Bradbury"]},
                       {"sec:a": ["Thomas L. Bradbury"], "sec:b": ["THOMAS L BRADBURY"]}, holders)
@@ -928,7 +928,7 @@ def test_a_row_two_statement_holders_answer_to_is_not_pinned():
     ("Jones and Affiliates Capital LLC", "Jones and Affiliates Capital LLC"),   # only a tail goes
 ])
 def test_the_affiliates_tail_of_a_table_row(name, bare):
-    from app.scraper.sec_writer import _without_affiliates
+    from app.scraper.table_pass import _without_affiliates
     assert _without_affiliates(name) == bare
 
 
@@ -936,7 +936,7 @@ def test_a_row_and_affiliates_is_pinned_to_its_holders_statement():
     """Findings item 203: Workday's 2026 proxy lists 'BlackRock, Inc. and
     affiliates' (9 % of Class A, 3 % of the votes) beside BlackRock's 13G/A;
     the row reached no holding and its voting power was lost."""
-    from app.scraper.sec_writer import _pin_to_statement
+    from app.scraper.table_pass import _pin_to_statement
     holders: dict = {}
     _pin_to_statement({"name": "BlackRock, Inc. and affiliates", "names": ["BlackRock, Inc. and affiliates"]},
                       {"lei:blk": ["BlackRock, Inc."], "sec:vcm": ["VANGUARD CAPITAL MANAGEMENT LLC"]}, holders)
@@ -946,7 +946,7 @@ def test_a_row_and_affiliates_is_pinned_to_its_holders_statement():
 # ── A person's row under another spelling of the name (findings items 215, 220) ─
 
 def _pinned(row, people: dict, companies: dict | None = None):
-    from app.scraper.sec_writer import _pin_to_statement
+    from app.scraper.table_pass import _pin_to_statement
     holders: dict = {}
     _pin_to_statement({"name": row, "names": [row]}, {**people, **(companies or {})}, holders, set(people))
     return holders.get(row)

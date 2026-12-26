@@ -25,12 +25,14 @@ from app.scraper.edge_schema import OWNS_PROPS, edge_create_clause, owns_props
 from app.node_ids import key_on_learning, mint_node_id
 from app import addresses, same_person
 from app.searchable import asked_for, searchable
-from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, name_key, normalize_cik, normalize_entity_name,
+from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, legal_name_key, name_key, normalize_cik, normalize_entity_name,
                                 parse_full_name)
 import logging
 import re
 
 from app.config import settings
+from app.scraper.names import _merge_aliases
+from app.scraper.sources import register_is_the_source
 
 log = logging.getLogger(__name__)
 
@@ -113,7 +115,7 @@ def _stamp_scrape_freshness(target: dict) -> None:
     """Stamp on-demand freshness on the target entity: `last_scraped_at` (now),
     `on_demand_scraped=true`, and `scrape_depth` bumped to the deepest pass so far
     (max — so a shallow SEC pass never lowers a deeper Wikidata one). Best-effort."""
-    from app.db.arcadedb import run_command   # local import avoids an import cycle
+    from app.db.arcadedb import run_command
     now = datetime.now(timezone.utc).isoformat()
     try:
         run_command(
@@ -172,7 +174,7 @@ def join_written_persons() -> int:
     if not bucket or not settings.SCRAPER_AUTODEDUP_ENABLED:
         return 0
     try:
-        from app.routers.persons import deduplicate_high_confidence
+        from app.person_dedup import deduplicate_high_confidence
         done = deduplicate_high_confidence(apply=True, seed_ids=list(bucket))
     except Exception as exc:  # noqa: BLE001 - never fail a scrape on dedup; the end of it tries again
         log.error("Joining the persons written so far failed: %s", exc)
@@ -192,7 +194,7 @@ def _run_scoped_autodedup(touched_persons: list, touched_entities: list, joined_
     if not settings.SCRAPER_AUTODEDUP_ENABLED:
         return out
     try:
-        from app.routers.persons import deduplicate_high_confidence
+        from app.person_dedup import deduplicate_high_confidence
         dd = deduplicate_high_confidence(apply=True, seed_ids=touched_persons)
         out["deduplication"] = {"merged_count": dd["merged_count"] + joined_early, "review_count": dd["review_count"]}
     except Exception as exc:  # noqa: BLE001 - never fail a scrape on dedup
@@ -779,22 +781,6 @@ def _search_text(name: str, description: str | None, aliases: list[str] | None) 
     return searchable(name, description, *(aliases or []))
 
 
-def _merge_aliases(existing: list[str] | None, new: list[str] | None,
-                   current_name: str | None = None) -> list[str]:
-    """Union of `existing` + `new` aliases, order-preserving, deduped
-    case-insensitively, excluding the entity's current legal name."""
-    out: list[str] = []
-    seen: set[str] = set()
-    skip = (current_name or "").strip().lower()
-    for a in list(existing or []) + list(new or []):
-        a = (a or "").strip()
-        k = a.lower()
-        if a and k != skip and k not in seen:
-            seen.add(k)
-            out.append(a)
-    return out
-
-
 #: what EDGAR states of a filer's business address (app.addresses)
 _SEC_HQ = ("full", "city", "country", "street", "postcode")
 _SEC_HQ_FILL = addresses.fill_clause("e", addresses.HEADQUARTERS, _SEC_HQ)
@@ -888,7 +874,6 @@ def _has_legal_form(name: str) -> bool:
     """Whether a name states a legal form: its form-keeping key differs from
     its form-stripped one ("Flex Co., Ltd." does, "Apple Operations Europe"
     does not)."""
-    from app.scraper.sec_ex21 import legal_name_key
     stripped = re.sub(r"[^a-z0-9]", "", normalize_entity_name(name) or "")
     return bool(name) and legal_name_key(name) != stripped
 
@@ -900,7 +885,7 @@ def _form_disagrees(row_name: str, node: dict) -> bool:
     met FLEX LTD. — the Singapore electronics group, an EDGAR filer, whose
     node had no country yet and learned "China" from the row. A register id
     is the company, a name is not; and the form is part of the legal name
-    (`sec_ex21.legal_name_key`, the rule of items 58 and 62): when the row
+    (`mapper.legal_name_key`, the rule of items 58 and 62): when the row
     states a form and every name the node bears states one, and none agrees,
     the row is another company — a node of its own, as a namesake registered
     abroad gets one. Rows without a form ("Apple Operations Europe") keep
@@ -910,7 +895,6 @@ def _form_disagrees(row_name: str, node: dict) -> bool:
     names "Nederlandse Reassurantie Groep N.V.", GLEIF's record became
     "… B.V." on 2025-12-29 — a legal-form change of one entity, kept in the
     node's former names."""
-    from app.scraper.sec_ex21 import legal_name_key
     if not any(node.get(k) for k in ("sec_cik", "lei_id", "register_id", "companies_house_id")):
         return False
     if not _has_legal_form(row_name):
@@ -941,7 +925,7 @@ def _namesakes_by_other_name(name: str, name_norm: str, country: str | None) -> 
     """The nodes that bear ``name`` otherwise than as their `name` (findings
     item 62): a register's other current name, legal form kept — GLEIF's
     transliteration "Tencent Holdings Limited" of 騰訊控股有限公司, "APPLE KOREA
-    LIMITED" of 애플코리아 유한회사 (`sec_ex21.legal_name_key`) — and the node's
+    LIMITED" of 애플코리아 유한회사 (`mapper.legal_name_key`) — and the node's
     own name with its words in another order, three or more words besides the
     legal form — EDGAR's "PRICE T ROWE ASSOCIATES INC" for "T. Rowe Price
     Associates, Inc." (`sec_ex21._unordered_key`, the rule of findings item
@@ -957,7 +941,7 @@ def _namesakes_by_other_name(name: str, name_norm: str, country: str | None) -> 
     beside the register's node (7 + 1 on dev); the GLEIF→filer direction
     (`register_pointer._join_filer`) read the other names all along."""
     from app.db.arcadedb import run_sql
-    from app.scraper.sec_ex21 import _unordered_key, legal_name_key
+    from app.scraper.sec_ex21 import _unordered_key
     if not name_norm:
         return []
     key = legal_name_key(name)
@@ -1374,7 +1358,7 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
     filings read, whichever came first (`_keep_best_name`, findings item 238).
 
     ``party_id``: the member of a 13D group this is, whichever way an earlier
-    statement spelt the name (`runner_sec._parties_the_group_knows`, findings
+    statement spelt the name (`ownership_filings._parties_the_group_knows`, findings
     item 349). Taken where neither the number nor the name finds anybody, never
     against another number; and the name this statement gives is the newest.
     """
@@ -1498,28 +1482,3 @@ def _stamp_person_cik(session, person_id: str, sec_cik: str | None) -> str:
                 id=person_id, cik=normalize_cik(sec_cik), now=_now_iso())
     register_is_the_source(session, person_id)
     return key_on_learning(session, "Person", person_id) if sec_cik else person_id
-
-
-def register_is_the_source(session, person_id: str) -> None:
-    """A person a knowledge base wrote first is the register's once the
-    register's id is on them: `source_id` goes from Wikidata's to the SEC's
-    where the person carries an SEC CIK (findings item 279).
-
-    The field said who wrote FIRST, and that is the order of the scrapes: Elon
-    Musk was `sec-edgar` in one rebuild and `wikidata` in the next with no
-    line of his code paths changed, and of dev's 152 `sec:` persons with a
-    Wikidata item 51 read one way and 101 the other. A CIK is only ever
-    written from an SEC filing, so with one on the node the register has
-    written it, whoever came first — as an entity's register writes and
-    Wikidata points.
-
-    The NAME stays: a person with a Wikidata item shows the item's label on
-    every path ("Tim Cook", EDGAR's "Timothy D. Cook" an alias) — the person
-    dedup keeps the Wikidata node on purpose. Called where a person can gain
-    a CIK: the stamp of a name match or a seat holder's own Form 4, and the
-    merge of two records (`routers.persons.merge_person_records`). Another
-    register's person (Companies House) keeps its source."""
-    from app.scraper.sources import KNOWN_SOURCES
-    session.run("MATCH (p:Person {id: $id}) WHERE p.sec_cik IS NOT NULL AND p.source_id = $kb "
-                "SET p.source_id = $register",
-                id=person_id, kb=KNOWN_SOURCES["wikidata"]["id"], register=KNOWN_SOURCES["sec_edgar"]["id"])

@@ -5,9 +5,9 @@ the case that taught it. A box is ticked like the checklist's own — with a com
 a file to point at.
 
 - [Before writing a parser](#before-writing-a-parser) — 6
-- [Measuring a rule](#measuring-a-rule) — 8
+- [Measuring a rule](#measuring-a-rule) — 9
 - [Guards and replays](#guards-and-replays) — 3
-- [Changing existing code](#changing-existing-code) — 5
+- [Changing existing code](#changing-existing-code) — 11
 
 ## Before writing a parser
 
@@ -232,10 +232,25 @@ a file to point at.
       (104), `runner.get_source_enabled` (74), `runner.settings` (47), the write
       layer. Code moved to a new module with imports of its own would have kept
       passing its tests' *assertions* while running against whatever database the
-      environment names. So the moved pipelines reach those names through the runner
-      (`runner.db`), one patch still covers them all, and the test edits were
+      environment names. So the moved pipelines reached those names through the runner
+      (`runner.db`): one patch still covered them all, and the test edits were
       limited to the functions that moved. `sec_edgar.py`, split the same day, had
       no such names — there a caller reaches a function through its home module.
+
+- [ ] **A count says what a test replaces, not what its code meets: measure that.** The
+      detour through the runner made its parts import the module that imports them, and
+      with the SEC writer fourteen modules hung in one circle. Taking it apart (findings
+      item 408, 2026-12-26) had to move the replacements with the names, and a
+      replacement in the wrong place is silent: the test stays green and tests
+      something else. So a small pytest plugin noted, for every name a test replaces,
+      which functions called or read the replacement, before the change and after it. Of
+      the replacements on the runner 237, in 193 tests, were met by one of its parts;
+      each went to the module that defines the name, and the two runs were compared until
+      they agreed. The first comparison found eight tests the suite had passed: they
+      replaced the object `runner.db`, which the parts no longer read, and got as far as
+      the guard against real connections. `db` and `settings` are shared objects:
+      replace their attributes (`app.database.db.get_session`), never the object in one
+      module.
 
 - [ ] **A source that outgrows one file is split by what each part reads, and the
       move is proved to be only a move.** `sec_edgar.py` reached 5,100 lines and was
@@ -247,6 +262,29 @@ a file to point at.
       function through the module (`sec_client._get(...)`), because a test patches a
       function where it lives — an imported copy (`from sec_client import _get`)
       would keep calling the real one and the test would reach the network.
+
+- [ ] **A helper several modules need stands below all of them.** `mapper.py`, which 44
+      modules import, took one function from `sec_ex21.py` — inside a function, so
+      nothing complained. That line closed a circle: `mapper` reached 103 of 164
+      modules, and 67 imported each other, the readers, the writers and the API's
+      routers among them. Fifteen small functions stood where they were first needed (a
+      CUSIP's check digit in the securities bridge, the countries in the bulk importer,
+      a group's member keys in the writer). Moved to modules that import none of their
+      callers, they left circles of 24 and 14, and the seven readers that had to import
+      the writer, the securities bridge, the maintenance or the bulk importer for a
+      helper no longer do (findings item 402, 2026-12-26). The rest went the same day
+      (items 406–409): the 24 were 19 once the routers had given up the search, the
+      profile and the rules about persons; the 14 were the runner and the parts split off
+      it, which still took their constants from it; and what held the 19 together was
+      small again: a request header, the byte scan of one file, two helpers of the writer,
+      the catalogue's routes beside its table, a bulk pass that asks EDGAR for the codes
+      the module beside it only stores. An import inside a function hides a circle, it
+      does not break one, so the check that keeps them out counts it
+      (`tests/test_import_rule.py`, [how](../development.md#which-module-may-import-which)).
+      And look for the name in its new home first: `mapper`
+      had a `_LEADING_THE` of its own, for finished keys in lower case, where
+      `sec_ex21`'s took a name as typed — the later of two definitions wins, without a
+      word.
 
 - [ ] **The path a better one replaces is removed in the same change.** The first person
       dedup stayed reachable as an admin route for five months after the scan replaced it,

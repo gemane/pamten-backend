@@ -18,7 +18,7 @@ So there are two doors now, and both are here:
   Wikidata's item), or meets the entry its OWN source has already written under
   this name at this company (`own_entry`) — the same statement read again,
   another form of the same filer. Anybody else gets an entry of their own.
-- **The duplicate check** (`routers.persons.scan_duplicate_groups`, after every
+- **The duplicate check** (`person_dedup.scan_duplicate_groups`, after every
   scrape) joins two entries, with a line in the merge log and an undo. What it
   asks about the two is here: the companies and fellow parties they have in
   common (`Ties`), what says they are two people (`contradiction`,
@@ -355,7 +355,7 @@ def named_beside(session, name: str, company_id: str) -> list[dict]:
 
     The duplicate check counts such a tie (`Ties.all`). A writer does not: what
     it takes by a name is joined without a line in the log. A row of the
-    company's own ownership table may (`sec_writer._table_holder_node`) — it
+    company's own ownership table may (`table_pass._table_holder_node`) — it
     writes nobody it does not find, so the row of the holder of all of Tempus
     AI's Class B shares was lost."""
     beside = _people(session, company_id, "-[:MEMBER_OF]->(g:VotingGroup)<-[r:MEMBER_OF]-(p:Person)")
@@ -402,7 +402,7 @@ def peer_entry(session, ref: dict, source_id: str) -> dict | None:
     A snapshot is one list of people, each with the companies apart, so the
     name is looked for among this peer's own entries and nowhere else; two
     birth dates that differ are two people."""
-    from app.routers.persons import births_compare
+    from app.person_names import births_compare
     name = (ref.get("full_name") or ref.get("name") or "").strip()
     columns = ("id", "full_name", "sec_cik", "wikidata_id", "birth_date")
     brought = [{c: r.get(c) for c in columns} for r in session.run(

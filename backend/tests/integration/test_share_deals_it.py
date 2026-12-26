@@ -98,7 +98,7 @@ def test_an_issuer_edgar_does_not_answer_for_keeps_what_it_had(graph, monkeypatc
 
 
 def test_the_timeline_tells_the_rise_and_the_merger_beside_the_total(graph):
-    from app.routers.relationships import _stake_crossing_events
+    from app.timeline import _stake_crossing_events
     from app.scraper import sec_deals
     sec_deals.mark_all()
     (total,) = [e for e in _stake_crossing_events(SWKS) if e["kind"] == "share_total"]

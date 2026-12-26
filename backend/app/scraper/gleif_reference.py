@@ -339,7 +339,7 @@ def _register_names() -> dict:
 
 @functools.lru_cache(maxsize=None)
 def _country_words(iso2: str) -> frozenset:
-    from app.scraper.bulk_import import _ISO2_COUNTRY
+    from app.scraper.countries import _ISO2_COUNTRY
     words = set(_name_tokens(_ISO2_COUNTRY.get(iso2, ""))) | {iso2.lower()}
     words |= {_singular(w) for w in _DEMONYMS.get(iso2, ())}
     return frozenset(words)

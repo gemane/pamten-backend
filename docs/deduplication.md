@@ -2,7 +2,7 @@
 
 How Owlgraph finds and resolves duplicates. Three kinds, each with its own signals:
 
-- **Persons** — same person named differently across sources (`app/routers/persons.py`). Covered below.
+- **Persons** — same person named differently across sources (`app/person_dedup.py`). Covered below.
 - **Entities** — the same company as multiple nodes (`app/scraper/maintenance.py`). See [Entity deduplication](#entity-deduplication).
 - **OWNS edges** — the same ownership fact recorded twice. See [OWNS edge deduplication](#owns-edge-deduplication).
 
@@ -93,8 +93,10 @@ How Owlgraph finds and resolves duplicates. Three kinds, each with its own signa
 
 # Person deduplication
 
-Implementation lives in `app/routers/persons.py`; the UI is the Scraper tab's **Review
-duplicate persons** modal.
+The scan and the merge of the certain groups are `app/person_dedup.py`, what makes two names or
+two birth dates one is `app/person_names.py`, and every merge goes through `app/person_merge.py`.
+`app/routers/persons.py` holds the routes; the UI is the Scraper tab's **Review duplicate
+persons** modal.
 
 ## Why duplicates happen
 
@@ -291,7 +293,7 @@ What the code does:
   one company controls, the group is `medium` with the reason "their companies belong to
   one group — rule out a relative".
 - The test is `CompanySide.one_group`, one step up; control as
-  `routers.search.controls` defines it — GLEIF's parent, a subsidiary list, a majority;
+  `stake_views.controls` defines it — GLEIF's parent, a subsidiary list, a majority;
   never an investor's 13G stake; open edges only.
 - It is **never merged on it**, and it has no grade in `merge_quality` for that reason.
 
@@ -1509,7 +1511,7 @@ What the code does:
   "GmbH & Co." before them goes as a legal form too, and the dangling "&" with it:
   "Siemens Beteiligungen GmbH & Co. KG" keys `siemens beteiligungen`, "Henkel AG & Co.
   KGaA" `henkel`.
-- `sec_ex21._form_key` keeps legal forms on purpose (the filer test, #489) and is
+- `mapper._form_key` keeps legal forms on purpose (the filer test, #489) and is
   unchanged.
 
 What follows from it:
@@ -1743,7 +1745,7 @@ evidence or the reason.
 
 ### Step 1 — the same legal name, legal form kept
 
-`sec_ex21.legal_name_key`, #489's key: any of GLEIF's names (legal, other,
+`mapper.legal_name_key`, #489's key: any of GLEIF's names (legal, other,
 transliterated — Tencent's legal name is Chinese) against EDGAR's current name or the
 former name in force on the reference day `D`.
 

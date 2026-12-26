@@ -58,7 +58,7 @@ def test_run_scrape_hands_the_querys_node_to_the_searched_item(it_db):
     data = {"name": "Shentel", "instances": ["Q4830453"], "aliases": ITEM["aliases"], "description": "US telecom",
             "subsidiaries": [], "owners": [], "executives": []}
     with patch.object(runner.settings, "SCRAPER_ENABLED", True), \
-         patch("app.scraper.runner.get_source_enabled", return_value=True), \
+         patch("app.scraper.sources.get_source_enabled", return_value=True), \
          patch("app.scraper.runner.search_entity", return_value=[{"id": "Q23073960"}]), \
          patch("app.scraper.runner.pick_candidate", return_value="Q23073960"), \
          patch("app.scraper.runner.fetch_company_data", return_value=data), \

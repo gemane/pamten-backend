@@ -93,7 +93,7 @@ def test_the_list_read_after_both_statements_still_ends_it(it_db):
     _statement(NEW, DAVITA, "2025-04-25", 5.5831, since="2025-03-31")
     data = {"subsidiaries": [{"name": "BlackRock Finance, Inc.", "jurisdiction": "Delaware"}],
             "form": "10-K", "filing_date": "2026-02-25", "url": "https://www.sec.gov/blk-ex21_1.htm"}
-    with patch("app.routers.search.resolve_best_entity", return_value={"id": NEW, "name": "BlackRock, Inc.",
+    with patch("app.name_search.resolve_best_entity", return_value={"id": NEW, "name": "BlackRock, Inc.",
                                                                        "sec_cik": "0002012383"}), \
          patch("app.scraper.graph_writer._upsert_entity_by_name", return_value=OLD), \
          patch("app.scraper.sec_ex21.fetch_subsidiaries", return_value=data), \
@@ -124,7 +124,7 @@ def test_a_holdings_run_ends_it(it_db):
          patch("app.scraper.sec_filer.fetch_filer_country", return_value="US"), \
          patch("app.scraper.sec_filer.fetch_filer_headquarters", return_value=None), \
          patch("app.scraper.sec_filer.fetch_filer_website", return_value=None), \
-         patch("app.scraper.runner_sec._record_sec_industry"), \
+         patch("app.scraper.ownership_filings._record_sec_industry"), \
          patch("app.scraper.graph_writer._upsert_entity_by_name",
                side_effect=lambda **kw: NEW if kw.get("cik") == "0002012383" else DAVITA):
         runner_sec_filings.run_sec_holdings("0002012383")

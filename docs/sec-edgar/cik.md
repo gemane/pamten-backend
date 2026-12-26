@@ -343,7 +343,7 @@ item 58).
 
 **A former name has a time span, and lookups respect it** (2026-10-30). A name
 counts as the company's on a day only while it was in force (`former_names.ended`
-/ `ended_keys`): `search.resolve_best_entity` and `/search` rank a node whose
+/ `ended_keys`): `name_search.resolve_best_entity` and `/search` rank a node whose
 current name or alias is the query above one where only an **ended** name is
 (`_rank`'s first key: 0 in force, 1 ended, 2 no match), so a renamed company is
 still found by its old name when nobody bears it now ("Facebook" → Meta), but

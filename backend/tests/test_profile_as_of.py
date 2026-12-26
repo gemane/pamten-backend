@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.routers.search import _active_clause
+from app.db.edge_filters import _active_clause
 
 ENTITY = {"e": {"id": "e1", "name": "E", "type": "company"}}
 
@@ -40,7 +40,7 @@ def _dated_calls(fake_db):
 def no_sql():
     # the profile's claim lookups go through run_sql, outside the fake session —
     # a mocked suite must never reach a real server (the brute-force lockout)
-    with patch("app.routers.search.run_sql", return_value=[]), \
+    with patch("app.profile.run_sql", return_value=[]), \
          patch("app.claims.run_sql", return_value=[], create=True), \
          patch("app.db.arcadedb.run_sql", return_value=[]):
         yield

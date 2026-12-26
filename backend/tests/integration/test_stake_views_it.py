@@ -58,7 +58,7 @@ def test_a_one_class_company_votes_as_it_is_owned(it_db):
 def test_the_holders_own_pages_read_the_issuers_class_count(it_db):
     # Conifer's count could have been left out (a stale statement): the node still says
     # the issuer has two classes, and no voting number is made up on Conifer's page
-    from app.routers.relationships import subsidiary_tree_of
+    from app.subsidiary_tree import subsidiary_tree_of
     from app.routers.search import get_full_profile, get_person_profile
     _seed(it_db)
     it_db.run_command(f"MATCH (o {{id: 'e:conifer'}})-[r:OWNS]->(e:Entity {{id: '{SDH}'}}) SET r.company_percent = null")

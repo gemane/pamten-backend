@@ -4,17 +4,17 @@ resolved to Alibaba, whose graph the client drew around the group."""
 from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
-from app.routers import search
+from app import name_search
 
 
 def _resolve(q, rows):
     @contextmanager
     def session():
         yield MagicMock()
-    with patch.object(search, "_entity_candidate_rows", return_value=rows), \
-         patch.object(search.db, "get_session", session), \
-         patch.object(search, "load_suppressed_nodes", return_value=set()):
-        return search.resolve_best_entity(q)
+    with patch.object(name_search, "_entity_candidate_rows", return_value=rows), \
+         patch.object(name_search.db, "get_session", session), \
+         patch.object(name_search, "load_suppressed_nodes", return_value=set()):
+        return name_search.resolve_best_entity(q)
 
 
 GROUPS = [{"id": "cg", "name": "Capital Group Companies", "name_normalized": "capital group companies"},
@@ -78,10 +78,10 @@ def test_on_a_day_before_the_rename_the_old_name_is_in_force_again():
     @contextmanager
     def session():
         yield MagicMock()
-    with patch.object(search, "_entity_candidate_rows", return_value=[NEW_PARENT, OLD_FILER]), \
-         patch.object(search.db, "get_session", session), \
-         patch.object(search, "load_suppressed_nodes", return_value=set()):
-        assert search.resolve_best_entity("BlackRock", on="2020-01-01")["id"] == OLD_FILER["id"]
+    with patch.object(name_search, "_entity_candidate_rows", return_value=[NEW_PARENT, OLD_FILER]), \
+         patch.object(name_search.db, "get_session", session), \
+         patch.object(name_search, "load_suppressed_nodes", return_value=set()):
+        assert name_search.resolve_best_entity("BlackRock", on="2020-01-01")["id"] == OLD_FILER["id"]
 
 
 def test_a_name_that_ended_still_finds_the_company_when_no_one_bears_it_now():
@@ -89,7 +89,7 @@ def test_a_name_that_ended_still_finds_the_company_when_no_one_bears_it_now():
             "aliases": ["Facebook Inc"], "former_names": ["Facebook Inc|2021-10-27"]}
     other = {"id": "x", "name": "Facebook Fans Club", "name_normalized": "facebook fans club"}
     assert _resolve("Facebook", [other, meta])["id"] == "sec:0001326801"
-    assert search._rank(meta, "facebook", ["facebook"], 0, "facebook")[0] == 2   # ended: below an alias in force
+    assert name_search._rank(meta, "facebook", ["facebook"], 0, "facebook")[0] == 2   # ended: below an alias in force
 
 
 def test_a_gleif_previous_name_ranks_below_the_company_that_bears_it_now():
@@ -98,17 +98,17 @@ def test_a_gleif_previous_name_ranks_below_the_company_that_bears_it_now():
     parent = {"id": "lei:529900VBK42Y5HHRMD23", "name": "BlackRock, Inc.", "name_normalized": "blackrock",
               "gleif_former_names": ["BLACKROCK FUNDING, INC.|2024-09-30"]}
     funding = {"id": "x", "name": "BlackRock Funding, Inc.", "name_normalized": "blackrock funding"}
-    assert search._rank(parent, "blackrock funding", ["blackrock", "funding"], 0, "blackrock funding")[0] == 2
-    assert search._rank(funding, "blackrock funding", ["blackrock", "funding"], 1, "blackrock funding")[0] == 0
+    assert name_search._rank(parent, "blackrock funding", ["blackrock", "funding"], 0, "blackrock funding")[0] == 2
+    assert name_search._rank(funding, "blackrock funding", ["blackrock", "funding"], 1, "blackrock funding")[0] == 0
     # on a day it was still in force it is the company's name
-    assert search._rank(parent, "blackrock funding", ["blackrock", "funding"], 0, "blackrock funding",
+    assert name_search._rank(parent, "blackrock funding", ["blackrock", "funding"], 0, "blackrock funding",
                         "2024-01-01")[0] == 0
 
 
 def test_a_gleif_trading_name_is_a_name_in_force():
     node = {"id": "lei:X", "name": "Alphabet Holdings LLC", "name_normalized": "alphabet holdings",
             "gleif_trading_names": ["Google"]}
-    assert search._rank(node, "google", ["google"], 0, "google")[0] == 0
+    assert name_search._rank(node, "google", ["google"], 0, "google")[0] == 0
 
 
 # Findings item 54 (2026-11-05): Wikidata's one item for T. Rowe Price carries
@@ -146,12 +146,12 @@ SAB = {"id": "lei:5493000RIXURZEBFEV60", "name": "GRUPO BIMBO S A B DE C V",
 
 def test_the_register_s_node_of_the_name_comes_before_a_wikidata_only_twin():
     assert _resolve("Grupo Bimbo", [TWIN, UK, SAB])["id"] == SAB["id"]
-    assert [n["id"] for n in search._register_before_twin([TWIN, UK, SAB])] == [SAB["id"], TWIN["id"], UK["id"]]
+    assert [n["id"] for n in name_search._register_before_twin([TWIN, UK, SAB])] == [SAB["id"], TWIN["id"], UK["id"]]
 
 
 def test_the_name_is_compared_without_the_register_s_legal_form():
-    assert search._base_name_key(SAB) == search._base_name_key(TWIN) == "grupobimbo"
-    assert search._base_name_key(UK) != "grupobimbo"
+    assert name_search._base_name_key(SAB) == name_search._base_name_key(TWIN) == "grupobimbo"
+    assert name_search._base_name_key(UK) != "grupobimbo"
 
 
 def test_a_twin_without_a_register_namesake_stays_where_it_ranks():
@@ -163,13 +163,13 @@ def test_a_twin_without_a_register_namesake_stays_where_it_ranks():
 
 def test_a_wikidata_node_with_a_register_id_is_no_twin():
     keyed = {**TWIN, "id": "wd:Q775031", "lei_id": "5493000RIXURZEBFEV60"}
-    assert search._register_before_twin([keyed, UK, SAB])[0] is keyed
+    assert name_search._register_before_twin([keyed, UK, SAB])[0] is keyed
 
 
 # ── A group before its own subsidiary (findings item 76, the user's option (a)) ──
 
 def _resolve_owned(q, rows, owned):
-    with patch.object(search, "_owned_among", return_value=owned):
+    with patch.object(name_search, "_owned_among", return_value=owned):
         return _resolve(q, rows)
 
 
@@ -198,8 +198,8 @@ def test_a_group_takes_its_namesake_subsidiary_s_place():
 
 
 def test_the_query_s_legal_form_is_no_word_when_it_is_the_owner_s_own():
-    assert search._owner_words(INV, ["investor", "ab"]) == ["investor"]
-    assert search._owner_words(AMX, ["investor", "ab"]) == ["investor", "ab"]
+    assert name_search._owner_words(INV, ["investor", "ab"]) == ["investor"]
+    assert name_search._owner_words(AMX, ["investor", "ab"]) == ["investor", "ab"]
     assert _resolve_owned("Investor AB", [INV_SUB, INV], {INV_SUB["id"]: {INV["id"]}})["id"] == INV["id"]
 
 
@@ -227,14 +227,14 @@ def test_an_owner_that_does_not_match_never_moves():
     tesla = {"id": "t", "name": "Tesla, Inc.", "name_normalized": "tesla"}
     other = {"id": "o", "name": "Tesla Energy Operations", "name_normalized": "tesla energy operations"}
     vanguard = {"id": "v", "name": "Vanguard Group", "name_normalized": "vanguard group"}
-    with patch.object(search, "_owned_among", return_value={other["id"]: {vanguard["id"]}, tesla["id"]: {vanguard["id"]}}):
-        order = search._parent_before_subsidiary([other, tesla, vanguard], "tesla", ["tesla"], "tesla")
+    with patch.object(name_search, "_owned_among", return_value={other["id"]: {vanguard["id"]}, tesla["id"]: {vanguard["id"]}}):
+        order = name_search._parent_before_subsidiary([other, tesla, vanguard], "tesla", ["tesla"], "tesla")
     assert [n["id"] for n in order] == ["o", "t", "v"]
 
 
 def test_the_same_base_name_folds_accents_and_the_legal_form():
-    assert search._same_base_name(AMX, AMX_BV)
-    assert not search._same_base_name(INV, INV_SUB)
+    assert name_search._same_base_name(AMX, AMX_BV)
+    assert not name_search._same_base_name(INV, INV_SUB)
 
 
 # Findings item 104 (rebuild 2026-11-10): Tesla's joint 13G/A went to the GP

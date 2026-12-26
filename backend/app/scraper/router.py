@@ -599,7 +599,7 @@ def industry_backfill_run(
     if not settings.SCRAPER_SEC_EDGAR_ENABLED:
         raise HTTPException(status_code=403,
                             detail="SEC EDGAR scraper is disabled. Set SCRAPER_SEC_EDGAR_ENABLED=true in the environment to enable.")
-    from app.industry import backfill
+    from app.scraper.industry_fill import backfill
     res = backfill(limit=limit)
     # the per-company list is for the CLI's sample; the script needs the counts
     return {"status": "ok", **{k: v for k, v in res.items() if k != "sec_changes"},

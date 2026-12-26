@@ -11,12 +11,9 @@ in an envelope would break the clients that read them as arrays.
 """
 import pytest
 
-from app.routers.relationships import (
-    TRUNCATED_HEADER,
-    TREE_DEFAULT_LIMIT, TREE_MAX_LIMIT,
-    OWNERS_DEFAULT_LIMIT, OWNERS_MAX_LIMIT,
-    HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT,
-)
+from app.routers.relationships import (TRUNCATED_HEADER, TREE_DEFAULT_LIMIT, TREE_MAX_LIMIT,
+                                       OWNERS_DEFAULT_LIMIT, OWNERS_MAX_LIMIT)
+from app.timeline import HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT
 from app.routers.search import SEARCH_MAX_LIMIT
 
 
@@ -186,9 +183,8 @@ def test_search_rejects_out_of_range_limits(client, bad):
 import inspect  # noqa: E402
 
 from app.routers.search import search, SEARCH_DEFAULT_LIMIT  # noqa: E402
-from app.routers.relationships import (  # noqa: E402
-    owners_of, ownership_tree_of, ownership_history_of,
-)
+from app.routers.relationships import owners_of, ownership_tree_of
+from app.timeline import ownership_history_of
 
 
 @pytest.mark.parametrize("fn", [search, owners_of, ownership_tree_of, ownership_history_of])
@@ -240,7 +236,7 @@ def test_tree_tolerates_a_path_with_no_relationships(client, fake_db):
 
 # ── full-profile section limit ────────────────────────────────────────────────
 
-from app.routers.search import PROFILE_SECTION_MAX, PROFILE_SECTION_LIMIT  # noqa: E402
+from app.profile import PROFILE_SECTION_MAX, PROFILE_SECTION_LIMIT  # noqa: E402
 
 
 @pytest.mark.parametrize("bad", [0, PROFILE_SECTION_MAX + 1])

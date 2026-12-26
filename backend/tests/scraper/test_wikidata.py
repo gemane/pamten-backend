@@ -1052,11 +1052,11 @@ class TestActionApiErrorBody:
 
     @pytest.mark.usefixtures("fake_arcadedb")   # its helpers query past the mock (item 52)
     def test_a_scrape_fails_instead_of_reporting_no_results(self):
-        from app.scraper import runner
+        from app.scraper import runner, sources
         from app.scraper.wikidata import WikidataApiError
         with patch.object(runner.settings, "SCRAPER_ENABLED", True), \
              patch.object(runner.settings, "SCRAPER_WIKIDATA_ENABLED", True), \
-             patch.object(runner, "get_source_enabled", return_value=True), \
+             patch.object(sources, "get_source_enabled", return_value=True), \
              patch("httpx.get", side_effect=self._answer(self.ERROR)), patch("time.sleep"):
             with pytest.raises(WikidataApiError):
                 runner.run_scrape("Naspers")

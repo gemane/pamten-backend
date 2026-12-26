@@ -48,7 +48,7 @@ from app.merged_ids import canonical_id
 from app.scraper.owns_merge import ANSWER_FIELDS, combine_since, outranks
 from app.scraper.edge_schema import READ_FIELD, STALE_CLEAR
 from app.scraper.gleif_succession import _iter_lei_records, _pairs_from_record, _v
-from app.scraper.wikidata import USER_AGENT
+from app.scraper.user_agent import HEADERS
 
 log = logging.getLogger(__name__)
 
@@ -660,7 +660,6 @@ def import_rr_delta(filepath: str, source_id: str, credibility_score: int,
 
 # ── delta fetch (GLEIF golden-copy API) ───────────────────────────────────────
 
-_HEADERS = {"User-Agent": USER_AGENT}   # identify ourselves, as every other client here does
 _ATTEMPTS = 3
 
 
@@ -670,7 +669,7 @@ def _api_json(url: str, params: dict | None = None, timeout: float = 60) -> dict
     no identity, no retry) and be skipped until the next night."""
     for attempt in range(_ATTEMPTS):
         try:
-            r = httpx.get(url, params=params, headers=_HEADERS, timeout=timeout, follow_redirects=True)
+            r = httpx.get(url, params=params, headers=HEADERS, timeout=timeout, follow_redirects=True)
             r.raise_for_status()
             return r.json()
         except httpx.HTTPError as exc:
@@ -686,7 +685,7 @@ def _download(url: str, path: str, timeout: float = 300) -> None:
     downloads its archives."""
     for attempt in range(_ATTEMPTS):
         try:
-            with httpx.stream("GET", url, headers=_HEADERS, timeout=timeout, follow_redirects=True) as resp:
+            with httpx.stream("GET", url, headers=HEADERS, timeout=timeout, follow_redirects=True) as resp:
                 resp.raise_for_status()
                 with open(path, "wb") as fh:
                     for chunk in resp.iter_bytes(1 << 20):

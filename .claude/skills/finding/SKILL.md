@@ -116,7 +116,8 @@ the plan would reverse); otherwise build.
    red. Judge by pass/fail counts, never by a summary line; restore the file after each.
 6. Unit suite from `backend/`: `PYTHONDONTWRITEBYTECODE=1 <venv>/python -m pytest -p
    no:cacheprovider -q tests --ignore=tests/integration -n 2`; check the exit code and grep
-   `FAILED|Unhandled`. Ruff: `ruff check app --select E,F,W --ignore E501`.
+   `FAILED|Unhandled`. Ruff: `ruff check app --select E,F,W --ignore E501`; the import rule:
+   `lint-imports --no-cache` (`docs/development.md`, *Which module may import which*).
 7. Docs in the same change.
 8. Commit (message: what and why, "(findings item N)" in the title, the attribution
    trailer the session gives), push, `gh pr create --base develop`, then

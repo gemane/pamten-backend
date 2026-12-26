@@ -83,9 +83,10 @@ EXPECTED: dict[str, list] = {
          "credibility_score", "source_url", "source_date", "last_scraped_at",
          "value_usd"},
     ],
-    # federation.py MERGEs then SETs (no property-map CREATE) and persons.py
+    # federation.py MERGEs then SETs (no property-map CREATE) and person_merge.py
     # builds its clause from local lists — both checked by the schema-membership
     # test below via their SET/list keys rather than a CREATE map.
+    "app/person_merge.py": [],
     "app/routers/persons.py": [],
 }
 
@@ -214,5 +215,5 @@ def test_the_merge_helper_writes_the_whole_schema():
     text = (BACKEND / "app/scraper/maintenance.py").read_text()
     calls = re.findall(r'_carry_edge\("OWNS", (\w+)', text)
     assert calls and set(calls) == {"OWNS_PROPS"}
-    persons = (BACKEND / "app/routers/persons.py").read_text()
+    persons = (BACKEND / "app/person_merge.py").read_text()
     assert re.findall(r'_carry_edge\("OWNS", (\w+)', persons) == ["OWNS_PROPS"]

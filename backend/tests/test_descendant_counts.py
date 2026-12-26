@@ -1,7 +1,7 @@
 """`descendant_counts`: how many companies sit below each one in a walked tree.
 Pure arithmetic over the tree's nodes and edges — the walk itself is pinned
 against a real ArcadeDB in tests/integration/test_subsidiary_tree_it.py."""
-from app.routers.relationships import descendant_counts
+from app.subsidiary_tree import descendant_counts
 
 
 def _node(cid, parent, depth):

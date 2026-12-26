@@ -11,7 +11,7 @@ what the register said. It is kept verbatim, never blanked and never guessed.
 import pytest
 
 from app.scraper.companies_house_psc import _nationality
-from app.scraper.maintenance import nationality_to_iso2
+from app.scraper.countries import nationality_to_iso2
 
 
 class TestRecognisedValues:

@@ -171,7 +171,7 @@ class TestTheIssuerSide:
 
 
 class TestWhatTheStatementsSayAboutTheNodesCusip:
-    """`runner_sec.stated_cover_cusip` (findings item 178)."""
+    """`ownership_filings.stated_cover_cusip` (findings item 178)."""
 
     @pytest.mark.parametrize("current, own, elsewhere, want", [
         # Orion's node took Brandes' typo: Utah Medical's CUSIP, five holders there
@@ -201,5 +201,5 @@ class TestWhatTheStatementsSayAboutTheNodesCusip:
         (None, {}, {}, None),
     ])
     def test_the_node_keeps_its_cusip_unless_it_is_another_companys(self, current, own, elsewhere, want):
-        from app.scraper.runner_sec import stated_cover_cusip
+        from app.scraper.ownership_filings import stated_cover_cusip
         assert stated_cover_cusip(current, own, elsewhere) == want

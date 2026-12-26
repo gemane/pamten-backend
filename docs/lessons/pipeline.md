@@ -4,8 +4,8 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [Switches and entry points](#switches-and-entry-points) — 9
-- [Run log and freshness](#run-log-and-freshness) — 4
+- [Switches and entry points](#switches-and-entry-points) — 10
+- [Run log and freshness](#run-log-and-freshness) — 5
 - [Order of passes](#order-of-passes) — 11
 - [Finishing steps and commands](#finishing-steps-and-commands) — 5
 - [Re-runs](#re-runs) — 3
@@ -39,11 +39,27 @@ a file to point at.
       nowhere (findings item 42). Route an endpoint through a runner function that checks
       the flags (PermissionError → 403) and opens `record_run` with the company's `entity_id`.
 
+- [ ] **The API imports the scrapers, never the other way round.** Eight scraper modules
+      took a rule from a router, in seventeen lines, each inside a function: the company
+      a name means (`resolve_best_entity`), the merge of duplicate persons, the panel's
+      key of a share class. A change made for a page then changes what is written to the
+      graph, and whoever edits a router does not expect it. Import Linter refuses it in
+      CI since 2026-12-26 (findings item 403), detours included: with the eight left
+      out, 64 of the 77 scraper modules still reached a router, through
+      `app.person_evidence` or `app.same_person`. What a scraper and a page both need has a
+      module of its own since then, and the route calls it: `app/person_dedup.py`,
+      `app/name_search.py`, `app/profile.py`
+      ([how](../development.md#which-module-may-import-which)). **A rule made for
+      code that breaks it starts with a list of exceptions: take each entry out once and
+      see the check fail.** The count by hand had said twelve, and one of them no scraper
+      reached; the last was gone the same day (items 406, 407).
+
 - [ ] **`register()` validates against the catalogue** — the `KNOWN_SOURCES` entry must
       exist, the kind must match, and the settings flag must be real (Pydantic rejects
       unknown fields, so a test cannot monkeypatch a flag that was never declared). Patch
-      `get_source_enabled` at its canonical home (`app.scraper.scraper_registry`), not at
-      an importer's alias — a test patching the wrong module reaches the real database.
+      `get_source_enabled` where it is defined (`app.scraper.sources`): every caller asks it
+      there. Until 2026-12-26 the runner and the registry held copies of their own, and a
+      test that patched the wrong one reached the real database.
 
 - [ ] **Decide `kind` and `depth_aware`.** `instant` = query-driven, runs on a user's
       click; `bulk` = a whole dataset on a schedule. Only `depth_aware` sources re-run on

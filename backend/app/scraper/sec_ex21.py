@@ -33,7 +33,8 @@ from html.parser import HTMLParser
 
 from app import former_names
 from app.scraper.edge_schema import READ_LAYOUT, READ_PROSE, READ_TABLE
-from app.scraper.mapper import normalize_entity_name, strip_edgar_tag
+from app.scraper.mapper import (_ALIAS, _LEADING_THE_ANY_CASE, _form_key, _form_plain, _own_name, legal_name_key,
+                                normalize_entity_name, strip_edgar_tag)
 from app.scraper.sec_client import SUBMISSIONS_URL, _filer_record, _get, _get_text, _iso_date
 
 log = logging.getLogger(__name__)
@@ -549,11 +550,6 @@ def _section_header(row: list[str]) -> dict | None:
     return header if _NOISE.match(name_cell) else None
 
 
-# "Northwest Natural Gas Company (dba NW Natural)": the name is before it
-_ALIAS = re.compile(r"\s*\((?:dba|d/b/a|fka|f/k/a|formerly|aka|a/k/a)\b[^()]*\)", re.I)
-_LEADING_THE = re.compile(r"^\s*the\s+", re.I)
-
-
 def _same_company(a: str | None, b: str | None) -> bool:
     """Same filer under a different spelling: "Inter & Co, Inc." / "Inter&Co,
     Inc" / "NEWS CORPORATION" vs "News Corp". Legal forms and punctuation
@@ -573,40 +569,6 @@ def _compact(name: str) -> str:
     kept: "Vía Artika S. A." is "Vía Artika S.A.", "PureCycle Technologies
     LLC" is not "PureCycle Technologies, Inc."."""
     return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", strip_edgar_tag(name)).casefold())
-
-
-# One legal form, spelled either way.
-_FORM_SPELLING = ((r"\blimited\b", "ltd"), (r"\bcorporation\b", "corp"), (r"\bincorporated\b", "inc"),
-                  (r"\bcompany\b", "co"), (r"\bpublic limited company\b", "plc"))
-
-
-def _form_plain(name: str) -> str:
-    """The name casefolded, accents and EDGAR's state tag dropped, each legal
-    form in one spelling: "Ltd." is "Limited"."""
-    plain = unicodedata.normalize("NFKD", strip_edgar_tag(name)).casefold()
-    for long, short in sorted(_FORM_SPELLING, key=lambda p: -len(p[0])):
-        plain = re.sub(long, short, plain)
-    return plain
-
-
-def _form_key(name: str) -> str:
-    """``_compact`` with each legal form in one spelling: "Ltd." is "Limited"."""
-    return re.sub(r"[^a-z0-9]", "", _form_plain(name))
-
-
-def _own_name(name: str) -> str:
-    """A name without what is not the name: a leading "The", an alias in
-    brackets ("(dba NW Natural)")."""
-    return _LEADING_THE.sub("", _ALIAS.sub("", name or ""))
-
-
-def legal_name_key(name: str) -> str:
-    """One legal entity's name, however it is typeset: a leading "The", an
-    alias in brackets, EDGAR's state tag, punctuation, accents and case
-    dropped, the legal form kept and spelled one way — "The New York Times
-    Company" and "NEW YORK TIMES CO" agree, "PBF Energy Limited" and "PBF
-    Energy Inc." do not (`_is_filer`, `legal_identity`)."""
-    return _form_key(_own_name(name))
 
 
 def _unordered_key(name: str) -> tuple[str, ...]:
@@ -661,7 +623,7 @@ def _is_filer(name: str | None, registrant: str | list[str] | None) -> bool:
     key, words = legal_name_key(name), _unordered_key(name)
     return any(key == legal_name_key(n)
                or (words and words == _unordered_key(n))
-               or (bare and _same_company(_LEADING_THE.sub("", name), _LEADING_THE.sub("", n)))
+               or (bare and _same_company(_LEADING_THE_ANY_CASE.sub("", name), _LEADING_THE_ANY_CASE.sub("", n)))
                for n in _filer_names(registrant))
 
 
@@ -1671,7 +1633,7 @@ def jurisdiction_country(jurisdiction: str | None) -> str | None:
     bare US state names → US; country names via the shared nationality table.
     None means "store the text, skip the code" — never guess."""
     from app.scraper.gleif_reference import _US_STATE_NAMES
-    from app.scraper.maintenance import nationality_to_iso2
+    from app.scraper.countries import nationality_to_iso2
     cleaned = (jurisdiction or "").strip()
     # Curly apostrophes and a leading article are filer typography, not
     # meaning: "The People\u2019s Republic of China" is China.

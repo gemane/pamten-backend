@@ -63,7 +63,7 @@ OWNS_PROPS: tuple = (
     # The issuer's CUSIP as THIS statement's cover states it (13D/G). The
     # evidence behind the issuer node's `cusip`: one filer's cover can name
     # another company's security (findings item 178), so the node takes what
-    # its statements state together (`runner_sec.settle_cover_cusip`) and the
+    # its statements state together (`ownership_filings.settle_cover_cusip`) and the
     # securities bridge counts them when two registrants claim one security.
     "cover_cusip",
     # The other reporting persons of a joint 13G, as one JSON text
@@ -160,8 +160,8 @@ OWNS_PROPS: tuple = (
     # the table rows in between when the link runs through a row the graph
     # holds no owner for; `_model` the model that read it; `_source_url` the
     # filing. Set and cleared together (COUNTED_IN) by the table pass
-    # (`sec_writer.mark_counted_in`); the stake itself stays as filed, the sum
-    # leaves it out (`routers.search._looked_through`).
+    # (`table_pass.mark_counted_in`); the stake itself stays as filed, the sum
+    # leaves it out (`ownership_summary._looked_through`).
     # The same mark says that ANOTHER HOLDER'S OWN STATEMENT counts these
     # shares (a Form 3 row "By Spouse", a 13D's shared block — findings item
     # 170, app/scraper/statement_overlaps.py): `_read_from` tells the two

@@ -119,7 +119,7 @@ def cmd_gleif_rr_history(args):
     if args.download_only:
         return
     from app.scraper.graph_writer import _ensure_source
-    from app.scraper.runner import BODS_GLEIF_CREDIBILITY, GLEIF_SOURCE_NAME, GLEIF_SOURCE_URL
+    from app.scraper.sources import BODS_GLEIF_CREDIBILITY, GLEIF_SOURCE_NAME, GLEIF_SOURCE_URL
     source_id = _ensure_source(GLEIF_SOURCE_NAME, GLEIF_SOURCE_URL, BODS_GLEIF_CREDIBILITY)
     result = _run_guarded_import("gleif-rr-history",
         lambda: hist.apply_history(path, source_id, BODS_GLEIF_CREDIBILITY, dry_run=args.dry_run))
@@ -501,7 +501,7 @@ def cmd_dedupe_persons(args):
     instead (188 s for 1,480 on dev, the same groups). High-confidence groups
     merge; the rest are reported for review, as after a scrape."""
     _apply_direct_db_url(args)
-    from app.routers.persons import ScanTooLarge, deduplicate_high_confidence
+    from app.person_dedup import ScanTooLarge, deduplicate_high_confidence
     seeds = _hard_id_person_ids() if getattr(args, "scraped_only", False) else None
     dry = getattr(args, "dry_run", False)
     try:
@@ -542,7 +542,7 @@ def cmd_prove_persons(args):
         print("prove-persons reads EDGAR: set SCRAPER_ENABLED=true and "
               "SCRAPER_SEC_EDGAR_ENABLED=true to run it")
         sys.exit(1)
-    from app.routers.persons import ScanTooLarge
+    from app.person_dedup import ScanTooLarge
     from app.scraper.person_proof import join_proved_persons
     try:
         res = join_proved_persons(apply=not args.dry_run, max_pairs=args.limit,
@@ -928,7 +928,7 @@ def cmd_write_table_statements(args):
         print("write-table-statements reads EDGAR: set SCRAPER_ENABLED=true and "
               "SCRAPER_SEC_EDGAR_ENABLED=true to run it")
         sys.exit(1)
-    from app.scraper.sec_writer import write_table_statements
+    from app.scraper.table_pass import write_table_statements
     res = write_table_statements(limit=args.limit)
     for line in res["lines"]:
         print(f"  {line}")
@@ -999,7 +999,7 @@ def cmd_close_absent_from_table(args):
         print("close-absent-from-table reads EDGAR: set SCRAPER_ENABLED=true and "
               "SCRAPER_SEC_EDGAR_ENABLED=true to run it")
         sys.exit(1)
-    from app.scraper.sec_writer import close_absent_from_tables
+    from app.scraper.table_pass import close_absent_from_tables
     res = close_absent_from_tables(limit=args.limit)
     for line in res["lines"]:
         print(f"  {line}")
@@ -2390,7 +2390,7 @@ def _args_geocode(subparsers):
 def cmd_backfill_industry(args):
     """Give every company a sector its sources already know (app.industry):
     EDGAR's SIC code for SEC filers, the register's SIC codes for UK companies."""
-    from app.industry import backfill
+    from app.scraper.industry_fill import backfill
     res = backfill(limit=args.limit)
     for c in res["sec_changes"][:20]:
         print(f"  {c['name'][:40]:42} SIC {c['code']}  → NACE {c['nace'] or '—'}")

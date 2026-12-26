@@ -152,9 +152,9 @@ def test_which_pairs_a_filing_may_settle(group, asked):
 
 
 def test_the_checks_own_words_are_what_this_reads():
-    """The reasons are the scan's (`routers.persons`); a reworded one would let a certain pair through."""
+    """The reasons are the scan's (`person_dedup`); a reworded one would let a certain pair through."""
     from pathlib import Path
-    scan = Path(pp.__file__).parents[1].joinpath("routers", "persons.py").read_text(encoding="utf-8")
+    scan = Path(pp.__file__).parents[1].joinpath("person_dedup.py").read_text(encoding="utf-8")
     near = Path(pp.__file__).parents[1] / "same_person.py"
     said = scan + (near.read_text(encoding="utf-8") if near.exists() else "")
     assert '"same name/alias (order/spelling/title)"' in scan

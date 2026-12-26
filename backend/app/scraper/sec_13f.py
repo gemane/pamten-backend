@@ -362,7 +362,7 @@ def _valid_cusip(raw: str | None) -> str | None:
     c = (raw or "").strip().upper()
     # ... and nine zeros stand for "no CUSIP" (findings item 227): a node that
     # knew them would be given every filer's placeholder rows
-    from app.scraper.gleif_isin import PLACEHOLDER_CUSIP
+    from app.scraper.cusip import PLACEHOLDER_CUSIP
     return c if len(c) == 9 and c.isalnum() and c != PLACEHOLDER_CUSIP else None
 
 

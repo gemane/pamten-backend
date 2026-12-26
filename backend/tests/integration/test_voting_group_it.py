@@ -29,7 +29,7 @@ def graph(it_db):
 
 
 def _roster(*parties):
-    from app.scraper.sec_writer import _member_key
+    from app.scraper.group_members import _member_key
     return [_member_key(n, c) for n, c in parties]
 
 
@@ -370,14 +370,14 @@ class TestTheWholeScrapeWritesTheGroup:
 
     def _scrape(self, graph, filing):
         from unittest.mock import patch
-        from app.scraper import runner, runner_sec, sec_edgar, sec_filer
+        from app.scraper import runner, runner_sec, sec_edgar, sec_filer, sources
         payload = {"name": "Anheuser-Busch InBev", "cik": "0001668717",
                    "ownership_filings": [filing], "executives": [], "holdings": [],
                    "former_names": [], "lei": None}
         with patch.object(sec_edgar, "scrape_company", return_value=payload), \
              patch.object(sec_filer, "fetch_filer_country", return_value=None), \
              patch.object(sec_filer, "fetch_filer_headquarters", return_value=None), \
-             patch.object(runner, "get_source_enabled", return_value=True), \
+             patch.object(sources, "get_source_enabled", return_value=True), \
              patch.object(runner.settings, "SCRAPER_ENABLED", True), \
              patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
              _no_registrant_unless_patched():
@@ -544,7 +544,8 @@ class TestTheWholeScrapeWritesTheGroup:
 
     def test_the_class_of_a_group_is_that_of_its_newest_statement(self, graph):
         """A group with an ended holding beside the open one."""
-        from app.scraper.sec_writer import _member_key, newer_group_of
+        from app.scraper.group_members import _member_key
+        from app.scraper.sec_writer import newer_group_of
         self._scrape(graph, {**self.JULY, "share_class": "Class A Common Stock"})
         [g] = graph.run_command("MATCH (g:VotingGroup)-[:OWNS]->(e:Entity) RETURN g.id AS id, e.id AS eid")
         graph.run_command("MATCH (g:VotingGroup {id: $g}), (e:Entity {id: $e}) CREATE (g)-[:OWNS {source_id: 'old', "
@@ -925,14 +926,14 @@ class TestTheWholeScrapeWritesTheGroup:
                         "source_date": "2026-02-01",
                         "source_url": "https://sec.gov/f4-index.htm"}
         from unittest.mock import patch
-        from app.scraper import runner, runner_sec, sec_edgar, sec_filer
+        from app.scraper import runner, runner_sec, sec_edgar, sec_filer, sources
         payload = {"name": "Anheuser-Busch InBev", "cik": "0001668717",
                    "ownership_filings": [], "executives": [payload_exec],
                    "holdings": [], "former_names": [], "lei": None}
         with patch.object(sec_edgar, "scrape_company", return_value=payload), \
              patch.object(sec_filer, "fetch_filer_country", return_value=None), \
              patch.object(sec_filer, "fetch_filer_headquarters", return_value=None), \
-             patch.object(runner, "get_source_enabled", return_value=True), \
+             patch.object(sources, "get_source_enabled", return_value=True), \
              patch.object(runner.settings, "SCRAPER_ENABLED", True), \
              patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
             runner_sec.run_scrape_sec_edgar("Anheuser-Busch InBev")
@@ -953,7 +954,7 @@ class TestTheWholeScrapeWritesTheGroup:
                         "source_date": "2026-02-01",
                         "source_url": "https://sec.gov/f4-index.htm"}
         from unittest.mock import patch
-        from app.scraper import runner, runner_sec, sec_edgar, sec_filer
+        from app.scraper import runner, runner_sec, sec_edgar, sec_filer, sources
         payload = {"name": "Anheuser-Busch InBev", "cik": "0001668717",
                    "ownership_filings": [], "executives": [payload_exec],
                    "holdings": [], "former_names": [], "lei": None,
@@ -961,7 +962,7 @@ class TestTheWholeScrapeWritesTheGroup:
         with patch.object(sec_edgar, "scrape_company", return_value=payload), \
              patch.object(sec_filer, "fetch_filer_country", return_value=None), \
              patch.object(sec_filer, "fetch_filer_headquarters", return_value=None), \
-             patch.object(runner, "get_source_enabled", return_value=True), \
+             patch.object(sources, "get_source_enabled", return_value=True), \
              patch.object(runner.settings, "SCRAPER_ENABLED", True), \
              patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
             runner_sec.run_scrape_sec_edgar("Anheuser-Busch InBev")
@@ -998,7 +999,7 @@ class TestTheWholeScrapeWritesTheGroup:
                         "source_date": "2026-02-01",
                         "source_url": "https://sec.gov/f4-index.htm"}
         from unittest.mock import patch
-        from app.scraper import runner, runner_sec, sec_edgar, sec_filer
+        from app.scraper import runner, runner_sec, sec_edgar, sec_filer, sources
         payload = {"name": "Anheuser-Busch InBev", "cik": "0001668717",
                    "ownership_filings": [], "executives": [payload_exec],
                    "holdings": [], "former_names": [], "lei": None,
@@ -1006,7 +1007,7 @@ class TestTheWholeScrapeWritesTheGroup:
         with patch.object(sec_edgar, "scrape_company", return_value=payload), \
              patch.object(sec_filer, "fetch_filer_country", return_value=None), \
              patch.object(sec_filer, "fetch_filer_headquarters", return_value=None), \
-             patch.object(runner, "get_source_enabled", return_value=True), \
+             patch.object(sources, "get_source_enabled", return_value=True), \
              patch.object(runner.settings, "SCRAPER_ENABLED", True), \
              patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
             runner_sec.run_scrape_sec_edgar("Anheuser-Busch InBev")
@@ -1169,7 +1170,9 @@ class TestAGroupIsItsOwnVertexType:
     def test_the_profile_the_history_and_the_tree_open_a_group(self, graph):
         from app.routers.search import get_full_profile
         from app.routers.sources import get_sources_for_entity
-        from app.routers.relationships import ownership_history_of, ownership_tree_of, subsidiary_tree_of
+        from app.routers.relationships import ownership_tree_of
+        from app.subsidiary_tree import subsidiary_tree_of
+        from app.timeline import ownership_history_of
         gid = self._group(graph)
         prof = get_full_profile(gid)
         assert prof["entity"]["type"] == "voting_group" and prof["entity"]["id"] == gid

@@ -117,11 +117,16 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install ruff
-        run: pip install "$(grep -E '^ruff==' backend/requirements-dev.txt)"
+      - name: Install the linters
+        # the lock as constraints: they and what they bring along at the locked versions
+        run: pip install -c backend/requirements-dev.txt ruff import-linter
 
       - name: Run ruff
         run: ruff check backend/app --select E,F,W --ignore E501
+
+      - name: Check which module may import which
+        # backend/importlinter.toml; what to do about a failure: docs/development.md
+        run: cd backend && lint-imports --no-cache --no-logo
 
   audit:
     name: Dependency audit

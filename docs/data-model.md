@@ -284,7 +284,7 @@ How a rule behaves:
 - **`cusip`** — the 13F info-table join key, harvested from SEC schedules. A MATCHING
   aid, not a dedup id: one company has one CUSIP per share class. The first one read
   stays unless the statements show it to be another company's
-  (`runner_sec.stated_cover_cusip`). With `cusips[]` it is also what the securities
+  (`ownership_filings.stated_cover_cusip`). With `cusips[]` it is also what the securities
   bridge turns into a US ISIN to look up the issuer's LEI, docs/deduplication.md.
 - **`cusips[]`** — also gains a foreign issuer's ADS CUSIP from its depositary's Form
   F-6 filings, added beside the codes it holds (`app.scraper.sec_f6`, since 2026-11-07).
@@ -471,7 +471,7 @@ and edges dated after it excepted.
 - **`sec_no_filer_record_at`** — the day (ISO date) EDGAR had no filing list for the
   node's `sec_cik`: the submissions document answered 404, a co-reporting vehicle of a
   joint 13D/G that never filed itself (findings item 210, Alibaba ZT Investment
-  Limited). `industry.backfill` skips the node for `NO_FILER_RECORD_RECHECK_DAYS` (90),
+  Limited). `industry_fill.backfill` skips the node for `NO_FILER_RECORD_RECHECK_DAYS` (90),
   then asks again; cleared (null) once the CIK has a filing list. Only the industry fill
   sets and reads it.
 - **`scrape_incomplete_at`** — set by the freshness stamp of an on-demand scrape that
@@ -530,7 +530,7 @@ and edges dated after it excepted.
 - **`wikidata_id`**, **`sec_cik`**.
 - **`source_id`** — the source that wrote the person first, filled only where it is empty —
   with one exception (findings item 279): a person Wikidata wrote first is the SEC's
-  once an SEC CIK is on the node (`graph_writer.register_is_the_source`, at the stamp of
+  once an SEC CIK is on the node (`sources.register_is_the_source`, at the stamp of
   a CIK and at a merge). A CIK is only ever written from a filing, and "who came first"
   was the order of the scrapes: Elon Musk read `sec-edgar` in one rebuild and `wikidata`
   in the next, and of dev's 152 `sec:` persons with a Wikidata item 51 read one way and
@@ -932,7 +932,7 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
   | `gleif_inactive`, `gleif_dropped`, `ceased`, `withdrawn` | the source's own end |
   | `reported_by_parent` | the filer's parent reports the same company in a newer 13D/G of its own (`sec_writer.close_reported_by_parent`, findings item 34 — docs/sec_edgar_scraper.md) |
   | `class_ended` | the shares the 13D/G statement is about ceased to exist — a merger's Form 25-NSE under Rule 12d2-2(a), a takeover's Form 15 with at most two holders of record — then with `until_source_url` citing that form (`sec_writer.close_at_class_end`, findings item 99). Where the issuer is held on through its other classes, the holdings that name the ended one (findings item 351) |
-  | `not_in_issuer_table` | the issuer's newest proxy table (DEF 14A / 10-K/A) no longer names the holder among its 5 % holders — the date is the table's filing, an upper bound (`sec_writer.close_absent_from_table`, findings item 99) |
+  | `not_in_issuer_table` | the issuer's newest proxy table (DEF 14A / 10-K/A) no longer names the holder among its 5 % holders — the date is the table's filing, an upper bound (`table_pass.close_absent_from_table`, findings item 99) |
   | `passed_to_estate` | the holder died and their estate, filing under the number that was theirs, reports the shares since — the date is the one its first statement gives, then with `until_source_url` citing it (`sec_writer.close_passed_to_estate`, findings item 341) |
   | `dissolution` / `merged` / `split` | no source said so and either company's `dissolved_on` ended it (`app.dissolution`; the company's `end_kind` picks the word), then with `until_source_url` citing the record that stated the dissolution when the rule knows it |
 
@@ -951,7 +951,7 @@ completely, whether a footnote says it outright, the footnote's words, the table
 between, the language model that read it and the filing.
 
 Set and cleared as a unit by the table pass from answers checked against the filing,
-`sec_writer.mark_counted_in`. The stake stays as filed and the total leaves it out —
+`table_pass.mark_counted_in`. The stake stays as filed and the total leaves it out —
 docs/sec_edgar_scraper.md, *The table's footnotes*.
 
 #### What is derived, not stored
@@ -1371,7 +1371,7 @@ below 5 %" of United States Antimony on the day of a share issue, having filed n
 
 **The company's timeline tells the new total once** (`share_total`:
 `stake_history.share_totals`, one entry per day and class, however many holders it
-moved). The class is as the recalculation compares it (`sec_13dg._class_key`), so
+moved). The class is as the recalculation compares it (`share_class._class_key`), so
 "Common Stock" and "COMMON STOCK, par value $0.001 per share" are one entry, shown in
 the wording most holders use (findings item 216).
 
@@ -1443,7 +1443,7 @@ appended.
 | Scheme | What it is | Written by |
 |---|---|---|
 | `us-sic` | the SIC code EDGAR assigns every filer (`sic`/`sicDescription` in the submissions document) | whenever the SEC scrape upserts an entity with a CIK: the target, its 13D/G investors, a holdings scrape's filer and subjects |
-| `uk-sic` | Companies House's UK SIC 2007 codes, up to four per company with the first the principal activity, from the BasicCompanyData snapshot | `ch-company-data` stores the cells on the entity and ends by turning them into statements dated by the snapshot (`industry.sync_uk_sic`) |
+| `uk-sic` | Companies House's UK SIC 2007 codes, up to four per company with the first the principal activity, from the BasicCompanyData snapshot | `ch-company-data` stores the cells on the entity and ends by turning them into statements dated by the snapshot (`industry_fill.sync_uk_sic`) |
 
 `manage.py backfill-industry` (and `POST /scraper/backfill-industry`, which the scrape
 scripts call after their passes) fills both for companies the sources already know.
@@ -2574,8 +2574,9 @@ record.
 
 Companies House publishes **no delta files**: one full snapshot, overwritten every
 morning, and nothing else. So `manage.py ch-psc-update` computes the delta locally —
-digest today's snapshot, compare against the digest of the last one applied, and write
-only what moved (`app/scraper/ch_psc_incremental.py`).
+digest today's snapshot, compare against the digest of the last one applied
+(`app/scraper/ch_psc_digest.py`), and write only what moved
+(`app/scraper/ch_psc_incremental.py`).
 
 #### What the diff does to the graph
 

@@ -180,7 +180,7 @@ def test_the_registers_proceedings_land_as_dated_states_and_a_reimport_replaces_
     """Findings item 85(d): a liquidation in progress is a `gleif_events` entry
     and a timeline row ("in liquidation since …"), the company stays alive and
     undated; GLEIF's next word replaces the list."""
-    from app.routers.relationships import ownership_history_of
+    from app.timeline import ownership_history_of
     lei = "2138003BFF7ZPQZA6B02"
     counts = _load(tmp_path, "states", [
         _ended(lei, "DIAMOND TRANSMISSION CORPORATION LIMITED", "ACTIVE",

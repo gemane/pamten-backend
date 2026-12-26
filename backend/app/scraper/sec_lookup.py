@@ -843,7 +843,7 @@ def _former_name_filer(name: str, registrants: list[tuple[str, str | None]], dor
 def _exact_name_registrant(name: str) -> dict | None:
     """The registrant of exactly this name, whatever it files — the type-free
     pass of the name lookup, and the rule a proxy table's holder is found by
-    (`sec_writer._table_holder_node`): first among the names starting with the
+    (`table_pass._table_holder_node`): first among the names starting with the
     name as written, then among those starting with its base words.
 
     A registrant found through the bulk name list is taken when it files what

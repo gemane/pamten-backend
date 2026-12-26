@@ -6,7 +6,7 @@ import pytest
 from unittest.mock import patch
 
 from app.config import settings
-from app.scraper import runner, runner_sec_filings
+from app.scraper import graph_writer, runner_sec_filings, sources
 from app.scraper.sec_writer import _upsert_owns_sec
 
 pytestmark = pytest.mark.integration
@@ -110,8 +110,8 @@ def test_the_exhibit_21_row_keeps_the_answer_and_gains_the_date_and_price(it_db)
     it_db.run_command(
         "CREATE (:Entity {id: 'wiz', name: 'Wiz Inc', name_normalized: 'wiz', "
         "search_text: 'Wiz Inc', type: 'company'})")
-    sid = runner._ensure_source(runner.SEC_EDGAR_SOURCE_NAME, runner.SEC_EDGAR_SOURCE_URL,
-                                runner.SEC_EDGAR_CREDIBILITY)
+    sid = graph_writer._ensure_source(sources.SEC_EDGAR_SOURCE_NAME, sources.SEC_EDGAR_SOURCE_URL,
+                                      sources.SEC_EDGAR_CREDIBILITY)
 
     def exhibit_21():
         _upsert_owns_sec(owner_id="alphabet", owned_id="wiz", source_id=sid,

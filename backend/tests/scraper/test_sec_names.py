@@ -385,8 +385,8 @@ class TestTheCompanyLookupAsksTheListFirst:
     def test_the_table_holder_lookup_goes_through_it(self):
         import inspect
 
-        from app.scraper import sec_writer
-        source = inspect.getsource(sec_writer._table_holder_node)
+        from app.scraper import table_pass
+        source = inspect.getsource(table_pass._table_holder_node)
         assert "_exact_name_registrant(name)" in source and "_browse_index" not in source
 
 

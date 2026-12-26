@@ -5,11 +5,11 @@ from unittest.mock import patch
 
 import pytest
 
+from app.scraper import industry_fill
 from app import industry
-from app.industry import (
-    ch_company_url, nace_for, nace_tree, parse_uk_sic, principal, profile_for, record,
-    scheme_name, statement_key, statement_props, us_sic_from_submissions,
-)
+from app.industry import (nace_for, nace_tree, parse_uk_sic, principal, profile_for, record, scheme_name,
+                          statement_key, statement_props, us_sic_from_submissions)
+from app.scraper.industry_fill import ch_company_url
 
 
 class TestBundle:
@@ -220,7 +220,7 @@ class TestProfile:
 ])
 def test_a_cik_without_a_filing_list_rests_ninety_days(marked, rests):
     from datetime import date
-    assert industry.no_filer_record_rests(marked, date(2026, 12, 4)) is rests
+    assert industry_fill.no_filer_record_rests(marked, date(2026, 12, 4)) is rests
 
 
 def _http_error(status):

@@ -9,7 +9,8 @@ from app import media, node_forget
 from app.claims import record_claim
 from app.db.arcadedb import run_sql
 from app.routers.entities import delete_entity
-from app.routers.persons import delete_person, merge_person_records
+from app.routers.persons import delete_person
+from app.person_merge import merge_person_records
 
 pytestmark = pytest.mark.integration
 

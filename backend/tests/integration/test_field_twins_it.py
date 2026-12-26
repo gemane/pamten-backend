@@ -77,7 +77,8 @@ def test_the_person_merge_and_the_person_api_leave_an_unknown_list_absent(it_db)
     person when neither side had one (16 on dev after the 2026-10-25 scrape),
     the API's create and update wrote the model's default `[]`."""
     from app.models.person import PersonCreate
-    from app.routers.persons import create_person, merge_person_records, update_person
+    from app.routers.persons import create_person, update_person
+    from app.person_merge import merge_person_records
     it_db.run_command("CREATE (:Person {id:'keep', full_name:'Larry Page', description:''})")
     it_db.run_command("CREATE (:Person {id:'dup', full_name:'Page Lawrence', description:''})")
     merge_person_records("keep", "dup")

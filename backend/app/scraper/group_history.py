@@ -26,7 +26,8 @@ import logging
 import re
 
 from app.database import db
-from app.scraper import sec_13dg, sec_13dg_xml, sec_client, sec_writer
+from app.scraper import table_pass
+from app.scraper import group_members, sec_13dg, sec_13dg_xml, sec_client, sec_writer
 from app.share_class import of_another_class
 
 log = logging.getLogger(__name__)
@@ -111,7 +112,7 @@ def _same_family(statement: dict, rosters: list[list[str]]) -> bool:
     filer, who stands first: a scrape goes by the filer, and one family's two
     schedules may share nobody else."""
     roster = _roster(statement)
-    return any(sec_writer._rosters_match(roster, r) or (r and sec_writer._same_member(roster[0], r[0])) for r in rosters)
+    return any(sec_writer._rosters_match(roster, r) or (r and group_members._same_member(roster[0], r[0])) for r in rosters)
 
 
 def _not_taken_yet(statement: dict, groups: list[dict]) -> bool:
@@ -163,8 +164,8 @@ def _newest(row: dict) -> tuple[str, str]:
 
 
 def _roster(statement: dict) -> list[str]:
-    return [sec_writer._member_key(statement["investor_name"], statement.get("investor_cik")),
-            *(sec_writer._member_key(m["name"], m.get("cik")) for m in statement["group_members"])]
+    return [group_members._member_key(statement["investor_name"], statement.get("investor_cik")),
+            *(group_members._member_key(m["name"], m.get("cik")) for m in statement["group_members"])]
 
 
 def write_group_history(owned_id: str, name: str, cik: str, source_id: str,
@@ -184,7 +185,7 @@ def write_group_history(owned_id: str, name: str, cik: str, source_id: str,
     ones. Returns {"groups", "read", "written"} — the groups, the statements
     opened, those found to be an older one of a group —, "schedules", those of
     another class, and "lost"."""
-    from app.scraper.runner_sec import _write_ownership_filings, write_older_group_statement
+    from app.scraper.ownership_filings import _write_ownership_filings, write_older_group_statement
     groups = _groups_over(owned_id)
     out = {"groups": len(groups), "read": 0, "written": 0, "schedules": 0, "lost": 0}
     if not groups:
@@ -195,7 +196,7 @@ def write_group_history(owned_id: str, name: str, cik: str, source_id: str,
     since = STRUCTURED_SINCE if anew else str((node or {}).get("day") or STRUCTURED_SINCE)[:10]
     held, exits = {g["entry"]["accession"] for g in groups}, []
     with sec_client.collect_lost_requests() as lost:
-        entries = [e for e in sec_writer._statements_since(cik, since, submissions)
+        entries = [e for e in table_pass._statements_since(cik, since, submissions)
                    if sec_writer._is_control_filing(e["form_type"]) and sec_13dg_xml._is_structured(e["form_type"])]
         opened = [e for e in entries if e["accession"] not in held]
         statements = sec_13dg.read_group_statements(name, cik, opened, exits=exits)
@@ -233,7 +234,7 @@ def write_group_histories(limit: int | None = None, anew: bool = False) -> dict:
     and before the dedups, which fold the parties it writes. Returns
     {companies, groups, read, written, schedules, failed, lost, lines}."""
     from app.scraper.graph_writer import _ensure_source
-    from app.scraper.runner import SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL
+    from app.scraper.sources import SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL
     source_id = _ensure_source(SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL, SEC_EDGAR_CREDIBILITY)
     with db.get_session() as session:
         companies = sorted({(r["id"], r["cik"], r["name"]) for r in session.run(

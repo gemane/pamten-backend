@@ -53,7 +53,7 @@ def test_dated_former_names_are_stored_merged_and_become_rename_events(it_db):
     """The dated list round-trips through ArcadeDB, a second write unions (and
     dates) it, and the history endpoint reads it back as `renamed` events."""
     from app.scraper.graph_writer import _upsert_entity_by_name
-    from app.routers.relationships import ownership_history_of
+    from app.timeline import ownership_history_of
 
     it_db.run_command("CREATE (:Source {id: 'sec', name: 'SEC EDGAR', type: 'register'})")
     it_db.run_command(
@@ -83,7 +83,7 @@ def test_dated_former_names_are_stored_merged_and_become_rename_events(it_db):
 
 
 def test_a_company_without_former_names_has_no_rename_events(it_db):
-    from app.routers.relationships import ownership_history_of
+    from app.timeline import ownership_history_of
 
     it_db.run_command("CREATE (:Entity {id: 'plain', name: 'Plain Ltd', type: 'company'})")
     events, _ = ownership_history_of("plain")
@@ -92,7 +92,7 @@ def test_a_company_without_former_names_has_no_rename_events(it_db):
 
 def test_gleifs_dated_previous_name_is_a_rename_event_too(it_db):
     """Findings item 16a: the timeline reads both former-name properties."""
-    from app.routers.relationships import ownership_history_of
+    from app.timeline import ownership_history_of
 
     it_db.run_command(
         "CREATE (:Entity {id: 'lei:529900VBK42Y5HHRMD23', name: 'BlackRock, Inc.', type: 'company', "

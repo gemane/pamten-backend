@@ -21,7 +21,7 @@ CIK = "0001653482"
 def _flags():
     with patch.object(settings, "SCRAPER_ENABLED", True), \
          patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
-         patch("app.scraper.runner.get_source_enabled", return_value=True), \
+         patch("app.scraper.sources.get_source_enabled", return_value=True), \
          patch("app.scraper.sec_filer.fetch_filer_country", return_value="US"), \
          patch("app.scraper.sec_filer.fetch_filer_headquarters", return_value=None), \
          patch("app.scraper.sec_filer.fetch_filer_website", return_value=None), \

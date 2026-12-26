@@ -94,14 +94,14 @@ def loaded(it_db, tmp_path):
 
 def _apply(loaded, records, date_="2026-07-28", **kw):
     """Digest snapshot B, diff it against the baseline, apply it."""
-    from app.scraper import ch_psc_incremental as inc
+    from app.scraper import ch_psc_digest, ch_psc_incremental as inc
 
     snap = _snapshot(loaded["tmp"], records, date_, f"b-{date_}.zip")
     new_digest = str(loaded["tmp"] / f"new-{date_}.tsv.gz")
-    inc.write_digest(snap, new_digest)
-    diff = inc.diff_digests(loaded["digest"], new_digest)
+    ch_psc_digest.write_digest(snap, new_digest)
+    diff = ch_psc_digest.diff_digests(loaded["digest"], new_digest)
     counts = inc.apply_diff(snap, diff, SRC, CRED, until_date=date_, **kw)
-    inc.rotate_digest(new_digest, loaded["digest"])
+    ch_psc_digest.rotate_digest(new_digest, loaded["digest"])
     return diff, counts
 
 

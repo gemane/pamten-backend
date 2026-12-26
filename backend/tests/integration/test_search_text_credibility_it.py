@@ -4,7 +4,7 @@ Wikidata's label+description evicted "Space Exploration Technologies Corp."
 from search_text and the resolver returned News Corp)."""
 import pytest
 
-from app.scraper import runner
+from app.scraper import graph_writer, runner, sources
 
 pytestmark = pytest.mark.integration
 
@@ -28,8 +28,8 @@ def _wikidata_enrich(source_id):
 
 def test_a_losing_name_does_not_evict_the_legal_name_from_search(it_db):
     _gleif_company(it_db)
-    src = runner._ensure_source(runner.WIKIDATA_SOURCE_NAME,
-                                runner.WIKIDATA_SOURCE_URL, 60, "knowledge_base")
+    src = graph_writer._ensure_source(sources.WIKIDATA_SOURCE_NAME,
+                                      sources.WIKIDATA_SOURCE_URL, 60, "knowledge_base")
     eid = _wikidata_enrich(src)
     assert eid == "sx", "the LEI bridge attaches to the register node"
     row = it_db.run_sql("SELECT name, name_normalized, search_text FROM Entity "
@@ -47,8 +47,8 @@ def test_a_winning_name_still_takes_over_the_index(it_db):
         "CREATE (:Entity {id: 'lo', name: 'Oldname Ltd', name_normalized: 'oldname', "
         "search_text: 'Oldname Ltd', name_credibility: 40, "
         "wikidata_id: 'Q_LOW', type: 'company'})")
-    src = runner._ensure_source(runner.WIKIDATA_SOURCE_NAME,
-                                runner.WIKIDATA_SOURCE_URL, 60, "knowledge_base")
+    src = graph_writer._ensure_source(sources.WIKIDATA_SOURCE_NAME,
+                                      sources.WIKIDATA_SOURCE_URL, 60, "knowledge_base")
     runner._upsert_entity("Newname GmbH", None, None, None,
                           "Q_LOW", source_id=src, credibility_score=60)
     row = it_db.run_sql("SELECT name, name_normalized, search_text FROM Entity "

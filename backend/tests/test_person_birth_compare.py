@@ -2,7 +2,7 @@
 members who state one are held together by it (findings item 122)."""
 import pytest
 
-from app.routers.persons import birth_clusters, births_compare
+from app.person_names import birth_clusters, births_compare
 
 
 @pytest.mark.parametrize("a, b, expected", [

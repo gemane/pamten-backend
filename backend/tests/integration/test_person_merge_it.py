@@ -92,7 +92,7 @@ def test_merge_missing_person_404(it_db):
 # blocks, all in maintenance.py, and missed this one in the router.
 
 def test_a_person_merge_carries_every_owns_property(it_db):
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
     from app.scraper.edge_schema import OWNS_PROPS
 
     sample = {"stake_percent": 8.05, "voting_power_pct": 51.9, "bloc_percent": 52.3,
@@ -147,7 +147,7 @@ def test_a_person_merge_carries_every_owns_property(it_db):
 
 def test_a_person_merge_takes_the_claims_with_it(it_db):
     from app.claims import KIND_OWNS, claims_for, record_claim
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
 
     it_db.run_command("CREATE (:Person {id:'keep', full_name:'Larry Page', aliases: []})")
     it_db.run_command("CREATE (:Person {id:'dup', full_name:'Page Lawrence', aliases: []})")
@@ -167,7 +167,7 @@ def test_a_person_merge_takes_the_claims_with_it(it_db):
 def test_a_person_merge_keeps_voting_group_membership(it_db):
     """Membership is MEMBER_OF (2026-10-26) and carries `last_scraped_at`
     too — the merge recreates it from the schema's list, so it survives."""
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
 
     it_db.run_command("CREATE (:Person {id:'keep', full_name:'Jorge Paulo Lemann', aliases: []})")
     it_db.run_command("CREATE (:Person {id:'dup', full_name:'Lemann Jorge Paulo', aliases: []})")
@@ -189,7 +189,7 @@ def test_a_merge_keeps_the_13dg_over_a_newer_form_4(it_db):
     """Findings item 73 (rebuild 2026-11-07): Galperin's 13G/A sat on his sec:
     node, a Form 4 found for his Wikidata node landed there, and the merge
     folded the two edges by date — the Form 4 (0.0001 %) took MercadoLibre."""
-    from app.routers.persons import merge_person_records
+    from app.person_merge import merge_person_records
     it_db.run_command("CREATE (:Person {id:'wd:Q5996574', full_name:'Marcos Galperin', wikidata_id:'Q5996574'})")
     it_db.run_command("CREATE (:Person {id:'sec:0001409288', full_name:'Galperin Marcos', sec_cik:'0001409288'})")
     it_db.run_command("CREATE (:Entity {id:'meli', name:'MERCADOLIBRE INC', type:'company'})")

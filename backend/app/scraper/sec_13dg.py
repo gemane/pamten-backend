@@ -9,7 +9,6 @@ Source, rate limits and licence: see `sec_edgar`.
 """
 
 import copy
-import re
 import logging
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -17,11 +16,11 @@ import xml.etree.ElementTree as ET
 
 import httpx
 from app import co_filers, former_names, share_deals
-from app.share_class import same_security_words, without_par_value
+from app.share_class import _class_key, class_letter, names_a_class
 from app.scraper.edge_schema import PASSED_TO_ESTATE, READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix
 from app.scraper.names import without_titles
-from app.scraper import company_share, security_kind, sec_13d_group, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_last_report, sec_lookup, sec_names, sec_shares
+from app.scraper import security_kind, sec_13d_group, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_last_report, sec_lookup, sec_names, sec_shares
 
 log = logging.getLogger(__name__)
 
@@ -164,12 +163,11 @@ def _own_account_statements(company_cik: str) -> set[str]:
     327, 2026-12-21).
 
     One request to EDGAR's full-text index, its 100 newest statements with
-    the company as a party; which are about it is `sec_writer._hits_about`'s
+    the company as a party; which are about it is `sec_client._hits_about`'s
     to say (the subject's file number, item 166) — at the banks none of 750
     own-account hits was. Older ones than the page are not reached: a bank's
     page is its own statements about others. An index that does not answer
     leaves the feed as it was (the request is logged and counted as lost)."""
-    from app.scraper import sec_writer
     try:
         res = sec_client.search({"ciks": company_cik, "forms": _INDEX_FORMS, "from": 0})
     except httpx.HTTPError as exc:
@@ -177,7 +175,7 @@ def _own_account_statements(company_cik: str) -> set[str]:
                     "about it filed through its own account are not read", company_cik, exc)
         return set()
     hits = (res.get("hits") or {}).get("hits") or []
-    about = {(h.get("_source") or {}).get("adsh") for h in sec_writer._hits_about(hits, company_cik)}
+    about = {(h.get("_source") or {}).get("adsh") for h in sec_client._hits_about(hits, company_cik)}
     return {a for a in about if a and a.replace("-", "")[:10].zfill(10) == company_cik}
 
 
@@ -783,14 +781,14 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     ``entries``: read these filings instead of the feed — the same rows, newest
     first ({index_url, form_type, file_date, accession}); the whole-graph table
     pass gives the statements filed since an issuer's ownership table
-    (`sec_writer.write_statements_since`, findings item 116).
+    (`table_pass.write_statements_since`, findings item 116).
     ``exits``: a list that receives the reporting persons of every statement
     that reports no position — the caller that reads only the newest filings
     never reaches the older holding an exit closes, and must still know who
     left.
     ``exit_days``: the same, each with the statement's filing date, as
     (name, "YYYY-MM-DD") — for the ownership table step, which weighs an exit
-    by its age (`sec_writer.recent_exits`, findings item 159).
+    by its age (`table_pass.recent_exits`, findings item 159).
     ``left``: the same as `_Exit`s, to hand to the next call about the same
     issuer as ``left_before``: exits read elsewhere, newer than what this call
     reads. A statement whose filer one of them names ended that day
@@ -1062,41 +1060,6 @@ def read_group_statements(company_name: str, company_cik: str, entries: list[dic
     return out
 
 
-def _class_key(title: str | None) -> str:
-    """The share class a cover's title names, without the wording around it.
-
-    BRC's 2026 schedule on AB InBev covers "Ordinary Shares, without nominal
-    value and American Depositary Shares, each of which represents one (1)
-    Ordinary Share, without nominal value"; Altria's and Bevco's cover
-    "Ordinary Shares, without nominal value". Same shares: the depositary
-    receipts are only how some of them trade, and the counts are stated in
-    ordinary shares. A different class — "Class A Common Stock" beside
-    "Class B" — keeps a different key.
-
-    The par value is wording too, in either order (findings item 242): Weiss's
-    13G on Semler Scientific covers "Common Stock, $0.001 par value per share",
-    Citadel's "Common Stock, par value $0.001 per share", BlackRock's "Common
-    Stock". Read as two classes, Weiss's newer total never reached the other
-    two — on dev 373 keys stood for 236 classes.
-
-    So are the words for the shares themselves (findings item 324): "Common
-    Shares" is "Common Stock", "Ordinary Shares" the same in a foreign
-    issuer's words, and a lettered class is its letter — BlackRock covers
-    "Class A Stock" where every other holder writes "Class A Common Stock",
-    one writes "Class A Ordinary Shares", "Common Stock, Class B" or a bare
-    "Class A". On dev such a statement stood alone at 139 of 1,200 issuers:
-    it gave its total to nobody, took nobody's and bore no other holder out
-    (Amplitude: BlackRock's 7.6 % against the count of May where FMR's stood
-    against August's). What names another security stays in the key — a
-    second letter, "preferred", "series", "units", "depositary".
-    """
-    t = (title or "").lower()
-    t = re.split(r"\s+and\s+american\s+depositary", t)[0]
-    t = re.sub(r"\([^)]*\)", " ", t)
-    t = without_par_value(t)
-    # the words for the shares themselves: one rule with the panel's key (item 326)
-    return same_security_words(" ".join(re.sub(r"[^a-z0-9]+", " ", t).split()))
-
 #: A newer total this far from the old one is not the same shares any more —
 #: a split or a reverse split makes an old share count meaningless.
 _DENOMINATOR_DRIFT = 2.0
@@ -1348,7 +1311,7 @@ def _issuer_count_of(detail, title: str | None, lettered: bool, plain: list[dict
     (findings item 329; `sec_insiders.stake_for` has refused it since
     Constellation's Class 1): it is one more count a holder's total may agree
     with, like the others."""
-    letter = company_share.class_letter(title)
+    letter = class_letter(title)
     if detail is None or detail.foreign or detail.underlying or letter is None:
         return None                      # a 20-F counts shares where the holders may count receipts
     by = {k: v for k, v in (detail.by_class or {}).items() if v}
@@ -1661,7 +1624,7 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
             asked[day] = count_at(day)
         return asked[day]
 
-    lettered = any(company_share.names_a_class(f.get("share_class")) for f in filings)
+    lettered = any(names_a_class(f.get("share_class")) for f in filings)
     # A count the issuer's own contradicts by orders of magnitude (item 289)
     # says no total: the statement neither gives one nor takes one.
     for f in filings:

@@ -122,7 +122,7 @@ STRUCTURAL_FIELDS: tuple = (
 #:                    registration day (gleif_rr.REGISTRATION_DAY)
 #:   gleif_first_seen — the oldest archived GLEIF golden copy listing the
 #:                    relationship (the archive begins 2018-02-09)
-#: The as-of clauses (search._active_clause, relationships.subsidiary_tree_of)
+#: The as-of clauses (edge_filters._active_clause, subsidiary_tree.subsidiary_tree_of)
 #: and the client's asOf.startedAfter read this rule, never a single value.
 STATED_BASES = frozenset({"newly_listed"})
 

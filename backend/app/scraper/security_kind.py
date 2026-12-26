@@ -26,7 +26,7 @@ Unset means the company's own shares — ordinary shares, depositary shares, a
 SPAC's units — and everything the title does not let tell: a wrong mark takes
 a real holder out of the total, a missing one leaves the total as it was.
 Such a holding is shown with what it is a percentage of and is in no sum of
-the company's owners (`routers.search._ownership_summary`).
+the company's owners (`ownership_summary._ownership_summary`).
 """
 from __future__ import annotations
 

@@ -62,13 +62,12 @@ import httpx
 from functools import lru_cache
 
 from app.models.relationship import RoleType
+from app.scraper.user_agent import HEADERS
 
 log = logging.getLogger(__name__)
 
 WIKIDATA_API  = "https://www.wikidata.org/w/api.php"
 SPARQL_URL    = "https://query.wikidata.org/sparql"
-USER_AGENT    = "Owlgraph/1.0 (https://pamten-frontend.onrender.com)"
-HEADERS       = {"User-Agent": USER_AGENT}
 REQUEST_DELAY = 0.4   # polite spacing between Wikidata calls
 _MAX_RETRIES  = 4     # retries on a transient rate-limit / gateway error or a lost request
 _MAX_BACKOFF  = 30.0  # cap on the backoff wait (seconds)
@@ -285,7 +284,7 @@ def rank_by_name(candidates: list[dict], query: str) -> list[dict]:
     so "barclays" in the United Kingdom comes back with the Premier League first:
     it was the Barclays Premier League for years and the alias is still there.
     Ranking on the label puts the bank back on top. Same shape as `_rank` in
-    routers/search.py, for the same reason.
+    name_search.py, for the same reason.
 
     Names are compared folded — accents stripped, legal suffix dropped — so
     "Nestle" matches "Nestlé" exactly instead of losing to "Nestle Nido", and
