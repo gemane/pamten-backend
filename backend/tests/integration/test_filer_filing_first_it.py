@@ -48,10 +48,10 @@ def _gleif_node(it_db):
 
 
 def _write_filer_by_name():
-    from app.scraper import runner
+    from app.scraper import graph_writer, sources
     from app.scraper.graph_writer import _upsert_entity_by_name
-    source_id = runner._ensure_source(runner.SEC_EDGAR_SOURCE_NAME, runner.SEC_EDGAR_SOURCE_URL,
-                                      runner.SEC_EDGAR_CREDIBILITY)
+    source_id = graph_writer._ensure_source(sources.SEC_EDGAR_SOURCE_NAME, sources.SEC_EDGAR_SOURCE_URL,
+                                            sources.SEC_EDGAR_CREDIBILITY)
     return _upsert_entity_by_name(name="CAPITAL VENTURES INTERNATIONAL", entity_type="company", cik=CIK,
                                   source_id=source_id, register_name=True, country="KY")
 

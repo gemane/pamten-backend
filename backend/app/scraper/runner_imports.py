@@ -3,17 +3,18 @@ Scraper runner — the bulk imports and their deltas: GLEIF (LEI-CDF, relationsh
 records, successions, reporting exceptions, the daily update) and Companies
 House (PSC snapshot and update, company data).
 
-What this module needs of the runner — its own helpers, and the app-level names
-it imports (the database, the settings, the write layer) — it reaches through
-`runner` (`runner.db`, `runner._upsert_role`), not through imports of its own:
-a test that replaces one of them on the runner then covers every pipeline, as
-it did while this code was part of runner.py (until 2026-11-25).
+Another module's functions are called through it (`graph_writer._upsert_role`), so a
+test that replaces one where it is defined reaches this module too.
 """
+import logging
 import os
 import zipfile
 from contextlib import ExitStack
 
-from app.scraper import runner
+from app.config import settings
+from app.scraper import graph_writer, sources
+
+log = logging.getLogger(__name__)
 
 
 # ── BODS (GLEIF / UK PSC) helpers ─────────────────────────────────────────────
@@ -28,12 +29,24 @@ def _post_bods_import() -> dict:
     try:
         out["nominees"] = flag_nominee_entities()
     except Exception as exc:  # noqa: BLE001
-        runner.log.warning("post-import flag-nominees failed: %s", exc)
+        log.warning("post-import flag-nominees failed: %s", exc)
     try:
         out["edge_dedup"] = deduplicate_owns_edges()
     except Exception as exc:  # noqa: BLE001
-        runner.log.warning("post-import edge dedup failed: %s", exc)
+        log.warning("post-import edge dedup failed: %s", exc)
     return out
+
+
+def _duplicate_name_summary() -> dict:
+    """Same-company-different-identifier duplicates surfaced right after an
+    import (e.g. one company under two GLEIF LEIs). Best-effort — a failure here
+    must never fail the import."""
+    try:
+        from app.scraper.maintenance import count_duplicate_entity_names
+        return count_duplicate_entity_names()
+    except Exception as exc:  # noqa: BLE001 - observability, never fatal
+        log.warning("duplicate-name summary failed: %s", exc)
+        return {"error": str(exc)}
 
 
 # ── GLEIF public entry points (golden copy) ───────────────────────────────────
@@ -49,19 +62,19 @@ def run_import_ch_psc(local_file: str, limit: int | None = None,
     — the replacement for the frozen OpenOwnership UK PSC BODS export. Reuses the
     UK PSC source. Checks SCRAPER_ENABLED.
     """
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError(
             "Scraper is disabled. Set SCRAPER_ENABLED=true in the environment to enable."
         )
 
     from app.scraper.companies_house_psc import import_ch_psc
 
-    source_id = runner._ensure_source(runner.UK_PSC_SOURCE_NAME, runner.UK_PSC_SOURCE_URL, runner.BODS_UK_PSC_CREDIBILITY)
-    runner.log.info("CH PSC: importing from %s (limit=%s)", local_file, limit)
+    source_id = graph_writer._ensure_source(sources.UK_PSC_SOURCE_NAME, sources.UK_PSC_SOURCE_URL, sources.BODS_UK_PSC_CREDIBILITY)
+    log.info("CH PSC: importing from %s (limit=%s)", local_file, limit)
     counts = import_ch_psc(
         filepath=local_file,
         source_id=source_id,
-        credibility_score=runner.BODS_UK_PSC_CREDIBILITY,
+        credibility_score=sources.BODS_UK_PSC_CREDIBILITY,
         limit=limit,
         bulk_load=bulk_load,
         batch_size=batch_size,
@@ -86,7 +99,7 @@ def run_import_ch_psc(local_file: str, limit: int | None = None,
         entry = (snapshot_entry(zipfile.ZipFile(local_file))
                  if local_file.lower().endswith(".zip") else os.path.basename(local_file))
         write_last_snapshot(snapshot_date(entry), counts.get("digest_records", 0))
-    return {"status": "ok", "source": runner.UK_PSC_SOURCE_NAME, **counts,
+    return {"status": "ok", "source": sources.UK_PSC_SOURCE_NAME, **counts,
             **_post_bods_import()}
 
 
@@ -108,7 +121,7 @@ def run_ch_psc_update(local_file: str, digest: str | None = None,
     over several real snapshots; `--dry-run` and the churn guard exist to make those
     runs legible.
     """
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError(
             "Scraper is disabled. Set SCRAPER_ENABLED=true in the environment to enable.")
 
@@ -129,11 +142,11 @@ def run_ch_psc_update(local_file: str, digest: str | None = None,
     if rebuild_digest:
         # Escape hatch: re-establish the baseline digest without touching the graph.
         # Loud, because it silently forfeits whatever changed since the last one.
-        runner.log.warning("CH PSC: rebuilding the digest from %s — this FORFEITS any changes "
+        log.warning("CH PSC: rebuilding the digest from %s — this FORFEITS any changes "
                     "since the last applied snapshot", entry)
         counts = inc.write_digest(local_file, digest, limit=limit)
         inc.write_last_snapshot(snap_date, counts["records"])
-        return {"status": "ok", "source": runner.UK_PSC_SOURCE_NAME, "rebuilt": True, **counts}
+        return {"status": "ok", "source": sources.UK_PSC_SOURCE_NAME, "rebuilt": True, **counts}
 
     scope = inc.psc_load_scope()
     if scope is None:
@@ -145,7 +158,7 @@ def run_ch_psc_update(local_file: str, digest: str | None = None,
             f"No baseline digest at {digest} — it is written by `ch-psc --digest-out`, "
             "or rebuild one with `ch-psc-update --rebuild-digest` (which forfeits a day).")
 
-    source_id = runner._ensure_source(runner.UK_PSC_SOURCE_NAME, runner.UK_PSC_SOURCE_URL, runner.BODS_UK_PSC_CREDIBILITY)
+    source_id = graph_writer._ensure_source(sources.UK_PSC_SOURCE_NAME, sources.UK_PSC_SOURCE_URL, sources.BODS_UK_PSC_CREDIBILITY)
     with record_run("ch-psc-update", snap_date) as run:
         # A subset baseline holds part of the register, so refreshing it whole would
         # not update it — it would drag the rest of the UK in. Same policy as GLEIF.
@@ -161,12 +174,12 @@ def run_ch_psc_update(local_file: str, digest: str | None = None,
                 f"this code is v{inc.PROJECTION_VERSION} — every digest is invalidated by "
                 "that change. Rebuild with --rebuild-digest.")
         if last.get("snapshot_date") and snap_date <= last["snapshot_date"] and not force:
-            return {"status": "skipped", "source": runner.UK_PSC_SOURCE_NAME,
+            return {"status": "skipped", "source": sources.UK_PSC_SOURCE_NAME,
                     "reason": f"snapshot {snap_date} is not newer than the last applied "
                               f"{last['snapshot_date']}"}
 
         new_digest = inc.new_digest_tempfile(digest)
-        runner.log.info("CH PSC refresh: digesting %s", entry)
+        log.info("CH PSC refresh: digesting %s", entry)
         dcounts = inc.write_digest(local_file, new_digest, limit=limit)
         diff = inc.diff_digests(digest, new_digest)
         gap = inc.days_since(last.get("snapshot_date"))
@@ -180,9 +193,9 @@ def run_ch_psc_update(local_file: str, digest: str | None = None,
         if dry_run:
             os.unlink(new_digest)
             run["total"] = diff.total
-            return {"status": "dry-run", "source": runner.UK_PSC_SOURCE_NAME, **summary}
+            return {"status": "dry-run", "source": sources.UK_PSC_SOURCE_NAME, **summary}
 
-        applied = inc.apply_diff(local_file, diff, source_id, runner.BODS_UK_PSC_CREDIBILITY,
+        applied = inc.apply_diff(local_file, diff, source_id, sources.BODS_UK_PSC_CREDIBILITY,
                                  until_date=snap_date, only_existing=only_existing,
                                  batch_size=batch_size)
         # Only now: a crash before this leaves tomorrow's diff a superset of today's,
@@ -191,7 +204,7 @@ def run_ch_psc_update(local_file: str, digest: str | None = None,
         inc.write_last_snapshot(snap_date, dcounts["records"])
         run["total"] = diff.total
 
-    return {"status": "ok", "source": runner.UK_PSC_SOURCE_NAME, **summary, **applied}
+    return {"status": "ok", "source": sources.UK_PSC_SOURCE_NAME, **summary, **applied}
 
 
 def run_import_basic_company_data(local_file: str, limit: int | None = None,
@@ -205,17 +218,17 @@ def run_import_basic_company_data(local_file: str, limit: int | None = None,
     nodes/edges created), so no _post_bods_import housekeeping is needed. Gated on
     SCRAPER_ENABLED.
     """
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError(
             "Scraper is disabled. Set SCRAPER_ENABLED=true in the environment to enable."
         )
 
     from app.scraper.basic_company_data import import_basic_company_data
 
-    runner.log.info("CH BasicData: importing from %s (limit=%s)", local_file, limit)
+    log.info("CH BasicData: importing from %s (limit=%s)", local_file, limit)
     counts = import_basic_company_data(
         filepath=local_file,
-        credibility_score=runner.CH_REGISTER_CREDIBILITY,
+        credibility_score=sources.CH_REGISTER_CREDIBILITY,
         limit=limit,
         bulk_load=bulk_load,
         batch_size=batch_size,
@@ -235,24 +248,24 @@ def run_import_gleif_succession(local_file: str, limit: int | None = None,
     `only_leis` restricts to the successions touching the curated subset and
     `emit_leis_path` writes the endpoints it adds, for a naming pass (item 85b).
     """
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError(
             "Scraper is disabled. Set SCRAPER_ENABLED=true in the environment to enable."
         )
 
     from app.scraper.gleif_succession import import_lei_cdf_succession
 
-    source_id = runner._ensure_source(runner.GLEIF_SOURCE_NAME, runner.GLEIF_SOURCE_URL, runner.BODS_GLEIF_CREDIBILITY)
-    runner.log.info("GLEIF succession: importing from %s (limit=%s)", local_file, limit)
+    source_id = graph_writer._ensure_source(sources.GLEIF_SOURCE_NAME, sources.GLEIF_SOURCE_URL, sources.BODS_GLEIF_CREDIBILITY)
+    log.info("GLEIF succession: importing from %s (limit=%s)", local_file, limit)
     counts = import_lei_cdf_succession(
         filepath=local_file,
         source_id=source_id,
-        credibility_score=runner.BODS_GLEIF_CREDIBILITY,
+        credibility_score=sources.BODS_GLEIF_CREDIBILITY,
         limit=limit,
         only_leis=only_leis,
         emit_leis_path=emit_leis_path,
     )
-    return {"status": "ok", "source": runner.GLEIF_SOURCE_NAME, **counts}
+    return {"status": "ok", "source": sources.GLEIF_SOURCE_NAME, **counts}
 
 
 def run_import_gleif_lei_cdf(local_file: str, limit: int | None = None,
@@ -264,20 +277,20 @@ def run_import_gleif_lei_cdf(local_file: str, limit: int | None = None,
     the replacement for the frozen OpenOwnership GLEIF BODS entity data. Reuses
     the GLEIF source + flags. Checks SCRAPER_ENABLED.
     """
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError(
             "Scraper is disabled. Set SCRAPER_ENABLED=true in the environment to enable."
         )
 
     from app.scraper.gleif_lei_cdf import import_lei_cdf_entities
 
-    source_id = runner._ensure_source(runner.GLEIF_SOURCE_NAME, runner.GLEIF_SOURCE_URL, runner.BODS_GLEIF_CREDIBILITY)
-    runner.log.info("GLEIF LEI-CDF entities: importing from %s (limit=%s, jur=%s)",
+    source_id = graph_writer._ensure_source(sources.GLEIF_SOURCE_NAME, sources.GLEIF_SOURCE_URL, sources.BODS_GLEIF_CREDIBILITY)
+    log.info("GLEIF LEI-CDF entities: importing from %s (limit=%s, jur=%s)",
              local_file, limit, filter_jurisdiction)
     counts = import_lei_cdf_entities(
         filepath=local_file,
         source_id=source_id,
-        credibility_score=runner.BODS_GLEIF_CREDIBILITY,
+        credibility_score=sources.BODS_GLEIF_CREDIBILITY,
         limit=limit,
         filter_jurisdiction=filter_jurisdiction,
         bulk_load=bulk_load,
@@ -295,8 +308,8 @@ def run_import_gleif_lei_cdf(local_file: str, limit: int | None = None,
     # edge, whichever import brings the second: the test import loads the
     # families' companies after their relationships, and its RR pass labelled 0.
     from app.scraper.gleif_rr import mark_registration_day
-    return {"status": "ok", "source": runner.GLEIF_SOURCE_NAME, **counts,
-            "duplicate_names": runner._duplicate_name_summary(),
+    return {"status": "ok", "source": sources.GLEIF_SOURCE_NAME, **counts,
+            "duplicate_names": _duplicate_name_summary(),
             "registration_day": mark_registration_day()}
 
 
@@ -307,7 +320,7 @@ def run_import_gleif_repex(local_file: str, limit: int | None = None) -> dict:
     database already holds and creates none, so it is safe to run against a
     curated subset as well as a full load. Reuses the GLEIF source + flags.
     """
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError(
             "Scraper is disabled. Set SCRAPER_ENABLED=true in the environment to enable."
         )
@@ -317,10 +330,10 @@ def run_import_gleif_repex(local_file: str, limit: int | None = None) -> dict:
     # The source node is ensured for consistency with the other GLEIF imports, even
     # though an exception is a property on an existing entity rather than a new
     # node or edge — the provenance is the entity's, already stamped by LEI-CDF.
-    runner._ensure_source(runner.GLEIF_SOURCE_NAME, runner.GLEIF_SOURCE_URL, runner.BODS_GLEIF_CREDIBILITY)
-    runner.log.info("GLEIF repex: importing from %s (limit=%s)", local_file, limit)
+    graph_writer._ensure_source(sources.GLEIF_SOURCE_NAME, sources.GLEIF_SOURCE_URL, sources.BODS_GLEIF_CREDIBILITY)
+    log.info("GLEIF repex: importing from %s (limit=%s)", local_file, limit)
     counts = import_repex(filepath=local_file, limit=limit)
-    return {"status": "ok", "source": runner.GLEIF_SOURCE_NAME, **counts}
+    return {"status": "ok", "source": sources.GLEIF_SOURCE_NAME, **counts}
 
 
 def run_import_gleif_rr(local_file: str, limit: int | None = None,
@@ -334,7 +347,7 @@ def run_import_gleif_rr(local_file: str, limit: int | None = None,
     `only_leis` restricts to the corporate family of those seed LEIs (test subset);
     `emit_leis_path` writes the family's LEIs for a follow-up entity-naming pass.
     """
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError(
             "Scraper is disabled. Set SCRAPER_ENABLED=true in the environment to enable."
         )
@@ -342,12 +355,12 @@ def run_import_gleif_rr(local_file: str, limit: int | None = None,
     from app.scraper.gleif_rr import import_rr_cdf, mark_registration_day
     from app.scraper.maintenance import deduplicate_owns_edges
 
-    source_id = runner._ensure_source(runner.GLEIF_SOURCE_NAME, runner.GLEIF_SOURCE_URL, runner.BODS_GLEIF_CREDIBILITY)
-    runner.log.info("GLEIF RR-CDF: importing from %s (limit=%s)", local_file, limit)
+    source_id = graph_writer._ensure_source(sources.GLEIF_SOURCE_NAME, sources.GLEIF_SOURCE_URL, sources.BODS_GLEIF_CREDIBILITY)
+    log.info("GLEIF RR-CDF: importing from %s (limit=%s)", local_file, limit)
     counts = import_rr_cdf(
         filepath=local_file,
         source_id=source_id,
-        credibility_score=runner.BODS_GLEIF_CREDIBILITY,
+        credibility_score=sources.BODS_GLEIF_CREDIBILITY,
         limit=limit,
         only_leis=only_leis,
         emit_leis_path=emit_leis_path,
@@ -355,11 +368,11 @@ def run_import_gleif_rr(local_file: str, limit: int | None = None,
     # RR consolidation edges overlap the GLEIF parent edges from the BODS import,
     # so collapse the duplicates automatically (keeps the direct/indirect-flagged
     # edge) — no separate "remember to dedup" step.
-    runner.log.info("GLEIF RR-CDF: deduplicating overlapping OWNS edges")
+    log.info("GLEIF RR-CDF: deduplicating overlapping OWNS edges")
     dedup = deduplicate_owns_edges()
     # starts that are only the child's LEI registration day: "at least since"
     reg_day = mark_registration_day()
-    return {"status": "ok", "source": runner.GLEIF_SOURCE_NAME, **counts, "edge_dedup": dedup,
+    return {"status": "ok", "source": sources.GLEIF_SOURCE_NAME, **counts, "edge_dedup": dedup,
             "registration_day": reg_day}
 
 
@@ -382,7 +395,7 @@ def run_gleif_update(interval: str = "auto", lei_file: str | None = None,
     explicit `interval` (IntraDay/LastDay/LastWeek/LastMonth) to override, or
     pre-downloaded `lei_file`/`rr_file`/`repex_file` to skip the fetch.
     """
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError(
             "Scraper is disabled. Set SCRAPER_ENABLED=true in the environment to enable."
         )
@@ -406,7 +419,7 @@ def run_gleif_update(interval: str = "auto", lei_file: str | None = None,
     # intended "full-import.sh, then let the daily delta take over" bootstrap.
     ensure_indexes()
 
-    source_id = runner._ensure_source(runner.GLEIF_SOURCE_NAME, runner.GLEIF_SOURCE_URL, runner.BODS_GLEIF_CREDIBILITY)
+    source_id = graph_writer._ensure_source(sources.GLEIF_SOURCE_NAME, sources.GLEIF_SOURCE_URL, sources.BODS_GLEIF_CREDIBILITY)
     # ExitStack so the downloaded deltas (when we fetch any) are removed however
     # the run ends, without the happy path having to nest another `with`.
     with ExitStack() as stack, record_run("gleif-update", interval) as run:
@@ -427,11 +440,11 @@ def run_gleif_update(interval: str = "auto", lei_file: str | None = None,
         if only_existing:
             run["note"] = ("only-existing mode: refreshing the companies this database "
                            "already holds, ignoring records for the rest of the world")
-            runner.log.info("GLEIF update: %s", run["note"])
+            log.info("GLEIF update: %s", run["note"])
         current_publish = None
         if lei_file and rr_file:
             resolved = "local"
-            runner.log.info("GLEIF update: using local delta files")
+            log.info("GLEIF update: using local delta files")
         else:
             publish = fetch_publish_metadata()
             current_publish = publish.get("publish_date")
@@ -443,11 +456,11 @@ def run_gleif_update(interval: str = "auto", lei_file: str | None = None,
                         f"GLEIF delta can't cover the gap since last applied publish "
                         f"{last!r} (current {current_publish!r}) — too stale for a delta. "
                         "Run a full reload (full-import.sh).")
-                runner.log.info("GLEIF update: auto interval=%s (last applied publish=%s, current=%s)",
+                log.info("GLEIF update: auto interval=%s (last applied publish=%s, current=%s)",
                          resolved, last, current_publish)
             else:
                 resolved = interval
-                runner.log.info("GLEIF update: fetching %s deltas", resolved)
+                log.info("GLEIF update: fetching %s deltas", resolved)
             # Held open across the whole apply below: the files have to survive
             # until they are read, and be gone once they are. `download_deltas`
             # alone leaks its temp directory, which is what it had been doing here
@@ -456,11 +469,11 @@ def run_gleif_update(interval: str = "auto", lei_file: str | None = None,
             lei_file, rr_file = fetched["lei2"], fetched["rr"]
             repex_file = repex_file or fetched.get("repex")
 
-        runner.log.info("GLEIF update: applying LEI-CDF delta %s", lei_file)
-        lei = import_lei_cdf_delta(lei_file, source_id, runner.BODS_GLEIF_CREDIBILITY, limit=limit,
+        log.info("GLEIF update: applying LEI-CDF delta %s", lei_file)
+        lei = import_lei_cdf_delta(lei_file, source_id, sources.BODS_GLEIF_CREDIBILITY, limit=limit,
                                    only_existing=only_existing)
-        runner.log.info("GLEIF update: applying RR delta %s", rr_file)
-        rr = import_rr_delta(rr_file, source_id, runner.BODS_GLEIF_CREDIBILITY, limit=limit,
+        log.info("GLEIF update: applying RR delta %s", rr_file)
+        rr = import_rr_delta(rr_file, source_id, sources.BODS_GLEIF_CREDIBILITY, limit=limit,
                              only_existing=only_existing)
         # Reporting exceptions last, so a company that gained a real parent in this
         # same delta is written before the reason it once had none. The importer
@@ -468,7 +481,7 @@ def run_gleif_update(interval: str = "auto", lei_file: str | None = None,
         # a statement about a company we do not carry lands nowhere by construction.
         repex = {}
         if repex_file:
-            runner.log.info("GLEIF update: applying repex delta %s", repex_file)
+            log.info("GLEIF update: applying repex delta %s", repex_file)
             repex = import_repex(repex_file, limit=limit)
         run["total"] = lei["updated"] + rr["created"] + rr["closed"]
         # Advance the checkpoint only after a clean apply, and only when we fetched a
@@ -476,5 +489,5 @@ def run_gleif_update(interval: str = "auto", lei_file: str | None = None,
         if current_publish and not limit:
             write_last_publish(current_publish)
 
-    return {"status": "ok", "source": runner.GLEIF_SOURCE_NAME, "interval": resolved,
+    return {"status": "ok", "source": sources.GLEIF_SOURCE_NAME, "interval": resolved,
             "publish_date": current_publish, "lei_cdf": lei, "rr": rr, "repex": repex}

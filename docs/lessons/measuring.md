@@ -7,7 +7,7 @@ a file to point at.
 - [Before writing a parser](#before-writing-a-parser) — 6
 - [Measuring a rule](#measuring-a-rule) — 9
 - [Guards and replays](#guards-and-replays) — 3
-- [Changing existing code](#changing-existing-code) — 10
+- [Changing existing code](#changing-existing-code) — 11
 
 ## Before writing a parser
 
@@ -232,10 +232,25 @@ a file to point at.
       (104), `runner.get_source_enabled` (74), `runner.settings` (47), the write
       layer. Code moved to a new module with imports of its own would have kept
       passing its tests' *assertions* while running against whatever database the
-      environment names. So the moved pipelines reach those names through the runner
-      (`runner.db`), one patch still covers them all, and the test edits were
+      environment names. So the moved pipelines reached those names through the runner
+      (`runner.db`): one patch still covered them all, and the test edits were
       limited to the functions that moved. `sec_edgar.py`, split the same day, had
       no such names — there a caller reaches a function through its home module.
+
+- [ ] **A count says what a test replaces, not what its code meets: measure that.** The
+      detour through the runner made its parts import the module that imports them, and
+      with the SEC writer fourteen modules hung in one circle. Taking it apart (findings
+      item 408, 2026-12-26) had to move the replacements with the names, and a
+      replacement in the wrong place is silent: the test stays green and tests
+      something else. So a small pytest plugin noted, for every name a test replaces,
+      which functions called or read the replacement, before the change and after it. Of
+      the replacements on the runner 237, in 193 tests, were met by one of its parts;
+      each went to the module that defines the name, and the two runs were compared until
+      they agreed. The first comparison found eight tests the suite had passed: they
+      replaced the object `runner.db`, which the parts no longer read, and got as far as
+      the guard against real connections. `db` and `settings` are shared objects:
+      replace their attributes (`app.database.db.get_session`), never the object in one
+      module.
 
 - [ ] **A source that outgrows one file is split by what each part reads, and the
       move is proved to be only a move.** `sec_edgar.py` reached 5,100 lines and was

@@ -277,7 +277,7 @@ def _get(url: str, params: dict | None = None) -> dict:
 # its shards answered (`_shards`: 50 of 50), and a search that did not finish
 # still comes back 200, with the hits it had — or none. The callers read "no
 # hits" as "nothing filed": the index of an issuer's 13D/G filers
-# (`sec_writer._statement_filers`), a holder's statements about a merger's
+# (`table_pass._statement_filers`), a holder's statements about a merger's
 # target, the 13F searches, a company's name, an LEI in a filing.
 #
 # The rebuild of 2026-12-20 lost the statements filed before the ownership

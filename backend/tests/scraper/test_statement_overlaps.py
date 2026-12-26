@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from app.scraper import footnote_model, statement_overlaps as so
+from app.scraper import footnote_model, proxy_footnotes, statement_overlaps as so
 
 FORM3 = (Path(__file__).parent / "fixtures" / "form3_amx_hajj_2026.txt").read_text()
 BASE = "https://www.sec.gov/Archives/edgar/data/1129137"
@@ -333,7 +333,7 @@ class TestAskingAndWhatIsUsed:
 
     def test_the_task_and_the_budget_are_this_readers_own(self):
         assert footnote_model.worst_case("x" * 300, prompt=so.PROMPT) == (len(so.PROMPT) + 300) // 3 + footnote_model.MAX_TOKENS
-        assert footnote_model.worst_case("x" * 300) != footnote_model.worst_case("x" * 300, prompt=so.PROMPT)
+        assert so.PROMPT != proxy_footnotes.PROMPT
 
 
 def _answered(*relations, holders=AMX, model="claude-fable-5-2"):

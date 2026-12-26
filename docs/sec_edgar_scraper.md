@@ -45,6 +45,16 @@ other SEC readers (`sec_ex21.py`, `sec_roster.py`, `sec_formd.py`, `sec_f6.py`, 
 `sec_class_end.py`, `sec_acquisitions.py`, `sec_names.py`, `proxy_statement.py`)
 and the writer (`sec_writer.py`) were separate files before.
 
+These write what was read. Each imports only modules that stand below it here:
+
+| Module | What it writes |
+|---|---|
+| `runner_sec.py`, `runner_sec_filings.py` | One company's scrape and its seat holders; the SEC pipelines with a command of their own |
+| `group_history.py` | A 13D group's older statements and its former members |
+| `table_pass.py` | The issuer's own ownership table against the graph: the statements filed since, the holders it adds, those it no longer names, its votes |
+| `ownership_filings.py` | An issuer's 13D/G statements: the holder nodes, voting groups and joint filings, the holdings open or ended |
+| `sec_writer.py` | The single edge with its claim (a stake, a seat, a membership) and what ends it |
+
 What several of them need stands below them, in small modules that import no reader and
 no writer (findings item 402; `tests/test_base_modules.py` holds them there):
 

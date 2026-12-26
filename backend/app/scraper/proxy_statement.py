@@ -66,7 +66,6 @@ ARCHIVES_URL    = "https://www.sec.gov/Archives/edgar/data"
 log = logging.getLogger(__name__)
 
 
-
 # ── HTTP helpers ───────────────────────────────────────────────────────────────
 
 # Through the SEC scraper's one request helper (findings item 42). This module
@@ -853,7 +852,7 @@ def _holder_rows(table) -> list[dict] | None:
     # beside a preferred series) names the security on every row it writes
     several = len(securities - {None}) > 1
     # the classes the heading calls non-voting: the table owes nobody a list of
-    # their holders (`sec_writer.close_absent_from_table`)
+    # their holders (`table_pass.close_absent_from_table`)
     no_vote = sorted({cls for h in headers.values() if _NON_VOTING.search(h) for cls in [_share_class(h)] if cls})
     silent = {"no_vote": no_vote} if no_vote else {}
     # … and the one class that is left to vote: its percent is a percent of the votes
@@ -1233,7 +1232,7 @@ def read_holder_table(html: str) -> dict:
                               # entities": the stake is the group's, not X's own
                               "group": bool(_AFFILIATED_PREFIX.search(raw) or _GROUP_WORDS.search(raw)),
                               # every class percentage of the row, the stake being the largest
-                              # (`sec_writer._group_votes`)
+                              # (`table_pass._group_votes`)
                               "percents": [p for h, p in r["columns"] if not _VOTING.search(h)],
                               **holder_stake(r["columns"], r.get("several_classes", False), r.get("only_vote"))}
     return {"as_of": as_of, "rows": list(out.values()), "voting_class": voting_class}
@@ -1267,6 +1266,9 @@ def _shared_blocks(rows: list[dict]) -> set[str]:
 TABLE_FORMS = ("DEF 14A", "10-K/A")
 #: a table older than this says nothing about today's holders
 TABLE_MAX_AGE_DAYS = 550
+
+#: a table row below this states no 5 % holding: the directors' "*" rows
+TABLE_HOLDER_MIN_PCT = 5.0
 
 
 def table_filings(submissions: dict, today: date | None = None) -> list[dict]:

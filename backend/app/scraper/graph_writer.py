@@ -1372,7 +1372,7 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
     filings read, whichever came first (`_keep_best_name`, findings item 238).
 
     ``party_id``: the member of a 13D group this is, whichever way an earlier
-    statement spelt the name (`runner_sec._parties_the_group_knows`, findings
+    statement spelt the name (`ownership_filings._parties_the_group_knows`, findings
     item 349). Taken where neither the number nor the name finds anybody, never
     against another number; and the name this statement gives is the newest.
     """

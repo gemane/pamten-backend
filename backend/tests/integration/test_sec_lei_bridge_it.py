@@ -21,7 +21,7 @@ URL = "https://www.sec.gov/Archives/edgar/data/217410/000021741023000039/a991-di
 def _flags():
     with patch.object(settings, "SCRAPER_ENABLED", True), \
          patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
-         patch("app.scraper.runner.get_source_enabled", return_value=True):
+         patch("app.scraper.sources.get_source_enabled", return_value=True):
         yield
 
 

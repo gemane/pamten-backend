@@ -19,7 +19,7 @@ CIK = "0000024545"
 def _flags():
     with patch.object(settings, "SCRAPER_ENABLED", True), \
          patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
-         patch("app.scraper.runner.get_source_enabled", return_value=True):
+         patch("app.scraper.sources.get_source_enabled", return_value=True):
         yield
 
 

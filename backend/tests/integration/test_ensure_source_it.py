@@ -1,5 +1,5 @@
 """
-Real-ArcadeDB test for `runner._ensure_source` — the get-or-create Source helper
+Real-ArcadeDB test for `graph_writer._ensure_source` — the get-or-create Source helper
 that the refactor collapsed from five per-source functions into one parameterized
 one. It's mocked everywhere it's used, so this pins the actual behaviour.
 
@@ -11,7 +11,7 @@ pytestmark = pytest.mark.integration
 
 
 def test_ensure_source_get_or_create(it_db):
-    from app.scraper.runner import _ensure_source
+    from app.scraper.graph_writer import _ensure_source
 
     # First call creates the Source with the passed fields.
     sid = _ensure_source("Wikidata", "https://www.wikidata.org", 80, "knowledge_base")

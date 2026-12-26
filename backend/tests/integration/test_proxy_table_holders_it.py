@@ -22,7 +22,7 @@ LATER = {"form": "DEF 14A", "date": "2027-04-20", "url": "https://www.sec.gov/la
 def filer_index():
     """EDGAR's index of an issuer's 13D/G filers (`_statement_filers`, findings
     item 157): nobody has filed, unless a test says who."""
-    with patch("app.scraper.sec_writer._statement_filers", return_value=[]) as index:
+    with patch("app.scraper.table_pass._statement_filers", return_value=[]) as index:
         yield index
 
 
@@ -43,9 +43,9 @@ def _seed(it_db):
 
 def _write(table, filing=FILING, registrant=None, exited=None, holders=None):
     from app.scraper import sec_lookup
-    from app.scraper.sec_writer import write_table_holders
+    from app.scraper.table_pass import write_table_holders
     with patch.object(sec_lookup, "_browse_index", return_value=[registrant] if registrant else []), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         return write_table_holders(ISSUER, filing, table, SID, {"filings": {"recent": {"form": ["10-K", "10-K/A"]}}},
                                    exited=exited, holders=holders)
 
@@ -156,7 +156,7 @@ def test_with_the_bulk_name_list_a_holder_is_found_without_a_search(it_db, tmp_p
     dot, so the 5 % row was dropped at every run; the list holds AMGEN INC, and
     the filer's own record confirms the name it bears today."""
     from app.scraper import sec_client, sec_lookup, sec_names
-    from app.scraper.sec_writer import write_table_holders
+    from app.scraper.table_pass import write_table_holders
     _seed(it_db)
     raw = b"AMGEN INC:0000318154:\n" + b"".join(b"ZZ FILLER %04d INC:%010d:\n" % (i, i) for i in range(1100))
     index = sec_names.index_path(str(tmp_path), download=lambda: raw)
@@ -164,7 +164,7 @@ def test_with_the_bulk_name_list_a_holder_is_found_without_a_search(it_db, tmp_p
     with patch.object(sec_names, "index_path", return_value=index), \
          patch.object(sec_lookup, "_browse_index") as live, \
          patch.object(sec_client, "_submissions", return_value=record), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         out = write_table_holders(ISSUER, FILING, {"as_of": None, "rows": [_row("Amgen Inc.", 9.6, "Class A")]}, SID,
                                   {"filings": {"recent": {"form": ["10-K", "10-K/A"]}}})
     live.assert_not_called()
@@ -179,7 +179,7 @@ def test_a_holder_under_its_former_name_is_written_on_the_renamed_registrant(it_
     The list holds the old name, nobody carries it today, and the filer's own
     record says it bore it: the row lands on that registrant, by its CIK."""
     from app.scraper import sec_client, sec_lookup, sec_names
-    from app.scraper.sec_writer import write_table_holders
+    from app.scraper.table_pass import write_table_holders
     _seed(it_db)
     raw = b"AMGEN INC:0000318154:\n" + b"".join(b"ZZ FILLER %04d INC:%010d:\n" % (i, i) for i in range(1100))
     index = sec_names.index_path(str(tmp_path), download=lambda: raw)
@@ -188,7 +188,7 @@ def test_a_holder_under_its_former_name_is_written_on_the_renamed_registrant(it_
     with patch.object(sec_names, "index_path", return_value=index), \
          patch.object(sec_lookup, "_browse_index") as live, \
          patch.object(sec_client, "_submissions", return_value=record), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         out = write_table_holders(ISSUER, FILING, {"as_of": None, "rows": [_row("Amgen Inc.", 9.6, "Class A")]}, SID,
                                   {"filings": {"recent": {"form": ["10-K", "10-K/A"]}}})
     live.assert_not_called()
@@ -210,17 +210,17 @@ def test_over_a_form4_count_the_table_wins_and_the_form4_reader_yields(it_db):
 
 
 def test_a_newer_table_that_leaves_the_holder_out_ends_it(it_db):
-    from app.scraper.sec_writer import close_absent_from_table
+    from app.scraper.table_pass import close_absent_from_table
     _seed(it_db)
     _write({"as_of": "2026-02-20", "rows": [_row("Harbor Lights Entertainment, Inc.", 100.0, "Class A")]})
     rows = [{"name": "BlackRock, Inc.", "percents": [7.0]}]
-    with patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+    with patch("app.scraper.table_pass.statement_persons", return_value=[]):
         assert close_absent_from_table(ISSUER, LATER, rows) == 1
     e = _edges(it_db)[HARBOR]
     assert (str(e["until"])[:10], e["why"]) == ("2027-04-20", "not_in_issuer_table")
     # the table that wrote it does not end it
     _write({"as_of": "2026-02-20", "rows": [_row("BlackRock, Inc.", 7.0)]}, filing=LATER)
-    with patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+    with patch("app.scraper.table_pass.statement_persons", return_value=[]):
         assert close_absent_from_table(ISSUER, LATER, rows) == 0
 
 
@@ -257,10 +257,10 @@ def test_a_holder_found_by_its_cik_whose_statement_names_it_otherwise_is_covered
 
 def test_the_table_that_wrote_a_holding_never_ends_it(it_db):
     """The absence reader spells a row its own way; the same filing is no newer word."""
-    from app.scraper.sec_writer import close_absent_from_table
+    from app.scraper.table_pass import close_absent_from_table
     _seed(it_db)
     _write({"as_of": None, "rows": [_row("Harbor Lights Entertainment, Inc.", 100.0)]}, filing=LATER)
-    with patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+    with patch("app.scraper.table_pass.statement_persons", return_value=[]):
         assert close_absent_from_table(ISSUER, LATER, [{"name": "BlackRock, Inc.", "percents": [7.0]}]) == 0
     assert _edges(it_db)[HARBOR]["until"] is None
 
@@ -273,7 +273,7 @@ def test_a_row_under_five_percent_is_not_written(it_db):
 
 def _pass(table):
     """The whole-graph pass over the seeded issuer, its table given."""
-    from app.scraper.sec_writer import close_absent_from_tables
+    from app.scraper.table_pass import close_absent_from_tables
     subs = {"cik": "2041610", "filings": {"recent": {"form": ["10-K", "10-K/A"]}}}
     with patch("app.scraper.sec_client._submissions", return_value=subs), \
          patch("app.scraper.proxy_statement.latest_table_filing", return_value=FILING), \
@@ -282,7 +282,7 @@ def _pass(table):
          patch("app.scraper.proxy_statement.read_holder_rows",
                return_value=[{"name": r["name"], "percents": [r["stake_pct"]]} for r in table["rows"]]), \
          patch("app.scraper.proxy_statement.read_holder_table", return_value=table), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         return close_absent_from_tables()
 
 
@@ -347,7 +347,7 @@ def test_the_pass_writes_who_reported_since_the_table_and_not_who_left(it_db):
     is, and Cox's statement is written as a scrape of the issuer would."""
     from pathlib import Path
     from app.scraper import sec_13dg_xml, sec_client, sec_filer, sec_lookup
-    from app.scraper.sec_writer import read_table_and_close
+    from app.scraper.table_pass import read_table_and_close
     it_db.run_command(f"CREATE (:Source {{id: '{SID}', name: 'SEC EDGAR'}})")
     it_db.run_command("CREATE (:Entity {id: 'sec:0002057463', name: 'GCI Liberty Inc', type: 'company', "
                       f"name_normalized: 'gci liberty', sec_cik: '{GCI}'}})")
@@ -374,7 +374,7 @@ def test_the_pass_writes_who_reported_since_the_table_and_not_who_left(it_db):
          patch.object(sec_lookup, "_browse_index", return_value=[]), \
          patch("app.scraper.proxy_statement.read_holder_table", return_value=table), \
          patch("app.scraper.proxy_statement.read_holder_rows", return_value=[]), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         res = read_table_and_close("sec:0002057463", GCI, write=True, source_id=SID, statements_for="GCI Liberty Inc")
     edges = {r["n"]: (r["pct"], r["ft"]) for r in it_db.run_command(
         "MATCH (a)-[r:OWNS]->(b:Entity {id: 'sec:0002057463'}) WHERE r.until IS NULL "
@@ -402,12 +402,12 @@ def test_an_older_exit_found_through_the_index_does_not_stop_the_row(it_db, file
 
 def test_the_issuers_own_scrape_does_not_read_the_statements_again(it_db):
     from app.scraper import sec_client
-    from app.scraper.sec_writer import read_table_and_close
+    from app.scraper.table_pass import read_table_and_close
     _seed(it_db)
     subs = {"cik": "0002041610", "filings": {"recent": {"form": ["DEF 14A"], "filingDate": ["2026-03-12"],
                                    "accessionNumber": ["0001140361-26-000001"], "primaryDocument": ["def14a.htm"]}}}
     with patch.object(sec_client, "_get_text", return_value="<html></html>"), \
-         patch("app.scraper.sec_writer.write_statements_since") as since:
+         patch("app.scraper.table_pass.write_statements_since") as since:
         res = read_table_and_close(ISSUER, "0002041610", subs, write=True, source_id=SID)
     since.assert_not_called()
     assert res["filing"]["date"] == "2026-03-12" and res["statements"] is None
@@ -417,13 +417,13 @@ def test_a_registered_funds_statements_are_not_read(it_db):
     """Its table is not written (it lists holders of record), so there is
     nothing the statements since could correct."""
     from app.scraper import sec_client
-    from app.scraper.sec_writer import read_table_and_close
+    from app.scraper.table_pass import read_table_and_close
     _seed(it_db)
     subs = {"cik": "0002041610", "filings": {"recent": {"form": ["DEF 14A", "N-CSR"], "filingDate": ["2026-03-12", "2026-02-01"],
                                                         "accessionNumber": ["0001140361-26-000001", "0002041610-26-000002"],
                                                         "primaryDocument": ["def14a.htm", "ncsr.htm"]}}}
     with patch.object(sec_client, "_get_text", return_value="<html></html>"), \
-         patch("app.scraper.sec_writer.write_statements_since") as since:
+         patch("app.scraper.table_pass.write_statements_since") as since:
         res = read_table_and_close(ISSUER, "0002041610", subs, write=True, source_id=SID, statements_for="Skydance Corp")
     since.assert_not_called()
     assert res["written"]["fund"] is True
@@ -450,7 +450,7 @@ def _scrape(table, failed_sections, browse=None, exits=None):
          patch("app.scraper.proxy_statement.read_holder_rows",
                return_value=[{"name": r["name"], "percents": [r["stake_pct"]]} for r in table["rows"]]), \
          patch("app.scraper.proxy_statement.read_holder_table", return_value=table), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         return runner_sec._write_sec_edgar("Skydance Corp", data, "US")
 
 
@@ -527,7 +527,7 @@ def _answers(table, lost_readings):
 
 
 def _pass_with_a_stall(table, lost_readings):
-    from app.scraper.sec_writer import close_absent_from_tables
+    from app.scraper.table_pass import close_absent_from_tables
     read_table, browse = _answers(table, lost_readings)
     subs = {"cik": "2041610", "filings": {"recent": {"form": ["10-K", "10-K/A"]}}}
     with patch("app.scraper.sec_client._submissions", return_value=subs), \
@@ -537,7 +537,7 @@ def _pass_with_a_stall(table, lost_readings):
          patch("app.scraper.proxy_statement.read_holder_rows",
                return_value=[{"name": r["name"], "percents": [r["stake_pct"]]} for r in table["rows"]]), \
          patch("app.scraper.proxy_statement.read_holder_table", side_effect=read_table), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         return close_absent_from_tables()
 
 
@@ -548,8 +548,8 @@ def _stalled_table(it_db):
     table = {"as_of": "2026-02-20", "rows": [_row("Harbor Lights Entertainment, Inc.", 60.0, "Class A"),
                                              _row("4280661 Canada Inc.", 9.6, "Class A")]}
     with patch("app.scraper.sec_lookup._browse_index", return_value=[]), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
-        from app.scraper.sec_writer import write_table_holders
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
+        from app.scraper.table_pass import write_table_holders
         write_table_holders(ISSUER, FILING, {"as_of": "2026-02-20", "rows": table["rows"][:1]}, SID,
                             {"filings": {"recent": {"form": ["10-K", "10-K/A"]}}})
     assert set(_edges(it_db)) == {HARBOR}
@@ -561,7 +561,7 @@ def test_a_lost_name_search_is_not_an_unknown_name(it_db):
     # 2026-11-24): the search timed out, the holder was counted with the names
     # EDGAR does not know, and nothing said a holder had not been looked up
     from app.scraper import sec_client
-    from app.scraper.sec_writer import write_table_holders
+    from app.scraper.table_pass import write_table_holders
     _seed(it_db)
     table = {"as_of": None, "rows": [_row("4280661 Canada Inc.", 9.6, "Class A"),
                                      _row("Nobody Knows Holdings LLC", 8.0, "Class A")]}
@@ -570,7 +570,7 @@ def test_a_lost_name_search_is_not_an_unknown_name(it_db):
     def browse(query, form_type):
         return lost_once(query, form_type) if "4280661" in query else []
     with patch("app.scraper.sec_lookup._browse_index", side_effect=browse), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]), \
+         patch("app.scraper.table_pass.statement_persons", return_value=[]), \
          sec_client.collect_lost_requests() as scrape_lost:
         out = write_table_holders(ISSUER, FILING, table, SID, {"filings": {"recent": {"form": ["10-K"]}}})
     assert (out["lost"], out["unresolved"], out["written"]) == (1, 1, 0)
@@ -660,7 +660,7 @@ def _index_entry(day="2025-10-06", name="CANTOR FITZGERALD, L. P.", cik="0001024
 def _read_newmark(table, subs, persons=("CF Group Management, Inc.", "Brandon G. Lutnick"), statements_for="Newmark Group Inc",
                   statement=None, statements=None):
     from app.scraper import sec_13dg_xml, sec_client, sec_filer, sec_lookup
-    from app.scraper.sec_writer import read_table_and_close
+    from app.scraper.table_pass import read_table_and_close
     opened = []
 
     def xml(cik, accession):
@@ -675,7 +675,7 @@ def _read_newmark(table, subs, persons=("CF Group Management, Inc.", "Brandon G.
          patch.object(sec_lookup, "_browse_index", return_value=[]), \
          patch("app.scraper.proxy_statement.read_holder_table", return_value=table), \
          patch("app.scraper.proxy_statement.read_holder_rows", return_value=[]), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=list(persons)):
+         patch("app.scraper.table_pass.statement_persons", return_value=list(persons)):
         res = read_table_and_close("sec:0001690680", NEWMARK, write=True, source_id=SID, statements_for=statements_for)
     return res, opened
 
@@ -811,7 +811,8 @@ def _newmark_pass(it_db):
     """The whole-graph pass over a graph in which somebody's open 13G brings
     Newmark in; its table names Cantor and CF Group Management."""
     from app.scraper import sec_13dg_xml, sec_client, sec_filer, sec_lookup
-    from app.scraper.sec_writer import _upsert_owns_sec, close_absent_from_tables
+    from app.scraper.sec_writer import _upsert_owns_sec
+    from app.scraper.table_pass import close_absent_from_tables
     table, subs = _newmark(it_db)
     table["rows"] = table["rows"][:2]
     it_db.run_command("CREATE (:Entity {id: 'lei:vg', name: 'VANGUARD GROUP INC', type: 'company', "
@@ -829,7 +830,7 @@ def _newmark_pass(it_db):
          patch("app.scraper.proxy_statement.read_holder_rows",
                return_value=[{"name": r["name"], "percents": [r["stake_pct"]]} for r in table["rows"]] +
                             [{"name": "The Vanguard Group", "percents": [10.0]}]), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=["CF Group Management, Inc."]):
+         patch("app.scraper.table_pass.statement_persons", return_value=["CF Group Management, Inc."]):
         res = close_absent_from_tables()
     edges = _newmark_edges(it_db)
     assert sorted(e[1] for e in edges) == ["13D/A", "13G/A"] and not [e for e in edges if e[1] == "DEF 14A"]
@@ -934,7 +935,8 @@ def test_a_row_is_not_covered_by_a_word_that_names_nobody(it_db, named_by):
     Acquisition LLC" — one shared word. The leading word decides: the row is
     written, and the holder's own other name still covers its row."""
     from app.scraper import sec_lookup
-    from app.scraper.sec_writer import _upsert_owns_sec, write_table_holders
+    from app.scraper.sec_writer import _upsert_owns_sec
+    from app.scraper.table_pass import write_table_holders
     _seed(it_db)
     _upsert_owns_sec(BLK, ISSUER, SID, owner_label="Entity", ownership_type="minority", file_date="2026-02-01",
                      stake_percent=6.0, filing_type="13G", source_url="https://www.sec.gov/blk-13g-index.htm")
@@ -948,7 +950,7 @@ def test_a_row_is_not_covered_by_a_word_that_names_nobody(it_db, named_by):
                                              _row("BlackRock Fund Advisors", 6.0, "Class A")]}
     persons = ["Skyline Entertainment LLC"] if named_by == "reporting person" else []
     with patch.object(sec_lookup, "_browse_index", return_value=[]), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=persons):
+         patch("app.scraper.table_pass.statement_persons", return_value=persons):
         out = write_table_holders(ISSUER, FILING, table, SID, {"filings": {"recent": {"form": ["10-K", "10-K/A"]}}})
     assert (out["written"], out["covered"]) == (1, 1)
     edges = _edges(it_db)
@@ -961,7 +963,8 @@ def test_a_row_only_a_shared_word_covered_is_still_looked_up(it_db, filer_index)
     13D/G filers judges "covered" as the writer does (item 214): a row the
     writer finds uncovered was looked up first — by the index's name, whatever
     the statement's age."""
-    from app.scraper.sec_writer import _older_entries, _upsert_owns_sec, write_older_statements
+    from app.scraper.sec_writer import _upsert_owns_sec
+    from app.scraper.table_pass import _older_entries, write_older_statements
     _seed(it_db)
     it_db.run_command("CREATE (:Entity {id: 'sec:skyline', name: 'Skyline Entertainment LLC', type: 'company', "
                       "name_normalized: 'skyline entertainment'})")
@@ -977,7 +980,7 @@ def test_a_row_only_a_shared_word_covered_is_still_looked_up(it_db, filer_index)
         return _older_entries(filers, known, open_names, table_day)
     covered = {"as_of": "2026-02-20", "rows": [_row("Skyline Entertainment", 6.0, "Class A")]}
     table = {"as_of": "2026-02-20", "rows": [*covered["rows"], _row("Harbor Lights Entertainment, Inc.", 82.6, "Class B")]}
-    with patch("app.scraper.sec_writer._older_entries", side_effect=entries), \
+    with patch("app.scraper.table_pass._older_entries", side_effect=entries), \
          patch("app.scraper.sec_13dg.fetch_ownership_filings", return_value=[]) as read:
         write_older_statements(ISSUER, "Skydance Corp", "0002041610", FILING, covered, SID)
         read.assert_not_called()                           # Skyline's row is covered: nothing to look up
@@ -988,7 +991,7 @@ def test_a_row_only_a_shared_word_covered_is_still_looked_up(it_db, filer_index)
 
 def test_every_statement_of_the_year_before_is_read_however_many(it_db, filer_index):
     # the reader stops at 20 holders unless told: a company with 25 filers in the year would lose five
-    from app.scraper.sec_writer import write_older_statements
+    from app.scraper.table_pass import write_older_statements
     _seed(it_db)
     filer_index.return_value = [{"cik": f"{n:010d}", "name": f"Holder {n} LLC", "file_date": "2026-02-10",
                                  "form_type": "SCHEDULE 13G/A", "accession": f"{n:010d}-26-000001",
@@ -1135,9 +1138,9 @@ def _write_asking(table, listed):
     """`write_table_holders` with EDGAR's name index answering ``listed``; the
     result and the names the index was asked for."""
     from app.scraper import sec_lookup
-    from app.scraper.sec_writer import write_table_holders
+    from app.scraper.table_pass import write_table_holders
     with patch.object(sec_lookup, "_browse_index", return_value=listed) as index, \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         out = write_table_holders(ISSUER, FILING, table, SID, {"filings": {"recent": {"form": ["10-K", "10-K/A"]}}})
     return out, [c.args[0] for c in index.call_args_list]
 

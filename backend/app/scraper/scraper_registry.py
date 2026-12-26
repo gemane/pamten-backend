@@ -25,7 +25,8 @@ from dataclasses import dataclass, field
 from typing import Callable, Literal
 
 from app.config import settings
-from app.scraper.sources import KNOWN_SOURCES, get_source_enabled
+from app.scraper import sources
+from app.scraper.sources import KNOWN_SOURCES
 
 _registry: dict[str, "ScraperSpec"] = {}
 
@@ -95,12 +96,11 @@ def _default_enabled(spec: ScraperSpec) -> Callable[[], bool]:
     """The standard two-part gate: env flag AND per-source DB toggle.
 
     The flag short-circuits, so with it off the DB is never touched — and the
-    toggle is read through THIS module's `get_source_enabled` binding, which is
-    the one canonical patch target for tests
-    (`app.scraper.scraper_registry.get_source_enabled`).
+    toggle is asked where it is defined, like everywhere else: a test replaces
+    `app.scraper.sources.get_source_enabled` and nothing more.
     """
     def check() -> bool:
-        return bool(getattr(settings, spec.flag_name)) and get_source_enabled(spec.name)
+        return bool(getattr(settings, spec.flag_name)) and sources.get_source_enabled(spec.name)
     return check
 
 

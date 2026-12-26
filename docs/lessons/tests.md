@@ -6,7 +6,7 @@ a file to point at.
 
 - [What a test must drive](#what-a-test-must-drive) — 6
 - [Fixtures and test state](#fixtures-and-test-state) — 4
-- [Silent passes](#silent-passes) — 2
+- [Silent passes](#silent-passes) — 4
 
 ## What a test must drive
 
@@ -109,7 +109,9 @@ a file to point at.
       a name bound by `from x import f` in a second module is not touched by a patch on
       the first, and such a test passes while testing nothing. The rule since 2026-12:
       code calls `sec_writer._upsert_owns_sec(...)` and a test patches
-      `app.scraper.sec_writer._upsert_owns_sec`. When moving patch targets, prove they
+      `app.scraper.sec_writer._upsert_owns_sec`. The database, the settings and the
+      source switches followed on 2026-12-26 (findings item 408): nothing is reached
+      through the runner any more. When moving patch targets, prove they
       still bite — disable the call on the old and the new tree and compare the number
       of failing tests (11 and 11, 8 and 8 for the two write calls checked).
 

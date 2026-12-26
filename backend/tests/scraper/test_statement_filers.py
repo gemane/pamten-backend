@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import httpx
 
-from app.scraper import sec_client, sec_writer
+from app.scraper import sec_client, table_pass
 
 NEWMARK = "0001690680"
 
@@ -28,7 +28,7 @@ def _filers(*pages):
         asked.append((url, dict(params or {})))
         return pages[len(asked) - 1]
     with patch.object(sec_client, "_get", side_effect=get):
-        return sec_writer._statement_filers(NEWMARK), asked
+        return table_pass._statement_filers(NEWMARK), asked
 
 
 def test_each_filer_with_its_newest_statement_newest_first():
@@ -64,7 +64,7 @@ def test_a_long_list_is_read_page_by_page_up_to_its_cap():
     second = [_hit("2025-06-01", "SC 13G", "0000000099", "Late Filer", "b-1")]
     got, asked = _filers(_page(first, total=29), _page(second, total=29))
     assert len(got) == 29 and [p["from"] for _, p in asked] == [0, 28]
-    with patch.object(sec_writer, "STATEMENT_INDEX_MAX", 28):
+    with patch.object(table_pass, "STATEMENT_INDEX_MAX", 28):
         got, asked = _filers(_page(first, total=500))
     assert len(asked) == 1 and len(got) == 28
 
@@ -114,7 +114,7 @@ def test_an_own_statement_listed_issuer_first_is_still_its_own():
 def test_the_cap_counts_the_statements_about_the_issuer_not_its_own():
     own = [_numbered("2026-11-10", [(f"{d:010d}", f"Held {d}"), ME], f"005-0{d}", f"o-{d}") for d in range(1, 4)]
     about = [_numbered("2026-01-05", [ME, ("0000000050", "Filer 50")], MINE, "a-50")]
-    with patch.object(sec_writer, "STATEMENT_INDEX_MAX", 1), patch.object(sec_writer, "STATEMENT_INDEX_SCAN", 100):
+    with patch.object(table_pass, "STATEMENT_INDEX_MAX", 1), patch.object(table_pass, "STATEMENT_INDEX_SCAN", 100):
         # two pages of its own statements do not use the cap up; the third has one about it
         got, asked = _filers(_page(own, total=10), _page(own, total=10), _page(about + own, total=10))
     assert [f["name"] for f in got] == ["Filer 50"] and [p["from"] for _, p in asked] == [0, 3, 6]
@@ -122,7 +122,7 @@ def test_the_cap_counts_the_statements_about_the_issuer_not_its_own():
 
 def test_the_scan_ends_and_says_what_it_did_not_reach(caplog):
     own = [_numbered("2026-11-10", [(f"{d:010d}", f"Held {d}"), ME], f"005-0{d}", f"o-{d}") for d in range(1, 4)]
-    with patch.object(sec_writer, "STATEMENT_INDEX_SCAN", 6), caplog.at_level("WARNING"):
+    with patch.object(table_pass, "STATEMENT_INDEX_SCAN", 6), caplog.at_level("WARNING"):
         got, asked = _filers(_page(own, total=5000), _page(own, total=5000))
     assert got == [] and len(asked) == 2
     assert "read for 6 of its 5000 filings" in caplog.text and "0 are about the issuer" in caplog.text
@@ -141,10 +141,10 @@ def test_an_issuer_nobody_filed_about_is_an_empty_list():
 
 def test_an_index_that_does_not_answer_is_not_nobody_filed():
     with patch.object(sec_client, "_get", side_effect=httpx.ReadTimeout("stalled")):
-        assert sec_writer._statement_filers(NEWMARK) is None
+        assert table_pass._statement_filers(NEWMARK) is None
     error = httpx.HTTPStatusError("500", request=httpx.Request("GET", "u"), response=httpx.Response(500))
     with patch.object(sec_client, "_get", side_effect=error):
-        assert sec_writer._statement_filers(NEWMARK) is None
+        assert table_pass._statement_filers(NEWMARK) is None
 
 
 def test_an_error_sent_as_an_answer_is_not_nobody_filed():
@@ -152,14 +152,14 @@ def test_an_error_sent_as_an_answer_is_not_nobody_filed():
     # read as an empty list, the table pass was told "asked, nobody filed" and did not ask again
     error = {"errorType": "ConnectionError", "errorMessage": "getaddrinfo EBUSY vpc-efts.es.amazonaws.com"}
     with patch.object(sec_client, "_get", return_value=error), patch("time.sleep"):
-        assert sec_writer._statement_filers(NEWMARK) is None
+        assert table_pass._statement_filers(NEWMARK) is None
 
 
 def test_a_search_that_timed_out_is_not_nobody_filed():
     partial = {"timed_out": True, "_shards": {"total": 50, "successful": 50, "skipped": 0, "failed": 0},
                "hits": {"total": {"value": 0}, "hits": []}}
     with patch.object(sec_client, "_get", return_value=partial), patch("time.sleep"):
-        assert sec_writer._statement_filers(NEWMARK) is None
+        assert table_pass._statement_filers(NEWMARK) is None
 
 
 def test_a_hit_without_a_date_or_an_accession_is_passed_over():
@@ -173,25 +173,25 @@ class TestRecentExits:
     the year after it, not years later (Anson Funds on Genius Brands)."""
 
     def test_an_exit_of_the_last_13g_year_counts(self):
-        from app.scraper.sec_writer import recent_exits
+        from app.scraper.table_pass import recent_exits
         assert recent_exits([("The Vanguard Group", "2026-03-26")], "2026-04-15") == ["The Vanguard Group"]
 
     def test_an_exit_after_the_table_counts(self):
-        from app.scraper.sec_writer import recent_exits
+        from app.scraper.table_pass import recent_exits
         assert recent_exits([("Medtronic plc", "2026-10-16")], "2026-08-21") == ["Medtronic plc"]
 
     def test_an_exit_years_before_does_not(self):
-        from app.scraper.sec_writer import recent_exits
+        from app.scraper.table_pass import recent_exits
         assert recent_exits([("Anson Funds Management LP", "2021-02-10")], "2026-09-15") == []
 
     def test_the_edge_of_the_window(self):
-        from app.scraper.sec_writer import EXIT_WEIGHT_DAYS, recent_exits
+        from app.scraper.table_pass import EXIT_WEIGHT_DAYS, recent_exits
         from datetime import date, timedelta
         edge = (date(2026, 4, 15) - timedelta(days=EXIT_WEIGHT_DAYS)).isoformat()
         before = (date(2026, 4, 15) - timedelta(days=EXIT_WEIGHT_DAYS + 1)).isoformat()
         assert recent_exits([("A", edge), ("B", before)], "2026-04-15") == ["A"]
 
     def test_names_once_and_no_table_date(self):
-        from app.scraper.sec_writer import recent_exits
+        from app.scraper.table_pass import recent_exits
         assert recent_exits([("A", "2026-03-01"), ("A", "2026-03-02")], "2026-04-01") == ["A"]
         assert recent_exits([("A", "2026-03-01")], "") == []

@@ -10,7 +10,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from app.scraper import runner, runner_sec, runner_sec_filings, sec_13dg, sec_client
+from app.scraper import ownership_filings, runner, runner_sec_filings, sec_13dg, sec_client
 
 pytestmark = pytest.mark.integration
 
@@ -52,7 +52,7 @@ def _issuers_scrape(it_db, name, cik, acc, day):
                       {"i": f"sec:{cik}", "n": name, "k": name.lower(), "c": cik})
     found = sec_13dg.fetch_ownership_filings(name, cik, entries=[
         {"form_type": "SCHEDULE 13G", "file_date": day, "accession": acc, "index_url": f"https://x.test/{acc}-index.htm"}])
-    runner_sec._write_ownership_filings(f"sec:{cik}", name, found, SID, [])
+    ownership_filings._write_ownership_filings(f"sec:{cik}", name, found, SID, [])
 
 
 def _holders(it_db):

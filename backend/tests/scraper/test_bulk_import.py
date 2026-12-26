@@ -464,12 +464,12 @@ def test_the_lei_cdf_import_labels_registration_day_starts(monkeypatch):
     # the test import loads the families' companies AFTER their relationships:
     # the RR pass found no registration dates (0 labelled on the 2026-10-07
     # rebuild), so the company import runs the same pass when it brings them
-    from app.scraper import runner as r, runner_imports, gleif_lei_cdf, gleif_incremental, gleif_rr
-    monkeypatch.setattr(r.settings, "SCRAPER_ENABLED", True)
-    monkeypatch.setattr(r, "_ensure_source", lambda *a, **k: "gleif")
+    from app.scraper import gleif_incremental, gleif_lei_cdf, gleif_rr, graph_writer, runner_imports
+    monkeypatch.setattr(runner_imports.settings, "SCRAPER_ENABLED", True)
+    monkeypatch.setattr(graph_writer, "_ensure_source", lambda *a, **k: "gleif")
     monkeypatch.setattr(gleif_lei_cdf, "import_lei_cdf_entities", lambda **k: {"entities": 1})
     monkeypatch.setattr(gleif_incremental, "mark_full_load_done", lambda kind: None)
-    monkeypatch.setattr(r, "_duplicate_name_summary", lambda: {})
+    monkeypatch.setattr(runner_imports, "_duplicate_name_summary", lambda: {})
     calls = []
     monkeypatch.setattr(gleif_rr, "mark_registration_day", lambda: calls.append(1) or 7)
     res = runner_imports.run_import_gleif_lei_cdf("dummy.zip")

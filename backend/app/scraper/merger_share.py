@@ -133,7 +133,7 @@ def issued(counts: "sec_shares.SharesOverTime", day: str) -> tuple[float, float]
 
 def _target_entries(target_cik: str) -> dict[str, list[dict]] | None:
     """Per filer, the 13D/G filings about the target that EDGAR's index lists,
-    newest first — every one, where `sec_writer._statement_filers` keeps the
+    newest first — every one, where `table_pass._statement_filers` keeps the
     newest alone: after a merger that is the holder's exit. None when the
     index did not answer."""
     import httpx

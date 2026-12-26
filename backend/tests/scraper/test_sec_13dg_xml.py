@@ -818,7 +818,7 @@ class TestTheNamesOfACover:
     def test_a_person_is_no_company_for_what_they_sign_as(self):
         """findings item 380, Mid Penn Bancorp's 13D/As: the "as" is no legal form (A/S), and no part of the name."""
         from unittest.mock import patch
-        from app.scraper import runner_sec
+        from app.scraper import ownership_filings
         from tests.scraper.group_history_docs import party
         dolby = "Dagmar Dolby, as Trustee of the Ray Dolby 2002 Trust A dated April 19, 2002"
         found = self._read(party("Philip A. Norcross, individually and in his capacity as Manager and Trustee", "0001582090"),
@@ -829,9 +829,9 @@ class TestTheNamesOfACover:
         assert [m["name"] for m in found["group_members"]] == [
             "Susan D. Hudson", dolby, "Dr. Ana Bauer, as trustee",                # the filer calls these two no person
             "Pfizer Ventures (US) LLC"]
-        with patch.object(runner_sec, "_vertex_holding_cik", return_value=None):
-            assert [runner_sec._is_individual(n, True, None) for n in (found["investor_name"], "Susan D. Hudson")] == [True, True]
-            assert runner_sec._is_individual(dolby, False, None) is False
+        with patch.object(ownership_filings, "_vertex_holding_cik", return_value=None):
+            assert [ownership_filings._is_individual(n, True, None) for n in (found["investor_name"], "Susan D. Hudson")] == [True, True]
+            assert ownership_filings._is_individual(dolby, False, None) is False
 
     def test_the_filers_row_is_found_by_the_name_alone(self):
         """findings item 380: a 13G's rows carry no CIK, and EDGAR calls Ralph Lauren "LAUREN RALPH". The issuer's

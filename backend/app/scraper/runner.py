@@ -10,9 +10,9 @@ and, since the split of 2026-11-25, in the modules beside this one:
   runner_sec_filings  – Exhibit 21, acquisitions, proxy, Form D, 13F, a filer's holdings
   runner_oc           – run_scrape_open_corporates(company)
   runner_imports      – the GLEIF and Companies House imports and deltas
-This module keeps what they share: the entity and person upserts, the recursive
-scrape, the scraper registry — and the imports of the database, the settings and
-the write layer, which the other modules reach through it (`runner.db`).
+This module keeps the Wikidata scrape with its entity and person upserts, run-all
+and the scraper registry. It imports `runner_sec` and `runner_oc`; none of the modules
+beside it imports it.
 
 All entry points:
 - Check SCRAPER_ENABLED before doing anything.
@@ -29,44 +29,23 @@ from app.merged_ids import resolve_current_id
 from app.searchable import asked_for, searchable
 from app.scraper.wikidata import (classify_candidates, search_by_statement, search_entity,
                                   search_entity_in_country, fetch_company_data, pick_candidate)
-from app.scraper.sources import KNOWN_SOURCES
+from app.scraper import graph_writer, runner_oc, runner_sec, sources
 from app.scraper.mapper import (infer_entity_type, is_nominee_name, legal_name_key, normalize_cik, normalize_entity_name,
                                 parse_full_name, strip_edgar_tag)
-from app.scraper.sources import get_source_enabled
+from app.scraper.sources import WIKIDATA_CREDIBILITY, WIKIDATA_SOURCE_NAME, WIKIDATA_SOURCE_URL
 from app.scraper.graph_writer import (
-    _record_touched, _record_touched_entity, _with_autodedup, join_written_persons,
-    mark_source_lost,
-    set_scrape_target,
-    # The shared write layer lives in graph_writer; these are the names this
-    # module calls itself. Anything else is imported from where it is defined.
-    _ensure_source, _now_iso, _person_search_text, _upsert_owns, _upsert_role, _upsert_succession,
+    # the shared write layer lives in graph_writer; these are the names this module calls itself
+    _now_iso, _person_search_text, _record_touched, _record_touched_entity, _upsert_owns, _upsert_role,
+    _upsert_succession, _with_autodedup, join_written_persons, mark_source_lost,
 )
 from app.scraper.scraper_registry import ScraperSpec, register, registered
 from app.field_twins import merge_nationalities
 from app.roles import end_seats_at_death
 from app.dissolution import end_at_dissolution
 from app.node_ids import key_on_learning, mint_node_id
-from app import addresses
-
 from app.scraper.edge_schema import READ_FIELD
-from app.scraper.geocode import geocode_address
 
-#: a registered pin geocoded from a stated address: fill-only, its own parameter names
-_REG_PIN_FILL = ",\n                ".join(
-    f"e.{addresses.field(addresses.REGISTERED, p)} = COALESCE(e.{addresses.field(addresses.REGISTERED, p)}, ${v})"
-    for p, v in (("lat", "lat"), ("lng", "lng"), ("precision", "prec")))
-
-
-def _duplicate_name_summary() -> dict:
-    """Same-company-different-identifier duplicates surfaced right after an
-    import (e.g. one company under two GLEIF LEIs). Best-effort — a failure here
-    must never fail the import."""
-    try:
-        from app.scraper.maintenance import count_duplicate_entity_names
-        return count_duplicate_entity_names()
-    except Exception as exc:  # noqa: BLE001 - observability, never fatal
-        log.warning("duplicate-name summary failed: %s", exc)
-        return {"error": str(exc)}
+log = logging.getLogger(__name__)
 
 
 def _wikidata_url(qid: str | None) -> str | None:
@@ -74,93 +53,6 @@ def _wikidata_url(qid: str | None) -> str | None:
     return f"https://www.wikidata.org/wiki/{qid}" if qid else None
 
 
-def _opencorporates_url(jurisdiction_code: str | None, company_number: str | None) -> str | None:
-    """Verifiable per-record URL for an OpenCorporates company page."""
-    if not jurisdiction_code or not company_number:
-        return None
-    return f"https://opencorporates.com/companies/{jurisdiction_code}/{company_number}"
-
-
-def _stamp_registration(entity_id: str, jurisdiction_code: str | None,
-                        company_number: str | None) -> None:
-    """Record an OpenCorporates company number as identity, fill-if-missing.
-
-    jurisdiction + number IS OpenCorporates' identity model, yet it used to be
-    fetched and thrown away after building the source URL. `gb` becomes
-    companies_house_id (the same convention GLEIF and PSC use); other national
-    jurisdictions become register_id when the country maps to exactly one
-    register, and sub-national codes ("us_de") through the curated place map —
-    "us" alone names 64 registers, but the state names exactly one.
-
-    COALESCE: this scraper resolves by name, so `entity_id` may be a node
-    another source already stamped — a lookup must never overwrite a register's
-    own statement of the same fact.
-    """
-    from app.scraper.gleif_reference import (make_register_id, register_for_place,
-                                             sole_register_for_country)
-
-    if not jurisdiction_code or not company_number:
-        return
-    number = company_number.strip()
-    iso2 = jurisdiction_code[:2].upper() if len(jurisdiction_code) >= 2 else None
-    sub_national = len(jurisdiction_code) > 2
-    ch_id = number if iso2 == "GB" and not sub_national else None
-    register_id = None
-    if not ch_id and not sub_national:
-        register_id = make_register_id(sole_register_for_country(iso2), number)
-    elif not ch_id and sub_national:
-        region = jurisdiction_code.split("_", 1)[1] if "_" in jurisdiction_code else ""
-        register_id = make_register_id(register_for_place(iso2, region), number)
-    with db.get_session() as session:
-        session.run(
-            "MATCH (e:Entity {id: $id}) "
-            "SET e.registration_number = COALESCE(e.registration_number, $number), "
-            "    e.companies_house_id = COALESCE(e.companies_house_id, $ch), "
-            "    e.register_id = COALESCE(e.register_id, $rid)",
-            id=entity_id, number=number, ch=ch_id, rid=register_id)
-
-log = logging.getLogger(__name__)
-
-
-def _geocode_registered_and_attach(entity_id: str, address: dict) -> None:
-    """
-    Best-effort: geocode a REGISTERED address and write it to the registered
-    fields, so the map can place a pin without traversing edges. Keeps any values
-    already present (COALESCE(existing, new)) so richer data is never clobbered.
-
-    It used to write these coordinates into `hq_*`. That conflated two different
-    places: a registered office is frequently an agent's door — 24 companies in
-    the dev graph share one building in Wilmington — and calling it a headquarters
-    put the company somewhere it has never traded. The map now draws one or the
-    other from the Registered/Headquarters switch, so the distinction has to hold
-    at the point of writing.
-    """
-    coord = geocode_address(address)
-    lat, lng = coord if coord else (None, None)
-    with db.get_session() as session:
-        session.run(
-            f"""
-            MATCH (e:Entity {{id: $id}})
-            SET e.country    = COALESCE(e.country, $country),
-                {_REG_PIN_FILL}
-            """,
-            id=entity_id,
-            country=address.get("country") or None,
-            lat=lat, lng=lng,
-            # geocode_address works from city/country, so town level at best.
-            prec="approx" if coord else None,
-        )
-
-# Source metadata comes from the catalogue in app/scraper/sources.py — one
-# definition, so the provenance stamped onto scraped data and the public source
-# list cannot drift apart. These aliases keep the call sites below readable.
-_WD, _SEC = KNOWN_SOURCES["wikidata"], KNOWN_SOURCES["sec_edgar"]
-_OC, _GLEIF, _PSC = (KNOWN_SOURCES["open_corporates"], KNOWN_SOURCES["bods_gleif"],
-                     KNOWN_SOURCES["bods_uk_psc"])
-
-WIKIDATA_SOURCE_NAME  = _WD["label"]
-WIKIDATA_SOURCE_URL   = _WD["url"]
-WIKIDATA_CREDIBILITY  = _WD["credibility"]
 #: Subsidiaries scraped again one level down, per entity (depth 2–3): the
 #: recursion is what grows ~exponentially. Every subsidiary is still READ and
 #: written at its own level — until 2026-10-31 this capped the list itself, in
@@ -195,28 +87,6 @@ def _seats_to_write(seats: list[dict], cap: int) -> list[dict]:
     that is no person, cost Paul Polman his place among the three (findings
     item 274)."""
     return [s for s in _serving_first(seats) if s.get("label") and s.get("is_human") is not False][:cap]
-MAX_INSIDER_LOOKUPS   = 15   # known people to look up personal Form-4 holdings for
-
-SEC_EDGAR_SOURCE_NAME = _SEC["label"]
-SEC_EDGAR_SOURCE_URL  = _SEC["url"]
-SEC_EDGAR_CREDIBILITY = _SEC["credibility"]        # legally mandated filings
-
-OPENCORPORATES_SOURCE_NAME = _OC["label"]
-OPENCORPORATES_SOURCE_URL  = _OC["url"]
-OPENCORPORATES_CREDIBILITY = _OC["credibility"]
-
-GLEIF_SOURCE_NAME        = _GLEIF["label"]
-GLEIF_SOURCE_URL         = _GLEIF["url"]
-BODS_GLEIF_CREDIBILITY   = _GLEIF["credibility"]   # authoritative LEI data, CC0
-
-UK_PSC_SOURCE_NAME       = _PSC["label"]
-UK_PSC_SOURCE_URL        = _PSC["url"]
-BODS_UK_PSC_CREDIBILITY  = _PSC["credibility"]     # statutory UK legal register, CC0
-
-# Companies House BasicCompanyData (the UK company register) — names/addresses for
-# the number-keyed companies the PSC import creates. Enrichment only, no edges, and
-# no toggle of its own, so it is not in the catalogue.
-CH_REGISTER_CREDIBILITY  = 97   # statutory UK register, authoritative for the name
 
 
 def _upsert_entity(
@@ -1082,7 +952,7 @@ def run_scrape(query: str, depth: int = 2, country: str | None = None) -> dict:
             "Wikidata scraper is disabled. Set SCRAPER_WIKIDATA_ENABLED=true to enable."
         )
 
-    if not get_source_enabled("wikidata"):
+    if not sources.get_source_enabled("wikidata"):
         raise PermissionError("Wikidata source is disabled. Enable it in the Scraper panel.")
 
     depth = max(0, min(int(depth), 3))  # hard cap at 3 levels
@@ -1108,7 +978,7 @@ def run_scrape(query: str, depth: int = 2, country: str | None = None) -> dict:
         return {"status": "not_a_company", "query": query, "total": 0, "scraped": [],
                 "requested_country": country}
 
-    source_id = _ensure_source(WIKIDATA_SOURCE_NAME, WIKIDATA_SOURCE_URL, WIKIDATA_CREDIBILITY, "knowledge_base")
+    source_id = graph_writer._ensure_source(WIKIDATA_SOURCE_NAME, WIKIDATA_SOURCE_URL, WIKIDATA_CREDIBILITY, "knowledge_base")
     scraped: list = []
     visited: set  = set()
     counts: dict  = {}
@@ -1126,7 +996,7 @@ def run_scrape(query: str, depth: int = 2, country: str | None = None) -> dict:
     # target — not the subsidiaries this pass touched (they stay independently scrapable).
     target_id = next((s["id"] for s in scraped if s.get("qid") == qid), None)
     if target_id:
-        set_scrape_target(target_id, depth)
+        graph_writer.set_scrape_target(target_id, depth)
 
     return {
         # `conflict`: the searched item's ids contradict the node it found, and
@@ -1172,7 +1042,7 @@ def run_scrape_person(query: str, country: str | None = None) -> dict:
         raise PermissionError("Scraper is disabled. Set SCRAPER_ENABLED=true to enable.")
     if not settings.SCRAPER_WIKIDATA_ENABLED:
         raise PermissionError("Wikidata scraper is disabled.")
-    if not get_source_enabled("wikidata"):
+    if not sources.get_source_enabled("wikidata"):
         raise PermissionError("Wikidata source is disabled. Enable it in the Scraper panel.")
 
     from app.scraper.wikidata import (OWNER_ROLE, fetch_person_companies,
@@ -1194,7 +1064,7 @@ def run_scrape_person(query: str, country: str | None = None) -> dict:
         # write a company into the person shape.
         return {"status": "not_a_person", "query": query, "qid": qid, "total": 0, "scraped": []}
 
-    source_id = _ensure_source(WIKIDATA_SOURCE_NAME, WIKIDATA_SOURCE_URL,
+    source_id = graph_writer._ensure_source(WIKIDATA_SOURCE_NAME, WIKIDATA_SOURCE_URL,
                                WIKIDATA_CREDIBILITY, "knowledge_base")
     chosen = next((r for r in results if r["id"] == qid), None) or {}
     person_id = _upsert_person(
@@ -1302,11 +1172,6 @@ def run_scrape_all(query: str, depth: int = 2, country: str | None = None) -> di
 
     return {"status": "ok", "query": query, "results": results}
 
-
-# The pipelines that moved out of this file (2026-11-25). Imported here and not
-# at the top: they reach back into this module for the write layer and the
-# database, so it has to be whole first; the registry below calls them.
-from app.scraper import runner_oc, runner_sec  # noqa: E402
 
 # ── Scraper registry ──────────────────────────────────────────────────────────
 # Register the built-in scrapers so run_scrape_all (and, later, the router) can

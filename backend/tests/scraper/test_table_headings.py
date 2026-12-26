@@ -82,7 +82,7 @@ def test_the_founders_a_half_read_proxy_no_longer_named():
     Shares Held | Number | Percentage" over its figures. Only the first was read, so the table "no longer
     named" the three founders and their holdings of 45, 29 and 29 % were ended (as Edward W. Stack's of
     Dick's was, 45.94 % of the votes)."""
-    from app.scraper.sec_writer import named_in_table
+    from app.scraper.table_pass import named_in_table
     html = _text("cardinal_infrastructure_def14a_2026.html")
     names = [r["name"] for r in read_holder_rows(html)]
     assert {"FMR LLC", "Schonfeld Strategic Advisors LLC", "Jeremy Spivey", "Mike Rowe", "Erik West"} <= set(names)

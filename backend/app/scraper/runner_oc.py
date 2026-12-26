@@ -2,22 +2,103 @@
 Scraper runner — the OpenCorporates scrape (`run_scrape_open_corporates`, the
 registered `open_corporates` scraper).
 
-What this module needs of the runner — its own helpers, and the app-level names
-it imports (the database, the settings, the write layer) — it reaches through
-`runner` (`runner.db`, `runner._upsert_role`), not through imports of its own:
-a test that replaces one of them on the runner then covers every pipeline, as
-it did while this code was part of runner.py (until 2026-11-25).
+Another module's functions are called through it (`graph_writer._upsert_role`), so a
+test that replaces one where it is defined reaches this module too.
 """
+import logging
 
-from app.scraper import runner
-from app.scraper import graph_writer
-from app import claims
-from app import roles
-from app.scraper import country_match
-from app.scraper import mapper
+from app import addresses, claims, roles
+from app.config import settings
+from app.database import db
+from app.scraper import country_match, edge_schema, graph_writer, mapper, sources
+from app.scraper.geocode import geocode_address
+
+log = logging.getLogger(__name__)
 
 
 # ── OpenCorporates helpers ────────────────────────────────────────────────────
+
+#: a registered pin geocoded from a stated address: fill-only, its own parameter names
+_REG_PIN_FILL = ",\n                ".join(
+    f"e.{addresses.field(addresses.REGISTERED, p)} = COALESCE(e.{addresses.field(addresses.REGISTERED, p)}, ${v})"
+    for p, v in (("lat", "lat"), ("lng", "lng"), ("precision", "prec")))
+
+
+def _opencorporates_url(jurisdiction_code: str | None, company_number: str | None) -> str | None:
+    """Verifiable per-record URL for an OpenCorporates company page."""
+    if not jurisdiction_code or not company_number:
+        return None
+    return f"https://opencorporates.com/companies/{jurisdiction_code}/{company_number}"
+
+
+def _stamp_registration(entity_id: str, jurisdiction_code: str | None,
+                        company_number: str | None) -> None:
+    """Record an OpenCorporates company number as identity, fill-if-missing.
+
+    jurisdiction + number IS OpenCorporates' identity model, yet it used to be
+    fetched and thrown away after building the source URL. `gb` becomes
+    companies_house_id (the same convention GLEIF and PSC use); other national
+    jurisdictions become register_id when the country maps to exactly one
+    register, and sub-national codes ("us_de") through the curated place map —
+    "us" alone names 64 registers, but the state names exactly one.
+
+    COALESCE: this scraper resolves by name, so `entity_id` may be a node
+    another source already stamped — a lookup must never overwrite a register's
+    own statement of the same fact.
+    """
+    from app.scraper.gleif_reference import (make_register_id, register_for_place,
+                                             sole_register_for_country)
+
+    if not jurisdiction_code or not company_number:
+        return
+    number = company_number.strip()
+    iso2 = jurisdiction_code[:2].upper() if len(jurisdiction_code) >= 2 else None
+    sub_national = len(jurisdiction_code) > 2
+    ch_id = number if iso2 == "GB" and not sub_national else None
+    register_id = None
+    if not ch_id and not sub_national:
+        register_id = make_register_id(sole_register_for_country(iso2), number)
+    elif not ch_id and sub_national:
+        region = jurisdiction_code.split("_", 1)[1] if "_" in jurisdiction_code else ""
+        register_id = make_register_id(register_for_place(iso2, region), number)
+    with db.get_session() as session:
+        session.run(
+            "MATCH (e:Entity {id: $id}) "
+            "SET e.registration_number = COALESCE(e.registration_number, $number), "
+            "    e.companies_house_id = COALESCE(e.companies_house_id, $ch), "
+            "    e.register_id = COALESCE(e.register_id, $rid)",
+            id=entity_id, number=number, ch=ch_id, rid=register_id)
+
+
+def _geocode_registered_and_attach(entity_id: str, address: dict) -> None:
+    """
+    Best-effort: geocode a REGISTERED address and write it to the registered
+    fields, so the map can place a pin without traversing edges. Keeps any values
+    already present (COALESCE(existing, new)) so richer data is never clobbered.
+
+    It used to write these coordinates into `hq_*`. That conflated two different
+    places: a registered office is frequently an agent's door — 24 companies in
+    the dev graph share one building in Wilmington — and calling it a headquarters
+    put the company somewhere it has never traded. The map now draws one or the
+    other from the Registered/Headquarters switch, so the distinction has to hold
+    at the point of writing.
+    """
+    coord = geocode_address(address)
+    lat, lng = coord if coord else (None, None)
+    with db.get_session() as session:
+        session.run(
+            f"""
+            MATCH (e:Entity {{id: $id}})
+            SET e.country    = COALESCE(e.country, $country),
+                {_REG_PIN_FILL}
+            """,
+            id=entity_id,
+            country=address.get("country") or None,
+            lat=lat, lng=lng,
+            # geocode_address works from city/country, so town level at best.
+            prec="approx" if coord else None,
+        )
+
 
 def _upsert_role_oc(person_id: str, entity_id: str, role: str,
                     start_date: str | None, end_date: str | None,
@@ -29,12 +110,12 @@ def _upsert_role_oc(person_id: str, entity_id: str, role: str,
     re-scrape).
     """
     graph_writer._record_edge_parties(entity_id)
-    now = runner._now_iso()
+    now = graph_writer._now_iso()
     claims.record_claim(kind=claims.KIND_ROLE, from_id=person_id, to_id=entity_id, source_id=source_id,
                  role=role, since=start_date, until=end_date, source_url=source_url,
                  source_date=now[:10],
-                 credibility_score=credibility_score, read_from=runner.READ_FIELD)
-    with runner.db.get_session() as session:
+                 credibility_score=credibility_score, read_from=edge_schema.READ_FIELD)
+    with db.get_session() as session:
         # The same position over a touching period (graph_writer._same_seat);
         # an open one, or a closed spell this entry re-states.
         existing = graph_writer._same_seat(session, person_id, entity_id, role, start_date, end_date)
@@ -60,7 +141,7 @@ def _upsert_role_oc(person_id: str, entity_id: str, role: str,
             )
             graph_writer._relabel_if_more_credible(session, person_id, entity_id,
                                       existing["role"], role, existing["cred"],
-                                      credibility_score, source_id, runner.READ_FIELD)
+                                      credibility_score, source_id, edge_schema.READ_FIELD)
             return
         session.run(
             """
@@ -72,7 +153,7 @@ def _upsert_role_oc(person_id: str, entity_id: str, role: str,
                 read_from: $rfrom
             }]->(e)
             """,
-            pid=person_id, eid=entity_id, role=role, rfrom=runner.READ_FIELD,
+            pid=person_id, eid=entity_id, role=role, rfrom=edge_schema.READ_FIELD,
             since=start_date, until=end_date,
             sid=source_id, score=credibility_score,
             # undated: listed as of today (the evidence date), not "no date"
@@ -83,7 +164,7 @@ def _upsert_role_oc(person_id: str, entity_id: str, role: str,
 
 # ── OpenCorporates public entry point ─────────────────────────────────────────
 
-@runner._with_autodedup
+@graph_writer._with_autodedup
 def run_scrape_open_corporates(company_name: str, country: str | None = None) -> dict:
     """
     Scrape OpenCorporates for registration details and officers for one company.
@@ -94,23 +175,23 @@ def run_scrape_open_corporates(company_name: str, country: str | None = None) ->
     call — because a filter that silently stops working is the kind of thing that
     is only noticed once wrong data is in the graph.
     """
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError(
             "Scraper is disabled. Set SCRAPER_ENABLED=true in the environment to enable."
         )
-    if not runner.settings.SCRAPER_OPENCORPORATES_ENABLED:
+    if not settings.SCRAPER_OPENCORPORATES_ENABLED:
         raise PermissionError(
             "OpenCorporates scraper is disabled. "
             "Set SCRAPER_OPENCORPORATES_ENABLED=true in the environment to enable."
         )
-    if not runner.get_source_enabled("open_corporates"):
+    if not sources.get_source_enabled("open_corporates"):
         raise PermissionError(
             "OpenCorporates source is disabled. Enable it in the Scraper panel."
         )
 
     from app.scraper.open_corporates import scrape_company
 
-    runner.log.info("OpenCorporates runner: starting scrape for %r", company_name)
+    log.info("OpenCorporates runner: starting scrape for %r", company_name)
     data = scrape_company(company_name, country)
 
     if not data:
@@ -123,15 +204,15 @@ def run_scrape_open_corporates(company_name: str, country: str | None = None) ->
 
     oc_country = (data.get("jurisdiction_code") or "")[:2].upper() or None
     if not country_match.matches_requested(oc_country, country):
-        runner.log.info("OpenCorporates: %r is registered in %s, not %s — skipping",
+        log.info("OpenCorporates: %r is registered in %s, not %s — skipping",
                  data.get("name"), oc_country, country)
         return country_match.country_mismatch(company_name, oc_country, country)
 
-    source_id = runner._ensure_source(runner.OPENCORPORATES_SOURCE_NAME, runner.OPENCORPORATES_SOURCE_URL, runner.OPENCORPORATES_CREDIBILITY)
+    source_id = graph_writer._ensure_source(sources.OPENCORPORATES_SOURCE_NAME, sources.OPENCORPORATES_SOURCE_URL, sources.OPENCORPORATES_CREDIBILITY)
     scraped: list[dict] = []
 
     # Verifiable per-record URL for this company on OpenCorporates
-    company_url = runner._opencorporates_url(
+    company_url = _opencorporates_url(
         data.get("jurisdiction_code"), data.get("company_number"),
     )
 
@@ -141,7 +222,7 @@ def run_scrape_open_corporates(company_name: str, country: str | None = None) ->
         entity_type="company",
         source_id=source_id,
     )
-    runner._stamp_registration(target_id, data.get("jurisdiction_code"), data.get("company_number"))
+    _stamp_registration(target_id, data.get("jurisdiction_code"), data.get("company_number"))
     scraped.append({"type": "entity", "name": data["name"], "role": "target"})
     # The register's incorporation date was fetched and thrown away, so time
     # travel never knew when the company began. It only moves EARLIER (the
@@ -149,7 +230,7 @@ def run_scrape_open_corporates(company_name: str, country: str | None = None) ->
     # not the business's: `founded` (the year of origin) is left to Wikidata.
     inc = (data.get("incorporation_date") or "")[:10]
     if len(inc) == 10 and inc[4] == "-" and inc[7] == "-":
-        with runner.db.get_session() as session:
+        with db.get_session() as session:
             session.run(
                 "MATCH (e:Entity {id: $id}) "
                 "SET e.incorporated_on = CASE WHEN e.incorporated_on IS NULL OR $d < e.incorporated_on "
@@ -159,7 +240,7 @@ def run_scrape_open_corporates(company_name: str, country: str | None = None) ->
     # Registered address → geocoded onto the entity itself.
     address = data.get("registered_address") or {}
     if address.get("city") or address.get("country"):
-        runner._geocode_registered_and_attach(target_id, address)
+        _geocode_registered_and_attach(target_id, address)
         city    = address.get("city", "")
         country = address.get("country", "")
         scraped.append({"type": "location", "city": city, "country": country,
@@ -184,9 +265,9 @@ def run_scrape_open_corporates(company_name: str, country: str | None = None) ->
             graph_writer._upsert_entity_by_name(name=name, entity_type="company", source_id=source_id)
             scraped.append({"type": "entity", "name": name, "role": role})
 
-        runner.log.info("OpenCorporates: wrote %r → %r (%s)", name, data["name"], role)
+        log.info("OpenCorporates: wrote %r → %r (%s)", name, data["name"], role)
 
-    runner.log.info(
+    log.info(
         "OpenCorporates runner: finished %r — %d nodes written",
         company_name, len(scraped),
     )

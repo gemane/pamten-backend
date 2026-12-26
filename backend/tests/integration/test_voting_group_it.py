@@ -370,14 +370,14 @@ class TestTheWholeScrapeWritesTheGroup:
 
     def _scrape(self, graph, filing):
         from unittest.mock import patch
-        from app.scraper import runner, runner_sec, sec_edgar, sec_filer
+        from app.scraper import runner, runner_sec, sec_edgar, sec_filer, sources
         payload = {"name": "Anheuser-Busch InBev", "cik": "0001668717",
                    "ownership_filings": [filing], "executives": [], "holdings": [],
                    "former_names": [], "lei": None}
         with patch.object(sec_edgar, "scrape_company", return_value=payload), \
              patch.object(sec_filer, "fetch_filer_country", return_value=None), \
              patch.object(sec_filer, "fetch_filer_headquarters", return_value=None), \
-             patch.object(runner, "get_source_enabled", return_value=True), \
+             patch.object(sources, "get_source_enabled", return_value=True), \
              patch.object(runner.settings, "SCRAPER_ENABLED", True), \
              patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
              _no_registrant_unless_patched():
@@ -926,14 +926,14 @@ class TestTheWholeScrapeWritesTheGroup:
                         "source_date": "2026-02-01",
                         "source_url": "https://sec.gov/f4-index.htm"}
         from unittest.mock import patch
-        from app.scraper import runner, runner_sec, sec_edgar, sec_filer
+        from app.scraper import runner, runner_sec, sec_edgar, sec_filer, sources
         payload = {"name": "Anheuser-Busch InBev", "cik": "0001668717",
                    "ownership_filings": [], "executives": [payload_exec],
                    "holdings": [], "former_names": [], "lei": None}
         with patch.object(sec_edgar, "scrape_company", return_value=payload), \
              patch.object(sec_filer, "fetch_filer_country", return_value=None), \
              patch.object(sec_filer, "fetch_filer_headquarters", return_value=None), \
-             patch.object(runner, "get_source_enabled", return_value=True), \
+             patch.object(sources, "get_source_enabled", return_value=True), \
              patch.object(runner.settings, "SCRAPER_ENABLED", True), \
              patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
             runner_sec.run_scrape_sec_edgar("Anheuser-Busch InBev")
@@ -954,7 +954,7 @@ class TestTheWholeScrapeWritesTheGroup:
                         "source_date": "2026-02-01",
                         "source_url": "https://sec.gov/f4-index.htm"}
         from unittest.mock import patch
-        from app.scraper import runner, runner_sec, sec_edgar, sec_filer
+        from app.scraper import runner, runner_sec, sec_edgar, sec_filer, sources
         payload = {"name": "Anheuser-Busch InBev", "cik": "0001668717",
                    "ownership_filings": [], "executives": [payload_exec],
                    "holdings": [], "former_names": [], "lei": None,
@@ -962,7 +962,7 @@ class TestTheWholeScrapeWritesTheGroup:
         with patch.object(sec_edgar, "scrape_company", return_value=payload), \
              patch.object(sec_filer, "fetch_filer_country", return_value=None), \
              patch.object(sec_filer, "fetch_filer_headquarters", return_value=None), \
-             patch.object(runner, "get_source_enabled", return_value=True), \
+             patch.object(sources, "get_source_enabled", return_value=True), \
              patch.object(runner.settings, "SCRAPER_ENABLED", True), \
              patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
             runner_sec.run_scrape_sec_edgar("Anheuser-Busch InBev")
@@ -999,7 +999,7 @@ class TestTheWholeScrapeWritesTheGroup:
                         "source_date": "2026-02-01",
                         "source_url": "https://sec.gov/f4-index.htm"}
         from unittest.mock import patch
-        from app.scraper import runner, runner_sec, sec_edgar, sec_filer
+        from app.scraper import runner, runner_sec, sec_edgar, sec_filer, sources
         payload = {"name": "Anheuser-Busch InBev", "cik": "0001668717",
                    "ownership_filings": [], "executives": [payload_exec],
                    "holdings": [], "former_names": [], "lei": None,
@@ -1007,7 +1007,7 @@ class TestTheWholeScrapeWritesTheGroup:
         with patch.object(sec_edgar, "scrape_company", return_value=payload), \
              patch.object(sec_filer, "fetch_filer_country", return_value=None), \
              patch.object(sec_filer, "fetch_filer_headquarters", return_value=None), \
-             patch.object(runner, "get_source_enabled", return_value=True), \
+             patch.object(sources, "get_source_enabled", return_value=True), \
              patch.object(runner.settings, "SCRAPER_ENABLED", True), \
              patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
             runner_sec.run_scrape_sec_edgar("Anheuser-Busch InBev")

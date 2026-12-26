@@ -12,7 +12,7 @@ An edge states several numbers and none of them is "the" stake everywhere:
   company (`app/scraper/company_share.py`), where the issuer has several
   classes and the count can be trusted;
 * `voting_power_pct` is the share of the vote — the issuer's ownership table
-  states it (`sec_writer.write_table_voting_power`), a register states it (UK
+  states it (`table_pass.write_table_voting_power`), a register states it (UK
   PSC's voting-rights band);
 * `bloc_percent` is what a 13D filing group's statement reports, and every
   party's repeats: a percentage of ONE share class. With one class of shares

@@ -284,7 +284,7 @@ How a rule behaves:
 - **`cusip`** — the 13F info-table join key, harvested from SEC schedules. A MATCHING
   aid, not a dedup id: one company has one CUSIP per share class. The first one read
   stays unless the statements show it to be another company's
-  (`runner_sec.stated_cover_cusip`). With `cusips[]` it is also what the securities
+  (`ownership_filings.stated_cover_cusip`). With `cusips[]` it is also what the securities
   bridge turns into a US ISIN to look up the issuer's LEI, docs/deduplication.md.
 - **`cusips[]`** — also gains a foreign issuer's ADS CUSIP from its depositary's Form
   F-6 filings, added beside the codes it holds (`app.scraper.sec_f6`, since 2026-11-07).
@@ -932,7 +932,7 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
   | `gleif_inactive`, `gleif_dropped`, `ceased`, `withdrawn` | the source's own end |
   | `reported_by_parent` | the filer's parent reports the same company in a newer 13D/G of its own (`sec_writer.close_reported_by_parent`, findings item 34 — docs/sec_edgar_scraper.md) |
   | `class_ended` | the shares the 13D/G statement is about ceased to exist — a merger's Form 25-NSE under Rule 12d2-2(a), a takeover's Form 15 with at most two holders of record — then with `until_source_url` citing that form (`sec_writer.close_at_class_end`, findings item 99). Where the issuer is held on through its other classes, the holdings that name the ended one (findings item 351) |
-  | `not_in_issuer_table` | the issuer's newest proxy table (DEF 14A / 10-K/A) no longer names the holder among its 5 % holders — the date is the table's filing, an upper bound (`sec_writer.close_absent_from_table`, findings item 99) |
+  | `not_in_issuer_table` | the issuer's newest proxy table (DEF 14A / 10-K/A) no longer names the holder among its 5 % holders — the date is the table's filing, an upper bound (`table_pass.close_absent_from_table`, findings item 99) |
   | `passed_to_estate` | the holder died and their estate, filing under the number that was theirs, reports the shares since — the date is the one its first statement gives, then with `until_source_url` citing it (`sec_writer.close_passed_to_estate`, findings item 341) |
   | `dissolution` / `merged` / `split` | no source said so and either company's `dissolved_on` ended it (`app.dissolution`; the company's `end_kind` picks the word), then with `until_source_url` citing the record that stated the dissolution when the rule knows it |
 
@@ -951,7 +951,7 @@ completely, whether a footnote says it outright, the footnote's words, the table
 between, the language model that read it and the filing.
 
 Set and cleared as a unit by the table pass from answers checked against the filing,
-`sec_writer.mark_counted_in`. The stake stays as filed and the total leaves it out —
+`table_pass.mark_counted_in`. The stake stays as filed and the total leaves it out —
 docs/sec_edgar_scraper.md, *The table's footnotes*.
 
 #### What is derived, not stored

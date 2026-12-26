@@ -3,22 +3,20 @@ Scraper runner — the SEC pipelines beside the company scrape, each its own
 manual command: Exhibit 21 subsidiaries and their history, acquisitions, the
 proxy statement, Form D, 13F holders, and a filer's own holdings.
 
-What this module needs of the runner — its own helpers, and the app-level names
-it imports (the database, the settings, the write layer) — it reaches through
-`runner` (`runner.db`, `runner._upsert_role`), not through imports of its own:
-a test that replaces one of them on the runner then covers every pipeline, as
-it did while this code was part of runner.py (until 2026-11-25).
+Another module's functions are called through it (`graph_writer._upsert_role`), so a
+test that replaces one where it is defined reaches this module too.
 """
 import functools
+import logging
 import re
 from datetime import datetime, timezone
 
 from app import stake_history
-from app.scraper import runner, runner_sec
-from app.scraper import graph_writer
-from app.scraper import edge_schema
-from app.scraper import sec_writer
-from app.scraper import mapper
+from app.config import settings
+from app.database import db
+from app.scraper import edge_schema, graph_writer, mapper, ownership_filings, sec_writer, sources
+
+log = logging.getLogger(__name__)
 
 
 # ── SEC EDGAR helpers ─────────────────────────────────────────────────────────
@@ -39,7 +37,7 @@ def _upsert_affiliate(filer_id: str, affiliate_id: str, source_id: str,
     duplicate edges.
     """
     now = datetime.now(timezone.utc).isoformat()
-    with runner.db.get_session() as session:
+    with db.get_session() as session:
         session.run(
             """
             MATCH (a:Entity {id: $aid}), (b:Entity {id: $bid})
@@ -103,7 +101,7 @@ def _one_filer_record(fn):
     return wrapper
 
 
-@runner._with_autodedup
+@graph_writer._with_autodedup
 @_one_filer_record
 def run_sec_ex21(company: str, force: bool = False) -> dict:
     """Ingest one issuer's statutory subsidiary list from its latest annual
@@ -143,9 +141,9 @@ def run_sec_ex21(company: str, force: bool = False) -> dict:
     Freshness gates on the filing itself: one annual filing = one ingest,
     re-run refetches only the (cheap) metadata until a NEWER filing appears.
     `force` re-reads regardless."""
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError("Scraper is disabled. Set SCRAPER_ENABLED=true to enable.")
-    if not runner.settings.SCRAPER_SEC_EDGAR_ENABLED:
+    if not settings.SCRAPER_SEC_EDGAR_ENABLED:
         raise PermissionError("SEC EDGAR scraper is disabled. "
                               "Set SCRAPER_SEC_EDGAR_ENABLED=true to enable.")
 
@@ -168,8 +166,8 @@ def run_sec_ex21(company: str, force: bool = False) -> dict:
 
     with record_run("sec-ex21", company) as run:
         run["entity_id"] = company_id
-        source_id = runner._ensure_source(runner.SEC_EDGAR_SOURCE_NAME, runner.SEC_EDGAR_SOURCE_URL,
-                                   runner.SEC_EDGAR_CREDIBILITY)
+        source_id = graph_writer._ensure_source(sources.SEC_EDGAR_SOURCE_NAME, sources.SEC_EDGAR_SOURCE_URL,
+                                   sources.SEC_EDGAR_CREDIBILITY)
         # Every name the filer goes by ITSELF: the node's may be GLEIF's or
         # Wikidata's spelling, the list's is the filer's own (NYT's "The New
         # York Times Company", EDGAR's "NEW YORK TIMES CO"). Not the aliases
@@ -195,7 +193,7 @@ def run_sec_ex21(company: str, force: bool = False) -> dict:
 
         # One annual filing = one ingest. The gate key is the exhibit URL (it
         # embeds the accession), stamped only on a completed run.
-        with runner.db.get_session() as session:
+        with db.get_session() as session:
             row = session.run("MATCH (e:Entity {id: $id}) "
                               "RETURN e.sec_ex21_ingested AS ingested",
                               id=company_id).single()
@@ -209,7 +207,7 @@ def run_sec_ex21(company: str, force: bool = False) -> dict:
             # The filer's own word (findings item 82a): the exhibit says "None."
             # — a fact about the company, not a list the reader missed. The gate
             # closes on this filing as on a list, so the next run is `fresh`.
-            with runner.db.get_session() as session:
+            with db.get_session() as session:
                 session.run("MATCH (e:Entity {id: $id}) SET e.sec_ex21_ingested = $u",
                             id=company_id, u=data["url"])
             run["status"], run["note"] = "skipped", "no subsidiaries stated"
@@ -345,7 +343,7 @@ def run_sec_ex21(company: str, force: bool = False) -> dict:
         # Texaco's on Chevron (findings item 99 part 3)
         from app.scraper.sec_writer import close_held_by_subsidiary
         close_held_by_subsidiary(issuer_id=company_id)
-        with runner.db.get_session() as session:
+        with db.get_session() as session:
             session.run("MATCH (e:Entity {id: $id}) SET e.sec_ex21_ingested = $u",
                         id=company_id, u=data["url"])
         run["total"] = written
@@ -376,7 +374,7 @@ def run_sec_ex21(company: str, force: bool = False) -> dict:
                     "confirmed_on": data["confirmed_on"]} if data.get("confirmed_by") else {})}
 
 
-@runner._with_autodedup
+@graph_writer._with_autodedup
 def run_sec_acquisitions(company: str, force: bool = False,
                          max_filings: int | None = None) -> dict:
     """Ingest the acquisitions one filer's own 10-K / 10-Q XBRL facts state:
@@ -404,9 +402,9 @@ def run_sec_acquisitions(company: str, force: bool = False,
 
     Freshness gates on the newest instance read: a newer 10-K / 10-Q opens
     the gate by itself; `force` re-reads (from the cache)."""
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError("Scraper is disabled. Set SCRAPER_ENABLED=true to enable.")
-    if not runner.settings.SCRAPER_SEC_EDGAR_ENABLED:
+    if not settings.SCRAPER_SEC_EDGAR_ENABLED:
         raise PermissionError("SEC EDGAR scraper is disabled. "
                               "Set SCRAPER_SEC_EDGAR_ENABLED=true to enable.")
 
@@ -427,15 +425,15 @@ def run_sec_acquisitions(company: str, force: bool = False,
 
     with record_run("sec-acquisitions", company) as run:
         run["entity_id"] = company_id
-        source_id = runner._ensure_source(runner.SEC_EDGAR_SOURCE_NAME, runner.SEC_EDGAR_SOURCE_URL,
-                                   runner.SEC_EDGAR_CREDIBILITY)
+        source_id = graph_writer._ensure_source(sources.SEC_EDGAR_SOURCE_NAME, sources.SEC_EDGAR_SOURCE_URL,
+                                   sources.SEC_EDGAR_CREDIBILITY)
         data = fetch_acquisitions(entity["sec_cik"], max_filings or MAX_FILINGS)
         if not data["filings"]:
             run["status"], run["note"] = "skipped", "no 10-K or 10-Q with XBRL"
             return {"status": "no_filings", "company": company, "entity_id": company_id,
                     "total": 0, "detail": "The company files no 10-K or 10-Q with XBRL "
                                           "financial statements."}
-        with runner.db.get_session() as session:
+        with db.get_session() as session:
             row = session.run("MATCH (e:Entity {id: $id}) "
                               "RETURN e.sec_acquisitions_ingested AS ingested",
                               id=company_id).single()
@@ -454,7 +452,7 @@ def run_sec_acquisitions(company: str, force: bool = False,
             pending_only.update(filing["pending_only"])
             skipped_aggregate += filing["skipped_aggregate"]
             for acq in filing["acquisitions"]:
-                key = runner.normalize_entity_name(acq["name"])
+                key = mapper.normalize_entity_name(acq["name"])
                 if key in seen:
                     repeated += 1
                     continue
@@ -479,7 +477,7 @@ def run_sec_acquisitions(company: str, force: bool = False,
                                 "value_usd": acq["value_usd"], "concept": acq["concept"],
                                 "form": filing["form"], "filing_date": filing["filing_date"],
                                 "accession": filing["accession"], "outcome": outcome})
-        with runner.db.get_session() as session:
+        with db.get_session() as session:
             session.run("MATCH (e:Entity {id: $id}) SET e.sec_acquisitions_ingested = $u",
                         id=company_id, u=data["newest_url"])
         run["total"] = written
@@ -497,7 +495,7 @@ def run_sec_acquisitions(company: str, force: bool = False,
                 "shortcuts": shortcuts, "scraped": scraped}
 
 
-@runner._with_autodedup
+@graph_writer._with_autodedup
 @_one_filer_record
 def run_sec_ex21_history(company: str, max_filings: int | None = None) -> dict:
     """Date an issuer's subsidiary edges by their OLDEST listing: "owned since
@@ -515,9 +513,9 @@ def run_sec_ex21_history(company: str, max_filings: int | None = None) -> dict:
     Enriches, does not discover: the company needs a CIK and its Exhibit 21
     edges (run ``sec-ex21`` first). About two EDGAR requests per annual filing.
     """
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError("Scraper is disabled. Set SCRAPER_ENABLED=true to enable.")
-    if not runner.settings.SCRAPER_SEC_EDGAR_ENABLED:
+    if not settings.SCRAPER_SEC_EDGAR_ENABLED:
         raise PermissionError("SEC EDGAR scraper is disabled. "
                               "Set SCRAPER_SEC_EDGAR_ENABLED=true to enable.")
     from app.name_search import resolve_best_entity
@@ -548,7 +546,7 @@ def run_sec_ex21_history(company: str, max_filings: int | None = None) -> dict:
         listed = {r["to_id"] for r in run_sql(
             "SELECT to_id FROM Claim WHERE from_id = :id AND kind = 'owns' "
             "AND (filing_type = 'EX-21' OR filing_type = 'EX-8.1')", {"id": owner})}
-        with runner.db.get_session() as session:
+        with db.get_session() as session:
             rows = list(session.run(
                 """MATCH (c:Entity {id: $id})-[r:OWNS]->(s:Entity) WHERE r.until IS NULL
                    RETURN s.id AS sid, s.name AS name""", id=owner))
@@ -590,9 +588,9 @@ def run_sec_ex21_history(company: str, max_filings: int | None = None) -> dict:
 
 
 def _proxy_flags() -> None:
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError("Scraper is disabled. Set SCRAPER_ENABLED=true to enable.")
-    if not runner.settings.SCRAPER_SEC_EDGAR_ENABLED:
+    if not settings.SCRAPER_SEC_EDGAR_ENABLED:
         raise PermissionError("SEC EDGAR scraper is disabled. "
                               "Set SCRAPER_SEC_EDGAR_ENABLED=true to enable.")
 
@@ -612,7 +610,7 @@ def _finish_proxy_run(run: dict, result: dict, lost: list[str]) -> None:
     mark_partial(run, {"lost_requests": len(lost)})
 
 
-@runner._with_autodedup
+@graph_writer._with_autodedup
 def run_proxy_statement(company: str) -> dict:
     """Read a company's latest DEF 14A ownership table (read-only) — the run
     behind POST /scraper/proxy-statement/run.
@@ -638,7 +636,7 @@ def run_proxy_statement(company: str) -> dict:
     return result
 
 
-@runner._with_autodedup
+@graph_writer._with_autodedup
 def run_proxy_write(company: str, entity_id: str | None = None) -> dict:
     """Read the latest DEF 14A and add voting power to existing OWNS edges —
     the run behind POST /scraper/proxy-statement/write (findings item 42: the
@@ -657,7 +655,7 @@ def run_proxy_write(company: str, entity_id: str | None = None) -> dict:
     return result
 
 
-@runner._with_autodedup
+@graph_writer._with_autodedup
 def run_sec_formd(company: str, force: bool = False) -> dict:
     """Ingest one issuer's board and officers from its newest SEC Form D.
 
@@ -673,9 +671,9 @@ def run_sec_formd(company: str, force: bool = False) -> dict:
     if missing. Corporate "related persons" (a GP LLC named as an officer)
     are skipped and counted — a company minted as a Person is the Berkshire
     bug. One filing = one ingest, keyed on the accession; --force re-reads."""
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError("Scraper is disabled. Set SCRAPER_ENABLED=true to enable.")
-    if not runner.settings.SCRAPER_SEC_EDGAR_ENABLED:
+    if not settings.SCRAPER_SEC_EDGAR_ENABLED:
         raise PermissionError("SEC EDGAR scraper is disabled. "
                               "Set SCRAPER_SEC_EDGAR_ENABLED=true to enable.")
 
@@ -696,8 +694,8 @@ def run_sec_formd(company: str, force: bool = False) -> dict:
 
     with record_run("sec-formd", company) as run:
         run["entity_id"] = company_id
-        source_id = runner._ensure_source(runner.SEC_EDGAR_SOURCE_NAME, runner.SEC_EDGAR_SOURCE_URL,
-                                   runner.SEC_EDGAR_CREDIBILITY)
+        source_id = graph_writer._ensure_source(sources.SEC_EDGAR_SOURCE_NAME, sources.SEC_EDGAR_SOURCE_URL,
+                                   sources.SEC_EDGAR_CREDIBILITY)
         data = latest_form_d(entity["sec_cik"])
         if not data:
             run["status"], run["note"] = "skipped", "no Form D on file"
@@ -705,7 +703,7 @@ def run_sec_formd(company: str, force: bool = False) -> dict:
                     "entity_id": company_id, "total": 0,
                     "detail": "No Form D (with XML) on file for this issuer."}
 
-        with runner.db.get_session() as session:
+        with db.get_session() as session:
             row = session.run("MATCH (e:Entity {id: $id}) "
                               "RETURN e.sec_formd_ingested AS ingested",
                               id=company_id).single()
@@ -719,7 +717,7 @@ def run_sec_formd(company: str, force: bool = False) -> dict:
         # Issuer enrichment: the stated jurisdiction, fill-if-missing.
         juris = data.get("jurisdiction")
         if juris:
-            with runner.db.get_session() as session:
+            with db.get_session() as session:
                 session.run(
                     "MATCH (e:Entity {id: $id}) "
                     "SET e.country = COALESCE(e.country, $c), "
@@ -740,12 +738,12 @@ def run_sec_formd(company: str, force: bool = False) -> dict:
                                  source_url=data["url"],
                                  source_date=data["filing_date"],
                                  filing_type="Form D",
-                                 read_from=runner.READ_FIELD)  # Form D primary_doc.xml
+                                 read_from=edge_schema.READ_FIELD)  # Form D primary_doc.xml
                 written += 1
             scraped.append({"type": "person", "name": name,
                             "role": ", ".join(person["roles"])})
 
-        with runner.db.get_session() as session:
+        with db.get_session() as session:
             session.run("MATCH (e:Entity {id: $id}) SET e.sec_formd_ingested = $a",
                         id=company_id, a=data["accession"])
         run["total"] = written
@@ -755,7 +753,7 @@ def run_sec_formd(company: str, force: bool = False) -> dict:
                 "scraped": scraped}
 
 
-@runner._with_autodedup
+@graph_writer._with_autodedup
 def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                 force: bool = False) -> dict:
     """Ingest one issuer's institutional holders from Form 13F info tables.
@@ -778,9 +776,9 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
     The discovered CUSIP is stamped on the company (fill-if-missing), so the
     next run matches info-table rows exactly instead of by name.
     """
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError("Scraper is disabled. Set SCRAPER_ENABLED=true to enable.")
-    if not runner.settings.SCRAPER_SEC_EDGAR_ENABLED:
+    if not settings.SCRAPER_SEC_EDGAR_ENABLED:
         raise PermissionError("SEC EDGAR scraper is disabled. "
                               "Set SCRAPER_SEC_EDGAR_ENABLED=true to enable.")
 
@@ -810,7 +808,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                 "detail": "The entity has no SEC CIK yet — run the SEC EDGAR "
                           "scrape (13D/G + Form 4) first."}
 
-    with runner.db.get_session() as session:
+    with db.get_session() as session:
         row = session.run("MATCH (e:Entity {id: $id}) "
                           "RETURN e.sec_13f_scraped_at AS at",
                           id=company_id).single()
@@ -843,14 +841,14 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
     # can lead to one node, and a flap between them is no change of the holding.
     with record_run("sec-13f", company) as run, stake_history.one_statement_per_run():
         run["entity_id"] = company_id
-        source_id = runner._ensure_source(runner.SEC_EDGAR_SOURCE_NAME, runner.SEC_EDGAR_SOURCE_URL,
-                                   runner.SEC_EDGAR_CREDIBILITY)
+        source_id = graph_writer._ensure_source(sources.SEC_EDGAR_SOURCE_NAME, sources.SEC_EDGAR_SOURCE_URL,
+                                   sources.SEC_EDGAR_CREDIBILITY)
         known_cusips = [c for c in (entity.get("cusips") or
                                     ([entity.get("cusip")] if entity.get("cusip") else []))
                         if c]
         # Filers the graph already knows jump the fetch queue: their filings
         # are read even when relevance ranks them 4,000th of 5,000.
-        with runner.db.get_session() as session:
+        with db.get_session() as session:
             priority_ciks = {r.get("c") for r in session.run(
                 "MATCH (x:Entity) WHERE x.sec_cik IS NOT NULL RETURN x.sec_cik AS c")
                 if r.get("c")}
@@ -877,7 +875,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         # (`fetch_13f_holders`, findings item 356).
         all_cusips = sorted({*known_cusips, *(data.get("cusips_seen") or [])})
         if all_cusips != sorted(known_cusips):
-            with runner.db.get_session() as session:
+            with db.get_session() as session:
                 session.run("MATCH (e:Entity {id: $id}) "
                             "SET e.cusips = $cs, e.cusip = COALESCE(e.cusip, $c)",
                             id=company_id, cs=all_cusips,
@@ -895,7 +893,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
             pct = _pct_of(h["shares"], held_of)
             sec_writer._upsert_owns_sec(
                 owner_id=filer_id, owned_id=company_id, source_id=source_id,
-                read_from=runner.READ_FIELD,  # the 13F information table's XML
+                read_from=edge_schema.READ_FIELD,  # the 13F information table's XML
                 ownership_type=(mapper.derive_ownership_type(pct) if pct is not None
                                 else "minority"),
                 file_date=h.get("period"),
@@ -932,12 +930,12 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         # which would otherwise stand as the quarter's reading until the next
         # deadline.
         if not lost:
-            with runner.db.get_session() as session:
+            with db.get_session() as session:
                 session.run("MATCH (e:Entity {id: $id}) SET e.sec_13f_scraped_at = $now",
                             id=company_id, now=datetime.now(timezone.utc).isoformat())
         else:
             run["status"] = "partial"
-            runner.log.error("SEC 13F: %r is partial — %d search(es) of EDGAR's full-text index "
+            log.error("SEC 13F: %r is partial — %d search(es) of EDGAR's full-text index "
                              "were not answered; not marked as read for this quarter",
                              company, lost)
 
@@ -945,7 +943,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         # What was selected, in the run log (findings item 40): a rebuild that
         # loses the big holders must show it here, not only in a later diff.
         run["note"] = _13f_selection_note(data)
-        runner.log.info("SEC 13F: %d holder edges for %r (%d/%d filings read)",
+        log.info("SEC 13F: %d holder edges for %r (%d/%d filings read)",
                  written, company, data["filings_fetched"], data["filings_total"])
         return {"status": "partial" if lost else "ok", "company": company, "entity_id": company_id,
                 "total": written, "stale_marked": stale_marked,
@@ -981,7 +979,7 @@ def _13f_selection_note(data: dict) -> str:
     return note
 
 
-@runner._with_autodedup
+@graph_writer._with_autodedup
 def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None) -> dict:
     """Ingest what one SEC filer owns — the 13D/13G stakes it discloses in others.
 
@@ -995,9 +993,9 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
     inferred: filing patterns can suggest a handover, but asserting a corporate
     relationship from them would be a guess written into the graph as fact.
     """
-    if not runner.settings.SCRAPER_ENABLED:
+    if not settings.SCRAPER_ENABLED:
         raise PermissionError("Scraper is disabled. Set SCRAPER_ENABLED=true to enable.")
-    if not runner.settings.SCRAPER_SEC_EDGAR_ENABLED:
+    if not settings.SCRAPER_SEC_EDGAR_ENABLED:
         raise PermissionError("SEC EDGAR scraper is disabled. "
                               "Set SCRAPER_SEC_EDGAR_ENABLED=true to enable.")
 
@@ -1009,14 +1007,14 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
     if not filer_name:
         return {"status": "no_results", "cik": cik, "total": 0, "scraped": []}
 
-    source_id = runner._ensure_source(runner.SEC_EDGAR_SOURCE_NAME, runner.SEC_EDGAR_SOURCE_URL, runner.SEC_EDGAR_CREDIBILITY)
+    source_id = graph_writer._ensure_source(sources.SEC_EDGAR_SOURCE_NAME, sources.SEC_EDGAR_SOURCE_URL, sources.SEC_EDGAR_CREDIBILITY)
     # Free: the submissions document was already fetched for the name and is cached.
     filer_id = graph_writer._upsert_entity_by_name(name=filer_name, entity_type="company",
                                       cik=cik, source_id=source_id, register_name=True,
                                       country=fetch_filer_country(cik),
                                       headquarters=fetch_filer_headquarters(cik),
                                       website=fetch_filer_website(cik))
-    runner_sec._record_sec_industry(filer_id, cik, source_id)
+    ownership_filings._record_sec_industry(filer_id, cik, source_id)
 
     holdings = fetch_filer_holdings(cik, limit=limit)
     written = closed = 0
@@ -1031,10 +1029,10 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
             country=fetch_filer_country(h["subject_cik"]) if h.get("subject_cik") else None,
             headquarters=fetch_filer_headquarters(h["subject_cik"]) if h.get("subject_cik") else None,
             website=fetch_filer_website(h["subject_cik"]) if h.get("subject_cik") else None)
-        runner_sec._record_sec_industry(subject_id, h.get("subject_cik"), source_id)
+        ownership_filings._record_sec_industry(subject_id, h.get("subject_cik"), source_id)
         sec_writer.upsert_filer_holding(filer_id, subject_id, source_id, h)
         # after the edge: the statement's CUSIP is kept on it (findings item 178)
-        runner_sec._keep_cover_cusip(subject_id, h.get("subject_cusip"), owner_id=filer_id,
+        ownership_filings._keep_cover_cusip(subject_id, h.get("subject_cusip"), owner_id=filer_id,
                                      source_url=h.get("source_url"))
         written += 1
         if h.get("until"):
@@ -1056,11 +1054,11 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
         if pred_name:
             pred_id = graph_writer._upsert_entity_by_name(name=pred_name, entity_type="company",
                                              cik=succeeds_cik, source_id=source_id)
-            runner._upsert_succession(pred_id, filer_id, source_id,
-                               credibility_score=runner.SEC_EDGAR_CREDIBILITY)
+            graph_writer._upsert_succession(pred_id, filer_id, source_id,
+                               credibility_score=sources.SEC_EDGAR_CREDIBILITY)
             succession = {"predecessor": pred_name, "successor": filer_name}
 
-    runner.log.info("SEC EDGAR: %s — %d holdings written (%d already ended)",
+    log.info("SEC EDGAR: %s — %d holdings written (%d already ended)",
              filer_name, written, closed)
     return {
         "status": "ok", "cik": cik, "filer": filer_name,

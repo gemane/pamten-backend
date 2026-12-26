@@ -48,9 +48,9 @@ TABLE = {"as_of": "2026-02-20", "rows": [_row("Nelson Peltz", 16.2), _row("Peter
 
 def _read(index, table=TABLE):
     """The filers `write_older_statements` asks EDGAR for, by CIK."""
-    from app.scraper.sec_writer import write_older_statements
+    from app.scraper.table_pass import write_older_statements
     asked = []
-    with patch("app.scraper.sec_writer._statement_filers", return_value=index), \
+    with patch("app.scraper.table_pass._statement_filers", return_value=index), \
          patch("app.scraper.sec_13dg.fetch_ownership_filings",
                side_effect=lambda *a, entries=None, **k: asked.extend(e["cik"] for e in entries) or []):
         write_older_statements(WEN, "Wendy's Co", "0000030697", FILING, table, SID)
@@ -60,10 +60,10 @@ def _read(index, table=TABLE):
 def _table(table=TABLE):
     """`write_table_holders`, no cover page readable and no name known to EDGAR."""
     from app.scraper import sec_lookup
-    from app.scraper.sec_writer import write_table_holders
+    from app.scraper.table_pass import write_table_holders
     holders: dict[str, str] = {}
     with patch.object(sec_lookup, "_browse_index", return_value=[]), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         return write_table_holders(WEN, FILING, table, SID, holders=holders), holders
 
 

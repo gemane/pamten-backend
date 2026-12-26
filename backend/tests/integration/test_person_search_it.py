@@ -23,12 +23,12 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def runner(it_db, monkeypatch):
     from app.config import settings
-    from app.scraper import runner as mod
+    from app.scraper import runner as mod, sources
 
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", True)
     monkeypatch.setattr(settings, "SCRAPER_WIKIDATA_ENABLED", True)
     monkeypatch.setattr(settings, "SCRAPER_AUTODEDUP_ENABLED", False)
-    monkeypatch.setattr(mod, "get_source_enabled", lambda _n: True)
+    monkeypatch.setattr(sources, "get_source_enabled", lambda _n: True)
     return mod
 
 

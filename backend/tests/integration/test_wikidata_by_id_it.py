@@ -16,7 +16,7 @@ pytestmark = pytest.mark.integration
 def _flags():
     with patch.object(settings, "SCRAPER_ENABLED", True), \
          patch.object(settings, "SCRAPER_WIKIDATA_ENABLED", True), \
-         patch("app.scraper.runner.get_source_enabled", return_value=True), \
+         patch("app.scraper.sources.get_source_enabled", return_value=True), \
          patch("app.scraper.runner.pick_candidate", side_effect=lambda hits, kind: hits[0]["id"] if hits else None):
         yield
 

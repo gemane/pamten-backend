@@ -160,7 +160,7 @@ class TestTheRunnerPassesTheStoredCik:
     def _run(self, stored):
         with patch.object(settings, "SCRAPER_ENABLED", True), \
              patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
-             patch("app.scraper.runner.get_source_enabled", return_value=True), \
+             patch("app.scraper.sources.get_source_enabled", return_value=True), \
              patch("app.scraper.runner_sec._stored_entity",
                    return_value={"id": "x", "sec_cik": stored} if stored else None) as lookup, \
              patch("app.scraper.sec_edgar.scrape_company", return_value=None) as scrape:
@@ -248,7 +248,7 @@ class TestTheStoredNodesLeiForTheFiler:
         scraped = self._data(former_names=[], ownership_filings=[], holdings=[], executives=[])
         with patch.object(settings, "SCRAPER_ENABLED", True), \
              patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
-             patch("app.scraper.runner.get_source_enabled", return_value=True), \
+             patch("app.scraper.sources.get_source_enabled", return_value=True), \
              patch("app.scraper.runner_sec._stored_entity", return_value=dict(self.STORED)), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=scraped), \
              patch("app.scraper.sec_filer.fetch_filer_country", return_value="GB"), \

@@ -118,9 +118,9 @@ class TestTheRecord:
         assert pf.keep({"url": URL}, HTML) is None and not bucket
 
     def test_the_table_pass_survives_a_failing_copy(self, monkeypatch):
-        from app.scraper import sec_writer
+        from app.scraper import table_pass
         monkeypatch.setattr(pf, "keep", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("bucket down")))
-        sec_writer._keep_footnotes({"url": URL}, HTML)                        # no raise
+        table_pass._keep_footnotes({"url": URL}, HTML)                        # no raise
 
 
 class TestOver100:
@@ -278,7 +278,7 @@ class TestASignOfOverlapUnder100:
         assert res["lines"][1] == (f"Zoom — class not named: 4 rows, 59.8 %, a sign of overlap: {YUAN} / {TRUST_ROW} (same share count); "
                                    f"{EMERGENCE} / {SANTIAGO} (one footnote names both) (no answer yet)")
         g = pf.signs(records["z"])[0]
-        assert res["worst_case"] == (footnote_model.worst_case(pf.case_text("Warner", _group(), records["w"]))
+        assert res["worst_case"] == (footnote_model.worst_case(pf.case_text("Warner", _group(), records["w"]), pf.PROMPT)
                                      + footnote_model.worst_case(pf.case_text("Zoom", g, records["z"]), pf.SIGN_PROMPT))
         assert pf.read_tables(dry_run=True, limit=1)["signs"] == 0                # the limit counts both kinds
         monkeypatch.setattr(pf, "tables_in_graph", lambda: [{"id": "sec:2", "name": "Zoom", "url": "z"},
@@ -362,12 +362,12 @@ class TestAsking:
 
     def test_an_answer_is_checked_and_stored(self, bucket, monkeypatch):
         cases = []
-        monkeypatch.setattr(footnote_model, "ask", lambda case, model: cases.append((case, model)) or self._reply())
+        monkeypatch.setattr(footnote_model, "ask", lambda case, model, prompt: cases.append((case, model, prompt)) or self._reply())
         rec = _record()
         res = pf.ask("Warner Music Group Corp.", rec)
         assert res == {"asked": 1, "kept": 0, "relations": 1, "rejected": 1, "input_tokens": 5000, "output_tokens": 300}
-        [(case, model)] = cases
-        assert model == "claude-fable-5-2" and case.startswith("COMPANY: Warner Music Group Corp.\nSHARE CLASS IN QUESTION: Class B")
+        [(case, model, prompt)] = cases
+        assert (model, prompt) == ("claude-fable-5-2", pf.PROMPT) and case.startswith("COMPANY: Warner Music Group Corp.\nSHARE CLASS IN QUESTION: Class B")
         assert "- Len Blavatnik : 99.8" in case and "=== TEXT AFTER THE TABLE (footnotes) ===" in case
         [a] = json.loads(bucket[pf.key_for(URL)])["answers"]
         assert (a["model"], a["prompt"], a["by"], a["share_class"]) == ("claude-fable-5-2", pf.PROMPT_VERSION, "operator", "Class B")
@@ -376,7 +376,7 @@ class TestAsking:
 
     def test_nobody_is_asked_twice(self, bucket, monkeypatch):
         calls = []
-        monkeypatch.setattr(footnote_model, "ask", lambda case, model: calls.append(model) or self._reply())
+        monkeypatch.setattr(footnote_model, "ask", lambda case, model, prompt: calls.append(model) or self._reply())
         rec = _record()
         pf.ask("W", rec)
         assert pf.ask("W", rec)["asked"] == 0 and pf.ask("W", rec)["kept"] == 1 and calls == ["claude-fable-5-2"]
@@ -386,14 +386,14 @@ class TestAsking:
 
     def test_the_answer_ranks_by_the_model_asked_for(self, bucket, monkeypatch):
         # the API may report a dated id; the answer must still rank
-        monkeypatch.setattr(footnote_model, "ask", lambda case, model: self._reply(model="claude-fable-5-2-20261101"))
+        monkeypatch.setattr(footnote_model, "ask", lambda case, model, prompt: self._reply(model="claude-fable-5-2-20261101"))
         rec = _record()
         pf.ask("W", rec)
         assert rec["answers"][0]["model"] == "claude-fable-5-2" and rec["answers"][0]["served_by"] == "claude-fable-5-2-20261101"
         assert pf.answer_for(rec, "Class B") is not None
 
     def test_a_model_that_cannot_be_asked_stores_nothing(self, bucket, monkeypatch):
-        def down(case, model):
+        def down(case, model, prompt):
             raise footnote_model.Unavailable("HTTP 529")
         monkeypatch.setattr(footnote_model, "ask", down)
         rec = _record()
@@ -402,12 +402,12 @@ class TestAsking:
         assert rec["answers"] == [] and not bucket
 
     def test_a_model_below_the_minimum_is_not_asked(self, bucket, monkeypatch):
-        monkeypatch.setattr(footnote_model, "ask", lambda case, model: pytest.fail("asked"))
+        monkeypatch.setattr(footnote_model, "ask", lambda case, model, prompt: pytest.fail("asked"))
         with pytest.raises(footnote_model.Unavailable, match="below the minimum"):
             pf.ask("W", _record(), model="claude-sonnet-5-5")
 
     def test_a_table_under_100_asks_nobody(self, bucket, monkeypatch):
-        monkeypatch.setattr(footnote_model, "ask", lambda case, model: pytest.fail("asked"))
+        monkeypatch.setattr(footnote_model, "ask", lambda case, model, prompt: pytest.fail("asked"))
         assert pf.ask("W", _record(rows=ROWS[1:2]))["asked"] == 0
 
 
@@ -481,7 +481,7 @@ class TestTheModelCall:
 
     def test_one_request_the_task_as_the_cached_system_prompt(self, monkeypatch, budget):
         sent, counted = self._client(monkeypatch, _Response())
-        out = footnote_model.ask("THE CASE", "claude-fable-5-2")
+        out = footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert sent["model"] == "claude-fable-5-2" and sent["messages"] == [{"role": "user", "content": "THE CASE"}]
         assert sent["system"] == [{"type": "text", "text": pf.PROMPT, "cache_control": {"type": "ephemeral"}}]
         fmt = sent["output_config"]["format"]
@@ -496,7 +496,7 @@ class TestTheModelCall:
     def test_a_refusal_or_a_cut_off_answer_is_no_answer_and_still_counted(self, monkeypatch, budget, over):
         self._client(monkeypatch, _Response(**over))
         with pytest.raises(footnote_model.NoAnswer, match="no answer") as exc:
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         # what it cost goes with it, for a reader that keeps it with its case (item 258)
         assert (exc.value.model, exc.value.input_tokens, exc.value.output_tokens) == ("claude-fable-5-2", 1000, 40)
         assert isinstance(exc.value, footnote_model.Unavailable)        # the table reader still stops at it
@@ -506,7 +506,7 @@ class TestTheModelCall:
         sent, _ = self._client(monkeypatch, _Response())
         monkeypatch.setattr(footnote_model.settings, "ANTHROPIC_API_KEY", "")
         with pytest.raises(footnote_model.Unavailable, match="ANTHROPIC_API_KEY"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert "model" not in sent
 
     def test_an_api_error_is_counted_and_unavailable(self, monkeypatch, budget):
@@ -516,7 +516,7 @@ class TestTheModelCall:
         err = anthropic.AuthenticationError("invalid x-api-key", response=response, body=None)
         _, counted = self._client(monkeypatch, err)
         with pytest.raises(footnote_model.Unavailable, match="HTTP 401"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert counted == [("anthropic", "refused", "claude-fable-5-2")]
         assert footnote_model.usage() == {"requests": 0, "input_tokens": 0, "output_tokens": 0, "reserved": 0}   # refused: nothing spent, nothing held
 
@@ -528,8 +528,8 @@ class TestTheTokenBudget:
 
     def test_every_request_is_an_entry_of_its_own_in_the_months_ledger(self, monkeypatch, budget):
         self._client(monkeypatch, _Response())
-        footnote_model.ask("A", "claude-fable-5-2")
-        footnote_model.ask("B", "claude-fable-5-2")
+        footnote_model.ask("A", "claude-fable-5-2", pf.PROMPT)
+        footnote_model.ask("B", "claude-fable-5-2", pf.PROMPT)
         assert _ledger(budget) == ["spent-1000-40.json", "spent-1000-40.json"]          # the reservations are gone
         assert len({k for k in budget if k.startswith(footnote_model._entries())}) == 2
         assert footnote_model.usage() == {"requests": 2, "input_tokens": 2000, "output_tokens": 80, "reserved": 0}
@@ -539,7 +539,7 @@ class TestTheTokenBudget:
         sent, _ = self._client(monkeypatch, _Response(), count=30_000)
         monkeypatch.setattr(footnote_model.settings, "FOOTNOTE_TOKENS_PER_RUN", 30_000 + 600 + footnote_model.MAX_TOKENS - 1)
         with pytest.raises(footnote_model.OverBudget, match=f"the next request may take {30_600 + footnote_model.MAX_TOKENS:,}"):
-            footnote_model.ask("x", "claude-fable-5-2")         # three characters: the estimate would have let it through
+            footnote_model.ask("x", "claude-fable-5-2", pf.PROMPT)         # three characters: the estimate would have let it through
         assert "max_tokens" not in sent and _ledger(budget) == []
         assert sent["counted"]["messages"] == [{"role": "user", "content": "x"}] and sent["counted"]["system"][0]["text"] == pf.PROMPT
         assert set(sent["counted"]) == {"model", "system", "messages", "output_config"}   # the schema is text sent too
@@ -550,7 +550,7 @@ class TestTheTokenBudget:
         err = anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages/count_tokens"))
         sent, counted = self._client(monkeypatch, _Response(), count=err)
         with pytest.raises(footnote_model.Unavailable, match="not reached"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert "max_tokens" not in sent and _ledger(budget) == []
         assert counted == [("anthropic", "error", "claude-fable-5-2 (count)")]
 
@@ -567,22 +567,22 @@ class TestTheTokenBudget:
             def usage(self, value):
                 pass
         self._client(monkeypatch, Watching())
-        footnote_model.ask("THE CASE", "claude-fable-5-2")
+        footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert seen == [[f"reserved-{NEED}.json"]]
         assert _ledger(budget) == ["spent-1000-40.json"]
 
     def test_the_estimate_of_a_dry_run_is_the_text_and_the_longest_answer(self):
-        assert footnote_model.worst_case("x" * 3000) == (len(pf.PROMPT) + 3000) // 3 + footnote_model.MAX_TOKENS
+        assert footnote_model.worst_case("x" * 3000, pf.PROMPT) == (len(pf.PROMPT) + 3000) // 3 + footnote_model.MAX_TOKENS
         assert footnote_model.worst_case("x" * 3000, "y" * 300, max_tokens=2000) == 1100 + 2000
 
     @pytest.mark.parametrize("limit", ["FOOTNOTE_TOKENS_PER_RUN", "FOOTNOTE_TOKENS_PER_MONTH"])
     def test_a_request_whose_worst_case_passes_a_limit_is_not_sent(self, monkeypatch, budget, limit):
         sent, counted = self._client(monkeypatch, _Response())
         monkeypatch.setattr(footnote_model.settings, limit, NEED + 1039)      # one token short of a second request
-        footnote_model.ask("THE CASE", "claude-fable-5-2")
+        footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         sent.pop("max_tokens")
         with pytest.raises(footnote_model.OverBudget, match=f"token limit per (run|month) would be passed: {NEED - 1:,} left"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert "max_tokens" not in sent and len(counted) == 1
         assert _ledger(budget) == ["spent-1000-40.json"]                     # no reservation left behind
 
@@ -590,7 +590,7 @@ class TestTheTokenBudget:
         sent, _ = self._client(monkeypatch, _Response())
         monkeypatch.setattr(footnote_model.settings, "FOOTNOTE_TOKENS_PER_RUN", NEED)
         monkeypatch.setattr(footnote_model.settings, "FOOTNOTE_TOKENS_PER_MONTH", NEED)
-        assert footnote_model.ask("THE CASE", "claude-fable-5-2")["relations"]
+        assert footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)["relations"]
 
     def test_the_readers_share_the_one_budget(self, monkeypatch, budget):
         """Another reader — its own task, schema and longest answer — spends from the same ledger."""
@@ -616,7 +616,7 @@ class TestTheTokenBudget:
         monkeypatch.setattr(footnote_model.settings, "FOOTNOTE_TOKENS_PER_MONTH", 2 * NEED - 1)
         budget[f"{footnote_model._entries()}20261213T230000-otherhost-77-00001.reserved-{NEED}.json"] = b"{}"
         with pytest.raises(footnote_model.OverBudget, match="per month"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert "max_tokens" not in sent and _ledger(budget) == [f"reserved-{NEED}.json"]    # only the other's
 
     def test_two_at_the_same_moment_cannot_both_pass(self, monkeypatch, budget):
@@ -631,20 +631,20 @@ class TestTheTokenBudget:
             return put(key, data, content_type)
         monkeypatch.setattr(pf.objectstore, "put", racing)
         with pytest.raises(footnote_model.OverBudget, match=f"per month would be passed: {NEED - 1:,} left"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert "max_tokens" not in sent and _ledger(budget) == [f"reserved-{NEED}.json"]    # this one's is removed
 
     def test_the_month_counts_what_earlier_runs_spent(self, monkeypatch, budget):
         sent, _ = self._client(monkeypatch, _Response())
         budget[footnote_model._usage_key()] = json.dumps({"requests": 90, "input_tokens": 1_900_000, "output_tokens": 95_000}).encode()
         with pytest.raises(footnote_model.OverBudget, match="per month"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert "max_tokens" not in sent
 
     def test_the_one_file_ledger_of_before_and_the_entries_add_up(self, monkeypatch, budget):
         self._client(monkeypatch, _Response())
         budget[footnote_model._usage_key()] = json.dumps({"requests": 4, "input_tokens": 60_000, "output_tokens": 1_500}).encode()
-        footnote_model.ask("THE CASE", "claude-fable-5-2")
+        footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert footnote_model.usage() == {"requests": 5, "input_tokens": 61_000, "output_tokens": 1_540, "reserved": 0}
         assert footnote_model.left()["month"] == 2_000_000 - 62_540
 
@@ -653,32 +653,32 @@ class TestTheTokenBudget:
         monkeypatch.setattr(footnote_model.settings, "FOOTNOTE_TOKENS_PER_RUN", 0)
         monkeypatch.setattr(footnote_model.settings, "FOOTNOTE_TOKENS_PER_MONTH", 0)
         budget[footnote_model._usage_key()] = json.dumps({"requests": 1, "input_tokens": 10**9, "output_tokens": 0}).encode()
-        assert footnote_model.ask("THE CASE", "claude-fable-5-2")["relations"]
+        assert footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)["relations"]
         assert footnote_model.left() == {"run": None, "month": None}
 
     def test_without_the_bucket_nobody_is_asked(self, monkeypatch, budget):
         sent, _ = self._client(monkeypatch, _Response())
         monkeypatch.setattr(pf.objectstore, "enabled", lambda: False)
         with pytest.raises(footnote_model.Unavailable, match="object store is off"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert "counted" not in sent and "max_tokens" not in sent
 
     def test_a_reservation_that_cannot_be_written_sends_nothing(self, monkeypatch, budget):
         sent, _ = self._client(monkeypatch, _Response())
         monkeypatch.setattr(pf.objectstore, "put", lambda key, data, content_type="": False)
         with pytest.raises(footnote_model.Unavailable, match="could not be written: nothing was sent"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert "max_tokens" not in sent
 
     def test_a_ledger_that_cannot_be_written_stops_the_run(self, monkeypatch, budget):
         sent, _ = self._client(monkeypatch, _Response())
         put = pf.objectstore.put
         monkeypatch.setattr(pf.objectstore, "put", lambda key, data, content_type="": ".reserved-" in key and put(key, data, content_type))
-        assert footnote_model.ask("THE CASE", "claude-fable-5-2")["relations"]     # this answer was paid for: it is used
+        assert footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)["relations"]     # this answer was paid for: it is used
         assert _ledger(budget) == [f"reserved-{NEED}.json"]                         # and the month counts its worst case
         sent.pop("max_tokens")
         with pytest.raises(footnote_model.Unavailable, match="ledger could not be written"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert "max_tokens" not in sent
 
     def test_an_answer_that_never_arrived_keeps_its_reservation(self, monkeypatch, budget):
@@ -688,7 +688,7 @@ class TestTheTokenBudget:
         err = anthropic.APITimeoutError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
         self._client(monkeypatch, err)
         with pytest.raises(footnote_model.Unavailable, match="not reached"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert _ledger(budget) == [f"reserved-{NEED}.json"]
         assert footnote_model.left()["month"] == 2_000_000 - NEED
 
@@ -696,7 +696,7 @@ class TestTheTokenBudget:
         sent, _ = self._client(monkeypatch, _Response())
         budget[footnote_model._usage_key()] = b"not json"
         with pytest.raises(footnote_model.Unavailable, match="not JSON"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert "max_tokens" not in sent
 
     @pytest.mark.parametrize("broken", ["unlisted", "strange entry"])
@@ -707,7 +707,7 @@ class TestTheTokenBudget:
         else:
             budget[f"{footnote_model._entries()}notes.txt"] = b"?"
         with pytest.raises(footnote_model.Unavailable, match="could not be listed|an entry nobody can read"):
-            footnote_model.ask("THE CASE", "claude-fable-5-2")
+            footnote_model.ask("THE CASE", "claude-fable-5-2", pf.PROMPT)
         assert "max_tokens" not in sent
 
     def test_only_this_module_talks_to_the_model(self):
@@ -724,7 +724,7 @@ class TestTheTokenBudget:
         replies = iter([{"relations": [_relation()], "not_a_holder": [], "independent": False, "model": "claude-fable-5-2",
                          "input_tokens": 1000, "output_tokens": 40}])
 
-        def ask(case, model):
+        def ask(case, model, prompt):
             try:
                 return next(replies)
             except StopIteration:
@@ -750,7 +750,7 @@ class TestTheManualPass:
         assert (res["tables"], res["over_100"], res["asked"]) == (2, 1, 0)
         assert res["lines"] == ["Warner Music Group Corp. — Class B: 3 rows, 232.4 % (no answer yet)"]
         case = pf.case_text("Warner Music Group Corp.", _group(), _record())
-        assert (res["to_ask"], res["worst_case"]) == (1, footnote_model.worst_case(case))
+        assert (res["to_ask"], res["worst_case"]) == (1, footnote_model.worst_case(case, pf.PROMPT))
 
     def test_a_dry_run_counts_only_what_this_model_has_not_answered(self, monkeypatch):
         answered = _record(answers=[{"model": "claude-fable-5-2", "prompt": pf.PROMPT_VERSION, "share_class": "Class B"}])

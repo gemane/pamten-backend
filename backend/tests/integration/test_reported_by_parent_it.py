@@ -124,7 +124,7 @@ def test_a_holdings_run_ends_it(it_db):
          patch("app.scraper.sec_filer.fetch_filer_country", return_value="US"), \
          patch("app.scraper.sec_filer.fetch_filer_headquarters", return_value=None), \
          patch("app.scraper.sec_filer.fetch_filer_website", return_value=None), \
-         patch("app.scraper.runner_sec._record_sec_industry"), \
+         patch("app.scraper.ownership_filings._record_sec_industry"), \
          patch("app.scraper.graph_writer._upsert_entity_by_name",
                side_effect=lambda **kw: NEW if kw.get("cik") == "0002012383" else DAVITA):
         runner_sec_filings.run_sec_holdings("0002012383")

@@ -5,7 +5,7 @@ every open seat, and a later assertion of the same seat opens a new spell."""
 import pytest
 
 from app.scraper.sec_writer import _close_role_sec, _upsert_role_sec
-from app.scraper import runner
+from app.scraper import graph_writer
 
 pytestmark = pytest.mark.integration
 
@@ -16,7 +16,7 @@ def pair(it_db):
                       "search_text: 'Timothy D Cook'})")
     it_db.run_command("CREATE (:Entity {id: 'ap', name: 'Apple Inc.', "
                       "name_normalized: 'apple', search_text: 'Apple Inc.', type: 'company'})")
-    return runner._ensure_source("SEC EDGAR", "https://www.sec.gov", 98, "regulator")
+    return graph_writer._ensure_source("SEC EDGAR", "https://www.sec.gov", 98, "regulator")
 
 
 def _roles(it_db):

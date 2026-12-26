@@ -56,12 +56,12 @@ class TestRunnerReadsTheCatalogue:
     the same values — they used to be separate constants that could drift."""
 
     def test_runner_constants_come_from_the_catalogue(self):
-        from app.scraper import runner
+        from app.scraper import sources
 
-        assert runner.WIKIDATA_CREDIBILITY == KNOWN_SOURCES["wikidata"]["credibility"]
-        assert runner.SEC_EDGAR_SOURCE_URL == KNOWN_SOURCES["sec_edgar"]["url"]
-        assert runner.GLEIF_SOURCE_NAME == KNOWN_SOURCES["bods_gleif"]["label"]
-        assert runner.BODS_UK_PSC_CREDIBILITY == KNOWN_SOURCES["bods_uk_psc"]["credibility"]
+        assert sources.WIKIDATA_CREDIBILITY == KNOWN_SOURCES["wikidata"]["credibility"]
+        assert sources.SEC_EDGAR_SOURCE_URL == KNOWN_SOURCES["sec_edgar"]["url"]
+        assert sources.GLEIF_SOURCE_NAME == KNOWN_SOURCES["bods_gleif"]["label"]
+        assert sources.BODS_UK_PSC_CREDIBILITY == KNOWN_SOURCES["bods_uk_psc"]["credibility"]
 
 
 class TestListSources:

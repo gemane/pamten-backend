@@ -57,8 +57,9 @@ a file to point at.
 - [ ] **`register()` validates against the catalogue** — the `KNOWN_SOURCES` entry must
       exist, the kind must match, and the settings flag must be real (Pydantic rejects
       unknown fields, so a test cannot monkeypatch a flag that was never declared). Patch
-      `get_source_enabled` at its canonical home (`app.scraper.scraper_registry`), not at
-      an importer's alias — a test patching the wrong module reaches the real database.
+      `get_source_enabled` where it is defined (`app.scraper.sources`): every caller asks it
+      there. Until 2026-12-26 the runner and the registry held copies of their own, and a
+      test that patched the wrong one reached the real database.
 
 - [ ] **Decide `kind` and `depth_aware`.** `instant` = query-driven, runs on a user's
       click; `bulk` = a whole dataset on a schedule. Only `depth_aware` sources re-run on

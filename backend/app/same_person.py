@@ -355,7 +355,7 @@ def named_beside(session, name: str, company_id: str) -> list[dict]:
 
     The duplicate check counts such a tie (`Ties.all`). A writer does not: what
     it takes by a name is joined without a line in the log. A row of the
-    company's own ownership table may (`sec_writer._table_holder_node`) — it
+    company's own ownership table may (`table_pass._table_holder_node`) — it
     writes nobody it does not find, so the row of the holder of all of Tempus
     AI's Class B shares was lost."""
     beside = _people(session, company_id, "-[:MEMBER_OF]->(g:VotingGroup)<-[r:MEMBER_OF]-(p:Person)")

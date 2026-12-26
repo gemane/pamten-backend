@@ -47,7 +47,7 @@ def test_other_names_are_no_estates(name):
 
 def test_an_individuals_type_code_does_not_make_an_estate_a_person():
     # W. R. Berkley's 13D/A of 2026-07-21 types the father's estate IN
-    from app.scraper.runner_sec import _is_individual
+    from app.scraper.ownership_filings import _is_individual
     assert _is_individual("Estate of William R. Berkley", True, None) is False
 
 

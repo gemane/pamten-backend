@@ -54,8 +54,7 @@ def write_proxy_ownership(company: str, entity_id: str | None = None) -> dict:
     from app.scraper.graph_writer import _ensure_source
     from app.scraper.mapper import coherent_ownership_type, normalize_entity_name
     from app.scraper.proxy_statement import fetch_proxy_ownership
-    from app.scraper.runner import (SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME,
-                                    SEC_EDGAR_SOURCE_URL)
+    from app.scraper.sources import SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL
 
     node = _find_company(company, entity_id)
     if not node:

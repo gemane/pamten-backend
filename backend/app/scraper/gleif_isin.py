@@ -506,7 +506,7 @@ def _refuse_rival_registrants(p: Plan) -> None:
 
 def _holders_stating(node_id: str, cusip: str) -> int:
     """How many holders' 13D/G statements about the node state ``cusip`` on
-    their cover (`cover_cusip` on the OWNS edge, `runner_sec._keep_cover_cusip`)."""
+    their cover (`cover_cusip` on the OWNS edge, `ownership_filings._keep_cover_cusip`)."""
     from app.db.arcadedb import run_query
     rows = run_query("MATCH (e:Entity {id: $id})<-[r:OWNS]-(a) WHERE r.cover_cusip = $c "
                      "RETURN count(DISTINCT a.id) AS n", {"id": node_id, "c": cusip})

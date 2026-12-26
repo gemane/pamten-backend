@@ -154,7 +154,7 @@ class TestTheRunnerCountsThem:
              patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
              patch.object(settings, "SEC_CACHE_DIR", None), \
              patch("app.objectstore.enabled", return_value=False), \
-             patch("app.scraper.runner.get_source_enabled", return_value=True), \
+             patch("app.scraper.sources.get_source_enabled", return_value=True), \
              patch.object(runner_sec, "_scrape_sec_edgar", side_effect=scrape), \
              patch.object(sec_client, "_get_client", return_value=client), patch("time.sleep"):
             return runner_sec.run_scrape_sec_edgar("Morgan Stanley")

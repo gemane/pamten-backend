@@ -131,20 +131,12 @@ def usage(month: str | None = None) -> dict:
     return out
 
 
-def _task(prompt: str | None) -> str:
-    """The task a request is sent with: the caller's, else the table reader's."""
-    if prompt is not None:
-        return prompt
-    from app.scraper.proxy_footnotes import PROMPT
-    return PROMPT
-
-
-def worst_case(case: str, prompt: str | None = None, max_tokens: int = MAX_TOKENS) -> int:
+def worst_case(case: str, prompt: str, max_tokens: int = MAX_TOKENS) -> int:
     """About the most tokens one request can cost, for a dry run that asks
     nobody: the text sent at three characters a token and the longest answer
     the request allows. The request itself is held against the API's own count
     (`ask`), not against this."""
-    return (len(_task(prompt)) + len(case)) // 3 + max_tokens
+    return (len(prompt) + len(case)) // 3 + max_tokens
 
 
 def left() -> dict:
@@ -254,16 +246,14 @@ def _counted(client, request: dict, model: str) -> int:
     return tokens + max(tokens // _COUNT_SLACK, 16)
 
 
-def ask(case: str, model: str, prompt: str | None = None, *, schema: type[BaseModel] = Answer,
+def ask(case: str, model: str, prompt: str, *, schema: type[BaseModel] = Answer,
         max_tokens: int = MAX_TOKENS) -> dict:
     """One answer: the fields of ``schema`` (the table reader's {"relations",
     "not_a_holder", "independent"} by default) with {"model", "input_tokens",
-    "output_tokens"} — unchecked. ``prompt``: the task (the table reader's by
-    default; another reader brings its own, with its ``schema`` and the longest
-    answer it may give, ``max_tokens``). Every reader comes through here, and so
-    through the one budget. Raises `Unavailable` (`OverBudget` when a token
+    "output_tokens"} — unchecked. ``prompt``: the task, each reader's own, with
+    its ``schema`` and the longest answer it may give, ``max_tokens``. Every
+    reader comes through here, and so through the one budget. Raises `Unavailable` (`OverBudget` when a token
     limit stands in the way: nothing was sent)."""
-    PROMPT = _task(prompt)
     if not settings.ANTHROPIC_API_KEY:
         raise Unavailable("ANTHROPIC_API_KEY is not set")
     _ready()
@@ -271,7 +261,7 @@ def ask(case: str, model: str, prompt: str | None = None, *, schema: type[BaseMo
     client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
     request = dict(
         model=model,
-        system=[{"type": "text", "text": PROMPT, "cache_control": {"type": "ephemeral"}}],
+        system=[{"type": "text", "text": prompt, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": case}],
         output_config={"format": {"type": "json_schema", "schema": anthropic.transform_schema(schema.model_json_schema())}},
     )

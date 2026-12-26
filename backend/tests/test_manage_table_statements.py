@@ -11,7 +11,7 @@ READ = {"companies": 680, "read": 679, "tables": 656, "failed": 1, "statements":
 
 
 def _run(capsys, nobody):
-    with patch("app.scraper.sec_writer.write_table_statements", return_value={**READ, "nobody": nobody}):
+    with patch("app.scraper.table_pass.write_table_statements", return_value={**READ, "nobody": nobody}):
         manage.cmd_write_table_statements(argparse.Namespace(limit=None, db_url=None))
     return capsys.readouterr().out
 

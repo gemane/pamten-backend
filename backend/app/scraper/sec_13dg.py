@@ -781,14 +781,14 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     ``entries``: read these filings instead of the feed — the same rows, newest
     first ({index_url, form_type, file_date, accession}); the whole-graph table
     pass gives the statements filed since an issuer's ownership table
-    (`sec_writer.write_statements_since`, findings item 116).
+    (`table_pass.write_statements_since`, findings item 116).
     ``exits``: a list that receives the reporting persons of every statement
     that reports no position — the caller that reads only the newest filings
     never reaches the older holding an exit closes, and must still know who
     left.
     ``exit_days``: the same, each with the statement's filing date, as
     (name, "YYYY-MM-DD") — for the ownership table step, which weighs an exit
-    by its age (`sec_writer.recent_exits`, findings item 159).
+    by its age (`table_pass.recent_exits`, findings item 159).
     ``left``: the same as `_Exit`s, to hand to the next call about the same
     issuer as ``left_before``: exits read elsewhere, newer than what this call
     reads. A statement whose filer one of them names ended that day

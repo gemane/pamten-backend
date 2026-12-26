@@ -177,7 +177,7 @@ def test_without_the_bucket_no_mark_is_touched(it_db, bucket, monkeypatch):
 def test_the_tables_mark_stays_and_the_table_pass_leaves_this_readers_mark(it_db, bucket):
     """Two readers, one set of fields: each sets and clears only its own."""
     from app.scraper import statement_overlaps as so
-    from app.scraper.sec_writer import mark_counted_in
+    from app.scraper.table_pass import mark_counted_in
     _seed(it_db)
     _case(bucket)
     # the issuer's own table already says where the Control Trust's shares are counted
@@ -199,7 +199,7 @@ def test_the_tables_mark_stays_and_the_table_pass_leaves_this_readers_mark(it_db
 
 def test_the_table_reader_says_what_it_read_from(it_db, bucket):
     from app.scraper import proxy_footnotes as pf
-    from app.scraper.sec_writer import mark_counted_in
+    from app.scraper.table_pass import mark_counted_in
     _seed(it_db)
     url = f"{BASE}/000114036126055555/proxy.htm"
     q = "Shares held by the Control Trust are included in the shares reported for Mr. Slim in this table."

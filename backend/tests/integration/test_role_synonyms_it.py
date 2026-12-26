@@ -6,7 +6,7 @@ import pytest
 
 from app.scraper.graph_writer import _upsert_role
 from app.scraper.sec_writer import _upsert_role_sec
-from app.scraper import runner
+from app.scraper import graph_writer
 
 pytestmark = pytest.mark.integration
 
@@ -17,8 +17,8 @@ def pair(it_db):
                       "search_text: 'Elon Musk'})")
     it_db.run_command("CREATE (:Entity {id: 'sx', name: 'SpaceX', "
                       "name_normalized: 'spacex', search_text: 'SpaceX', type: 'company'})")
-    wd = runner._ensure_source("Wikidata", "https://www.wikidata.org", 80, "knowledge_base")
-    sec = runner._ensure_source("SEC EDGAR", "https://www.sec.gov", 98, "regulator")
+    wd = graph_writer._ensure_source("Wikidata", "https://www.wikidata.org", 80, "knowledge_base")
+    sec = graph_writer._ensure_source("SEC EDGAR", "https://www.sec.gov", 98, "regulator")
     return {"wd": wd, "sec": sec}
 
 

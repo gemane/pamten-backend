@@ -65,7 +65,7 @@ def _voting_claims(owner):
 
 
 def _write(table=TABLE, holders=HOLDERS, filing=FILING):
-    from app.scraper.sec_writer import write_table_voting_power
+    from app.scraper.table_pass import write_table_voting_power
     return write_table_voting_power(SDH, filing, table, holders, SID)
 
 
@@ -148,13 +148,13 @@ def test_a_table_holding_of_the_pair_a_13d_has_taken_over_leaves_a_voting_claim(
 
 def test_a_holding_written_from_the_table_has_the_column_already(it_db):
     from app.scraper import sec_lookup
-    from app.scraper.sec_writer import write_table_holders
+    from app.scraper.table_pass import write_table_holders
     _seed(it_db)
     table = {"as_of": "2025-12-31", "rows": [_row("Table Only Fund LP", 12.0, 3.0, "Class A")]}
     holders: dict = {}
     with patch.object(sec_lookup, "_browse_index", return_value=[]), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]), \
-         patch("app.scraper.sec_writer._table_holder_node", return_value=(FUND, "Entity")):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]), \
+         patch("app.scraper.table_pass._table_holder_node", return_value=(FUND, "Entity")):
         assert write_table_holders(SDH, FILING, table, SID, {}, holders=holders)["written"] == 1
     assert _write(table, holders) == 0
     assert _edges(it_db)[FUND] == (12.0, 3.0, "DEF 14A")
@@ -192,11 +192,12 @@ def test_a_closed_holding_gets_none(it_db):
 def test_the_voting_claim_is_no_table_holding_for_the_next_reading(it_db):
     # the holder stays "covered by its statement": the table writes no second holding
     from app.scraper import sec_lookup
-    from app.scraper.sec_writer import stated_by_13dg, write_table_holders
+    from app.scraper.sec_writer import stated_by_13dg
+    from app.scraper.table_pass import write_table_holders
     _seed(it_db)
     _write()
     with patch.object(sec_lookup, "_browse_index", return_value=[]), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         out = write_table_holders(SDH, FILING, TABLE, SID, {})
     assert (out["written"], out["covered"]) == (0, 3)
     assert stated_by_13dg(BRADBURY, SDH, SID) is True
@@ -205,7 +206,7 @@ def test_the_voting_claim_is_no_table_holding_for_the_next_reading(it_db):
 
 def test_a_failure_does_not_stop_the_table_pass(it_db):
     _seed(it_db)
-    with patch("app.scraper.sec_writer.record_claim", side_effect=RuntimeError("boom")):
+    with patch("app.scraper.table_pass.record_claim", side_effect=RuntimeError("boom")):
         assert _write() == 0
 
 
@@ -213,18 +214,18 @@ def test_the_whole_graph_pass_keeps_it_and_says_so(it_db):
     """`close_absent_from_tables` → `read_table_and_close`: the table's rows are
     covered by the holders' statements, nothing is written from it — and the
     voting power of the two founders is kept and counted."""
-    from app.scraper.sec_writer import close_absent_from_tables
+    from app.scraper.table_pass import close_absent_from_tables
     _seed(it_db)
     subs = {"cik": "1982518", "filings": {"recent": {"form": ["10-K", "DEF 14A"]}}}
     with patch("app.scraper.sec_client._submissions", return_value=subs), \
          patch("app.scraper.proxy_statement.latest_table_filing", return_value=FILING), \
          patch("app.scraper.sec_client._get_text", return_value="<html></html>"), \
          patch("app.scraper.sec_lookup._browse_index", return_value=[]), \
-         patch("app.scraper.sec_writer._statement_filers", return_value=[]), \
+         patch("app.scraper.table_pass._statement_filers", return_value=[]), \
          patch("app.scraper.proxy_statement.read_holder_rows",
                return_value=[{"name": r["name"], "percents": [r["stake_pct"]]} for r in TABLE["rows"]]), \
          patch("app.scraper.proxy_statement.read_holder_table", return_value=TABLE), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         res = close_absent_from_tables()
     assert (res["voting"], res["written"], res["closed"]) == (2, 0, 0)
     assert ("Smith Douglas Homes Corp: 2 holder(s) of a 13D/G carry the voting power its DEF 14A of 2026-04-22 states"
@@ -247,11 +248,11 @@ SHARED = {"as_of": "2025-12-31", "rows": [_row("Founder Fund", 90.0, 88.0), _row
 
 def _holders_of(table):
     from app.scraper import sec_lookup
-    from app.scraper.sec_writer import write_table_holders
+    from app.scraper.table_pass import write_table_holders
     holders: dict = {}
     with patch.object(sec_lookup, "_browse_index", return_value=[]), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]), \
-         patch("app.scraper.sec_writer._table_holder_node", return_value=None):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]), \
+         patch("app.scraper.table_pass._table_holder_node", return_value=None):
         out = write_table_holders(SDH, FILING, table, SID, {}, holders=holders)
     return out, holders
 
@@ -288,19 +289,19 @@ def test_a_shared_row_two_statement_holders_answer_to_is_not_pinned(it_db):
 
 
 def test_the_whole_graph_pass_keeps_the_shared_rows_voting_power(it_db):
-    from app.scraper.sec_writer import close_absent_from_tables
+    from app.scraper.table_pass import close_absent_from_tables
     _seed(it_db)
     subs = {"cik": "1982518", "filings": {"recent": {"form": ["10-K", "DEF 14A"]}}}
     with patch("app.scraper.sec_client._submissions", return_value=subs), \
          patch("app.scraper.proxy_statement.latest_table_filing", return_value=FILING), \
          patch("app.scraper.sec_client._get_text", return_value="<html></html>"), \
          patch("app.scraper.sec_lookup._browse_index", return_value=[]), \
-         patch("app.scraper.sec_writer._statement_filers", return_value=[]), \
-         patch("app.scraper.sec_writer._table_holder_node", return_value=None), \
+         patch("app.scraper.table_pass._statement_filers", return_value=[]), \
+         patch("app.scraper.table_pass._table_holder_node", return_value=None), \
          patch("app.scraper.proxy_statement.read_holder_rows",
                return_value=[{"name": r["name"], "percents": [r["stake_pct"]]} for r in SHARED["rows"]]), \
          patch("app.scraper.proxy_statement.read_holder_table", return_value=SHARED), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
         res = close_absent_from_tables()
     assert (res["voting"], res["written"], res["closed"]) == (2, 0, 0)
     assert _edges(it_db)[BRADBURY] == (81.2, 88.0, "13G")
@@ -312,14 +313,14 @@ def test_a_persons_row_under_a_shorter_first_name_carries_its_voting_power(it_db
     people, and the voting power the table states reaches their holdings. A
     relative of the same surname gets nobody's."""
     from app.scraper import sec_lookup
-    from app.scraper.sec_writer import write_table_holders
+    from app.scraper.table_pass import write_table_holders
     _seed(it_db)
     table = {"as_of": "2025-12-31", "rows": [_row("Tom Bradbury", 90.0, 88.0), _row("Gregory Bennett, M.B.A.", 10.0, 10.0),
                                              _row("Sarah Bradbury", 6.0, 5.0)]}
     holders: dict = {}
     with patch.object(sec_lookup, "_browse_index", return_value=[]), \
-         patch("app.scraper.sec_writer.statement_persons", return_value=[]), \
-         patch("app.scraper.sec_writer._table_holder_node", return_value=None):
+         patch("app.scraper.table_pass.statement_persons", return_value=[]), \
+         patch("app.scraper.table_pass._table_holder_node", return_value=None):
         write_table_holders(SDH, FILING, table, SID, {}, holders=holders)
     assert holders == {"Tom Bradbury": BRADBURY, "Gregory Bennett, M.B.A.": BENNETT}
     assert _write(table, holders) == 2

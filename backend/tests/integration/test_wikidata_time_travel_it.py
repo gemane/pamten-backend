@@ -91,7 +91,7 @@ def test_opencorporates_incorporation_dates_the_company(it_db):
             "status": "Active", "officers": []}
     with patch.object(runner.settings, "SCRAPER_ENABLED", True), \
          patch.object(runner.settings, "SCRAPER_OPENCORPORATES_ENABLED", True), \
-         patch("app.scraper.runner.get_source_enabled", return_value=True), \
+         patch("app.scraper.sources.get_source_enabled", return_value=True), \
          patch("app.scraper.open_corporates.scrape_company", return_value=data):
         runner_oc.run_scrape_open_corporates("Example Trading Ltd")
     row = it_db.run_command("MATCH (e:Entity) WHERE e.name = 'Example Trading Ltd' "

@@ -76,8 +76,8 @@ def _owners(it_db):
 
 
 def _close(rows=ROWS):
-    from app.scraper.sec_writer import close_absent_from_table
-    with patch("app.scraper.sec_writer.statement_persons", side_effect=_persons) as read:
+    from app.scraper.table_pass import close_absent_from_table
+    with patch("app.scraper.table_pass.statement_persons", side_effect=_persons) as read:
         return close_absent_from_table(SIRIUS, FILING, rows), read
 
 
@@ -162,8 +162,8 @@ def test_a_table_without_a_5_percent_holder_is_no_evidence(it_db):
 
 def test_a_statement_that_cannot_be_read_is_kept(it_db):
     _seed(it_db)
-    from app.scraper.sec_writer import close_absent_from_table
-    with patch("app.scraper.sec_writer.statement_persons", return_value=[]):
+    from app.scraper.table_pass import close_absent_from_table
+    with patch("app.scraper.table_pass.statement_persons", return_value=[]):
         assert close_absent_from_table(SIRIUS, FILING, ROWS) == 0
 
 
@@ -195,15 +195,15 @@ def test_re_reading_the_filing_updates_the_closed_spell(it_db):
 
 def test_the_whole_graph_pass(it_db):
     _seed(it_db)
-    from app.scraper.sec_writer import close_absent_from_tables
+    from app.scraper.table_pass import close_absent_from_tables
     subs = {"cik": "908937", "filings": {"recent": {"form": ["DEF 14A"], "filingDate": ["2026-04-10"],
             "accessionNumber": ["0001104659-26-041777"], "primaryDocument": ["tm261591-1_def14a.htm"]}}}
     with patch("app.scraper.sec_client._submissions", return_value=subs), \
          patch("app.scraper.proxy_statement.latest_table_filing", return_value=FILING), \
          patch("app.scraper.sec_client._get_text", return_value="<html></html>"), \
          patch("app.scraper.proxy_statement.read_holder_rows", return_value=ROWS), \
-         patch("app.scraper.sec_writer.statement_persons", side_effect=_persons), \
-         patch("app.scraper.sec_writer._statement_filers", return_value=[]) as index:
+         patch("app.scraper.table_pass.statement_persons", side_effect=_persons), \
+         patch("app.scraper.table_pass._statement_filers", return_value=[]) as index:
         res = close_absent_from_tables()
     index.assert_called_once()        # asked for every table since item 296, covered rows or not
     assert (res["companies"], res["tables"], res["read"], res["failed"], res["closed"]) == (1, 1, 1, 0, 2)
@@ -221,7 +221,7 @@ def test_an_amended_annual_report_without_a_table_does_not_replace_the_proxy(it_
     and carries no table. Taken as the newest table it left nothing to compare;
     the pass reads the proxy before it, as if the amendment were not there."""
     _seed(it_db)
-    from app.scraper.sec_writer import close_absent_from_tables
+    from app.scraper.table_pass import close_absent_from_tables
     amendment = {"form": "10-K/A", "date": "2026-12-18",
                  "url": "https://www.sec.gov/Archives/edgar/data/908937/000119312526503186/amendment2.htm"}
     pages = {amendment["url"]: "<html><p>EXPLANATORY NOTE</p></html>", FILING["url"]: "<html><p>proxy</p></html>"}
@@ -231,8 +231,8 @@ def test_an_amended_annual_report_without_a_table_does_not_replace_the_proxy(it_
          patch("app.scraper.sec_client._get_text", side_effect=lambda url, *a, **k: pages.get(url, "<html></html>")) as read, \
          patch("app.scraper.proxy_statement.read_holder_rows",
                side_effect=lambda html: ROWS if "proxy" in html else []), \
-         patch("app.scraper.sec_writer.statement_persons", side_effect=_persons), \
-         patch("app.scraper.sec_writer._statement_filers", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", side_effect=_persons), \
+         patch("app.scraper.table_pass._statement_filers", return_value=[]):
         res = close_absent_from_tables()
     assert [c.args[0] for c in read.call_args_list][:2] == [amendment["url"], FILING["url"]]
     assert (res["tables"], res["failed"], res["closed"]) == (1, 0, 2)
@@ -308,7 +308,8 @@ def _news_corp(it_db, rows=None):
     non-voting Class A beside it. Three statements whose holders it does not name."""
     from pathlib import Path
     from app.scraper.proxy_statement import read_holder_rows
-    from app.scraper.sec_writer import _upsert_owns_sec, close_absent_from_table
+    from app.scraper.sec_writer import _upsert_owns_sec
+    from app.scraper.table_pass import close_absent_from_table
     it_db.run_command(f"CREATE (:Entity {{id: '{NEWS}', name: 'NEWS CORP', type: 'company', sec_cik: '0001564708'}})")
     it_db.run_command(f"CREATE (:Source {{id: '{SID}', name: 'SEC EDGAR'}})")
     for eid, name, cls, pct in ((DODGE, "DODGE & COX", "Class A Common Stock", 5.4),
@@ -321,7 +322,7 @@ def _news_corp(it_db, rows=None):
     html = (Path(__file__).parents[1] / "scraper" / "fixtures" / "proxy_table" / "news_corp_def14a_2026.html").read_text()
     filing = {"form": "DEF 14A", "date": "2026-09-23", "url": "https://www.sec.gov/Archives/edgar/data/1564708/x/news.htm"}
     rows = rows(read_holder_rows(html)) if rows else read_holder_rows(html)
-    with patch("app.scraper.sec_writer.statement_persons", side_effect=lambda url: ["somebody else"]):
+    with patch("app.scraper.table_pass.statement_persons", side_effect=lambda url: ["somebody else"]):
         n = close_absent_from_table(NEWS, filing, rows)
     return n, {r["a"]: r["until"] for r in it_db.run_command(
         "MATCH (a)-[r:OWNS]->(b:Entity {id: $b}) RETURN a.id AS a, r.until AS until", {"b": NEWS})}

@@ -154,13 +154,13 @@ class TestAWriterMeetsItsOwnEntry:
 
     def test_one_person_two_blocks_of_a_cover_name(self, graph):
         """Himself and as a trustee: one party, written before the group holds the company."""
-        from app.scraper import runner_sec
+        from app.scraper import ownership_filings
         filing = {"investor_name": "Ada Trustee", "investor_cik": "0000333333", "is_individual": True, "form_type": "SCHEDULE 13D",
                   "file_date": FILED, "bloc_percent": 9.0, "ownership_type": "minority", "voting_pact": False,
                   "group_members": [{"name": "Ada Trustee", "cik": None, "type_code": "OO,IN"},
                                     {"name": "Bo Trustee", "cik": None, "type_code": "IN"},
                                     {"name": "Bo Trustee", "cik": None, "type_code": "IN"}]}
-        runner_sec._write_ownership_filings("wen", "The Wendy's Company", [filing], SEC, [])
+        ownership_filings._write_ownership_filings("wen", "The Wendy's Company", [filing], SEC, [])
         assert sorted(r["full_name"] for r in graph.run_sql("SELECT full_name FROM Person")) == ["Ada Trustee", "Bo Trustee"]
 
 
@@ -171,17 +171,17 @@ class TestEveryCallerSaysWhichCompany:
     @pytest.fixture(autouse=True)
     def _flags(self, monkeypatch):
         from app.config import settings
-        from app.scraper import runner, sec_filer, sec_insiders, sec_writer
+        from app.scraper import sec_filer, sec_insiders, sec_writer, sources
         for flag in ("SCRAPER_ENABLED", "SCRAPER_SEC_EDGAR_ENABLED", "SCRAPER_OPENCORPORATES_ENABLED"):
             monkeypatch.setattr(settings, flag, True)
         monkeypatch.setattr(settings, "SCRAPER_AUTODEDUP_ENABLED", False)
-        monkeypatch.setattr(runner, "get_source_enabled", lambda _n: True)
+        monkeypatch.setattr(sources, "get_source_enabled", lambda _n: True)
         for name in ("fetch_filer_country", "fetch_filer_headquarters", "fetch_filer_website", "fetch_filer_sic"):
             monkeypatch.setattr(sec_filer, name, lambda *a, **k: None)
         monkeypatch.setattr(sec_insiders, "fetch_departures", lambda *a, **k: [])
         monkeypatch.setattr(sec_insiders, "fetch_insider_holding", lambda *a, **k: None)
         monkeypatch.setattr(sec_writer, "_group_member_cik", lambda name: None)
-        monkeypatch.setattr("app.scraper.runner_sec._person_by_record", lambda *a: False)
+        monkeypatch.setattr("app.scraper.ownership_filings._person_by_record", lambda *a: False)
 
     def _twice(self, graph, run):
         run()
@@ -215,9 +215,9 @@ class TestEveryCallerSaysWhichCompany:
                 "group_members": [{"name": n, "cik": None, "type_code": "IN"} for n in names]}
 
     def test_a_statement_of_a_group_and_an_older_one(self, graph):
-        from app.scraper import runner_sec
+        from app.scraper import ownership_filings
         def run():
-            runner_sec._write_ownership_filings("wen", "The Wendy's Company", [
+            ownership_filings._write_ownership_filings("wen", "The Wendy's Company", [
                 self._statement("2026-10-28", "Nelson Peltz", "Peter W. May"),
                 self._statement("2025-07-08", "Nelson Peltz", "Edward P. Garden")], SEC, [])
         # the party only the older statement names sits on the board: the same source, the same company
@@ -228,10 +228,10 @@ class TestEveryCallerSaysWhichCompany:
 
     def test_a_lone_persons_statement(self, graph):
         """The filer of a 13G whose number the reader did not get."""
-        from app.scraper import runner_sec
+        from app.scraper import ownership_filings
         filing = {**self._statement("2026-02-14"), "investor_name": "Seth Klarman", "investor_cik": None, "is_individual": True,
                   "form_type": "SCHEDULE 13G", "filing_type": "SCHEDULE 13G", "stake_percent": 6.1}
-        assert len(self._twice(graph, lambda: runner_sec._write_ownership_filings("wen", "The Wendy's Company", [filing], SEC, []))) == 1
+        assert len(self._twice(graph, lambda: ownership_filings._write_ownership_filings("wen", "The Wendy's Company", [filing], SEC, []))) == 1
 
     def _seats(self, graph, monkeypatch, *executives):
         from app.scraper import runner_sec, sec_edgar
@@ -464,7 +464,7 @@ class TestAMarkOnOneNameAndOneSeat:
 
 class TestTheOwnershipTable:
     def _node(self, name, company="wen"):
-        from app.scraper.sec_writer import _table_holder_node
+        from app.scraper.table_pass import _table_holder_node
         return _table_holder_node(name, SEC, False, company)
 
     def test_a_row_goes_to_a_person_of_the_company(self, graph):

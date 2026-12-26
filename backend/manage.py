@@ -119,7 +119,7 @@ def cmd_gleif_rr_history(args):
     if args.download_only:
         return
     from app.scraper.graph_writer import _ensure_source
-    from app.scraper.runner import BODS_GLEIF_CREDIBILITY, GLEIF_SOURCE_NAME, GLEIF_SOURCE_URL
+    from app.scraper.sources import BODS_GLEIF_CREDIBILITY, GLEIF_SOURCE_NAME, GLEIF_SOURCE_URL
     source_id = _ensure_source(GLEIF_SOURCE_NAME, GLEIF_SOURCE_URL, BODS_GLEIF_CREDIBILITY)
     result = _run_guarded_import("gleif-rr-history",
         lambda: hist.apply_history(path, source_id, BODS_GLEIF_CREDIBILITY, dry_run=args.dry_run))
@@ -928,7 +928,7 @@ def cmd_write_table_statements(args):
         print("write-table-statements reads EDGAR: set SCRAPER_ENABLED=true and "
               "SCRAPER_SEC_EDGAR_ENABLED=true to run it")
         sys.exit(1)
-    from app.scraper.sec_writer import write_table_statements
+    from app.scraper.table_pass import write_table_statements
     res = write_table_statements(limit=args.limit)
     for line in res["lines"]:
         print(f"  {line}")
@@ -999,7 +999,7 @@ def cmd_close_absent_from_table(args):
         print("close-absent-from-table reads EDGAR: set SCRAPER_ENABLED=true and "
               "SCRAPER_SEC_EDGAR_ENABLED=true to run it")
         sys.exit(1)
-    from app.scraper.sec_writer import close_absent_from_tables
+    from app.scraper.table_pass import close_absent_from_tables
     res = close_absent_from_tables(limit=args.limit)
     for line in res["lines"]:
         print(f"  {line}")

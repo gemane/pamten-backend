@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from app.config import settings
-from app.scraper import group_history, runner_sec, sec_13dg, sec_client, sec_lookup
+from app.scraper import group_history, ownership_filings, runner_sec, sec_13dg, sec_client, sec_lookup
 from tests.scraper.group_history_docs import ISSUER, ISSUER_NAME, party, schedule, submissions
 
 pytestmark = pytest.mark.integration
@@ -73,7 +73,7 @@ def _newest(it_db, edgar, acc=DEC, form="SCHEDULE 13D/A", day="2026-12-22"):
                           {"i": VAIL, "n": ISSUER_NAME, "c": ISSUER})
     [found] = sec_13dg.read_group_statements(ISSUER_NAME, ISSUER, [
         {"form_type": form, "file_date": day, "accession": acc, "index_url": f"https://x.test/{acc}-index.htm"}])
-    runner_sec._write_ownership_filings(VAIL, ISSUER_NAME, [found], SID, [])
+    ownership_filings._write_ownership_filings(VAIL, ISSUER_NAME, [found], SID, [])
     edgar.asked.clear()
 
 
@@ -746,14 +746,14 @@ def _scrape(edgar, failed=()):
     data = {"cik": ISSUER, "name": ISSUER_NAME, "lei": None, "former_names": [], "ownership_filings": [found], "holdings": [],
             "executives": [], "shares_outstanding": None, "shares_outstanding_detail": None, "failed_sections": list(failed)}
     with patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
-         patch("app.scraper.runner.get_source_enabled", return_value=True), \
+         patch("app.scraper.sources.get_source_enabled", return_value=True), \
          patch("app.scraper.sec_filer.fetch_filer_country", return_value="US"), \
          patch("app.scraper.sec_filer.fetch_filer_headquarters", return_value=None), \
          patch("app.scraper.sec_filer.fetch_filer_website", return_value=None), \
          patch("app.scraper.sec_filer.fetch_filer_sic", return_value=None), \
          patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
          patch("app.scraper.sec_class_end.class_ends", return_value=[]), \
-         patch("app.scraper.sec_writer.read_table_and_close", return_value={}), \
+         patch("app.scraper.table_pass.read_table_and_close", return_value={}), \
          patch("app.scraper.graph_writer._geocode_after_scrape", return_value={}):
         return runner_sec.run_scrape_sec_edgar(ISSUER_NAME)
 

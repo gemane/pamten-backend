@@ -38,7 +38,7 @@ FORM4 = {"name": "Warren E. Buffett", "role": "Director", "person_cik": NUMBER, 
 def _edgar():
     with patch.object(settings, "SCRAPER_ENABLED", True), \
          patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
-         patch("app.scraper.runner.get_source_enabled", return_value=True), \
+         patch("app.scraper.sources.get_source_enabled", return_value=True), \
          patch("app.scraper.sec_filer.fetch_filer_country", return_value="US"), \
          patch("app.scraper.sec_filer.fetch_filer_headquarters", return_value=None), \
          patch("app.scraper.sec_filer.fetch_filer_website", return_value=None), \
@@ -48,7 +48,7 @@ def _edgar():
          patch("app.scraper.sec_lookup._exact_name_registrant", return_value=None), \
          patch("app.scraper.sec_insiders.fetch_insider_holding", return_value=None), \
          patch("app.scraper.sec_class_end.class_ends", return_value=[]), \
-         patch("app.scraper.sec_writer.read_table_and_close", return_value={}), \
+         patch("app.scraper.table_pass.read_table_and_close", return_value={}), \
          patch("app.scraper.graph_writer._geocode_after_scrape", return_value={}):
         yield record
 
@@ -203,10 +203,10 @@ def test_the_estates_node_that_still_has_his_number_keeps_its_holding(it_db):
 
 def test_the_table_pass_ends_him_too(it_db):
     """It writes an issuer's statements without the scrape around them
-    (`sec_writer.write_statements_since`)."""
-    from app.scraper.sec_writer import write_statements_since
+    (`table_pass.write_statements_since`)."""
+    from app.scraper.table_pass import write_statements_since
     _scrape([], [FORM4], failed=["13D/G owners"])
     with patch("app.scraper.sec_13dg.fetch_ownership_filings", return_value=[ESTATE]), \
-         patch("app.scraper.sec_writer._statements_since", return_value=[]):
+         patch("app.scraper.table_pass._statements_since", return_value=[]):
         write_statements_since(BRK, "BERKSHIRE HATHAWAY INC", BRK_CIK, "2026-03-13", "sec-edgar")
     assert _holdings(it_db) == {("Entity", "13D/A"): (38.4, None, None), ("Person", "Form 4"): (37.9082, *ENDED)}

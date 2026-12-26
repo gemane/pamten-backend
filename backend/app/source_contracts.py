@@ -145,7 +145,7 @@ def _sec_full_text() -> None:
 
 def _sec_statement_index() -> None:
     """The full-text index asked for the 13D/G statements about one company
-    (`sec_writer._statement_filers`): a form must come back WITH its
+    (`table_pass._statement_filers`): a form must come back WITH its
     amendments. The index returned the amendments alone while the list named
     them beside their forms, and no original 13G reached the table pass for
     two days of rebuilds (findings item 164) — every hit was a good one, so

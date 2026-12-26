@@ -4,8 +4,7 @@ and an already-existing one gets the edge without a duplicate."""
 import pytest
 from unittest.mock import patch
 
-from app.scraper import runner
-from app.scraper import sources as src_mod
+from app.scraper import graph_writer, runner, sources as src_mod
 
 pytestmark = pytest.mark.integration
 
@@ -32,8 +31,8 @@ def _company_data(subsidiaries):
 
 
 def _scrape(it_db, data):
-    src = runner._ensure_source(runner.WIKIDATA_SOURCE_NAME,
-                                runner.WIKIDATA_SOURCE_URL, 80, "knowledge_base")
+    src = graph_writer._ensure_source(src_mod.WIKIDATA_SOURCE_NAME,
+                                      src_mod.WIKIDATA_SOURCE_URL, 80, "knowledge_base")
     counts: dict = {}
     with patch("app.scraper.runner.fetch_company_data", return_value=data):
         runner._scrape_node("Q_PARENT", depth=1, visited=set(), scraped=[],

@@ -237,7 +237,7 @@ class TestStampRegistration:
 
     @staticmethod
     def _stamp(fake_db, jurisdiction, number):
-        from app.scraper.runner import _stamp_registration
+        from app.scraper.runner_oc import _stamp_registration
         _stamp_registration("e1", jurisdiction, number)
         assert len(fake_db.calls) == 1
         cypher, params = fake_db.calls[0]
@@ -288,7 +288,7 @@ class TestStampRegistration:
         assert params["rid"] is None and params["ch"] is None
 
     def test_missing_parts_write_nothing(self, fake_db):
-        from app.scraper.runner import _stamp_registration
+        from app.scraper.runner_oc import _stamp_registration
         _stamp_registration("e1", None, "123")
         _stamp_registration("e1", "de", None)
         assert fake_db.calls == []

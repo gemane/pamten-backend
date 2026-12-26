@@ -27,9 +27,9 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/scraper/sources", tags=["Scraper"])
 
 # The catalogue of everything this instance can draw on. One entry per source, and
-# the single definition of its metadata: `runner.py` reads the label/url/credibility
-# from here rather than keeping its own copies, so the public catalogue and the
-# provenance stamped onto scraped data can never disagree.
+# the single definition of its metadata: the names below (`SEC_EDGAR_SOURCE_NAME` …)
+# read the label/url/credibility from here rather than keeping copies, so the public
+# catalogue and the provenance stamped onto scraped data can never disagree.
 #
 # KIND — "instant" (query-driven, per-company, run on demand by the search-triggered
 # scrape) or "bulk" (whole-dataset import — GLEIF/UK PSC, never triggered by search).
@@ -132,6 +132,37 @@ KNOWN_SOURCES = {
 SOURCE_ID: dict[str, str] = {key: meta["id"] for key, meta in KNOWN_SOURCES.items()}
 _KEY_BY_ID: dict[str, str] = {meta["id"]: key for key, meta in KNOWN_SOURCES.items()}
 _KEY_BY_LABEL: dict[str, str] = {meta["label"]: key for key, meta in KNOWN_SOURCES.items()}
+
+# What a pipeline stamps onto the data it writes, from the one definition above, so
+# the provenance and the public source list cannot drift apart.
+_WD, _SEC = KNOWN_SOURCES["wikidata"], KNOWN_SOURCES["sec_edgar"]
+_OC, _GLEIF, _PSC = (KNOWN_SOURCES["open_corporates"], KNOWN_SOURCES["bods_gleif"],
+                     KNOWN_SOURCES["bods_uk_psc"])
+
+WIKIDATA_SOURCE_NAME  = _WD["label"]
+WIKIDATA_SOURCE_URL   = _WD["url"]
+WIKIDATA_CREDIBILITY  = _WD["credibility"]
+
+SEC_EDGAR_SOURCE_NAME = _SEC["label"]
+SEC_EDGAR_SOURCE_URL  = _SEC["url"]
+SEC_EDGAR_CREDIBILITY = _SEC["credibility"]        # legally mandated filings
+
+OPENCORPORATES_SOURCE_NAME = _OC["label"]
+OPENCORPORATES_SOURCE_URL  = _OC["url"]
+OPENCORPORATES_CREDIBILITY = _OC["credibility"]
+
+GLEIF_SOURCE_NAME        = _GLEIF["label"]
+GLEIF_SOURCE_URL         = _GLEIF["url"]
+BODS_GLEIF_CREDIBILITY   = _GLEIF["credibility"]   # authoritative LEI data, CC0
+
+UK_PSC_SOURCE_NAME       = _PSC["label"]
+UK_PSC_SOURCE_URL        = _PSC["url"]
+BODS_UK_PSC_CREDIBILITY  = _PSC["credibility"]     # statutory UK legal register, CC0
+
+# Companies House BasicCompanyData (the UK company register) — names/addresses for
+# the number-keyed companies the PSC import creates. Enrichment only, no edges, and
+# no toggle of its own, so it is not in the catalogue.
+CH_REGISTER_CREDIBILITY  = 97   # statutory UK register, authoritative for the name
 
 
 def source_key_for(label_or_id: str | None) -> str | None:
@@ -257,7 +288,6 @@ def list_sources():
                 "data_mode": r["data_mode"] or default_data_mode(r["name"]),
             })
         return rows
-
 
 
 # data_mode per Source-NODE id, cached briefly: the bulk importers consult
