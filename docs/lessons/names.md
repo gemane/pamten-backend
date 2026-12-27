@@ -8,7 +8,7 @@ a file to point at.
 - [Persons](#persons) — 6
 - [Legal forms and decorations](#legal-forms-and-decorations) — 9
 - [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 9
-- [Matching by name](#matching-by-name) — 16
+- [Matching by name](#matching-by-name) — 18
 
 ## Keep the source's spelling
 
@@ -383,6 +383,18 @@ a file to point at.
       several formal names lists each, and a caller that must name one person keeps its
       own exactly-one rule. Before adding a table, grep for the first three entries you
       would write.
+
+- [ ] **Key the table with the function that keys the question.** The table of countries held "u.k.", and
+      the lookup took the last dot off what it was asked: "u.k" is no entry, so the entry was never found,
+      for "U.K." of all places (findings item 410). Build the table through the same function, and look every
+      entry up once by its own spelling. Then ask the reader every name of the source's own list (EDGAR's page
+      of 308 states and countries: 16 had no country or a wrong one) before collecting cases one by one.
+
+- [ ] **Of several that bear the name, say which one and why. The first answer is the database's.** A
+      query with a limit and no order gave the writer one of two "infy consulting", and which one changed
+      from rebuild to rebuild: a count that swung by one for 25 rebuilds, with no commit to blame (findings
+      item 410). Order by what tells them apart (the legal form, a register's id), then by something fixed,
+      so that nothing is left to the order of writing. Test it by writing the same companies in every order.
 
 - [ ] **`[a-z0-9]+` is no pattern for the words of a name.** It takes an accented letter for a
       space: the person check read "George Muñoz" as "george", "mu", "oz", so he never met the

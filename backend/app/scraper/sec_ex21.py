@@ -1590,24 +1590,36 @@ def _lift_name_notes(entries: list[dict], registrant: str | list[str] | None) ->
 _US_SUFFIX = re.compile(r",?\s*(?<![^\W\d_])(U\.?S\.?A?\.?|United States)$", re.I)
 # Chubb writes "USA (Delaware)"; Occidental writes Canadian provinces bare.
 _USA_PAREN = re.compile(r"^(U\.?S\.?A?\.?|United States)\s*\(", re.I)
-_GB_NATIONS = {"england & wales", "england and wales", "england", "scotland",
-               "wales", "northern ireland"}
-_CA_PROVINCES = {"alberta", "british columbia", "manitoba", "new brunswick",
-                 "newfoundland and labrador", "nova scotia", "ontario",
-                 "prince edward island", "quebec", "saskatchewan"}
+#: the states of Australia, which filers name bare as they do Canada's provinces
+#: ("Victoria": Verra Mobility's Redflex companies)
+_AU_STATES = frozenset({"new south wales", "victoria", "queensland", "south australia", "western australia",
+                        "tasmania", "australian capital territory", "northern territory"})
 _EXTRA_PLACES = {"nevis": "KN", "cayman": "KY", "prc": "CN",
-                 "british virgin islands": "VG", "virgin islands (british)": "VG",
-                 "bvi": "VG",         # ZTO Express writes the abbreviation
+                 "virgin islands (british)": "VG",
                  "korea": "KR",       # bare "Korea" in practice means the South
                  "columbia": "CO",    # a recurring filer typo for Colombia
-                 "dubai": "AE", "macau": "MO", "macau sar": "MO",
+                 "macau sar": "MO",
                  "macao sar": "MO",
-                 "cayman island": "KY", "curacao": "CW", "holland": "NL",
+                 "cayman island": "KY", "holland": "NL",
                  # BAT; "Congo" alone is the Republic of the Congo
                  "congo, democratic republic of": "CD", "congo, democratic republic of the": "CD",
                  "democratic republic of the congo": "CD", "democratic republic of congo": "CD",
                  # official names on 20-F covers (Televisa, Embraer)
                  "united mexican states": "MX", "federative republic of brazil": "BR"}
+#: What a filer writes behind a place that is no country of today: "Cayman Islands,
+#: BWI" (Embraer), "Jersey, C.I.", "Curaçao, Netherlands Antilles", "Taiwan, Republic
+#: of China". The place is the part before it.
+_REGIONS = frozenset({"bwi", "british west indies", "west indies", "channel islands", "ci",
+                      "netherlands antilles", "republic of china", "roc"})
+#: A place with a country code of its own that filers name together with a larger
+#: state ("Hong Kong, China", "Jersey, U.K.", "Puerto Rico, U.S.A."): the company
+#: is registered in the place, and the state's code would call it another company.
+_NAMED_WITH = {"CN": frozenset({"HK", "MO", "TW"}),
+               "GB": frozenset({"JE", "GG", "IM", "GI", "BM", "KY", "VG", "TC", "AI", "MS", "FK", "SH"}),
+               "US": frozenset({"PR", "VI", "GU", "MP", "AS"}),
+               "NL": frozenset({"CW", "AW", "SX", "BQ"}),
+               "FR": frozenset({"GP", "MQ", "GF", "RE", "YT", "NC", "PF", "MF", "BL", "PM", "WF"}),
+               "DK": frozenset({"GL", "FO"})}
 # "Saudi Arabia, Kingdom of" — inverted official names
 _INVERTED_TAIL = re.compile(r",\s*(kingdom|republic|state|grand duchy)\s+of$", re.I)
 
@@ -1630,58 +1642,67 @@ def jurisdiction_country(jurisdiction: str | None) -> str | None:
     """ISO-2 country for a filed jurisdiction, or None when unmappable.
 
     "Delaware, U.S." → US (the state stays in the stored jurisdiction text);
-    bare US state names → US; country names via the shared nationality table.
+    bare US state names → US; country names via the shared table
+    (`countries.nationality_to_iso2`), in whatever spelling (`countries.place_key`).
     None means "store the text, skip the code" — never guess."""
     from app.scraper.gleif_reference import _US_STATE_NAMES
-    from app.scraper.countries import nationality_to_iso2
-    cleaned = (jurisdiction or "").strip()
-    # Curly apostrophes and a leading article are filer typography, not
-    # meaning: "The People\u2019s Republic of China" is China.
-    cleaned = cleaned.replace("\u2019", "'")
+    from app.scraper.countries import nationality_to_iso2, place_key
+    # Curly apostrophes, a leading article and a closing comma are filer
+    # typography, not meaning: "The People\u2019s Republic of China" is China,
+    # "Hamilton, Bermuda," (LVMH) Bermuda.
+    cleaned = (jurisdiction or "").strip(" \t\r\n\xa0,;").replace("\u2019", "'")
     cleaned = re.sub(r"^the\s+", "", cleaned, flags=re.I)
     cleaned = _INVERTED_TAIL.sub("", cleaned).strip()
     if not cleaned:
         return None
-    if _US_SUFFIX.search(cleaned) or _USA_PAREN.match(cleaned):
-        return "US"
-    low = cleaned.casefold()
-    if low in _GB_NATIONS:
-        return "GB"
-    if low in _CA_PROVINCES:
-        return "CA"
-    if low in _EXTRA_PLACES:
-        return _EXTRA_PLACES[low]
-    # "Hong Kong SAR, China" is Hong Kong — the comma rule below took China;
-    # "the Macau Special Administrative Region of the People's Republic of
-    # China" (Melco) is Macau
-    if m := re.match(r"^(hong kong|macau|macao)\s+(?:sar|special administrative region)"
-                     r"(?:,?\s*china|\s+of\s+(?:the\s+)?(?:prc|people's republic of china))?$", low):
-        return "HK" if m.group(1) == "hong kong" else "MO"
-    if low in ("chinese mainland", "mainland china", "mainland"):     # Sinovac
-        return "CN"
+    # The whole of it first: "Virgin Islands, U.S." is a territory's name, not a
+    # state of the Union, and the two "Georgia" are told apart by who files.
+    key = place_key(cleaned)
     if re.fullmatch(r"[A-Z]{2}", cleaned) and _is_us_state_code(cleaned):
         return "US"                              # Eversource: "CT", "DE" (Delaware, not Germany)
-    if cleaned.casefold() in _US_STATE_NAMES:   # bare "Delaware" — filers vary
+    if key in _US_STATE_NAMES:                   # bare "Delaware" — filers vary
         return "US"
-    if code := nationality_to_iso2(cleaned):
+    if key in _CA_PROVINCE_CODES:
+        return "CA"
+    if key in _GB_NATION_CODES:
+        return "GB"
+    if key in _AU_STATES:
+        return "AU"
+    if code := _OTHER_SUBDIVISION_CODES.get(key):
+        return code.split("-")[0]
+    if code := _EXTRA_PLACES.get(key) or nationality_to_iso2(cleaned):
         return code
+    if m := _US_SUFFIX.search(cleaned):
+        return _place_named_with("US", cleaned[:m.start()])
+    if _USA_PAREN.match(cleaned):
+        return _place_named_with("US", cleaned.partition("(")[2].rstrip(") "))
+    # "Hong Kong SAR, China" is Hong Kong; "the Macau Special Administrative
+    # Region of the People's Republic of China" (Melco) is Macau
+    if m := re.match(r"^(hong kong|macau|macao),?\s+(?:sar|special administrative region)"
+                     r"(?:,?\s*china|\s+of\s+(?:the\s+)?(?:prc|people's republic of china))?$", key):
+        return "HK" if m.group(1) == "hong kong" else "MO"
+    if key in ("chinese mainland", "mainland china", "mainland"):     # Sinovac
+        return "CN"
     # "Canada (Ontario)" — country with a parenthetical subdivision: the
     # country part decides (the _USA_PAREN special case, generalized).
-    if m := re.match(r"^([^()]+?)\s*\(", cleaned):
+    if m := re.match(r"^([^()]+?)\s*\(([^()]*)", cleaned):
         if code := jurisdiction_country(m.group(1)):
-            return code
+            return _place_named_with(code, m.group(2))
     # "Quebec, Canada" / "Toronto, Ontario, Canada" — the LAST comma part is
     # the country; the front is a subdivision the code doesn't need.
     if "," in cleaned:
-        if code := jurisdiction_country(cleaned.rsplit(",", 1)[1]):
+        front, last = cleaned.rsplit(",", 1)
+        if place_key(last) in _REGIONS and (code := jurisdiction_country(front)):
             return code
+        if code := jurisdiction_country(last):
+            return _place_named_with(code, front)
     # "São Paulo – Brazil" (Bradesco), "Luxembourg – G. Ducado": a spaced dash
     # parts a city or a description from the country — the last part, else the first.
     parts = re.split(r"\s+[-\u2013\u2014]\s+", cleaned)
     if len(parts) > 1:
-        for part in (parts[-1], parts[0]):
+        for part, other in ((parts[-1], parts[0]), (parts[0], parts[-1])):
             if code := jurisdiction_country(part):
-                return code
+                return _place_named_with(code, other)
     # "The Republic of the Marshall Islands" (Scorpio Tankers), "the Republic
     # of Chile" (Banco de Chile), "Kingdom of Saudi Arabia" (Borr), "the
     # Commonwealth of Virginia" (Shenandoah), "State of Israel" — but never
@@ -1691,21 +1712,23 @@ def jurisdiction_country(jurisdiction: str | None) -> str | None:
                       cleaned, re.I)) and m.group(1).casefold() != "china":
         if code := jurisdiction_country(m.group(1)):
             return code
-    # "Panamá" — accents are typography the country table does not carry
-    import unicodedata
-    plain = "".join(c for c in unicodedata.normalize("NFKD", cleaned) if not unicodedata.combining(c))
-    if plain != cleaned and (code := jurisdiction_country(plain)):
-        return code
     # Fallback: peel fused legal forms ("Kentucky limited liability company")
     # and retry — repeatedly, since forms stack ("X company limited").
     stripped = cleaned
     while (peeled := _LEGAL_FORM_TAIL.sub("", stripped)) != stripped:
         stripped = peeled.strip()
-        if stripped.casefold() in _US_STATE_NAMES:
+        if place_key(stripped) in _US_STATE_NAMES:
             return "US"
         if code := nationality_to_iso2(stripped):
             return code
     return None
+
+
+def _place_named_with(state: str, other: str) -> str:
+    """``state``, or the place with a country code of its own that ``other`` — the
+    rest of what the filer wrote — names beside it (`_NAMED_WITH`)."""
+    own = jurisdiction_country(other) if state in _NAMED_WITH else None
+    return own if own in _NAMED_WITH.get(state, ()) else state
 
 
 # ISO 3166-2 subdivision codes the FRONTEND can name (US states, CA provinces,
@@ -1719,7 +1742,7 @@ _CA_PROVINCE_CODES = {
     "new brunswick": "NB", "newfoundland and labrador": "NL", "nova scotia": "NS",
     "northwest territories": "NT", "nunavut": "NU", "ontario": "ON",
     "prince edward island": "PE", "quebec": "QC", "saskatchewan": "SK",
-    "yukon": "YT",
+    "yukon": "YT", "newfoundland": "NL", "yukon territory": "YT",
 }
 _GB_NATION_CODES = {"england": "ENG", "scotland": "SCT", "wales": "WLS",
                     "northern ireland": "NIR", "england & wales": "ENG",

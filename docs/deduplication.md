@@ -1896,6 +1896,11 @@ and no second node exists.
     such pair in every rebuild.
 - **Every node of the name is weighed** (`_candidates_by_name`), not the first, so the
   LLC is refused and the Inc. taken. A node without an LEI keeps the `_name_key` test.
+- **They are weighed in one order** (`_nearness`, findings item 410): the exact name before the name key, the
+  country a row states before an unknown one, and among several nodes of one key the one with the row's
+  legal form, then one a register knows, then by name, country and id. Until then the database's own order
+  decided: "Infy Consulting Company Ltd" was INFY CONSULTING COMPANY LIMITED after one rebuild and Infy
+  Consulting B.V. after another.
 - **The candidates include, through the full-text index**, the nodes whose register
   other name is the written name with its legal form kept and the nodes whose own name
   is it in another word order (`_namesakes_by_other_name`, findings item 62). So the SEC

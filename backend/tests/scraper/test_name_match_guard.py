@@ -282,8 +282,10 @@ class TestNamesakesByOtherName:
         elsewhere = {**kr, "id": "lei:US", "country": "US"}
         got, _ = self._namesakes("Apple Korea Limited", [unknown, elsewhere, kr], country="KR")
         assert got == ["lei:KR", "lei:??"]
-        # without a country every bearer counts, in the index's order
-        assert self._namesakes("Apple Korea Limited", [unknown, elsewhere, kr])[0] == ["lei:??", "lei:US", "lei:KR"]
+        # without a country every bearer counts, by id: the index lists two of one
+        # name in the order they were written in, which is chance (findings item 410)
+        for rows in ([unknown, elsewhere, kr], [kr, elsewhere, unknown]):
+            assert self._namesakes("Apple Korea Limited", rows)[0] == ["lei:??", "lei:KR", "lei:US"]
 
     def test_the_exact_tiers_come_first_and_nothing_twice(self):
         from app.scraper import graph_writer

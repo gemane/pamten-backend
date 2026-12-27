@@ -806,22 +806,41 @@ def _resolve_by_name(session, name: str, name_norm: str, country: str | None) ->
     """The node a name alone can stand for. With a ``country``: the node of
     that name (exact, then by name key) registered THERE, else one of that
     name whose country is unknown; a namesake registered elsewhere is a
-    company of its own, so None rather than it. Without a country: any node
-    of that name, as `resolve_entity_id` finds it."""
+    company of its own, so None rather than it. Without a country: the
+    nearest of all the nodes of that name (`_nearness`)."""
     found = _candidates_by_name(session, name, name_norm, country)
     return found[0] if found else None
 
 
 #: how many nodes of one name the writer weighs — Domino's Pizza, Inc. and its
-#: subsidiary Domino's Pizza LLC share the key "dominos pizza" since #488
-_NAME_CANDIDATES = 10
+#: subsidiary Domino's Pizza LLC share the key "dominos pizza" since #488. Of
+#: more than these the first by id are read, not whichever the database has first
+_NAME_CANDIDATES = 50
+
+#: the ids a register gives a company
+_REGISTER_IDS = ("sec_cik", "lei_id", "register_id", "companies_house_id")
+#: what is read of a node to weigh it against a name
+_NODE_FIELDS = ("id", "name", "country", "other_names", "former_names", "gleif_former_names", *_REGISTER_IDS)
+
+
+def _nearness(name: str, node: dict) -> tuple:
+    """The order among several nodes of one name key: first the one that states
+    ``name``'s legal form, then one a register knows before a mere name, then by
+    name and country, and what is still alike by id, as it was read. "Infy
+    Consulting Company Ltd" is INFY CONSULTING COMPANY LIMITED, not Infy
+    Consulting B.V.; the first the database happened to answer with was the one
+    or the other from rebuild to rebuild (findings item 410)."""
+    key = legal_name_key(name)
+    same_form = any(legal_name_key(n) == key for n in [node.get("name"), *(node.get("other_names") or [])] if n)
+    return not same_form, not any(node.get(k) for k in _REGISTER_IDS), node.get("name") or "", node.get("country") or ""
 
 
 def _candidates_by_name(session, name: str, name_norm: str, country: str | None,
                         subdivision: str | None = None) -> list[str]:
     """Every node a name alone can stand for, in `_resolve_by_name`'s order
     (exact name before name key; with a ``country``, registered there before
-    not known), then the nodes that bear the name otherwise (`_namesakes_by_other_name`:
+    not known; within each the nearest first, `_nearness`), then the nodes that
+    bear the name otherwise (`_namesakes_by_other_name`:
     a register's other name, the own name in another word order). A write that
     carries a CIK takes the first its register does not contradict
     (`_not_this_filer`), not merely the first.
@@ -836,21 +855,18 @@ def _candidates_by_name(session, name: str, name_norm: str, country: str | None,
         if not value:
             continue
         for where in wheres:
-            for rec in session.run(
-                    f"MATCH (e:Entity) WHERE e.{field} = $v{where} "
-                    "RETURN e.id AS id, e.name AS name, e.other_names AS other_names, e.former_names AS former_names, "
-                    "e.gleif_former_names AS gleif_former_names, e.sec_cik AS sec_cik, e.lei_id AS lei_id, "
-                    f"e.register_id AS register_id, e.companies_house_id AS companies_house_id LIMIT {_NAME_CANDIDATES}",
-                    v=value, country=country):
-                if rec["id"] in out:
+            found = [{k: rec.get(k) for k in _NODE_FIELDS} for rec in session.run(
+                f"MATCH (e:Entity) WHERE e.{field} = $v{where} "
+                f"RETURN {', '.join(f'e.{k} AS {k}' for k in _NODE_FIELDS)} ORDER BY id LIMIT {_NAME_CANDIDATES}",
+                v=value, country=country)]
+            for node in sorted(found, key=lambda n: _nearness(name, n)):
+                if node["id"] in out:
                     continue
-                node = {k: rec.get(k) for k in ("id", "name", "other_names", "former_names", "gleif_former_names",
-                                                "sec_cik", "lei_id", "register_id", "companies_house_id")}
                 if _form_disagrees(name, node):
                     log.info("%r matched %s (%r) by its stem, but states another legal form — not that node (item 87)",
-                             name, rec["id"], rec.get("name"))
+                             name, node["id"], node["name"])
                     continue
-                out.append(rec["id"])
+                out.append(node["id"])
     for entity_id in _namesakes_by_other_name(name, name_norm, country):
         if entity_id not in out:
             out.append(entity_id)
@@ -927,7 +943,7 @@ def _form_disagrees(row_name: str, node: dict) -> bool:
     names "Nederlandse Reassurantie Groep N.V.", GLEIF's record became
     "… B.V." on 2025-12-29 — a legal-form change of one entity, kept in the
     node's former names."""
-    if not any(node.get(k) for k in ("sec_cik", "lei_id", "register_id", "companies_house_id")):
+    if not any(node.get(k) for k in _REGISTER_IDS):
         return False
     if not _has_legal_form(row_name):
         return False
@@ -991,7 +1007,7 @@ def _namesakes_by_other_name(name: str, name_norm: str, country: str | None) -> 
         if country and r.get("country") and r["country"] != country:
             continue                                  # a namesake registered elsewhere
         (same if country and r.get("country") == country else unknown).append(r["id"])
-    return same + unknown
+    return sorted(same) + sorted(unknown)          # the index ranks two of one name by when they were written
 
 
 #: two spellings of one name agree on this key (`mapper.name_key`; it lived
