@@ -429,12 +429,6 @@ def _name_similarity(a: str, b: str) -> float:
 _TITLE_NAMES = re.compile(r"\s+[-–—]\s+")
 
 
-def _title_names(title: str) -> list[str]:
-    """The normalised names of a two-name title; none for any other title."""
-    names = _TITLE_NAMES.split(strip_edgar_tag(title))
-    return [_ticker_normalize(n) for n in names] if len(names) > 1 else []
-
-
 def _title_similarity(query: str, title: str) -> float:
     """`_name_similarity` of ``query`` against a tickers title, or against the
     closest of the names a two-name title carries (`_TITLE_NAMES`).

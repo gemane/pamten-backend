@@ -72,10 +72,3 @@ class Guard:
 
 def guard(session) -> Guard:
     return Guard(load_suppressed_nodes(session), load_keys(session))
-
-
-def node_hidden(node_id) -> bool:
-    """One node, asked outside a session a caller already holds."""
-    from app.database import db
-    with db.get_session() as session:
-        return node_id in load_suppressed_nodes(session)

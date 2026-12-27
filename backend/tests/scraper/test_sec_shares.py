@@ -19,9 +19,8 @@ class TestTheDenominatorIsDatedAndPerClass:
         with patch.object(sec_client, "_get", return_value=self.OLD), \
              patch.object(sec_shares, "_shares_outstanding_from_cover", return_value=cover) as fromcover:
             d = sec_shares.fetch_shares_outstanding_detail("0001067983", on="2026-10-10")
-            total = sec_shares.fetch_shares_outstanding("0001067983", on="2026-10-10")
         assert d == cover and fromcover.called
-        assert total == 1_408_523_611.0                      # the 13F path's bare total: the classes summed
+        assert sec_shares.unbundled_total(d) == 1_408_523_611.0        # the 13F path's bare total: the classes summed
 
     def test_a_fresh_series_is_taken_as_it_was(self):
         from app.scraper import sec_client, sec_shares
@@ -410,8 +409,8 @@ class TestAForeignIssuersCover:
         cover = sec_shares.SharesOutstanding(5_907_667_254.0, "2026-03-31", {}, underlying=True)
         with patch.object(sec_client, "_get", return_value={"units": {}}), \
              patch.object(sec_shares, "_shares_outstanding_from_cover", return_value=cover):
-            assert sec_shares.fetch_shares_outstanding("0000313838") is None
-            assert sec_shares.fetch_shares_outstanding_detail("0000313838") == cover
+            d = sec_shares.fetch_shares_outstanding_detail("0000313838")
+        assert d == cover and sec_shares.unbundled_total(d) is None
 
     def test_the_cover_is_asked_about_the_day_the_stake_is_computed_for(self):
         from app.scraper import sec_client, sec_shares

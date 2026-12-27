@@ -333,16 +333,16 @@ def _gleif_enabled(monkeypatch):
 
 def test_update_refused_without_any_load(it_db, _gleif_enabled):
     """The incremental refuses to run until a load has baselined the graph."""
-    from app.scraper.gleif_incremental import full_load_present, mark_full_load_done
+    from app.scraper.gleif_incremental import load_scope, mark_full_load_done
     from app.scraper.runner_imports import run_gleif_update
 
-    assert full_load_present() is False
+    assert load_scope() is None
     # refuses before fetching anything — no baseline
     with pytest.raises(RuntimeError, match="No GLEIF load found"):
         run_gleif_update(interval="LastDay")
 
     mark_full_load_done()
-    assert full_load_present() is True
+    assert load_scope() == "full"
 
 
 # ── A subset load must not enable the nightly delta ───────────────────────────
@@ -353,30 +353,28 @@ def test_update_refused_without_any_load(it_db, _gleif_enabled):
 # because the subset import stamped the baseline marker exactly as a full load does.
 
 def test_a_subset_load_does_not_satisfy_the_precondition(it_db):
-    from app.scraper.gleif_incremental import full_load_present, load_scope, mark_full_load_done
+    from app.scraper.gleif_incremental import load_scope, mark_full_load_done
 
     mark_full_load_done("subset")
     assert load_scope() == "subset"
-    assert full_load_present() is False
 
 
 def test_a_full_load_does(it_db):
-    from app.scraper.gleif_incremental import full_load_present, mark_full_load_done
+    from app.scraper.gleif_incremental import load_scope, mark_full_load_done
 
     mark_full_load_done("full")
-    assert full_load_present() is True
+    assert load_scope() == "full"
 
 
 def test_a_marker_predating_the_scope_field_is_treated_as_a_subset(it_db):
     """Rows the importer wrote when it stamped unconditionally carry no scope, so
     they cannot be trusted to be full. Guessing 'full' is what caused the flood."""
     from app.db.arcadedb import run_sql
-    from app.scraper.gleif_incremental import full_load_present, load_scope
+    from app.scraper.gleif_incremental import load_scope
 
     run_sql("UPDATE ImportState SET key = 'gleif-full-load', last_run_at = '2026-01-01T00:00:00' "
             "UPSERT WHERE key = 'gleif-full-load'")
     assert load_scope() == "subset"
-    assert full_load_present() is False
 
 
 @pytest.mark.parametrize("kwargs,expected", [

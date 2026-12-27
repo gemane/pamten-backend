@@ -398,7 +398,7 @@ in two spellings.
 
 EDGAR's record names a person surname first ("Cook Timothy D", "Umpleby III Donald J").
 The reader shows the owner as the form and the record write them
-(`sec_insiders._owner_name`, findings items 186 and 195), by the functions the 13D/G
+(`sec_insiders._owner_name_and_basis`, findings items 186 and 195), by the functions the 13D/G
 reader uses.
 
 **1. The form's own signature, where it names the owner**
@@ -705,7 +705,7 @@ Henry Wells …) were searched on EDGAR at every scrape.
 
 The pass — these lookups and the 8-K departures (see *When a seat ended*) — runs at the
 end of the SEC scrape and **once more at the end of a run-all** when a later source
-added seat holders without a holding (`runner_sec.rerun_for_new_seats` →
+added seat holders without a holding (`runner_sec.seat_rerun_target` →
 `run_sec_seat_holders`, the issuer's share count from the cached XBRL fetch; the result
 carries `seats_rerun`, the on-demand run log a row with reason `new_seats`).
 

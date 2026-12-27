@@ -602,9 +602,8 @@ def _upsert_succession(predecessor_id: str, successor_id: str, source_id: str,
         )
 
 
-def _matching_role(session, person_id: str, entity_id: str, role: str,
-                   open_only: bool = True) -> list[dict]:
-    """Existing HAS_ROLE edges asserting the SAME position as `role`.
+def _matching_role(session, person_id: str, entity_id: str, role: str) -> list[dict]:
+    """Existing HAS_ROLE edges asserting the SAME position as `role`, held or ended.
 
     Matched on `canonical_role`, so "Director" (Form D) and "Board Member"
     (Wikidata) are one seat, not two rows. Returns the stored edges' props —
@@ -622,8 +621,6 @@ def _matching_role(session, person_id: str, entity_id: str, role: str,
     out = []
     for r in rows:
         if canonical_role(r.get("role") or "") != want:
-            continue
-        if open_only and r.get("until"):
             continue
         out.append({"role": r.get("role"), "since": r.get("since"), "until": r.get("until"),
                     "until_said_by": r.get("until_said_by"), "cred": r.get("cred") or 0})
@@ -662,7 +659,7 @@ def _same_seat(session, person_id: str, entity_id: str, role: str,
     is a new spell (or the first). An assertion without a start cannot found a
     spell: it is about the seat held, and its end (if any) is the caller's to
     apply only to a seat that began by then."""
-    matches = _matching_role(session, person_id, entity_id, role, open_only=False)
+    matches = _matching_role(session, person_id, entity_id, role)
     matches.sort(key=lambda m: (has_ended(m["until"]), m["since"] or ""))
     return next((m for m in matches
                  if since is None or periods_overlap(m["since"], m["until"], since, until)), None)

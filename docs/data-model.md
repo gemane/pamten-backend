@@ -2379,7 +2379,7 @@ That is 241,040 ended records, 93 %.
 
 What the code does:
 
-- The importer, the daily delta and the register pointer (one reader, `_dissolved_on`)
+- The importer, the daily delta and the register pointer (one reader, `_end_of`)
   write the latest such day as `dissolved_on`, and ONLY for an INACTIVE record.
 - The chain's `heal-ends-at-dissolution` then closes what the company still held
   (`app.dissolution`).

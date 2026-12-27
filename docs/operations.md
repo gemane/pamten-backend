@@ -404,7 +404,7 @@ scrape can actually use:
 
 ```bash
 ENSURE_USER_PASSWORD=… python3 manage.py ensure-user \
-    --email scraper-service@owlgraph.org \
+    --email scraper@example.com \
     --role contributor \
     --confirm-database "$ARCADEDB_DATABASE"
 ```

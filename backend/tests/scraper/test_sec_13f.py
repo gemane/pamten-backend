@@ -851,13 +851,13 @@ class TestSharesFromTheCoverPage:
     def test_the_classes_are_summed(self):
         g, t = self._serve(["SCHEDULE 13G", "10-Q"])
         with g, t:
-            out = sec_shares.fetch_shares_outstanding("0001181412")
+            out = sec_shares.unbundled_total(sec_shares.fetch_shares_outstanding_detail("0001181412"))
         assert out == 13_181_779_945          # 7,696,293,669 A + 5,485,486,276 B
 
     def test_the_concept_api_still_wins_when_it_answers(self):
         g, t = self._serve(["10-Q"], concept_404=False)
         with g, t as text_mock:
-            out = sec_shares.fetch_shares_outstanding("0000320193")
+            out = sec_shares.unbundled_total(sec_shares.fetch_shares_outstanding_detail("0000320193"))
         assert out == 999
         assert not text_mock.called, "no cover fetch when the cheap endpoint answers"
 
@@ -867,13 +867,13 @@ class TestSharesFromTheCoverPage:
         division is wrong by 585x. No denominator beats a wrong one."""
         g, t = self._serve(["SCHEDULE 13G", "20-F", "6-K"])
         with g, t:
-            assert sec_shares.fetch_shares_outstanding("0000912892") is None
+            assert sec_shares.unbundled_total(sec_shares.fetch_shares_outstanding_detail("0000912892")) is None
 
     def test_an_echoed_fact_is_not_double_counted(self):
         doubled = self.COVER + self.COVER      # same contextRefs repeated
         g, t = self._serve(["10-Q"], cover=doubled)
         with g, t:
-            assert sec_shares.fetch_shares_outstanding("0001181412") == 13_181_779_945
+            assert sec_shares.unbundled_total(sec_shares.fetch_shares_outstanding_detail("0001181412")) == 13_181_779_945
 
 
 class TestShortForm:

@@ -181,7 +181,7 @@ class TestEntityProps:
     def test_the_day_the_entity_ceased_when_the_record_states_it(self):
         """`EntityExpirationDate` → `dissolved_on` (app.dissolution); absent
         otherwise, so a re-import never blanks another source's date."""
-        from app.scraper.gleif_lei_cdf import _dissolved_on
+        from app.scraper.gleif_lei_cdf import _end_of
         rec = _rec("L1", "Gone Ltd")
         rec["Entity"]["EntityStatus"] = _w("INACTIVE")
         rec["Entity"]["EntityExpirationDate"] = _w("2021-06-30T00:00:00Z")
@@ -189,8 +189,8 @@ class TestEntityProps:
         assert props["dissolved_on"] == "2021-06-30" and props["active"] is False
         _, props = _entity_props(_rec("L2", "Here Ltd"), "gleif", 92)
         assert "dissolved_on" not in props
-        assert _dissolved_on({"EntityExpirationDate": _w("2021-06-30")}) == "2021-06-30"
-        assert _dissolved_on({"EntityExpirationDate": _w("30/06/2021")}) is None
+        assert _end_of({"EntityExpirationDate": _w("2021-06-30")}) == ("2021-06-30", None)
+        assert _end_of({"EntityExpirationDate": _w("30/06/2021")}) == (None, None)
 
 
 def _event(kind, day, status="COMPLETED"):

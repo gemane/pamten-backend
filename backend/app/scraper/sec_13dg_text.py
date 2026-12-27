@@ -953,11 +953,6 @@ def _type_code_in_words(plain: str) -> str | None:
     return None
 
 
-def _reporter_type_in_words(plain: str) -> bool | None:
-    """`_type_code_in_words` as the answer to "is this a human being"."""
-    return _individual_by_code(_type_code_in_words(plain))
-
-
 #: The row that opens every reporting person's cover page ("NAME OF REPORTING
 #: PERSON" on a 13G, "NAMES OF REPORTING PERSONS" on a 13D).
 _REPORTING_PERSON_ROW = re.compile(r'names?\s+of\s+reporting\s+persons?', re.IGNORECASE)

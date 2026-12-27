@@ -804,11 +804,6 @@ def load_scope() -> str | None:
     return rows[0].get("scope") or "subset"
 
 
-def full_load_present() -> bool:
-    """True once a *full* LEI-CDF load has run (the delta update's precondition)."""
-    return load_scope() == "full"
-
-
 # ── gap-aware catch-up (pick a window that covers any missed runs) ────────────
 
 def read_last_publish() -> str | None:

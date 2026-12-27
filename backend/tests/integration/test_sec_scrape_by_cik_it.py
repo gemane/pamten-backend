@@ -29,7 +29,7 @@ def _spacex(it_db, cik="0001181412"):
 
 def test_the_nodes_cik_reaches_the_scrape(it_db):
     _spacex(it_db)
-    assert runner_sec._stored_sec_cik("Space Exploration Technologies Corp") == "0001181412"
+    assert runner_sec._stored_entity("Space Exploration Technologies Corp")["sec_cik"] == "0001181412"
     with patch("app.scraper.sec_edgar.scrape_company", return_value=None) as scrape:
         out = runner_sec.run_scrape_sec_edgar("Space Exploration Technologies Corp")
     scrape.assert_called_once_with("Space Exploration Technologies Corp", cik="0001181412")
@@ -47,4 +47,4 @@ def test_a_name_that_is_not_the_node_takes_no_cik(it_db):
     """A credible match only: a query sharing one word with the node is no
     reason to read that node's filer."""
     _spacex(it_db)
-    assert runner_sec._stored_sec_cik("Exploration Partners Fund") is None
+    assert runner_sec._stored_entity("Exploration Partners Fund") is None

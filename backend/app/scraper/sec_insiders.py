@@ -62,10 +62,6 @@ def _looks_like_title(text: str) -> bool:
     return 0 < len(text) <= _TITLE_MAX and not _SENTENCE.search(text)
 
 
-def _owner_name(record: str, root) -> str:
-    return _owner_name_and_basis(record, root)[0]
-
-
 def _owner_name_and_basis(record: str, root) -> tuple[str, str]:
     """The reporting owner as the graph shows them (findings items 186, 195).
 

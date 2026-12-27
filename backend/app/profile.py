@@ -433,8 +433,8 @@ def _attach_stake_history(entity_id: str, owners: list[dict], subsidiaries: list
         return
     pairs = {(r.get("from_id"), r.get("to_id")) for r in rows}
     in_force = stakes_as_of(rows, as_of) if as_of else {}
-    for party_key, items, pair_of in (("owner", owners, lambda i: (i["owner"].get("id"), entity_id)),
-                                      ("entity", subsidiaries, lambda i: (entity_id, i["entity"].get("id")))):
+    for items, pair_of in ((owners, lambda i: (i["owner"].get("id"), entity_id)),
+                           (subsidiaries, lambda i: (entity_id, i["entity"].get("id")))):
         for item in items:
             rel, pair = item["relationship"], pair_of(item)
             if pair in pairs:

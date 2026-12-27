@@ -531,29 +531,29 @@ class TestRunScrapeAll:
         assert "seats_rerun" not in result["results"]["sec_edgar"]
 
 
-class TestRerunForNewSeats:
-    """`rerun_for_new_seats`: a second seat-holders pass only for a filer the SEC
+class TestSeatRerunTarget:
+    """`seat_rerun_target`: a second seat-holders pass only for a filer the SEC
     run wrote, when the filer has seat holders without a holding the run did
     not look up (item 67)."""
     SEC = {"status": "ok", "cik": "0001652044", "entity_id": "sec:0001652044", "seats_asked": ["wd:Q1"]}
 
     def test_new_seats_after_a_filer_run(self):
-        from app.scraper.runner_sec import rerun_for_new_seats
+        from app.scraper.runner_sec import seat_rerun_target
         with patch("app.scraper.runner_sec.seat_holders_without_holdings", return_value=frozenset({"wd:Q1", "wd:Q2"})), \
              patch("app.scraper.runner_sec._node_id_now", side_effect=lambda eid: eid):
-            assert rerun_for_new_seats(self.SEC) is True
-            assert rerun_for_new_seats({**self.SEC, "seats_asked": ["wd:Q1", "wd:Q2"]}) is False
-            assert rerun_for_new_seats({**self.SEC, "status": "partial", "seats_asked": []}) is True
+            assert seat_rerun_target(self.SEC) == "sec:0001652044"
+            assert seat_rerun_target({**self.SEC, "seats_asked": ["wd:Q1", "wd:Q2"]}) is None
+            assert seat_rerun_target({**self.SEC, "status": "partial", "seats_asked": []}) == "sec:0001652044"
 
     def test_nothing_without_a_filer_a_cik_or_the_seats_asked(self):
-        from app.scraper.runner_sec import rerun_for_new_seats
+        from app.scraper.runner_sec import seat_rerun_target
         with patch("app.scraper.runner_sec.seat_holders_without_holdings", return_value=frozenset({"wd:Q1", "wd:Q2"})) as seats:
-            assert rerun_for_new_seats({**self.SEC, "status": "no_results"}) is False
-            assert rerun_for_new_seats({**self.SEC, "cik": None}) is False
-            assert rerun_for_new_seats({**self.SEC, "entity_id": None}) is False
-            assert rerun_for_new_seats({k: v for k, v in self.SEC.items() if k != "seats_asked"}) is False   # an older shape
-            assert rerun_for_new_seats(None) is False
-            assert rerun_for_new_seats({"status": "disabled"}) is False
+            assert seat_rerun_target({**self.SEC, "status": "no_results"}) is None
+            assert seat_rerun_target({**self.SEC, "cik": None}) is None
+            assert seat_rerun_target({**self.SEC, "entity_id": None}) is None
+            assert seat_rerun_target({k: v for k, v in self.SEC.items() if k != "seats_asked"}) is None   # an older shape
+            assert seat_rerun_target(None) is None
+            assert seat_rerun_target({"status": "disabled"}) is None
         seats.assert_not_called()
 
     def test_the_seats_are_read_under_the_id_the_filer_has_now(self):

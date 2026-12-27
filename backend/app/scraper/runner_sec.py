@@ -139,11 +139,6 @@ def rerun_for_new_ids(spec, result, ids_before: tuple | None, query: str,
     return any(after) and after != ids_before
 
 
-def _stored_sec_cik(company_name: str, country: str | None = None) -> str | None:
-    """The CIK the database already holds for the company a query names, or None."""
-    return (_stored_entity(company_name, country) or {}).get("sec_cik") or None
-
-
 def _confirm_stored_lei(stored: dict | None, data: dict) -> None:
     """The stored node's LEI for the filer the name search found, when the
     filer's own filings state it (`sec_lei`) — so the write lands on that
@@ -845,11 +840,6 @@ def seat_rerun_target(result) -> str | None:
         return None
     current = _node_id_now(result["entity_id"])
     return current if seat_holders_without_holdings(current) - set(result["seats_asked"]) else None
-
-
-def rerun_for_new_seats(result) -> bool:
-    """Whether `seat_rerun_target` names a filer to ask once more."""
-    return seat_rerun_target(result) is not None
 
 
 @graph_writer._with_autodedup
