@@ -11,6 +11,8 @@ import html as html_lib
 import logging
 import xml.etree.ElementTree as ET
 
+import httpx
+
 from app.scraper import sec_13dg_text, sec_client, sec_last_report
 from app.scraper.mapper import legal_form_of
 from app.scraper.names import without_shorthand, without_titles
@@ -220,8 +222,10 @@ def _derive_total(aggregate: int | None, percent: float | None) -> int | None:
     return round(aggregate / (percent / 100))
 
 
-def _sgml_group_members(subject_cik: str, accession: str) -> list[dict]:
-    """Co-filers named in the submission's SGML header.
+def _sgml_group_members(subject_cik: str, accession: str) -> list[dict] | None:
+    """Co-filers named in the submission's SGML header; [] where it names none
+    or EDGAR has no such page (404), None when the request was lost: who files
+    together is then not known.
 
     Pre-2024 filings carry no XML, but EDGAR's header has always listed
     `GROUP MEMBERS:` — names only, no CIKs. Read from the header-only document
@@ -235,7 +239,8 @@ def _sgml_group_members(subject_cik: str, accession: str) -> list[dict]:
         raw = sec_client._get_text(url)
     except Exception as exc:  # noqa: BLE001 - a missing header must not sink the scrape
         log.debug("SEC EDGAR: no SGML header for %s (%s)", accession, exc)
-        return []
+        missing = isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404
+        return [] if missing else None
     # NOT _plain_text: it collapses every run of whitespace including newlines,
     # and this format is line-oriented — one GROUP MEMBERS per line. Flattened,
     # a single match swallows the rest of the header as one enormous "name".

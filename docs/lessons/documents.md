@@ -411,6 +411,9 @@ a file to point at.
       not, and QXO would have gone from 27.5 back to the 35.9 % it once filed. No replay of
       the reader could show it. It showed when each group ON THE GRAPH was matched to its
       own document.
+      And it belongs only where the several are written as several: a statement whose
+      members nobody lists is written as the filer's own holding, and that one was kept, at
+      0.0 %, for what the others hold (item 401, two cases).
 
 - [ ] **A newer statement can come from another filer of the same group.** Supersede by
       corporate group, not only by filer id: a parent holding company reports its

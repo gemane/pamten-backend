@@ -228,10 +228,20 @@ class _Statement:
     #: the filing days of the statements a 13D amendment says it continues (item 335)
     continues: list[str] = field(default_factory=list)
 
+    def parties_hold(self) -> bool:
+        """Whether some party of a joint 13D reports a position, whoever files."""
+        return bool(self.together and self.together.percent)
+
     def holds(self) -> bool:
         """Whether the statement reports a position: the filer's own, the bloc
-        it votes in, or that of another party of its group (findings item 376)."""
-        return bool(self.pct or self.voting or (self.together and self.together.percent))
+        it votes in, or that of another party of its group (findings item 376).
+
+        The last only where the group's members are known and it is written as
+        a group. Where the header lists none the statement is written as the
+        filer's alone, and the filer's row decides: 0 is its exit, whatever
+        the others hold. GAMCO Investors stood at 0.0 % of Innovex for the
+        4.34 % of its affiliates (findings item 401)."""
+        return bool(self.pct or self.voting or (self.group_members and self.parties_hold()))
 
 
 def _filer_of(raw: dict, company_cik: str) -> dict | None:
@@ -431,14 +441,18 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)
         st.co_filers = sec_13dg_text._co_filers_from_covers(text, inv["investor_name"], inv["form_type"])
         st.together = sec_13d_group.together_on_covers(text) if bloc else None
-        if (st.voting or (not st.pct and st.holds())) and inv.get("accession"):
+        if (st.voting or (not st.pct and st.parties_hold())) and inv.get("accession"):
             # A bloc without an XML membership list: the SGML header
             # names the co-filers. Only fetched for the few filings that
             # actually report one — 3 of AB InBev's 40, not all 40.
             # ... and the cover pages of this document say what each of
             # them is (findings item 185)
-            st.group_members = sec_13dg_text._type_members_from_covers(
-                sec_13dg_xml._sgml_group_members(company_cik, inv["accession"]), text)
+            members = sec_13dg_xml._sgml_group_members(company_cik, inv["accession"])
+            if members is None and not st.voting:
+                # The header was lost, so the filer's 0 may be its exit or one
+                # row of a group that holds: nothing read, not nothing held.
+                st.reported = st.pct = None
+            st.group_members = sec_13dg_text._type_members_from_covers(members or [], text)
     except httpx.HTTPError:
         pass
     return st
@@ -594,10 +608,13 @@ def _persons_at_zero(inv: dict, st: "_Statement") -> list[str]:
     structured schedule gives every reporting person's own figures, and in a
     joint one the filer can stand at zero beside a co-filer that still holds:
     only those at zero have left (findings item 328). A cover page read as text
-    gives the filer's figures alone, and its persons are taken together, as
-    ever."""
+    gives the filer's figures alone: its persons are taken together, unless
+    one of their pages still states a position — then the filer has left and
+    nobody else is known to (findings item 401)."""
     persons = (inv.get("xml") or {}).get("persons") or []
     zero = [p["name"] for p in persons if p.get("name") and not p.get("aggregate") and not p.get("percent")]
+    if not zero and st.parties_hold():
+        return [inv["investor_name"]]
     return zero or st.names or [inv["investor_name"]]
 
 
