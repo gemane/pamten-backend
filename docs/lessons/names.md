@@ -388,7 +388,7 @@ a file to point at.
       the lookup took the last dot off what it was asked: "u.k" is no entry, so the entry was never found,
       for "U.K." of all places (findings item 410). Build the table through the same function, and look every
       entry up once by its own spelling. Then ask the reader every name of the source's own list (EDGAR's page
-      of 308 states and countries: 16 had no country or a wrong one) before collecting cases one by one.
+      of 308 states and countries: 13 had no country and one a wrong one) before collecting cases one by one.
 
 - [ ] **Of several that bear the name, say which one and why. The first answer is the database's.** A
       query with a limit and no order gave the writer one of two "infy consulting", and which one changed
