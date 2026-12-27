@@ -235,6 +235,17 @@ def without_titles(name: str | None) -> str:
     return _DEGREE.sub("", _CIVIL_TITLE.sub("", plain)).strip()
 
 
+#: a footnote's mark: "(1)", "(2)" touching the word before it, "†", "**", a superscript
+_FOOTNOTE_MARK = _re.compile(r"[†‡§*¹²³⁴⁵⁶⁷⁸⁹⁰]+|\(\s*\d+\s*\)")
+
+
+def without_footnote_marks(text: str | None) -> str:
+    """A name or a signature line without the marks that point to a footnote,
+    wherever they stand: "Gill Andrews Pratt (1)" (findings item 416). For
+    persons: a company may be called "Fund (2)"."""
+    return " ".join(_FOOTNOTE_MARK.sub(" ", text or "").split()).replace(" ,", ",")
+
+
 def _merge_aliases(existing: list[str] | None, new: list[str] | None,
                    current_name: str | None = None) -> list[str]:
     """Union of `existing` + `new` aliases, order-preserving, deduped

@@ -410,6 +410,9 @@ reader uses.
 - The mark goes, however it was typed: "/s/", "s/ Samuel H. Altman" (on Oklo's 13D it became
   part of the name; findings item 348), "/s Name", `\s\`. One pattern for this line and for
   the signature field of a structured 13D/G (`without_signature_mark`).
+- A footnote's mark goes too (`names.without_footnote_marks`, findings item 416). 21 of
+  Toyota's Forms 3 are signed "… as attorney-in-fact for Gill Andrews Pratt (1)", where the
+  first remark explains the power of attorney. The "(1)" was the end of two names on dev.
 - A signature that repeats the record word for word says the record is in spoken order
   already ("Sandeep Reddy" — turned, it was "Reddy Sandeep").
 - Unless that line is wholly in capitals: "/s/ HUANG CHARLES" under the record HUANG

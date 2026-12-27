@@ -190,3 +190,18 @@ def test_titles_and_degrees_are_no_part_of_a_persons_name(typed, name):
 def test_what_somebody_signs_as_is_no_part_of_their_name(typed, name):
     from app.scraper.names import without_titles
     assert without_titles(typed) == name
+
+
+# ── A footnote's mark beside a name (findings item 416) ───────────────────────
+
+@pytest.mark.parametrize("written, name", [
+    ("Gill Andrews Pratt (1)", "Gill Andrews Pratt"), ("Koji Kobayashi(2)", "Koji Kobayashi"),
+    ("Akio Toyoda ( 13 ) (4)", "Akio Toyoda"), ("Jane Doe\u2020", "Jane Doe"), ("**Jane Doe", "Jane Doe"),
+    ("Jane Doe\u00b9\u00b2, Director", "Jane Doe, Director"), ("Jane (1) Doe", "Jane Doe"),
+    # letters in brackets and a bare number are part of a name
+    ("Fan (FJ) Jiang", "Fan (FJ) Jiang"), ("683 Capital", "683 Capital"), ("Jane Doe 3rd", "Jane Doe 3rd"),
+    ("", ""), (None, ""),
+])
+def test_a_footnote_s_mark_is_no_part_of_a_name(written, name):
+    from app.scraper.names import without_footnote_marks
+    assert without_footnote_marks(written) == name

@@ -1336,6 +1336,10 @@ class TestANameAsItsDocumentSpellsIt:
         ("By: /s/Rose Z. Pierson", ["Rose Z. Pierson"]), ("(s) Rose Z. Pierson", ["Rose Z. Pierson"]),
         ("S. Rose Pierson", ["S. Rose Pierson"]), ("Rose S Pierson", ["Rose S Pierson"]),
         ("Rose Harris/ Pierson LLC", ["Rose Harris", "Pierson LLC"]),
+        # a footnote's mark, behind the owner or the attorney, touching the name or not (findings item 416)
+        ("/s/ Rose Z. Pierson (1), as attorney-in-fact for Donald J. Umpleby III(2)", ["Rose Z. Pierson", "Donald J. Umpleby III"]),
+        ("* /s/ Rose Z. Pierson\u2020, Attorney-in-Fact", ["Rose Z. Pierson"]),
+        ("/s/ Fan (FJ) Jiang", ["Fan (FJ) Jiang"]),             # a name in brackets is one
         ("", []), (None, []),
     ])
     def test_the_names_of_a_signature_line(self, signature, names):
@@ -1352,6 +1356,8 @@ class TestANameAsItsDocumentSpellsIt:
         # an initial, or a name that begins with the letter, is no mark
         ("S. H. Altman", "S. H. Altman"), ("S H Altman", "S H Altman"), ("Samuel H. Altman", "Samuel H. Altman"),
         ("/Samuel H. Altman/", "/Samuel H. Altman/"), ("(Samuel) Altman", "(Samuel) Altman"),
+        # nor is a footnote's mark part of the name (findings item 416)
+        ("/s/ Samuel H. Altman (1)", "Samuel H. Altman"), ("*/s/ Samuel H. Altman", "Samuel H. Altman"),
         ("/s/", ""), (" /S/ ", ""), ("", ""), (None, ""),
     ])
     def test_the_mark_before_a_signature(self, signature, name):

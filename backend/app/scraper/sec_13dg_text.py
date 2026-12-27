@@ -20,7 +20,7 @@ from app.scraper.mapper import (_form_plain, fold_apostrophes, join_dotted_lette
                                 strip_partnership_form)
 from app import co_filers
 from app.scraper import sec_client, sec_lookup
-from app.scraper.names import without_titles
+from app.scraper.names import without_footnote_marks, without_titles
 
 log = logging.getLogger(__name__)
 
@@ -1609,10 +1609,10 @@ _SIGNATURE_MARK = re.compile(_SIGNED, re.IGNORECASE)
 
 
 def without_signature_mark(signature: str | None) -> str:
-    """A signature field without its mark, before the name or behind it. One
-    pattern for both readers of signatures: the structured 13D/G's here, the
-    Form 3/4's line in `signed_names`."""
-    return " ".join(_SIGNATURE_MARK.sub(" ", signature or "").split())
+    """A signature field without its mark, before the name or behind it, nor a
+    footnote's. One pattern for both readers of signatures: the structured
+    13D/G's here, the Form 3/4's line in `signed_names`."""
+    return " ".join(_SIGNATURE_MARK.sub(" ", without_footnote_marks(signature)).split())
 
 
 #: what stands around the owner's name in a Form 3/4 signature: "/s/ Rose Z.
@@ -1634,12 +1634,13 @@ _NOT_NAME_END = re.compile(r"(?<=[^\W\d_]{4})[.\s]+$")
 def signed_names(signature: str | None) -> list[str]:
     """The names a Form 3/4 signature line holds, the signer's and the one
     signed for — each as written, a ", Jr." kept, and also without what
-    follows a comma (", Attorney-in-Fact", ", By: …"). Which of them is the
+    follows a comma (", Attorney-in-Fact", ", By: …"), and without a footnote's
+    mark ("… for Gill Andrews Pratt (1)": Toyota's Forms 3). Which of them is the
     reporting owner is not decided here: `spelled_by_document` takes the one
     that is the record's person, and an attorney's name is nobody's spelling
     but the attorney's."""
     out: list[str] = []
-    for part in _SIGNATURE_CUT.split(signature or ""):
+    for part in _SIGNATURE_CUT.split(without_footnote_marks(signature)):
         part = _NOT_NAME_END.sub("", part.strip(" ,:-").lstrip("."))
         words = part.split()
         if len(words) > 1 and words[0].endswith(",") and not _is_suffix(words[1]):

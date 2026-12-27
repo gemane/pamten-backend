@@ -4,6 +4,7 @@ window, an insider's holding, departures from 8-K Item 5.02.
 Part of test_sec_edgar.py until 2026-11-25, when sec_edgar.py was split into modules."""
 import pytest
 import textwrap
+from pathlib import Path
 from unittest.mock import patch
 
 
@@ -561,6 +562,9 @@ class TestRoleDatesFromForm3:
         ("Von Hauske Solis Oscar", "/S/ ERNESTO CARLOS LEYVA PEDROSA, ATTORNEY-IN-FACT", "Solis Oscar Von Hauske"),
         # only the attorney signs: the order is not known and the record is turned (item 195, open)
         ("Daniel K Weiss", "/s/ Jeffrey H. Jackson, Attorney-in-Fact", "K Weiss Daniel"),
+        # findings item 416: Toyota's Forms 3 point from the owner's name to a remark
+        ("Kobayashi Koji", "/s/ Yoshihide Moriyama, as attorney-in-fact for Koji Kobayashi(2)", "Koji Kobayashi"),
+        ("Shiga Takefumi", "/s/ Yoshihide Moriyama, by PoA from Takefumi Shiga (2)", "Takefumi Shiga"),
     ])
     def test_the_owner_is_named_as_the_form_and_the_record_write_them(self, record, signature, shown):
         xml = self._xml(record).replace("</ownershipDocument>",
@@ -584,6 +588,16 @@ class TestRoleDatesFromForm3:
                                         f"<ownerSignature><signatureName>{signature}</signatureName>"
                                         f"</ownerSignature></ownershipDocument>")
         assert _parse_form34_xml(xml)["name_basis"] == basis
+
+    @pytest.mark.parametrize("filing, name", [("form3_toyota_pratt_2026.xml", "Gill Andrews Pratt"),
+                                              ("form3_toyota_reynolds_2026.xml", "Christopher P. Reynolds")])
+    def test_a_footnote_mark_is_no_part_of_the_owner_s_name(self, filing, name):
+        """Findings item 416: "/s/ Yoshihide Moriyama, as attorney-in-fact for Gill Andrews Pratt (1)";
+        the first remark says that the attorney signs under a power of attorney."""
+        xml = (Path(__file__).parent / "fixtures" / filing).read_text()
+        assert f"{name} (1)</signatureName>" in xml
+        out = _parse_form34_xml(xml)
+        assert (out["name"], out["name_basis"]) == (name, "document")
 
     def test_a_company_s_name_has_no_basis(self):
         assert _parse_form34_xml(self._xml("EMBRAER S.A."))["name_basis"] is None
