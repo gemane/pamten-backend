@@ -344,7 +344,7 @@ class TestStakeHistoryEndpoint:
         monkeypatch.setattr("app.stake_history.history_for_pair",
                             lambda f, t: [row(7.3, 4.8, "2025-02-13"), row(4.8, None, "2024-02-13")])
         monkeypatch.setattr("app.routers.relationships._source_names", lambda: {"sec": "SEC EDGAR"})
-        monkeypatch.setattr("app.merged_ids.canonical_id", lambda i: i)
+        monkeypatch.setattr("app.merged_ids.resolve_current_id", lambda session, i: i)
         r = client.get("/v1/relationships/stake-history", params={"from_id": "br", "to_id": "ms"})
         assert r.status_code == 200
         assert [(x["as_of"], x["source_name"]) for x in r.json()] == [("2025-02-13", "SEC EDGAR"), ("2024-02-13", "SEC EDGAR")]

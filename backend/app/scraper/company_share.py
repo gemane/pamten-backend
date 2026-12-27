@@ -54,6 +54,7 @@ from __future__ import annotations
 
 import logging
 
+from app.db.anchors import edges_sql
 from app.scraper import sec_13dg_text, sec_shares
 from app.share_class import _LETTER, class_letter, names_a_class
 
@@ -145,8 +146,8 @@ def mark_issuer(owned_id: str, classes: dict[str, float], as_of: str | None, dry
     from app.db.arcadedb import run_sql
     out = {"set": 0, "cleared": 0, "kept": 0, "unequal": False}
     edges = run_sql(f"SELECT @rid AS rid, shares, stake_percent, shares_outstanding, share_class, until, stale, "
-                    f"count_contradicts_percent, value_usd, {', '.join(PROPS)} FROM OWNS WHERE @in.id = :i AND source_id = 'sec-edgar'",
-                    {"i": owned_id})
+                    f"count_contradicts_percent, value_usd, {', '.join(PROPS)} FROM {edges_sql('OWNS', 'in')} "
+                    "WHERE source_id = 'sec-edgar'", {"id": owned_id})
     if classes and unequal_classes([e for e in edges if not e.get("until")]):
         out["unequal"], classes = True, {}
     total = sum(classes.values()) if classes else None

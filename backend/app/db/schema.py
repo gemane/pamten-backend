@@ -52,11 +52,10 @@ _INDEXES: list[tuple[str, str, str]] = [
     ("Person",   "full_name",       "NOTUNIQUE"),
     ("Person",   "wikidata_id",     "NOTUNIQUE"),
     ("Person",   "sec_cik",         "NOTUNIQUE"),
-    # Element-wise over the LIST: `$name IN p.aliases` is how the scoped
-    # post-scrape dedup finds a node recorded under another of its names.
-    # Typed LIST below — declared STRING, ArcadeDB rejects the comparison with
-    # "IN requires a list on the right side, got String". `alias` until
-    # 2026-10-25 — one name for the one list on both node types now.
+    # By its ELEMENTS (`_BY_ITEM`): `aliases CONTAINS :name` is how the scoped
+    # post-scrape dedup and a person's page find a node recorded under another
+    # of its names. `alias` until 2026-10-25 — one name for the one list on
+    # both node types now.
     ("Person",   "aliases",         "NOTUNIQUE"),
     ("Source",   "id",              "UNIQUE"),
     ("User",     "id",              "UNIQUE"),
@@ -65,6 +64,7 @@ _INDEXES: list[tuple[str, str, str]] = [
     ("MergeLog", "keep_id",         "NOTUNIQUE"),
     # a deleted node's merges are removed by either end (app.node_forget)
     ("MergeLog", "dup_id",          "NOTUNIQUE"),
+    ("MergeLog", "snapshot_id",     "NOTUNIQUE"),   # the merge an undo marks as undone
     # The pictures behind a person merge's undo (app/merge_undo.py): read by id
     # for the split, by the ids for "which merges touched this person".
     ("MergeSnapshot", "id",         "UNIQUE"),
@@ -194,9 +194,31 @@ _EDGE_INDEXES: list[tuple[str, str, str]] = [
     ("OWNS", "psc_self_link", "NOTUNIQUE"),
 ]
 
-#: Indexed properties that are NOT strings. Declaring `aliases` STRING makes
-#: ArcadeDB reject `$name IN p.aliases` ("IN requires a list on the right side,
-#: got String") — the property type is part of the contract, not decoration.
+#: Lists indexed by their elements, one entry per element (`BY ITEM`). An index
+#: on the list itself is keyed by the WHOLE list: it answers "whose aliases are
+#: exactly these", which nobody asks, and "who bears this one" read every person
+#: although `Person.aliases` had an index and three comments said it served
+#: (findings item 413). Asked in SQL (`aliases CONTAINS :name`): Cypher's
+#: `$name IN p.aliases` takes neither index.
+_BY_ITEM = frozenset({("Person", "aliases")})
+
+#: Indexes an earlier version made and no query uses: dropped where found.
+_RETIRED_INDEXES = ("Person[aliases]",)          # over the whole list, see `_BY_ITEM`
+
+
+def index_name(vtype: str, prop: str) -> str:
+    """The name the catalog gives the index on a property."""
+    return f"{vtype}[{prop}{'byitem' if (vtype, prop) in _BY_ITEM else ''}]"
+
+
+def index_sql(vtype: str, prop: str, kind: str) -> str:
+    """The statement that makes it, where it is missing."""
+    return f"CREATE INDEX IF NOT EXISTS ON {vtype} ({prop}{' BY ITEM' if (vtype, prop) in _BY_ITEM else ''}) {kind}"
+
+
+#: Indexed properties that are NOT strings. On an `aliases` declared STRING
+#: ArcadeDB refuses the index over its elements ("because it is not a LIST
+#: type") — the property type is part of the contract, not decoration.
 _PROPERTY_TYPES: dict[tuple[str, str], str] = {
     ("Person", "aliases"): "LIST",
 }
@@ -688,7 +710,7 @@ def _statements(existing: tuple | None = None) -> list[str]:
         return types is not None and name in types
 
     def has_index(vtype: str, prop: str) -> bool:
-        return indexes is not None and f"{vtype}[{prop}]" in indexes
+        return indexes is not None and index_name(vtype, prop) in indexes
 
     def has_property(vtype: str, prop: str) -> bool:
         return props is not None and f"{vtype}.{prop}" in props
@@ -713,7 +735,8 @@ def _statements(existing: tuple | None = None) -> list[str]:
         # "property already exists" failure for every property.
         ptype = _PROPERTY_TYPES.get((vtype, prop), "STRING")
         stmts.append(f"CREATE PROPERTY {vtype}.{prop} IF NOT EXISTS {ptype}")
-        stmts.append(f"CREATE INDEX IF NOT EXISTS ON {vtype} ({prop}) {kind}")
+        stmts.append(index_sql(vtype, prop, kind))
+    stmts += [f"DROP INDEX `{name}` IF EXISTS" for name in _RETIRED_INDEXES if indexes is None or name in indexes]
     for etype, prop, kind in _EDGE_INDEXES:
         if has_index(etype, prop):
             continue

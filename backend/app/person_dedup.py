@@ -43,16 +43,15 @@ def _all_persons(session) -> list[dict]:
 
 def _dismissed_pairs(session, scan_ids: list[str] | None) -> set:
     """Pairs a human confirmed are distinct (NOT_DUPLICATE edges). These are rare
-    (only from 'keep separate'), so short-circuit via a SQL count over the edge type
-    — a vertex-anchored `MATCH (a:Person)-[:NOT_DUPLICATE]->` full-scans every person
-    (18s+ on millions) even when there are none. When some exist, resolve them
-    scoped to the persons being scanned (id-indexed) rather than scanning all."""
+    (only from 'keep separate'), so read from the edges themselves — a vertex-anchored
+    `MATCH (a:Person)-[:NOT_DUPLICATE]->` full-scans every person (18s+ on millions)
+    even when there are none — or, for a scoped scan, from the persons it looks at
+    (id-indexed), and not at all where the graph has no such edge."""
     if run_sql("SELECT count(*) AS n FROM NOT_DUPLICATE")[0]["n"] == 0:
         return set()
     pairs: set = set()
     if scan_ids is None:
-        for r in session.run(
-                "MATCH (a:Person)-[:NOT_DUPLICATE]->(b:Person) RETURN a.id AS a, b.id AS b"):
+        for r in run_sql("SELECT @out.id AS a, @in.id AS b FROM NOT_DUPLICATE WHERE @out.@type = 'Person'"):
             pairs.add(frozenset((r.get("a"), r.get("b"))))
     else:
         for pid in dict.fromkeys(scan_ids):
@@ -65,11 +64,10 @@ def _dismissed_pairs(session, scan_ids: list[str] | None) -> set:
 def _candidate_persons(session, seed_ids: list[str]) -> list[dict]:
     """The scan set for a *scoped* dedup: the seed persons a scrape just touched,
     plus existing persons sharing an exact full_name/alias or wikidata_id with a seed.
-    Uses per-value equality (index-backed) — ArcadeDB does NOT use the index for an
-    `IN` over a parameter LIST, which full-scans, so on a multi-million-person DB
-    that would defeat the point. (`$name IN p.aliases` is the other direction — one
-    value against a stored list — and is served by the element-wise index on
-    Person.aliases declared in db/schema.py.)
+    One read per value, each from an index: the full names' and the Wikidata
+    ids', and for the aliases the one over the list's elements, which only SQL's
+    `aliases CONTAINS :n` takes (`ALIAS_PERSON_SELECT`; Cypher's `$n IN p.aliases`
+    read every person, 74 times per company scraped — findings item 413).
     A spelling LONGER than a seed's — EDGAR's initialled name against Wikidata's
     label — is fetched through the full-text index on `search_text`
     (`_fulltext_name_candidates`). Nickname matches against *pre-existing* persons
@@ -94,7 +92,7 @@ def _candidate_persons(session, seed_ids: list[str]) -> list[dict]:
         # "Page Lawrence", Wikidata's "Larry Page" carries it only as an alias,
         # the full_name lookup matches nothing, and the pair survives every
         # scrape until somebody runs the periodic full scan by hand.
-        for r in session.run(f"MATCH (p:Person) WHERE $n IN p.aliases {_PERSON_RETURN}", n=name):
+        for r in run_sql(ALIAS_PERSON_SELECT, {"n": name}) or []:
             rows.setdefault(r.get("id"), _person_row(r))
     for wid in wids:
         for r in session.run(f"MATCH (p:Person) WHERE p.wikidata_id = $w {_PERSON_RETURN}", w=wid):
@@ -119,6 +117,10 @@ def _candidate_persons(session, seed_ids: list[str]) -> list[dict]:
 #: date anyway, and a twin hidden behind more namesakes than this waits for the
 #: full scan rather than costing every scrape a long read
 _FULLTEXT_CANDIDATE_CAP = 50
+
+#: the persons who bear a name among their aliases, from the index over the
+#: list's elements (`db.schema._BY_ITEM`)
+ALIAS_PERSON_SELECT = f"SELECT {', '.join(_PERSON_COLUMNS)} FROM Person WHERE aliases CONTAINS :n"
 
 _FULLTEXT_PERSON_SELECT = (
     f"SELECT {', '.join(_PERSON_COLUMNS)} FROM Person "

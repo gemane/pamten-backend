@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from app.config import settings
 from app.database import db
+from app.db.anchors import label_or_entity, node_label
 from app.auth.dependencies import get_current_user_optional, require_moderator
 from app.models.flag import FlagCreate, FlagStatusUpdate, FlagTargetKind, PinRequest
 
@@ -353,16 +354,17 @@ def suppress_flag(flag_id: str, merge_confirmed: bool = False, _: dict = Depends
                     "CREATE (s:Suppression {id:$id, target_kind:$tk, from_id:$f, to_id:$t, "
                     "role:$role, node_id:'', flag_id:$fid, created_at:$now})",
                     id=sup_id, tk=tk, f=from_id, t=to_id, role=role, fid=flag_id, now=now)
-            # Delete the active edge now (anchored on indexed ids).
-            etype = "OWNS" if tk == "owns" else "HAS_ROLE"
+            # Delete the active edge now, both ends found by their id's index: a
+            # seat is a person's at a company, a holder may be of any kind.
             if tk == "role":
                 session.run(
-                    f"MATCH (a {{id:$f}})-[r:{etype}]->(b {{id:$t}}) "
-                    f"WHERE r.role=$role AND r.until IS NULL DELETE r",
+                    "MATCH (a:Person {id:$f})-[r:HAS_ROLE]->(b:Entity {id:$t}) "
+                    "WHERE r.role=$role AND r.until IS NULL DELETE r",
                     f=from_id, t=to_id, role=role)
             else:
+                holder = label_or_entity(node_label(from_id, session))
                 session.run(
-                    f"MATCH (a {{id:$f}})-[r:{etype}]->(b {{id:$t}}) WHERE r.until IS NULL DELETE r",
+                    f"MATCH (a:{holder} {{id:$f}})-[r:OWNS]->(b:Entity {{id:$t}}) WHERE r.until IS NULL DELETE r",
                     f=from_id, t=to_id)
         else:
             raise HTTPException(status_code=400, detail=f"Cannot suppress target_kind '{tk}'")

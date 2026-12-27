@@ -16,6 +16,10 @@ run the real read/write Cypher end-to-end, so they catch that class of bug.
 > `_Record`) now catches bug #2 in the fast suite too. These integration tests
 > are what catch **#1**.
 
+They also ask the database how it finds the rows of every statement the app sends, and
+fail when a lookup reads a whole table: see
+[How a statement finds its rows](../../../docs/development.md#how-a-statement-finds-its-rows).
+
 ## Run
 
 **Quick path:** `./arcadedb-it.sh test` starts a throwaway ArcadeDB, runs this
@@ -52,7 +56,7 @@ pytest tests/integration -v -n auto     # one worker per core; each test owns it
 ```
 
 Each test gets a fresh, isolated database (`owlgraph_it_<random>`) that is dropped
-on teardown.
+on teardown. Each worker has one more, `owlgraph_it_plans_<random>`, for the plans.
 
 > **Note:** ArcadeDB enforces a password policy — a weak root password (e.g.
 > `playwithdata`) is rejected and the server falls back to an interactive

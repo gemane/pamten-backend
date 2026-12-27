@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from app import same_person
 from app.claims import KIND_OWNS, record_claim
 from app.database import db
-from app.db.anchors import label_or_entity
+from app.db.anchors import edges_sql, label_or_entity
 from app.scraper import sec_writer
 from app.scraper.edge_schema import STALE_CLEAR_SQL
 from app.scraper.mapper import normalize_entity_name
@@ -322,8 +322,8 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     unlisted |= {None} if unlisted else set()
     closed = 0
     for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, filing_type, source_date, "
-                     "since, stake_percent, filed_stake_percent, stake_is_upper_bound, share_class, source_url FROM OWNS "
-                     "WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.id = :id",
+                     "since, stake_percent, filed_stake_percent, stake_is_upper_bound, share_class, source_url "
+                     f"FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL AND source_id = 'sec-edgar'",
                      {"id": owned_id}) or []:
         if _share_class(e.get("share_class")) in unlisted:
             continue
@@ -666,7 +666,7 @@ def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: 
         day = str(filing["date"])[:10]
         for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, stake_percent, bloc_percent, "
                          "voting_power_pct, share_class, filing_type "
-                         "FROM OWNS WHERE @in.id = :id AND until IS NULL AND source_id = :sid",
+                         f"FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL AND source_id = :sid",
                          {"id": owned_id, "sid": source_id}) or []:
             group = e.get("olabel") == "VotingGroup"
             of_class = e["bloc_percent"] if e.get("bloc_percent") is not None else e.get("stake_percent")
@@ -760,8 +760,8 @@ def mark_counted_in(owned_id: str, filing: dict, holders: dict[str, str]) -> int
         record = proxy_footnotes.load(filing["url"]) if proxy_footnotes.objectstore.enabled() else None
         want = proxy_footnotes.counted_in(record, holders) if record else {}
         marked = 0
-        for e in run_sql(f"SELECT @rid AS rid, @out.id AS owner, {', '.join(COUNTED_IN)} FROM OWNS "
-                         "WHERE @in.id = :id AND until IS NULL", {"id": owned_id}) or []:
+        for e in run_sql(f"SELECT @rid AS rid, @out.id AS owner, {', '.join(COUNTED_IN)} "
+                         f"FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL", {"id": owned_id}) or []:
             new = want.get(e.get("owner")) or dict.fromkeys(COUNTED_IN)
             if record is None and e.get("counted_in_source_url") == filing["url"]:
                 continue                  # this table's mark, and nobody could read its record
@@ -962,7 +962,7 @@ def _statements_held(owned_id: str, day: str) -> list[dict]:
     from app.db.arcadedb import run_sql
     return [e for e in run_sql(
         "SELECT @out.id AS owner, @out.@type AS olabel, @out.sec_cik AS ocik, filing_type, source_url, source_date, until "
-        "FROM OWNS WHERE source_id = 'sec-edgar' AND @in.id = :id", {"id": owned_id}) or []
+        f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar'", {"id": owned_id}) or []
         if sec_writer.is_beneficial_ownership_filing(e.get("filing_type"))
         and (not e.get("until") or str(e["until"])[:10] >= day)]
 
@@ -977,7 +977,7 @@ def _parties_held(statements: list[dict]) -> list[dict]:
     Asked by those two alone, the table pass took Nelson Peltz's row in Wendy's
     table for uncovered and fetched the 13D/A he had filed in 2011: 26.02 %
     beside the group's of 2026, which names him."""
-    from app.db.arcadedb import run_query
+    from app.db.arcadedb import run_sql
     days: dict[str, str] = {}
     for e in statements:
         if e.get("olabel") == "VotingGroup":
@@ -986,9 +986,9 @@ def _parties_held(statements: list[dict]) -> list[dict]:
         return []
     return [{"names": [n for n in dict.fromkeys([r.get("n"), *(r.get("al") or [])]) if n],
              "cik": r.get("cik"), "day": days[r["g"]]}
-            for r in run_query("MATCH (x)-[m:MEMBER_OF]->(g:VotingGroup) WHERE g.id IN $ids AND m.until IS NULL "
-                               "RETURN g.id AS g, x.sec_cik AS cik, coalesce(x.name, x.full_name) AS n, "
-                               "x.aliases AS al", {"ids": sorted(days)}) or []]
+            for r in run_sql("SELECT @in.id AS g, @out.sec_cik AS cik, COALESCE(@out.name, @out.full_name) AS n, "
+                             f"@out.aliases AS al FROM {edges_sql('MEMBER_OF', 'in', 'VotingGroup', 'id IN :ids')} "
+                             "WHERE until IS NULL", {"ids": sorted(days)}) or []]
 
 
 #: statements ABOUT one issuer the index is read for, at most (100 hits a page)

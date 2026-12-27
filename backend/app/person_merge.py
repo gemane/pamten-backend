@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from app import person_keys
 from app.claims import migrate_claims
 from app.database import db
+from app.db.anchors import label_or_entity
 from app.db.arcadedb import run_sql
 from app.merged_ids import record_merge
 from app.person_names import _birth_parts, births_compare
@@ -109,10 +110,11 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None, evidenc
         # patterns are used: plain CREATE/MERGE with $params, SET x=$param, and
         # COALESCE(existing, $param).
         def _edges(rel: str, props: list[str], out: bool) -> list[dict]:
-            pat = f"(dup:Person {{id:$dup}})-[r:{rel}]->(x)" if out else f"(x)-[r:{rel}]->(dup:Person {{id:$dup}})"
+            # the duplicate stands first: a pattern starts at the node written first (app.db.anchors)
+            pat = f"(dup:Person {{id:$dup}}){'-' if out else '<-'}[r:{rel}]{'->' if out else '-'}(x)"
             cols = ", ".join(f"r.{p} AS {p}" for p in props)
-            q = f"MATCH {pat} RETURN x.id AS target{',' if cols else ''} {cols}"
-            return [{**{p: rec.get(p) for p in props}, "target": rec.get("target")}
+            q = f"MATCH {pat} RETURN x.id AS target, labels(x)[0] AS label{',' if cols else ''} {cols}"
+            return [{**{p: rec.get(p) for p in props}, "target": rec.get("target"), "label": label_or_entity(rec.get("label"))}
                     for rec in session.run(q, dup=dup)]
 
         # OWNS and HAS_ROLE → the merges' shared rule (maintenance._carry_edge):
@@ -136,7 +138,7 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None, evidenc
                        else "MERGE (x)-[nr:RELATED_TO]->(keep)")
             for e in _edges("RELATED_TO", list(RELATED_TO_PROPS), out=out):
                 session.run(
-                    f"MATCH (keep:Person {{id:$keep}}), (x {{id:$target}}) {pattern} "
+                    f"MATCH (keep:Person {{id:$keep}}), (x:{e['label']} {{id:$target}}) {pattern} "
                     f"SET {rel_set}",
                     keep=keep, target=e["target"],
                     **{p: e[p] for p in RELATED_TO_PROPS})

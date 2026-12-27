@@ -66,6 +66,7 @@ import re
 from datetime import date, timedelta
 
 from app import share_deals
+from app.db.anchors import edges_sql
 from app.scraper import sec_client, sec_shares
 
 log = logging.getLogger(__name__)
@@ -235,7 +236,7 @@ def mark_issuer(owned_id: str, cik: str, deals: list[str] | None, dry_run: bool 
         "SELECT @rid AS rid, stake_percent, shares_outstanding, denominator_date, event_date, source_date, filing_type, "
         "until, stale, held_shares, stake_is_upper_bound, count_contradicts_percent, security_kind, company_percent, "
         f"@out.sec_cik AS holder_cik, @out.id AS holder_id, @out.name AS holder_name, {', '.join(PROPS)} "
-        "FROM OWNS WHERE @in.id = :i AND source_id = 'sec-edgar'", {"i": owned_id})
+        f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar'", {"id": owned_id})
     counts = counts or sec_shares.SharesOverTime(sec_client._cik10(cik))
     target_entries = target_entries or _target_entries
     target_statement = target_statement or _target_statement

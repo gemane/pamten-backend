@@ -16,7 +16,7 @@ from app.roles import canonical_role, combined_start, end_seats_at_death
 from app.co_filers import encode as co_filers_text
 from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, record_claim
 from app.database import db
-from app.db.anchors import label_or_entity
+from app.db.anchors import edges_sql, label_or_entity
 from app.searchable import searchable
 from app.scraper.edge_schema import OWNS_PROPS, PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause, owns_props
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _relabel_if_more_credible, _same_seat
@@ -306,7 +306,7 @@ def _settle_group_membership(group_id: str, day: str | None, named_ids: set[str]
     changed = 0
     with db.get_session() as session:
         rows = list(session.run(
-            """MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup {id: $gid})
+            """MATCH (g:VotingGroup {id: $gid})<-[r:MEMBER_OF]-(m)
                RETURN m.id AS mid, labels(m)[0] AS mlabel, r.since AS since,
                       r.source_date AS last, r.until AS until""", gid=group_id))
         if not day:
@@ -376,7 +376,7 @@ def parties_the_group_has(group_id: str, parties: list[tuple[str, str | None]],
     from app.scraper.mapper import has_entity_suffix
     with db.get_session() as session:
         rows = [{k: r.get(k) for k in ("id", "label", "name", "cik", "aliases", "roster")} for r in session.run(
-            """MATCH (m)-[:MEMBER_OF]->(g:VotingGroup {id: $gid})
+            """MATCH (g:VotingGroup {id: $gid})<-[:MEMBER_OF]-(m)
                RETURN m.id AS id, labels(m)[0] AS label, coalesce(m.name, m.full_name) AS name,
                       m.sec_cik AS cik, m.aliases AS aliases, g.member_keys AS roster""", gid=group_id)]
     typed: dict[str, list[str]] = {}
@@ -1237,8 +1237,8 @@ def close_at_class_end(owned_id: str, ends: list[dict], refused: list[dict] | No
     # (the end, whether it ends one class alone), oldest first
     every = sorted([(x, False) for x in ends] + [(x, True) for x in refused or []], key=lambda c: c[0]["date"])
     closed = 0
-    for e in run_sql("SELECT @rid AS rid, filing_type, source_date, event_date, since, stake_percent, share_class FROM OWNS "
-                     "WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.id = :id",
+    for e in run_sql("SELECT @rid AS rid, filing_type, source_date, event_date, since, stake_percent, share_class "
+                     f"FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL AND source_id = 'sec-edgar'",
                      {"id": owned_id}) or []:
         if not _ends_with_its_class(e.get("filing_type")):
             continue
@@ -1280,8 +1280,8 @@ def close_passed_to_estate(owned_id: str, person_cik: str, took_over: dict) -> i
     day, cik = str(took_over.get("day") or "")[:10], normalize_cik(person_cik)
     if not day or not cik:
         return 0
-    rows = run_sql("SELECT @rid AS rid, filing_type FROM OWNS WHERE until IS NULL AND source_id = 'sec-edgar' "
-                   "AND @in.id = :id AND @out.@type = 'Person' AND @out.sec_cik = :cik",
+    rows = run_sql(f"SELECT @rid AS rid, filing_type FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL "
+                   "AND source_id = 'sec-edgar' AND @out.@type = 'Person' AND @out.sec_cik = :cik",
                    {"id": owned_id, "cik": cik}) or []
     for e in rows:
         run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
@@ -1817,7 +1817,7 @@ def mark_13f_stale(company_id: str, period: str) -> int:
     """
     with db.get_session() as session:
         rows = list(session.run(
-            """MATCH (a)-[r:OWNS]->(b:Entity {id: $id})
+            """MATCH (b:Entity {id: $id})<-[r:OWNS]-(a)
                WHERE r.filing_type = '13F' AND r.until IS NULL
                  AND r.source_date < $period
                  AND COALESCE(r.stale, false) = false

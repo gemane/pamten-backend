@@ -1,6 +1,6 @@
 # Development
 
-Working on the backend: the branch rules GitHub enforces, keeping the dependencies patched, the Python locks with their licence check, and which module may import which. The short version — branch model, setup — is in the [README](../README.md).
+Working on the backend: the branch rules GitHub enforces, keeping the dependencies patched, the Python locks with their licence check, which module may import which, and how a statement has to find its rows. The short version — branch model, setup — is in the [README](../README.md).
 
 ## Branch protection
 
@@ -86,3 +86,31 @@ constant, a helper, a bulk pass beside the rule it uses. Move that to a module b
 sides, or the pass to one above them: `industry_fill.py` asks EDGAR for the codes that
 `industry.py` stores, and the SEC reader uses `industry.py`. An import moved into a function
 changes nothing, the check sees it there too.
+
+## How a statement finds its rows
+
+A lookup that knows the id or the name it wants and still reads a whole table answers at
+once on a test's dozen rows, and on the dev database. On the full registers' 14 million
+companies it takes a minute, and the rows are right in all three. So the integration tests
+have the database explain every statement the app sends, and the test that sent such a one
+ends in an error (`tests/integration/query_plans.py`, findings item 413):
+
+```
+app.dissolution:end_at_dissolution reads the whole of OWNS, though it names id:
+    SELECT @rid AS rid, role, since FROM OWNS WHERE until IS NULL AND @out.id = :id
+        + FETCH FROM TYPE OWNS WITH FILTER ()
+    Write it another way: docs/lessons/arcadedb.md, "Queries".
+```
+
+- **A statement that names what it looks for starts at an index.** Which forms do and which
+  only look as if they did: [ArcadeDB queries](lessons/arcadedb.md#queries).
+- **A pass that has to read everything says so.** A finishing step after an import, a report,
+  a counting page: its function stands on the list `WHOLE_TABLE`, with the reason. Nothing a
+  visitor waits for belongs there, unless the reason says how the wait is kept short.
+- **A new table counts as one that grows** with the registers. One that never will (accounts,
+  what moderators decide) goes on the list `SMALL`.
+
+The plans come from a small database of their own, a few hundred rows of everything, because
+on a test's own three rows the planner may choose another way than on a large graph. What no
+integration test sends is not looked at, one more reason for a test with every new
+statement; `tests/test_cypher_anchors.py` reads the source for the commonest forms.

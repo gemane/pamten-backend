@@ -665,7 +665,8 @@ def _migrate_entity_edges(dead_id: str, keep_id: str) -> int:
 
     # 1. Outgoing OWNS. Labelled endpoints so the id lookups are index-backed —
     # a label-less match full-scans every node (~14s each on 3M), which hung a
-    # merge once.
+    # merge once. The dead node stands first in every pattern here: the walk
+    # starts at the node written first (app.db.anchors).
     for e in run_query(
         f"""MATCH (a:Entity {{id: $id}})-[r:OWNS]->(t:Entity)
             RETURN t.id AS tid, {edge_return_clause('r', OWNS_PROPS)}""",
@@ -679,7 +680,7 @@ def _migrate_entity_edges(dead_id: str, keep_id: str) -> int:
     # 2. Incoming OWNS — the owner may be a Person or an Entity, so its label
     # is captured at read time and interpolated, keeping the match index-backed.
     for e in run_query(
-        f"""MATCH (s)-[r:OWNS]->(b:Entity {{id: $id}})
+        f"""MATCH (b:Entity {{id: $id}})<-[r:OWNS]-(s)
             RETURN s.id AS sid, labels(s) AS slabels,
                    {edge_return_clause('r', OWNS_PROPS)}""",
         {"id": dead_id},
@@ -725,7 +726,7 @@ def _migrate_entity_edges(dead_id: str, keep_id: str) -> int:
         migrated += 1
 
     for e in run_query(
-        f"""MATCH (s)-[r:RELATED_TO]->(b:Entity {{id: $id}})
+        f"""MATCH (b:Entity {{id: $id}})<-[r:RELATED_TO]-(s)
             RETURN s.id AS sid, labels(s) AS slabels,
                    {edge_return_clause('r', RELATED_TO_PROPS)}""",
         {"id": dead_id},
@@ -1269,11 +1270,11 @@ def wipe_source(source_name: str, batch: int = 10000, rebuild_indexes: bool = Tr
 def _not_duplicate_pairs(ids: list[str] | None = None) -> set:
     """Entity pairs a human has confirmed are DIFFERENT companies.
 
-    Rare — they only come from keep-separate — so short-circuit on a SQL count
-    over the edge type first. A vertex-anchored
-    `MATCH (a:Entity)-[:NOT_DUPLICATE]->` full-scans every entity even when there
-    are none, which is minutes on a full-GLEIF database. Same trick as
-    `_dismissed_pairs` on the person side.
+    Rare — they only come from keep-separate — so read from the edges
+    themselves, and not at all where there are none. A vertex-anchored
+    `MATCH (a:Entity)-[:NOT_DUPLICATE]->` full-scans every entity even then,
+    which is minutes on a full-GLEIF database. Same as `_dismissed_pairs` on
+    the person side.
     """
     try:
         if run_sql("SELECT count(*) AS n FROM NOT_DUPLICATE")[0]["n"] == 0:
@@ -1284,8 +1285,7 @@ def _not_duplicate_pairs(ids: list[str] | None = None) -> set:
 
     pairs: set = set()
     if ids is None:
-        for r in run_query("MATCH (a:Entity)-[:NOT_DUPLICATE]->(b:Entity) "
-                           "RETURN a.id AS a, b.id AS b"):
+        for r in run_sql("SELECT @out.id AS a, @in.id AS b FROM NOT_DUPLICATE WHERE @out.@type = 'Entity'"):
             pairs.add(frozenset((r.get("a"), r.get("b"))))
     else:
         for eid in dict.fromkeys(ids):

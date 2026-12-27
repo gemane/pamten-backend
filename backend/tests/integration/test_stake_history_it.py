@@ -147,6 +147,13 @@ def test_the_pair_endpoint_returns_the_series_newest_first(graph, it_client):
     assert it_client.get("/v1/relationships/stake-history", params={"from_id": "ms", "to_id": "li"}).json() == []
 
 
+def test_the_series_is_found_under_an_id_merged_away_since(graph, it_client, it_db):
+    """A link kept from before the merge names the holder by its old id."""
+    it_db.run_command("CREATE (:MergedId {old_id: 'br-before', new_id: 'br'})")
+    r = it_client.get("/v1/relationships/stake-history", params={"from_id": "br-before", "to_id": "ms"})
+    assert [x["stake_percent"] for x in r.json()] == [6.1, 7.3, 4.8]
+
+
 def test_the_export_carries_every_row(graph, it_client):
     import zipfile, io
     r = it_client.get("/v1/export/entity/ms")

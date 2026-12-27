@@ -30,6 +30,7 @@ cannot know which source did, cites none.
 """
 import logging
 
+from app.db.anchors import edges_sql
 from app.roles import WIKIDATA_ITEM, is_founder_role
 
 log = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ END_REASON = {"merged": MERGED, "split": SPLIT}
 
 #: (edge type, the side the dissolved company is on): its holdings, the
 #: holdings in it, its seats — everything open that it is a party to
-_OPEN_EDGES = (("OWNS", "@out"), ("OWNS", "@in"), ("HAS_ROLE", "@in"))
+_OPEN_EDGES = (("OWNS", "out"), ("OWNS", "in"), ("HAS_ROLE", "in"))
 
 
 def end_at_dissolution(entity_id: str, source_url: str | None = None) -> dict:
@@ -65,8 +66,7 @@ def end_at_dissolution(entity_id: str, source_url: str | None = None) -> dict:
         cite = source_url or (WIKIDATA_ITEM.format(qid=rows[0]["wikidata_id"]) if rows[0].get("wikidata_id") else None)
         for edge, side in _OPEN_EDGES:
             open_edges = run_sql(
-                f"SELECT @rid AS rid, role, since FROM {edge} WHERE until IS NULL AND {side}.id = :id",
-                {"id": entity_id})
+                f"SELECT @rid AS rid, role, since FROM {edges_sql(edge, side)} WHERE until IS NULL", {"id": entity_id})
             for e in open_edges or []:
                 if edge == "HAS_ROLE" and is_founder_role(e.get("role")):
                     out["founders_kept"] += 1
@@ -103,8 +103,7 @@ def heal_ends_at_dissolution(apply: bool = False) -> dict:
         else:
             res = {"closed": 0, "founders_kept": 0, "after_dissolution": 0}
             for edge, side in _OPEN_EDGES:
-                for e in run_sql(f"SELECT role, since FROM {edge} WHERE until IS NULL AND {side}.id = :id",
-                                 {"id": cid}) or []:
+                for e in run_sql(f"SELECT role, since FROM {edges_sql(edge, side)} WHERE until IS NULL", {"id": cid}) or []:
                     if edge == "HAS_ROLE" and is_founder_role(e.get("role")):
                         res["founders_kept"] += 1
                     elif e.get("since") and str(e["since"]) > day:

@@ -95,6 +95,15 @@ class TestCounting:
                   if g["country"]]
         assert placed == ["AT", "MX", "ZW"]      # all count 1, so alphabetical
 
+    def test_an_empty_value_is_none(self, it_db):
+        """Two groups that both say "not stated" would be one too many for the map.
+        The schema refuses an empty country; a subdivision has no such rule."""
+        _entity(it_db, "e1", "Nothing Stated", "US", None)
+        _entity(it_db, "e2", "Stated Empty", "US", None, subdivision="")
+        assert get_entities_by_country(basis="subdivision") == [{"country": None, "count": 2}]
+        assert [e["name"] for e in get_entities_without_country(basis="subdivision", limit=200)] \
+            == ["Nothing Stated", "Stated Empty"]
+
 
 class TestListing:
     def test_a_country_lists_different_companies_per_basis(self, it_db):

@@ -275,13 +275,13 @@ def test_stats_never_500s_on_db_error(client, monkeypatch):
 # ── Search endpoint ────────────────────────────────────────────────────────────
 
 @contextmanager
-def _patch_search(entities, persons=(), exact=(), notable=(), fallback=()):
+def _patch_search(entities, persons=(), exact=(), notable=(), fallback=(), companies=12_000):
     """Patch the search's SQL layer, dispatching by query shape (not call
     order, since the substring fallback only fires when the entity FULL_TEXT query
     is empty): the exact name_normalized lookup, the notable (wikidata) lookup, the
     entity CONTAINSTEXT query, the person CONTAINSTEXT query, and the LIKE fallback.
     The companies are read in `app.name_search`, the persons in the route. fake_db
-    still backs the suppressed-node lookup after."""
+    still backs the suppressed-node lookup after. `companies` is how many the graph has."""
     def _dispatch(sql, params=None):
         if "CONTAINSTEXT" in sql and "Person" in sql:
             return list(persons)
@@ -293,6 +293,8 @@ def _patch_search(entities, persons=(), exact=(), notable=(), fallback=()):
             return list(exact)
         if "CONTAINSTEXT" in sql:
             return list(entities)
+        if "count(*)" in sql:
+            return [{"n": companies}]
         return []
 
     with patch("app.name_search.run_sql", side_effect=_dispatch), \
@@ -381,6 +383,16 @@ def test_search_fallback_disabled_by_setting(client, fake_db):
         with _patch_search(entities=[], fallback=[hit]):
             r = client.get("/v1/search/", params={"q": "softbank"})
     assert r.status_code == 200 and r.json() == []
+
+
+@pytest.mark.parametrize("companies, found", [(250_000, ["e9"]), (250_001, [])])
+def test_search_does_not_read_every_company_of_a_large_graph(client, fake_db, companies, found):
+    # the fallback is a scan: half a minute on the full registers' 14 million
+    # companies, for anybody who mistypes a name (findings item 413)
+    hit = {"id": "e9", "name": "SoftBank Group", "type": "company"}
+    with _patch_search(entities=[], fallback=[hit], companies=companies):
+        r = client.get("/v1/search/", params={"q": "softbank"})
+    assert r.status_code == 200 and [x["node"]["id"] for x in r.json()] == found
 
 
 def test_search_ranks_notable_wikidata_entity_first(client, fake_db):

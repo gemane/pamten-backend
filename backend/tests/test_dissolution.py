@@ -13,13 +13,13 @@ class _Db:
         if sql.startswith("UPDATE"):
             self.updates.append((sql, params))
             return [{"count": 1}]
+        if "expand(" in sql:                              # the company's edges, from the company (db.anchors.edges_sql)
+            assert sql.endswith(") WHERE until IS NULL")
+            return next((rows for (edge, side), rows in self.edges.items() if f"expand({side}E('{edge}'))" in sql), [])
         if "FROM Entity WHERE id" in sql:
             return [self.entity] if self.entity else []
         if "FROM Entity WHERE dissolved_on IS NOT NULL" in sql:
             return [self.entity] if self.entity else []
-        for key, rows in self.edges.items():
-            if f"FROM {key[0]} WHERE until IS NULL AND {key[1]}.id" in sql:
-                return rows
         return []
 
 
@@ -32,10 +32,10 @@ def _patch(monkeypatch, entity, edges):
 
 GONE = {"id": "x", "name": "Gone Corp", "dissolved_on": "2023-03-15", "wikidata_id": "Q9"}
 EDGES = {
-    ("OWNS", "@out"): [{"rid": "#30:1", "since": "2010-01-01"},         # what it owned
+    ("OWNS", "out"): [{"rid": "#30:1", "since": "2010-01-01"},         # what it owned
                        {"rid": "#30:2", "since": "2024-01-01"}],        # dated after the end: the source's error
-    ("OWNS", "@in"): [{"rid": "#30:3", "since": None}],                 # a holding in it
-    ("HAS_ROLE", "@in"): [{"rid": "#31:1", "role": "CEO", "since": "2015-01-01"},
+    ("OWNS", "in"): [{"rid": "#30:3", "since": None}],                 # a holding in it
+    ("HAS_ROLE", "in"): [{"rid": "#31:1", "role": "CEO", "since": "2015-01-01"},
                           {"rid": "#31:2", "role": "Founder", "since": None}],
 }
 
@@ -51,25 +51,25 @@ class TestEndAtDissolution:
         assert db.updates[0][1] == {"d": "2023-03-15", "why": "dissolution", "u": "https://www.wikidata.org/wiki/Q9"}
 
     def test_the_callers_record_is_cited_over_the_wikidata_item(self, monkeypatch):
-        db = _patch(monkeypatch, GONE, {("OWNS", "@in"): EDGES[("OWNS", "@in")]})
+        db = _patch(monkeypatch, GONE, {("OWNS", "in"): EDGES[("OWNS", "in")]})
         dissolution.end_at_dissolution("x", source_url="https://find-and-update.company-information.service.gov.uk/company/1")
         assert db.updates[0][1]["u"] == "https://find-and-update.company-information.service.gov.uk/company/1"
 
     def test_without_a_source_the_end_is_not_cited(self, monkeypatch):
-        db = _patch(monkeypatch, {**GONE, "wikidata_id": None}, {("OWNS", "@in"): EDGES[("OWNS", "@in")]})
+        db = _patch(monkeypatch, {**GONE, "wikidata_id": None}, {("OWNS", "in"): EDGES[("OWNS", "in")]})
         dissolution.end_at_dissolution("x")
         assert db.updates[0][0] == "UPDATE #30:3 SET until = :d, until_reason = :why"
 
     def test_a_merged_company_ends_its_edges_as_merged_a_split_one_as_split(self, monkeypatch):
         # findings item 85c: Samsung C&T (merged 2015-09-01) is not a winding-up
-        db = _patch(monkeypatch, {**GONE, "end_kind": "merged"}, {("OWNS", "@in"): EDGES[("OWNS", "@in")]})
+        db = _patch(monkeypatch, {**GONE, "end_kind": "merged"}, {("OWNS", "in"): EDGES[("OWNS", "in")]})
         dissolution.end_at_dissolution("x")
         assert db.updates[0][1]["why"] == "merged"
-        db = _patch(monkeypatch, {**GONE, "end_kind": "split"}, {("OWNS", "@in"): EDGES[("OWNS", "@in")]})
+        db = _patch(monkeypatch, {**GONE, "end_kind": "split"}, {("OWNS", "in"): EDGES[("OWNS", "in")]})
         dissolution.end_at_dissolution("x")
         assert db.updates[0][1]["why"] == "split"
         # a kind nothing stated, or one the vocabulary does not know, is a dissolution
-        db = _patch(monkeypatch, {**GONE, "end_kind": "dissolved"}, {("OWNS", "@in"): EDGES[("OWNS", "@in")]})
+        db = _patch(monkeypatch, {**GONE, "end_kind": "dissolved"}, {("OWNS", "in"): EDGES[("OWNS", "in")]})
         dissolution.end_at_dissolution("x")
         assert db.updates[0][1]["why"] == "dissolution"
 

@@ -151,6 +151,18 @@ class TestTheProxyWriterKeepsTheEdgeItFound:
         self._run(monkeypatch)
         assert _edge(it_db, "px-person", "px-co")["ot"] == "minority"
 
+    @pytest.mark.parametrize("holders", [("px-1", "px-2"), ("px-2", "px-1")])
+    def test_of_two_holders_of_the_name_it_is_the_same_one_every_time(self, it_db, monkeypatch, holders):
+        # not the one whose edge the walk happens to meet first
+        _company(it_db, "px-co", "Alphabet Inc.")
+        for pid in holders:
+            it_db.run_command("CREATE (:Person {id:$p, full_name:'Sergey Brin'})", {"p": pid})
+            it_db.run_command("MATCH (p:Person {id:$p}), (c:Entity {id:'px-co'}) "
+                              "CREATE (p)-[:OWNS {stake_percent:6.16, ownership_type:'minority', until:null}]->(c)",
+                              {"p": pid})
+        self._run(monkeypatch)
+        assert (_edge(it_db, "px-1", "px-co")["vpp"], _edge(it_db, "px-2", "px-co")["vpp"]) == (51.0, None)
+
     def test_it_does_not_duplicate_the_edge(self, it_db, monkeypatch):
         self._seed(it_db)
         self._run(monkeypatch)

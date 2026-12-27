@@ -193,6 +193,18 @@ def _register_before_twin(nodes: list[dict]) -> list[dict]:
     return out
 
 
+#: The fallback that looks for a part of a name reads every company: 0.5 s on a
+#: graph of 262,000 of them, half a minute on the full registers' 14 million —
+#: for anybody who mistypes a name. Beyond this many it is left out, whatever
+#: SEARCH_SUBSTRING_FALLBACK says (findings item 413).
+_SCAN_MAX_COMPANIES = 250_000
+
+
+def _small_enough_to_scan() -> bool:
+    """The number of companies comes from the type's own count, no row is read."""
+    return run_sql("SELECT count(*) AS n FROM Entity")[0]["n"] <= _SCAN_MAX_COMPANIES
+
+
 def _entity_candidate_rows(q_lower: str, nn: str | None, country: str | None) -> list[dict]:
     """The Entity candidate set for a query, in candidate order (exact-name, then
     notable/wikidata-tagged, then FULL_TEXT relevance) — cleaned rows, not yet ranked or
@@ -200,8 +212,9 @@ def _entity_candidate_rows(q_lower: str, nn: str | None, country: str | None) ->
     ranking has a single source of truth. `_rank` orders whatever this returns."""
     words = asked_for(q_lower)
     if country:
-        exact_sql = ("SELECT FROM Entity WHERE name_normalized = :nn "
-                     "AND country = :country LIMIT 10")
+        # the name first and the country of what it finds: with both in one WHERE
+        # the planner may take the country's index (findings item 413)
+        exact_sql = "SELECT FROM (SELECT FROM Entity WHERE name_normalized = :nn) WHERE country = :country LIMIT 10"
         exact_params: dict = {"nn": nn, "country": country}
         notable_sql = ("SELECT FROM Entity WHERE search_text CONTAINSTEXT :q "
                        "AND wikidata_id IS NOT NULL AND country = :country LIMIT 15")
@@ -228,9 +241,9 @@ def _entity_candidate_rows(q_lower: str, nn: str | None, country: str | None) ->
     # perfectly (an interrupted bulk-load can leave the Lucene index incomplete —
     # see db/schema.py `rebuild_fulltext_indexes(hard=True)`), which silently hides
     # companies that ARE in the DB. This un-indexed scan is the slow path the
-    # FULL_TEXT index normally avoids, so it only runs when nothing was found; cap
-    # it with LIMIT and gate it behind SEARCH_SUBSTRING_FALLBACK for very large DBs.
-    if not rows and settings.SEARCH_SUBSTRING_FALLBACK and q_lower:
+    # FULL_TEXT index normally avoids, so it only runs when nothing was found, and
+    # only on a graph small enough to read (`_SCAN_MAX_COMPANIES`).
+    if not rows and settings.SEARCH_SUBSTRING_FALLBACK and q_lower and _small_enough_to_scan():
         # NB: the param must not be named `like` — ArcadeDB's parser reads `:like` as the
         # LIKE keyword and rejects the statement.
         pat = f"%{q_lower}%"

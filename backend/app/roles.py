@@ -15,6 +15,8 @@ more than "Director" — folding either would destroy information, not noise.
 import logging
 import re
 
+from app.db.anchors import edges_sql
+
 _SYNONYMS = {
     "board member": "director",
     "member of the board": "director",
@@ -133,7 +135,7 @@ def end_seats_at_death(person_id: str) -> dict:
         if not death:
             return out
         qid = rows[0].get("wikidata_id")
-        seats = run_sql("SELECT @rid AS rid, role, since FROM HAS_ROLE WHERE until IS NULL AND @out.id = :id",
+        seats = run_sql(f"SELECT @rid AS rid, role, since FROM {edges_sql('HAS_ROLE', 'out', 'Person')} WHERE until IS NULL",
                         {"id": person_id})
         for seat in seats or []:
             if is_founder_role(seat.get("role")):

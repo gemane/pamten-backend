@@ -594,10 +594,11 @@ graph holds millions (e.g. after a UK PSC import).
   created/updated (tracked via a context-local collector in the scraper).
 - The scan is then restricted to those seeds plus existing persons sharing an exact
   full-name / alias / `wikidata_id`.
-- Those are index-backed equality lookups. ArcadeDB does **not** use an index for an
-  `IN` over a parameter list, so candidates are probed per value; `$name IN p.aliases`
-  is the other direction, one value against a stored list, served by the element-wise
-  index on `Person.aliases`.
+- Each is one lookup per value, from an index. The aliases are a stored list, and "who
+  bears this name among them" is answered by an index over the list's elements, which only
+  SQL's `aliases CONTAINS :name` uses. Until 2026-12-27 the index was one over the whole
+  list and the question was asked in Cypher (`$name IN p.aliases`): both read every
+  person, about 74 times per company scraped (findings item 413).
 - The dismissed-pairs (`NOT_DUPLICATE`) lookup is short-circuited by a SQL count so it
   never full-scans persons when there are none.
 

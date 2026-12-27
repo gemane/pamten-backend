@@ -820,9 +820,14 @@ def _candidates_by_name(session, name: str, name_norm: str, country: str | None,
     not known), then the nodes that bear the name otherwise (`_namesakes_by_other_name`:
     a register's other name, the own name in another word order). A write that
     carries a CIK takes the first its register does not contradict
-    (`_not_this_filer`), not merely the first."""
+    (`_not_this_filer`), not merely the first.
+
+    The name and the country are two steps of the query, with a WITH between
+    them: side by side in one WHERE the planner may take the index of the
+    country, a tenth of the graph, instead of the name's (52 ms for 1 on a
+    graph of 262,000 companies, 137 times per company scraped — findings item 413)."""
     out: list[str] = []
-    wheres = (" AND e.country = $country", " AND e.country IS NULL") if country else ("",)
+    wheres = (" WITH e WHERE e.country = $country", " WITH e WHERE e.country IS NULL") if country else ("",)
     for field, value in (("name", name), ("name_normalized", name_norm)):
         if not value:
             continue
@@ -846,6 +851,29 @@ def _candidates_by_name(session, name: str, name_norm: str, country: str | None,
         if entity_id not in out:
             out.append(entity_id)
     return _by_subdivision(out, subdivision) if subdivision and out else out
+
+
+#: a shorter beginning of a name says too little of whose it is
+_BEGINNING_MIN = 4
+
+
+def _bears_the_beginning(session, name_norm: str | None, cik: str) -> str | None:
+    """The company whose name key is the beginning of ``name_norm``, up to a
+    word's end ("jardine matheson" for "jardine matheson holdings"), and that is
+    no other filer's (another CIK): the one that shares most of the name, among
+    several of one key the first by id. None when there is none.
+
+    The beginnings are few and known, so each is looked up in the index of the
+    keys. The other way round — every company, asked whether the name starts
+    with its key — read the whole graph, and its ``LIMIT 1`` took whichever
+    company was stored first (findings item 413)."""
+    beginnings = [name_norm[:i] for i, ch in enumerate(name_norm or "") if ch == " " and i >= _BEGINNING_MIN]
+    if not beginnings:
+        return None
+    rows = [(r["key"], r["id"]) for r in session.run(
+        "MATCH (e:Entity) WHERE e.name_normalized IN $beginnings AND (e.sec_cik IS NULL OR e.sec_cik = $cik) "
+        "RETURN e.id AS id, e.name_normalized AS key", beginnings=beginnings, cik=cik)]
+    return min(rows, key=lambda r: (-len(r[0]), r[1]))[1] if rows else None
 
 
 def _by_subdivision(ids: list[str], subdivision: str) -> list[str]:
@@ -1203,18 +1231,7 @@ def _upsert_entity_by_name(name: str, entity_type: str = "company",
             # Fidelity — onto it. The CIK guard is the second line of defence: a
             # node that already carries another filer's CIK is definitively not
             # this filer.
-            rec = session.run(
-                """
-                MATCH (e:Entity)
-                WHERE e.name_normalized IS NOT NULL
-                  AND size(e.name_normalized) >= 4
-                  AND $name_norm STARTS WITH (e.name_normalized + ' ')
-                  AND (e.sec_cik IS NULL OR e.sec_cik = $cik)
-                RETURN e.id AS id LIMIT 1
-                """,
-                name_norm=name_norm, cik=cik,
-            ).single()
-            entity_id = rec["id"] if rec else None
+            entity_id = _bears_the_beginning(session, name_norm, cik)
             if entity_id and (why := _not_this_filer(session, entity_id, cik, lei, edgar_name)):
                 log.info("%r (CIK %s) matched %s by a name prefix, and %s — not that node",
                          name, cik, entity_id, why)

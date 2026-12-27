@@ -4,7 +4,7 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [Queries](#queries) — 5
+- [Queries](#queries) — 12
 
 ## Queries
 
@@ -22,6 +22,54 @@ a file to point at.
       company or a person, ask `app.db.anchors.node_label()` (two indexed reads) or
       carry `labels(n)[0]` back from the read that found the node. A source-scanning
       test (`tests/test_cypher_anchors.py`) fails the suite on any unlabelled anchor.
+
+- [ ] **The node you know is written first.** ArcadeDB starts a pattern it cannot plan at
+      the node that stands first, so `MATCH (x)-[r:OWNS]->(c:Entity {id: $id})` names its
+      label and still walks from every node of the graph; `MATCH (c:Entity {id: $id})<-[r:OWNS]-(x)`
+      starts at the one. Two known nodes get their label both. An `IN` list at the start
+      of such a pattern is walked too (326 ms for two ids): give both ends their label, so
+      that the planner takes the pattern, or ask per id. "Who controls whom among these 314
+      owners" took 5.3 s on a graph of 262,000 companies, on every company page, and takes
+      12 ms now (findings item 413).
+
+- [ ] **No index holds an edge's ends.** `SELECT … FROM OWNS WHERE @in.id = :id` is right,
+      names its id and reads every edge there is. Start at the node and take its edges:
+      `FROM (SELECT expand(inE('OWNS')) FROM Entity WHERE id = :id)`, which is
+      `app.db.anchors.edges_sql("OWNS", "in")`. Twelve places had the first form, the
+      table pass, the dissolution and the death rule among them: 243 ms against 6 on that
+      graph, and an import of the registers has fourteen million edges (findings item 413).
+
+- [ ] **With two conditions that each have an index, ask one after the other.** The planner
+      takes every index that is not unique for a tenth of the table, so between a name and
+      a country it chooses as it likes, and took the country: all companies of the United
+      States for one name. In Cypher a `WITH e` between the two settles it
+      (`WHERE e.name_normalized = $n WITH e WHERE e.country = $c`), in SQL a subquery with
+      the narrow one inside. Never put the broad one in the braces of the pattern
+      (`(e:Entity {address_normalized: $k}) WHERE e.id IN $ids` read the whole building).
+
+- [ ] **"Who has this in their list" needs an index over the list's elements, asked in SQL.**
+      A plain index on a list is keyed by the whole list and serves nobody. Declare the
+      property `LIST`, put it into `db.schema._BY_ITEM` (`CREATE INDEX … (aliases BY ITEM)`;
+      the catalog calls it `Person[aliasesbyitem]`) and ask `aliases CONTAINS :name`;
+      Cypher's `$name IN p.aliases` uses neither. For months three comments said an index
+      served this lookup, and it read every person (findings item 413). A comment about a
+      plan is worth nothing without the plan beside it.
+
+- [ ] **A page that has to read the whole graph keeps its answer; a fallback that reads it
+      has a limit.** The map's numbers per country are a count over every company, so
+      they go through `app.kept_answers.kept`: quick ones are never kept, dear ones for a
+      hundred times what they took, and nobody waits for the next. The search for a part of
+      a name, which runs when the index finds nothing, stops at 250,000 companies: beyond
+      that a mistyped name would cost half a minute (findings item 413).
+
+- [ ] **Let the database say how it finds the rows; the rows themselves will not.** Every one
+      of the lookups above had passed its tests for months. The integration tests now have
+      each statement explained and fail on a lookup that reads a whole table
+      ([How a statement finds its rows](../development.md#how-a-statement-finds-its-rows)).
+      For one by hand: `EXPLAIN` before the statement, in Cypher and in SQL. `NodeIndexSeek`
+      and `FETCH FROM INDEX` are lookups, `NodeByLabelScan`, `FETCH FROM TYPE` and
+      `FETCH FROM INDEX VALUES` read everything. "Using Traditional Execution" says nothing
+      about how: the first `MATCH NODE` line must be the node whose id you gave.
 
 - [ ] **Walk a big type through `app.db.paging.iter_id_pages`, never by `@rid > last`
       or `SKIP`.** Both of those are a full scan per page — fine on the dev subset,

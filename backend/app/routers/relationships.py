@@ -396,10 +396,10 @@ def get_stake_history(
     when no source ever changed its number for the pair (the edge holds the one
     statement). Only holdings at or above 5 % are kept (app.stake_history)."""
     from app.stake_history import history_for_pair
-    from app.merged_ids import canonical_id
+    from app.merged_ids import resolve_current_id
     sources = _source_names()
-    holder, held = canonical_id(from_id), canonical_id(to_id)
     with db.get_session() as session:
+        holder, held = (resolve_current_id(session, i) or i for i in (from_id, to_id))
         # the series behind a suppressed holding, holder or company is not served (findings item 130)
         if suppressions.guard(session).edge("owns", holder, held):
             return []
