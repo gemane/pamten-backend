@@ -198,7 +198,7 @@ def _for_sum(owner: dict, view: str, multi_class: bool, mixed: bool) -> dict:
     return {**owner, "relationship": {**rel, "stake_percent": pct, "share_class": title}}
 
 
-def _count_blocs_once(owners: list[dict]) -> None:
+def _count_blocs_once(owners: list[dict], parties: dict[str, set[str]]) -> None:
     """Leave every filing group's votes once in the voting reading's sum
     (``owners``: `_for_sum`'s copies, changed in place). A party of a listed
     group, and a group whose votes another listed group has, get the mark the
@@ -211,7 +211,13 @@ def _count_blocs_once(owners: list[dict]) -> None:
     of TKO, and twice that is more than there is.
 
     A bloc's figure on a party's own holding, its group not listed, leaves the
-    sum: nobody says how much of it is the party's."""
+    sum: nobody says how much of it is the party's.
+
+    A party is known by its node (``parties``: the members of each group), and
+    by the number or the name on the group's cover (`member_keys`) where it
+    stands twice in the graph. By the cover alone two parties of the Slim
+    family were added beside their group, named "Domit Patrick Slim" by EDGAR's
+    record: 106.4 % of América Móvil's votes (findings item 399)."""
     from app.scraper.group_members import _member_key, _same_member
 
     def pct(o):
@@ -220,8 +226,12 @@ def _count_blocs_once(owners: list[dict]) -> None:
     def inside(o, group, extent):
         o["relationship"].update(counted_in=group["owner"].get("id"), counted_in_extent=extent)
 
+    def nodes(group):
+        return parties.get(group["owner"].get("id")) or set()
+
     def share_a_party(a, b):
-        return any(_same_member(x, y) for x in a["owner"].get("member_keys") or [] for y in b["owner"].get("member_keys") or [])
+        return bool(nodes(a) & nodes(b)) or any(
+            _same_member(x, y) for x in a["owner"].get("member_keys") or [] for y in b["owner"].get("member_keys") or [])
 
     groups = sorted((o for o in owners if _is_group(o) and pct(o) is not None), key=lambda o: -pct(o))
     for i, g in enumerate(groups):
@@ -233,7 +243,8 @@ def _count_blocs_once(owners: list[dict]) -> None:
             continue
         who, rel = o.get("owner") or {}, o["relationship"]
         me = _member_key(who.get("name") or who.get("full_name") or "", who.get("sec_cik")) if groups else ""
-        group = next((g for g in groups if any(_same_member(me, k) for k in g["owner"].get("member_keys") or [])), None)
+        group = next((g for g in groups if who.get("id") in nodes(g)
+                      or any(_same_member(me, k) for k in g["owner"].get("member_keys") or [])), None)
         if group is not None:
             inside(o, group, "full")
         elif _num(rel.get("voting_power_pct")) is None and _num(rel.get("bloc_percent")) is not None:
@@ -246,26 +257,33 @@ def _is_group(owner: dict) -> bool:
     return (owner.get("owner") or {}).get("type") == "voting_group"
 
 
-def as_read(owners: list[dict], view: str, multi_class: bool) -> list[dict]:
+def filing_groups(owners: list[dict]) -> list[str]:
+    """The ids of the 13D filing groups among the owners: whose parties the voting reading asks for."""
+    return [o["owner"]["id"] for o in owners if _is_group(o)]
+
+
+def as_read(owners: list[dict], view: str, multi_class: bool, parties: dict[str, set[str]] | None = None) -> list[dict]:
     """The owners as one reading sees them: copies whose `stake_percent` is
     the reading's percentage and whose `share_class` names its denominator —
     what the filed sum (`_ownership_summary`) and the rebuild kit's over-100
-    check add up."""
+    check add up. ``parties``: the node ids of each filing group's members
+    (`ownership_summary.parties_of`)."""
     mixed = (view == OWNERSHIP
              and any((o["relationship"].get("views") or views(o["relationship"], multi_class))[OWNERSHIP]["basis"] == "company"
                      for o in owners))
     read = [_for_sum(o, view, multi_class, mixed) for o in owners]
     if view == VOTING:
-        _count_blocs_once(read)
+        _count_blocs_once(read, parties or {})
     return read
 
 
-def summaries(owners: list[dict], controlled: dict | None, multi_class: bool, summarise) -> dict:
+def summaries(owners: list[dict], controlled: dict | None, multi_class: bool, summarise,
+              parties: dict[str, set[str]] | None = None) -> dict:
     """The summary of each reading — `summarise` is the filed sum
     (`_ownership_summary`), run over the owners as that reading sees them."""
     out = {}
     for view in VIEWS:
-        s = summarise(as_read(owners, view, multi_class), controlled)
+        s = summarise(as_read(owners, view, multi_class, parties), controlled)
         if s.get("exceeds_class") in (WHOLE_COMPANY, ALL_VOTES):
             s["exceeds_class"] = None     # the reading's own total, not one security's
         s.pop("by_class", None)

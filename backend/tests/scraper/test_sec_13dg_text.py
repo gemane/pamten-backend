@@ -1477,6 +1477,7 @@ class TestAHeaderMembersOwnCoverPage:
         from app.scraper.sec_13dg_text import _type_members_from_covers
         got = _type_members_from_covers(self._members("METHOL OOO", "ROBERT SANDS"), self.SANDS)
         assert [m["type_code"] for m in got] == [None, None]
+        assert [m["name_basis"] for m in got] == ["typed", "typed"]      # whichever the writer takes for a person
 
     def test_a_code_the_member_already_has_stays(self):
         from app.scraper.sec_13dg_text import _type_members_from_covers
@@ -1490,6 +1491,8 @@ class TestAHeaderMembersOwnCoverPage:
         got = _type_members_from_covers(self._members(
             "ABIGAIL BENNETT", "RSS BUSINESS HOLDINGS LP", "SANDS FAMILY FOUNDATION"), self.SANDS)
         assert [m["name"] for m in got] == ["Abigail Bennett", "RSS Business Holdings LP", "Sands Family Foundation"]
+        # typed by who files, never EDGAR's record (findings item 399); a company's name is not graded
+        assert [m["name_basis"] for m in got] == ["typed", None, None]
         got = _type_members_from_covers(self._members(
             "VOLKSWAGEN AKTIENGESELLSCHAFT", "VOLKSWAGEN GROUP OF AMERICA, INC."), self.VOLKSWAGEN)
         # the page's name is cut at its last period; the header's is kept

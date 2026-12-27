@@ -665,18 +665,27 @@ Page / Page Lawrence" survived every scrape while the *full* scan found them ins
    one — it is the same date.
 3. **Alias.** The dup's `full_name` and aliases become aliases of the kept person, so it
    stays findable (and feeds Signal 1 on the next scan).
-4. **Migrate claims.** `claim_key` hashes (kind|from|to|source, and for a role the
+4. **Name.** The kept person's own. Of two entries the SEC's filings wrote, merged without
+   anybody's choice (the automatic merge, `prove-persons`), the better grounded name stands,
+   whichever entry is kept (`app/best_name.py`, findings item 399): "Patrick Slim Domit", as
+   the family's Schedule 13D types it, not "Domit Patrick Slim", EDGAR's record turned on a
+   guess. Merged by hand, the name is that of the entry somebody chose; a Wikidata item's
+   label and another register's name stay as they are.
+5. **Migrate claims.** `claim_key` hashes (kind|from|to|source, and for a role the
    canonical role), so claims do **not** follow the edges by themselves;
    `migrate_claims` re-keys them onto the survivor. Left out, they point at a deleted
    node and the survivor's Sources panel loses that evidence (six were stranded the
    first time the fixed auto-dedup ran on dev).
-5. **Log + delete.** Write a `MergeLog` row and a `MergedId` forwarding row, re-point
+6. **Log + delete.** Write a `MergeLog` row and a `MergedId` forwarding row, re-point
    every stored reference to the dup's id (flags, suppressions, pins, scrape runs —
    `merged_ids.REFERENCE_COLUMNS`, done by the forwarding-row write so no merge path can
    skip it), then `DETACH DELETE` the dup.
 
-**Which node is kept** (`suggested_keep_id`): prefer a Wikidata node, then the
-most-connected, then the shortest name.
+**Which node is kept** (`suggested_keep_id`, the first of the group's list;
+`person_dedup._stays_first`): a Wikidata node, then the most connected, then the better
+grounded name (`name_basis`), then the shortest. Last come the name's letters and the id,
+which are no judgements: without them two entries alike in everything else were told apart by
+the order the database lists its rows in (findings item 399).
 
 ### ArcadeDB gotcha (important)
 

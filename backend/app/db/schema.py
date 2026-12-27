@@ -407,7 +407,7 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         "birth_country", "description", "wikipedia_url", "image_url", "source_id", "wikidata_id", "sec_cik",
         "search_text", "created_at", "last_scraped_at",
         # how an SEC person's name was got (sec_13dg_text.NAME_*), which decides
-        # whose spelling stays (graph_writer._keep_best_name, findings item 238)
+        # whose spelling stays (app.best_name, findings item 238)
         "name_basis",
     ),
     "Source": ("id", "name", "url", "type", "kind", "description", "registry_key", "data_mode", "key_id"),

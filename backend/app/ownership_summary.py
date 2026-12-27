@@ -138,6 +138,16 @@ def _group_parties(session, group_id: str, hidden: set, as_of: str | None) -> tu
     return members, former
 
 
+def parties_of(session, group_ids: list[str], as_of: str | None = None) -> dict[str, set[str]]:
+    """{group id: the node ids of its parties}, those in force today or on
+    ``as_of``: whom the voting reading counts in their group and not beside it
+    (`stake_views._count_blocs_once`)."""
+    return {gid: {r.get("id") for r in session.run(
+        f"""MATCH (g:VotingGroup {{id: $id}})<-[r:MEMBER_OF]-(m)
+            WHERE {_active_clause("r", as_of)}
+            RETURN m.id AS id""", **_as_of_params(gid, as_of))} for gid in group_ids}
+
+
 def _group_holdings(session, group_id: str, hidden: set) -> list[dict]:
     """What a filing group holds — the company its bloc controls, with the
     edge (its part of a share class, no stake) and the edge's two readings, so
@@ -365,13 +375,15 @@ def _upper_bound_stake(owner: dict) -> bool:
     return bool(rel.get("stake_is_upper_bound")) and isinstance(rel.get("stake_percent"), (int, float))
 
 
-def _summary_with_views(owners: list[dict], controlled: dict[str, set[str]] | None, multi_class: bool) -> dict:
+def _summary_with_views(owners: list[dict], controlled: dict[str, set[str]] | None, multi_class: bool,
+                        parties: dict[str, set[str]] | None = None) -> dict:
     """The filed summary, and under `views` the same summary of each reading
     the switch offers — ownership and voting power (`app.stake_views`). The
     top level stays what the filings add up to: every client before the
-    switch reads it, and the readings say where they differ."""
+    switch reads it, and the readings say where they differ. ``parties``: who
+    is in each filing group among the owners (`parties_of`)."""
     return {**_ownership_summary(owners, controlled),
-            "views": stake_views.summaries(owners, controlled, multi_class, _ownership_summary)}
+            "views": stake_views.summaries(owners, controlled, multi_class, _ownership_summary, parties)}
 
 
 def _sum_owners(owners: list[dict], controlled: dict[str, set[str]] | None = None) -> dict:

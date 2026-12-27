@@ -374,15 +374,7 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
     st.voting_shares = sec_13dg_xml._shares_voted(person.get("aggregate"), st.voting)
     st.together = None if alone else sec_13d_group.together(xml.get("persons") or [], xml.get("raw_text"))
     st.is_individual = sec_13dg_text._individual_by_code(person.get("type_code"))
-    st.group_members = [{"name": sec_13dg_text.shown_member_name(_member_name(o), o.get("type_code")),
-                         "cik": o["cik"], "source": "xml",
-                      # Item 8's code: IN means a human being. Stated by
-                      # the filer, so the writer need not guess from the
-                      # shape of the name.
-                      "type_code": o.get("type_code"),
-                      # the name a company had before, where the block says it
-                      **({"former_names": [o["former_name"]]} if o.get("former_name") else {})}
-                     for o in xml["persons"] if o is not person]
+    st.group_members = [_group_member(o) for o in xml["persons"] if o is not person]
     st.co_filers = co_filers_of_schedule(xml, person)
     # a group of co-filers is a voting pact only when the statement
     # names an agreement over the votes (findings item 103)
@@ -479,9 +471,10 @@ def _shown_name_and_basis(inv: dict, st: "_Statement") -> tuple[str, str | None]
     natural order ("Sergey Brin") and has no spelling beside it comes out
     turned; one such record in 77 was seen.
 
-    With the name, how a PERSON's was got (`sec_13dg_text.NAME_*`, None for a
-    company's or a name left as filed) — for the person's writer, which keeps
-    the best-grounded name whichever filing was read first (item 238)."""
+    With the name, how a PERSON's was got (`sec_13dg_text.NAME_*`; None for a
+    company's, and where nothing says in which order the name is) — for the
+    person's writer, which keeps the best-grounded name whichever filing was
+    read first (item 238)."""
     raw = without_titles(inv["investor_name"]) if st.is_individual else inv["investor_name"]
     name = sec_lookup.holder_display_name(raw)
     # ... and a record with one of EDGAR's tags is nobody's bare name: never
@@ -504,6 +497,8 @@ def _shown_name_and_basis(inv: dict, st: "_Statement") -> tuple[str, str | None]
         return name, None
     if inv.get("xml"):
         record = sec_filer.fetch_filer_name(inv["investor_cik"]) if inv.get("investor_cik") else None
+        if record and _in_another_order(record, raw):
+            return name, sec_13dg_text.NAME_TYPED
         if not record or sec_13dg_text._person_words(record) != words:
             return name, None
     # a human being by now: a name's casing, not a company's (findings item
@@ -513,6 +508,10 @@ def _shown_name_and_basis(inv: dict, st: "_Statement") -> tuple[str, str | None]
 
 
 def _member_name(block: dict) -> str:
+    return _member_name_and_basis(block)[0]
+
+
+def _member_name_and_basis(block: dict) -> tuple[str, str | None]:
     """A co-filer's name as the graph shows it (findings item 187). A person's
     block of a structured schedule is often filled with EDGAR's record name,
     surname first ("Feld Peter A"): 25 of the 103 co-filer blocks with a CIK
@@ -526,26 +525,55 @@ def _member_name(block: dict) -> str:
     is signed once, or by an attorney. A block without a CIK has no record to
     compare with: the name list alone decides it (`_listed_surname_first_only`,
     findings item 226), and without a list it stays as it is. A record that is
-    itself in natural order ("Mat Ishbia") comes out turned."""
+    itself in natural order ("Mat Ishbia") comes out turned.
+
+    With the name, how it was got, as `_shown_name_and_basis` says it of the
+    filer (findings item 399): turned by us, or typed as it is spoken. None for
+    a company, and where nothing says which of the two it is: EDGAR lists the
+    name in this very order, or there is no list."""
     name = block["name"]
     if (sec_13dg_text._individual_by_code(block.get("type_code")) is not True
             or has_entity_suffix(name) or sec_lookup.is_tagged_record(name)):
-        return name
+        return name, None
+    listed = sec_names.lists_exactly(name)
+    turned = sec_lookup.surname_first_to_natural(name), sec_13dg_text.NAME_RECORD
+    typed = name, sec_13dg_text.NAME_TYPED if listed is False else None
     if not block.get("cik"):
-        return sec_lookup.surname_first_to_natural(name) if _listed_surname_first_only(name) else name
-    if sec_names.lists_exactly(name) is False:
-        return name
+        return turned if _listed_surname_first_only(name) else typed
+    if listed is False:
+        return typed
     record = sec_filer.fetch_filer_name(sec_client._cik_int(block["cik"]).zfill(10))
     if not record:
-        return name
+        return name, None
+    if _in_another_order(record, name):
+        return name, sec_13dg_text.NAME_TYPED
     if sec_13dg_text._person_words(record) != sec_13dg_text._person_words(name):
         # The record spells a word otherwise — "Shcherbakov Eugene A", record
         # SCHERBAKOV EUGENE A — and so cannot say which order the block is in.
         # The name list can, as for a block without a CIK (findings item 229);
-        # a block in another order than the record ("Peter A Feld") is typed
-        # as spoken and is not listed, or listed both ways: it stays.
-        return sec_lookup.surname_first_to_natural(name) if _listed_surname_first_only(name) else name
-    return sec_lookup.surname_first_to_natural(name)
+        # a block not listed, or listed both ways, stays.
+        return turned if _listed_surname_first_only(name) else typed
+    return turned
+
+
+def _group_member(block: dict) -> dict:
+    """A co-filer's block of a structured schedule, as the group's writer takes it."""
+    name, basis = _member_name_and_basis(block)
+    return {"name": sec_13dg_text.shown_member_name(name, block.get("type_code")), "name_basis": basis,
+            "cik": block["cik"], "source": "xml",
+            # Item 8's code: IN means a human being. Stated by the filer, so the
+            # writer need not guess from the shape of the name.
+            "type_code": block.get("type_code"),
+            # the name a company had before, where the block says it
+            **({"former_names": [block["former_name"]]} if block.get("former_name") else {})}
+
+
+def _in_another_order(record: str, name: str) -> bool:
+    """Whether a name is EDGAR's record of the filer in another order — the
+    same words, and so typed as the name is spoken ("Peter A Feld" beside FELD
+    PETER A)."""
+    a, b = sec_13dg_text._person_words(record), sec_13dg_text._person_words(name)
+    return a != b and sorted(a) == sorted(b)
 
 
 def co_filers_of_schedule(xml: dict, person: dict | None) -> list[dict]:

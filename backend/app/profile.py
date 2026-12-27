@@ -12,7 +12,7 @@ from app.database import db
 from app.db.arcadedb import run_sql
 from app.db.edge_filters import _NOT_A_SHORTCUT, _active_clause, _as_of_params
 from app.merged_ids import resolve_current_id
-from app.ownership_summary import _controls_among, _group_parties, _summary_with_views, _voting_groups_of
+from app.ownership_summary import _controls_among, _group_parties, _summary_with_views, _voting_groups_of, parties_of
 from app.pins import apply_pin, load_pins
 from app.roles import canonical_role
 from app.source_names import _source_names
@@ -398,7 +398,8 @@ def of_company(entity_id: str, limit: int = PROFILE_SECTION_LIMIT, as_of: str | 
             "counts": counts,
             "owners": owners,
             "ownership": _summary_with_views(
-                owners, _controls_among([(o.get("owner") or {}).get("id") for o in owners]), multi_class),
+                owners, _controls_among([(o.get("owner") or {}).get("id") for o in owners]), multi_class,
+                parties_of(session, stake_views.filing_groups(owners), as_of)),
             "cross_holdings": cross_holdings,
             "subsidiaries": subsidiaries,
             # True when the walk behind each subsidiary's `descendants` hit its

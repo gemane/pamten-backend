@@ -481,14 +481,18 @@ company, and the forms need not agree: Rachel de Oliveira Maia signs her own For
 Petrobras, an attorney signs the one at Vale. The reader therefore hands on, with the
 name, how it was got — `document` (the signature spells the owner), `order` (it gives
 the order of the record's words), `record` (the record alone, turned) — and the
-person's writer keeps the best grounded of all it sees (`graph_writer._keep_best_name`,
+person's writer keeps the best grounded of all it sees (`app/best_name.py`,
 stored as `Person.name_basis`); the other spelling becomes an alias. Two names on equal
 grounds are settled by a fixed order (the longer, then the later in code-point order):
 not a judgement, only so that the scrape order never decides. Until then the first
 form read named the person for good — "Maia Rachel de Oliveira", because Vale stands
-before Petrobras in the target list. The 13D/G reader's names (`sec_13dg._shown_name`)
-are graded the same way. A person with a Wikidata item keeps the item's label, another
-register's person the register's name.
+before Petrobras in the target list. The 13D/G reader's names are graded the same way,
+the filer's (`sec_13dg._shown_name_and_basis`) and the co-filers', with a grade of their
+own between the record and its order: `typed`
+([How a party's name was got](13dg.md#reading-a-reporting-persons-block-the-traps),
+findings item 399). The merge of two entries asks the same rule
+([Merging](../deduplication.md#merging--post-personsmerge)). A person with a Wikidata item
+keeps the item's label, another register's person the register's name.
 
 #### A person's only — a company is kept as filed
 

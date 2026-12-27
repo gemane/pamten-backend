@@ -496,12 +496,13 @@ and edges dated after it excepted.
   a uuid for a name-only person — `app.node_ids`, as for an Entity.
 - **`full_name`**, **`first_name`**, **`last_name`**.
 - **`name_basis`** — how an SEC person's name was got: `document` (a filing of their own
-  spells it), `order` (a filing gives the order of the record's words), `record` (EDGAR's
-  surname-first record, turned on a guess); absent where no reader graded the name. The
-  writer keeps the best-grounded name of all the filings read and makes the other an
-  alias (`graph_writer._keep_best_name`, findings item 238) — never for a person with a
-  `wikidata_id` or one another register wrote. The writer's bookkeeping: it travels with
-  the node like `source_id`, and no client shows it.
+  spells it), `order` (a filing gives the order of the record's words), `typed` (a Schedule
+  13D/G they file or are a party of types it as it is spoken), `record` (EDGAR's
+  surname-first record, turned on a guess); absent where nothing says how. The best-grounded
+  name of all the filings read stands and the other is an alias, whichever was written first
+  and whichever of two entries a merge keeps (`app/best_name.py`, findings items 238 and
+  399) — never for a person with a `wikidata_id` or one another register wrote. The writer's
+  bookkeeping: it travels with the node like `source_id`, and no client shows it.
 - **`aliases[]`** — `alias` until 2026-10-25: one name for the one list on both node
   types.
 - **`nationalities[]`** — **ISO-3166-1 alpha-2** codes, e.g. `GB`. Companies House

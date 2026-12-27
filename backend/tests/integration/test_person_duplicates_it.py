@@ -5,6 +5,8 @@ must produce the right confidence.
 
 Skipped unless ARCADEDB_IT_URL is set — see conftest.py.
 """
+import itertools
+
 import pytest
 
 pytestmark = pytest.mark.integration
@@ -145,3 +147,37 @@ def test_duplicate_scan_confidence(it_db):
     assert jg["suggested_keep_id"] == "j1"                                # the Wikidata node
 
     assert not any("z1" in k for k in by_members)                         # unique not flagged
+
+
+@pytest.mark.parametrize("written", list(itertools.permutations(["item", "seat", "stake"])))
+def test_of_three_entries_the_two_at_one_company_are_a_group_of_their_own(it_db, written):
+    """Whoever stays is listed first (findings item 399); what each entry is tied to has to go along with
+    it, or the wrong two are joined: the item, first in the list, has nothing in common with the others."""
+    from app.routers.persons import find_duplicate_persons
+    for eid in ("acme", "other"):
+        it_db.run_command("CREATE (:Entity {id: $id, name: $id, type: 'company'})", {"id": eid})
+    for pid in written:
+        it_db.run_command("CREATE (:Person {id: $id, full_name: 'John Q Public', first_name: 'John', last_name: 'Public'})", {"id": pid})
+    it_db.run_command("MATCH (p:Person {id: 'item'}) SET p.wikidata_id = 'Q1'")
+    it_db.run_command("MATCH (p:Person {id: 'item'}), (e:Entity {id: 'other'}) CREATE (p)-[:HAS_ROLE {role: 'CEO'}]->(e)")
+    it_db.run_command("MATCH (p:Person {id: 'seat'}), (e:Entity {id: 'acme'}) CREATE (p)-[:HAS_ROLE {role: 'CEO'}]->(e)")
+    it_db.run_command("MATCH (p:Person {id: 'stake'}), (e:Entity {id: 'acme'}) CREATE (p)-[:OWNS]->(e)")
+    groups = {tuple(m["id"] for m in g["members"]): g for g in find_duplicate_persons(_={"role": "contributor"})["groups"]}
+    assert set(groups) == {("item", "seat", "stake"), ("seat", "stake")}
+    assert groups[("seat", "stake")]["confidence"] == "high"                # one name at one company
+    assert groups[("item", "seat", "stake")]["confidence"] != "high"
+    assert "only some of them share a company" in groups[("item", "seat", "stake")]["reason"]
+
+
+@pytest.mark.parametrize("written", [("few", "many"), ("many", "few")])
+def test_the_better_connected_entry_stays_and_says_how_many(it_db, written):
+    from app.routers.persons import find_duplicate_persons
+    for eid in ("acme", "other"):
+        it_db.run_command("CREATE (:Entity {id: $id, name: $id, type: 'company'})", {"id": eid})
+    for pid in written:
+        it_db.run_command("CREATE (:Person {id: $id, full_name: 'John Q Public', first_name: 'John', last_name: 'Public'})", {"id": pid})
+    it_db.run_command("MATCH (p:Person {id: 'few'}), (e:Entity {id: 'acme'}) CREATE (p)-[:HAS_ROLE {role: 'CEO'}]->(e)")
+    it_db.run_command("MATCH (p:Person {id: 'many'}), (e:Entity) CREATE (p)-[:OWNS]->(e)")
+    [group] = find_duplicate_persons(_={"role": "contributor"})["groups"]
+    assert group["suggested_keep_id"] == "many"
+    assert [(m["id"], m["connected"]) for m in group["members"]] == [("many", 2), ("few", 1)]

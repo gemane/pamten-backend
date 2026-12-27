@@ -5,10 +5,10 @@ the case that taught it. A box is ticked like the checklist's own — with a com
 a file to point at.
 
 - [Keep the source's spelling](#keep-the-sources-spelling) — 3
-- [Persons](#persons) — 5
+- [Persons](#persons) — 6
 - [Legal forms and decorations](#legal-forms-and-decorations) — 9
 - [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 9
-- [Matching by name](#matching-by-name) — 15
+- [Matching by name](#matching-by-name) — 16
 
 ## Keep the source's spelling
 
@@ -106,6 +106,15 @@ a file to point at.
 - [ ] **Classify people with `is_person_name`** and know it is a heuristic. Registers list
       corporate nominees as officers, and `is_nominee` marks holders of record who are not
       beneficial owners.
+
+- [ ] **A merge chooses a name too: by its grounds, never by which entry happens to stay.**
+      América Móvil's Patrick Slim Domit had two entries, one named by the family's Schedule
+      13D and one by EDGAR's record turned on a guess, equally connected, both names of 18
+      letters. The entry the database listed first stayed, with its name: "Patrick Slim Domit"
+      after one rebuild, "Domit Patrick Slim" after the next, and in a scrape of that company
+      alone it was Carlos who stood surname first (findings item 399, 2026-12-27). Grade
+      every name where it is read, let the merge ask the writers' rule, and end every choice
+      with something of the entries' own (the name, the id).
 
 ## Legal forms and decorations
 
@@ -456,3 +465,8 @@ a file to point at.
       passed over as its own (findings item 384, 2026-12-25). A name with no legal form is
       never the company it is a row of; with one ("Flex Ltd." in Flex's table) it is. Try
       every name lookup on the names the subject itself bears.
+- [ ] **Where an edge says who belongs together, ask the edge.** A 13D group's parties are its
+      `MEMBER_OF` edges. The sum of the votes knew them by the names on the group's cover, and
+      a party whose entry stood under another name was added beside its own group: 102.56 % of
+      América Móvil's votes (findings item 399, 2026-12-27). A name is for finding an entry
+      the graph has no link to yet, or one that stands twice.

@@ -319,7 +319,7 @@ def write_older_group_statement(group_id: str, owned_id: str, filing: dict, sour
     parties = [{"name": filing["investor_name"], "cik": filing.get("investor_cik"),
                 "stated": filing.get("is_individual"), "basis": filing.get("investor_name_basis"), "role": "investor"}]
     parties += [{"name": m["name"], "cik": m.get("cik"), "stated": sec_13dg_text._individual_by_code(m.get("type_code")),
-                 "basis": None, "role": "group member", "former_names": m.get("former_names")}
+                 "basis": m.get("name_basis"), "role": "group member", "former_names": m.get("former_names")}
                 for m in filing.get("group_members") or []]
     known = sec_writer.parties_the_group_has(group_id, [(p["name"], p["cik"]) for p in parties], rosters)
     for party, member in zip(parties, known):
@@ -438,6 +438,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                     mid = None if m.get("cik") else named.get(m["name"].casefold())
                     mid = mid or graph_writer._upsert_person_by_name(m["name"], source_id=source_id,
                                                                      sec_cik=m.get("cik"), company_id=target_id,
+                                                                     name_basis=m.get("name_basis"),
                                                                      party_id=_met(party, "Person"))
                     named[m["name"].casefold()] = mid
                     scraped.append({"type": "person", "name": m["name"], "role": "group member"})

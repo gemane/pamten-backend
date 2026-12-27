@@ -1157,7 +1157,11 @@ def _type_members_from_covers(members: list[dict], text: str) -> list[dict]:
     header members. Taken only when the words are the same, every one of
     them; no casing rule is applied to a company, which would write "Rss"
     and "Wildstar". A person no page spells (`shown_member_name`) gets a
-    name's ordinary casing."""
+    name's ordinary casing.
+
+    A header's line is typed by who files, never filled in from EDGAR's record:
+    all 68 people the headers behind dev's holdings name stand as they are
+    spoken, hence `NAME_TYPED` (findings item 399). A company's is not graded."""
     for member in members:
         page = _own_cover_page(text, member.get("name"))
         if page:
@@ -1171,6 +1175,7 @@ def _type_members_from_covers(members: list[dict], text: str) -> list[dict]:
                 # the page's name is cut at its last period ("Beckton Corp", "… L.P")
                 member["name"] = written + ("." if typed.endswith(".") and not written.endswith(".") else "")
         member["name"] = shown_member_name(member["name"], member.get("type_code"))
+        member["name_basis"] = None if _individual_by_code(member.get("type_code")) is False else NAME_TYPED
     return members
 
 
@@ -1502,9 +1507,11 @@ def spelled_by_document(record: str, written: list[str]) -> str | None:
 
 
 #: How a person's name was got, best first (findings item 238): the person's
-#: own document spells it; a document gives the order of the record's words;
-#: EDGAR's record alone, turned on the guess that the surname is one word.
-NAME_DOCUMENT, NAME_ORDER, NAME_RECORD = "document", "order", "record"
+#: own document spells it; a document gives the order of the record's words; a
+#: Schedule 13D/G the person files or is a party of types it as it is spoken
+#: (findings item 399: nobody signs there, but it is no guess either); EDGAR's
+#: record alone, turned on the guess that the surname is one word.
+NAME_DOCUMENT, NAME_ORDER, NAME_TYPED, NAME_RECORD = "document", "order", "typed", "record"
 
 
 def spelling_basis(record: str, written: list[str], name: str) -> str:
