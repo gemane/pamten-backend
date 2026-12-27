@@ -6,7 +6,7 @@ a file to point at.
 
 - [Precision](#precision) — 2
 - [Endings](#endings) — 7
-- [As of a day](#as-of-a-day) — 5
+- [As of a day](#as-of-a-day) — 7
 - [Time travel](#time-travel) — 1
 
 ## Precision
@@ -201,6 +201,15 @@ a file to point at.
       containing D" exists for no D that is today, so the subsidiary evidence of
       `legal_identity` never fired for a maintained GLEIF record (findings item 19). Test a
       dated lookup with D = today as well as with a past D.
+
+- [ ] **"Has an end" is not "has ended".** A source can state an end that lies ahead: a
+      December 8-K says the CFO leaves in February, GLEIF states a relationship "until 2065",
+      a Wikidata term runs until next October. Every read asked `until IS NULL`, so HubSpot's
+      CFO was gone from its page two months early, and a journey to the same date still showed
+      the seat as held (findings item 415). Ask `edge_filters.not_ended()` or
+      `has_ended()`, never whether a date is there. A writer has to decide what a second
+      statement does to such an end: the newest filing's day stands, also when an older one
+      is read after it.
 
 - [ ] **Never write the current year into a cut-off.** "Recent" is counted from today's
       date: the DEF 14A reader's window was `2026 - 4`, which stops moving on 1 January

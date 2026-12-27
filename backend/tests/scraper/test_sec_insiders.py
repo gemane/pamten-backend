@@ -999,6 +999,34 @@ class TestDeparturesFromEightK:
         assert out[0]["source_date"] == "2026-04-20"
         assert "0000000001-26-000001" in out[0]["source_url"]
 
+    def test_each_departure_names_the_filings_after_it_and_its_own(self):
+        """What an announced end is not moved by (`sec_writer._close_role_sec`,
+        findings item 415): the 8-Ks filed since, the one that could not be
+        read among them, and the one that says it."""
+        from unittest.mock import patch
+
+        import httpx
+        from app.scraper import sec_client, sec_insiders
+        submissions = {"filings": {"recent": {
+            "form": ["8-K", "8-K", "8-K", "8-K"], "items": ["5.02", "5.02", "2.02", "5.02"],
+            "accessionNumber": [f"0000000001-26-00000{i}" for i in (4, 3, 2, 1)],
+            "primaryDocument": ["lost.htm", "cook.htm", "b.htm", "old.htm"],
+            "filingDate": ["2026-06-01", "2026-04-20", "2026-03-01", "2026-01-10"]}}}
+        says = {"cook.htm": self.COOK, "old.htm": "On January 9, 2026, Jane Doe resigned."}
+
+        def fake_get_text(url, params=None):
+            name = url.split("/")[-1]
+            if name == "lost.htm":
+                raise httpx.ReadTimeout("lost")
+            return f"<p>Item 5.02 Departure. {says[name]}</p><p>SIGNATURE</p>"
+        with patch.object(sec_client, "_get", return_value=submissions), \
+             patch.object(sec_client, "_get_text", side_effect=fake_get_text):
+            cook, doe = sec_insiders.fetch_departures("320193", ["Timothy D Cook", "Jane Doe"])
+        accessions = lambda d: [url.split("/")[-1][:20] for url in d["newer"]]                      # noqa: E731
+        assert accessions(cook) == ["0000000001-26-000004", "0000000001-26-000003"]
+        assert accessions(doe) == ["0000000001-26-000004", "0000000001-26-000003", "0000000001-26-000001"]
+        assert cook["newer"][-1] == cook["source_url"] and doe["newer"][-1] == doe["source_url"]
+
     def test_nobody_to_look_for_costs_no_request(self):
         from unittest.mock import patch
         from app.scraper import sec_client, sec_insiders

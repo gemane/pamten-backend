@@ -19,6 +19,7 @@ from app import former_names as former
 from app.claims import KIND_OWNS, KIND_ROLE, KIND_SUCCESSION, record_claim
 from app.roles import canonical_role, combined_start, end_seats_at_death, periods_overlap
 from app.database import db
+from app.db.edge_filters import has_ended
 from app.entity_resolution import resolve_entity_id
 from app.scraper.owns_merge import SINCE_FIELDS, combine_since
 from app.scraper.edge_schema import OWNS_PROPS, edge_create_clause, owns_props
@@ -615,7 +616,7 @@ def _matching_role(session, person_id: str, entity_id: str, role: str,
         """
         MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
         RETURN r.role AS role, r.since AS since, r.until AS until,
-               r.credibility_score AS cred
+               r.until_source_url AS until_said_by, r.credibility_score AS cred
         """,
         pid=person_id, eid=entity_id)
     out = []
@@ -624,8 +625,8 @@ def _matching_role(session, person_id: str, entity_id: str, role: str,
             continue
         if open_only and r.get("until"):
             continue
-        out.append({"role": r.get("role"), "since": r.get("since"),
-                    "until": r.get("until"), "cred": r.get("cred") or 0})
+        out.append({"role": r.get("role"), "since": r.get("since"), "until": r.get("until"),
+                    "until_said_by": r.get("until_said_by"), "cred": r.get("cred") or 0})
     return out
 
 
@@ -656,13 +657,13 @@ def _same_seat(session, person_id: str, entity_id: str, role: str,
                since: str | None, until: str | None) -> dict | None:
     """The stored seat an assertion of `role` for `since`–`until` is about:
     the same position (`canonical_role`) over a touching period
-    (`roles.periods_overlap`) — an open seat first, then the spell it
-    touches. None when the assertion is a new spell (or the first). An
-    assertion without a start cannot found a spell: it is about the seat
-    held, and its end (if any) is the caller's to apply only to a seat that
-    began by then."""
+    (`roles.periods_overlap`) — a seat still held first, one whose end is only
+    announced among them, then the spell it touches. None when the assertion
+    is a new spell (or the first). An assertion without a start cannot found a
+    spell: it is about the seat held, and its end (if any) is the caller's to
+    apply only to a seat that began by then."""
     matches = _matching_role(session, person_id, entity_id, role, open_only=False)
-    matches.sort(key=lambda m: (m["until"] is not None, m["since"] or ""))
+    matches.sort(key=lambda m: (has_ended(m["until"]), m["since"] or ""))
     return next((m for m in matches
                  if since is None or periods_overlap(m["since"], m["until"], since, until)), None)
 
@@ -726,7 +727,11 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
                 stored=exists["since"], stored_until=exists["until"],
                 start=start, now=now, surl=source_url,
             )
-            if until and not exists["until"]:
+            # An end the same record announced for a day ahead (Wikidata: a term
+            # that runs until next October), which it now gives another day
+            moved = (not has_ended(exists["until"]) and source_url
+                     and exists["until_said_by"] == source_url and until != exists["until"])
+            if until and (moved or not exists["until"]):
                 # The source now states the END of a seat we hold open — a
                 # Wikidata end time added later. It used to be dropped here, so
                 # a CEO who left in 2015 was still CEO in 2020 and today. Only a
@@ -734,13 +739,14 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
                 session.run(
                     """
                     MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
-                    WHERE r.role = $role AND r.until IS NULL
+                    WHERE r.role = $role
+                      AND (($stored_until IS NULL AND r.until IS NULL) OR r.until = $stored_until)
                       AND (($since IS NULL AND r.since IS NULL) OR r.since = $since)
                       AND (r.since IS NULL OR r.since <= $until)
                     SET r.until = $until, r.until_source_url = $surl
                     """,
                     pid=person_id, eid=entity_id, role=exists["role"], since=start,
-                    until=until, surl=source_url)
+                    stored_until=exists["until"], until=until, surl=source_url)
             _relabel_if_more_credible(session, person_id, entity_id,
                                       exists["role"], role, exists["cred"],
                                       credibility_score, source_id, read_from)

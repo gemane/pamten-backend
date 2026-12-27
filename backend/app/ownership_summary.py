@@ -10,7 +10,7 @@ import re
 from app import stake_views
 from app.db.anchors import edges_sql, label_or_entity
 from app.db.arcadedb import run_sql
-from app.db.edge_filters import _active_clause, _as_of_params
+from app.db.edge_filters import _active_clause, _as_of_params, ended, not_ended
 from app.share_class import same_security_words, without_par_value
 from app.stake_views import controls
 
@@ -127,7 +127,7 @@ def _group_parties(session, group_id: str, hidden: set, as_of: str | None) -> tu
         return out
 
     members = rows(_active_clause("r", as_of))
-    former = rows("r.until IS NOT NULL" + (" AND r.until <= $as_of" if as_of else ""))
+    former = rows("r.until IS NOT NULL AND r.until <= $as_of" if as_of else ended("r"))
 
     def name(x):
         return x["party"].get("name") or x["party"].get("full_name") or ""
@@ -149,8 +149,8 @@ def _group_holdings(session, group_id: str, hidden: set) -> list[dict]:
     Current edges only, proven shortcuts excepted, as the sections are."""
     out = []
     for rec in session.run(
-            """MATCH (g:VotingGroup {id: $id})-[r:OWNS]->(t:Entity)
-               WHERE r.until IS NULL AND COALESCE(r.shortcut, false) <> true
+            f"""MATCH (g:VotingGroup {{id: $id}})-[r:OWNS]->(t:Entity)
+               WHERE {not_ended("r")} AND COALESCE(r.shortcut, false) <> true
                RETURN t, r""", id=group_id):
         held = dict(rec["t"])
         if held.get("id") not in hidden:
@@ -174,7 +174,7 @@ def _controls_among(ids: list[str]) -> dict[str, set[str]]:
     for rec in run_sql(
             "SELECT @out.id AS a, @in.id AS b, source_id, filing_type, ownership_type, stake_percent, "
             f"voting_power_pct, bloc_percent FROM {edges_sql('OWNS', 'in', where='id IN :ids')} "
-            "WHERE @out.id IN :ids AND until IS NULL AND (shortcut IS NULL OR shortcut <> true)", {"ids": ids}):
+            f"WHERE @out.id IN :ids AND {not_ended()} AND (shortcut IS NULL OR shortcut <> true)", {"ids": ids}):
         if rec["a"] and rec["b"] and rec["a"] != rec["b"] and controls(rec):
             out.setdefault(rec["b"], set()).add(rec["a"])
     return out

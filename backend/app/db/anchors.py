@@ -58,7 +58,7 @@ def node_label(node_id: str, session=None, query: Callable | None = None) -> str
 
 def edges_sql(edge: str, side: str, label: str = "Entity", where: str = "id = :id") -> str:
     """What a SQL read over the edges of a node known by id reads FROM:
-    ``SELECT … FROM {edges_sql("OWNS", "in")} WHERE until IS NULL`` are the
+    ``SELECT … FROM {edges_sql("OWNS", "in")} WHERE {not_ended()}`` are the
     holdings in the company ``:id``, with ``"out"`` its own holdings.
 
     The node is found by its id's index and only its edges are read. ``FROM

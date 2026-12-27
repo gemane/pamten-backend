@@ -3,6 +3,7 @@ its holdings, the holdings in it and its seats end on `dissolved_on`, the
 founders and the edges dated after it excepted — the mirror of the death
 rule (tests/test_seats_end_at_death.py)."""
 from app import dissolution
+from app.db.edge_filters import not_ended
 
 
 class _Db:
@@ -14,7 +15,7 @@ class _Db:
             self.updates.append((sql, params))
             return [{"count": 1}]
         if "expand(" in sql:                              # the company's edges, from the company (db.anchors.edges_sql)
-            assert sql.endswith(") WHERE until IS NULL")
+            assert sql.endswith(f") WHERE {not_ended()}")
             return next((rows for (edge, side), rows in self.edges.items() if f"expand({side}E('{edge}'))" in sql), [])
         if "FROM Entity WHERE id" in sql:
             return [self.entity] if self.entity else []
@@ -35,7 +36,8 @@ EDGES = {
     ("OWNS", "out"): [{"rid": "#30:1", "since": "2010-01-01"},         # what it owned
                        {"rid": "#30:2", "since": "2024-01-01"}],        # dated after the end: the source's error
     ("OWNS", "in"): [{"rid": "#30:3", "since": None}],                 # a holding in it
-    ("HAS_ROLE", "in"): [{"rid": "#31:1", "role": "CEO", "since": "2015-01-01"},
+    # the CEO's departure was announced for a day after the end (findings item 415): it ends like the rest
+    ("HAS_ROLE", "in"): [{"rid": "#31:1", "role": "CEO", "since": "2015-01-01", "until": "2999-02-01"},
                           {"rid": "#31:2", "role": "Founder", "since": None}],
 }
 
@@ -72,6 +74,14 @@ class TestEndAtDissolution:
         db = _patch(monkeypatch, {**GONE, "end_kind": "dissolved"}, {("OWNS", "in"): EDGES[("OWNS", "in")]})
         dissolution.end_at_dissolution("x")
         assert db.updates[0][1]["why"] == "dissolution"
+
+    def test_an_end_announced_for_a_day_before_the_companys_own_stays(self, monkeypatch):
+        # a company that will be wound up in 2999, whose CEO leaves the year before
+        db = _patch(monkeypatch, {**GONE, "dissolved_on": "2999-12-31"},
+                    {("HAS_ROLE", "in"): [{"rid": "#31:1", "role": "CEO", "since": "2015-01-01", "until": "2998-06-30"},
+                                          {"rid": "#31:3", "role": "CFO", "since": None, "until": "2999-12-31"}]})
+        assert dissolution.end_at_dissolution("x") == {"closed": 0, "founders_kept": 0, "after_dissolution": 0}
+        assert dissolution.heal_ends_at_dissolution(apply=False)["closed"] == 0 and db.updates == []
 
     def test_a_living_company_is_left_alone(self, monkeypatch):
         db = _patch(monkeypatch, {**GONE, "dissolved_on": None}, EDGES)

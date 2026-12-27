@@ -5,6 +5,7 @@ import logging
 from app import legal_events, share_deals, suppressions
 from app.claims import ACQUISITION_FILING_TYPES
 from app.database import db, public_props
+from app.db.edge_filters import has_ended
 from app.former_names import of_node, rename_events
 
 
@@ -166,7 +167,7 @@ def _history_pass(session, label: str, entity_id: str, limit: int) -> tuple[list
             # list naming it), not the start of the holding
             "since_basis":   rec["r"].get("since_basis"),
             "until":         rec["r"].get("until"),
-            "active":        rec["r"].get("until") is None,
+            "active":        not has_ended(rec["r"].get("until")),
             "stake_percent": rec["r"].get("stake_percent"),
             "ownership_type": rec["r"].get("ownership_type"),
             **_staleness(rec["r"]),
@@ -193,7 +194,7 @@ def _history_pass(session, label: str, entity_id: str, limit: int) -> tuple[list
             # list naming it), not the start of the holding
             "since_basis":   rec["r"].get("since_basis"),
             "until":         rec["r"].get("until"),
-            "active":        rec["r"].get("until") is None,
+            "active":        not has_ended(rec["r"].get("until")),
             "stake_percent": rec["r"].get("stake_percent"),
             "ownership_type": rec["r"].get("ownership_type"),
             **_staleness(rec["r"]),
@@ -217,7 +218,7 @@ def _history_pass(session, label: str, entity_id: str, limit: int) -> tuple[list
             "party":  dict(rec["p"]),
             "since":  rec["r"].get("since"),
             "until":  rec["r"].get("until"),
-            "active": rec["r"].get("until") is None,
+            "active": not has_ended(rec["r"].get("until")),
             "role":   rec["r"].get("role"),
             # why it ended when no source said so (`death`), and the
             # record that stated the end when it is not the seat's own

@@ -16,6 +16,7 @@ import logging
 import re
 
 from app.db.anchors import edges_sql
+from app.db.edge_filters import not_ended
 
 _SYNONYMS = {
     "board member": "director",
@@ -115,7 +116,8 @@ def is_founder_role(role: str | None) -> bool:
 
 
 def end_seats_at_death(person_id: str) -> dict:
-    """Close the person's open seats on their death date — every seat but a
+    """Close the person's open seats on their death date, one whose end was only
+    announced (`edge_filters.not_ended`) among them — every seat but a
     founder's, and only a seat that began by then (a start after the death is
     the source's error, left open and counted in `after_death`). The edge says
     why (`until_reason = death`) and cites the person's Wikidata item when one
@@ -135,7 +137,7 @@ def end_seats_at_death(person_id: str) -> dict:
         if not death:
             return out
         qid = rows[0].get("wikidata_id")
-        seats = run_sql(f"SELECT @rid AS rid, role, since FROM {edges_sql('HAS_ROLE', 'out', 'Person')} WHERE until IS NULL",
+        seats = run_sql(f"SELECT @rid AS rid, role, since FROM {edges_sql('HAS_ROLE', 'out', 'Person')} WHERE {not_ended()}",
                         {"id": person_id})
         for seat in seats or []:
             if is_founder_role(seat.get("role")):

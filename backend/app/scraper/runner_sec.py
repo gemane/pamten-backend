@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from app import entity_resolution, same_person, stake_history
 from app.config import settings
 from app.database import db
+from app.db.edge_filters import not_ended
 from app.scraper import country_match, edge_schema, graph_writer, mapper, ownership_filings, sec_writer, sources
 from app.scraper.sec_insiders import holding_source
 
@@ -682,8 +683,8 @@ def _seat_holders_pass(target_id: str, cik: str | None, company_name: str, share
     known = dict(role_holders or {})
     with db.get_session() as session:
         for r in session.run(
-                """MATCH (p:Person)-[r:HAS_ROLE]->(e:Entity {id: $id})
-                   WHERE r.until IS NULL RETURN DISTINCT p.id AS id, p.full_name AS name""",
+                f"""MATCH (p:Person)-[r:HAS_ROLE]->(e:Entity {{id: $id}})
+                   WHERE {not_ended("r")} RETURN DISTINCT p.id AS id, p.full_name AS name""",
                 id=target_id):
             if r.get("name"):
                 known.setdefault(r["name"], r["id"])
@@ -693,7 +694,7 @@ def _seat_holders_pass(target_id: str, cik: str | None, company_name: str, share
                                      role=dep.get("role"), source_id=source_id,
                                      source_url=dep.get("source_url"),
                                      source_date=dep.get("source_date"),
-                                     filing_type="8-K",
+                                     filing_type="8-K", newer=dep.get("newer") or (),
                                      read_from=edge_schema.READ_NARRATIVE)  # Item 5.02's sentences
             if closed:
                 scraped.append({"type": "person", "name": dep["name"],
@@ -773,9 +774,9 @@ def _seats_to_ask(target_id: str) -> list[dict]:
     seats: dict[str, dict] = {}
     with db.get_session() as session:
         for r in session.run(
-                """
-                MATCH (p:Person)-[r:HAS_ROLE]->(e:Entity {id: $id})
-                WHERE r.until IS NULL AND p.death_date IS NULL AND NOT (p)-[:OWNS]->(e)
+                f"""
+                MATCH (p:Person)-[r:HAS_ROLE]->(e:Entity {{id: $id}})
+                WHERE {not_ended("r")} AND p.death_date IS NULL AND NOT (p)-[:OWNS]->(e)
                 RETURN p.id AS id, p.full_name AS name, p.sec_cik AS cik, r.form4_asked_at AS asked
                 """,
                 id=target_id):
@@ -797,8 +798,8 @@ def _mark_seat_asked(person_id: str, target_id: str) -> None:
     its turn comes round, since a director may file a first Form 4 later."""
     with db.get_session() as session:
         session.run(
-            """MATCH (p:Person {id: $p})-[r:HAS_ROLE]->(e:Entity {id: $e})
-               WHERE r.until IS NULL SET r.form4_asked_at = $now""",
+            f"""MATCH (p:Person {{id: $p}})-[r:HAS_ROLE]->(e:Entity {{id: $e}})
+               WHERE {not_ended("r")} SET r.form4_asked_at = $now""",
             p=person_id, e=target_id, now=datetime.now(timezone.utc).isoformat())
 
 
@@ -809,8 +810,8 @@ def seat_holders_without_holdings(entity_id: str | None) -> frozenset[str]:
         return frozenset()
     with db.get_session() as session:
         return frozenset(r["id"] for r in session.run(
-            """MATCH (p:Person)-[r:HAS_ROLE]->(e:Entity {id: $id})
-               WHERE r.until IS NULL AND p.death_date IS NULL AND NOT (p)-[:OWNS]->(e)
+            f"""MATCH (p:Person)-[r:HAS_ROLE]->(e:Entity {{id: $id}})
+               WHERE {not_ended("r")} AND p.death_date IS NULL AND NOT (p)-[:OWNS]->(e)
                RETURN DISTINCT p.id AS id""",
             id=entity_id) if r.get("id"))
 

@@ -777,12 +777,12 @@ class TestTheWholeScrapeWritesTheGroup:
         from app.routers.search import get_full_profile
         self._scrape(graph, self.ALICE)
         self._scrape(graph, self.NORMAN)
-        self._scrape(graph, {**self.NORMAN, "file_date": "2027-02-01", "continues": ["2026-12-16"], "group_members": [
+        self._scrape(graph, {**self.NORMAN, "file_date": "2026-12-22", "continues": ["2026-12-16"], "group_members": [
             {"name": "Norman D. Schwartz Family Trust", "cik": None, "source": "xml", "type_code": "OO"}]})
         [g] = graph.run_command("MATCH (g:VotingGroup) RETURN g.id AS id")
         former = get_full_profile(g["id"], limit=50, as_of=None)["former_members"]
         assert [(r["party"].get("name") or r["party"].get("full_name"), r["membership"]["until"]) for r in former] == [
-            ("Alice N. Schwartz Revocable Trust", "2027-02-01"), ("Alice N. Schwartz", "2026-12-16")]
+            ("Alice N. Schwartz Revocable Trust", "2026-12-22"), ("Alice N. Schwartz", "2026-12-16")]
 
     def test_a_former_members_own_page_no_longer_lists_the_group(self, graph):
         from app.routers.search import get_full_profile, get_person_profile
@@ -792,12 +792,12 @@ class TestTheWholeScrapeWritesTheGroup:
         assert get_person_profile(ids["0001248076"])["voting_groups"] == []
         assert len(get_person_profile(ids["0000940805"])["voting_groups"]) == 1
         # a company's page follows the date asked for
-        later = {**self.NORMAN, "file_date": "2027-02-01", "continues": ["2026-12-16"], "group_members": [
+        later = {**self.NORMAN, "file_date": "2026-12-22", "continues": ["2026-12-16"], "group_members": [
             {"name": "Norman D. Schwartz Family Trust", "cik": None, "source": "xml", "type_code": "OO"}]}
         self._scrape(graph, later)
         [trust] = graph.run_command("MATCH (e:Entity {name: 'Alice N. Schwartz Revocable Trust'}) RETURN e.id AS id")
         assert get_full_profile(trust["id"], limit=50, as_of=None)["voting_groups"] == []
-        assert len(get_full_profile(trust["id"], limit=50, as_of="2026-12-31")["voting_groups"]) == 1
+        assert len(get_full_profile(trust["id"], limit=50, as_of="2026-12-21")["voting_groups"]) == 1
 
     # ── a group whose newer statement reported no position (item 307) ──
 

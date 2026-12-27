@@ -840,6 +840,15 @@ business days.
   already in the past ("resigned", "passed away") — the sentence's own date or the
   filing date.
 
+**A day that lies ahead is an announcement.** HubSpot's 8-K of December 2026 says that its
+CFO leaves on 2027-02-11. The seat carries that day at once and stays among the company's
+current ones until then ([In force today](../data-model.md#in-force-today)).
+
+- A newer 8-K moves the day, sooner or later. The 8-Ks are read newest first, in every run,
+  so each departure is handed on with the links of the filings that came after it and its
+  own (`newer`): a day one of those announced stays (`sec_writer._close_role_sec`).
+- A day that has passed is no longer moved.
+
 **A forward-looking notice with no effective date is not closed.** Reid Hoffman's
 "decided not to stand for re-election at the annual meeting" leaves him serving until a
 meeting whose date the text does not give.

@@ -34,6 +34,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from app.db.arcadedb import run_sql
+from app.db.edge_filters import has_ended
 from app.database import db
 from app.scraper.edge_schema import READ_GRADES, STALE_REASONS
 
@@ -81,7 +82,7 @@ def _owns_by_source(names: dict) -> dict:
             p["read"][r["read_from"] if r["read_from"] in READ_GRADES else "unset"] += 1
             if r["stake"] is not None:
                 p["with_stake"] += 1
-            if r["until"]:
+            if has_ended(r["until"]):
                 p["closed"] += 1
             if r["stale"]:
                 p["stale"] += 1

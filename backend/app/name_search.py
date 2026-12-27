@@ -10,6 +10,7 @@ from app import former_names
 from app.config import settings
 from app.database import db
 from app.db.arcadedb import run_sql
+from app.db.edge_filters import not_ended
 from app.scraper.mapper import legal_form_of, legal_name_key, normalize_entity_name, states_legal_form
 from app.searchable import asked_for, fold, write_out
 from app.stake_views import _CONTROL_TYPES, _SUBSIDIARY_FILINGS
@@ -267,7 +268,7 @@ def _owned_among(ids: list[str]) -> dict[str, set[str]]:
     with db.get_session() as session:
         for r in session.run(
                 "MATCH (a:Entity)-[r:OWNS]->(b:Entity) WHERE a.id IN $ids AND b.id IN $ids "
-                "AND r.until IS NULL RETURN a.id AS a, b.id AS b, r.source_id AS src, "
+                f"AND {not_ended('r')} RETURN a.id AS a, b.id AS b, r.source_id AS src, "
                 "r.filing_type AS ft, r.ownership_type AS ot", ids=ids):
             a, b = r.get("a"), r.get("b")
             if not a or not b or a == b:

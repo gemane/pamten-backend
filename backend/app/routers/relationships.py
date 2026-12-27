@@ -15,7 +15,7 @@ from app import suppressions
 from app.suppressions import load_keys, is_suppressed, load_suppressed_nodes
 from app.pins import load_pins, apply_pin
 from app.claims import KIND_OWNS, record_claim
-from app.db.edge_filters import _NOT_A_SHORTCUT
+from app.db.edge_filters import _NOT_A_SHORTCUT, not_ended
 from app.source_names import _source_names
 from app.subsidiary_tree import SUBTREE_DEFAULT_NODES, SUBTREE_MAX_NODES, _strip_meta, subsidiary_tree_of
 from app.timeline import HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT, ownership_history_of
@@ -93,19 +93,18 @@ def create_owns_relationship(data: OwnsRelationshipCreate, _: dict = Depends(req
 
 @router.post("/owns/close")
 def close_owns_relationship(owner_id: str, owned_id: str, until: str, _: dict = Depends(require_contributor)):
-    # When ownership ends, set the until date (becomes historical)
-    query = """
-        MATCH (owner:{label} {{id: $owner_id}})-[r:OWNS]->(owned:Entity {{id: $owned_id}})
-        WHERE r.until IS NULL
-        SET r.until = $until
-        RETURN r
-    """
-
+    # When ownership ends, set the until date (becomes historical). An end that was
+    # only announced is replaced: the holding is active until then.
     with db.get_session() as session:
         label = node_label(owner_id, session)
         if not label:
             raise HTTPException(status_code=404, detail="Active relationship not found")
-        result = session.run(query.format(label=label),
+        result = session.run(f"""
+            MATCH (owner:{label} {{id: $owner_id}})-[r:OWNS]->(owned:Entity {{id: $owned_id}})
+            WHERE {not_ended("r")}
+            SET r.until = $until
+            RETURN r
+            """,
             owner_id=owner_id,
             owned_id=owned_id,
             until=until
@@ -142,9 +141,9 @@ def create_role_relationship(data: RoleRelationshipCreate, _: dict = Depends(req
 
 @router.post("/roles/close")
 def close_role_relationship(person_id: str, entity_id: str, until: str, _: dict = Depends(require_contributor)):
-    query = """
-        MATCH (p:Person {id: $person_id})-[r:HAS_ROLE]->(e:Entity {id: $entity_id})
-        WHERE r.until IS NULL
+    query = f"""
+        MATCH (p:Person {{id: $person_id}})-[r:HAS_ROLE]->(e:Entity {{id: $entity_id}})
+        WHERE {not_ended("r")}
         SET r.until = $until
         RETURN r
     """
@@ -254,11 +253,11 @@ def ownership_tree_of(
     # episode, and search.py's graph endpoints already do; a tree keeping them
     # repeats a company at every level of its group.
     #
-    # COALESCE instead of `x IS NULL OR x <> v`: ArcadeDB's Cypher rejects any
+    # COALESCE instead of `x IS NULL OR x <> v`: ArcadeDB's Cypher rejected any
     # PARENTHESIZED predicate inside ALL(...) with "Variable 'e' not defined"
-    # (verified on 26.7.3), so _NOT_A_SHORTCUT — fine in a plain WHERE, used in
-    # owners_of below — cannot be composed here. Same null semantics: an
-    # unstamped edge is kept.
+    # on 26.7.3 (26.10.1 takes them), so _NOT_A_SHORTCUT — fine in a plain
+    # WHERE, used in owners_of below — is not composed here. Same null
+    # semantics: an unstamped edge is kept.
     only_direct = ("" if include_indirect else
                    " AND COALESCE(e.direct_or_indirect, 'direct') <> 'indirect'")
     edge_filter = ("WHERE ALL(e IN r WHERE "
@@ -350,7 +349,7 @@ def owners_of(entity_id: str, limit: int = OWNERS_DEFAULT_LIMIT) -> tuple[list[d
     # graph view (which filters) shows it once.
     query = f"""
         MATCH (e:Entity {{id: $entity_id}})<-[r:OWNS]-(owner)
-        WHERE r.until IS NULL AND {_NOT_A_SHORTCUT.format(rel="r")}
+        WHERE {not_ended("r")} AND {_NOT_A_SHORTCUT.format(rel="r")}
         RETURN owner, r
         LIMIT {limit + 1}
     """

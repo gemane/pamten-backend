@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from app.config import settings
 from app.database import db
 from app.db.anchors import label_or_entity, node_label
+from app.db.edge_filters import not_ended
 from app.auth.dependencies import get_current_user_optional, require_moderator
 from app.models.flag import FlagCreate, FlagStatusUpdate, FlagTargetKind, PinRequest
 
@@ -359,12 +360,12 @@ def suppress_flag(flag_id: str, merge_confirmed: bool = False, _: dict = Depends
             if tk == "role":
                 session.run(
                     "MATCH (a:Person {id:$f})-[r:HAS_ROLE]->(b:Entity {id:$t}) "
-                    "WHERE r.role=$role AND r.until IS NULL DELETE r",
+                    f"WHERE r.role=$role AND {not_ended('r')} DELETE r",
                     f=from_id, t=to_id, role=role)
             else:
                 holder = label_or_entity(node_label(from_id, session))
                 session.run(
-                    f"MATCH (a:{holder} {{id:$f}})-[r:OWNS]->(b:Entity {{id:$t}}) WHERE r.until IS NULL DELETE r",
+                    f"MATCH (a:{holder} {{id:$f}})-[r:OWNS]->(b:Entity {{id:$t}}) WHERE {not_ended('r')} DELETE r",
                     f=from_id, t=to_id)
         else:
             raise HTTPException(status_code=400, detail=f"Cannot suppress target_kind '{tk}'")

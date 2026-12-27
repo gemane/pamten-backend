@@ -340,7 +340,8 @@ class TestRunScrapeSecEdgar:
         def fake_departures(cik, names, **kw):
             asked.append((cik, sorted(names)))
             return [{"name": "Elon Musk", "until": "2026-09-01", "role": "CEO",
-                     "source_url": "https://www.sec.gov/8k", "source_date": "2026-09-02"}]
+                     "source_url": "https://www.sec.gov/8k", "source_date": "2026-09-02",
+                     "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k")}]
         with patch("app.scraper.sources.get_source_enabled", return_value=True), \
              patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=self.SEC_DATA), \
@@ -358,7 +359,9 @@ class TestRunScrapeSecEdgar:
                             "source_url": "https://www.sec.gov/8k", "source_date": "2026-09-02",
                             # the record that stated it, and that the departure
                             # was read out of Item 5.02's sentences
-                            "filing_type": "8-K", "read_from": "narrative"})]
+                            "filing_type": "8-K", "read_from": "narrative",
+                            # what an end they announced is not moved by
+                            "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k")})]
         assert any(r["role"] == "departed CEO" for r in result["scraped"])
 
     def test_person_investor_classified_as_person(self):
@@ -2451,8 +2454,9 @@ class TestSubsidiaryOrder:
     def test_the_order_key(self):
         from app.scraper.runner import _subsidiary_order
         rows = [{"qid": "Q99"}, {"qid": "Q10", "until": "2010-00-00", "lei": "X"},
-                {"qid": "Q9", "sec_cik": "0000000001"}, {"qid": "Q100", "lei": "Y"}]
-        assert [r["qid"] for r in sorted(rows, key=_subsidiary_order)] == ["Q9", "Q100", "Q10", "Q99"]
+                {"qid": "Q9", "sec_cik": "0000000001"}, {"qid": "Q100", "lei": "Y"},
+                {"qid": "Q50", "lei": "Z", "until": "2999-06-30"}]          # until a day ahead: still held (item 415)
+        assert [r["qid"] for r in sorted(rows, key=_subsidiary_order)] == ["Q9", "Q50", "Q100", "Q10", "Q99"]
 
 
 class TestTheParentRuleRunsAfterACompanyScrape:
@@ -2848,6 +2852,13 @@ class TestWikidataSeatsAreCutServingFirst:
         assert "Robin Vince" in names and "Fidji Simo" in names
         assert sum(1 for s in kept if s["until"]) == 5            # two ended seats make room, not two serving ones
         assert names[0] == "Robin Vince"                          # the newest start first
+
+    def test_a_seat_that_ends_on_a_day_ahead_is_held_now(self):
+        from app.scraper.runner import _serving_first
+        seats = [{"label": "Gone", "since": "2025-01-01", "until": "2026-01-01"},
+                 {"label": "Leaves", "since": "2018-06-18", "until": "2999-02-11"},     # findings item 415
+                 {"label": "Stays", "since": "2020-01-01", "until": None}]
+        assert [s["label"] for s in _serving_first(seats)] == ["Stays", "Leaves", "Gone"]
 
     def test_seats_alike_keep_the_items_order(self):
         from app.scraper.runner import _serving_first

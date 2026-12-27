@@ -13,6 +13,7 @@ from app import former_names as former
 from app.database import db
 from app.db.arcadedb import run_query, run_command, run_sql, run_sqlscript
 from app.db.anchors import label_or_entity
+from app.db.edge_filters import has_ended, not_ended
 from app import addresses
 from app.db.paging import iter_id_pages
 from app.merged_ids import record_merge_sql
@@ -440,7 +441,7 @@ def _carry_seat(src: str, tgt: str, params: dict, e: dict) -> bool:
             and periods_overlap(r.get("since"), r.get("until"), e.get("since"), e.get("until"))]
     if not rows:
         return False
-    rows.sort(key=lambda r: (r.get("until") is not None, r.get("since") or ""))
+    rows.sort(key=lambda r: (has_ended(r.get("until")), r.get("since") or ""))
     kept = rows[0]
     sets = {"since": combined_start(kept.get("since"), e.get("since"))}
     if kept.get("until") is None and e.get("until"):
@@ -993,13 +994,13 @@ def mark_shortcut_for_pair(owner_id: str, owned_id: str) -> bool:
     the whole-graph pass, which, being limited to ``indirect`` edges, never
     re-judges this one on its own.
 
-    ``ALL(...)`` with ``COALESCE`` rather than parenthesised predicates: ArcadeDB's
-    Cypher rejects those inside ALL (see routers/relationships.py).
+    A bracketed condition inside ``ALL(…)`` is fine since ArcadeDB 26.10.1; 26.7.3
+    rejected every one, hence the ``COALESCE``s (see routers/relationships.py).
     """
     with db.get_session() as session:
         row = session.run(
             f"""MATCH path = (a:Entity {{id: $o}})-[r:OWNS*2..{_SHORTCUT_MAX_DEPTH}]->(b:Entity {{id: $n}})
-                WHERE ALL(e IN r WHERE e.until IS NULL
+                WHERE ALL(e IN r WHERE {not_ended("e")}
                                     AND COALESCE(e.shortcut, false) <> true
                                     AND COALESCE(e.direct_or_indirect, 'direct') <> 'indirect')
                 RETURN count(path) AS n""",
@@ -1007,8 +1008,8 @@ def mark_shortcut_for_pair(owner_id: str, owned_id: str) -> bool:
         if not row or not row.get("n"):
             return False
         session.run(
-            """MATCH (a:Entity {id: $o})-[r:OWNS]->(b:Entity {id: $n})
-               WHERE r.until IS NULL SET r.shortcut = true""",
+            f"""MATCH (a:Entity {{id: $o}})-[r:OWNS]->(b:Entity {{id: $n}})
+               WHERE {not_ended("r")} SET r.shortcut = true""",
             o=owner_id, n=owned_id)
         return True
 
@@ -1056,10 +1057,10 @@ def mark_ownership_shortcuts(limit: int | None = None) -> dict:
     # hidden after its chain was gone.
     direct_edges = run_sql(
         "SELECT @out.id AS a, @in.id AS b FROM OWNS "
-        "WHERE direct_or_indirect = 'direct' AND until IS NULL")
+        f"WHERE direct_or_indirect = 'direct' AND {not_ended()}")
     indirect_edges = run_sql(
         "SELECT @rid AS rid, @out.id AS a, @in.id AS b, shortcut AS flag FROM OWNS "
-        "WHERE direct_or_indirect = 'indirect' AND until IS NULL")
+        f"WHERE direct_or_indirect = 'indirect' AND {not_ended()}")
 
     adjacency: dict[str, list[str]] = {}
     for e in direct_edges:

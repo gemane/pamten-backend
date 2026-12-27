@@ -28,6 +28,7 @@ import functools
 import pathlib
 
 from app import addresses
+from app.db.edge_filters import not_ended
 
 #: entities at one registered address in the graph above which it is an agent's
 MASS_OFFICE_ENTITIES = 20
@@ -145,7 +146,7 @@ class CompanySide:
             from app.stake_views import controls
             self._parents[company] = {
                 r.get("id") for r in self.session.run(
-                    "MATCH (o:Entity)-[r:OWNS]->(e:Entity {id: $id}) WHERE r.until IS NULL "
+                    f"MATCH (o:Entity)-[r:OWNS]->(e:Entity {{id: $id}}) WHERE {not_ended('r')} "
                     "RETURN o.id AS id, r.source_id AS source_id, r.filing_type AS filing_type, "
                     "r.ownership_type AS ownership_type, r.stake_percent AS stake_percent, "
                     f"r.voting_power_pct AS voting_power_pct, r.bloc_percent AS bloc_percent LIMIT {COMPANY_MAX_TIES}", id=company)

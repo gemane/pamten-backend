@@ -24,6 +24,7 @@ import logging
 import time
 from app.config import settings
 from app.database import db
+from app.db.edge_filters import has_ended
 from app.entity_resolution import resolve_entity_id
 from app.merged_ids import resolve_current_id
 from app.searchable import asked_for, searchable
@@ -66,8 +67,8 @@ MAX_OWNERS            = 10   # owned-by (P127) links
 
 def _serving_first(seats: list[dict]) -> list[dict]:
     """A company's Wikidata seats in the order a cap may cut them: those held
-    now (no end date) first, each group newest start first; the item's own
-    order among seats alike in both.
+    now (no end, or one that lies ahead) first, each group newest start first;
+    the item's own order among seats alike in both.
 
     The CEOs were always cut this way. The founders, chairpersons and board
     members were cut in the order the query returned them, which is no order
@@ -75,7 +76,7 @@ def _serving_first(seats: list[dict]) -> list[dict]:
     and the 30 kept in the rebuild of 2026-12-16 left out Robin Vince (on the
     board since July 2026) and Fidji Simo, who were both written the day
     before (findings item 269). A founder has no dates and counts as serving."""
-    return sorted(seats, key=lambda s: (0 if s.get("until") else 1, s.get("since") or "0000"), reverse=True)
+    return sorted(seats, key=lambda s: (not has_ended(s.get("until")), s.get("since") or "0000"), reverse=True)
 
 
 def _seats_to_write(seats: list[dict], cap: int) -> list[dict]:
@@ -586,7 +587,7 @@ def _subsidiary_order(sub: dict) -> tuple:
     written) first, current before ended, then by QID number."""
     identified = bool(sub.get("leis") or sub.get("lei") or sub.get("sec_ciks") or sub.get("sec_cik"))
     qid = str(sub.get("qid") or "")
-    return (not identified, bool(sub.get("until")), int(qid[1:]) if qid[1:].isdigit() else 0, qid)
+    return (not identified, has_ended(sub.get("until")), int(qid[1:]) if qid[1:].isdigit() else 0, qid)
 
 
 def _scrape_node(

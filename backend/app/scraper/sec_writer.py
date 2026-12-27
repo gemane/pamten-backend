@@ -10,6 +10,7 @@ from here, where it is defined — runner passes none of them on.
 import logging
 import re
 import uuid
+from collections.abc import Collection
 from datetime import datetime, timezone
 
 from app.roles import canonical_role, combined_start, end_seats_at_death
@@ -17,6 +18,7 @@ from app.co_filers import encode as co_filers_text
 from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, record_claim
 from app.database import db
 from app.db.anchors import edges_sql, label_or_entity
+from app.db.edge_filters import has_ended, not_ended
 from app.searchable import searchable
 from app.scraper.edge_schema import OWNS_PROPS, PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause, owns_props
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _relabel_if_more_credible, _same_seat
@@ -1661,7 +1663,7 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
         # scrape. An undated filing is dated by its filing date for this.
         existing = _same_seat(session, person_id, entity_id, role,
                               since or source_date, until)
-        if existing and existing.get("until"):
+        if existing and has_ended(existing.get("until")):
             session.run(
                 """
                 MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
@@ -1674,11 +1676,12 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
         if existing:
             # One seat; the earlier of the two starts (the finer of one date at
             # two precisions) — a Form 3 three days after Wikidata's
-            # appointment day used to open a second "Director" seat.
+            # appointment day used to open a second "Director" seat. An end
+            # that was announced for a day ahead stays on it.
             session.run(
-                """
-                MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
-                WHERE r.role = $role AND r.until IS NULL
+                f"""
+                MATCH (p:Person {{id: $pid}})-[r:HAS_ROLE]->(e:Entity {{id: $eid}})
+                WHERE r.role = $role AND {not_ended("r")}
                 SET r.last_scraped_at = $now,
                     r.source_url  = COALESCE($surl,  r.source_url),
                     r.source_date = COALESCE($sdate, r.source_date),
@@ -1713,7 +1716,8 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
 def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None = None,
                     source_id: str | None = None, source_url: str | None = None,
                     source_date: str | None = None, credibility_score: int = 98,
-                    read_from: str | None = None, filing_type: str | None = None) -> int:
+                    read_from: str | None = None, filing_type: str | None = None,
+                    newer: Collection[str] = ()) -> int:
     """End the person's open seat(s) at the company on `until`.
 
     ``read_from``: how the departure was read — a "Former …" Form 4 is a
@@ -1727,6 +1731,13 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
     Cook leaves the CEO seat and keeps the board one); without it, every open
     seat. Never creates a person or a seat — a departure we cannot attach to
     a listed person is not written. Returns the number of seats closed.
+
+    A seat whose end was only announced (`edge_filters.not_ended`: December's
+    8-K says February) takes the day this statement gives: the company moved
+    it, or the person left sooner. Not when a filing in ``newer`` announced
+    that end — the links of the filings that came after this statement's, and
+    its own (`sec_insiders.fetch_departures`): the newest word stands, in an
+    update as in a rebuild (findings item 415).
     """
     now = datetime.now(timezone.utc).isoformat()
     want = canonical_role(role) if role else None
@@ -1735,30 +1746,31 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
         # someone who returned in 2024 closed the new seat with an end before
         # its start — absent in every year — and the next scrape reopened it.
         rows = session.run(
-            """
-            MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
-            WHERE r.until IS NULL AND (r.since IS NULL OR r.since <= $until)
-            RETURN r.role AS role
+            f"""
+            MATCH (p:Person {{id: $pid}})-[r:HAS_ROLE]->(e:Entity {{id: $eid}})
+            WHERE {not_ended("r")} AND (r.since IS NULL OR r.since <= $until)
+            RETURN r.role AS role, r.until AS until, r.until_source_url AS said_by
             """,
             pid=person_id, eid=entity_id, until=until)
-        seats = [r["role"] for r in rows
-                 if want is None or canonical_role(r["role"] or "") == want]
-        for seat in seats:
+        seats = [(r["role"], r.get("until")) for r in rows
+                 if (want is None or canonical_role(r["role"] or "") == want)
+                 and not (r.get("until") and (r["until"] == until or r["said_by"] in newer))]
+        for seat, announced in seats:
             # The seat keeps the citation of whoever drew it; the departure
             # is cited beside it (`until_source_url`). Until 2026-10-25 the
             # closing filing's URL and date replaced the seat's own.
             session.run(
                 """
                 MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
-                WHERE r.role = $role AND r.until IS NULL
+                WHERE r.role = $role AND ((r.until IS NULL AND $announced IS NULL) OR r.until = $announced)
                   AND (r.since IS NULL OR r.since <= $until)
                 SET r.until = $until, r.last_scraped_at = $now,
                     r.until_source_url = COALESCE($surl, r.until_source_url)
                 """,
                 pid=person_id, eid=entity_id, role=seat, until=until, now=now,
-                surl=source_url)
+                surl=source_url, announced=announced)
     if seats and source_id:
-        close_role_claim(from_id=person_id, to_id=entity_id, source_id=source_id, role=seats[0],
+        close_role_claim(from_id=person_id, to_id=entity_id, source_id=source_id, role=seats[0][0],
                          until=until, until_source_url=source_url, until_read_from=read_from,
                          source_date=source_date, filing_type=filing_type,
                          credibility_score=credibility_score)
