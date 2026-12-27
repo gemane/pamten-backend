@@ -33,7 +33,6 @@ SEAT = ("Treasurer", "example.com/seat-suppressed")
 #: must answer 404 (a suppressed node is one that is not there).
 WALK: dict[str, list[tuple[str, tuple | None]]] = {
     "/v1/search/": [("/v1/search/?q=Quillfeather", HIDDEN), ("/v1/search/?q=Hidden%20Trading", HIDDEN)],
-    "/v1/search/geographic": [("/v1/search/geographic?country=GB", HIDDEN)],
     # the letterbox view: the suppressed company shares the visible one's registered office
     "/v1/search/address": [(f"/v1/search/address?key={DOOR.replace(' ', '%20')}", HIDDEN)],
     "/v1/search/person/{person_id}/full-profile": [(f"/v1/search/person/{P}/full-profile", None),

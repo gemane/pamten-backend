@@ -89,7 +89,6 @@ Full REST surface. Auth is JWT bearer (see [`authentication.md`](authentication.
 | GET | `/scraper/ownership-quality` | admin | Data-quality report: `self_loops` count (A owns A) + `cross_holdings` pairs (A↔B) |
 | GET | `/scraper/quality` | admin | The quality report `manage.py quality-report` prints, as JSON: per source the OWNS edges, stakes, closures, staleness, freshness windows and `read` (edges per `read_from` grade: `field` / `table` / `form` / `layout` / `prose` / `narrative` / `unset`); corroboration, identity and contradiction gauges (`stake_with_unknown_type`, `self_owning_edges`, `provenance_mismatches`, `stale_without_reason` — each a regression alarm, kept at zero) |
 | GET | `/search/person/{id}/full-profile` | Person with positions, holdings, place of birth Since 2026-11-21 with `identity`: `merged` — `{count, tier, entries: [{name, at, basis, tier, evidence_url}]}`, the records folded into this person and how sure each merge was (`tier`: `proof`, `confirmed`, `strong`, `likely`; the person's own is the weakest) — and `namesakes` — `{count, entries: [{id, full_name, birth_date, companies}]}`, the other persons of the same name and birth month that were NOT merged with it (`null` for a person without a birth month). See [Duplicate persons](deduplication.md#duplicate-persons) |
-| GET | `/search/geographic` | Entities grouped by country for map view |
 
 ## Export
 | Method | Path | Description |
