@@ -190,6 +190,40 @@ class TestTheSums:
         o = self._views(owners, multi=False)["views"][sv.OWNERSHIP]
         assert o["disclosed_pct"] == 14.1 and o["counted_in"] == []
 
+    #: América Móvil: the family's group, whose cover has "Patrick Slim Domit", and a holding of
+    #: the same person's own under the name EDGAR's record made, with the family's 51 % on it
+    SLIM = [_group("grp", _rel(None, bloc=51.0), "Carlos Slim Helu", "Patrick Slim Domit"),
+            _owner("patrick", _rel(None, bloc=51.0), "person", full_name="Domit Patrick Slim"),
+            _owner("hajj", _rel(49.49), "person", full_name="Daniel Hajj")]
+
+    def test_a_party_is_known_by_its_node_whatever_name_it_stands_under(self):
+        """Findings item 399: 102.56 % of América Móvil's votes, with the family's block added twice."""
+        v = _summary_with_views(self.SLIM, None, False, {"grp": {"carlos", "patrick"}})["views"][sv.VOTING]
+        assert (v["disclosed_pct"], v["unknown_owners"]) == (100.49, 0)
+        assert v["counted_in"] == [{"owner": "patrick", "in": "grp"}]
+
+    @pytest.mark.parametrize("parties", [None, {}, {"grp": set()}, {"another group": {"patrick"}}, {"grp": {"carlos"}}])
+    def test_who_is_no_party_of_the_group_is_not_counted_in_it(self, parties):
+        v = _summary_with_views(self.SLIM, None, False, parties)["views"][sv.VOTING]
+        assert v["counted_in"] == [] and v["unknown_owners"] == 1       # a bloc's figure, and nobody says whose
+
+    def test_two_groups_with_one_party_among_them_are_one_familys(self):
+        owners = [_group("b", _rel(None, votes=30.0), "Norman D. Schwartz"), _group("a", _rel(None, votes=30.0), "Schwartz Norman")]
+        shared = {"b": {"norman", "raven"}, "a": {"norman"}}
+        assert _summary_with_views(owners, None, True, shared)["views"][sv.VOTING]["disclosed_pct"] == 30.0
+        apart = {"b": {"norman", "raven"}, "a": {"somebody"}}
+        assert _summary_with_views(owners, None, True, apart)["views"][sv.VOTING]["disclosed_pct"] == 60.0
+
+    def test_the_parties_change_no_other_reading_and_are_not_in_the_answer(self):
+        with_them = _summary_with_views(self.SLIM, None, False, {"grp": {"carlos", "patrick"}})
+        without = _summary_with_views(self.SLIM, None, False)
+        assert {**with_them, "views": None} == {**without, "views": None}
+        assert with_them["views"][sv.OWNERSHIP] == without["views"][sv.OWNERSHIP]
+        assert "carlos" not in str(with_them)
+
+    def test_the_groups_whose_parties_are_asked_for(self):
+        assert sv.filing_groups(self.SLIM) == ["grp"] and sv.filing_groups([]) == []
+
     def test_a_party_that_votes_more_than_its_group_is_added(self):
         owners = [_group("grp", _rel(None, votes=3.8), "Scott Hart"), _owner("hart", _rel(9.0, votes=9.0), full_name="Scott Hart")]
         assert self._views(owners)["views"][sv.VOTING]["disclosed_pct"] == 12.8

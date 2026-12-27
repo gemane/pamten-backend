@@ -4,6 +4,7 @@ window, an insider's holding, departures from 8-K Item 5.02.
 Part of test_sec_edgar.py until 2026-11-25, when sec_edgar.py was split into modules."""
 import pytest
 import textwrap
+from pathlib import Path
 from unittest.mock import patch
 
 
@@ -561,6 +562,9 @@ class TestRoleDatesFromForm3:
         ("Von Hauske Solis Oscar", "/S/ ERNESTO CARLOS LEYVA PEDROSA, ATTORNEY-IN-FACT", "Solis Oscar Von Hauske"),
         # only the attorney signs: the order is not known and the record is turned (item 195, open)
         ("Daniel K Weiss", "/s/ Jeffrey H. Jackson, Attorney-in-Fact", "K Weiss Daniel"),
+        # findings item 416: Toyota's Forms 3 point from the owner's name to a remark
+        ("Kobayashi Koji", "/s/ Yoshihide Moriyama, as attorney-in-fact for Koji Kobayashi(2)", "Koji Kobayashi"),
+        ("Shiga Takefumi", "/s/ Yoshihide Moriyama, by PoA from Takefumi Shiga (2)", "Takefumi Shiga"),
     ])
     def test_the_owner_is_named_as_the_form_and_the_record_write_them(self, record, signature, shown):
         xml = self._xml(record).replace("</ownershipDocument>",
@@ -584,6 +588,16 @@ class TestRoleDatesFromForm3:
                                         f"<ownerSignature><signatureName>{signature}</signatureName>"
                                         f"</ownerSignature></ownershipDocument>")
         assert _parse_form34_xml(xml)["name_basis"] == basis
+
+    @pytest.mark.parametrize("filing, name", [("form3_toyota_pratt_2026.xml", "Gill Andrews Pratt"),
+                                              ("form3_toyota_reynolds_2026.xml", "Christopher P. Reynolds")])
+    def test_a_footnote_mark_is_no_part_of_the_owner_s_name(self, filing, name):
+        """Findings item 416: "/s/ Yoshihide Moriyama, as attorney-in-fact for Gill Andrews Pratt (1)";
+        the first remark says that the attorney signs under a power of attorney."""
+        xml = (Path(__file__).parent / "fixtures" / filing).read_text()
+        assert f"{name} (1)</signatureName>" in xml
+        out = _parse_form34_xml(xml)
+        assert (out["name"], out["name_basis"]) == (name, "document")
 
     def test_a_company_s_name_has_no_basis(self):
         assert _parse_form34_xml(self._xml("EMBRAER S.A."))["name_basis"] is None
@@ -998,6 +1012,34 @@ class TestDeparturesFromEightK:
         assert len(out) == 1 and out[0]["until"] == "2026-09-01" and out[0]["role"] == "CEO"
         assert out[0]["source_date"] == "2026-04-20"
         assert "0000000001-26-000001" in out[0]["source_url"]
+
+    def test_each_departure_names_the_filings_after_it_and_its_own(self):
+        """What an announced end is not moved by (`sec_writer._close_role_sec`,
+        findings item 415): the 8-Ks filed since, the one that could not be
+        read among them, and the one that says it."""
+        from unittest.mock import patch
+
+        import httpx
+        from app.scraper import sec_client, sec_insiders
+        submissions = {"filings": {"recent": {
+            "form": ["8-K", "8-K", "8-K", "8-K"], "items": ["5.02", "5.02", "2.02", "5.02"],
+            "accessionNumber": [f"0000000001-26-00000{i}" for i in (4, 3, 2, 1)],
+            "primaryDocument": ["lost.htm", "cook.htm", "b.htm", "old.htm"],
+            "filingDate": ["2026-06-01", "2026-04-20", "2026-03-01", "2026-01-10"]}}}
+        says = {"cook.htm": self.COOK, "old.htm": "On January 9, 2026, Jane Doe resigned."}
+
+        def fake_get_text(url, params=None):
+            name = url.split("/")[-1]
+            if name == "lost.htm":
+                raise httpx.ReadTimeout("lost")
+            return f"<p>Item 5.02 Departure. {says[name]}</p><p>SIGNATURE</p>"
+        with patch.object(sec_client, "_get", return_value=submissions), \
+             patch.object(sec_client, "_get_text", side_effect=fake_get_text):
+            cook, doe = sec_insiders.fetch_departures("320193", ["Timothy D Cook", "Jane Doe"])
+        accessions = lambda d: [url.split("/")[-1][:20] for url in d["newer"]]                      # noqa: E731
+        assert accessions(cook) == ["0000000001-26-000004", "0000000001-26-000003"]
+        assert accessions(doe) == ["0000000001-26-000004", "0000000001-26-000003", "0000000001-26-000001"]
+        assert cook["newer"][-1] == cook["source_url"] and doe["newer"][-1] == doe["source_url"]
 
     def test_nobody_to_look_for_costs_no_request(self):
         from unittest.mock import patch

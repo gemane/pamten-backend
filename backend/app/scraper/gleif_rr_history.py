@@ -63,6 +63,7 @@ import httpx
 import ijson
 
 from app.db.arcadedb import run_sql
+from app.db.edge_filters import has_ended
 from app.scraper.bulk_import import _BatchWriter, _flush_script, _now_iso, _tmp_dir
 from app.scraper.gleif_incremental import _PUBLISHES_API
 from app.scraper.gleif_rr import REGISTRATION_DAY, _rr_edge
@@ -348,7 +349,7 @@ def _overlaps(edge: dict, start: str, end: str) -> bool:
     """Whether an ended edge covers part of [start, end) — the same period
     already written (this module's own, on a re-run, or the importer's from
     an INACTIVE record)."""
-    return bool(edge.get("until")) and edge["until"] >= start and \
+    return has_ended(edge.get("until")) and edge["until"] >= start and \
         (not edge.get("since") or edge["since"] <= end)
 
 
@@ -419,7 +420,7 @@ def plan_history(periods: Iterable[dict], ids: dict[str, str],
             skip["unresolved"] += len(plist)
             continue
         existing = edges.get((owner, owned), [])
-        current = [e for e in existing if not e.get("until")]
+        current = [e for e in existing if not has_ended(e.get("until"))]
         plist = join_holes(plist)
         for k, p in enumerate(plist):
             refuted = refuted_by(p, top_last)

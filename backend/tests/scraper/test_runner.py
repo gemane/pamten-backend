@@ -340,7 +340,8 @@ class TestRunScrapeSecEdgar:
         def fake_departures(cik, names, **kw):
             asked.append((cik, sorted(names)))
             return [{"name": "Elon Musk", "until": "2026-09-01", "role": "CEO",
-                     "source_url": "https://www.sec.gov/8k", "source_date": "2026-09-02"}]
+                     "source_url": "https://www.sec.gov/8k", "source_date": "2026-09-02",
+                     "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k")}]
         with patch("app.scraper.sources.get_source_enabled", return_value=True), \
              patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=self.SEC_DATA), \
@@ -358,7 +359,9 @@ class TestRunScrapeSecEdgar:
                             "source_url": "https://www.sec.gov/8k", "source_date": "2026-09-02",
                             # the record that stated it, and that the departure
                             # was read out of Item 5.02's sentences
-                            "filing_type": "8-K", "read_from": "narrative"})]
+                            "filing_type": "8-K", "read_from": "narrative",
+                            # what an end they announced is not moved by
+                            "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k")})]
         assert any(r["role"] == "departed CEO" for r in result["scraped"])
 
     def test_person_investor_classified_as_person(self):
@@ -528,29 +531,29 @@ class TestRunScrapeAll:
         assert "seats_rerun" not in result["results"]["sec_edgar"]
 
 
-class TestRerunForNewSeats:
-    """`rerun_for_new_seats`: a second seat-holders pass only for a filer the SEC
+class TestSeatRerunTarget:
+    """`seat_rerun_target`: a second seat-holders pass only for a filer the SEC
     run wrote, when the filer has seat holders without a holding the run did
     not look up (item 67)."""
     SEC = {"status": "ok", "cik": "0001652044", "entity_id": "sec:0001652044", "seats_asked": ["wd:Q1"]}
 
     def test_new_seats_after_a_filer_run(self):
-        from app.scraper.runner_sec import rerun_for_new_seats
+        from app.scraper.runner_sec import seat_rerun_target
         with patch("app.scraper.runner_sec.seat_holders_without_holdings", return_value=frozenset({"wd:Q1", "wd:Q2"})), \
              patch("app.scraper.runner_sec._node_id_now", side_effect=lambda eid: eid):
-            assert rerun_for_new_seats(self.SEC) is True
-            assert rerun_for_new_seats({**self.SEC, "seats_asked": ["wd:Q1", "wd:Q2"]}) is False
-            assert rerun_for_new_seats({**self.SEC, "status": "partial", "seats_asked": []}) is True
+            assert seat_rerun_target(self.SEC) == "sec:0001652044"
+            assert seat_rerun_target({**self.SEC, "seats_asked": ["wd:Q1", "wd:Q2"]}) is None
+            assert seat_rerun_target({**self.SEC, "status": "partial", "seats_asked": []}) == "sec:0001652044"
 
     def test_nothing_without_a_filer_a_cik_or_the_seats_asked(self):
-        from app.scraper.runner_sec import rerun_for_new_seats
+        from app.scraper.runner_sec import seat_rerun_target
         with patch("app.scraper.runner_sec.seat_holders_without_holdings", return_value=frozenset({"wd:Q1", "wd:Q2"})) as seats:
-            assert rerun_for_new_seats({**self.SEC, "status": "no_results"}) is False
-            assert rerun_for_new_seats({**self.SEC, "cik": None}) is False
-            assert rerun_for_new_seats({**self.SEC, "entity_id": None}) is False
-            assert rerun_for_new_seats({k: v for k, v in self.SEC.items() if k != "seats_asked"}) is False   # an older shape
-            assert rerun_for_new_seats(None) is False
-            assert rerun_for_new_seats({"status": "disabled"}) is False
+            assert seat_rerun_target({**self.SEC, "status": "no_results"}) is None
+            assert seat_rerun_target({**self.SEC, "cik": None}) is None
+            assert seat_rerun_target({**self.SEC, "entity_id": None}) is None
+            assert seat_rerun_target({k: v for k, v in self.SEC.items() if k != "seats_asked"}) is None   # an older shape
+            assert seat_rerun_target(None) is None
+            assert seat_rerun_target({"status": "disabled"}) is None
         seats.assert_not_called()
 
     def test_the_seats_are_read_under_the_id_the_filer_has_now(self):
@@ -2451,8 +2454,9 @@ class TestSubsidiaryOrder:
     def test_the_order_key(self):
         from app.scraper.runner import _subsidiary_order
         rows = [{"qid": "Q99"}, {"qid": "Q10", "until": "2010-00-00", "lei": "X"},
-                {"qid": "Q9", "sec_cik": "0000000001"}, {"qid": "Q100", "lei": "Y"}]
-        assert [r["qid"] for r in sorted(rows, key=_subsidiary_order)] == ["Q9", "Q100", "Q10", "Q99"]
+                {"qid": "Q9", "sec_cik": "0000000001"}, {"qid": "Q100", "lei": "Y"},
+                {"qid": "Q50", "lei": "Z", "until": "2999-06-30"}]          # until a day ahead: still held (item 415)
+        assert [r["qid"] for r in sorted(rows, key=_subsidiary_order)] == ["Q9", "Q50", "Q100", "Q10", "Q99"]
 
 
 class TestTheParentRuleRunsAfterACompanyScrape:
@@ -2848,6 +2852,13 @@ class TestWikidataSeatsAreCutServingFirst:
         assert "Robin Vince" in names and "Fidji Simo" in names
         assert sum(1 for s in kept if s["until"]) == 5            # two ended seats make room, not two serving ones
         assert names[0] == "Robin Vince"                          # the newest start first
+
+    def test_a_seat_that_ends_on_a_day_ahead_is_held_now(self):
+        from app.scraper.runner import _serving_first
+        seats = [{"label": "Gone", "since": "2025-01-01", "until": "2026-01-01"},
+                 {"label": "Leaves", "since": "2018-06-18", "until": "2999-02-11"},     # findings item 415
+                 {"label": "Stays", "since": "2020-01-01", "until": None}]
+        assert [s["label"] for s in _serving_first(seats)] == ["Stays", "Leaves", "Gone"]
 
     def test_seats_alike_keep_the_items_order(self):
         from app.scraper.runner import _serving_first

@@ -1,4 +1,6 @@
 """The countries by their ISO codes, and the code of a country or a nationality however a source writes it."""
+import re
+import unicodedata
 
 # ISO 3166-1 alpha-2 → full English country name
 _ISO2_COUNTRY: dict[str, str] = {
@@ -118,6 +120,67 @@ _COUNTRY_NAME_VARIANTS: dict[str, str] = {
     "Iran, Islamic Republic of": "IR",
     "Venezuela, Bolivarian Republic of": "VE",
     "Bolivia, Plurinational State of": "BO",
+    # The other usual spellings, EDGAR's own list of places among them (findings
+    # item 410). Not a country's name in its own language: "Acme Italia" would
+    # be read as a company "Acme" in Italy.
+    "Britain": "GB",
+    "PR China": "CN",
+    "Peoples Republic of China": "CN",
+    "Democratic People's Republic of Korea": "KP",
+    "S. Korea": "KR",
+    "Taiwan ROC": "TW",
+    "Taiwan, ROC": "TW",
+    "HKSAR": "HK",
+    "Hongkong": "HK",
+    "Hong-Kong": "HK",
+    "British Virgin Islands": "VG",
+    "British Virgin Island": "VG",
+    "BVI": "VG",
+    "US Virgin Islands": "VI",
+    "United States Virgin Islands": "VI",
+    "Virgin Islands (US)": "VI",
+    "USVI": "VI",
+    "Saipan": "MP",
+    "Saipan MP": "MP",
+    "Saipan NMI": "MP",
+    "Saipan CNMI": "MP",
+    "Northern Marianas": "MP",
+    "NMI": "MP",
+    "CNMI": "MP",
+    "Grand Cayman": "KY",
+    "Saint Kitts": "KN",
+    "Saint Vincent": "VC",
+    "Saint Vincent and Grenadines": "VC",
+    "Saint Maarten": "SX",
+    "Trinidad": "TT",
+    "Antigua": "AG",
+    "Turks and Caicos": "TC",
+    "Bosnia": "BA",
+    "Bosnia-Herzegovina": "BA",
+    "Macedonia": "MK",
+    "Macedonia, FYR": "MK",
+    "FYR Macedonia": "MK",
+    "FYROM": "MK",
+    "Former Yugoslav Republic of Macedonia": "MK",
+    "Macedonia, the Former Yugoslav Republic of": "MK",
+    "Slovak Republic": "SK",
+    "Czech Rep": "CZ",
+    "Dominican Rep": "DO",
+    "Kazakstan": "KZ",
+    "Kyrgyz Republic": "KG",
+    "Swaziland": "SZ",
+    "Burma": "MM",
+    "Cape Verde": "CV",
+    "East Timor": "TL",
+    "Vatican City": "VA",
+    "Libyan Arab Jamahiriya": "LY",
+    "Palestinian Territory, Occupied": "PS",
+    "Micronesia, Federated States of": "FM",
+    "Federated States of Micronesia": "FM",
+    "Congo, the Democratic Republic of the": "CD",
+    "DR Congo": "CD",
+    "DRC": "CD",
+    "Congo (DRC)": "CD",
 }
 
 
@@ -138,7 +201,7 @@ _COUNTRY_NAME_VARIANTS: dict[str, str] = {
 _DEMONYM_ISO2: dict[str, str] = {
     # The UK, where most PSC filings come from. Companies House sees all of these.
     "british": "GB", "briton": "GB", "english": "GB", "scottish": "GB",
-    "welsh": "GB", "northern irish": "GB", "uk": "GB", "u.k.": "GB",
+    "welsh": "GB", "northern irish": "GB", "uk": "GB",
     "united kingdom": "GB", "great britain": "GB", "gb": "GB", "gbr": "GB",
     # Ireland — distinct from Northern Irish above, and frequently confused
     "irish": "IE", "ireland": "IE",
@@ -178,6 +241,25 @@ _DEMONYM_ISO2: dict[str, str] = {
 }
 
 
+def place_key(name: str | None) -> str:
+    """One key for the spellings of a place's name: no accents, no capitals, no closing
+    punctuation, "&" as "and", "St." as "saint", and no dots in an abbreviation — "U.K.",
+    "U.A.E", "P. R. China", "St. Lucia", "Hamilton, Bermuda,".
+
+    Infosys' list says "U.K.": it stood in the table and was not found, because the last
+    dot was taken off before the lookup, and "u.k" is no entry (findings item 410)."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name or "") if not unicodedata.combining(c))
+    key = " ".join(plain.replace("\u2019", "'").replace("&", " and ").casefold().split()).strip(" .,;:")
+    key = re.sub(r"^st\.? ", "saint ", key)
+    key = re.sub(r"\b([a-z])\. ?(?=[a-z]\b)", r"\1", key)      # "u.a.e" -> "uae", "p. r. china" -> "pr. china"
+    return re.sub(r"\.(?=[\s,;)]|$)", "", key)                 # the dot that closes a word: "pr. china", "czech rep."
+
+
+#: the countries' names and the variants above, each under its key
+_CODE_OF_PLACE = {place_key(name): code for code, name in _ISO2_COUNTRY.items()} \
+    | {place_key(name): code for name, code in _COUNTRY_NAME_VARIANTS.items()}
+
+
 def nationality_to_iso2(raw: str | None) -> str | None:
     """A nationality as an ISO-2 code, or None if it cannot be recognised.
 
@@ -190,10 +272,6 @@ def nationality_to_iso2(raw: str | None) -> str | None:
         return None
     if len(cleaned) == 2 and cleaned.upper() in _ISO2_COUNTRY:
         return cleaned.upper()          # already a code, possibly lowercase
-    key = cleaned.lower().rstrip(".")
-    if code := _DEMONYM_ISO2.get(key):
-        return code
+    key = place_key(cleaned)
     # A full country name ("Brazil"), which PSC filers do sometimes type.
-    name_to_code = {name.lower(): code for code, name in _ISO2_COUNTRY.items()}
-    name_to_code.update({n.lower(): c for n, c in _COUNTRY_NAME_VARIANTS.items()})
-    return name_to_code.get(key)
+    return _DEMONYM_ISO2.get(key) or _CODE_OF_PLACE.get(key)

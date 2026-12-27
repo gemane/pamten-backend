@@ -39,6 +39,7 @@ different places and the map can show either.
   - [Users, peers and the merge log](#users-peers-and-the-merge-log)
   - [What a delete removes](#what-a-delete-removes)
 - [Relationships](#relationships)
+  - [In force today](#in-force-today)
   - [OWNS](#owns)
   - [HAS_ROLE](#has_role)
   - [The other edges](#the-other-edges)
@@ -495,12 +496,13 @@ and edges dated after it excepted.
   a uuid for a name-only person — `app.node_ids`, as for an Entity.
 - **`full_name`**, **`first_name`**, **`last_name`**.
 - **`name_basis`** — how an SEC person's name was got: `document` (a filing of their own
-  spells it), `order` (a filing gives the order of the record's words), `record` (EDGAR's
-  surname-first record, turned on a guess); absent where no reader graded the name. The
-  writer keeps the best-grounded name of all the filings read and makes the other an
-  alias (`graph_writer._keep_best_name`, findings item 238) — never for a person with a
-  `wikidata_id` or one another register wrote. The writer's bookkeeping: it travels with
-  the node like `source_id`, and no client shows it.
+  spells it), `order` (a filing gives the order of the record's words), `typed` (a Schedule
+  13D/G they file or are a party of types it as it is spoken), `record` (EDGAR's
+  surname-first record, turned on a guess); absent where nothing says how. The best-grounded
+  name of all the filings read stands and the other is an alias, whichever was written first
+  and whichever of two entries a merge keeps (`app/best_name.py`, findings items 238 and
+  399) — never for a person with a `wikidata_id` or one another register wrote. The writer's
+  bookkeeping: it travels with the node like `source_id`, and no client shows it.
 - **`aliases[]`** — `alias` until 2026-10-25: one name for the one list on both node
   types.
 - **`nationalities[]`** — **ISO-3166-1 alpha-2** codes, e.g. `GB`. Companies House
@@ -805,11 +807,34 @@ suppress it; the delete only removes what is stored now.
 | [`(Entity)-[:DUAL_LISTED_WITH]->(Entity)`](#the-other-edges) | share classes of a dual-listed company |
 | [`(Entity)-[:SUCCEEDED_BY]->(Entity)`](#the-other-edges) | corporate succession or rename |
 
-`until = null` means the relationship is currently active.
-
 Vertex/edge types and lookup indexes are created idempotently on startup and via
 `python manage.py init-schema` (see *Schema & indexes* in
 [`operations.md`](operations.md#schema--indexes)).
+
+### In force today
+
+A relationship holds today while it has no `until`, or one that **lies ahead**: a company
+reports in December that its CFO leaves on 11 February. The seat carries the day at once,
+and stays among the company's current people until then. On the day itself it is over.
+
+- **One rule**, `app/db/edge_filters.py`: `not_ended()` as a condition in Cypher and in SQL,
+  `has_ended()` for a value that was read. `until IS NULL` alone means only that no end is
+  known. `tests/test_announced_end.py` fails when a module outside the scrapers answers
+  "what holds today" with it.
+- The day is the UTC day, and the present equals `as_of` = today.
+- **An announced end is not the last word.** A newer filing of the company moves it to an
+  earlier or a later day. The person's own "Former …" Form 4, a death, the end of the
+  company and a contributor's correction replace it by theirs. An older filing does not,
+  nor the same one read again. A Wikidata item moves the end it stated itself, never another
+  source's.
+- **The writers of holdings still look for an edge without an end** when they ask which edge
+  a pair has (`graph_writer._upsert_owns`, `sec_writer._upsert_owns_sec`, the PSC register's,
+  the 13D/G passes). Only GLEIF states a holding's end ahead, once in its whole file of
+  2026-12-26 (until 2065). A second source naming that pair would draw a second edge.
+
+Why (findings item 415): an announced end used to count as an end. HubSpot's page left its
+CFO out two months before the day of leaving, while a journey to the same date still showed
+the seat as held.
 
 ### OWNS
 
@@ -924,7 +949,7 @@ Vertex/edge types and lookup indexes are created idempotently on startup and via
 
 #### Dates and the end
 
-- **`since`**, **`until`**.
+- **`since`**, **`until`** — an end may [lie ahead](#in-force-today).
 - **`until_reason`** — how the source says it ended:
 
   | Value | When |
@@ -997,7 +1022,8 @@ The free float is still what is left after every holder known, stale ones includ
 
 `(Person)-[:HAS_ROLE]->(Entity)`.
 
-- **`role`**, **`since`**, **`until`**, **`source_id`**, **`source_url`**.
+- **`role`**, **`since`**, **`until`**, **`source_id`**, **`source_url`** — an end may
+  [lie ahead](#in-force-today).
 - **`source_date`** — the start when stated; an **undated** seat is dated by the scrape
   day — the source lists it as current then — so time travel shows it from that day
   rather than dimmed in every year.
@@ -1020,7 +1046,8 @@ The free float is still what is left after every holder known, stale ones includ
 - A second spell needs the first one ended.
 - An end a source states later (a Wikidata end time, an OpenCorporates resignation)
   closes the open seat, but never one that began after it — the same guard as SEC
-  departures.
+  departures. A seat whose end was only announced counts as the one held: a later Form 4
+  refreshes it and leaves the day.
 
 Why: two different days used to be two seats, so a Form 3 filed days after Wikidata's
 appointment day drew a second "Director" row (fixed 2026-10-25; the merges fold seats
@@ -1028,8 +1055,8 @@ the same way).
 
 #### A seat ends no later than its holder's death
 
-A person's death date (Wikidata P570) closes every open seat on that day
-(`until_reason = death`), except:
+A person's death date (Wikidata P570) closes every open seat on that day, one whose end was
+announced for later among them (`until_reason = death`), except:
 
 - a founder's (a founder is not a seat that ends);
 - a seat the source dates after the death (its error, left open and reported).
@@ -2353,7 +2380,7 @@ That is 241,040 ended records, 93 %.
 
 What the code does:
 
-- The importer, the daily delta and the register pointer (one reader, `_dissolved_on`)
+- The importer, the daily delta and the register pointer (one reader, `_end_of`)
   write the latest such day as `dissolved_on`, and ONLY for an INACTIVE record.
 - The chain's `heal-ends-at-dissolution` then closes what the company still held
   (`app.dissolution`).

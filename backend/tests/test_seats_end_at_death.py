@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app import claims, roles
+from app.db.edge_filters import not_ended
 
 
 class TestFounderIsNotASeat:
@@ -27,10 +28,10 @@ class _Db:
         if sql.startswith("UPDATE"):
             self.updates.append((sql, params))
             return [{"count": 1}]
+        if f"FROM (SELECT expand(outE('HAS_ROLE')) FROM Person WHERE id = :id) WHERE {not_ended()}" in sql:
+            return self.seats
         if "FROM Person" in sql:
             return [self.person] if self.person else []
-        if "FROM HAS_ROLE WHERE until IS NULL AND @out.id" in sql:
-            return self.seats
         return []
 
 

@@ -659,8 +659,8 @@ def _bulk_load_secondary_indexes() -> list[str]:
     Includes the FULL_TEXT `search_text` indexes: maintaining a Lucene index per
     insert across millions of rows is slow, and (as a corrupted load showed) leaves
     it incomplete — so drop it and REBUILD cleanly at the end instead."""
-    from app.db.schema import _FULLTEXT_INDEXES, _INDEXES
-    names = [f"{t}[{p}]" for (t, p, _k) in _INDEXES
+    from app.db.schema import _FULLTEXT_INDEXES, _INDEXES, index_name
+    names = [index_name(t, p) for (t, p, _k) in _INDEXES
              if t in ("Entity", "Person") and p != "id"]
     names += [f"{t}[{p}]" for (t, p) in _FULLTEXT_INDEXES if t in ("Entity", "Person")]
     return names
@@ -722,7 +722,7 @@ def _rebuild_indexes() -> dict:
     `ensure_indexes()` afterwards — cheap, they are no-ops or tiny.
     """
     from app.db.arcadedb import run_sql
-    from app.db.schema import _FULLTEXT_INDEXES, _INDEXES, _PROPERTY_TYPES, ensure_indexes
+    from app.db.schema import _FULLTEXT_INDEXES, _INDEXES, _PROPERTY_TYPES, ensure_indexes, index_name, index_sql
 
     dropped = set(_bulk_load_secondary_indexes())
     existing = _existing_index_names()
@@ -733,13 +733,12 @@ def _rebuild_indexes() -> dict:
         ptype = _PROPERTY_TYPES.get((vtype, prop), "STRING")
         run_sql(f"CREATE PROPERTY {vtype}.{prop} IF NOT EXISTS {ptype}",
                 timeout=INDEX_BUILD_TIMEOUT)
-        run_sql(f"CREATE INDEX IF NOT EXISTS ON {vtype} ({prop}) {kind}",
-                timeout=INDEX_BUILD_TIMEOUT)
+        run_sql(index_sql(vtype, prop, kind), timeout=INDEX_BUILD_TIMEOUT)
 
     log.info("bulk-load: rebuilding %d dropped indexes (each may take minutes)…",
              len(dropped))
     for vtype, prop, kind in _INDEXES:
-        name = f"{vtype}[{prop}]"
+        name = index_name(vtype, prop)
         if name not in dropped or name in existing:
             continue
         try:

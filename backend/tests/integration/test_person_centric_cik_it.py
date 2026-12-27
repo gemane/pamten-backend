@@ -69,7 +69,7 @@ def test_the_pass_alone_writes_the_holding_of_a_seat_added_after_the_scrape(grap
         return HOLDING
     assert runner_sec.seat_holders_without_holdings("tsla") == frozenset({"wd:Q58345040"})
     sec = {"status": "ok", "cik": "0001318605", "entity_id": "tsla", "company": "Tesla, Inc.", "seats_asked": []}
-    assert runner_sec.rerun_for_new_seats(sec) is True                         # a seat the SEC run never looked up
+    assert runner_sec.seat_rerun_target(sec) == "tsla"                         # a seat the SEC run never looked up
     with patch.object(sec_shares, "fetch_shares_outstanding_detail", return_value=None), \
          patch.object(sec_insiders, "fetch_departures", return_value=[]), \
          patch.object(sec_insiders, "fetch_insider_holding", side_effect=fake_holding), \
@@ -81,7 +81,7 @@ def test_the_pass_alone_writes_the_holding_of_a_seat_added_after_the_scrape(grap
     assert graph.run_sql("SELECT count(*) AS n FROM OWNS")[0]["n"] == 1
     [row] = graph.run_sql("SELECT id, sec_cik, wikidata_id FROM Person WHERE wikidata_id = 'Q58345040'")
     assert row["sec_cik"] == "0001242782" and row["id"] == "sec:0001242782"      # keyed by the CIK found
-    assert runner_sec.rerun_for_new_seats(sec) is False                          # nothing left to look up
+    assert runner_sec.seat_rerun_target(sec) is None                             # nothing left to look up
 
 
 def test_a_director_without_a_window_form_4_gains_holding_and_cik(graph):

@@ -36,6 +36,7 @@ import ijson
 
 from app.db.paging import iter_id_pages
 from app.db.arcadedb import run_command, run_sql
+from app.db.edge_filters import not_ended
 from app.claims import KIND_OWNS, record_claim
 from app.scraper.bulk_import import _BatchWriter, _now_iso, _ProgressBar, _ProgressStream
 from app.scraper.gleif_lei_cdf import (
@@ -138,7 +139,7 @@ def _existing_consolidation_edge(parent_id: str, child_id: str,
     rr_own = "r.direct_or_indirect IS NOT NULL AND r.structure_basis IS NULL"
     rows = run_command(
         "MATCH (a:Entity {id:$p})-[r:OWNS]->(b:Entity {id:$c}) "
-        f"WHERE {rr_own} AND r.until IS NULL " + fields,
+        f"WHERE {rr_own} AND {not_ended('r')} " + fields,
         {"p": parent_id, "c": child_id})
     if not rows:
         # An ENDED RR edge is reopened only for the same period — a record
@@ -386,7 +387,7 @@ def _close_owns(parent_lei: str, child_lei: str, marker: str, until: str,
     pid, cid = canonical_id(f"lei:{parent_lei}"), canonical_id(f"lei:{child_lei}")
     rows = run_command(
         "MATCH (a:Entity {id:$p})-[r:OWNS]->(b:Entity {id:$c}) "
-        "WHERE r.also_ultimate = true AND r.until IS NULL "
+        f"WHERE r.also_ultimate = true AND {not_ended('r')} "
         "RETURN r.ultimate_since AS ult LIMIT 1", {"p": pid, "c": cid})
     if rows:
         if marker == "indirect":
@@ -403,12 +404,12 @@ def _close_owns(parent_lei: str, child_lei: str, marker: str, until: str,
             # its own indirect edge from its own start.
             kept = run_command(
                 "MATCH (a:Entity {id:$p})-[r:OWNS]->(b:Entity {id:$c}) "
-                "WHERE r.also_ultimate = true AND r.until IS NULL "
+                f"WHERE r.also_ultimate = true AND {not_ended('r')} "
                 "RETURN r.source_id AS src, r.credibility_score AS cred, r.source_url AS url, "
                 "r.interest_types AS it LIMIT 1", {"p": pid, "c": cid})
             run_command(
                 "MATCH (a:Entity {id:$p})-[r:OWNS]->(b:Entity {id:$c}) "
-                "WHERE r.also_ultimate = true AND r.until IS NULL "
+                f"WHERE r.also_ultimate = true AND {not_ended('r')} "
                 "SET r.until = $until, r.until_reason = $reason, r.also_ultimate = null",
                 {"p": pid, "c": cid, "until": until, "reason": until_reason})
             k = kept[0] if kept else {}
@@ -425,10 +426,11 @@ def _close_owns(parent_lei: str, child_lei: str, marker: str, until: str,
 
     rows = run_command(
         "MATCH (a:Entity {id:$p})-[r:OWNS]->(b:Entity {id:$c}) "
-        "WHERE r.direct_or_indirect = $m AND r.structure_basis IS NULL AND r.until IS NULL "
+        f"WHERE r.direct_or_indirect = $m AND r.structure_basis IS NULL AND {not_ended('r')} "
         + ("AND (r.source_id = $src OR r.source_id IS NULL) " if source_id else "")
-        # only an OPEN edge: re-applying an overlapping catch-up window used to
-        # re-stamp the end of an edge already closed, pushing it later each time
+        # only an edge still in force (one with an end ahead, "until 2065", among
+        # them): re-applying an overlapping catch-up window used to re-stamp the
+        # end of an edge already closed, pushing it later each time
         + "SET r.until = $until, r.until_reason = $reason RETURN count(r) AS n",
         {"p": pid, "c": cid, "m": marker, "until": until, "src": source_id,
          "reason": until_reason})
@@ -800,11 +802,6 @@ def load_scope() -> str | None:
     if not (rows and rows[0].get("t")):
         return None
     return rows[0].get("scope") or "subset"
-
-
-def full_load_present() -> bool:
-    """True once a *full* LEI-CDF load has run (the delta update's precondition)."""
-    return load_scope() == "full"
 
 
 # ── gap-aware catch-up (pick a window that covers any missed runs) ────────────

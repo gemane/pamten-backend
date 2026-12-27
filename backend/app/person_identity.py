@@ -49,7 +49,8 @@ def namesakes(session, person: dict, guard) -> dict | None:
     """The other persons of this name and birth month: {"count", "entries":
     [{"id", "full_name", "birth_date", "companies"}]} — None when the person
     states no birth month (a name alone is shared by too many to list)."""
-    from app.person_dedup import _PERSON_RETURN, _person_row
+    from app.db.arcadedb import run_sql
+    from app.person_dedup import ALIAS_PERSON_SELECT, _PERSON_RETURN, _person_row
     from app.person_names import _birth_parts, _name_key, _name_lookup_variants, births_compare
     birth = person.get("birth_date")
     if len(_birth_parts(birth)) < 2:
@@ -59,9 +60,9 @@ def namesakes(session, person: dict, guard) -> dict | None:
     names |= {v for n in list(names) for v in _name_lookup_variants(n)}
     found: dict[str, dict] = {}
     for name in names:
-        for clause in ("p.full_name = $n", "$n IN p.aliases"):
-            for r in session.run(f"MATCH (p:Person) WHERE {clause} {_PERSON_RETURN} LIMIT {MAX_CANDIDATES}", n=name):
-                found.setdefault(r.get("id"), _person_row(r))
+        for r in [*session.run(f"MATCH (p:Person) WHERE p.full_name = $n {_PERSON_RETURN} LIMIT {MAX_CANDIDATES}", n=name),
+                  *(run_sql(f"{ALIAS_PERSON_SELECT} LIMIT {MAX_CANDIDATES}", {"n": name}) or [])]:
+            found.setdefault(r.get("id"), _person_row(r))
     same = [p for pid, p in found.items()
             if pid != person.get("id") and not guard.node(pid)
             and keys & {k for name in [p["full_name"], *p["aliases"]] if (k := _name_key(name))}

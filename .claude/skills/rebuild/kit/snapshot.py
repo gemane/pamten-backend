@@ -122,9 +122,12 @@ def take(q, cy) -> dict:
     # longer names keeps its line, ended (`until`, findings item 339), and goes
     # into a fifth field, [name, until] — older snapshots carry four.
     lines = collections.defaultdict(list)
+    parties = collections.defaultdict(set)
     for r in cy("MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup) "
-                "RETURN g.id AS id, coalesce(m.name, m.full_name) AS member, r.until AS until"):
+                "RETURN g.id AS id, m.id AS node, coalesce(m.name, m.full_name) AS member, r.until AS until"):
         lines[r["id"]].append((r.get("member"), r.get("until")))
+        if not r.get("until"):
+            parties[r["id"]].add(r.get("node"))
     snap["voting_groups"] = sorted(([r["id"], r.get("name"), r.get("nn"),
                                      sorted(m for m, u in lines[r["id"]] if m and not u),
                                      sorted([m, str(u)[:10]] for m, u in lines[r["id"]] if m and u)]
@@ -173,7 +176,7 @@ def take(q, cy) -> dict:
     snap["over_100"] = over_100(live)
     # … and in the reading of the votes, which nobody looked at: Bio-Rad's 115 %, TKO's 133 %
     # and Symbotic's 126 % were found by hand (findings item 378)
-    snap["over_100_votes"] = over_100(live, "voting")
+    snap["over_100_votes"] = over_100(live, "voting", parties)
     # the holders an issuer's table counts in another's row: [owner, issuer, the other
     # owner, extent, basis] — set by the table pass from the footnote answers in the bucket
     snap["counted_in"] = sorted([r["a"], r["b"], r["ci"], r.get("cx"), r.get("cb")] for r in live if r.get("ci"))
@@ -203,7 +206,7 @@ def timings(path: str | None = None) -> list:
     return out
 
 
-def over_100(rows: list, view: str = "ownership") -> list:
+def over_100(rows: list, view: str = "ownership", parties: dict | None = None) -> list:
     """[issuer id, name, disclosed %, [[owner id, name, %, filing type, stale]…]]
     for every company the panel flags `exceeds_100`: the app's own summary over
     the owners the profile lists — self-loops dropped, one row per owner (its
@@ -213,7 +216,8 @@ def over_100(rows: list, view: str = "ownership") -> list:
     item 176): a holding with a share of the whole company counts with that,
     not with its filed percentage of one class — until 2026-12-03 the filed
     ones were added, and four companies stood here for that alone.
-    ``view`` "voting": as its VOTING POWER reading does (findings item 378)."""
+    ``view`` "voting": as its VOTING POWER reading does (findings item 378),
+    ``parties`` the node ids of each filing group's members (item 399)."""
     from app import stake_views
     from app.ownership_summary import _looked_through, _ownership_summary
     from app.stake_views import controls
@@ -248,7 +252,7 @@ def over_100(rows: list, view: str = "ownership") -> list:
                                  "count_contradicts_percent": o.get("ccp")}}
                for o in listed]
         classes = {"share_classes": next(iter(owners.values())).get("sc")} if view == stake_views.VOTING else None
-        rel = stake_views.as_read(rel, view, stake_views.is_multi_class(classes, [r["relationship"] for r in rel]))
+        rel = stake_views.as_read(rel, view, stake_views.is_multi_class(classes, [r["relationship"] for r in rel]), parties)
         listed = [{**o, "p": r["relationship"]["stake_percent"]} for o, r in zip(listed, rel)]
         among = {k: v & set(owners) for k, v in controlled.items() if k in owners}
         summary = _ownership_summary(rel, among)

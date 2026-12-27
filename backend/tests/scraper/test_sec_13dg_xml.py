@@ -3,6 +3,7 @@ persons, the shares held and voted, group members.
 
 Part of test_sec_edgar.py until 2026-11-25, when sec_edgar.py was split into modules."""
 
+import httpx
 import pytest
 
 from tests.scraper.sec_statement_fakes import _fixture, _serve
@@ -377,11 +378,16 @@ class TestGroupMembersFromSgml:
             got = sec_13dg_xml._sgml_group_members("1", "0000000000-00-000000")
         assert [g["name"] for g in got] == ["A CORP"]
 
-    def test_a_missing_header_is_not_fatal(self):
+    @pytest.mark.parametrize("answer, members", [(404, []), (503, None), (None, None)])
+    def test_a_missing_header_lists_nobody_and_a_lost_one_says_nothing(self, answer, members):
+        # findings item 401: taken for a header without members, a lost request ended the holding of a group
         from unittest.mock import patch
         from app.scraper import sec_13dg_xml, sec_client
-        with patch.object(sec_client, "_get_text", side_effect=Exception("404")):
-            assert sec_13dg_xml._sgml_group_members("1", "0000000000-00-000000") == []
+        url = httpx.Request("GET", "https://www.sec.gov/x")
+        error = (httpx.HTTPStatusError("no", request=url, response=httpx.Response(answer, request=url)) if answer
+                 else httpx.ReadTimeout("slow"))
+        with patch.object(sec_client, "_get_text", side_effect=error):
+            assert sec_13dg_xml._sgml_group_members("1", "0000000000-00-000000") == members
 
 
 class TestShareCountsAreKept:

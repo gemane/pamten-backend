@@ -33,7 +33,6 @@ BIRTH_DATE = "same birth date"
 BIRTH_MONTH = "same birth month"
 SHARED_COMPANY = "share a company"
 VARIANT_COMPANY = "shared company"                   # "same surname + shared company (name variant)"
-RARE_NAME = "a rare name"
 FILING = "a filing names the person with both companies"
 
 #: the second facts that stand beside a birth month

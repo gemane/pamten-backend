@@ -80,14 +80,14 @@ def test_wipe_source_by_id_prefix_is_degree_aware(it_db):
 
 
 def test_wipe_gleif_resets_import_checkpoint(it_db):
-    from app.scraper.gleif_incremental import full_load_present, mark_full_load_done, write_last_publish
+    from app.scraper.gleif_incremental import load_scope, mark_full_load_done, write_last_publish
     from app.scraper.maintenance import wipe_source
 
     _src(it_db, "gleif-src", "GLEIF")
     mark_full_load_done()
     write_last_publish("2026-07-30 00:00:00")
-    assert full_load_present() is True
+    assert load_scope() == "full"
 
     res = wipe_source("GLEIF")
     assert res.get("reset_import_state") is True
-    assert full_load_present() is False              # cron will now refuse until re-baselined
+    assert load_scope() is None                     # cron will now refuse until re-baselined

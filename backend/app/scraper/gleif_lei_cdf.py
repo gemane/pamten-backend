@@ -295,13 +295,30 @@ def _completed_event_days(entity: dict, kinds: frozenset[str] | set[str]) -> lis
 
 
 def _end_of(entity: dict) -> tuple[str | None, str | None]:
-    """(day, kind) of the entity's end — `_dissolved_on` for the day; the kind
-    is how it ended (item 85c): `merged` when a COMPLETED MERGERS_AND_ACQUISITIONS
-    or ABSORPTION event is among the record's end events — the DISSOLUTION
-    that follows a merger (619 records carry both) is the absorbed shell's
-    strike-off, the story is the merger and the successor GLEIF names —,
-    `split` for a BREAKUP, else `dissolved`. None when the record states no
-    end event (a date from `EntityExpirationDate` alone says nothing of how)."""
+    """(day, kind) of the entity's end.
+
+    The day (`dissolved_on`, app.dissolution closes what it still holds):
+    `EntityExpirationDate` when the record states one — it never does (0 of
+    the 258,385 INACTIVE records of the 2026-11-08 golden copy) — else the
+    latest COMPLETED end event of the record (`END_EVENT_TYPES`: 241,040 of
+    those records date their end that way), and ONLY while the register's own
+    word is INACTIVE. The surviving party of a merger carries the same
+    COMPLETED MERGERS_AND_ACQUISITIONS event as the one that ceased (Penguin
+    Random House LLC and Random House LLC, 2014-10-12; 3,922 ACTIVE records
+    hold one), and 953 ACTIVE records carry a completed DISSOLUTION their
+    status contradicts: for an ACTIVE entity an end event is not its end. The
+    latest event, because an entity can be acquired and live on until a later
+    merger ends it (Robert Bosch Finance Nederland B.V.: 2016, then 2025).
+    Until 2026-11-09 only the empty field was read, and dev's 37 ended GLEIF
+    entities had no date (findings item 85a).
+
+    The kind is how it ended (item 85c): `merged` when a COMPLETED
+    MERGERS_AND_ACQUISITIONS or ABSORPTION event is among the record's end
+    events — the DISSOLUTION that follows a merger (619 records carry both) is
+    the absorbed shell's strike-off, the story is the merger and the successor
+    GLEIF names —, `split` for a BREAKUP, else `dissolved`. None when the
+    record states no end event (a date from `EntityExpirationDate` alone says
+    nothing of how)."""
     d = _v(entity.get("EntityExpirationDate"))
     stated = d[:10] if d and len(d) >= 10 and d[4] == "-" and d[7] == "-" else None
     if _v(entity.get("EntityStatus")) != "INACTIVE":
@@ -313,24 +330,6 @@ def _end_of(entity: dict) -> tuple[str | None, str | None]:
     kind = (END_KIND_MERGED if types & {"MERGERS_AND_ACQUISITIONS", "ABSORPTION"}
             else END_KIND_SPLIT if "BREAKUP" in types else END_KIND_DISSOLVED)
     return stated or max(d for d, _t in events), kind
-
-
-def _dissolved_on(entity: dict) -> str | None:
-    """The day the entity ceased (`dissolved_on`, app.dissolution closes what
-    it still holds): `EntityExpirationDate` when the record states one — it
-    never does (0 of the 258,385 INACTIVE records of the 2026-11-08 golden
-    copy) — else the latest COMPLETED end event of the record (`END_EVENT_TYPES`:
-    241,040 of those records date their end that way), and ONLY while the
-    register's own word is INACTIVE. The surviving party of a merger carries
-    the same COMPLETED MERGERS_AND_ACQUISITIONS event as the one that ceased
-    (Penguin Random House LLC and Random House LLC, 2014-10-12; 3,922 ACTIVE
-    records hold one), and 953 ACTIVE records carry a completed DISSOLUTION
-    their status contradicts: for an ACTIVE entity an end event is not its end.
-    The latest event, because an entity can be acquired and live on until a
-    later merger ends it (Robert Bosch Finance Nederland B.V.: 2016, then
-    2025). Until 2026-11-09 only the empty field was read, and dev's 37 ended
-    GLEIF entities had no date (findings item 85a)."""
-    return _end_of(entity)[0]
 
 
 PREVIOUS_LEGAL_NAME = "PREVIOUS_LEGAL_NAME"

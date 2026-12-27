@@ -299,6 +299,16 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   them), and seven the reading had wrong before (findings item 398): Dick's and Mobileye (a second class the app does not
   know), Franklin BSP Realty (a preferred series), Wolfspeed and Immunic (shares still to be issued), Avere and Fulcrum
   (statements from before and after a financing).
+- **A family's votes once, and its names** (findings item 399, since the rebuild after 2026-12-26b): the check of the
+  votes knows a group's parties by their nodes too (`MEMBER_OF` in force), as the app does. América Móvil, at 102.56 % in
+  that rebuild, must NOT be on the list "over 100 % of the votes" (100.5, within the tolerance). Whichever entry a merge
+  kept, the persons stand as "Patrick Slim Domit", "Carlos Slim Domit", "Paul S. Levy" (Builders FirstSource) and
+  "Noubar B. Afeyan" (Foghorn, Seres), their other spellings among the aliases.
+- **Places in a filer's spelling** (findings item 410, since the rebuild after 2026-12-26b): 24 subsidiaries without a
+  country get one ("U.K." at Infosys and Dick's, "Victoria" at Verra Mobility, "Saipan, NMI" at LVMH …), and three are
+  companies of their own that stood on a namesake abroad: BASE life science Ltd. (GB, on the Swiss AG), General Alumina
+  Jamaica Limited (LC, on the US Inc.) and LVMH's DFS Group Limited in Bermuda (on the US one). Infosys' "Infy
+  Consulting Company Ltd" is lei:254900CW31RVXO73W158 every time, so the count of EX-8.1 no longer swings by one.
 - **What a 13D group holds together** (findings item 376, since the rebuild after 2026-12-25b): a group's
   `bloc_percent` is the total its statement states, else its largest party's row, no longer the row of who files.
   Expected: 48 of the 249 groups of 2026-12-25 higher by half a point or more, none lower by more than a newer share

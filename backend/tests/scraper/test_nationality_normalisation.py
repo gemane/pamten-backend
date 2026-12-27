@@ -29,6 +29,13 @@ class TestRecognisedValues:
     def test_case_whitespace_and_a_trailing_dot_do_not_matter(self, raw):
         assert nationality_to_iso2(raw) == "GB"
 
+    @pytest.mark.parametrize("raw,code", [
+        ("U.K.", "GB"), ("U.K", "GB"), ("U. K.", "GB"), ("British,", "GB"), ("Saudi Arabian,", "SA"), ("U.S.A.", "US")])
+    def test_the_dots_of_an_abbreviation_and_a_closing_comma_do_not_matter(self, raw, code):
+        # "u.k." stood in the table and was never found: its last dot was taken
+        # off first. "British," is 608 of 2.8 million UK entries (findings item 410)
+        assert nationality_to_iso2(raw) == code
+
     def test_a_country_name_is_accepted_too(self):
         # PSC filers do type "Ireland" where the form wants "Irish".
         assert nationality_to_iso2("Ireland") == "IE"

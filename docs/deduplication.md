@@ -594,10 +594,11 @@ graph holds millions (e.g. after a UK PSC import).
   created/updated (tracked via a context-local collector in the scraper).
 - The scan is then restricted to those seeds plus existing persons sharing an exact
   full-name / alias / `wikidata_id`.
-- Those are index-backed equality lookups. ArcadeDB does **not** use an index for an
-  `IN` over a parameter list, so candidates are probed per value; `$name IN p.aliases`
-  is the other direction, one value against a stored list, served by the element-wise
-  index on `Person.aliases`.
+- Each is one lookup per value, from an index. The aliases are a stored list, and "who
+  bears this name among them" is answered by an index over the list's elements, which only
+  SQL's `aliases CONTAINS :name` uses. Until 2026-12-27 the index was one over the whole
+  list and the question was asked in Cypher (`$name IN p.aliases`): both read every
+  person, about 74 times per company scraped (findings item 413).
 - The dismissed-pairs (`NOT_DUPLICATE`) lookup is short-circuited by a SQL count so it
   never full-scans persons when there are none.
 
@@ -664,18 +665,27 @@ Page / Page Lawrence" survived every scrape while the *full* scan found them ins
    one — it is the same date.
 3. **Alias.** The dup's `full_name` and aliases become aliases of the kept person, so it
    stays findable (and feeds Signal 1 on the next scan).
-4. **Migrate claims.** `claim_key` hashes (kind|from|to|source, and for a role the
+4. **Name.** The kept person's own. Of two entries the SEC's filings wrote, merged without
+   anybody's choice (the automatic merge, `prove-persons`), the better grounded name stands,
+   whichever entry is kept (`app/best_name.py`, findings item 399): "Patrick Slim Domit", as
+   the family's Schedule 13D types it, not "Domit Patrick Slim", EDGAR's record turned on a
+   guess. Merged by hand, the name is that of the entry somebody chose; a Wikidata item's
+   label and another register's name stay as they are.
+5. **Migrate claims.** `claim_key` hashes (kind|from|to|source, and for a role the
    canonical role), so claims do **not** follow the edges by themselves;
    `migrate_claims` re-keys them onto the survivor. Left out, they point at a deleted
    node and the survivor's Sources panel loses that evidence (six were stranded the
    first time the fixed auto-dedup ran on dev).
-5. **Log + delete.** Write a `MergeLog` row and a `MergedId` forwarding row, re-point
+6. **Log + delete.** Write a `MergeLog` row and a `MergedId` forwarding row, re-point
    every stored reference to the dup's id (flags, suppressions, pins, scrape runs —
    `merged_ids.REFERENCE_COLUMNS`, done by the forwarding-row write so no merge path can
    skip it), then `DETACH DELETE` the dup.
 
-**Which node is kept** (`suggested_keep_id`): prefer a Wikidata node, then the
-most-connected, then the shortest name.
+**Which node is kept** (`suggested_keep_id`, the first of the group's list;
+`person_dedup._stays_first`): a Wikidata node, then the most connected, then the better
+grounded name (`name_basis`), then the shortest. Last come the name's letters and the id,
+which are no judgements: without them two entries alike in everything else were told apart by
+the order the database lists its rows in (findings item 399).
 
 ### ArcadeDB gotcha (important)
 
@@ -1886,6 +1896,11 @@ and no second node exists.
     such pair in every rebuild.
 - **Every node of the name is weighed** (`_candidates_by_name`), not the first, so the
   LLC is refused and the Inc. taken. A node without an LEI keeps the `_name_key` test.
+- **They are weighed in one order** (`_nearness`, findings item 410): the exact name before the name key, the
+  country a row states before an unknown one, and among several nodes of one key the one with the row's
+  legal form, then one a register knows, then by name, country and id. Until then the database's own order
+  decided: "Infy Consulting Company Ltd" was INFY CONSULTING COMPANY LIMITED after one rebuild and Infy
+  Consulting B.V. after another.
 - **The candidates include, through the full-text index**, the nodes whose register
   other name is the written name with its legal form kept and the nodes whose own name
   is it in another word order (`_namesakes_by_other_name`, findings item 62). So the SEC

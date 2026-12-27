@@ -53,9 +53,6 @@ _BUNDLE = Path(__file__).parent / "scraper" / "data" / "industry_nace.json"
 #: NACE through a lossy crosswalk.
 SCHEME_PRECEDENCE = ("uk-sic", "us-sic")
 
-#: The languages the bundle carries labels in (Eurostat publishes EN/FR/DE).
-LABEL_LANGS = ("en", "de")
-
 
 @lru_cache(maxsize=1)
 def bundle() -> dict:

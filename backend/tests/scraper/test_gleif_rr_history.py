@@ -143,8 +143,9 @@ class TestPlan:
         assert claim is False
         assert plan["fill"] == [] and plan["skipped"]["stated_start"] == 1
 
-    def test_an_open_period_fills_only_an_undated_current_edge(self):
-        edges = {("lei:P", "gb-coh:1"): [{"rid": "#1:1", "since": None, "until": None}]}
+    @pytest.mark.parametrize("until", [None, "2999-05-21"])      # no end, or one still ahead (item 415)
+    def test_an_open_period_fills_only_an_undated_current_edge(self, until):
+        edges = {("lei:P", "gb-coh:1"): [{"rid": "#1:1", "since": None, "until": until}]}
         plan = h.plan_history([_p(until=None, last="2026-10-05")], IDS, edges)
         assert plan["fill"] == [("#1:1", "2018-02-09")] and plan["create"] == []
 
@@ -153,8 +154,16 @@ class TestPlan:
         assert plan["create"] == [] and plan["fill"] == []
         assert plan["skipped"]["open_without_edge"] == 1
 
-    def test_the_last_period_ended_but_current_in_the_graph_is_left_to_the_delta(self):
-        edges = {("lei:P", "gb-coh:1"): [{"rid": "#1:1", "since": None, "until": None}]}
+    @pytest.mark.parametrize("until", [None, "2999-05-21"])
+    def test_an_earlier_period_beside_a_current_edge_is_written(self, until):
+        edges = {("lei:P", "gb-coh:1"): [{"rid": "#1:1", "since": None, "until": until}]}
+        periods = [_p(), _p(first="2021-02-01", last="2026-10-05", until=None, since="2021-01-01")]
+        ((_, _, props, claim),) = h.plan_history(periods, IDS, edges)["create"]
+        assert props["until"] == "2020-06-01" and claim is False
+
+    @pytest.mark.parametrize("until", [None, "2999-05-21"])
+    def test_the_last_period_ended_but_current_in_the_graph_is_left_to_the_delta(self, until):
+        edges = {("lei:P", "gb-coh:1"): [{"rid": "#1:1", "since": None, "until": until}]}
         plan = h.plan_history([_p()], IDS, edges)
         assert plan["create"] == [] and plan["skipped"]["current_in_graph"] == 1
 

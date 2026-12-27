@@ -14,7 +14,8 @@ incorporation but never after its end.
 **Nothing of a dissolved company stays open** — the mirror of "a seat ends
 no later than its holder's death" (app.roles): on the dissolution date its
 open holdings (what it owns), the holdings in it (its shares cease to exist)
-and its seats close with `until_reason = dissolution` — `merged` or `split`
+and its seats, one whose end was only announced among them
+(`edge_filters.not_ended`), close with `until_reason = dissolution` — `merged` or `split`
 when the source said how it ended (`Entity.end_kind`, GLEIF's end event type,
 findings item 85c: a company merged into its successor is told apart from one
 wound up) —, except a founder's
@@ -30,6 +31,8 @@ cannot know which source did, cites none.
 """
 import logging
 
+from app.db.anchors import edges_sql
+from app.db.edge_filters import not_ended
 from app.roles import WIKIDATA_ITEM, is_founder_role
 
 log = logging.getLogger(__name__)
@@ -44,7 +47,23 @@ END_REASON = {"merged": MERGED, "split": SPLIT}
 
 #: (edge type, the side the dissolved company is on): its holdings, the
 #: holdings in it, its seats — everything open that it is a party to
-_OPEN_EDGES = (("OWNS", "@out"), ("OWNS", "@in"), ("HAS_ROLE", "@in"))
+_OPEN_EDGES = (("OWNS", "out"), ("OWNS", "in"), ("HAS_ROLE", "in"))
+
+
+def _what_ends(entity_id: str, day: str):
+    """The company's edges still in force, each with what the rule does to it:
+    "closed", or left as "founders_kept" / "after_dissolution". An end that was
+    announced for a day before the company's own stays (findings item 415)."""
+    from app.db.arcadedb import run_sql
+    for edge, side in _OPEN_EDGES:
+        for e in run_sql(f"SELECT @rid AS rid, role, since, until FROM {edges_sql(edge, side)} "
+                         f"WHERE {not_ended()}", {"id": entity_id}) or []:
+            if edge == "HAS_ROLE" and is_founder_role(e.get("role")):
+                yield e, "founders_kept"
+            elif e.get("since") and str(e["since"]) > day:
+                yield e, "after_dissolution"
+            elif not e.get("until") or str(e["until"]) > day:
+                yield e, "closed"
 
 
 def end_at_dissolution(entity_id: str, source_url: str | None = None) -> dict:
@@ -63,24 +82,13 @@ def end_at_dissolution(entity_id: str, source_url: str | None = None) -> dict:
             return out
         why = END_REASON.get(rows[0].get("end_kind") or "", DISSOLUTION)
         cite = source_url or (WIKIDATA_ITEM.format(qid=rows[0]["wikidata_id"]) if rows[0].get("wikidata_id") else None)
-        for edge, side in _OPEN_EDGES:
-            open_edges = run_sql(
-                f"SELECT @rid AS rid, role, since FROM {edge} WHERE until IS NULL AND {side}.id = :id",
-                {"id": entity_id})
-            for e in open_edges or []:
-                if edge == "HAS_ROLE" and is_founder_role(e.get("role")):
-                    out["founders_kept"] += 1
-                    continue
-                if e.get("since") and str(e["since"]) > str(day):
-                    out["after_dissolution"] += 1
-                    continue
-                sets = "until = :d, until_reason = :why"
-                params = {"d": day, "why": why}
-                if cite:
-                    sets += ", until_source_url = :u"
-                    params["u"] = cite
+        sets, params = "until = :d, until_reason = :why", {"d": day, "why": why}
+        if cite:
+            sets, params = sets + ", until_source_url = :u", {**params, "u": cite}
+        for e, what in _what_ends(entity_id, str(day)):
+            if what == "closed":
                 run_sql(f"UPDATE {e['rid']} SET {sets}", params)
-                out["closed"] += 1
+            out[what] += 1
     except Exception as exc:  # noqa: BLE001
         log.warning("could not apply the dissolution rule to %s: %s", entity_id, exc)
     return out
@@ -102,15 +110,8 @@ def heal_ends_at_dissolution(apply: bool = False) -> dict:
             res = end_at_dissolution(cid)
         else:
             res = {"closed": 0, "founders_kept": 0, "after_dissolution": 0}
-            for edge, side in _OPEN_EDGES:
-                for e in run_sql(f"SELECT role, since FROM {edge} WHERE until IS NULL AND {side}.id = :id",
-                                 {"id": cid}) or []:
-                    if edge == "HAS_ROLE" and is_founder_role(e.get("role")):
-                        res["founders_kept"] += 1
-                    elif e.get("since") and str(e["since"]) > day:
-                        res["after_dissolution"] += 1
-                    else:
-                        res["closed"] += 1
+            for _edge, what in _what_ends(cid, day):
+                res[what] += 1
         if res["closed"] or res["after_dissolution"] or res["founders_kept"]:
             out["companies"] += 1
             out["lines"].append(f"{c.get('name')} († {day}): {res['closed']} closed, "

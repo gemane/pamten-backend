@@ -10,6 +10,7 @@ from app import former_names
 from app.config import settings
 from app.database import db
 from app.db.arcadedb import run_sql
+from app.db.edge_filters import not_ended
 from app.scraper.mapper import legal_form_of, legal_name_key, normalize_entity_name, states_legal_form
 from app.searchable import asked_for, fold, write_out
 from app.stake_views import _CONTROL_TYPES, _SUBSIDIARY_FILINGS
@@ -193,6 +194,18 @@ def _register_before_twin(nodes: list[dict]) -> list[dict]:
     return out
 
 
+#: The fallback that looks for a part of a name reads every company: 0.5 s on a
+#: graph of 262,000 of them, half a minute on the full registers' 14 million —
+#: for anybody who mistypes a name. Beyond this many it is left out, whatever
+#: SEARCH_SUBSTRING_FALLBACK says (findings item 413).
+_SCAN_MAX_COMPANIES = 250_000
+
+
+def _small_enough_to_scan() -> bool:
+    """The number of companies comes from the type's own count, no row is read."""
+    return run_sql("SELECT count(*) AS n FROM Entity")[0]["n"] <= _SCAN_MAX_COMPANIES
+
+
 def _entity_candidate_rows(q_lower: str, nn: str | None, country: str | None) -> list[dict]:
     """The Entity candidate set for a query, in candidate order (exact-name, then
     notable/wikidata-tagged, then FULL_TEXT relevance) — cleaned rows, not yet ranked or
@@ -200,8 +213,9 @@ def _entity_candidate_rows(q_lower: str, nn: str | None, country: str | None) ->
     ranking has a single source of truth. `_rank` orders whatever this returns."""
     words = asked_for(q_lower)
     if country:
-        exact_sql = ("SELECT FROM Entity WHERE name_normalized = :nn "
-                     "AND country = :country LIMIT 10")
+        # the name first and the country of what it finds: with both in one WHERE
+        # the planner may take the country's index (findings item 413)
+        exact_sql = "SELECT FROM (SELECT FROM Entity WHERE name_normalized = :nn) WHERE country = :country LIMIT 10"
         exact_params: dict = {"nn": nn, "country": country}
         notable_sql = ("SELECT FROM Entity WHERE search_text CONTAINSTEXT :q "
                        "AND wikidata_id IS NOT NULL AND country = :country LIMIT 15")
@@ -228,9 +242,9 @@ def _entity_candidate_rows(q_lower: str, nn: str | None, country: str | None) ->
     # perfectly (an interrupted bulk-load can leave the Lucene index incomplete —
     # see db/schema.py `rebuild_fulltext_indexes(hard=True)`), which silently hides
     # companies that ARE in the DB. This un-indexed scan is the slow path the
-    # FULL_TEXT index normally avoids, so it only runs when nothing was found; cap
-    # it with LIMIT and gate it behind SEARCH_SUBSTRING_FALLBACK for very large DBs.
-    if not rows and settings.SEARCH_SUBSTRING_FALLBACK and q_lower:
+    # FULL_TEXT index normally avoids, so it only runs when nothing was found, and
+    # only on a graph small enough to read (`_SCAN_MAX_COMPANIES`).
+    if not rows and settings.SEARCH_SUBSTRING_FALLBACK and q_lower and _small_enough_to_scan():
         # NB: the param must not be named `like` — ArcadeDB's parser reads `:like` as the
         # LIKE keyword and rejects the statement.
         pat = f"%{q_lower}%"
@@ -254,7 +268,7 @@ def _owned_among(ids: list[str]) -> dict[str, set[str]]:
     with db.get_session() as session:
         for r in session.run(
                 "MATCH (a:Entity)-[r:OWNS]->(b:Entity) WHERE a.id IN $ids AND b.id IN $ids "
-                "AND r.until IS NULL RETURN a.id AS a, b.id AS b, r.source_id AS src, "
+                f"AND {not_ended('r')} RETURN a.id AS a, b.id AS b, r.source_id AS src, "
                 "r.filing_type AS ft, r.ownership_type AS ot", ids=ids):
             a, b = r.get("a"), r.get("b")
             if not a or not b or a == b:

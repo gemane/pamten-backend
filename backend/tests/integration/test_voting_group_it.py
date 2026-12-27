@@ -777,12 +777,12 @@ class TestTheWholeScrapeWritesTheGroup:
         from app.routers.search import get_full_profile
         self._scrape(graph, self.ALICE)
         self._scrape(graph, self.NORMAN)
-        self._scrape(graph, {**self.NORMAN, "file_date": "2027-02-01", "continues": ["2026-12-16"], "group_members": [
+        self._scrape(graph, {**self.NORMAN, "file_date": "2026-12-22", "continues": ["2026-12-16"], "group_members": [
             {"name": "Norman D. Schwartz Family Trust", "cik": None, "source": "xml", "type_code": "OO"}]})
         [g] = graph.run_command("MATCH (g:VotingGroup) RETURN g.id AS id")
         former = get_full_profile(g["id"], limit=50, as_of=None)["former_members"]
         assert [(r["party"].get("name") or r["party"].get("full_name"), r["membership"]["until"]) for r in former] == [
-            ("Alice N. Schwartz Revocable Trust", "2027-02-01"), ("Alice N. Schwartz", "2026-12-16")]
+            ("Alice N. Schwartz Revocable Trust", "2026-12-22"), ("Alice N. Schwartz", "2026-12-16")]
 
     def test_a_former_members_own_page_no_longer_lists_the_group(self, graph):
         from app.routers.search import get_full_profile, get_person_profile
@@ -792,12 +792,12 @@ class TestTheWholeScrapeWritesTheGroup:
         assert get_person_profile(ids["0001248076"])["voting_groups"] == []
         assert len(get_person_profile(ids["0000940805"])["voting_groups"]) == 1
         # a company's page follows the date asked for
-        later = {**self.NORMAN, "file_date": "2027-02-01", "continues": ["2026-12-16"], "group_members": [
+        later = {**self.NORMAN, "file_date": "2026-12-22", "continues": ["2026-12-16"], "group_members": [
             {"name": "Norman D. Schwartz Family Trust", "cik": None, "source": "xml", "type_code": "OO"}]}
         self._scrape(graph, later)
         [trust] = graph.run_command("MATCH (e:Entity {name: 'Alice N. Schwartz Revocable Trust'}) RETURN e.id AS id")
         assert get_full_profile(trust["id"], limit=50, as_of=None)["voting_groups"] == []
-        assert len(get_full_profile(trust["id"], limit=50, as_of="2026-12-31")["voting_groups"]) == 1
+        assert len(get_full_profile(trust["id"], limit=50, as_of="2026-12-21")["voting_groups"]) == 1
 
     # ── a group whose newer statement reported no position (item 307) ──
 
@@ -1233,3 +1233,52 @@ class TestARosterThatShrinks:
         assert len(members) == 3 and "Jorge Paulo Lemann" not in members
         # the line is ended on the newer filing's day, not removed (findings item 339)
         assert lines["Jorge Paulo Lemann"] == "2026-08-01"
+
+
+class TestAPartyIsNotAddedBesideItsGroup:
+    """findings item 399: América Móvil's votes made 102.56 %. The family's
+    Schedule 13D types "Patrick Slim Domit", the entry behind that party stood
+    as "Domit Patrick Slim" after a merge, and the sum knew a group's parties
+    by their names on its cover alone: his own holding, with the family's
+    51 % on it, was added to the group's."""
+
+    @pytest.fixture
+    def amx(self, graph):
+        from app.scraper.sec_writer import _upsert_group_membership, _upsert_owns_sec, _upsert_voting_group
+        graph.run_command("CREATE (:Entity {id: 'amx', name: 'AMERICA MOVIL', type: 'company'})")
+        gid = _upsert_voting_group("amx", "AMERICA MOVIL", _roster(("Carlos Slim Helu", None), ("Patrick Slim Domit", None)), "sec")
+        _upsert_owns_sec(gid, "amx", "sec", "unknown", "2026-12-01", None, owner_label="VotingGroup", bloc_percent=51.0)
+        for pid, name, stake, bloc in (("carlos", "Carlos Slim", None, None),               # Wikidata's label
+                                       ("patrick", "Domit Patrick Slim", None, 50.9), ("hajj", "Daniel Hajj", 41.4, None)):
+            graph.run_command("CREATE (:Person {id: $id, full_name: $n})", {"id": pid, "n": name})
+            if stake or bloc:
+                _upsert_owns_sec(pid, "amx", "sec", "unknown", "2026-10-01", stake, owner_label="Person", bloc_percent=bloc)
+        for pid in ("carlos", "patrick"):
+            _upsert_group_membership(pid, gid, "Person", "sec", "2026-12-01")
+        return gid
+
+    @staticmethod
+    def _votes(as_of=None):
+        from app.routers.search import get_full_profile
+        return get_full_profile("amx", limit=50, as_of=as_of)["ownership"]["views"]["voting"]
+
+    def test_whatever_name_the_party_stands_under(self, graph, amx):
+        votes = self._votes()
+        assert (votes["disclosed_pct"], votes["exceeds_100"], votes["unknown_owners"]) == (92.4, False, 0)
+        assert votes["counted_in"] == [{"owner": "patrick", "in": amx}]
+
+    def test_who_has_left_the_group_is_no_party_of_it_and_was_one_before(self, graph, amx):
+        graph.run_command("MATCH (:Person {id: 'patrick'})-[r:MEMBER_OF]->(:VotingGroup) SET r.until = '2026-12-10'")
+        graph.run_command("MATCH ()-[r:OWNS]->(:Entity {id: 'amx'}) SET r.since = '2020-01-01'")
+        assert self._votes()["counted_in"] == []
+        assert self._votes("2026-12-05")["counted_in"] == [{"owner": "patrick", "in": amx}]
+        # an end that lies ahead has not come (findings item 415)
+        graph.run_command("MATCH (:Person {id: 'patrick'})-[r:MEMBER_OF]->(:VotingGroup) SET r.until = '2999-01-01'")
+        assert self._votes()["counted_in"] == [{"owner": "patrick", "in": amx}]
+
+    def test_the_parties_are_read_for_the_groups_among_the_owners(self, graph, amx):
+        from app.database import db
+        from app.ownership_summary import parties_of
+        with db.get_session() as session:
+            assert parties_of(session, [amx, "no-such-group"]) == {amx: {"carlos", "patrick"}, "no-such-group": set()}
+            assert parties_of(session, []) == {}

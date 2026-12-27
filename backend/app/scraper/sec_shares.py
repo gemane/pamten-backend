@@ -32,7 +32,7 @@ class SharesOutstanding:
     `underlying` marks a count read from a foreign issuer's 20-F cover: it
     counts the shares themselves, so it measures a holding stated in shares
     and never one stated in depositary receipts or another bundle, and never a
-    13F position (`fetch_shares_outstanding`).
+    13F position (`unbundled_total`).
 
     `foreign` marks the count of a 20-F filer, whichever way it was read (the
     cover, or the concept API — which serves a 20-F's count like any other):
@@ -86,13 +86,6 @@ def _as_detail(x: "SharesOutstanding | dict | float | int | None") -> "SharesOut
                                  bool(x.get("underlying")), bool(x.get("foreign")),
                                  tuple((str(d), float(r), str(c)) for d, r, c in x.get("ads_ratios") or ()))
     return SharesOutstanding(float(x), None, {})
-
-
-def fetch_shares_outstanding(cik: str, on: str | None = None) -> float | None:
-    """The issuer's total count (`fetch_shares_outstanding_detail`), for the
-    callers that measure an unclassed holding — the 13F path. Never a 20-F
-    cover's count (`unbundled_total`)."""
-    return unbundled_total(fetch_shares_outstanding_detail(cik, on))
 
 
 def unbundled_total(detail: "SharesOutstanding | None") -> float | None:

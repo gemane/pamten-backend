@@ -71,6 +71,30 @@ def _name_lookup_variants(name: str) -> set[str]:
     return out
 
 
+#: A name's grounds (`Person.name_basis`, `sec_13dg_text.NAME_*`), weakest first.
+#: Not listed, and so weakest: EDGAR's record turned on a guess ("record"), and a
+#: name no reader graded.
+_NAME_GROUNDS = {"typed": 1, "order": 2, "document": 3}
+
+
+def name_grounds(basis: str | None) -> int:
+    """How well a person's name is grounded: 0 for EDGAR's record turned on a
+    guess or a name nobody graded, more for one a schedule types, for a
+    document's order of the record's words, for the person's own document."""
+    return _NAME_GROUNDS.get(basis or "", 0)
+
+
+def name_order(name: str | None, basis: str | None) -> tuple:
+    """The fixed order two names of one person are compared by, the greater one
+    stands: the better grounded; of two equally grounded the longer ("Neil D.
+    Hunt" before "Neil D Hunt"), then the later in code-point order ("dos Anjos"
+    before "Dos Anjos"). The last two are not judgements — they are there so
+    that the result is the same whichever filing is read first, and whichever
+    of two entries a merge keeps (findings items 238 and 399). `app.best_name`
+    applies it."""
+    return (name_grounds(basis), len(name or ""), name or "")
+
+
 def _norm_place(place: str | None) -> str:
     return "".join(_WORD.findall(fold(place)))
 

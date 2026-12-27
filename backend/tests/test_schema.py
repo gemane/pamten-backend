@@ -37,6 +37,12 @@ def _held_rules():
     return held
 
 
+def _every_index() -> set[str]:
+    """The indexes the code asks for, under the names the catalog gives them."""
+    return ({schema.index_name(t, p) for t, p, _ in (*schema._INDEXES, *schema._EDGE_INDEXES)}
+            | {f"{t}[{p}]" for t, p in schema._FULLTEXT_INDEXES})
+
+
 def test_creates_every_vertex_type_once():
     with _run() as m:
         schema.ensure_indexes()
@@ -78,7 +84,7 @@ def test_is_idempotent_all_ddl_uses_if_not_exists():
         if s.startswith("CREATE PROPERTY"):
             # The type follows IF NOT EXISTS: STRING for an indexed lookup
             # column unless _PROPERTY_TYPES says otherwise (Person.aliases is a
-            # LIST — declared STRING, ArcadeDB rejects `$name IN p.aliases`),
+            # LIST — declared STRING, ArcadeDB refuses the index over its elements),
             # and the declared type for every number, flag and list a writer
             # sets (_TYPED_PROPERTIES).
             assert re.search(r"IF NOT EXISTS (STRING|LIST|INTEGER|LONG|DOUBLE|BOOLEAN)$", s), s
@@ -135,6 +141,35 @@ def test_an_edge_index_does_not_create_a_vertex_type():
     issued = [c.args[0] for c in m.call_args_list]
     assert "CREATE VERTEX TYPE OWNS IF NOT EXISTS" not in issued
     assert "CREATE EDGE TYPE OWNS IF NOT EXISTS" in issued
+
+
+class TestTheIndexOverAListsElements:
+    """`Person.aliases` is asked for one of its names; an index over the whole
+    list never answered that (findings item 413)."""
+
+    BY_ITEM = "CREATE INDEX IF NOT EXISTS ON Person (aliases BY ITEM) NOTUNIQUE"
+    DROP_OLD = "DROP INDEX `Person[aliases]` IF EXISTS"
+
+    def _about_aliases(self, indexes: set[str] | None) -> list[str]:
+        types, _, declared, rules = TestTypedProperties._complete()
+        existing = None if indexes is None else (types, indexes, declared, rules)
+        return [s for s in schema._statements(existing) if "INDEX" in s and "aliases" in s]
+
+    def test_its_name_and_its_statement(self):
+        assert schema.index_name("Person", "aliases") == "Person[aliasesbyitem]"
+        assert schema.index_name("Entity", "name") == "Entity[name]"
+        assert schema.index_sql("Person", "aliases", "NOTUNIQUE") == self.BY_ITEM
+        assert schema.index_sql("Entity", "name", "NOTUNIQUE") == "CREATE INDEX IF NOT EXISTS ON Entity (name) NOTUNIQUE"
+
+    def test_a_database_of_before_gets_the_new_one_and_loses_the_old(self):
+        before = (_every_index() - {"Person[aliasesbyitem]"}) | {"Person[aliases]"}
+        assert self._about_aliases(before) == [self.BY_ITEM, self.DROP_OLD]
+
+    def test_a_database_that_has_it_is_left_alone(self):
+        assert self._about_aliases(_every_index()) == []
+
+    def test_without_a_catalog_both_are_sent(self):
+        assert self._about_aliases(None) == [self.BY_ITEM, self.DROP_OLD]
 
 
 class TestRebuildRecreatesAMissingFulltextIndex:
@@ -214,9 +249,7 @@ class TestStartupIssuesNoDdlWhenTheSchemaIsComplete:
 
     def test_a_complete_schema_issues_nothing(self):
         types = {t for t, _, _ in schema._INDEXES} | set(schema._EDGE_TYPES)
-        indexes = ({f"{t}[{p}]" for t, p, _ in schema._INDEXES}
-                   | {f"{t}[{p}]" for t, p, _ in schema._EDGE_INDEXES}
-                   | {f"{t}[{p}]" for t, p in schema._FULLTEXT_INDEXES})
+        indexes = _every_index()
         with _run(self._catalog(types, indexes, self._TYPED)) as m:
             res = schema.ensure_indexes()
         issued = [c.args[0] for c in m.call_args_list]
@@ -225,9 +258,7 @@ class TestStartupIssuesNoDdlWhenTheSchemaIsComplete:
 
     def test_only_the_missing_index_is_created(self):
         types = {t for t, _, _ in schema._INDEXES} | set(schema._EDGE_TYPES)
-        indexes = ({f"{t}[{p}]" for t, p, _ in schema._INDEXES}
-                   | {f"{t}[{p}]" for t, p, _ in schema._EDGE_INDEXES}
-                   | {f"{t}[{p}]" for t, p in schema._FULLTEXT_INDEXES}) - {"Entity[search_text]"}
+        indexes = _every_index() - {"Entity[search_text]"}
         with _run(self._catalog(types, indexes, self._TYPED)) as m:
             schema.ensure_indexes()
         creates = [c.args[0] for c in m.call_args_list if c.args[0].startswith("CREATE")]
@@ -284,8 +315,7 @@ class TestTypedProperties:
 
     def test_an_older_two_part_catalog_still_works_and_declares_the_types(self):
         types = {t for t, _, _ in schema._INDEXES} | set(schema._EDGE_TYPES)
-        indexes = {f"{t}[{p}]" for t, p, _ in schema._INDEXES} | {f"{t}[{p}]" for t, p, _ in schema._EDGE_INDEXES} \
-            | {f"{t}[{p}]" for t, p in schema._FULLTEXT_INDEXES}
+        indexes = _every_index()
         stmts = schema._statements((types, indexes))
         creates = [s for s in stmts if s.startswith("CREATE PROPERTY")]
         assert len(creates) == (len(schema._TYPED_PROPERTIES) + len(schema._RULED_STRINGS)
@@ -307,8 +337,7 @@ class TestTypedProperties:
     @staticmethod
     def _complete():
         types = {t for t, _, _ in schema._INDEXES} | set(schema._EDGE_TYPES) | {"Claim", "StakeHistory", "IndustryCode"}
-        indexes = {f"{t}[{p}]" for t, p, _ in schema._INDEXES} | {f"{t}[{p}]" for t, p, _ in schema._EDGE_INDEXES} \
-            | {f"{t}[{p}]" for t, p in schema._FULLTEXT_INDEXES}
+        indexes = _every_index()
         declared = {f"{t}.{p}": k for t, p, k in schema._TYPED_PROPERTIES}
         declared.update({f"{t}.{p}": k for (t, p), k in schema._PROPERTY_TYPES.items()})
         declared.update({f"{t}.{p}": "STRING" for t, p in schema._RULED_STRINGS})
@@ -566,7 +595,7 @@ class TestTheLedger:
             if sql.startswith("SELECT death_date"):
                 return [{"death_date": "2020-01-01", "wikidata_id": "Q2"}]
             if sql.startswith("SELECT @rid"):
-                edge = sql.split(" FROM ")[1].split()[0]
+                edge = re.search(r"expand\(\w+E\('(\w+)'\)\)", sql).group(1)
                 return [{"rid": f"#{edge}", "role": "director", "since": None}]
             if sql.startswith("UPDATE"):
                 updates.append(sql)

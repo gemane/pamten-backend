@@ -226,7 +226,7 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       — 22 persons kept their CIK and lost their item id, five lost their Form 4 holding,
       and Alphabet's run-all total fell 41 → 38 in the 2026-11-06 rebuild. Both dispatchers
       run that pass once more when the filer gained seat holders without a holding
-      (`runner_sec.rerun_for_new_seats`; the run log says `new_seats`; findings item 67). An
+      (`runner_sec.seat_rerun_target`; the run log says `new_seats`; findings item 67). An
       "open seat" is not "a person to ask": a founder's role never ends, so a lookup keyed on
       open seats met the dead — harmless while their names found nobody, a stale stake the day
       a better name lookup resolved one (Steve Jobs' Form 4 of 2007, findings item 149). When

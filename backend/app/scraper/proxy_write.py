@@ -92,10 +92,11 @@ def write_proxy_ownership(company: str, entity_id: str | None = None) -> dict:
         name_norm_the = normalize_entity_name(name_no_the)
 
         # ── Find active OWNS edge owner → company ──────────────────────────
-        # Anchored on the labelled company; the owner is reached over the edge
-        # and its label comes back with it, so the write below can name it.
+        # From the labelled company, written first because the walk starts
+        # there; the owner is reached over the edge and its label comes back
+        # with it, so the write below can name it.
         match_rows = run_query(
-            """MATCH (n)-[r:OWNS]->(c:Entity {id: $cid})
+            """MATCH (c:Entity {id: $cid})<-[r:OWNS]-(n)
                WHERE r.until IS NULL
                  AND (n.full_name IN $variants OR n.name IN $variants
                       OR n.name_normalized IN $norms)
@@ -104,7 +105,7 @@ def write_proxy_ownership(company: str, entity_id: str | None = None) -> dict:
                       r.stake_percent   AS stake,
                       r.ownership_type  AS ownership_type,
                       r.filing_type     AS filing_type
-               LIMIT 1""",
+               ORDER BY oid LIMIT 1""",
             {"cid": company_id, "variants": variants,
              "norms": list(dict.fromkeys([name_norm, name_norm_the]))},
         )

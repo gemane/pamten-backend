@@ -305,6 +305,7 @@ class TestBulkLoad:
         names = _bulk_load_secondary_indexes()
         assert "Entity[name_normalized]" in names
         assert "Person[full_name]" in names
+        assert "Person[aliasesbyitem]" in names       # under the name the catalog gives it (db.schema.index_name)
         # never drop the id indexes the import relies on
         assert "Entity[id]" not in names
         assert "Person[id]" not in names
@@ -354,6 +355,7 @@ class TestBulkLoad:
         assert any("ON Entity (name_normalized) NOTUNIQUE" in c for c, _t in creates)
         assert any("ON Person (full_name) NOTUNIQUE" in c for c, _t in creates)
         assert any("ON Entity (search_text) FULL_TEXT" in c for c, _t in creates)
+        assert any("ON Person (aliases BY ITEM) NOTUNIQUE" in c for c, _t in creates)
         assert sorted(res["ok"]) == sorted(_bulk_load_secondary_indexes())
         assert res["failed"] == []
         # the property is declared before its index, with the schema's type

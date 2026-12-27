@@ -154,26 +154,3 @@ def get_person_profile(person_id: str):
     timeline — cannot invent what was never sent.
     """
     return of_person(person_id)
-
-
-@router.get("/geographic")
-def search_by_country(country: str, region: str = None):
-    # Find all entities in a country or region
-    query = """
-        MATCH (e:Entity)
-        WHERE e.country = $country
-        RETURN e
-        ORDER BY e.name
-    """
-
-    with db.get_session() as session:
-        hidden = load_suppressed_nodes(session)
-        result = [r for r in session.run(query, country=country)
-                  if dict(r["e"]).get("id") not in hidden]
-        return [
-            {
-                "entity": dict(record["e"]),
-                "location": dict(record["l"])
-            }
-            for record in result
-        ]

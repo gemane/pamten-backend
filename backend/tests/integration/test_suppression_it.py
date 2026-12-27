@@ -54,6 +54,35 @@ def test_suppress_hides_edge_and_survives_rescrape(it_db):
     assert any(o["owner"]["id"] == "O" for o in search.get_full_profile("T")["owners"])
 
 
+@pytest.mark.parametrize("label, edge, kind, role", [
+    ("Person", "OWNS", "owns", ""), ("VotingGroup", "OWNS", "owns", ""), ("Entity", "OWNS", "owns", ""),
+    ("Person", "HAS_ROLE", "role", "Director")])
+def test_the_edge_goes_whatever_kind_the_holder_is_and_its_neighbours_stay(it_db, label, edge, kind, role):
+    """Each end is found under its own type (findings item 413: without it the
+    delete read every node of the graph) — so the type has to be the right one."""
+    it_db.run_command("CREATE (:Entity {id:'T', name:'Target', type:'company'})")
+    it_db.run_command(f"CREATE (:{label} {{id:'H', name:'Holder', full_name:'Holder'}})")
+    it_db.run_command("CREATE (:Person {id:'other', full_name:'Another'})")
+    for holder, holder_label, name, until in (("H", label, role or None, None), ("H", label, role or None, "2020-01-01"),
+                                              ("H", label, "Chairman", None), ("other", "Person", role or None, None)):
+        if edge == "OWNS" and name == "Chairman":
+            continue
+        it_db.run_command(f"MATCH (h:{holder_label} {{id: $h}}), (t:Entity {{id: 'T'}}) "
+                          f"CREATE (h)-[:{edge} {{role: $role, until: $until, source_id: 's'}}]->(t)",
+                          {"h": holder, "role": name, "until": until})
+    it_db.run_command(
+        "CREATE (:Flag {id:'flg', target_kind: $kind, from_id:'H', to_id:'T', role: $role, category:'wrong-owner', status:'open', "
+        "reporter_kind:'anon', reporter_id:'', reporter_fp:'x', note:'', node_id:'', created_at:'2026', updated_at:'2026'})",
+        {"kind": kind, "role": role})
+
+    flags.suppress_flag("flg", _=None)
+
+    left = {(r["h"], r["role"], r["until"]) for r in it_db.run_query(
+        f"MATCH (h)-[r:{edge}]->(t:Entity) RETURN h.id AS h, r.role AS role, r.until AS until")}
+    kept = {("H", role or None, "2020-01-01"), ("other", role or None, None)}
+    assert left == (kept if edge == "OWNS" else kept | {("H", "Chairman", None)})
+
+
 def test_suppress_is_idempotent_by_natural_key(it_db):
     it_db.run_command("CREATE (e:Entity {id:'E2', name:'E2', type:'company'})")
     it_db.run_command("CREATE (e:Entity {id:'O2', name:'O2', type:'company'})")

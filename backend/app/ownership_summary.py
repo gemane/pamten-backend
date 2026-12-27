@@ -8,9 +8,9 @@ the numbers have no common base there is no total."""
 import re
 
 from app import stake_views
-from app.database import db
-from app.db.anchors import label_or_entity
-from app.db.edge_filters import _active_clause, _as_of_params
+from app.db.anchors import edges_sql, label_or_entity
+from app.db.arcadedb import run_sql
+from app.db.edge_filters import _active_clause, _as_of_params, ended, not_ended
 from app.share_class import same_security_words, without_par_value
 from app.stake_views import controls
 
@@ -117,7 +117,7 @@ def _group_parties(session, group_id: str, hidden: set, as_of: str | None) -> tu
     def rows(where: str) -> list[dict]:
         out = []
         for m in session.run(
-                f"""MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup {{id: $id}})
+                f"""MATCH (g:VotingGroup {{id: $id}})<-[r:MEMBER_OF]-(m)
                     WHERE {where}
                     RETURN m, labels(m)[0] AS label, r""", **_as_of_params(group_id, as_of)):
             node, line = dict(m["m"]), dict(m["r"])
@@ -127,7 +127,7 @@ def _group_parties(session, group_id: str, hidden: set, as_of: str | None) -> tu
         return out
 
     members = rows(_active_clause("r", as_of))
-    former = rows("r.until IS NOT NULL" + (" AND r.until <= $as_of" if as_of else ""))
+    former = rows("r.until IS NOT NULL AND r.until <= $as_of" if as_of else ended("r"))
 
     def name(x):
         return x["party"].get("name") or x["party"].get("full_name") or ""
@@ -136,6 +136,16 @@ def _group_parties(session, group_id: str, hidden: set, as_of: str | None) -> tu
     former.sort(key=name)
     former.sort(key=lambda x: str(x["membership"]["until"]), reverse=True)
     return members, former
+
+
+def parties_of(session, group_ids: list[str], as_of: str | None = None) -> dict[str, set[str]]:
+    """{group id: the node ids of its parties}, those in force today or on
+    ``as_of``: whom the voting reading counts in their group and not beside it
+    (`stake_views._count_blocs_once`)."""
+    return {gid: {r.get("id") for r in session.run(
+        f"""MATCH (g:VotingGroup {{id: $id}})<-[r:MEMBER_OF]-(m)
+            WHERE {_active_clause("r", as_of)}
+            RETURN m.id AS id""", **_as_of_params(gid, as_of))} for gid in group_ids}
 
 
 def _group_holdings(session, group_id: str, hidden: set) -> list[dict]:
@@ -149,8 +159,8 @@ def _group_holdings(session, group_id: str, hidden: set) -> list[dict]:
     Current edges only, proven shortcuts excepted, as the sections are."""
     out = []
     for rec in session.run(
-            """MATCH (g:VotingGroup {id: $id})-[r:OWNS]->(t:Entity)
-               WHERE r.until IS NULL AND COALESCE(r.shortcut, false) <> true
+            f"""MATCH (g:VotingGroup {{id: $id}})-[r:OWNS]->(t:Entity)
+               WHERE {not_ended("r")} AND COALESCE(r.shortcut, false) <> true
                RETURN t, r""", id=group_id):
         held = dict(rec["t"])
         if held.get("id") not in hidden:
@@ -161,22 +171,22 @@ def _group_holdings(session, group_id: str, hidden: set) -> list[dict]:
 
 def _controls_among(ids: list[str]) -> dict[str, set[str]]:
     """Among the given owners of one company: controlled id → the ids of those
-    that control it (`controls`, open edges only)."""
+    that control it (`controls`, open edges only).
+
+    Read from the holdings IN each of them, which are few: an owner may be a
+    company, a person or a voting group, and asked for as "any node with one of
+    these ids" it took a walk over the whole graph on every company page with
+    two owners (findings item 413)."""
     ids = [i for i in dict.fromkeys(ids) if i]
     if len(ids) < 2:
         return {}
     out: dict[str, set[str]] = {}
-    with db.get_session() as session:
-        for r in session.run(
-                "MATCH (a)-[r:OWNS]->(b:Entity) WHERE a.id IN $ids AND b.id IN $ids AND r.until IS NULL "
-                "AND COALESCE(r.shortcut, false) <> true "
-                "RETURN a.id AS a, b.id AS b, r.source_id AS source_id, r.filing_type AS filing_type, "
-                "r.ownership_type AS ownership_type, r.stake_percent AS stake_percent, "
-                "r.voting_power_pct AS voting_power_pct, r.bloc_percent AS bloc_percent", ids=ids):
-            rec = {k: r.get(k) for k in ("a", "b", "source_id", "filing_type", "ownership_type",
-                                         "stake_percent", "voting_power_pct", "bloc_percent")}
-            if rec["a"] and rec["b"] and rec["a"] != rec["b"] and controls(rec):
-                out.setdefault(rec["b"], set()).add(rec["a"])
+    for rec in run_sql(
+            "SELECT @out.id AS a, @in.id AS b, source_id, filing_type, ownership_type, stake_percent, "
+            f"voting_power_pct, bloc_percent FROM {edges_sql('OWNS', 'in', where='id IN :ids')} "
+            f"WHERE @out.id IN :ids AND {not_ended()} AND (shortcut IS NULL OR shortcut <> true)", {"ids": ids}):
+        if rec["a"] and rec["b"] and rec["a"] != rec["b"] and controls(rec):
+            out.setdefault(rec["b"], set()).add(rec["a"])
     return out
 
 
@@ -365,13 +375,15 @@ def _upper_bound_stake(owner: dict) -> bool:
     return bool(rel.get("stake_is_upper_bound")) and isinstance(rel.get("stake_percent"), (int, float))
 
 
-def _summary_with_views(owners: list[dict], controlled: dict[str, set[str]] | None, multi_class: bool) -> dict:
+def _summary_with_views(owners: list[dict], controlled: dict[str, set[str]] | None, multi_class: bool,
+                        parties: dict[str, set[str]] | None = None) -> dict:
     """The filed summary, and under `views` the same summary of each reading
     the switch offers — ownership and voting power (`app.stake_views`). The
     top level stays what the filings add up to: every client before the
-    switch reads it, and the readings say where they differ."""
+    switch reads it, and the readings say where they differ. ``parties``: who
+    is in each filing group among the owners (`parties_of`)."""
     return {**_ownership_summary(owners, controlled),
-            "views": stake_views.summaries(owners, controlled, multi_class, _ownership_summary)}
+            "views": stake_views.summaries(owners, controlled, multi_class, _ownership_summary, parties)}
 
 
 def _sum_owners(owners: list[dict], controlled: dict[str, set[str]] | None = None) -> dict:

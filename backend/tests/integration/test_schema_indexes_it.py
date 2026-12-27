@@ -10,39 +10,53 @@ Only a real database can tell us the index is actually there.
 import pytest
 
 from app.db.arcadedb import run_sql
-from app.db.schema import _EDGE_INDEXES, _INDEXES
+from app.db.schema import _EDGE_INDEXES, _INDEXES, ensure_indexes, index_name
+from app.person_dedup import ALIAS_PERSON_SELECT
 
 pytestmark = pytest.mark.integration
 
 
-def _indexed_properties() -> set[tuple[str, str]]:
-    """(type, property) pairs ArcadeDB reports as indexed."""
-    found: set[tuple[str, str]] = set()
-    for row in run_sql("SELECT name FROM schema:indexes"):
-        name = row.get("name") or ""
-        # ArcadeDB names indexes "<Type>[<prop>]" (bucket suffixes may follow).
-        if "[" in name and "]" in name:
-            vtype = name.split("[", 1)[0].split("_")[0]
-            prop = name.split("[", 1)[1].split("]", 1)[0]
-            found.add((vtype, prop))
-    return found
+def _index_names() -> set[str]:
+    """The indexes as the catalog names them: "<Type>[<prop>]" ("…byitem]" for
+    one over a list's elements)."""
+    return {row.get("name") or "" for row in run_sql("SELECT name FROM schema:indexes")}
 
 
 def test_country_and_type_are_indexed(it_db):
     """The map's drill-down filters Entity.country on every request, and the
     country-scoped search filters it too. Unindexed, each one scans every
     Entity — ~3M rows in the real database."""
-    indexed = _indexed_properties()
-    assert ("Entity", "country") in indexed
-    assert ("Entity", "type") in indexed
+    assert {"Entity[country]", "Entity[type]"} <= _index_names()
 
 
 def test_every_declared_index_actually_exists(it_db):
     """Catches the swallowed-DDL failure mode for the whole list at once, so a
     future addition with a typo cannot pass unnoticed."""
-    indexed = _indexed_properties()
-    missing = [(v, p) for v, p, _ in _INDEXES if (v, p) not in indexed]
+    indexed = _index_names()
+    missing = [(v, p) for v, p, _ in _INDEXES if index_name(v, p) not in indexed]
     assert not missing, f"declared but not created: {missing}"
+
+
+def test_a_database_with_the_index_over_the_whole_list_gets_the_one_over_its_elements(it_db):
+    """The step a deployed database takes at the next start (findings item 413):
+    the old index goes, the new one is filled from the rows already there and
+    follows what is written after."""
+    old, new = "Person[aliases]", index_name("Person", "aliases")
+    run_sql(f"DROP INDEX `{new}`")
+    run_sql("CREATE INDEX ON Person (aliases) NOTUNIQUE")
+    assert old in _index_names() and new not in _index_names()
+    run_sql("INSERT INTO Person SET id = 'p1', full_name = 'Larry Page', aliases = ['Page Lawrence', 'Lawrence Edward Page']")
+
+    assert ensure_indexes()["failed"] == []
+
+    assert new in _index_names() and old not in _index_names()
+    run_sql("INSERT INTO Person SET id = 'p2', full_name = 'L. Page', aliases = ['Page Lawrence']")
+
+    def bear(name):
+        return sorted(r["id"] for r in run_sql(f"{ALIAS_PERSON_SELECT}", {"n": name}))
+    assert bear("Page Lawrence") == ["p1", "p2"] and bear("Lawrence Edward Page") == ["p1"] and bear("Page") == []
+    run_sql("UPDATE Person SET aliases = ['Lawrence Page'] WHERE id = 'p1'")
+    assert bear("Page Lawrence") == ["p2"] and bear("Lawrence Page") == ["p1"]
 
 
 def test_a_country_filter_returns_the_right_rows(it_db):
@@ -65,8 +79,8 @@ def test_every_declared_edge_index_actually_exists(it_db):
     that can silently fail. `ensure_indexes()` swallows DDL errors by design.
     """
     assert _EDGE_INDEXES, "nothing declared — this test would pass on an empty list"
-    indexed = _indexed_properties()
-    missing = [(e, p) for e, p, _ in _EDGE_INDEXES if (e, p) not in indexed]
+    indexed = _index_names()
+    missing = [(e, p) for e, p, _ in _EDGE_INDEXES if index_name(e, p) not in indexed]
     assert not missing, f"declared but not created: {missing}"
 
 

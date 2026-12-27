@@ -658,6 +658,31 @@ def test_a_row_stating_another_legal_form_is_not_the_listed_namesake(it_db):
     assert it_db.run_sql("SELECT count(*) AS n FROM Entity WHERE name_normalized = 'apple operations europe'")[0]["n"] == 1
 
 
+def test_a_place_in_the_filers_spelling_keeps_the_namesakes_abroad_apart(it_db):
+    """Findings item 410, Infosys' list: "U.K." was no place the reader knew, so
+    "BASE life science Ltd." landed on the Swiss AG, and "Infy Consulting
+    Company Ltd" on the British or on the Dutch company, by chance."""
+    _apple(it_db)
+    for id_, name, key, country, lei in (
+            ("ag", "BASE life science AG", "base life science", "CH", None),
+            ("bv", "Infy Consulting B.V.", "infy consulting", "NL", None),
+            ("lei:254900CW31RVXO73W158", "INFY CONSULTING COMPANY LIMITED", "infy consulting", "GB",
+             "254900CW31RVXO73W158")):
+        it_db.run_command("CREATE (:Entity {id: $id, name: $name, name_normalized: $key, search_text: $name, "
+                          "type: 'company', country: $country, lei_id: $lei})",
+                          {"id": id_, "name": name, "key": key, "country": country, "lei": lei})
+    data = {**APPLE_DATA, "subsidiaries": [
+        {"name": "BASE life science Ltd.", "jurisdiction": "U.K."},
+        {"name": "Infy Consulting Company Ltd", "jurisdiction": "U.K."}]}
+    with patch("app.scraper.sec_ex21.fetch_subsidiaries", return_value=data):
+        assert runner_sec_filings.run_sec_ex21("Apple")["unmapped_jurisdictions"] == 0
+    rows = [dict(r) for r in it_db.run_command(
+        "MATCH (:Entity {id: 'apple'})-[:OWNS]->(b:Entity) RETURN b.id AS id, b.name AS name, b.country AS country")]
+    assert {(r["name"], r["country"]) for r in rows} == {("BASE life science Ltd.", "GB"),
+                                                         ("INFY CONSULTING COMPANY LIMITED", "GB")}
+    assert not {"ag", "bv"} & {r["id"] for r in rows}
+
+
 def test_a_row_without_a_jurisdiction_still_folds_onto_the_namesake(it_db):
     it_db.run_command(
         "CREATE (:Entity {id: 'chubb', name: 'Chubb Limited', name_normalized: 'chubb', country: 'CH', "

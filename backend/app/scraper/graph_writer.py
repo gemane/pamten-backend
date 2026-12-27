@@ -19,11 +19,13 @@ from app import former_names as former
 from app.claims import KIND_OWNS, KIND_ROLE, KIND_SUCCESSION, record_claim
 from app.roles import canonical_role, combined_start, end_seats_at_death, periods_overlap
 from app.database import db
+from app.db.edge_filters import has_ended
 from app.entity_resolution import resolve_entity_id
 from app.scraper.owns_merge import SINCE_FIELDS, combine_since
 from app.scraper.edge_schema import OWNS_PROPS, edge_create_clause, owns_props
 from app.node_ids import key_on_learning, mint_node_id
 from app import addresses, same_person
+from app.best_name import keep_best_name
 from app.searchable import asked_for, searchable
 from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, legal_name_key, name_key, normalize_cik, normalize_entity_name,
                                 parse_full_name)
@@ -601,9 +603,8 @@ def _upsert_succession(predecessor_id: str, successor_id: str, source_id: str,
         )
 
 
-def _matching_role(session, person_id: str, entity_id: str, role: str,
-                   open_only: bool = True) -> list[dict]:
-    """Existing HAS_ROLE edges asserting the SAME position as `role`.
+def _matching_role(session, person_id: str, entity_id: str, role: str) -> list[dict]:
+    """Existing HAS_ROLE edges asserting the SAME position as `role`, held or ended.
 
     Matched on `canonical_role`, so "Director" (Form D) and "Board Member"
     (Wikidata) are one seat, not two rows. Returns the stored edges' props —
@@ -615,17 +616,15 @@ def _matching_role(session, person_id: str, entity_id: str, role: str,
         """
         MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
         RETURN r.role AS role, r.since AS since, r.until AS until,
-               r.credibility_score AS cred
+               r.until_source_url AS until_said_by, r.credibility_score AS cred
         """,
         pid=person_id, eid=entity_id)
     out = []
     for r in rows:
         if canonical_role(r.get("role") or "") != want:
             continue
-        if open_only and r.get("until"):
-            continue
-        out.append({"role": r.get("role"), "since": r.get("since"),
-                    "until": r.get("until"), "cred": r.get("cred") or 0})
+        out.append({"role": r.get("role"), "since": r.get("since"), "until": r.get("until"),
+                    "until_said_by": r.get("until_said_by"), "cred": r.get("cred") or 0})
     return out
 
 
@@ -656,13 +655,13 @@ def _same_seat(session, person_id: str, entity_id: str, role: str,
                since: str | None, until: str | None) -> dict | None:
     """The stored seat an assertion of `role` for `since`–`until` is about:
     the same position (`canonical_role`) over a touching period
-    (`roles.periods_overlap`) — an open seat first, then the spell it
-    touches. None when the assertion is a new spell (or the first). An
-    assertion without a start cannot found a spell: it is about the seat
-    held, and its end (if any) is the caller's to apply only to a seat that
-    began by then."""
-    matches = _matching_role(session, person_id, entity_id, role, open_only=False)
-    matches.sort(key=lambda m: (m["until"] is not None, m["since"] or ""))
+    (`roles.periods_overlap`) — a seat still held first, one whose end is only
+    announced among them, then the spell it touches. None when the assertion
+    is a new spell (or the first). An assertion without a start cannot found a
+    spell: it is about the seat held, and its end (if any) is the caller's to
+    apply only to a seat that began by then."""
+    matches = _matching_role(session, person_id, entity_id, role)
+    matches.sort(key=lambda m: (has_ended(m["until"]), m["since"] or ""))
     return next((m for m in matches
                  if since is None or periods_overlap(m["since"], m["until"], since, until)), None)
 
@@ -726,7 +725,11 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
                 stored=exists["since"], stored_until=exists["until"],
                 start=start, now=now, surl=source_url,
             )
-            if until and not exists["until"]:
+            # An end the same record announced for a day ahead (Wikidata: a term
+            # that runs until next October), which it now gives another day
+            moved = (not has_ended(exists["until"]) and source_url
+                     and exists["until_said_by"] == source_url and until != exists["until"])
+            if until and (moved or not exists["until"]):
                 # The source now states the END of a seat we hold open — a
                 # Wikidata end time added later. It used to be dropped here, so
                 # a CEO who left in 2015 was still CEO in 2020 and today. Only a
@@ -734,13 +737,14 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
                 session.run(
                     """
                     MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
-                    WHERE r.role = $role AND r.until IS NULL
+                    WHERE r.role = $role
+                      AND (($stored_until IS NULL AND r.until IS NULL) OR r.until = $stored_until)
                       AND (($since IS NULL AND r.since IS NULL) OR r.since = $since)
                       AND (r.since IS NULL OR r.since <= $until)
                     SET r.until = $until, r.until_source_url = $surl
                     """,
                     pid=person_id, eid=entity_id, role=exists["role"], since=start,
-                    until=until, surl=source_url)
+                    stored_until=exists["until"], until=until, surl=source_url)
             _relabel_if_more_credible(session, person_id, entity_id,
                                       exists["role"], role, exists["cred"],
                                       credibility_score, source_id, read_from)
@@ -802,50 +806,94 @@ def _resolve_by_name(session, name: str, name_norm: str, country: str | None) ->
     """The node a name alone can stand for. With a ``country``: the node of
     that name (exact, then by name key) registered THERE, else one of that
     name whose country is unknown; a namesake registered elsewhere is a
-    company of its own, so None rather than it. Without a country: any node
-    of that name, as `resolve_entity_id` finds it."""
+    company of its own, so None rather than it. Without a country: the
+    nearest of all the nodes of that name (`_nearness`)."""
     found = _candidates_by_name(session, name, name_norm, country)
     return found[0] if found else None
 
 
 #: how many nodes of one name the writer weighs — Domino's Pizza, Inc. and its
-#: subsidiary Domino's Pizza LLC share the key "dominos pizza" since #488
-_NAME_CANDIDATES = 10
+#: subsidiary Domino's Pizza LLC share the key "dominos pizza" since #488. Of
+#: more than these the first by id are read, not whichever the database has first
+_NAME_CANDIDATES = 50
+
+#: the ids a register gives a company
+_REGISTER_IDS = ("sec_cik", "lei_id", "register_id", "companies_house_id")
+#: what is read of a node to weigh it against a name
+_NODE_FIELDS = ("id", "name", "country", "other_names", "former_names", "gleif_former_names", *_REGISTER_IDS)
+
+
+def _nearness(name: str, node: dict) -> tuple:
+    """The order among several nodes of one name key: first the one that states
+    ``name``'s legal form, then one a register knows before a mere name, then by
+    name and country, and what is still alike by id, as it was read. "Infy
+    Consulting Company Ltd" is INFY CONSULTING COMPANY LIMITED, not Infy
+    Consulting B.V.; the first the database happened to answer with was the one
+    or the other from rebuild to rebuild (findings item 410)."""
+    key = legal_name_key(name)
+    same_form = any(legal_name_key(n) == key for n in [node.get("name"), *(node.get("other_names") or [])] if n)
+    return not same_form, not any(node.get(k) for k in _REGISTER_IDS), node.get("name") or "", node.get("country") or ""
 
 
 def _candidates_by_name(session, name: str, name_norm: str, country: str | None,
                         subdivision: str | None = None) -> list[str]:
     """Every node a name alone can stand for, in `_resolve_by_name`'s order
     (exact name before name key; with a ``country``, registered there before
-    not known), then the nodes that bear the name otherwise (`_namesakes_by_other_name`:
+    not known; within each the nearest first, `_nearness`), then the nodes that
+    bear the name otherwise (`_namesakes_by_other_name`:
     a register's other name, the own name in another word order). A write that
     carries a CIK takes the first its register does not contradict
-    (`_not_this_filer`), not merely the first."""
+    (`_not_this_filer`), not merely the first.
+
+    The name and the country are two steps of the query, with a WITH between
+    them: side by side in one WHERE the planner may take the index of the
+    country, a tenth of the graph, instead of the name's (52 ms for 1 on a
+    graph of 262,000 companies, 137 times per company scraped — findings item 413)."""
     out: list[str] = []
-    wheres = (" AND e.country = $country", " AND e.country IS NULL") if country else ("",)
+    wheres = (" WITH e WHERE e.country = $country", " WITH e WHERE e.country IS NULL") if country else ("",)
     for field, value in (("name", name), ("name_normalized", name_norm)):
         if not value:
             continue
         for where in wheres:
-            for rec in session.run(
-                    f"MATCH (e:Entity) WHERE e.{field} = $v{where} "
-                    "RETURN e.id AS id, e.name AS name, e.other_names AS other_names, e.former_names AS former_names, "
-                    "e.gleif_former_names AS gleif_former_names, e.sec_cik AS sec_cik, e.lei_id AS lei_id, "
-                    f"e.register_id AS register_id, e.companies_house_id AS companies_house_id LIMIT {_NAME_CANDIDATES}",
-                    v=value, country=country):
-                if rec["id"] in out:
+            found = [{k: rec.get(k) for k in _NODE_FIELDS} for rec in session.run(
+                f"MATCH (e:Entity) WHERE e.{field} = $v{where} "
+                f"RETURN {', '.join(f'e.{k} AS {k}' for k in _NODE_FIELDS)} ORDER BY id LIMIT {_NAME_CANDIDATES}",
+                v=value, country=country)]
+            for node in sorted(found, key=lambda n: _nearness(name, n)):
+                if node["id"] in out:
                     continue
-                node = {k: rec.get(k) for k in ("id", "name", "other_names", "former_names", "gleif_former_names",
-                                                "sec_cik", "lei_id", "register_id", "companies_house_id")}
                 if _form_disagrees(name, node):
                     log.info("%r matched %s (%r) by its stem, but states another legal form — not that node (item 87)",
-                             name, rec["id"], rec.get("name"))
+                             name, node["id"], node["name"])
                     continue
-                out.append(rec["id"])
+                out.append(node["id"])
     for entity_id in _namesakes_by_other_name(name, name_norm, country):
         if entity_id not in out:
             out.append(entity_id)
     return _by_subdivision(out, subdivision) if subdivision and out else out
+
+
+#: a shorter beginning of a name says too little of whose it is
+_BEGINNING_MIN = 4
+
+
+def _bears_the_beginning(session, name_norm: str | None, cik: str) -> str | None:
+    """The company whose name key is the beginning of ``name_norm``, up to a
+    word's end ("jardine matheson" for "jardine matheson holdings"), and that is
+    no other filer's (another CIK): the one that shares most of the name, among
+    several of one key the first by id. None when there is none.
+
+    The beginnings are few and known, so each is looked up in the index of the
+    keys. The other way round — every company, asked whether the name starts
+    with its key — read the whole graph, and its ``LIMIT 1`` took whichever
+    company was stored first (findings item 413)."""
+    beginnings = [name_norm[:i] for i, ch in enumerate(name_norm or "") if ch == " " and i >= _BEGINNING_MIN]
+    if not beginnings:
+        return None
+    rows = [(r["key"], r["id"]) for r in session.run(
+        "MATCH (e:Entity) WHERE e.name_normalized IN $beginnings AND (e.sec_cik IS NULL OR e.sec_cik = $cik) "
+        "RETURN e.id AS id, e.name_normalized AS key", beginnings=beginnings, cik=cik)]
+    return min(rows, key=lambda r: (-len(r[0]), r[1]))[1] if rows else None
 
 
 def _by_subdivision(ids: list[str], subdivision: str) -> list[str]:
@@ -895,7 +943,7 @@ def _form_disagrees(row_name: str, node: dict) -> bool:
     names "Nederlandse Reassurantie Groep N.V.", GLEIF's record became
     "… B.V." on 2025-12-29 — a legal-form change of one entity, kept in the
     node's former names."""
-    if not any(node.get(k) for k in ("sec_cik", "lei_id", "register_id", "companies_house_id")):
+    if not any(node.get(k) for k in _REGISTER_IDS):
         return False
     if not _has_legal_form(row_name):
         return False
@@ -959,7 +1007,7 @@ def _namesakes_by_other_name(name: str, name_norm: str, country: str | None) -> 
         if country and r.get("country") and r["country"] != country:
             continue                                  # a namesake registered elsewhere
         (same if country and r.get("country") == country else unknown).append(r["id"])
-    return same + unknown
+    return sorted(same) + sorted(unknown)          # the index ranks two of one name by when they were written
 
 
 #: two spellings of one name agree on this key (`mapper.name_key`; it lived
@@ -1203,18 +1251,7 @@ def _upsert_entity_by_name(name: str, entity_type: str = "company",
             # Fidelity — onto it. The CIK guard is the second line of defence: a
             # node that already carries another filer's CIK is definitively not
             # this filer.
-            rec = session.run(
-                """
-                MATCH (e:Entity)
-                WHERE e.name_normalized IS NOT NULL
-                  AND size(e.name_normalized) >= 4
-                  AND $name_norm STARTS WITH (e.name_normalized + ' ')
-                  AND (e.sec_cik IS NULL OR e.sec_cik = $cik)
-                RETURN e.id AS id LIMIT 1
-                """,
-                name_norm=name_norm, cik=cik,
-            ).single()
-            entity_id = rec["id"] if rec else None
+            entity_id = _bears_the_beginning(session, name_norm, cik)
             if entity_id and (why := _not_this_filer(session, entity_id, cik, lei, edgar_name)):
                 log.info("%r (CIK %s) matched %s by a name prefix, and %s — not that node",
                          name, cik, entity_id, why)
@@ -1355,7 +1392,7 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
 
     ``name_basis`` says how the caller got the name (`sec_13dg_text.NAME_*`);
     a person found by their CIK keeps the best-grounded name of all the
-    filings read, whichever came first (`_keep_best_name`, findings item 238).
+    filings read, whichever came first (`app.best_name`, findings item 238).
 
     ``party_id``: the member of a 13D group this is, whichever way an earlier
     statement spelt the name (`ownership_filings._parties_the_group_knows`, findings
@@ -1372,7 +1409,7 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
                 "MATCH (p:Person {sec_cik: $cik}) RETURN p.id AS id LIMIT 1",
                 cik=sec_cik).single()
             if rec:
-                _keep_best_name(session, rec["id"], full_name, name_basis, newest=rec["id"] == party_id)
+                keep_best_name(session, rec["id"], full_name, name_basis, newest=rec["id"] == party_id)
                 return _record_touched(rec["id"])
 
         # 1. What this source has already written under the name at this company.
@@ -1382,12 +1419,12 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
         if own:
             if own["id"] == party_id or (own["full_name"] or "").casefold() == full_name.strip().casefold():
                 # the same name: its basis only
-                _keep_best_name(session, own["id"], full_name, name_basis, newest=own["id"] == party_id)
+                keep_best_name(session, own["id"], full_name, name_basis, newest=own["id"] == party_id)
             return _record_touched(_stamp_person_cik(session, own["id"], sec_cik))
         if party_id:
             member = session.run("MATCH (p:Person {id: $id}) RETURN p.sec_cik AS cik", id=party_id).single()
             if member and not (sec_cik and member["cik"] and member["cik"] != sec_cik):
-                _keep_best_name(session, party_id, full_name, name_basis, newest=True)
+                keep_best_name(session, party_id, full_name, name_basis, newest=True)
                 return _record_touched(_stamp_person_cik(session, party_id, sec_cik))
 
         person_id = mint_node_id(sec_cik=sec_cik)                # `sec:{cik}`, a uuid without one
@@ -1407,69 +1444,6 @@ def _upsert_person_by_name(full_name: str, source_id: str | None = None,
             source_id=source_id,
         )
         return _record_touched(person_id)
-
-
-#: A name's grounds, weakest first: nobody's document (EDGAR's record turned
-#: on a guess, or a name no reader graded), a document's order of the
-#: record's words, the person's own document. `sec_13dg_text.NAME_*`.
-_NAME_RANK = {"order": 1, "document": 2}
-
-
-def _name_order(name: str, basis: str | None) -> tuple:
-    """The fixed order two names of one person are compared by: the better
-    grounded; of two equally grounded the longer ("Neil D. Hunt" before
-    "Neil D Hunt"), then the later in code-point order ("dos Anjos" before
-    "Dos Anjos"). The last two are not judgements — they are there so that the
-    result is the same whichever filing is read first."""
-    return (_NAME_RANK.get(basis or "", 0), len(name), name)
-
-
-def _keep_best_name(session, person_id: str, name: str, basis: str | None, newest: bool = False) -> None:
-    """A person met again under another name keeps the better-grounded of the
-    two (findings item 238); the other becomes an alias.
-
-    The name was the first filing's, for good: Rachel de Oliveira Maia signs
-    her own Form 3 at Petrobras and an attorney signs the one at Vale, Vale is
-    scraped first, and she stood as "Maia Rachel de Oliveira" — EDGAR's record
-    turned on the guess that a surname is one word — with the form she spelt
-    her name on read a minute later and ignored. Of 167 persons with several
-    forms 9 got two names from them.
-
-    Only the SEC's own persons: one with a Wikidata item shows the item's
-    label (item 279), another register's person the register's name. Only
-    where the caller holds the person by a hard id or by this very name — a
-    two-word name met in the other order is left as it is.
-
-    ``newest``: this name is a 13D group's newest word for its party, and of two
-    equally grounded the newest stands — as it does when the group's statements
-    are read newest first, in a rebuild (item 349). Not over the same letters:
-    "JOHN FICHTHORN" and "Peter A Feld" are no news of anybody's name."""
-    from app.scraper.sources import KNOWN_SOURCES
-    name = (name or "").strip()
-    rec = session.run("MATCH (p:Person {id: $id}) RETURN p.full_name AS name, p.name_basis AS basis, "
-                      "p.aliases AS aliases, p.wikidata_id AS qid, p.source_id AS source",
-                      id=person_id).single()
-    if not rec or not name or rec.get("qid") or rec.get("source") != KNOWN_SOURCES["sec_edgar"]["id"]:
-        return
-    stored, stored_basis = rec.get("name") or "", rec.get("basis")
-    best, best_basis = max((stored, stored_basis), (name, basis), key=lambda nb: _name_order(*nb))
-    if newest and _NAME_RANK.get(basis or "") == _NAME_RANK.get(stored_basis or "") and not former.same_name(name, stored):
-        best, best_basis = name, basis
-    if (best, best_basis) == (stored, stored_basis) and name == stored:
-        return
-    # the other spelling stays findable, whichever of the two it is
-    aliases = list(rec.get("aliases") or [])
-    for other in (stored, name):
-        if other and other != best and other not in aliases:
-            aliases.append(other)
-    aliases = [a for a in aliases if a != best]
-    first_name, last_name = parse_full_name(best)
-    session.run("MATCH (p:Person {id: $id}) SET p.full_name = $full, p.first_name = $first, p.last_name = $last, "
-                "p.name_basis = $basis, p.aliases = $aliases, p.search_text = $search_text",
-                id=person_id, full=best, first=first_name, last=last_name, basis=best_basis,
-                aliases=aliases, search_text=_person_search_text(best, aliases))
-    if best != stored:
-        log.info("Person %s: %r is now %r (%s; findings item 238)", person_id, stored, best, best_basis)
 
 
 def _stamp_person_cik(session, person_id: str, sec_cik: str | None) -> str:

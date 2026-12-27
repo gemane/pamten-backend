@@ -1,0 +1,50 @@
+<?xml version="1.0"?>
+<ownershipDocument>
+
+    <schemaVersion>X0607</schemaVersion>
+
+    <documentType>3</documentType>
+
+    <periodOfReport>2026-03-18</periodOfReport>
+
+    <noSecuritiesOwned>1</noSecuritiesOwned>
+
+    <issuer>
+        <issuerCik>0001094517</issuerCik>
+        <issuerName>TOYOTA MOTOR CORP/</issuerName>
+        <issuerTradingSymbol>TM</issuerTradingSymbol>
+        <issuerForeignTradingSymbol>7203</issuerForeignTradingSymbol>
+    </issuer>
+
+    <reportingOwner>
+        <reportingOwnerId>
+            <rptOwnerCik>0002123571</rptOwnerCik>
+            <rptOwnerName>Pratt Gill Andrews</rptOwnerName>
+        </reportingOwnerId>
+        <reportingOwnerAddress>
+            <rptOwnerNonUSAddressFlag>true</rptOwnerNonUSAddressFlag>
+            <rptOwnerStreet1>1 TOYOTA-CHO, TOYOTA CITY</rptOwnerStreet1>
+            <rptOwnerStreet2></rptOwnerStreet2>
+            <rptOwnerCity>AICHI PREFECTURE</rptOwnerCity>
+            <rptOwnerNonUSStateTerritory></rptOwnerNonUSStateTerritory>
+            <rptOwnerCountry>M0</rptOwnerCountry>
+            <rptOwnerZipCode>471-8571</rptOwnerZipCode>
+            <rptOwnerStateDescription>JAPAN</rptOwnerStateDescription>
+        </reportingOwnerAddress>
+        <reportingOwnerRelationship>
+            <isDirector>0</isDirector>
+            <isOfficer>1</isOfficer>
+            <isTenPercentOwner>0</isTenPercentOwner>
+            <isOther>0</isOther>
+            <officerTitle>Executive Fellow for Research</officerTitle>
+            <otherText></otherText>
+        </reportingOwnerRelationship>
+    </reportingOwner>
+
+    <remarks>1. Yoshihide Moriyama is signing on behalf of Mr. Pratt pursuant to the power of attorney dated March 4, 2026, which is attached hereto as an exhibit. Exhibit 24.1 - Power of Attorney.</remarks>
+
+    <ownerSignature>
+        <signatureName>/s/ Yoshihide Moriyama, as attorney-in-fact for Gill Andrews Pratt (1)</signatureName>
+        <signatureDate>2026-03-18</signatureDate>
+    </ownerSignature>
+</ownershipDocument>

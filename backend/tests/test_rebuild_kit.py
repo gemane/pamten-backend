@@ -6,6 +6,7 @@ moving — Dixon Financial, rank 100 of 100) from a lost edge. Snapshots from
 before item 51 carry four fields an edge and are still read."""
 import importlib.util
 import pathlib
+from unittest.mock import ANY
 
 import pytest
 
@@ -512,6 +513,22 @@ class TestOver100:
         # … with votes stated for it as well: known by the group's own list of its parties
         assert snapshot.over_100([one[0], {**one[1], "v": 59.0}], "voting") == []
         assert snapshot.over_100([{**one[0], "mk": []}, {**one[1], "v": 59.0}], "voting")[0][2] == 119.0
+        # … or by the node it is, whatever name it stands under (findings item 399)
+        assert snapshot.over_100([{**one[0], "mk": []}, {**one[1], "v": 59.0}], "voting", {"g": {"altria"}}) == []
+
+    def test_the_snapshot_hands_the_check_the_parties_in_force(self):
+        """América Móvil stood on the list with 102.56 %: the family's block, and once more on one of its members."""
+        def cy(q):
+            if "[o:OWNS]" in q and "o.until IS NULL" in q:
+                return [{**self._g("grp", "amx", 51.0, keys=["|patrick slim domit"]), "sc": 1},
+                        {**_o("patrick", "amx", None), "bp": 51.0, "v": 51.0, "sc": 1}, _o("hajj", "amx", 49.49)]
+            if "[r:MEMBER_OF]" in q:
+                return [{"id": "grp", "node": "patrick", "member": "Domit Patrick Slim", "until": until}]
+            return _fake_cypher(q)
+        until = None
+        assert snapshot.take(_fake_sql, cy)["over_100_votes"] == []        # 100.49, a rounding's distance from 100
+        until = "2026-12-01T00:00:00"                                      # no longer of the group: a holding of its own
+        assert snapshot.take(_fake_sql, cy)["over_100_votes"] == [["amx", "AMX", 151.49, ANY]]
 
     def test_a_group_that_controls_an_owner_by_its_part_of_the_class_is_looked_through(self):
         rows = [_o("brc", "ambev", 71.9), _o("abi", "ambev", 61.73, f="EX-8.1"), {**_o("brc", "abi", None), "bp": 52.3}]

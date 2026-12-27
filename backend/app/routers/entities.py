@@ -3,9 +3,12 @@ from app import addresses
 from app.models.entity import EntityCreate, EntityResponse
 from app.auth.dependencies import require_contributor
 from app.database import db
+from app.db.arcadedb import run_query, run_sql
+from app.kept_answers import kept
 from app import suppressions
 from app.merged_ids import resolve_current_id
 from app.models.person import KeepSeparateRequest
+from collections import Counter
 from datetime import datetime, timezone
 from itertools import combinations
 import uuid
@@ -46,15 +49,7 @@ def create_entity(entity: EntityCreate, _: dict = Depends(require_contributor)):
 @router.get("/countries")
 def list_countries():
     """Return distinct country names with entity counts, sorted by count."""
-    query = """
-        MATCH (e:Entity)
-        WHERE e.country IS NOT NULL AND e.country <> ''
-        RETURN e.country AS country, count(e) AS cnt
-        ORDER BY cnt DESC
-    """
-    with db.get_session() as session:
-        result = session.run(query)
-        return [{"country": r["country"], "count": r["cnt"]} for r in result]
+    return [g for g in _countries("jurisdiction") if g["country"]]
 
 
 #: Which country a company is counted under on the map.
@@ -96,6 +91,25 @@ def _basis_property(basis: str) -> str:
         ) from None
 
 
+def _countries(basis: str) -> list[dict]:
+    """[{country, count}]: the companies of each country, the most first, and
+    last those without one (``country: None``) where there are any. One read
+    over every company, so kept on a large graph (`app.kept_answers`)."""
+    prop = _basis_property(basis)
+
+    def count() -> list[dict]:
+        found: Counter[str | None] = Counter()
+        for r in run_query(f"MATCH (e:Entity) RETURN {prop} AS country, count(e) AS cnt"):
+            found[r.get("country") or None] += r["cnt"]     # '' is no country either
+        without = found.pop(None, 0)
+        # Equal counts by country: the frontend re-sorts anyway, but an endpoint
+        # whose row order varies between identical calls is a trap for anything
+        # else that reads it.
+        groups = [{"country": c, "count": n} for c, n in sorted(found.items(), key=lambda g: (-g[1], g[0]))]
+        return groups + ([{"country": None, "count": without}] if without else [])
+    return kept(("countries", basis), count)
+
+
 @router.get("/by-country")
 def get_entities_by_country(basis: str = Query("jurisdiction", description="jurisdiction | hq | subdivision")):
     """Entity counts per country. Entity lists are fetched per-country on demand.
@@ -105,34 +119,17 @@ def get_entities_by_country(basis: str = Query("jurisdiction", description="juri
     at all — BlackRock and The Vanguard Group among them — and silently
     subtracting them leaves the map quietly wrong about how much it is showing.
     """
-    prop = _basis_property(basis)
-    # Secondary sort so equal counts return in a stable order. The frontend
-    # re-sorts anyway, but an endpoint whose row order varies between identical
-    # calls is a trap for anything else that reads it.
-    placed = f"""
-        MATCH (e:Entity)
-        WHERE {prop} IS NOT NULL AND {prop} <> ''
-        RETURN {prop} AS country, count(e) AS cnt
-        ORDER BY cnt DESC, country ASC
-    """
-    unplaced = f"""
-        MATCH (e:Entity)
-        WHERE {prop} IS NULL OR {prop} = ''
-        RETURN count(e) AS cnt
-    """
-    with db.get_session() as session:
-        groups = [{"country": rec["country"], "count": rec["cnt"]} for rec in session.run(placed)]
-        rec = session.run(unplaced).single()
-        missing = (rec["cnt"] if rec else 0) or 0
-        if missing:
-            groups.append({"country": None, "count": missing})
-    return groups
+    return _countries(basis)
+
+
+#: the most companies of a country, or of none, that one request lists
+_LIST_MAX = 500
 
 
 @router.get("/without-country")
 def get_entities_without_country(
     basis: str = Query("jurisdiction", description="jurisdiction | hq | subdivision"),
-    limit: int = Query(200, ge=1, le=500),
+    limit: int = Query(200, ge=1, le=_LIST_MAX),
 ):
     """The companies behind the `country: null` group — the ones the map cannot place.
 
@@ -140,24 +137,23 @@ def get_entities_without_country(
     segment that a real country code could one day collide with.
     """
     prop = _basis_property(basis)
-    query = f"""
-        MATCH (e:Entity)
-        WHERE ({prop} IS NULL OR {prop} = '')
-        RETURN e.id AS id, e.name AS name, e.type AS type
-        ORDER BY e.name
-        LIMIT $limit
-    """
+
+    def first() -> list[dict]:
+        # No index holds what is missing, so this reads every company: worked
+        # out for the longest list at once, and kept on a large graph.
+        return [{"id": r["id"], "name": r["name"], "type": r["type"]} for r in run_query(
+            f"MATCH (e:Entity) WHERE ({prop} IS NULL OR {prop} = '') "
+            f"RETURN e.id AS id, e.name AS name, e.type AS type ORDER BY e.name LIMIT {_LIST_MAX}")]
+    companies = kept(("without country", basis), first)[:limit]
     with db.get_session() as session:
-        result = session.run(query, limit=limit)
-        return suppressions.guard(session).visible(
-            [{"id": r["id"], "name": r["name"], "type": r["type"]} for r in result])
+        return suppressions.guard(session).visible(companies)       # asked anew: a company hidden since is hidden here
 
 
 @router.get("/by-country/{country}")
 def get_entities_for_country(
     country: str,
     basis: str = Query("jurisdiction", description="jurisdiction | hq | subdivision"),
-    limit: int = Query(200, ge=1, le=500),
+    limit: int = Query(200, ge=1, le=_LIST_MAX),
 ):
     """Return up to `limit` entities for a specific country, ordered by name."""
     prop = _basis_property(basis)
@@ -224,15 +220,10 @@ def undo_keep_separate(data: KeepSeparateRequest, _: dict = Depends(require_cont
 @router.get("/kept-separate")
 def list_kept_separate(_: dict = Depends(require_contributor)):
     """The pairs a human has confirmed are different companies."""
-    with db.get_session() as session:
-        pairs = [
-            {"a_id": r.get("a_id"), "a_name": r.get("a_name"),
-             "b_id": r.get("b_id"), "b_name": r.get("b_name"), "at": r.get("at")}
-            for r in session.run(
-                "MATCH (a:Entity)-[r:NOT_DUPLICATE]->(b:Entity) "
-                "RETURN a.id AS a_id, a.name AS a_name, "
-                "       b.id AS b_id, b.name AS b_name, r.at AS at")
-        ]
+    # from the marks, not from every company (findings item 413)
+    pairs = [{k: r.get(k) for k in ("a_id", "a_name", "b_id", "b_name", "at")} for r in run_sql(
+        "SELECT @out.id AS a_id, @out.name AS a_name, @in.id AS b_id, @in.name AS b_name, at "
+        "FROM NOT_DUPLICATE WHERE @out.@type = 'Entity'")]
     pairs.sort(key=lambda p: p["at"] or "", reverse=True)
     return {"count": len(pairs), "pairs": pairs}
 

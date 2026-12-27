@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Depends, Query
 from app.models.person import PersonCreate, PersonResponse, PersonMergeRequest, KeepSeparateRequest
 from app.auth.dependencies import require_contributor
 from app.database import db
+from app.db.arcadedb import run_sql
 from app import suppressions
 from app.merged_ids import resolve_current_id
 from app.person_dedup import ScanTooLarge, deduplicate_high_confidence, scan_duplicate_groups
@@ -74,15 +75,10 @@ def undo_keep_separate(data: KeepSeparateRequest, _: dict = Depends(require_cont
 @router.get("/kept-separate")
 def list_kept_separate(_: dict = Depends(require_contributor)):
     """The pairs a human has confirmed are different people (the 'not to be merged' list)."""
-    with db.get_session() as session:
-        pairs = [
-            {"a_id": r.get("a_id"), "a_name": r.get("a_name"),
-             "b_id": r.get("b_id"), "b_name": r.get("b_name"), "at": r.get("at")}
-            for r in session.run(
-                "MATCH (a:Person)-[r:NOT_DUPLICATE]->(b:Person) "
-                "RETURN a.id AS a_id, a.full_name AS a_name, "
-                "       b.id AS b_id, b.full_name AS b_name, r.at AS at")
-        ]
+    # from the marks, not from every person (findings item 413)
+    pairs = [{k: r.get(k) for k in ("a_id", "a_name", "b_id", "b_name", "at")} for r in run_sql(
+        "SELECT @out.id AS a_id, @out.full_name AS a_name, @in.id AS b_id, @in.full_name AS b_name, at "
+        "FROM NOT_DUPLICATE WHERE @out.@type = 'Person'")]
     pairs.sort(key=lambda p: p["at"] or "", reverse=True)
     return {"count": len(pairs), "pairs": pairs}
 

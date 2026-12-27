@@ -6,9 +6,10 @@ import re
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 import pytest
 
-from app.scraper import sec_13d_group, sec_13dg, sec_13dg_xml, sec_client, sec_filer
+from app.scraper import sec_13d_group, sec_13dg, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer
 from app.scraper.sec_13d_group import together, together_on_covers
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -157,7 +158,7 @@ def _typed(doc: str, filer: str, members=("GAMCO Asset Management Inc.",)):
     asked: list = []
     head = "<p>SCHEDULE 13D</p><p>Dril-Quip, Inc.</p><p>(Name of Issuer)</p>"
     with patch.object(sec_client, "_get_text", return_value=head + doc), \
-         patch.object(sec_13dg_xml, "_sgml_group_members", side_effect=lambda cik, acc: asked.append(acc) or [{"name": m, "cik": None} for m in members]):
+         patch.object(sec_13dg_xml, "_sgml_group_members", side_effect=lambda cik, acc: asked.append(acc) or (members and [{"name": m, "cik": None} for m in members])):
         return sec_13dg._read_cover(inv, "Dril-Quip, Inc.", "0001042893", ["Dril-Quip, Inc."]), asked
 
 
@@ -253,6 +254,78 @@ def test_an_older_statement_of_a_filer_with_its_own_stake_stays_that_filers():
                        "GAMCO INVESTORS, INC. ET AL")
     assert st.holds() and st.together.percent == 3.1
     assert bool(asked) is bool(st.voting)
+
+
+# GAMCO's 13D/A on Innovex of 2024-09-09 (three of its ten pages): GAMCO Investors, which files it, at none, GAMCO Asset
+# Management at 3.43 % — and a submission header that names nobody but the filer
+INNOVEX = "13da_old_gamco_innovex_2024.txt"
+
+
+def _innovex(header, newest=None, exits=None) -> list[dict]:
+    """The 2024 statement and an older one in which the filer holds 6.1 % itself. ``header``: the submission header of the
+    first, or what asking for it raises."""
+    raw = newest or (FIXTURES / INNOVEX).read_text()
+    before = _HEAD.format("Innovex International, Inc.", "March 1, 2023") + _cover("GAMCO Investors, Inc.", "4,000,000", "6.1%")
+    docs = {"new": raw, "old": before}
+
+    def text(url, *a, **k):
+        if "index-headers" in url:
+            if isinstance(header, Exception):
+                raise header
+            return header
+        which = "new" if "new" in url else "old"
+        if url.endswith("doc.htm"):
+            return docs[which]
+        return ('<span class="companyName">GAMCO INVESTORS, INC. ET AL (Filed by)</span> <a href="x">CIK=0000807249</a><table><tr>'
+                f'<td><a href="/Archives/edgar/data/1042893/{which}/doc.htm">doc</a></td><td>SC 13D/A</td></tr></table>')
+    entries = [{"index_url": f"https://x.test/{w}-index.htm", "form_type": "SC 13D/A", "file_date": d, "accession": a}
+               for w, d, a in (("new", "2024-09-09", "0000807249-24-000115"), ("old", "2023-03-06", "0000807249-23-000001"))]
+    with patch.object(sec_client, "_get_text", side_effect=text), patch.object(sec_filer, "fetch_former_names", return_value=[]), \
+         patch.object(sec_13dg, "_issuer_counts", return_value=None), patch.object(sec_13dg, "_rights_changes", return_value=None):
+        return sec_13dg.fetch_ownership_filings("Innovex International, Inc.", "0001042893", entries=entries, exits=exits)
+
+
+_HEAD = "<p>SCHEDULE 13D</p><p>{}</p><p>(Name of Issuer)</p><p>{}</p><p>(Date of Event which Requires Filing of this Statement)</p>"
+_ALONE = "<pre>SUBJECT COMPANY:\nCOMPANY CONFORMED NAME: Innovex International, Inc.\nFILED BY:\nCOMPANY CONFORMED NAME: GAMCO INVESTORS, INC. ET AL\n</pre>"
+_JOINT = "<pre>GROUP MEMBERS:\t\tGAMCO ASSET MANAGEMENT INC.\nGROUP MEMBERS:\t\tGABELLI FUNDS, LLC\n" + _ALONE[5:]
+
+
+def test_a_statement_whose_group_nobody_lists_goes_by_its_filers_row():
+    """Findings item 401: written as GAMCO Investors' own holding, it stood at 0.0 % for what the affiliates hold."""
+    exits: list = []
+    [held] = _innovex(_ALONE, exits=exits)
+    assert (held["stake_percent"], held["file_date"], held["until"]) == (6.1, "2023-03-06", "2024-09-06")
+    assert exits == ["GAMCO INVESTORS, INC. ET AL"]                       # the affiliates' pages still state shares
+
+
+def test_a_statement_whose_parties_are_listed_is_the_groups():
+    exits: list = []
+    [held] = _innovex(_JOINT, exits=exits)
+    assert (held["group_percent"], held["file_date"], held["until"], exits) == (3.43, "2024-09-09", None, [])
+    assert [m["name"] for m in held["group_members"]] == ["GAMCO Asset Management Inc.", "Gabelli Funds, LLC"]
+
+
+def test_a_lost_header_ends_nothing():
+    """Who files together is not known then: neither an exit of the filer nor a row at 0 %."""
+    exits: list = []
+    [held] = _innovex(httpx.ReadTimeout("slow"), exits=exits)
+    assert (held["stake_percent"], held["until"], exits) == (6.1, None, [])
+
+
+def test_a_bloc_whose_header_is_lost_stays_the_filers():
+    """The filer votes with the others, so it is in the bloc whoever they are (Altria's 51.7 % of AB InBev)."""
+    doc = (FIXTURES / INNOVEX).read_text().replace("Shared voting power None", "Shared voting power 2,282,116")
+    with patch.object(sec_13dg_text, "_own_stake_and_voting", return_value=(None, 3.43)):
+        st, _ = _typed(doc, "GAMCO INVESTORS, INC. ET AL", members=None)
+    assert (st.pct, st.voting, st.reported, st.group_members) == (None, 3.43, 0.0, []) and st.holds()
+
+
+def test_an_exit_of_all_the_parties_is_everybodys():
+    raw = (FIXTURES / INNOVEX).read_text()
+    gone = re.sub(r"572,180|2,239,216|2,282,116", "None", raw).replace("0.86%", "0.00%").replace("3.43%", "0.00%")
+    exits: list = []
+    [held] = _innovex(_ALONE, newest=gone, exits=exits)
+    assert held["until"] == "2024-09-06" and exits == ["Gabelli Funds, LLC", "GAMCO Asset Management Inc", "GAMCO Investors, Inc"]
 
 
 def test_a_last_report_of_a_group_is_judged_by_what_its_parties_hold():

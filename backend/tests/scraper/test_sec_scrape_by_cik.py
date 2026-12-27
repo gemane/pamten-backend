@@ -157,43 +157,41 @@ class TestScrapeCompany:
 
 
 class TestTheRunnerPassesTheStoredCik:
-    def _run(self, stored):
+    def _run(self, node):
         with patch.object(settings, "SCRAPER_ENABLED", True), \
              patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
              patch("app.scraper.sources.get_source_enabled", return_value=True), \
-             patch("app.scraper.runner_sec._stored_entity",
-                   return_value={"id": "x", "sec_cik": stored} if stored else None) as lookup, \
+             patch("app.scraper.runner_sec._stored_entity", return_value=node) as lookup, \
              patch("app.scraper.sec_edgar.scrape_company", return_value=None) as scrape:
             out = runner_sec.run_scrape_sec_edgar("Nestlé", country="CH")
         return out, lookup, scrape
 
     def test_the_stored_cik_reaches_the_scrape(self):
-        out, lookup, scrape = self._run("0000792990")
+        out, lookup, scrape = self._run({"id": "x", "sec_cik": "0000792990"})
         lookup.assert_called_once_with("Nestlé", "CH")
         scrape.assert_called_once_with("Nestlé", cik="0000792990")
         assert out["status"] == "no_results"
 
-    def test_no_stored_cik_means_the_name_search(self):
-        _, _, scrape = self._run(None)
-        scrape.assert_called_once_with("Nestlé", cik=None)
+    def test_no_node_or_no_cik_on_it_means_the_name_search(self):
+        for node in (None, {"id": "x"}, {"id": "x", "sec_cik": ""}):
+            _, _, scrape = self._run(node)
+            scrape.assert_called_once_with("Nestlé", cik=None)
 
 
-class TestStoredSecCik:
-    def test_the_resolved_nodes_cik(self):
+class TestStoredEntity:
+    def test_the_resolved_node(self):
         with patch("app.name_search.resolve_best_entity",
                    return_value={"id": "x", "sec_cik": "0000792990"}) as resolve:
-            assert runner_sec._stored_sec_cik("Nestlé", "CH") == "0000792990"
+            assert runner_sec._stored_entity("Nestlé", "CH")["sec_cik"] == "0000792990"
         resolve.assert_called_once_with("Nestlé", "CH")
 
-    def test_no_node_or_no_cik_is_none(self):
+    def test_no_node_is_none(self):
         with patch("app.name_search.resolve_best_entity", return_value=None):
-            assert runner_sec._stored_sec_cik("Nobody") is None
-        with patch("app.name_search.resolve_best_entity", return_value={"id": "x", "sec_cik": ""}):
-            assert runner_sec._stored_sec_cik("Unilever") is None
+            assert runner_sec._stored_entity("Nobody") is None
 
     def test_a_failing_lookup_is_the_name_search_not_a_failed_scrape(self):
         with patch("app.name_search.resolve_best_entity", side_effect=RuntimeError("db down")):
-            assert runner_sec._stored_sec_cik("Nestlé") is None
+            assert runner_sec._stored_entity("Nestlé") is None
 
 
 class TestTheStoredNodesLeiForTheFiler:

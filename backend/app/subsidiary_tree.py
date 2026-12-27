@@ -1,6 +1,7 @@
 """Every company below another one, level by level, and how many there are."""
 from app import co_filers, stake_views
 from app.database import db, public_props
+from app.db.edge_filters import not_ended
 from app.pins import apply_pin, load_pins
 from app.scraper.owns_merge import started_by_clause
 from app.suppressions import is_suppressed, load_keys, load_suppressed_nodes
@@ -67,7 +68,7 @@ def subsidiary_tree_of(entity_id: str, max_nodes: int = SUBTREE_DEFAULT_NODES,
     for depth in range(1, SUBTREE_MAX_DEPTH + 1):
         if not frontier:
             break
-        in_force = ("until IS NULL" if as_of is None else
+        in_force = (not_ended() if as_of is None else
                     f"{started_by_clause('', ':')} AND (until IS NULL OR until > :as_of)")
         rows = run_sql(
             "SELECT *, @out AS o, @in AS i FROM "
@@ -131,7 +132,7 @@ def _count_subtree(root_rid: str, root_id: str, as_of: str | None, sup, hidden) 
     edges, so it can run on past the node cap. None when even this walk hits
     its own cap or the depth limit with companies still unvisited."""
     from app.db.arcadedb import run_sql
-    in_force = ("until IS NULL" if as_of is None else
+    in_force = (not_ended() if as_of is None else
                 f"{started_by_clause('', ':')} AND (until IS NULL OR until > :as_of)")
     seen: dict[str, str] = {root_rid: root_id}
     frontier = [root_rid]

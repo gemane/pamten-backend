@@ -54,6 +54,7 @@ from datetime import datetime, timezone
 
 from app import objectstore
 from app.config import settings
+from app.db.anchors import edges_sql
 from app.scraper.proxy_footnotes import BASES, EXTENTS, WHOLLY, _squash, meets_minimum, model_rank
 
 log = logging.getLogger(__name__)
@@ -692,8 +693,8 @@ def mark_in_graph(dry_run: bool = False) -> dict:
         if not dry_run:
             run_sql(f"UPDATE {e['rid']} SET " + ", ".join(f"{k} = :{k}" for k in COUNTED_IN), dict.fromkeys(COUNTED_IN))
     for (owner, issuer), mark in sorted(wanted.items()):
-        for e in run_sql(f"SELECT @rid AS rid, {fields} FROM OWNS WHERE @out.id = :o AND @in.id = :i AND until IS NULL",
-                         {"o": owner, "i": issuer}) or []:
+        for e in run_sql(f"SELECT @rid AS rid, {fields} FROM {edges_sql('OWNS', 'in')} WHERE @out.id = :owner AND until IS NULL",
+                         {"id": issuer, "owner": owner}) or []:
             if e.get("counted_in") and e.get("counted_in_read_from") != READ_FROM:
                 continue                  # the issuer's own table already says where these shares are counted
             out["marked"] += 1

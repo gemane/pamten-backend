@@ -48,12 +48,13 @@ def _n(result) -> int:
 
 def _visible_count(session, key: str, hidden: set, exclude: str | None) -> int:
     """Companies at `key`, less the suppressed ones and `exclude` (the company
-    whose profile asks). Two indexed counts, never a scan of the group."""
+    whose profile asks): the count of the group, and of the few to leave out
+    how many are in it — found by their ids, not in the group."""
     total = _n(session.run(f"MATCH (e:Entity {{{KEY}: $k}}) RETURN count(e) AS n", k=key))
     drop = [i for i in hidden if i != exclude] + ([exclude] if exclude else [])
     if drop and total:
         gone = _n(session.run(
-            f"MATCH (e:Entity {{{KEY}: $k}}) WHERE e.id IN $ids RETURN count(e) AS n",
+            f"MATCH (e:Entity) WHERE e.id IN $ids WITH e WHERE e.{KEY} = $k RETURN count(e) AS n",
             k=key, ids=drop))
         total -= gone
     return max(total, 0)

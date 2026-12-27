@@ -398,7 +398,7 @@ in two spellings.
 
 EDGAR's record names a person surname first ("Cook Timothy D", "Umpleby III Donald J").
 The reader shows the owner as the form and the record write them
-(`sec_insiders._owner_name`, findings items 186 and 195), by the functions the 13D/G
+(`sec_insiders._owner_name_and_basis`, findings items 186 and 195), by the functions the 13D/G
 reader uses.
 
 **1. The form's own signature, where it names the owner**
@@ -410,6 +410,9 @@ reader uses.
 - The mark goes, however it was typed: "/s/", "s/ Samuel H. Altman" (on Oklo's 13D it became
   part of the name; findings item 348), "/s Name", `\s\`. One pattern for this line and for
   the signature field of a structured 13D/G (`without_signature_mark`).
+- A footnote's mark goes too (`names.without_footnote_marks`, findings item 416). 21 of
+  Toyota's Forms 3 are signed "… as attorney-in-fact for Gill Andrews Pratt (1)", where the
+  first remark explains the power of attorney. The "(1)" was the end of two names on dev.
 - A signature that repeats the record word for word says the record is in spoken order
   already ("Sandeep Reddy" — turned, it was "Reddy Sandeep").
 - Unless that line is wholly in capitals: "/s/ HUANG CHARLES" under the record HUANG
@@ -478,14 +481,18 @@ company, and the forms need not agree: Rachel de Oliveira Maia signs her own For
 Petrobras, an attorney signs the one at Vale. The reader therefore hands on, with the
 name, how it was got — `document` (the signature spells the owner), `order` (it gives
 the order of the record's words), `record` (the record alone, turned) — and the
-person's writer keeps the best grounded of all it sees (`graph_writer._keep_best_name`,
+person's writer keeps the best grounded of all it sees (`app/best_name.py`,
 stored as `Person.name_basis`); the other spelling becomes an alias. Two names on equal
 grounds are settled by a fixed order (the longer, then the later in code-point order):
 not a judgement, only so that the scrape order never decides. Until then the first
 form read named the person for good — "Maia Rachel de Oliveira", because Vale stands
-before Petrobras in the target list. The 13D/G reader's names (`sec_13dg._shown_name`)
-are graded the same way. A person with a Wikidata item keeps the item's label, another
-register's person the register's name.
+before Petrobras in the target list. The 13D/G reader's names are graded the same way,
+the filer's (`sec_13dg._shown_name_and_basis`) and the co-filers', with a grade of their
+own between the record and its order: `typed`
+([How a party's name was got](13dg.md#reading-a-reporting-persons-block-the-traps),
+findings item 399). The merge of two entries asks the same rule
+([Merging](../deduplication.md#merging--post-personsmerge)). A person with a Wikidata item
+keeps the item's label, another register's person the register's name.
 
 #### A person's only — a company is kept as filed
 
@@ -702,7 +709,7 @@ Henry Wells …) were searched on EDGAR at every scrape.
 
 The pass — these lookups and the 8-K departures (see *When a seat ended*) — runs at the
 end of the SEC scrape and **once more at the end of a run-all** when a later source
-added seat holders without a holding (`runner_sec.rerun_for_new_seats` →
+added seat holders without a holding (`runner_sec.seat_rerun_target` →
 `run_sec_seat_holders`, the issuer's share count from the cached XBRL fetch; the result
 carries `seats_rerun`, the on-demand run log a row with reason `new_seats`).
 
@@ -839,6 +846,15 @@ business days.
 - The date is the sentence's *effective* date when stated, else — for a departure
   already in the past ("resigned", "passed away") — the sentence's own date or the
   filing date.
+
+**A day that lies ahead is an announcement.** HubSpot's 8-K of December 2026 says that its
+CFO leaves on 2027-02-11. The seat carries that day at once and stays among the company's
+current ones until then ([In force today](../data-model.md#in-force-today)).
+
+- A newer 8-K moves the day, sooner or later. The 8-Ks are read newest first, in every run,
+  so each departure is handed on with the links of the filings that came after it and its
+  own (`newer`): a day one of those announced stays (`sec_writer._close_role_sec`).
+- A day that has passed is no longer moved.
 
 **A forward-looking notice with no effective date is not closed.** Reid Hoffman's
 "decided not to stand for re-election at the annual meeting" leaves him serving until a

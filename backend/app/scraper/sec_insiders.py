@@ -62,10 +62,6 @@ def _looks_like_title(text: str) -> bool:
     return 0 < len(text) <= _TITLE_MAX and not _SENTENCE.search(text)
 
 
-def _owner_name(record: str, root) -> str:
-    return _owner_name_and_basis(record, root)[0]
-
-
 def _owner_name_and_basis(record: str, root) -> tuple[str, str]:
     """The reporting owner as the graph shows them (findings items 186, 195).
 
@@ -650,8 +646,11 @@ def _departures_in_text(text: str, names: list[str], filed: str | None) -> list[
 
 def fetch_departures(cik: str, names: list[str], limit: int = MAX_8K_FETCH) -> list[dict]:
     """Departures of the named people from the company's newest 8-Ks with
-    Item 5.02. One submissions read (the index says which 8-Ks qualify), then
-    at most `limit` primary documents — Archives files, so cached forever."""
+    Item 5.02, newest first. One submissions read (the index says which 8-Ks
+    qualify), then at most `limit` primary documents — Archives files, so
+    cached forever. ``newer`` of each: the links of the 8-Ks filed after the one
+    that says it, one that could not be read among them, and its own — what an
+    end they announced is not replaced by (`sec_writer._close_role_sec`)."""
     if not names:
         return []
     try:
@@ -668,6 +667,7 @@ def fetch_departures(cik: str, names: list[str], limit: int = MAX_8K_FETCH) -> l
     cik_int = sec_client._cik_int(cik)
 
     found: dict[tuple, dict] = {}
+    passed: list[str] = []
     read = 0
     for i, form in enumerate(forms):
         if form not in ("8-K", "8-K/A") or "5.02" not in (items[i] if i < len(items) else ""):
@@ -678,6 +678,8 @@ def fetch_departures(cik: str, names: list[str], limit: int = MAX_8K_FETCH) -> l
         acc = (accessions[i] if i < len(accessions) else "").replace("-", "")
         if not doc or not acc:
             continue
+        link = sec_client._filing_index_url(cik, accessions[i]) or None
+        passed += [link] if link else []
         try:
             html_text = sec_client._get_text(f"{sec_client.ARCHIVES_URL}/{cik_int}/{acc}/{doc}")
         except httpx.HTTPError as exc:
@@ -689,8 +691,9 @@ def fetch_departures(cik: str, names: list[str], limit: int = MAX_8K_FETCH) -> l
             continue
         filed = filing_dates[i] if i < len(filing_dates) else None
         for d in _departures_in_text(text, names, filed):
-            d["source_url"]  = sec_client._filing_index_url(cik, accessions[i]) or None
+            d["source_url"]  = link
             d["source_date"] = filed
+            d["newer"]       = tuple(passed)
             found.setdefault((d["name"], d["role"]), d)     # newest 8-K wins
     log.info("SEC EDGAR: %d departure(s) in %d 8-K(s) with Item 5.02 for CIK=%s",
              len(found), read, cik)

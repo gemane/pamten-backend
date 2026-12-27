@@ -58,7 +58,7 @@ import re
 import httpx
 from bs4 import BeautifulSoup
 
-from app.scraper.names import same_given_name
+from app.scraper.names import same_given_name, without_footnote_marks
 
 log = logging.getLogger(__name__)
 
@@ -76,8 +76,7 @@ _LATER_FORMS = frozenset({"4", "4/A", "5", "5/A"})
 MAX_PERSON_LATER = 8
 
 _SUFFIXES = {"jr": "jr", "junior": "jr", "sr": "sr", "senior": "sr", "ii": "ii", "iii": "iii", "iv": "iv"}
-#: what a proxy appends to a name: footnote marks, degrees, a title after a comma
-_MARKS = re.compile(r"[†‡§*¹²³⁴⁵⁶⁷⁸⁹⁰]+|\(\s*\d+\s*\)")
+#: what a proxy appends to a name, besides footnote marks and a title after a comma
 _DEGREES = {"phd", "md", "cpa", "esq", "dr", "mr", "mrs", "ms", "hon"}
 
 
@@ -120,7 +119,7 @@ def person_parts(name: str) -> dict | None:
     suffix jr; "JB Straubel" → initials True (two capitals for two given
     names); "David R. Little, Chairman of the Board" → the title is cut. None
     for a single word."""
-    text = _MARKS.sub(" ", name or "")
+    text = without_footnote_marks(name)
     head, *tail = [p.strip() for p in text.split(",")]
     suffix = None
     for part in tail:                         # ", Jr." is a suffix; ", Chairman …" a title

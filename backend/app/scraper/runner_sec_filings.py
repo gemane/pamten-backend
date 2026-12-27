@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from app import stake_history
 from app.config import settings
 from app.database import db
+from app.db.arcadedb import run_sql
 from app.scraper import edge_schema, graph_writer, mapper, ownership_filings, sec_writer, sources
 
 log = logging.getLogger(__name__)
@@ -538,7 +539,6 @@ def run_sec_ex21_history(company: str, max_filings: int | None = None) -> dict:
     # exhibit may have drawn a TREE, so this walks it: every active edge whose
     # pair an Exhibit 21 claim backs, from the filer down, each dated as
     # (its holder, the subsidiary).
-    from app.db.arcadedb import run_sql
     edges: list[dict] = []
     seen, frontier = {company_id}, [company_id]
     while frontier:
@@ -847,11 +847,11 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                                     ([entity.get("cusip")] if entity.get("cusip") else []))
                         if c]
         # Filers the graph already knows jump the fetch queue: their filings
-        # are read even when relevance ranks them 4,000th of 5,000.
-        with db.get_session() as session:
-            priority_ciks = {r.get("c") for r in session.run(
-                "MATCH (x:Entity) WHERE x.sec_cik IS NOT NULL RETURN x.sec_cik AS c")
-                if r.get("c")}
+        # are read even when relevance ranks them 4,000th of 5,000. Asked as a
+        # range of the CIKs' index, which holds the filers alone: "every company
+        # with a CIK" read the whole register for each company (findings item 413).
+        priority_ciks = {r["c"] for r in run_sql(
+            "SELECT sec_cik AS c FROM Entity WHERE sec_cik >= '0' AND sec_cik <= '9999999999'")}
         data = fetch_13f_holders(entity.get("name") or company, known_names=names,
                                  cusips=known_cusips or None, limit=limit,
                                  window_days=window_days,

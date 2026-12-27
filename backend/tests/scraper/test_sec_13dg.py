@@ -1007,6 +1007,20 @@ class TestAPersonIsNamedAsTheNameIsSpoken:
         inv = {"investor_name": name, "investor_cik": "0000921669", "xml": None}
         assert sec_13dg._shown_name_and_basis(inv, st)[1] == basis
 
+    @pytest.mark.parametrize("name, record, graded", [
+        # findings item 399: a structured schedule's name field, against EDGAR's record of the filer
+        ("Carlos Slim Helu", "SLIM HELU CARLOS", ("Carlos Slim Helu", "typed")),     # typed as it is spoken
+        ("SLIM HELU CARLOS", "SLIM HELU CARLOS", ("Helu Carlos Slim", "record")),    # the record, turned on a guess
+        ("Carlos Slim Helu", "SLIM CARLOS", ("Carlos Slim Helu", None)),             # other words: no order to read
+        ("Carlos Slim Helu", None, ("Carlos Slim Helu", None)),                      # no record to compare with
+    ])
+    def test_a_name_typed_as_it_is_spoken_is_graded_as_typed(self, monkeypatch, name, record, graded):
+        from app.scraper import sec_13dg, sec_filer
+        monkeypatch.setattr(sec_filer, "fetch_filer_name", lambda cik: record)
+        st = sec_13dg._Statement(is_individual=True, names=[name], signatures=[])
+        inv = {"investor_name": name, "investor_cik": "0000921669", "xml": {"persons": []}}
+        assert sec_13dg._shown_name_and_basis(inv, st) == graded
+
     def test_a_person_in_capitals_is_cased_as_a_person(self):
         # findings item 223: a company's rule kept "XI" as a numeral
         shown, _ = self._shown("XI JINPING")
@@ -1246,6 +1260,35 @@ class TestACoFilerIsNamedAsTheNameIsSpoken:
     def test_without_a_cik_only_a_person_is_turned(self, monkeypatch, name, code):
         assert self._without_cik(monkeypatch, name, code=code) == name
 
+    @pytest.mark.parametrize("name, cik, record, listed, code, graded", [
+        # findings item 399: whose name stays is decided by how each was got
+        ("Feld Peter A", "1234567", "FELD PETER A", True, "IN", ("Peter A Feld", "record")),    # turned on a guess
+        ("Peter A. Feld", "1234567", None, False, "IN", ("Peter A. Feld", "typed")),            # in no list of EDGAR's
+        ("Peter A Feld", "1234567", "FELD PETER A", True, "IN", ("Peter A Feld", "typed")),     # the record's words, not its order
+        ("Peter A Feld", "1234567", "FELD PETER A", None, "IN", ("Peter A Feld", "typed")),
+        ("Jorge Paulo Lemann", None, None, False, "IN", ("Jorge Paulo Lemann", "typed")),
+        # nothing says in which order these are
+        ("Nelson Peltz", None, None, True, "IN", ("Nelson Peltz", None)),
+        ("Nelson Peltz", "1234567", None, True, "IN", ("Nelson Peltz", None)),
+        ("Eugene A Shcherbakov", "1234567", "SCHERBAKOV EUGENE A", True, "IN", ("Eugene A Shcherbakov", None)),
+        ("Jorge Paulo Lemann", None, None, None, "IN", ("Jorge Paulo Lemann", None)),
+        # not a person's, or nobody says it is
+        ("Starboard Value LP", "1234567", None, False, "PN", ("Starboard Value LP", None)),
+        ("Feld Family Trust", None, None, False, "IN", ("Feld Family Trust", None)),
+        ("Peter A. Feld", "1234567", None, False, None, ("Peter A. Feld", None)),
+    ])
+    def test_the_name_says_how_it_was_got(self, monkeypatch, name, cik, record, listed, code, graded):
+        from app.scraper import sec_13dg, sec_filer, sec_names
+        monkeypatch.setattr(sec_names, "lists_exactly", lambda n: listed)
+        monkeypatch.setattr(sec_filer, "fetch_filer_name", lambda c: record)
+        assert sec_13dg._member_name_and_basis({"name": name, "cik": cik, "type_code": code}) == graded
+
+    def test_a_turned_block_without_a_cik_is_the_records_too(self, monkeypatch):
+        from app.scraper import sec_13dg, sec_names
+        monkeypatch.setattr(sec_names, "lists_exactly", lambda n: n.upper() in self.LISTED)
+        assert sec_13dg._member_name_and_basis({"name": "DONDERO NANCY MARIE", "cik": None, "type_code": "IN"}) == (
+            "NANCY MARIE DONDERO", "record")
+
     def test_the_statements_members_carry_the_name(self, monkeypatch):
         from app.scraper import sec_13dg, sec_13dg_xml, sec_filer, sec_names
         xml = sec_13dg_xml._parse_13dg_xml(_fixture("13d_tactical.xml"))
@@ -1256,7 +1299,7 @@ class TestACoFilerIsNamedAsTheNameIsSpoken:
         member["name"] = "Parmar Justus"
         st = sec_13dg._read_structured({"xml": xml, "person": filer, "investor_name": filer["name"]},
                                        "Tactical", "0002041208", ["Tactical"])
-        assert [m["name"] for m in st.group_members] == ["Justus Parmar"]
+        assert [(m["name"], m["name_basis"]) for m in st.group_members] == [("Justus Parmar", "record")]
         # the statement's own list of reporting persons is the filing's spelling
         assert "Parmar Justus" in st.names
 

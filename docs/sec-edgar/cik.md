@@ -15,7 +15,7 @@ It is required to locate filings.
 **Step 0 — the CIK the database already holds (2026-10-27):**
 Before any search, the runner resolves the query to its node with the same
 credible-match resolver the Exhibit 21, acquisitions and 13F passes use
-(`runner_sec._stored_sec_cik` → `resolve_best_entity`). When that node carries a
+(`runner_sec._stored_entity` → `resolve_best_entity`). When that node carries a
 `sec_cik` (from an earlier scrape, a Wikidata identifier or a GLEIF/SEC merge),
 the filer is read by that number (`sec_filer.company_by_cik`, the submissions
 document) and no name has to match. The name search below runs only for a

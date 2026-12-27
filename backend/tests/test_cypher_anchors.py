@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.db.anchors import NODE_LABELS, label_or_entity, node_label
+from app.db.anchors import NODE_LABELS, edges_sql, label_or_entity, node_label
 
 APP = Path(__file__).resolve().parents[1] / "app"
 
@@ -53,6 +53,60 @@ class TestNoUnlabelledAnchorInTheSource:
                      "MATCH (a:{label} {{id: $a}})-[r:OWNS]->(b:Entity {{id: $b}})",
                      "`MATCH (a {id}), (b {id})` full-scans every node"):
             assert not _UNLABELLED.search(good), good
+
+
+#: the known node written second: the walk starts at the first one, whatever it is
+_KNOWN_NODE_LAST = re.compile(
+    r"(?<!OPTIONAL )MATCH\s*\(\s*\w*\s*\)\s*<?-\[[^\]]*\]->?\s*"          # MATCH (x)-[r:OWNS]->
+    r"\(\s*\w*\s*(?::\s*(?:\w+|\{[^{}]+\}))?\s*\{\{?\s*id\s*:")            # (c:Entity {id:
+#: an edge looked for by the id at its end: no index holds an edge's ends
+_EDGE_BY_ITS_END = re.compile(
+    r"\bFROM\s+(?:OWNS|HAS_ROLE|MEMBER_OF|RELATED_TO|SUCCEEDED_BY|DUAL_LISTED_WITH|\{\w+\})\s+"
+    r"(?:\"\s*f?\")?[^\"]*?@(?:in|out)\.id\s*(?:=|IN)")
+
+
+class TestNoLookupWalksFromTheFarEnd:
+    """The two forms of findings item 413. The integration suite asks the
+    database about every statement it sends (tests/integration/query_plans.py);
+    this reads those it does not send."""
+
+    def test_the_known_node_is_written_first_and_no_edge_is_looked_up_by_its_end(self):
+        offenders = []
+        for rel, text in _cypher_sources():
+            if rel.name == "anchors.py":                       # explains both forms
+                continue
+            for pattern in (_KNOWN_NODE_LAST, _EDGE_BY_ITS_END):
+                offenders += [f"{rel}:{text.count(chr(10), 0, m.start()) + 1}: {' '.join(m.group(0).split())[:100]!r}"
+                              for m in pattern.finditer(text)]
+        assert not offenders, "These read every node or every edge (see app/db/anchors.py):\n  " + "\n  ".join(offenders)
+
+    def test_the_patterns_catch_the_shapes_that_shipped(self):
+        for bad in ("MATCH (m)-[r:MEMBER_OF]->(g:VotingGroup {id: $id}) WHERE r.until IS NULL",
+                    "MATCH (s)-[r:OWNS]->(b:Entity {{id: $id}})", "MATCH (x)-[r:RELATED_TO]->(b:{label} {{id: $id}})"):
+            assert _KNOWN_NODE_LAST.search(bad), bad
+        for bad in ("SELECT @rid AS rid FROM HAS_ROLE WHERE until IS NULL AND @out.id = :id",
+                    "FROM {edge} WHERE until IS NULL AND @in.id = :id",
+                    'share_class, source_url FROM OWNS "\n    "WHERE until IS NULL AND source_id = \'s\' AND @in.id = :id"'):
+            assert _EDGE_BY_ITS_END.search(bad), bad
+
+    def test_and_let_the_forms_that_took_their_place_through(self):
+        for good in ("MATCH (g:VotingGroup {id: $id})<-[r:MEMBER_OF]-(m)", "OPTIONAL MATCH (g)-[k:OWNS]->(o:Entity {id: $id})",
+                     "MATCH (a)-[r:OWNS]->(b) WHERE r.psc_self_link IN $links",
+                     "SELECT @in.id AS id FROM (SELECT expand(inE('OWNS')) FROM Entity WHERE id = :id) WHERE until IS NULL",
+                     "SELECT @out.id AS a, @in.id AS b FROM OWNS WHERE until IS NULL"):
+            assert not _KNOWN_NODE_LAST.search(good) and not _EDGE_BY_ITS_END.search(good), good
+
+
+class TestEdgesOfAKnownNode:
+    def test_it_reads_the_node_s_own_edges(self):
+        assert edges_sql("OWNS", "in") == "(SELECT expand(inE('OWNS')) FROM Entity WHERE id = :id)"
+        assert (edges_sql("MEMBER_OF", "out", "Person", "id IN :ids")
+                == "(SELECT expand(outE('MEMBER_OF')) FROM Person WHERE id IN :ids)")
+
+    def test_a_side_it_does_not_know_is_refused(self):
+        # "@in", as the old statements wrote it, would read no edge and say nothing
+        with pytest.raises(ValueError):
+            edges_sql("OWNS", "@in")
 
 
 class TestNodeLabel:
@@ -192,7 +246,8 @@ class TestTheSitesThatScanned:
         res = proxy_write.write_proxy_ownership("Acme Corp", entity_id="e1")
         assert res.get("db_error") is None
         assert "MATCH (c:Entity {id: $id})" in queries[0]
-        assert "(c:Entity {id: $cid})" in queries[1] and "labels(n)[0] AS olabel" in queries[1]
+        assert "MATCH (c:Entity {id: $cid})<-[r:OWNS]-(n)" in queries[1] and "labels(n)[0] AS olabel" in queries[1]
+        assert "ORDER BY oid LIMIT 1" in queries[1]                  # of several, always the same one
         # the edge update anchors on the owner's label; the owner is never renamed
         assert commands and all("MATCH (n:Person {id: $oid})-[r:OWNS]->(c:Entity {id: $cid})" in c
                                 for c in commands)

@@ -14,7 +14,7 @@ from app.generations import generation_marks
 from app.person_merge import merge_person_records
 from app.person_names import (_GENERATION_WORDS, _HONORIFICS, _WORD, _birth_parts, _first_compatible,
                               _name_key, _name_keys, _name_lookup_variants, _name_months, _norm_place,
-                              _surname_key, _unmarked_key, birth_clusters, births_compare)
+                              _surname_key, _unmarked_key, birth_clusters, births_compare, name_grounds)
 from app.searchable import fold, write_out
 
 
@@ -23,8 +23,11 @@ from app.searchable import fold, write_out
 #: match keys (findings item 355). `match_keys` has to be asked for by name: a
 #: node read whole does not carry it (`database.PRIVATE_PROPERTIES`)
 _PERSON_COLUMNS = ("id", "full_name", "wikidata_id", "sec_cik", "birth_date", "birth_place", "birth_country",
-                   "death_date", "first_name", "last_name", "aliases", "match_keys")
+                   "death_date", "first_name", "last_name", "aliases", "match_keys", "name_basis")
 _PERSON_RETURN = "RETURN " + ", ".join(f"p.{c} AS {c}" for c in _PERSON_COLUMNS)
+
+#: … and what of it no response carries
+_NOT_LISTED = ("match_keys", "name_basis")
 
 
 def _person_row(r) -> dict:
@@ -32,9 +35,20 @@ def _person_row(r) -> dict:
 
 
 def _member(m: dict, connected: int) -> dict:
-    """A scanned person as a group lists it: without the match keys, which no
-    response carries."""
-    return {**{k: v for k, v in m.items() if k != "match_keys"}, "connected": connected}
+    """A scanned person as a group lists it (without `_NOT_LISTED`)."""
+    return {**{k: v for k, v in m.items() if k not in _NOT_LISTED}, "connected": connected}
+
+
+def _stays_first(m: dict, connected: int) -> tuple:
+    """The order a group's members stand in, the one that stays first: the
+    entry with a Wikidata item, the most connected, the better grounded name
+    (`person_names.name_grounds`), the shorter one. Then the name itself and
+    the id, which are no judgements: with two names of one length the order the
+    database lists its rows in decided, and América Móvil's Patrick Slim Domit
+    was "Domit Patrick Slim" after one rebuild and not after the next (findings
+    item 399)."""
+    name = m["full_name"] or ""
+    return (0 if m["wikidata_id"] else 1, -connected, -name_grounds(m["name_basis"]), len(name), name, m["id"])
 
 
 def _all_persons(session) -> list[dict]:
@@ -43,16 +57,15 @@ def _all_persons(session) -> list[dict]:
 
 def _dismissed_pairs(session, scan_ids: list[str] | None) -> set:
     """Pairs a human confirmed are distinct (NOT_DUPLICATE edges). These are rare
-    (only from 'keep separate'), so short-circuit via a SQL count over the edge type
-    — a vertex-anchored `MATCH (a:Person)-[:NOT_DUPLICATE]->` full-scans every person
-    (18s+ on millions) even when there are none. When some exist, resolve them
-    scoped to the persons being scanned (id-indexed) rather than scanning all."""
+    (only from 'keep separate'), so read from the edges themselves — a vertex-anchored
+    `MATCH (a:Person)-[:NOT_DUPLICATE]->` full-scans every person (18s+ on millions)
+    even when there are none — or, for a scoped scan, from the persons it looks at
+    (id-indexed), and not at all where the graph has no such edge."""
     if run_sql("SELECT count(*) AS n FROM NOT_DUPLICATE")[0]["n"] == 0:
         return set()
     pairs: set = set()
     if scan_ids is None:
-        for r in session.run(
-                "MATCH (a:Person)-[:NOT_DUPLICATE]->(b:Person) RETURN a.id AS a, b.id AS b"):
+        for r in run_sql("SELECT @out.id AS a, @in.id AS b FROM NOT_DUPLICATE WHERE @out.@type = 'Person'"):
             pairs.add(frozenset((r.get("a"), r.get("b"))))
     else:
         for pid in dict.fromkeys(scan_ids):
@@ -65,11 +78,10 @@ def _dismissed_pairs(session, scan_ids: list[str] | None) -> set:
 def _candidate_persons(session, seed_ids: list[str]) -> list[dict]:
     """The scan set for a *scoped* dedup: the seed persons a scrape just touched,
     plus existing persons sharing an exact full_name/alias or wikidata_id with a seed.
-    Uses per-value equality (index-backed) — ArcadeDB does NOT use the index for an
-    `IN` over a parameter LIST, which full-scans, so on a multi-million-person DB
-    that would defeat the point. (`$name IN p.aliases` is the other direction — one
-    value against a stored list — and is served by the element-wise index on
-    Person.aliases declared in db/schema.py.)
+    One read per value, each from an index: the full names' and the Wikidata
+    ids', and for the aliases the one over the list's elements, which only SQL's
+    `aliases CONTAINS :n` takes (`ALIAS_PERSON_SELECT`; Cypher's `$n IN p.aliases`
+    read every person, 74 times per company scraped — findings item 413).
     A spelling LONGER than a seed's — EDGAR's initialled name against Wikidata's
     label — is fetched through the full-text index on `search_text`
     (`_fulltext_name_candidates`). Nickname matches against *pre-existing* persons
@@ -94,7 +106,7 @@ def _candidate_persons(session, seed_ids: list[str]) -> list[dict]:
         # "Page Lawrence", Wikidata's "Larry Page" carries it only as an alias,
         # the full_name lookup matches nothing, and the pair survives every
         # scrape until somebody runs the periodic full scan by hand.
-        for r in session.run(f"MATCH (p:Person) WHERE $n IN p.aliases {_PERSON_RETURN}", n=name):
+        for r in run_sql(ALIAS_PERSON_SELECT, {"n": name}) or []:
             rows.setdefault(r.get("id"), _person_row(r))
     for wid in wids:
         for r in session.run(f"MATCH (p:Person) WHERE p.wikidata_id = $w {_PERSON_RETURN}", w=wid):
@@ -119,6 +131,10 @@ def _candidate_persons(session, seed_ids: list[str]) -> list[dict]:
 #: date anyway, and a twin hidden behind more namesakes than this waits for the
 #: full scan rather than costing every scrape a long read
 _FULLTEXT_CANDIDATE_CAP = 50
+
+#: the persons who bear a name among their aliases, from the index over the
+#: list's elements (`db.schema._BY_ITEM`)
+ALIAS_PERSON_SELECT = f"SELECT {', '.join(_PERSON_COLUMNS)} FROM Person WHERE aliases CONTAINS :n"
 
 _FULLTEXT_PERSON_SELECT = (
     f"SELECT {', '.join(_PERSON_COLUMNS)} FROM Person "
@@ -286,6 +302,10 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
                 return
             seen.add(ids)
 
+            # the one that stays is the first of them from here on (`_stays_first`)
+            order = sorted(range(len(members)), key=lambda i: _stays_first(members[i], len(ent[i])))
+            members, ent, common = ([x[i] for i in order] for x in (members, ent, common))
+
             # Two numbers of one register, two marks (Sr./Jr.), or one statement
             # naming both are DEFINITIVE, however alike the names — the hard
             # father/son backstop that makes the merges below safe. One rule with
@@ -363,11 +383,6 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
             if linked:
                 reasons.extend(sorted(side_evidence))
 
-            # keep: prefer a Wikidata node, then most-connected, then shortest name
-            keep_order = sorted(range(len(members)),
-                                key=lambda i: (0 if members[i]["wikidata_id"] else 1,
-                                               -len(ent[i]), len(members[i]["full_name"] or "")))
-
             # A shared hard id (SEC CIK) is definitive: it identifies one filer
             # and can never be a father/son coincidence, so it merges regardless
             # of name, company or birth.
@@ -375,7 +390,7 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
                 groups.append({
                     "confidence": "high", "likely_distinct": False,
                     "reason": ", ".join(reasons),
-                    "suggested_keep_id": members[keep_order[0]]["id"],
+                    "suggested_keep_id": members[0]["id"],
                     "members": [_member(m, len(ent[i])) for i, m in enumerate(members)],
                 })
                 return
@@ -441,15 +456,11 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
                 reasons.append("one name carries a Jr./Sr./III the other lacks"
                                + (f", but {seat}" if seat else " — rule out a relative"))
 
-            # keep: prefer a Wikidata node, then the most-connected, then shortest name
-            idx = sorted(range(len(members)),
-                         key=lambda i: (0 if members[i]["wikidata_id"] else 1, -len(ent[i]),
-                                        len(members[i]["full_name"] or "")))
             groups.append({
                 "confidence": confidence,
                 "likely_distinct": likely_distinct,
                 "reason": ", ".join(reasons),
-                "suggested_keep_id": members[idx[0]]["id"],
+                "suggested_keep_id": members[0]["id"],
                 "members": [_member(m, len(ent[i])) for i, m in enumerate(members)],
             })
 

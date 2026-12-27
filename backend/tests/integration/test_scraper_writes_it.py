@@ -121,6 +121,27 @@ def test_sec_still_matches_a_genuine_truncated_name(it_db):
     assert _upsert_entity_by_name("Apple Computer", cik="0000320193") == "ent-apple"
 
 
+def test_of_several_beginnings_the_longest_is_taken_and_never_part_of_a_word(it_db):
+    """Which company is found no longer hangs on the order they were stored in
+    (findings item 413)."""
+    from app.database import db
+    from app.scraper.graph_writer import _bears_the_beginning
+
+    for eid, key, cik in (("z", "jardine", None), ("y", "jardine matheson", None), ("x", "jardine matheson", None),
+                          ("w", "jardine matheson holdings", "0000000009"),       # another filer
+                          ("v", "jardine mathes", None),                          # ends inside a word
+                          ("u", "abc", None)):                                    # too short to say whose it is
+        it_db.run_command("CREATE (:Entity {id: $id, name: $key, name_normalized: $key, sec_cik: $cik, type: 'company'})",
+                          {"id": eid, "key": key, "cik": cik})
+    with db.get_session() as session:
+        def found(name_norm, cik="0000000001"):
+            return _bears_the_beginning(session, name_norm, cik)
+        assert found("jardine matheson holdings group") == "x"                    # of the two of one key the first by id
+        assert found("jardine matheson holdings group", "0000000009") == "w"      # its own
+        assert found("jardine strategic") == "z"
+        assert found("jardine") is None and found("abc holdings") is None and found("") is None and found(None) is None
+
+
 def test_sec_will_not_hijack_a_node_holding_another_filers_cik(it_db):
     from app.scraper.graph_writer import _upsert_entity_by_name
 

@@ -6,14 +6,14 @@ from unittest.mock import patch
 
 import pytest
 
-from app.db.edge_filters import _active_clause
+from app.db.edge_filters import _active_clause, not_ended
 
 ENTITY = {"e": {"id": "e1", "name": "E", "type": "company"}}
 
 
 class TestTheClause:
-    def test_the_present_is_open_edges_only(self):
-        assert _active_clause("r", None) == "r.until IS NULL"
+    def test_the_present_is_what_has_not_ended(self):
+        assert _active_clause("r", None) == not_ended("r")
 
     def test_a_date_tests_both_ends_and_spares_a_lower_bound(self):
         c = _active_clause("owns_r", "2019-12-31")
@@ -67,4 +67,4 @@ def test_without_a_date_nothing_mentions_it_and_open_edges_rule(client, fake_db,
     assert all("$as_of" not in q and "as_of" not in p for q, p in fake_db.calls)
     dated = _dated_calls(fake_db)
     assert len(dated) == 6
-    assert all("until IS NULL" in q for q, _ in dated)
+    assert all("until IS NULL OR " in q for q, _ in dated)         # an end ahead is none yet (item 415)

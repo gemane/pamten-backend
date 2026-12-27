@@ -81,7 +81,10 @@ a file to point at.
       The Form 3/4 reader cut a signature line at any slash, so "s/ Name" lost its mark there.
       The structured 13D/G's took off "/s/" alone, and a holder of Oklo would have been
       renamed "s/ Samuel H. Altman", on the best basis a name can have (findings item 348).
-      One pattern in one place, fed with the variants both have met.
+      One pattern in one place, fed with the variants both have met. The same goes for a
+      footnote's mark: the matcher of a company's owner list took "(1)" and "†" off a name,
+      the signature reader did not, and an executive of Toyota was called "Gill Andrews Pratt
+      (1)" (findings item 416; `names.without_footnote_marks` serves both now).
 
 - [ ] **List every form that carries the fact, not the two you met first.** The insider
       window read Forms 3 and 4; Form 5, the annual statement in the same XML, is the only
@@ -408,6 +411,9 @@ a file to point at.
       not, and QXO would have gone from 27.5 back to the 35.9 % it once filed. No replay of
       the reader could show it. It showed when each group ON THE GRAPH was matched to its
       own document.
+      And it belongs only where the several are written as several: a statement whose
+      members nobody lists is written as the filer's own holding, and that one was kept, at
+      0.0 %, for what the others hold (item 401, two cases).
 
 - [ ] **A newer statement can come from another filer of the same group.** Supersede by
       corporate group, not only by filer id: a parent holding company reports its

@@ -20,7 +20,7 @@ from app.scraper.mapper import (_form_plain, fold_apostrophes, join_dotted_lette
                                 strip_partnership_form)
 from app import co_filers
 from app.scraper import sec_client, sec_lookup
-from app.scraper.names import without_titles
+from app.scraper.names import without_footnote_marks, without_titles
 
 log = logging.getLogger(__name__)
 
@@ -953,11 +953,6 @@ def _type_code_in_words(plain: str) -> str | None:
     return None
 
 
-def _reporter_type_in_words(plain: str) -> bool | None:
-    """`_type_code_in_words` as the answer to "is this a human being"."""
-    return _individual_by_code(_type_code_in_words(plain))
-
-
 #: The row that opens every reporting person's cover page ("NAME OF REPORTING
 #: PERSON" on a 13G, "NAMES OF REPORTING PERSONS" on a 13D).
 _REPORTING_PERSON_ROW = re.compile(r'names?\s+of\s+reporting\s+persons?', re.IGNORECASE)
@@ -1162,7 +1157,11 @@ def _type_members_from_covers(members: list[dict], text: str) -> list[dict]:
     header members. Taken only when the words are the same, every one of
     them; no casing rule is applied to a company, which would write "Rss"
     and "Wildstar". A person no page spells (`shown_member_name`) gets a
-    name's ordinary casing."""
+    name's ordinary casing.
+
+    A header's line is typed by who files, never filled in from EDGAR's record:
+    all 68 people the headers behind dev's holdings name stand as they are
+    spoken, hence `NAME_TYPED` (findings item 399). A company's is not graded."""
     for member in members:
         page = _own_cover_page(text, member.get("name"))
         if page:
@@ -1176,6 +1175,7 @@ def _type_members_from_covers(members: list[dict], text: str) -> list[dict]:
                 # the page's name is cut at its last period ("Beckton Corp", "… L.P")
                 member["name"] = written + ("." if typed.endswith(".") and not written.endswith(".") else "")
         member["name"] = shown_member_name(member["name"], member.get("type_code"))
+        member["name_basis"] = None if _individual_by_code(member.get("type_code")) is False else NAME_TYPED
     return members
 
 
@@ -1507,9 +1507,11 @@ def spelled_by_document(record: str, written: list[str]) -> str | None:
 
 
 #: How a person's name was got, best first (findings item 238): the person's
-#: own document spells it; a document gives the order of the record's words;
-#: EDGAR's record alone, turned on the guess that the surname is one word.
-NAME_DOCUMENT, NAME_ORDER, NAME_RECORD = "document", "order", "record"
+#: own document spells it; a document gives the order of the record's words; a
+#: Schedule 13D/G the person files or is a party of types it as it is spoken
+#: (findings item 399: nobody signs there, but it is no guess either); EDGAR's
+#: record alone, turned on the guess that the surname is one word.
+NAME_DOCUMENT, NAME_ORDER, NAME_TYPED, NAME_RECORD = "document", "order", "typed", "record"
 
 
 def spelling_basis(record: str, written: list[str], name: str) -> str:
@@ -1609,10 +1611,10 @@ _SIGNATURE_MARK = re.compile(_SIGNED, re.IGNORECASE)
 
 
 def without_signature_mark(signature: str | None) -> str:
-    """A signature field without its mark, before the name or behind it. One
-    pattern for both readers of signatures: the structured 13D/G's here, the
-    Form 3/4's line in `signed_names`."""
-    return " ".join(_SIGNATURE_MARK.sub(" ", signature or "").split())
+    """A signature field without its mark, before the name or behind it, nor a
+    footnote's. One pattern for both readers of signatures: the structured
+    13D/G's here, the Form 3/4's line in `signed_names`."""
+    return " ".join(_SIGNATURE_MARK.sub(" ", without_footnote_marks(signature)).split())
 
 
 #: what stands around the owner's name in a Form 3/4 signature: "/s/ Rose Z.
@@ -1634,12 +1636,13 @@ _NOT_NAME_END = re.compile(r"(?<=[^\W\d_]{4})[.\s]+$")
 def signed_names(signature: str | None) -> list[str]:
     """The names a Form 3/4 signature line holds, the signer's and the one
     signed for — each as written, a ", Jr." kept, and also without what
-    follows a comma (", Attorney-in-Fact", ", By: …"). Which of them is the
+    follows a comma (", Attorney-in-Fact", ", By: …"), and without a footnote's
+    mark ("… for Gill Andrews Pratt (1)": Toyota's Forms 3). Which of them is the
     reporting owner is not decided here: `spelled_by_document` takes the one
     that is the record's person, and an attorney's name is nobody's spelling
     but the attorney's."""
     out: list[str] = []
-    for part in _SIGNATURE_CUT.split(signature or ""):
+    for part in _SIGNATURE_CUT.split(without_footnote_marks(signature)):
         part = _NOT_NAME_END.sub("", part.strip(" ,:-").lstrip("."))
         words = part.split()
         if len(words) > 1 and words[0].endswith(",") and not _is_suffix(words[1]):

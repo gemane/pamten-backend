@@ -8,12 +8,15 @@ import uuid
 from datetime import datetime, timezone
 
 from app import person_keys
+from app.best_name import keep_best_name
 from app.claims import migrate_claims
 from app.database import db
+from app.db.anchors import label_or_entity
 from app.db.arcadedb import run_sql
 from app.merged_ids import record_merge
 from app.person_names import _birth_parts, births_compare
 from app.scraper.edge_schema import OWNS_PROPS, RELATED_TO_PROPS, ROLE_PROPS
+from app.scraper.sources import KNOWN_SOURCES
 
 
 def _merged_birth_country(keep: dict, dup: dict) -> str | None:
@@ -60,6 +63,13 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None, evidenc
     log kept none until findings item 122, so the merges that rest on a birth
     month alone could not be listed afterwards. `evidence_url` is the document
     that shows the two to be one, where one does (`scraper.person_proof`).
+
+    The name is `keep`'s — but of two entries the SEC's filings wrote, merged
+    without anybody's choice (a `reason`), the better grounded name stands
+    whichever entry is kept, by the rule the filings' writer has for two names
+    of one person (`app.best_name`, findings item 399): EDGAR's record turned
+    on a guess, "Domit Patrick Slim", against the "Patrick Slim Domit" the
+    family's Schedule 13D types.
     """
     if keep == dup:
         raise ValueError("keep_id and dup_id must differ")
@@ -109,10 +119,11 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None, evidenc
         # patterns are used: plain CREATE/MERGE with $params, SET x=$param, and
         # COALESCE(existing, $param).
         def _edges(rel: str, props: list[str], out: bool) -> list[dict]:
-            pat = f"(dup:Person {{id:$dup}})-[r:{rel}]->(x)" if out else f"(x)-[r:{rel}]->(dup:Person {{id:$dup}})"
+            # the duplicate stands first: a pattern starts at the node written first (app.db.anchors)
+            pat = f"(dup:Person {{id:$dup}}){'-' if out else '<-'}[r:{rel}]{'->' if out else '-'}(x)"
             cols = ", ".join(f"r.{p} AS {p}" for p in props)
-            q = f"MATCH {pat} RETURN x.id AS target{',' if cols else ''} {cols}"
-            return [{**{p: rec.get(p) for p in props}, "target": rec.get("target")}
+            q = f"MATCH {pat} RETURN x.id AS target, labels(x)[0] AS label{',' if cols else ''} {cols}"
+            return [{**{p: rec.get(p) for p in props}, "target": rec.get("target"), "label": label_or_entity(rec.get("label"))}
                     for rec in session.run(q, dup=dup)]
 
         # OWNS and HAS_ROLE → the merges' shared rule (maintenance._carry_edge):
@@ -136,7 +147,7 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None, evidenc
                        else "MERGE (x)-[nr:RELATED_TO]->(keep)")
             for e in _edges("RELATED_TO", list(RELATED_TO_PROPS), out=out):
                 session.run(
-                    f"MATCH (keep:Person {{id:$keep}}), (x {{id:$target}}) {pattern} "
+                    f"MATCH (keep:Person {{id:$keep}}), (x:{e['label']} {{id:$target}}) {pattern} "
                     f"SET {rel_set}",
                     keep=keep, target=e["target"],
                     **{p: e[p] for p in RELATED_TO_PROPS})
@@ -177,6 +188,10 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None, evidenc
         if (births_compare(kept_birth, dup_birth) == "same"
                 and len(_birth_parts(dup_birth)) > len(_birth_parts(kept_birth))):
             session.run("MATCH (keep:Person {id:$keep}) SET keep.birth_date = $birth", keep=keep, birth=dup_birth)
+
+        # after the bio fields: a person who has a Wikidata item by now shows its label
+        if reason and dup_node.get("source_id") == KNOWN_SOURCES["sec_edgar"]["id"]:
+            keep_best_name(session, keep, dup_node.get("full_name"), dup_node.get("name_basis"))
 
         # Record the merge (deduped on keep + merged-name; repeated auto-merges of
         # a re-scraped node bump `count`/`at` instead of piling up rows).

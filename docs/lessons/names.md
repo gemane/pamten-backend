@@ -5,10 +5,10 @@ the case that taught it. A box is ticked like the checklist's own — with a com
 a file to point at.
 
 - [Keep the source's spelling](#keep-the-sources-spelling) — 3
-- [Persons](#persons) — 5
+- [Persons](#persons) — 6
 - [Legal forms and decorations](#legal-forms-and-decorations) — 9
 - [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 9
-- [Matching by name](#matching-by-name) — 15
+- [Matching by name](#matching-by-name) — 18
 
 ## Keep the source's spelling
 
@@ -106,6 +106,15 @@ a file to point at.
 - [ ] **Classify people with `is_person_name`** and know it is a heuristic. Registers list
       corporate nominees as officers, and `is_nominee` marks holders of record who are not
       beneficial owners.
+
+- [ ] **A merge chooses a name too: by its grounds, never by which entry happens to stay.**
+      América Móvil's Patrick Slim Domit had two entries, one named by the family's Schedule
+      13D and one by EDGAR's record turned on a guess, equally connected, both names of 18
+      letters. The entry the database listed first stayed, with its name: "Patrick Slim Domit"
+      after one rebuild, "Domit Patrick Slim" after the next, and in a scrape of that company
+      alone it was Carlos who stood surname first (findings item 399, 2026-12-27). Grade
+      every name where it is read, let the merge ask the writers' rule, and end every choice
+      with something of the entries' own (the name, the id).
 
 ## Legal forms and decorations
 
@@ -375,6 +384,18 @@ a file to point at.
       own exactly-one rule. Before adding a table, grep for the first three entries you
       would write.
 
+- [ ] **Key the table with the function that keys the question.** The table of countries held "u.k.", and
+      the lookup took the last dot off what it was asked: "u.k" is no entry, so the entry was never found,
+      for "U.K." of all places (findings item 410). Build the table through the same function, and look every
+      entry up once by its own spelling. Then ask the reader every name of the source's own list (EDGAR's page
+      of 308 states and countries: 13 had no country and one a wrong one) before collecting cases one by one.
+
+- [ ] **Of several that bear the name, say which one and why. The first answer is the database's.** A
+      query with a limit and no order gave the writer one of two "infy consulting", and which one changed
+      from rebuild to rebuild: a count that swung by one for 25 rebuilds, with no commit to blame (findings
+      item 410). Order by what tells them apart (the legal form, a register's id), then by something fixed,
+      so that nothing is left to the order of writing. Test it by writing the same companies in every order.
+
 - [ ] **`[a-z0-9]+` is no pattern for the words of a name.** It takes an accented letter for a
       space: the person check read "George Muñoz" as "george", "mu", "oz", so he never met the
       SEC's "George Munoz", and a name in Cyrillic or Chinese had no words at all (findings
@@ -456,3 +477,8 @@ a file to point at.
       passed over as its own (findings item 384, 2026-12-25). A name with no legal form is
       never the company it is a row of; with one ("Flex Ltd." in Flex's table) it is. Try
       every name lookup on the names the subject itself bears.
+- [ ] **Where an edge says who belongs together, ask the edge.** A 13D group's parties are its
+      `MEMBER_OF` edges. The sum of the votes knew them by the names on the group's cover, and
+      a party whose entry stood under another name was added beside its own group: 102.56 % of
+      América Móvil's votes (findings item 399, 2026-12-27). A name is for finding an entry
+      the graph has no link to yet, or one that stands twice.

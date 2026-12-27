@@ -33,6 +33,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from itertools import combinations
 
+from app.db.edge_filters import not_ended
 from app.generations import generation_marks, marks_conflict
 from app.roles import canonical_role
 
@@ -151,7 +152,7 @@ def doubt(session, members: list[dict]) -> str | None:
 
 def _open_seats(session, person_id: str) -> list[dict]:
     return [{k: r.get(k) for k in ("company", "name", "role", "source", "since")} for r in session.run(
-        "MATCH (x:Person {id: $id})-[r:HAS_ROLE]->(e:Entity) WHERE r.until IS NULL RETURN e.id AS company, "
+        f"MATCH (x:Person {{id: $id}})-[r:HAS_ROLE]->(e:Entity) WHERE {not_ended('r')} RETURN e.id AS company, "
         "e.name AS name, r.role AS role, r.source_id AS source, r.since AS since", id=person_id)]
 
 
@@ -197,7 +198,7 @@ def same_seat(session, members: list[dict], key) -> str | None:
                         or role != canonical_role(wiki["role"]) or not _start_agrees(sec, wiki, marked):
                     continue
                 bearers = {r.get("id") for r in session.run(
-                    "MATCH (e:Entity {id: $eid})<-[r:HAS_ROLE]-(p:Person) WHERE r.until IS NULL RETURN p.id AS id, "
+                    f"MATCH (e:Entity {{id: $eid}})<-[r:HAS_ROLE]-(p:Person) WHERE {not_ended('r')} RETURN p.id AS id, "
                     "p.full_name AS full_name, p.aliases AS aliases, r.role AS role", eid=sec["company"])
                     if canonical_role(r.get("role")) == role
                     and any(key(n) in names for n in [r.get("full_name"), *(r.get("aliases") or [])])}
