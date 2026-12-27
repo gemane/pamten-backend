@@ -27,6 +27,10 @@ log = logging.getLogger(__name__)
 # read the label/url/credibility from here rather than keeping copies, so the public
 # catalogue and the provenance stamped onto scraped data can never disagree.
 #
+# COVERAGE — one sentence for the reader: what is taken from the source, and from which
+# of its records. It changes with every new reader inside a source, here and in the
+# frontend, which has it in three languages (`coverage.what.<key>`).
+#
 # KIND — "instant" (query-driven, per-company, run on demand by the search-triggered
 # scrape) or "bulk" (whole-dataset import — GLEIF/UK PSC, never triggered by search).
 #
@@ -60,11 +64,14 @@ KNOWN_SOURCES = {
         "url": "https://www.sec.gov/edgar",
         "credibility": 98,
         "quality": "statutory",
-        "description": "SEC EDGAR — legally required US ownership filings (SC 13D/13G, Form 3/4)",
+        "description": "SEC EDGAR — legally required US filings "
+                       "(holders, directors, executives and subsidiaries of listed companies)",
         "region": "US",
-        "coverage": "Ownership of US-listed companies — 13D/G control stakes, 13F "
-                    "institutional holdings, Form 3/4 insider filings, Exhibit 21 "
-                    "subsidiary lists — and private-company boards from Form D",
+        "coverage": "US-listed companies: holders of 5 % and more (13D/G and proxy "
+                    "statements), large investors' positions (13F), directors and "
+                    "executives (proxy statements, Forms 3, 4 and 5), subsidiaries "
+                    "(Exhibits 21 and 8.1) and acquisitions. Also the boards of private "
+                    "companies that raise money (Form D).",
     },
     "open_corporates": {
         "id": "opencorporates",
