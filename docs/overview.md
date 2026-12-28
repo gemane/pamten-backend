@@ -14,6 +14,7 @@ supervisor, and everybody can read it in the SEC's archive, EDGAR. The form is c
 [this one](https://www.sec.gov/Archives/edgar/data/320193/000210011926000139/0002100119-26-000139-index.htm)
 was filed on 29 April 2026. On the dev site it is the line from Vanguard Capital Management to
 [Apple](https://dev.owlgraph.org/#graph/e/lei%3AHWUPKR0MPOU8FGXBT394), until a newer statement replaces it.
+There it says 7.4838 %, because the app divides the shares by the total that Apple itself states.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 260}}}%%
