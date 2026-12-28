@@ -1,0 +1,256 @@
+"""The /rebuild kit's records and the search through them for contradictions (the user, 2026-12-28).
+
+The rules ran once by hand and found what nobody had seen. They run with every rebuild now, so
+each needs its case here: a rule that asks for a field no record has never finds anything, and
+nothing would say so."""
+import importlib.util
+import pathlib
+
+import pytest
+
+from app.db import schema
+
+KIT = pathlib.Path(__file__).resolve().parents[2] / ".claude" / "skills" / "rebuild" / "kit"
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name, KIT / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+records, contradictions, diff = _load("records"), _load("contradictions"), _load("diff_snapshots")
+
+TODAY = "2026-12-28"
+OWNER, ISSUER, JANE = "lei:5493006MHB84DD0ZWV18", "sec:0000000002", "sec:0000000003"
+SOUND = {
+    "Entity": [{"@rid": "#1:0", "id": OWNER, "name": "Example Holding Inc.", "lei_id": "5493006MHB84DD0ZWV18"},
+               {"@rid": "#1:1", "id": ISSUER, "name": "Example Corp", "sec_cik": "0000000002", "founded": 2000,
+                "incorporated_on": "2000-03-01", "country": "US", "jurisdiction_code": "US-DE",
+                "hq_lat": 40.7, "hq_lng": -74.0, "aliases": ["Example Corporation"]}],
+    "Person": [{"@rid": "#2:0", "id": JANE, "full_name": "Jane Example", "sec_cik": "0000000003",
+                "birth_date": "1960-04"}],
+    "VotingGroup": [],
+    "OWNS": [{"@rid": "#3:0", "@out": "#1:0", "@in": "#1:1", "source_id": "sec-edgar", "filing_type": "13G",
+              "source_date": "2020-02-14", "since": "2019-12-31", "stake_percent": 10.0, "shares": 100.0,
+              "shares_outstanding": 1000.0}],
+    "HAS_ROLE": [{"@rid": "#4:0", "@out": "#2:0", "@in": "#1:1", "source_id": "sec-edgar", "role": "Director",
+                  "since": "2010-05-01"}],
+    "Claim": [{"@rid": "#5:0", "kind": "owns", "source_id": "sec-edgar", "from_id": OWNER, "to_id": ISSUER},
+              {"@rid": "#5:1", "kind": "role", "source_id": "sec-edgar", "from_id": JANE, "to_id": ISSUER}],
+}
+
+
+def _graph(change=(), more=()):
+    """The sound graph with fields of single records changed ({(type, row): fields}) and records added."""
+    graph = {t: [dict(r) for r in rows] for t, rows in SOUND.items()}
+    for (t, row), fields in dict(change).items():
+        graph[t][row].update(fields)
+    for t, row in more:
+        graph.setdefault(t, []).append(row)
+    return graph
+
+
+HOLDING, SEAT = SOUND["OWNS"][0], SOUND["HAS_ROLE"][0]
+OWNS, ROLE, E0, E1, P0 = ("OWNS", 0), ("HAS_ROLE", 0), ("Entity", 0), ("Entity", 1), ("Person", 0)
+ENDED = {"until": "2021-01-01"}
+JANES = (("OWNS", {**HOLDING, "@rid": "#3:1", "@out": "#2:0"}), ("Claim", {"kind": "owns", "from_id": JANE, "to_id": ISSUER}))
+
+#: (rule, what of the sound graph is changed, records added)
+CASES = [
+    ("holding ends before it begins", {OWNS: {"until": "2018-06-30"}}, ()),
+    ("holding ends in the future", {OWNS: {"until": "2027-06-30"}}, ()),
+    ("holding begins in the future", {OWNS: {"since": "2027-06-30"}}, ()),
+    ("open holding of a dissolved company", {E0: {"dissolved_on": "2024-06-30"}}, ()),
+    ("open holding in a dissolved company", {E1: {"dissolved_on": "2024-06-30"}, ROLE: ENDED}, ()),
+    ("open holding of a dead person", {P0: {"death_date": "2024-06-30"}, ROLE: ENDED}, JANES),
+    ("one holding open twice", {}, [("OWNS", {**HOLDING, "@rid": "#3:1"})]),
+    ("holding older than its owner", {P0: {"birth_date": "2020-04"}, ROLE: {"since": None}}, JANES),
+    ("holding older than the company held", {OWNS: {"since": "1999-12-31"}}, ()),
+    ("shares by the total are not the percentage", {OWNS: {"stake_percent": 2.3}}, ()),
+    ("more held than the percentage says", {OWNS: {"held_percent": 10.4}}, ()),
+    ("ended and marked as outdated", {OWNS: {**ENDED, "stale": True, "stale_reason": "final_report"}}, ()),
+    ("outdated without a reason", {OWNS: {"stale": True}}, ()),
+    ("holding without a source", {OWNS: {"source_id": None}}, ()),
+    ("seat ends before it begins", {ROLE: {"until": "2009-01-01"}}, ()),
+    ("seat begins in the future", {ROLE: {"since": "2027-01-01"}}, ()),
+    ("open seat of a dead person", {P0: {"death_date": "2024-06-30"}}, ()),
+    ("open seat at a dissolved company", {E1: {"dissolved_on": "2024-06-30"}, OWNS: ENDED}, ()),
+    ("open seat at over 95", {P0: {"birth_date": "1930"}}, ()),
+    ("one seat open twice", {}, [("HAS_ROLE", {**SEAT, "@rid": "#4:1", "role": "director"})]),
+    ("seat held under 18", {P0: {"birth_date": "1995-04-02"}}, ()),
+    ("seat older than the company", {ROLE: {"since": "1999-00-00"}}, ()),
+    *((f"two companies with one {key}", {E0: {key: "5493006MHB84DD0ZWV18"}, E1: {key: "5493006MHB84DD0ZWV18"}}, ())
+      for key in contradictions.COMPANY_IDS),
+    *((f"two persons with one {key}", {P0: {key: "Q42"}},
+       [("Person", {"@rid": "#2:1", "id": "wd:Q42", "full_name": "J. Example", key: "Q42"}),
+        ("HAS_ROLE", {**SEAT, "@rid": "#4:1", "@out": "#2:1"}),
+        ("Claim", {"kind": "role", "from_id": "wd:Q42", "to_id": ISSUER})]) for key in contradictions.PERSON_IDS),
+    ("company without a name", {E1: {"name": ""}}, ()),
+    ("person without a name", {P0: {"full_name": None}}, ()),
+    ("company name with stray spaces", {E1: {"name": "Example  Corp"}}, ()),
+    ("person name with stray spaces", {P0: {"full_name": "Jane Example "}}, ()),
+    ("company name with HTML codes", {E1: {"name": "Example &amp; Sons"}}, ()),
+    ("company name with control characters", {E1: {"name": "Example\u0093 Corp\ufffd"}}, ()),
+    ("person name wrongly decoded", {P0: {"full_name": "SÃ¸ren Example"}}, ()),
+    ("company with its own name among the others", {E1: {"aliases": ["Example Corp"]}}, ()),
+    ("person with its own name among the others", {P0: {"aliases": ["Jane Example"]}}, ()),
+    ("LEI with wrong check digits", {E0: {"lei_id": "5493006MHB84DD0ZWV81"}}, ()),
+    ("company ends before it begins", {E1: {"dissolved_on": "1999-01-01", "founded": None}, OWNS: ENDED, ROLE: ENDED}, ()),
+    ("company ends before it begins", {E1: {"dissolved_on": "2000-02-01"}, OWNS: ENDED, ROLE: ENDED}, ()),
+    ("company begins in the future", {E0: {"founded": 2027}}, ()),
+    ("company dissolved in the future", {E1: {"dissolved_on": "2027-01-01"}, OWNS: ENDED, ROLE: ENDED}, ()),
+    ("country that is no two-letter code", {E0: {"country": "Austria"}}, ()),
+    ("country and place of registration differ", {E1: {"country": "CA"}}, ()),
+    ("half a coordinate", {E0: {"reg_lat": 48.2}}, ()),
+    ("coordinate that is nowhere", {E1: {"hq_lat": 0.0, "hq_lng": 0.0}}, ()),
+    ("coordinate that is nowhere", {E0: {"reg_lat": 48.2, "reg_lng": 200.0}}, ()),
+    ("person died before being born", {P0: {"death_date": "1950-01-01"}, ROLE: ENDED}, ()),
+    ("person name with digits", {P0: {"full_name": "Jane Example (1)"}}, ()),
+    ("person with a company's name", {P0: {"full_name": "Jane Example Family Trust"}}, ()),
+    ("claim about a record that is gone", {}, [("Claim", {"kind": "owns", "from_id": "lei:GONE", "to_id": ISSUER})]),
+    ("holding without a claim", {("Claim", 0): {"kind": "succession"}}, ()),
+    ("seat without a claim", {("Claim", 1): {"to_id": OWNER}}, ()),
+    ("history of a record that is gone", {}, [("StakeHistory", {"from_id": "lei:GONE", "to_id": ISSUER, "as_of": "2020-01-01"})]),
+    ("industry code of a company that is gone", {}, [("IndustryCode", {"entity_id": "lei:GONE", "code": "6010"})]),
+    ("forwarding to a record that is gone", {}, [("MergedId", {"old_id": "sec:1", "new_id": "lei:GONE"})]),
+    ("forwarded id still in use", {}, [("MergedId", {"old_id": ISSUER, "new_id": OWNER})]),
+    ("company tied to nothing", {}, [("Entity", {"@rid": "#1:2", "id": "lei:ALONE", "name": "Alone Ltd"})]),
+    ("person tied to nothing", {}, [("Person", {"@rid": "#2:1", "id": "wd:Q1", "full_name": "Kim Example"})]),
+    ("group tied to nothing", {}, [("VotingGroup", {"@rid": "#6:0", "id": "33333333-3333-3333-3333-333333333333", "name": "Two parties"})]),
+]
+
+
+class TestTheRules:
+    @pytest.mark.parametrize(("rule", "change", "more"), CASES, ids=[c[0] for c in CASES])
+    def test_a_contradiction_is_found_by_its_own_rule_alone(self, rule, change, more):
+        found = contradictions.find(_graph(change, more), TODAY)
+        assert list(found) == [rule] and len(found[rule]) == 1, found
+
+    @pytest.mark.parametrize(("change", "more"), [
+        ({}, ()),
+        ({OWNS: {"since": "2000-01-15"}}, ()),                      # held in the year it was founded
+        ({OWNS: {"since": "2000"}, E1: {"founded": 2000}}, ()),
+        ({OWNS: {"until": "2019"}}, ()),                            # a year is not before a day of it
+        ({OWNS: {**ENDED, "since": "2021-01-01"}}, ()),             # ended on the day it began
+        ({OWNS: {"stake_percent": 10.9}}, ()),                      # a rounded percentage
+        ({OWNS: {"stake_percent": 2.3, "count_contradicts_percent": True}}, ()),    # said already
+        ({OWNS: {"held_percent": 10.0}}, ()),
+        ({OWNS: {"stale": True, "stale_reason": "final_report"}}, ()),
+        ({ROLE: {"until": "2027-03-31"}}, ()),                      # a departure that is announced (item 415)
+        ({ROLE: {"role": "Founder"}, P0: {"death_date": "2024-06-30"}}, ()),
+        ({ROLE: ENDED, P0: {"birth_date": "1920"}}, ()),
+        ({}, [("HAS_ROLE", {**SEAT, "@rid": "#4:1", "role": "Chair"})]),
+        ({}, [("OWNS", {**HOLDING, "@rid": "#3:1", "until": "2015-01-01", "since": "2012-01-01"})]),
+        ({}, [("OWNS", {**HOLDING, "@rid": "#3:1", "source_id": "gleif"})]),
+        ({}, [("MergedId", {"old_id": "sec:1", "new_id": "sec:2"}), ("MergedId", {"old_id": "sec:2", "new_id": OWNER})]),
+        ({E0: {"country": "PR", "jurisdiction_code": "PR"}}, ()),
+    ])
+    def test_what_is_no_contradiction_is_left_alone(self, change, more):
+        assert contradictions.find(_graph(change, more), TODAY) == {}
+
+    def test_every_field_a_rule_asks_for_exists(self):
+        asked = set()
+
+        class Record(dict):
+            def __init__(self, kind, fields):
+                super().__init__(fields)
+                self.kind = kind
+
+            def get(self, key, default=None):
+                asked.add((self.kind, key))
+                return super().get(key, default)
+
+            def __getitem__(self, key):
+                asked.add((self.kind, key))
+                return super().__getitem__(key)
+
+        for _, change, more in CASES:
+            graph = {t: [Record(t, r) for r in rows] for t, rows in _graph(change, more).items()}
+            contradictions.find(graph, TODAY)
+        ledger, nodes = schema.all_properties(), set(records.NODES)
+        # an end of a line is asked without knowing whether it is a company, a person or a group
+        unknown = {(kind, key) for kind, key in asked if not key.startswith("@")
+                   and not any((k, key) in ledger for k in (nodes if kind in nodes else {kind}))}
+        assert len(asked) > 60 and unknown == set()
+
+    def test_a_case_is_named_by_name_and_id_and_a_random_id_is_left_out(self):
+        group = {"@rid": "#6:0", "id": "33333333-3333-3333-3333-333333333333", "name": "Two parties"}
+        found = contradictions.find(_graph({OWNS: {"until": "2018-06-30"}}, [("VotingGroup", group)]), TODAY)
+        assert found == {
+            "group tied to nothing": [["Two parties", "None"]],
+            "holding ends before it begins": [[
+                "Example Holding Inc. (lei:5493006MHB84DD0ZWV18) -> Example Corp (sec:0000000002)",
+                "13G of 2020-02-14, 2019-12-31 to 2018-06-30, 10.0 %"]]}
+
+
+class TestTheRecords:
+    def test_every_page_is_read_and_no_account(self, monkeypatch):
+        monkeypatch.setattr(records, "PAGE", 2)
+        stored = {"Entity": [{"@rid": f"#1:{i}", "id": f"sec:{i}"} for i in range(5)], "OWNS": [{"@rid": "#3:0"}, {"@rid": "#3:1"}]}
+        asked = []
+
+        def q(sql):
+            asked.append(sql)
+            assert len(asked) < 50, "the same page again and again"
+            words = sql.split()
+            rows = stored.get(words[2], [])
+            if "WHERE" in words:
+                rows = rows[1 + [r["@rid"] for r in rows].index(words[words.index(">") + 1]):]
+            return rows[:2]
+
+        got = records.read(q)
+        assert got["Entity"] == stored["Entity"] and got["OWNS"] == stored["OWNS"] and got["Person"] == []
+        assert asked[:3] == ["SELECT FROM Entity ORDER BY @rid LIMIT 2",
+                             "SELECT FROM Entity WHERE @rid > #1:1 ORDER BY @rid LIMIT 2",
+                             "SELECT FROM Entity WHERE @rid > #1:3 ORDER BY @rid LIMIT 2"]
+        assert not {"User", "RefreshToken", "ImportState"} & set(got)
+
+    def test_every_type_of_line_and_node_of_the_schema_is_read(self):
+        assert set(schema._EDGE_TYPES) - set(records.TYPES) == set()
+        assert set(records.TYPES) <= {t for t, _ in schema.all_properties()}
+
+    def test_what_is_saved_beside_a_snapshot_is_read_back(self, tmp_path):
+        folder = records.folder(str(tmp_path / "after.json"))
+        assert folder == str(tmp_path / "after-records")
+        graph = _graph({P0: {"full_name": "Søren Example"}})
+        records.save(folder, graph, TODAY)
+        assert records.load(folder) == (graph, TODAY)
+
+
+class TestTheDiff:
+    def _found(self, tmp_path, name, day=TODAY, **graph):
+        path = str(tmp_path / f"{name}.json")
+        records.save(records.folder(path), _graph(**graph), day)
+        return diff._contradictions(path)
+
+    def test_the_cases_gone_and_new_are_named_and_the_others_counted(self, tmp_path, capsys):
+        was = self._found(tmp_path, "was", change={P0: {"full_name": "Jane Example (1)"}, OWNS: {"stale": True}})
+        now = self._found(tmp_path, "now", change={P0: {"birth_date": "1995"}, OWNS: {"stale": True, "stake_percent": 10.2}})
+        diff._print_contradictions(was, now)
+        assert capsys.readouterr().out == (
+            "\n== records that contradict each other: 2 -> 2; gone 1, new 1\n"
+            "     1 ->    1  outdated without a reason\n"
+            "     1 ->    0  person name with digits\n"
+            "      - Jane Example (1) (sec:0000000003)\n"
+            "     0 ->    1  seat held under 18\n"
+            "      + Jane Example (sec:0000000003) -> Example Corp (sec:0000000002) | born 1995; Director, 2010-05-01 to now\n")
+
+    def test_each_side_is_judged_by_its_own_day(self, tmp_path, capsys):
+        ends = {OWNS: {"until": "2026-12-27"}}
+        diff._print_contradictions(self._found(tmp_path, "was", day="2026-12-26", change=ends), self._found(tmp_path, "now", change=ends))
+        assert "1 -> 0; gone 1, new 0" in capsys.readouterr().out
+
+    def test_a_snapshot_without_records(self, tmp_path, capsys):
+        now = self._found(tmp_path, "now", change={OWNS: {"stale": True}})
+        diff._print_contradictions(diff._contradictions(str(tmp_path / "older.json")), now)
+        assert "- -> 1; gone 0, new 1 (no records beside the previous snapshot)" in capsys.readouterr().out
+        diff._print_contradictions(now, diff._contradictions(str(tmp_path / "older.json")))
+        assert capsys.readouterr().out == ""
+
+
+def test_the_snapshot_keeps_the_records_and_the_diff_reads_them():
+    snapshot, comparison = (KIT / "snapshot.py").read_text(), (KIT / "diff_snapshots.py").read_text()
+    assert "records.save(records.folder(out), everything, day)" in snapshot
+    assert "_print_contradictions(*map(_contradictions, sys.argv[1:3]))" in comparison

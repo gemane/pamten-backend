@@ -2,14 +2,18 @@
 Usage: snapshot.py <out.json>   (read-only)
 
 `take(q, cy)` builds the snapshot from a SQL and a Cypher runner, so a test can
-hand it fakes; `main()` runs it against the dev database."""
+hand it fakes; `main()` runs it against the dev database, and keeps every record
+beside it (`records.py`)."""
 import collections
+import datetime
 import json
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # the kit folder's own modules
 import calls_by_step  # noqa: E402
+import contradictions  # noqa: E402
+import records  # noqa: E402
 
 BACKEND = "/home/administrator/github/pamten-backend/backend"
 
@@ -334,6 +338,13 @@ def main() -> None:
     for comp in snap["cycles"]:
         print("  " + (" <-> ".join(f"{names.get(i, '?')} ({i})" for i in comp) if len(comp) > 1
                       else f"self-loop {names.get(comp[0], '?')} ({comp[0]})"))
+    everything, day = records.read(q), datetime.date.today().isoformat()
+    records.save(records.folder(out), everything, day)
+    found = contradictions.find(everything, day)
+    print(f"records that contradict each other: {sum(map(len, found.values()))} "
+          f"among {sum(map(len, everything.values()))}")
+    for rule, cases in found.items():
+        print(f"  {len(cases):4d}  {rule}, e.g. {' | '.join(filter(None, cases[0]))}")
 
 
 if __name__ == "__main__":

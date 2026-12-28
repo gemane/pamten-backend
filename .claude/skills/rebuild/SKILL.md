@@ -95,6 +95,15 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
   self-loop called out (item 88); the StakeHistory rows gone and new per holding, with their dates and percentages (item 202), counted — a recalculated row is marked, and the holdings whose new rows are one statement's two numbers (as filed, then recalculated against a newer share total — about a thousand a rebuild since item 213) are counted in one line, not listed; a row there twice is called out with "!" (item 208: a set hid Berkshire → Lennar's duplicate); the companies over 100 % and the ownership cycles,
   keyed as edge ends are (item 97). `save_accounts.py` / `restore_accounts.py` — `User` and
   `RefreshToken` rows by key, so nobody has to log in again (file 0600, never in memory).
+- `records.py` — every record with every field, which `snapshot.py` keeps beside its counts, one gzipped
+  file a type, in `before-records/` and `after-records/` (5 MB, ten seconds; since 2026-12-28). The
+  accounts, their tokens and the statistics are left out.
+- `contradictions.py` — some fifty rules over those records, each something that cannot be: a holding that
+  ends before it begins, an open seat of a dead person, two companies with one LEI, a claim about a record
+  that is gone. The diff runs the SAME rules over both rebuilds' records, so a rule added later is not a
+  hundred new cases. A rule needs its case in `backend/tests/test_rebuild_kit_records.py`; the test also
+  holds every field a rule asks for against the schema, since a rule with a misspelt one never finds
+  anything and nothing says so.
 
 Step 7's passes are the `after-scrapes` profile of the backend's one list of finishing steps
 (`backend/app/finishing.py`, `manage.py finish --profile after-scrapes --dry-run` prints them); the kit runs
@@ -324,6 +333,12 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   show them gone / new / changed against the last rebuild. Every new one is a finding or a
   known case the verify names (the bank ring Berkshire ↔ BofA ↔ Wells Fargo … is real
   13F/13G cross-holding); one gone is a fix to confirm. Baseline 2026-11-10: 6 and 3.
+- **The records that contradict each other** (the user, 2026-12-28; since the rebuild after 2026-12-27): step 8
+  prints every rule that has a case, with its number and an example, and the diff's section of that name says
+  which cases came and went. A NEW one is a finding or a known case the verify names; one gone is a fix to
+  confirm; what stays is not looked at again. Baseline 2026-12-28: 153 cases of 12 rules, 88 of them companies
+  tied to nothing. Most of the others are what the sources say themselves (9 seats at Alphabet from Google's
+  days, 10 holdings of Altaba that ended with it); what is unexplained stands in findings item 418.
 - **The issuer's own share count** (findings item 254, since 2026-12-13): every reading of an issuer's 13D/G
   statements — the scrape and both calls of step 7's table pass — asks EDGAR's concept API for the issuer's
   share counts (one or two requests each, a cover more for a company with classes), so the calls by step show

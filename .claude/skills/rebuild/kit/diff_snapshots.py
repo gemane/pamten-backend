@@ -14,7 +14,12 @@ churn. A 13F edge from a filer the graph knows on both sides is a finding
 filing type on their edges, and every edge of theirs is judged as a finding."""
 import collections
 import json
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # the kit folder's own modules
+import contradictions  # noqa: E402
+import records  # noqa: E402
 
 OWNS_FIELDS = ("owner", "owned", "source", "until", "filing_type")
 
@@ -336,6 +341,33 @@ def _print_checks(P: dict, N: dict) -> None:
             print(f"  {sign} " + (" <-> ".join(map(say, c)) if len(c) > 1 else f"self-loop {say(c[0])}"))
 
 
+def _contradictions(path: str) -> dict | None:
+    """Those among the records beside a snapshot; None where there are none (before 2026-12-28)."""
+    folder = records.folder(path)
+    return contradictions.find(*records.load(folder)) if os.path.isdir(folder) else None
+
+
+def _print_contradictions(was: dict | None, now: dict | None) -> None:
+    """The records that contradict each other, previous against new: each rule with its number, and
+    by name only the cases that came and went. What a case says in full may change (a newer
+    statement with the same fault) without its being another one."""
+    if now is None:
+        return
+    a, b = (collections.Counter((rule, who) for rule, cases in (found or {}).items() for who, _ in cases)
+            for found in (was, now))
+    gone, new = a - b, b - a
+    print(f"\n== records that contradict each other: {sum(a.values()) if was is not None else '-'} -> {sum(b.values())}; "
+          f"gone {sum(gone.values())}, new {sum(new.values())}"
+          + ("" if was is not None else " (no records beside the previous snapshot)"))
+    what = {(rule, who): w for found in (was, now) for rule, cases in (found or {}).items() for who, w in cases}
+    for rule in sorted({r for r, _ in (*a, *b)}):
+        m, n = (len((found or {}).get(rule, [])) for found in (was, now))
+        print(f"  {m:4d} -> {n:4d}  {rule}")
+        for sign, cases in (("-", gone), ("+", new)):
+            for case in sorted(c for c in cases.elements() if c[0] == rule):
+                print(f"      {sign} {' | '.join(filter(None, (case[1], what[case])))}")
+
+
 def _print_timings(P: dict, N: dict) -> None:
     """Each step's minutes beside the last rebuild's (the user, 2026-11-11): the
     import (GLEIF, UK PSC), the replay's phases and, in its run-all phases, each
@@ -444,6 +476,7 @@ def main() -> None:
     _print_edges(P, N)
     _print_succession(P, N)
     _print_checks(P, N)
+    _print_contradictions(*map(_contradictions, sys.argv[1:3]))
     _print_stake_history(P, N)
     _print_timings(P, N)
     _print_calls_by_step(P, N)
