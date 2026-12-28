@@ -132,6 +132,7 @@ docs/                    # see below
 | Sample data for a local database: what to open, the accounts | [`docs/sample-data.md`](docs/sample-data.md) |
 | Federation between instances | [`docs/federation.md`](docs/federation.md) |
 | Reporting wrong data (flags, moderators) | [`docs/verification.md`](docs/verification.md) |
+| Reporting a security hole | [`SECURITY.md`](SECURITY.md) |
 
 ---
 

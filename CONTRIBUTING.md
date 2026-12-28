@@ -18,6 +18,8 @@ Something wrong on one company's page can be reported in the app, without an acc
 menu `⋮` beside the name. If the filing or the register itself has it right, our reader is at fault, and
 an issue with a link to that document helps most.
 
+A security hole is reported privately, not as an issue: [SECURITY.md](SECURITY.md).
+
 ## From a change to the merge
 
 1. Fork the repository and make a branch from `develop`.
