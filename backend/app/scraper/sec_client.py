@@ -19,10 +19,12 @@ import logging
 
 import httpx
 
+from app.config import settings
+
 log = logging.getLogger(__name__)
 
 HEADERS = {
-    "User-Agent": "Owlgraph/1.0 contact@owlgraph.org",
+    "User-Agent": f"Owlgraph/1.0 {settings.SOURCE_CONTACT}",
     "Accept":     "application/json",
 }
 REQUEST_DELAY    = 0.12   # stay comfortably under 10 req/s

@@ -1,7 +1,10 @@
 """One 10-K filed by several registrants: AEP and seven subsidiaries, Duke
 Energy and seven, Eversource and three. The one Exhibit 21 is the group's;
 each co-registrant keeps only the branch the list draws under its own row."""
+from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from app.scraper import sec_ex21 as ex
 from app.scraper.sec_ex21 import co_registrants, fetch_subsidiaries, parse_exhibit, registrants_part
@@ -152,9 +155,6 @@ def test_the_history_reads_the_filers_part_too():
 # Kilroy's 21.1 (the REIT's, with "Kilroy Realty, L.P." as its first row) and
 # 21.2 (the partnership's own); Exelon's 21.1 (the group's, ComEd a row in it),
 # 21.2 (ComEd's own 4) and 21.3 (PECO's own 8).
-from pathlib import Path
-
-import pytest
 
 FX = Path(__file__).parent / "fixtures"
 KILROY_ACC, EXELON_ACC = "0001628280-26-007051", "0001109357-26-000018"

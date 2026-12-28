@@ -3,7 +3,7 @@
 # arcadedb-it.sh — spin up a throwaway ArcadeDB for the integration tests.
 #
 #   ./arcadedb-it.sh start    # run the container, wait until ready, print env exports
-#   ./arcadedb-it.sh stop     # remove the container and its anonymous volumes
+#   ./arcadedb-it.sh stop     # remove the container and its own volumes
 #   ./arcadedb-it.sh status   # show container state + readiness
 #   ./arcadedb-it.sh test     # start, run `pytest tests/integration`, then stop
 #
@@ -52,7 +52,7 @@ EOF
 }
 
 cmd_start() {
-  dk rm -f "${NAME}" >/dev/null 2>&1 || true
+  dk rm -f -v "${NAME}" >/dev/null 2>&1 || true
   dk run -d --name "${NAME}" -p "127.0.0.1:${PORT}:2480" \
      -e JAVA_OPTS="-Darcadedb.server.rootPassword=${PASS}" "${IMAGE}" >/dev/null
   echo "Started ${NAME} (${IMAGE}); waiting for readiness…"
@@ -61,13 +61,10 @@ cmd_start() {
 }
 
 cmd_stop() {
-  dk rm -f "${NAME}" >/dev/null 2>&1 && echo "Removed container ${NAME}." || echo "No container ${NAME}."
-  local vols
-  vols=$(dk volume ls -qf dangling=true 2>/dev/null || true)
-  if [ -n "${vols}" ]; then
-    # shellcheck disable=SC2086
-    dk volume rm ${vols} >/dev/null 2>&1 && echo "Removed dangling volumes."
-  fi
+  # -v takes the volumes of THIS container along. Never `docker volume rm` over the
+  # "dangling" ones: that list holds every volume of the machine no container uses just
+  # then, the development database's (../../../compose.yaml) and other projects' too.
+  dk rm -f -v "${NAME}" >/dev/null 2>&1 && echo "Removed container ${NAME}." || echo "No container ${NAME}."
 }
 
 cmd_status() {

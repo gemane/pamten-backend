@@ -45,9 +45,9 @@ Branch protection, CI checks and how security updates arrive: [`docs/development
 
 | Layer | Library |
 |---|---|
-| Framework | FastAPI 0.111 |
+| Framework | FastAPI |
 | Database | ArcadeDB (graph, Cypher-compatible) |
-| Auth | PyJWT + passlib/bcrypt |
+| Auth | PyJWT, bcrypt |
 | HTTP client | httpx |
 | Config | pydantic-settings |
 | Server | Uvicorn |
@@ -57,63 +57,61 @@ Branch protection, CI checks and how security updates arrive: [`docs/development
 
 ## Getting started
 
+You need Python 3.13 and Docker. On Windows, run everything inside WSL.
+
 ```bash
 cd backend
+docker compose up -d --wait             # the database, for this computer only
 python3.13 -m venv venv && source venv/bin/activate
-pip install -r requirements-dev.txt     # the app + test/lint tools, exact versions
-uvicorn app.main:app --reload   # http://localhost:8000
-```
-Python 3.13 everywhere; dependencies are locked with pip-tools and every locked package's
-licence is checked on each test run — how to upgrade: [`docs/development.md`](docs/development.md).
-
-Create a `.env` file with your credentials:
-
-```env
-ARCADEDB_URL=http://<your-instance>:2480
-ARCADEDB_USERNAME=root
-ARCADEDB_PASSWORD=<password>
-ARCADEDB_DATABASE=owlgraph
-SECRET_KEY=<long-random-string>
-SCRAPER_ENABLED=false
-SCRAPER_SEC_EDGAR_ENABLED=false
+pip install -r requirements-dev.txt     # the app and the test tools, exact versions
+cp .env.example .env                    # works as it is
+python manage.py sample-data            # 45 invented companies, 9 people and four accounts
+uvicorn app.main:app --reload           # http://localhost:8000/docs
 ```
 
-Every other setting: [`docs/configuration.md`](docs/configuration.md).
+What there is to see in the sample data, and the accounts to sign in with:
+[`docs/sample-data.md`](docs/sample-data.md). The frontend is a repository of its own,
+[pamten-frontend](https://github.com/gemane/pamten-frontend).
+
+What CI checks, before you push:
+
+```bash
+python -m pytest tests -n auto          # needs no database
+ruff check .
+lint-imports --no-cache
+# the tests against the real database, each in a database of its own beside yours:
+ARCADEDB_IT_URL=http://localhost:2480 ARCADEDB_IT_PASSWORD='RootPass123!' python -m pytest tests/integration -n auto
+```
+
+`docker compose stop` stops the database and keeps the data, `docker compose down -v` deletes
+it. Settings: [`docs/configuration.md`](docs/configuration.md); dependencies and the rules CI
+enforces: [`docs/development.md`](docs/development.md). What a pull request needs:
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ---
 
 ## Project structure
 
 ```
+compose.yaml             # the database for development
 backend/
-└── app/
-    ├── main.py              # FastAPI app, CORS, router registration
-    ├── config.py            # Settings loaded from environment variables
-    ├── database.py          # ArcadeDB HTTP client + Neo4j-compatible shim
-    ├── models/              # Pydantic request/response models
-    │   ├── entity.py
-    │   ├── person.py
-    │   ├── location.py
-    │   ├── relationship.py
-    │   └── source.py
-    ├── routers/             # REST endpoints
-    │   ├── entities.py
-    │   ├── persons.py
-    │   ├── relationships.py
-    │   ├── search.py
-    │   └── sources.py
-    ├── auth/                # JWT authentication
-    │   ├── router.py        # /auth/register, /auth/login, /auth/me
-    │   ├── security.py      # Password hashing, token create/decode
-    │   └── dependencies.py  # FastAPI Depends: get_current_user, require_admin, etc.
-    └── scraper/
-        ├── router.py        # All /scraper/* endpoints
-        ├── sources.py       # Per-source toggle switches
-        ├── runner.py        # Orchestration: search → fetch → write to DB
-        ├── wikidata.py      # Wikidata SPARQL client
-        ├── sec_edgar.py     # SEC EDGAR scraper (ownership filings + executives)
-        ├── open_corporates.py  # OpenCorporates client (requires API key)
-        └── mapper.py        # Entity type inference, name normalisation
+├── manage.py            # the command line: imports, finishing steps, maintenance
+├── sample_data.py       # the invented companies and people of `manage.py sample-data`
+├── app/
+│   ├── main.py          # the FastAPI app: CORS, routers, start-up
+│   ├── config.py        # every setting
+│   ├── database.py      # sessions and queries, over the ArcadeDB client in db/
+│   ├── db/              # the ArcadeDB client, the schema, the import lock
+│   ├── routers/         # the REST endpoints
+│   ├── auth/            # accounts, tokens, roles
+│   ├── models/          # request and response models
+│   ├── notifications/   # the emails the app sends
+│   ├── scraper/         # the sources: fetch, read, write to the graph
+│   └── *.py             # what both sides use: duplicates, claims, stakes, timeline
+└── tests/
+    └── integration/     # against a real ArcadeDB; everything else needs none
+deploy/                  # production: its compose file, the server's scripts
+docs/                    # see below
 ```
 
 ---
@@ -130,6 +128,7 @@ backend/
 | Duplicates: merging entities, merged ids, duplicate persons | [`docs/deduplication.md`](docs/deduplication.md) |
 | Running it: backups, monitoring, scrape run log, usage measurement, deployment, schema, the `manage.py` CLI | [`docs/operations.md`](docs/operations.md) |
 | Environment variables | [`docs/configuration.md`](docs/configuration.md) |
+| Sample data for a local database: what to open, the accounts | [`docs/sample-data.md`](docs/sample-data.md) |
 | Federation between instances | [`docs/federation.md`](docs/federation.md) |
 | Reporting wrong data (flags, moderators) | [`docs/verification.md`](docs/verification.md) |
 

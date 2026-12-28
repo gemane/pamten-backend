@@ -639,9 +639,10 @@ def _newmark(it_db):
 
 def _cantor_statement():
     """Cantor's 13D/A as its XML reads: three reporting persons, the filer first."""
-    person = lambda name, cik, code: {"name": name, "cik": cik, "percent": 19.9, "aggregate": 4.0e7, "sole_voting": 0.0,
-                                      "shared_voting": 4.0e7, "sole_dispositive": 0.0, "shared_dispositive": 4.0e7,
-                                      "type_code": code}
+    def person(name, cik, code):
+        return {"name": name, "cik": cik, "percent": 19.9, "aggregate": 4.0e7, "sole_voting": 0.0,
+                "shared_voting": 4.0e7, "sole_dispositive": 0.0, "shared_dispositive": 4.0e7, "type_code": code}
+
     return {"schedule": "13D", "issuer_cik": NEWMARK, "issuer_name": "Newmark Group, Inc.", "issuer_cusip": "65158N102",
             "class_title": "Class A Common Stock, par value $0.01 per share", "event_date": "2025-10-01",
             "final_report": None, "filer_cik": "0001024896", "comment_text": "", "raw_text": "",
@@ -1020,8 +1021,9 @@ def _two_batches(it_db, filer_index):
     table, subs = _newmark(it_db)
     table["rows"] = [_row("Sculptor Capital LP", 6.2, "Class A")]
     recent = subs["filings"]["recent"]
-    recent["form"].insert(0, "SCHEDULE 13G"); recent["filingDate"].insert(0, "2026-06-01")
-    recent["accessionNumber"].insert(0, CITADEL_13G); recent["primaryDocument"].insert(0, "primary_doc.xml")
+    for field, value in (("form", "SCHEDULE 13G"), ("filingDate", "2026-06-01"),
+                         ("accessionNumber", CITADEL_13G), ("primaryDocument", "primary_doc.xml")):
+        recent[field].insert(0, value)
     filer_index.return_value = [_index_entry(day="2026-02-13", name="SCULPTOR CAPITAL LP", cik="0001054587",
                                              accession=SCULPTOR_13G)]
     statements = {

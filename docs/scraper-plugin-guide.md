@@ -189,10 +189,15 @@ KNOWN_SOURCES = {
         "credibility": 85,
         "quality": "official",
         "description": "My Source — short description of what it provides",
-        "region": "…", "coverage": "…",
+        "region": "…",
+        "coverage": "…",            # one sentence: what the app takes from it, and from which records
     },
 }
 ```
+
+The Data tab shows the sentence in the reader's language: add it to the frontend's
+`coverage.what.my_source` in the three locale files. Without it the card shows this
+English one.
 
 The key is the toggle name used by `get_source_enabled("my_source")`. It is
 also the URL path component: `PATCH /scraper/sources/my_source/toggle`. The

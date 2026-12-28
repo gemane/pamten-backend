@@ -25,6 +25,11 @@ _client: httpx.Client | None = None
 _client_lock = threading.Lock()
 
 
+class NoDatabase(RuntimeError):
+    """The server answers, but the app has no database on it: it holds none of the
+    configured name, or refuses the user. The message says what to do."""
+
+
 def _get_client() -> httpx.Client:
     """Lazily build the shared, pooled client (double-checked locking)."""
     global _client
@@ -79,6 +84,7 @@ def _post_raw(endpoint: str, statement: str, params: dict, language: str = "cyph
 
         if resp.status_code in (200, 201):
             return resp.json()
+        _refuse_without_database(resp)
 
         # ArcadeDB MVCC conflict: retry with exponential backoff (0.1 → 0.8 s)
         if resp.status_code == 503 and "ConcurrentModificationException" in resp.text and attempt < _MAX_RETRIES:
@@ -90,6 +96,37 @@ def _post_raw(endpoint: str, statement: str, params: dict, language: str = "cyph
         )
     # unreachable but makes type checkers happy
     raise RuntimeError(f"ArcadeDB {endpoint} failed after {_MAX_RETRIES} retries")
+
+
+def _refuse_without_database(resp: httpx.Response) -> None:
+    """Raise `NoDatabase` when the answer says that no statement can succeed here, whatever it
+    asks: the database was never created, or the server does not let the user in."""
+    url = settings.ARCADEDB_URL
+    if resp.status_code == 404 and "DatabaseNotAvailableException" in resp.text:
+        raise NoDatabase(f"ArcadeDB at {url} has no database '{settings.ARCADEDB_DATABASE}'. "
+                         "Create it with: python manage.py init-schema --create-database")
+    if resp.status_code == 403 and "ServerSecurityException" in resp.text:
+        # the server's own word: a wrong password, or, after five of them, a locked account
+        raise NoDatabase(f"ArcadeDB at {url} refuses the user '{settings.ARCADEDB_USERNAME}' "
+                         f"(ARCADEDB_USERNAME, ARCADEDB_PASSWORD): {resp.json().get('detail')}")
+
+
+def create_database() -> bool:
+    """Create the configured database on the server, empty and without a schema. False when
+    the server has it already."""
+    server, name = f"{settings.ARCADEDB_URL}/api/v1", settings.ARCADEDB_DATABASE
+    try:
+        resp = _get_client().get(f"{server}/exists/{name}")
+        if resp.status_code == 200:
+            if resp.json().get("result"):
+                return False
+            resp = _get_client().post(f"{server}/server", json={"command": f"create database {name}"})
+    except httpx.RequestError as exc:
+        raise ConnectionError(f"ArcadeDB unreachable: {exc}") from exc
+    if resp.status_code != 200:
+        _refuse_without_database(resp)
+        raise RuntimeError(f"ArcadeDB did not create the database '{name}' [{resp.status_code}]: {resp.text[:400]}")
+    return True
 
 
 def run_query(cypher: str, params: dict | None = None) -> list[dict]:

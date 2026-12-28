@@ -47,13 +47,15 @@ import logging
 
 import httpx
 
+from app.config import settings
+
 log = logging.getLogger(__name__)
 
 BASE_URL     = "https://api.opencorporates.com/v0.4"
 REQUEST_DELAY = 0.2   # 5 req/s max on free tier
 
 HEADERS = {
-    "User-Agent": "Owlgraph/1.0 contact@owlgraph.org",
+    "User-Agent": f"Owlgraph/1.0 {settings.SOURCE_CONTACT}",
     "Accept":     "application/json",
 }
 

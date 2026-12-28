@@ -20,7 +20,7 @@ pytestmark = pytest.mark.integration
 LEI, CIK = "PIRK3IP22W3DKV63YG19", "0001011712"
 NODE = f"lei:{LEI}"
 FILING = {"cik": CIK, "lei": LEI, "form": "N-PX", "file_date": "2024-08-30",
-          "source_url": f"https://www.sec.gov/Archives/edgar/data/1011712/000101171224000004/primary_doc.xml"}
+          "source_url": "https://www.sec.gov/Archives/edgar/data/1011712/000101171224000004/primary_doc.xml"}
 SUBMISSIONS = {"cik": "1011712", "name": "CAPITAL VENTURES INTERNATIONAL", "stateOfIncorporation": "E9",
                "formerNames": [], "website": None,
                "addresses": {"business": {"street1": "WINDWARD 1 REGATTA OFFICE PARK, WEST BAY ROAD", "street2": None,

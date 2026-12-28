@@ -543,8 +543,13 @@ Deployed on Render as a web service. Any push to **`develop`** triggers an autom
 Lookup indexes (on `id`, `name`, `name_normalized`, `wikidata_id`, `sec_cik`, and a unique `User.email`) are created automatically on startup — the app runs an idempotent, best-effort bootstrap that is a no-op once they exist. To (re)create them explicitly, e.g. against a fresh database:
 
 ```bash
-python3 manage.py init-schema
+python3 manage.py init-schema                      # the database exists already
+python3 manage.py init-schema --create-database    # creates it first where it does not
 ```
+
+The app itself never creates the database. Without one, or with a user the server refuses, the
+start logs one line that says so and what to do, `/health` answers 503 and every other request
+fails. In development `compose.yaml` creates it with the first start.
 
 ## CLI (`manage.py`)
 
@@ -556,7 +561,8 @@ missing.
 
 | Command | Description |
 |---|---|
-| `init-schema` | Create vertex/edge types and lookup indexes (idempotent) |
+| `init-schema` | Create vertex/edge types and lookup indexes (idempotent); `--create-database` creates the database itself first, where the server has none of the configured name |
+| `sample-data` | Fill an empty database on this computer with invented companies, people and accounts ([sample-data.md](sample-data.md)); refuses any other database |
 | `finish --profile import\|nightly\|after-scrapes` | The finishing steps a load needs, in order — see *Finishing steps* above. `--dry-run` prints the commands, `--list` the steps, `--only`/`--skip` select |
 | `list-mixed-generations` | Persons whose own names carry both "Sr." and "Jr." (or II and III) — a relative folded in by a merge before the duplicate scan learned to tell them apart (2026-10-25). Report only; split by hand (see docs/deduplication.md) |
 | `heal-ends-at-dissolution` | Close every open holding and seat of a dissolved company on its `dissolved_on` (`until_reason = dissolution`, cited by the company's Wikidata item) — the rule the Wikidata writer applies since 2026-10-25, for a database written before it or loaded in bulk (the GLEIF and Companies House importers set the date without closing anything). Founders stay open; an edge the source dates after the dissolution is reported, not closed. Every import chain runs it with `--apply` after the dedup (`finish-import.sh`, `ops.sh import`), and so does the daily GLEIF update before it re-marks the shortcuts (`cron-gleif-update.sh`, `ops.sh gleif-update`). A scrape needs no step: its scope applies the rule to every company it touched or wrote an edge onto. Dry run unless `--apply` |
@@ -566,7 +572,6 @@ missing.
 | `dedupe-persons` | Merge the persons two sources wrote as two nodes — same name, a shared company or birth date, high confidence only; the rest is reported for review. The net under the post-scrape dedup, which sees only what one scrape touched; the rebuild runs it after the replay. `--dry-run` reports, `--scraped-only` seeds from the persons with a SEC CIK or Wikidata item instead of scanning everyone (bounded on a graph with millions of register persons) |
 | `prove-persons` | Join two entries of one name at two companies where a filing of either company gives the person a post at the other; the merge log keeps the filing ([deduplication.md](deduplication.md#a-filing-that-names-the-person-with-both-companies)). Asks about the pairs `dedupe-persons` leaves to a human, `--limit` of them a run (default 100). Reads EDGAR: needs the scraper flags on. `--dry-run` asks and reports, `--scraped-only` as above |
 | `undo-person-merge` | Split a merged person back into the two it was made of, from the pictures the merge stored (`MergeSnapshot`). Without an id it lists the merges that can be undone; with a snapshot id it splits that one and prints what went back and what was written since the merge and stays with the kept person |
-| `seed` | Seed the built-in company list |
 | `wipe-source` | Delete **one source's** data — its edges + the nodes only it created (nodes another source still references are kept); keeps user accounts, schema, and other sources. Finishes with `REBUILD INDEX *` to clear the stale index entries the batched deletes leave behind (else a later re-import can 500). There is **no** whole-DB wipe — drop the database for a fresh start. Requires `--source <name>` plus `ALLOW_DESTRUCTIVE_WIPE=true` **and** `--confirm-database <name>` matching the connected DB; add `--db-url http://localhost:2480` so the reindex isn't cut off by a proxy timeout, e.g. `ALLOW_DESTRUCTIVE_WIPE=true python manage.py wipe-source --source "UK PSC" --confirm-database owlgraph --db-url http://localhost:2480` |
 | `geocode` | Backfill coordinates via Nominatim for **both** of a company's places: its headquarters (`hq_address` → `hq_lat/hq_lng`) and its registered office (`address` → `reg_lat/reg_lng`); the two passes are built from the address registry (`app/addresses.py`). They differ exactly where it is interesting — BARCLAYS CAPITAL (CAYMAN) is registered at its agent's door on Grand Cayman and run from London — and the map's Registered/Headquarters switch draws one or the other. `--target hq\|registered` runs a single pass; each is resumable on its own missing coordinate. A pass first reads the answers it already has — the `GeoCache` table, then the shared bucket — eight at a time (`geo_cache.warm`, since 2026-11-28): after an import nearly every address is known, one bucket read takes about 180 ms, and 4,010 addresses cost a rebuild 16 minutes for six real lookups. Only those reads run side by side; an address found nowhere is asked of Nominatim afterwards, one request a second as before. |
 | `backfill-industry` | Give every company a sector its sources already know: SEC filers' SIC code from EDGAR, UK companies' SIC codes from the stored register snapshot — `IndustryCode` statements plus the `nace_code` the panel's sector tree is drawn from. Fill-only; `--limit` caps the EDGAR fetches; a CIK EDGAR keeps no filing list for is marked and left alone for 90 days (`Entity.sec_no_filer_record_at`, findings item 210). Also `POST /scraper/backfill-industry`, which the scrape scripts run after their passes. |

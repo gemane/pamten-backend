@@ -130,7 +130,7 @@ def test_a_failed_read_is_counted_and_closes_nothing(it_db):
 def test_a_holding_from_the_issuers_own_table_ends_with_its_class(it_db):
     # the table pass runs first since findings item 194 and writes the table's
     # holders of a company whose class has just ended: they end with it
-    from app.scraper.sec_writer import close_at_class_end, close_ended_classes
+    from app.scraper.sec_writer import close_at_class_end
     _companies(it_db)
     _statement(ROCHE, "2019-06-01", 100.0)
     _statement(VANGUARD, "2019-04-01", 8.2, form="DEF 14A")

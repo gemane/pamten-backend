@@ -1,8 +1,9 @@
 """Who we say we are when we ask Wikidata, Wikimedia Commons or GLEIF.
 
-EDGAR and OpenCorporates are given a contact address (`sec_client`, `open_corporates`),
-the geocoder's name and contact are settings (`geocode`).
+Every source is told whom to write to (`SOURCE_CONTACT`), EDGAR and OpenCorporates in the form
+they ask for (`sec_client`, `open_corporates`). The geocoder has a setting of its own.
 """
+from app.config import settings
 
-USER_AGENT = "Owlgraph/1.0 (https://pamten-frontend.onrender.com)"
+USER_AGENT = f"Owlgraph/1.0 ({settings.SOURCE_CONTACT})"
 HEADERS = {"User-Agent": USER_AGENT}

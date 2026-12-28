@@ -1,0 +1,36 @@
+# The database for development, on this computer only:
+#
+#   docker compose up -d --wait     start it, and wait until it answers
+#   docker compose stop             stop it, the data stays
+#   docker compose down -v          remove it and its data, to start over
+#
+# `backend/.env.example` holds the settings that go with it. Production has a compose
+# file of its own, in deploy/.
+name: owlgraph-dev
+
+services:
+  arcadedb:
+    # the version the integration tests run against (.github/workflows/ci.yml)
+    image: arcadedata/arcadedb:26.10.1
+    ports:
+      # 127.0.0.1 and nothing else: without an address Docker opens the port on every
+      # address of the machine, past its firewall, and the password stands right below.
+      - "127.0.0.1:2480:2480"
+    environment:
+      # `owlgraph` is created with the first start. Nothing at start-up creates it otherwise,
+      # and without it every request to the API ends in an error.
+      JAVA_OPTS: >-
+        -Darcadedb.server.rootPassword=RootPass123!
+        -Darcadedb.server.defaultDatabases=owlgraph[root]
+      ARCADEDB_OPTS_MEMORY: "-Xms256m -Xmx1g"
+    volumes:
+      - databases:/home/arcadedb/databases
+    healthcheck:
+      # the image has wget and no curl
+      test: ["CMD-SHELL", "wget -qO- http://localhost:2480/api/v1/ready >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+volumes:
+  databases:

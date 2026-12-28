@@ -39,6 +39,13 @@ import pytest  # noqa: E402  (env vars above must be set before app imports)
 from contextlib import contextmanager  # noqa: E402
 from unittest.mock import patch  # noqa: E402
 
+# The developer's own .env is not read, here as in CI, where there is none: with a plain copy of
+# .env.example, which switches Wikidata off, 17 tests failed on a new computer (findings item 447).
+# Before any other module of the app, because some read a setting when they are imported.
+from app import config  # noqa: E402
+config.Settings.model_config["env_file"] = None
+config.settings.__init__()
+
 
 def import_the_app() -> list[str]:
     """Import every module of `app` before the first test (findings item 293).

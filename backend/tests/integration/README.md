@@ -22,11 +22,26 @@ fail when a lookup reads a whole table: see
 
 ## Run
 
-**Quick path:** `./arcadedb-it.sh test` starts a throwaway ArcadeDB, runs this
+**With the development database.** When it runs (`docker compose up -d --wait`, the
+[README](../../../README.md#getting-started)), nothing else is needed. Each test creates a
+database of its own beside yours and drops it again; `owlgraph`, the one you work with, is
+not touched. From `backend/`:
+
+```bash
+ARCADEDB_IT_URL=http://localhost:2480 ARCADEDB_IT_PASSWORD='RootPass123!' \
+    python -m pytest tests/integration -n auto
+```
+
+One file or one test works the same way, and is what you want while writing it:
+`python -m pytest tests/integration/test_full_profile_it.py`.
+
+**With a throwaway one.** `./arcadedb-it.sh test` starts an ArcadeDB, runs this
 suite against it, and tears it down. Or drive it in steps: `arcadedb-it.sh start`
-(prints the `ARCADEDB_IT_*` exports) / `stop` / `status`. The script falls back to
-`sg docker` when the daemon socket needs group membership, so it works on a fresh
-`usermod -aG docker` without a re-login. The manual steps below are equivalent.
+(prints the `ARCADEDB_IT_*` exports) / `stop` / `status`. It takes the same port as the
+development database: stop that first, or give this one another (`ARCADEDB_IT_PORT=2481`).
+The script falls back to `sg docker` when the daemon socket needs group membership, so it
+works on a fresh `usermod -aG docker` without a re-login. The manual steps below are
+equivalent.
 
 Start a throwaway ArcadeDB with Docker:
 
@@ -79,6 +94,5 @@ pytest tests/integration -v
 
 ## Default behaviour
 
-Without `ARCADEDB_IT_URL`, every test here is **skipped**, so `pytest` and CI stay
-green with no ArcadeDB required. Wire the Docker step above into CI to run them
-on every PR.
+Without `ARCADEDB_IT_URL`, every test here is **skipped**, so `pytest` stays green with no
+ArcadeDB. CI runs them on every pull request, in the job `Integration (real ArcadeDB)`.

@@ -1,6 +1,28 @@
 # Development
 
-Working on the backend: the branch rules GitHub enforces, keeping the dependencies patched, the Python locks with their licence check, which module may import which, and how a statement has to find its rows. The short version — branch model, setup — is in the [README](../README.md).
+Working on the backend: what to run before a push, the branch rules GitHub enforces, keeping the dependencies patched, the Python locks with their licence check, which module may import which, and how a statement has to find its rows. The short version — branch model, setup — is in the [README](../README.md).
+
+## Before a push
+
+The [README](../README.md#getting-started) has the commands. What each of them is for:
+
+- **`python -m pytest tests -n auto`**: everything that needs no database. A test in here that
+  asks one is refused and fails, and nothing leaves the computer either. Your `.env` is not read,
+  so the result is the same for everybody (`tests/conftest.py`).
+- **`python -m pytest tests/integration`** with `ARCADEDB_IT_URL` set: the statements against a
+  real ArcadeDB, each test in a database of its own that it creates and drops. Whatever writes to
+  the graph or sends a new statement needs one of these: the tests with a faked database have
+  passed more than once while the statement was wrong. While you write, one file is enough; CI
+  runs them all ([more](../backend/tests/integration/README.md)).
+- **`ruff check .`**: the linter, with the rules of `backend/ruff.toml`. There is no formatter:
+  the code is laid out by hand and `ruff format` does nothing here. If your editor formats with
+  another tool when it saves, switch that off for this repository.
+- **`lint-imports --no-cache`**: [which module may import which](#which-module-may-import-which).
+
+CI runs the same on every pull request, and two jobs more that a merge does not wait for:
+`Dependency audit` ([security updates](#security-updates)) and `Start guide`, which follows the
+README's "Getting started" on an empty machine (`.github/start-guide.sh`). Whoever changes the
+set-up changes the README with it, and that job says whether the guide still works.
 
 ## Branch protection
 
@@ -55,9 +77,8 @@ function counted like any other. So every module can be read, loaded and tested 
 what stands below it. Before a push, from `backend/`:
 
 ```bash
-ruff check app --select E,F,W --ignore E501
 lint-imports --no-cache
-pytest tests/test_import_rule.py
+python -m pytest tests/test_import_rule.py
 ```
 
 A scraper that reaches a router: the failure names the import and its line, and every step

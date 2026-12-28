@@ -105,7 +105,8 @@ def test_the_backup_marker_is_one_alerts_can_read():
     assert "ALERT_BACKUP_MARKER=/data/backup.last" in EXAMPLE
     assert '> "$DATA/backup.last"' in OPS
     from app.alerts import read_backup_marker
-    import tempfile, os
+    import tempfile
+    import os
     with tempfile.NamedTemporaryFile("w", suffix=".last", delete=False) as f:
         f.write("2026-10-05T09:39:42Z owlgraph-backup-20261005-093941822.zip offsite\n")
     try:

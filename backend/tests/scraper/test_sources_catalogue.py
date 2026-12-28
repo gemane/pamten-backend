@@ -50,6 +50,27 @@ class TestCatalogueMetadata:
     def test_kinds_are_known(self):
         assert {m["kind"] for m in KNOWN_SOURCES.values()} <= {"instant", "bulk"}
 
+    def test_the_sec_sentence_names_every_form_its_readers_read(self):
+        """The sentence of September 2026 still named no acquisition, no proxy statement
+        and no Form 5 in December, when all three were read (findings item 439). So the
+        forms come from the readers' own lists: one more there needs its words here."""
+        from app.scraper.proxy_statement import TABLE_FORMS
+        from app.scraper.sec_acquisitions import FILING_TYPE
+        from app.scraper.sec_insiders import INSIDER_FORMS
+        from app.scraper.sec_writer import _SUBSIDIARY_STATEMENTS
+
+        table = ("13D/G and proxy statements", "directors and executives (proxy statements")   # it names both
+        words = {"DEF 14A": table, "10-K/A": table,   # the Part III of a 10-K/A stands in for a proxy
+                 **dict.fromkeys(("3", "4", "5"), ("Forms 3, 4 and 5",)),
+                 "EX-21": ("Exhibits 21",), "EX-8.1": ("and 8.1)",),
+                 **dict.fromkeys(("10-K XBRL", "10-Q XBRL"), ("acquisitions",))}
+        read = {*TABLE_FORMS, *FILING_TYPE.values(), *(f.removesuffix("/A") for f in INSIDER_FORMS),
+                *(f for f in _SUBSIDIARY_STATEMENTS if f != "RR")}   # RR is GLEIF's record
+        assert read == set(words), "a form without its words in the sentence, or words without a reader"
+        sentence = KNOWN_SOURCES["sec_edgar"]["coverage"]
+        for form, said in {**words, "13D/G": ("13D/G",), "13F": ("13F",), "Form D": ("Form D",)}.items():
+            assert all(phrase in sentence for phrase in said), form
+
 
 class TestRunnerReadsTheCatalogue:
     """The provenance stamped onto scraped data and the public catalogue must be

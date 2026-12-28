@@ -10,7 +10,7 @@ a file to point at.
 - [Finishing steps and commands](#finishing-steps-and-commands) — 5
 - [Re-runs](#re-runs) — 3
 - [Heals](#heals) — 1
-- [Documentation](#documentation) — 5
+- [Documentation](#documentation) — 6
 
 ## Switches and entry points
 
@@ -312,7 +312,14 @@ a file to point at.
 
 ## Documentation
 
-- [ ] `KNOWN_SOURCES` entry: **id** (the Source node's stable id — part of the data, the same on every instance), type, label, url, description, kind, credibility, quality.
+- [ ] `KNOWN_SOURCES` entry: **id** (the Source node's stable id — part of the data, the same on every instance), type, label, url, description, kind, credibility, quality, region, coverage.
+
+- [ ] **A new reader inside a source changes the source's `coverage` sentence**, what the app
+      takes from it: in `KNOWN_SOURCES` and in the frontend's `coverage.what.<key>`, three
+      languages. SEC EDGAR's was written with the Form D reader in September 2026; in December
+      it still named no acquisition, no proxy statement and no Form 5, though all three were
+      read by then (findings item 439). `test_sources_catalogue.py` takes the SEC's forms from
+      the readers' lists; for another source, and for the frontend's texts, no test tells you.
 
 - [ ] [`data-model.md`](../data-model.md) if the source adds a property or a node type.
 

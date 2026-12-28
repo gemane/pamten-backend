@@ -75,6 +75,102 @@ def test_post_maps_request_error_to_connection_error():
             arcadedb.run_query("MATCH (n) RETURN n")
 
 
+# ── No database behind the address (findings item 447) ────────────────────────
+#
+# The two answers as ArcadeDB 26.10.1 gives them. Neither is about the statement, so each says
+# what to do instead of repeating the statement that met it.
+
+NO_DATABASE = {"error": "Database is not available",
+               "exception": "com.arcadedb.exception.DatabaseNotAvailableException",
+               "detail": "Database 'owlgraph' is not available"}
+NOT_LET_IN = {"error": "Security error", "exception": "com.arcadedb.server.security.ServerSecurityException",
+              "detail": "User/Password not valid"}
+
+
+def _answer(status, body):
+    return httpx.Response(status, json=body, request=httpx.Request("POST", "http://localhost:2480"))
+
+
+@pytest.fixture
+def at_home(monkeypatch):
+    for name, value in {"ARCADEDB_URL": "http://localhost:2480", "ARCADEDB_DATABASE": "owlgraph",
+                        "ARCADEDB_USERNAME": "root", "ARCADEDB_PASSWORD": "not-to-be-shown"}.items():
+        monkeypatch.setattr(arcadedb.settings, name, value)
+
+
+@pytest.mark.parametrize("ask", [arcadedb.run_query, arcadedb.run_command, arcadedb.run_sql, arcadedb.run_sqlscript])
+def test_a_database_nobody_created_is_named_with_the_command_that_creates_it(at_home, ask):
+    client = _fake_client(_answer(404, NO_DATABASE))
+    with patch.object(arcadedb, "_get_client", return_value=client), \
+         pytest.raises(arcadedb.NoDatabase) as refused:
+        ask("RETURN 1")
+    assert str(refused.value) == ("ArcadeDB at http://localhost:2480 has no database 'owlgraph'. "
+                                  "Create it with: python manage.py init-schema --create-database")
+    assert client.post.call_count == 1                        # not tried again
+
+
+@pytest.mark.parametrize("word", ["User/Password not valid", "Too many failed authentication attempts. Try again later."])
+def test_a_refused_user_is_named_with_the_servers_word_and_without_the_password(at_home, word):
+    client = _fake_client(_answer(403, {**NOT_LET_IN, "detail": word}))
+    with patch.object(arcadedb, "_get_client", return_value=client), \
+         pytest.raises(arcadedb.NoDatabase) as refused:
+        arcadedb.run_query("RETURN 1")
+    assert str(refused.value) == ("ArcadeDB at http://localhost:2480 refuses the user 'root' "
+                                  f"(ARCADEDB_USERNAME, ARCADEDB_PASSWORD): {word}")
+
+
+@pytest.mark.parametrize("status, body", [
+    (404, {"error": "Not Found"}),
+    (403, {"error": "Forbidden", "exception": "com.arcadedb.exception.SomethingElse"}),
+    (500, {**NO_DATABASE, "detail": "a statement that speaks of a DatabaseNotAvailableException"}),
+])
+def test_any_other_answer_stays_the_statements_own_error(at_home, status, body):
+    with patch.object(arcadedb, "_get_client", return_value=_fake_client(_answer(status, body))), \
+         pytest.raises(RuntimeError) as failed:
+        arcadedb.run_query("RETURN 1")
+    assert not isinstance(failed.value, arcadedb.NoDatabase)
+
+
+class TestCreateDatabase:
+    def _client(self, exists, created=None):
+        client = _fake_client(created or _answer(200, {"result": "ok"}))
+        client.get.return_value = exists
+        return client
+
+    def _create(self, client):
+        with patch.object(arcadedb, "_get_client", return_value=client):
+            return arcadedb.create_database()
+
+    def test_one_that_is_there_is_left_alone(self, at_home):
+        client = self._client(_answer(200, {"result": True}))
+        assert self._create(client) is False
+        client.get.assert_called_once_with("http://localhost:2480/api/v1/exists/owlgraph")
+        client.post.assert_not_called()
+
+    def test_a_missing_one_is_created(self, at_home):
+        client = self._client(_answer(200, {"result": False}))
+        assert self._create(client) is True
+        client.post.assert_called_once_with("http://localhost:2480/api/v1/server",
+                                            json={"command": "create database owlgraph"})
+
+    def test_a_refused_user_creates_nothing(self, at_home):
+        client = self._client(_answer(403, NOT_LET_IN))
+        with pytest.raises(arcadedb.NoDatabase, match="refuses the user 'root'"):
+            self._create(client)
+        client.post.assert_not_called()
+
+    def test_a_server_that_will_not_is_quoted(self, at_home):
+        client = self._client(_answer(200, {"result": False}), _answer(400, {"error": "Invalid database name"}))
+        with pytest.raises(RuntimeError, match="did not create the database 'owlgraph'.*Invalid database name"):
+            self._create(client)
+
+    def test_nobody_listening_is_a_connection_error(self, at_home):
+        client = self._client(None)
+        client.get.side_effect = httpx.ConnectError("refused")
+        with pytest.raises(ConnectionError, match="ArcadeDB unreachable"):
+            self._create(client)
+
+
 def test_explain_sql_returns_the_plan_text_not_the_empty_result():
     """EXPLAIN answers with an empty `result` and the plan under `explain`;
     the plain helpers drop it, this one is for tests that pin a query to its

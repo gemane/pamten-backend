@@ -4,7 +4,10 @@ import re
 from contextlib import contextmanager
 from unittest.mock import patch
 
+import pytest
+
 from app.db import schema
+from app.db.arcadedb import NoDatabase
 
 
 @contextmanager
@@ -117,6 +120,22 @@ def test_unreachable_db_is_skipped_without_raising():
     assert result["skipped"] is True
     # bailed on the very first statement, no exception propagated
     assert result["failed"] == []
+
+
+@pytest.mark.parametrize("why", [
+    NoDatabase("ArcadeDB at http://localhost:2480 has no database 'owlgraph'. Create it with: …"),
+    ConnectionError("ArcadeDB unreachable: [Errno 111] Connection refused"),
+])
+def test_without_a_database_one_line_says_why_and_no_statement_follows(why, caplog):
+    """A database nobody had created was asked for all 657 statements, each with a warning of
+    its own, and the reason stood in none of them (findings item 447). With a wrong password
+    five of those also lock the account."""
+    with caplog.at_level("WARNING"), _run(side_effect=why) as asked:
+        result = schema.ensure_indexes()
+    assert result == {"ok": [], "failed": [], "skipped": True}
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == \
+        [("ERROR", f"Schema bootstrap skipped — {why}")]
+    assert asked.call_count == 1
 
 
 def test_the_psc_edge_index_is_declared():

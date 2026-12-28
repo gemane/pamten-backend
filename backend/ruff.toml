@@ -1,0 +1,14 @@
+# The linter's rules, for `ruff check` in backend/ and for CI's job Lint alike. What else runs
+# before a push: docs/development.md.
+target-version = "py313"
+force-exclude = true       # also for a file named on the command line, as editors do it
+
+[lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]          # long lines stay
+
+# No tool lays out this code: a formatter would rewrite every file, and the change you came to
+# make could no longer be found among them. So `ruff format`, and an editor that runs it when it
+# saves, does nothing here.
+[format]
+exclude = ["*"]

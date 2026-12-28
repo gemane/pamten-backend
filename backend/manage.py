@@ -4,6 +4,7 @@ Owlgraph management commands – run directly on the server.
 
 Usage:
   python3 manage.py init-schema
+  python3 manage.py sample-data                # invented companies for a developer's empty database
   python3 manage.py geocode [--limit N]
   python3 manage.py gleif-lei-cdf [options]   # GLEIF entities (golden copy)
   python3 manage.py gleif-rr [options]        # GLEIF relationships (golden copy)
@@ -13,7 +14,6 @@ Usage:
   python3 manage.py close-reported-by-parent  # end a subsidiary's 13D/G its parent's newer one replaces
   python3 manage.py ch-psc [options]          # Companies House PSC snapshot (UK ownership)
   python3 manage.py ch-company-data [options] # Companies House register (UK company names)
-  python3 manage.py seed [options]
   python3 manage.py set-password EMAIL         # prompt for a new password for one account
   python3 manage.py sec-holdings CIK [--limit N] [--succeeds CIK]  # what a filer owns
 
@@ -1985,27 +1985,6 @@ def _args_sec_holdings(subparsers):
     p_sh.set_defaults(func=cmd_sec_holdings)
 
 
-def cmd_seed(args):
-    from app.config import settings
-    settings.SCRAPER_ENABLED = True
-    settings.SCRAPER_WIKIDATA_ENABLED = True
-    import seed
-    seed.main(region=args.region)
-
-
-def _args_seed(subparsers):
-    """The arguments of `manage.py seed`."""
-    # seed command
-    p_seed = subparsers.add_parser('seed')
-    p_seed.add_argument(
-        '--region',
-        default='all',
-        choices=['europe','americas','asia','middleeast',
-                 'africa','oceania','all']
-    )
-    p_seed.set_defaults(func=cmd_seed)
-
-
 def cmd_list_mixed_generations(args):
     """Name every Person whose own names carry two different generational
     marks — "…, Sr." beside "…, Jr." — the shape a relative folded into a node
@@ -2149,11 +2128,19 @@ def _args_schema_audit(subparsers):
 
 
 def cmd_init_schema(args):
+    from app.config import settings
+    from app.db.arcadedb import NoDatabase, create_database
     from app.db.schema import ensure_indexes
+    if args.create_database:
+        try:
+            created = create_database()
+        except (ConnectionError, NoDatabase) as exc:
+            print(f"No database created — {exc}")
+            sys.exit(1)
+        print(f"Database '{settings.ARCADEDB_DATABASE}' " + ("created." if created else "is there already."))
     result = ensure_indexes()
     if result.get("skipped"):
-        print("Skipped — ArcadeDB unreachable.")
-        sys.exit(1)
+        sys.exit(1)                      # ensure_indexes has said why
     print(f"Schema bootstrap: {len(result['ok'])} applied, {len(result['failed'])} failed")
     for f in result["failed"]:
         print(f"  FAILED: {f['stmt']}\n          -> {f['error']}")
@@ -2162,7 +2149,41 @@ def cmd_init_schema(args):
 def _args_init_schema(subparsers):
     """The arguments of `manage.py init-schema`."""
     p_schema = subparsers.add_parser('init-schema', help='Create vertex types and indexes')
+    p_schema.add_argument('--create-database', action='store_true',
+                          help='First create the configured database if the server does not have it')
     p_schema.set_defaults(func=cmd_init_schema)
+
+
+def cmd_sample_data(args):
+    """Fill an empty database on this computer with invented companies, people and
+    accounts (`sample_data.py`; what there is to see: docs/sample-data.md)."""
+    import sample_data
+    from app.db.arcadedb import NoDatabase
+    from app.db.schema import ensure_indexes
+    try:
+        why = sample_data.wrong_place()                 # before anything is written, the schema included
+        if not why:
+            if ensure_indexes().get("skipped"):
+                sys.exit(1)                             # ensure_indexes has said why
+            if sample_data.already_there():
+                print("The sample data is in this database already; nothing changed.")
+                return
+            why = sample_data.not_empty()
+    except (ConnectionError, NoDatabase) as exc:
+        why = str(exc)
+    if why:
+        print(f"No sample data written — {why}.")
+        sys.exit(1)
+    counts = sample_data.write()
+    print("Sample data written: " + ", ".join(f"{n} {what}" for what, n in counts.items()))
+    print(f"Search for Tesselane. Sign in as {', '.join(sample_data.ACCOUNTS)} — password {sample_data.PASSWORD}")
+
+
+def _args_sample_data(subparsers):
+    """The arguments of `manage.py sample-data`."""
+    p_sample = subparsers.add_parser('sample-data',
+        help='Fill an empty database on this computer with invented companies, people and accounts')
+    p_sample.set_defaults(func=cmd_sample_data)
 
 
 def cmd_duplicate_names(args):
@@ -2463,12 +2484,12 @@ def _args_backup_database(subparsers):
 #: command is a `cmd_…` function, an `_args_…` function below it, and a line here.
 COMMANDS = (
     _args_gen_federation_key,
-    _args_seed,
     _args_list_mixed_generations,
     _args_heal_ends_at_dissolution,
     _args_wikidata_suggestions,
     _args_schema_audit,
     _args_init_schema,
+    _args_sample_data,
     _args_duplicate_names,
     _args_backfill_search,
     _args_rebuild_search,

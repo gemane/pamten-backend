@@ -122,11 +122,29 @@ jobs:
         run: pip install -c backend/requirements-dev.txt ruff import-linter
 
       - name: Run ruff
-        run: ruff check backend/app --select E,F,W --ignore E501
+        # the rules: backend/ruff.toml
+        run: cd backend && ruff check .
 
       - name: Check which module may import which
         # backend/importlinter.toml; what to do about a failure: docs/development.md
         run: cd backend && lint-imports --no-cache --no-logo
+
+  start-guide:
+    name: Start guide
+    runs-on: ubuntu-latest
+    # The README's "Getting started" on an empty machine, word for word. Not a required check
+    # on the rulesets: it fetches the image and the packages anew each time, and a registry
+    # that does not answer must not block a pull request.
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Follow it
+        run: .github/start-guide.sh
 
   audit:
     name: Dependency audit
