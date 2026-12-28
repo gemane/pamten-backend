@@ -20,6 +20,8 @@ change; CI runs them all.
 
 ## How the code is built
 
+- [`docs/overview.md`](docs/overview.md) follows one filing through the code and names the functions of every
+  step. Find the step your change belongs to before you search.
 - `app/scraper/` reads the sources and writes the graph, `app/routers/` answers the page. The first
   imports nothing from the second; what both need stands in `app/*.py`.
 - One rule stands in one place. Before you write a helper for a name, a date, a stake, an id or

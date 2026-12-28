@@ -1,7 +1,8 @@
 # Contributing
 
 Thank you for your interest. The [README](README.md#getting-started) starts the app on your
-computer, with invented companies to look at. This page has what the code does not tell you.
+computer, with invented companies to look at. [How a filing becomes a line in the graph](docs/overview.md)
+goes through the app step by step and names the functions. This page has what the code does not tell you.
 
 ## What is welcome
 
