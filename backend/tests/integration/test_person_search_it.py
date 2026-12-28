@@ -79,6 +79,39 @@ class TestAPersonIsFindable:
         assert "Lawrence" in _person("Larry Page")["search_text"]
         assert ("Person", "Larry Page") in _find("Lawrence")
 
+    def test_a_second_reading_keeps_the_names_others_gave(self, runner, it_db):
+        """Findings item 428: Elon Musk's item, read again with another company, wrote
+        the text from its own names, and the SEC's spelling left the search."""
+        def read(name):
+            runner._upsert_person(full_name=name, nationality="US", description="", wikidata_id="Q4934",
+                                  aliases=["Lawrence Edward Page"])
+        read("Larry Page")
+        it_db.run_command("MATCH (p:Person) SET p.aliases = ['Page Lawrence', 'Larrie Page']")
+        read("Larry Page")
+        assert _person("Larry Page")["aliases"] == ["Page Lawrence", "Larrie Page", "Lawrence Edward Page"]
+        assert ("Person", "Larry Page") in _find("Larrie") and ("Person", "Larry Page") in _find("Edward")
+        read("L. E. Page")                      # the item has another label now: the name stays, the label finds them
+        assert _person("Larry Page")["aliases"][-1] == "L. E. Page"
+        assert _person("Larry Page")["search_text"].startswith("Larry Page Page Lawrence")
+
+    def test_a_name_a_merge_brings_finds_the_one_who_stays(self, it_db):
+        """'Noriega' found nobody: the name stood among Alfonso de Angoitia's aliases only (item 428)."""
+        from app.person_merge import merge_person_records
+        for pid, name in (("a", "Alfonso de Angoitia"), ("b", "Alfonso de Angoitia Noriega")):
+            it_db.run_command("CREATE (:Person {id: $id, full_name: $n, search_text: $n})", {"id": pid, "n": name})
+        assert ("Person", "Alfonso de Angoitia") not in _find("Noriega")
+        merge_person_records("a", "b")
+        assert _find("Noriega") == [("Person", "Alfonso de Angoitia")]
+
+    def test_somebody_written_by_hand_is_found_too(self, it_db):
+        from app.models.person import PersonCreate
+        from app.routers.persons import create_person, update_person
+        who = {"role": "contributor"}
+        made = create_person(PersonCreate(first_name="Mathias", last_name="Döpfner", aliases=["M. Example"]), _=who)
+        assert _find("dopfner") == [("Person", "Mathias Döpfner")] == _find("Example")
+        update_person(made["id"], PersonCreate(first_name="Mathias", last_name="Sample"), _=who)
+        assert _find("Sample") == [("Person", "Mathias Sample")] and _find("dopfner") == []
+
 
 class TestAPersonLeadsForTheirOwnName:
     """findings item 230: the ranking read `name`, which a Person does not

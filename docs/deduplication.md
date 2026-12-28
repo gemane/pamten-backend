@@ -664,7 +664,9 @@ Page / Page Lawrence" survived every scrape while the *full* scan found them ins
    date the duplicate states more fully (a day against the kept month) replaces the kept
    one — it is the same date.
 3. **Alias.** The dup's `full_name` and aliases become aliases of the kept person, so it
-   stays findable (and feeds Signal 1 on the next scan).
+   stays findable (and feeds Signal 1 on the next scan). `search_text`, which is what the
+   search reads, is made anew from the name and the united aliases: until 2026-12-29 it was
+   left as it was, and "Noriega" found nobody (findings item 428).
 4. **Name.** The kept person's own. Of two entries the SEC's filings wrote, merged without
    anybody's choice (the automatic merge, `prove-persons`), the better grounded name stands,
    whichever entry is kept (`app/best_name.py`, findings item 399): "Patrick Slim Domit", as

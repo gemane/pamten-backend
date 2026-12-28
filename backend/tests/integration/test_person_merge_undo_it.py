@@ -160,6 +160,15 @@ def test_an_officers_number_the_merge_replaced_comes_back(it_db):
     assert _state("choff:nelson") == keep and _state("sec:0000928265") == dup
 
 
+def test_the_words_the_search_reads_go_back_too(it_db):
+    it_db.run_command("CREATE (:Person {id: 'p-a', full_name: 'Alfonso Angoitia', search_text: 'Alfonso Angoitia'})")
+    it_db.run_command("CREATE (:Person {id: 'p-b', full_name: 'Alfonso Noriega', search_text: 'Alfonso Noriega'})")
+    merge_person_records("p-a", "p-b")
+    assert _state("p-a")["node"]["search_text"] == "Alfonso Angoitia Alfonso Noriega"
+    undo_merge(_snapshot_id(), _=_USER)
+    assert [_state(p)["node"]["search_text"] for p in ("p-a", "p-b")] == ["Alfonso Angoitia", "Alfonso Noriega"]
+
+
 def test_what_was_written_since_the_merge_is_kept(it_db):
     _two_people(it_db)
     it_db.run_command("CREATE (:Entity {id: 'co-new', name: 'New', type: 'company'})")

@@ -33,6 +33,7 @@ from app.scraper.wikidata import (classify_candidates, search_by_statement, sear
 from app.scraper import graph_writer, runner_oc, runner_sec, sources
 from app.scraper.mapper import (infer_entity_type, is_nominee_name, legal_name_key, normalize_cik, normalize_entity_name,
                                 parse_full_name, strip_edgar_tag)
+from app.scraper.names import _merge_aliases
 from app.scraper.sources import WIKIDATA_CREDIBILITY, WIKIDATA_SOURCE_NAME, WIKIDATA_SOURCE_URL
 from app.scraper.graph_writer import (
     # the shared write layer lives in graph_writer; these are the names this module calls itself
@@ -408,14 +409,19 @@ def _upsert_person(
         rec = None
         if wikidata_id:
             rec = session.run(
-                "MATCH (p:Person) WHERE p.wikidata_id = $wid RETURN p.id AS id LIMIT 1",
+                "MATCH (p:Person) WHERE p.wikidata_id = $wid "
+                "RETURN p.id AS id, p.full_name AS name, p.aliases AS aliases LIMIT 1",
                 wid=wikidata_id,
             ).single()
         if rec:
             # Backfill detail for a person first seen from a source that lacked it
             # (a node the check joined with the SEC's, a birthplace the item had
             # not on the last scrape). Only fill blanks — never overwrite what's
-            # already there.
+            # already there. The other names are united and the search text is made
+            # of the names the person has, not of this item's: a second reading of
+            # Elon Musk's took "Elon R. Musk", the SEC's, out of the search (item 428).
+            named = rec.get("name") or full_name
+            aliases = _merge_aliases(rec.get("aliases"), [full_name, *aliases], named)
             session.run(
                 """
                 MATCH (p:Person {id: $id})
@@ -432,7 +438,7 @@ def _upsert_person(
                     p.image_url    = COALESCE(p.image_url, $image),
                     p.wikipedia_url = COALESCE(p.wikipedia_url, $wikipedia),
                     p.description   = CASE WHEN COALESCE(p.description, '') = '' THEN $desc ELSE p.description END,
-                    p.aliases       = CASE WHEN size(COALESCE(p.aliases, [])) > 0 THEN p.aliases ELSE $aliases END,
+                    p.aliases       = $aliases,
                     p.nationalities = CASE WHEN size(COALESCE(p.nationalities, [])) > 0 THEN p.nationalities ELSE $nats END,
                     p.source_id     = COALESCE(p.source_id, $source_id),
                     // Derived, so it is refreshed rather than blank-filled: this
@@ -446,7 +452,7 @@ def _upsert_person(
                 id=rec["id"], bdate=birth_date, ddate=death_date, bplace=birth_place,
                 bcountry=birth_country if birth_place else None,
                 now=_now_iso(), image=image_url, wikipedia=wikipedia_url, desc=description or None,
-                search_text=_person_search_text(full_name, aliases),
+                search_text=_person_search_text(named, aliases),
                 aliases=aliases, nats=nationalities or None, source_id=source_id,
             )
             if death_date:

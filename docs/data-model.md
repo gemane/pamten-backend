@@ -506,7 +506,10 @@ and edges dated after it excepted.
   399) — never for a person with a `wikidata_id` or one another register wrote. The writer's
   bookkeeping: it travels with the node like `source_id`, and no client shows it.
 - **`aliases[]`** — `alias` until 2026-10-25: one name for the one list on both node
-  types.
+  types. Every other name a source gives, united: a second reading of a Wikidata item adds
+  its names and takes none away.
+- **`search_text`** — the name, the aliases and their plain spellings, whichever writer or
+  merge touched the person last (findings item 428).
 - **`nationalities[]`** — **ISO-3166-1 alpha-2** codes, e.g. `GB`. Companies House
   records a demonym like "British", normalised on import; a value that cannot be
   recognised is kept verbatim rather than blanked.
