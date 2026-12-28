@@ -4,6 +4,9 @@ Thank you for your interest. The [README](README.md#getting-started) starts the 
 computer, with invented companies to look at. [How a filing becomes a line in the graph](docs/overview.md)
 goes through the app step by step and names the functions. This page has what the code does not tell you.
 
+Everybody is treated with respect here. What that means, and whom to write to when it goes wrong, stands in
+the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## What is welcome
 
 Corrections, tests, clearer documentation, a filing or a register entry that is read wrongly: send
