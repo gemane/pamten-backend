@@ -16,6 +16,7 @@ was filed on 29 April 2026. On the dev site it is the line from Vanguard Capital
 [Apple](https://dev.owlgraph.org/#graph/e/lei%3AHWUPKR0MPOU8FGXBT394), until a newer statement replaces it.
 
 ```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 260}}}%%
 flowchart TD
     visitor(["Somebody opens a company"]) --> ask["<b>1 Ask</b><br/>is the stored answer<br/>good enough?"]
     ask -- "no" --> fetch["<b>2 Fetch</b><br/>SEC EDGAR, Wikidata,<br/>one company at a time"]
