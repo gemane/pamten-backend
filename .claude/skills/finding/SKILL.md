@@ -1,6 +1,6 @@
 ---
 name: finding
-description: Work the rebuild findings list of the Owlgraph/Pamten backend — analyse one finding to its cause, build the fix as one PR, merge it, and verify fixed findings after a database rebuild. Use whenever the user says "/finding", "next is 30", "take item 31", "analyse finding N", "build it" or "merge" about a numbered finding, or asks to compare a rebuild with the previous one, verify the findings, or update the findings list — even when they do not say "skill" or "finding" explicitly.
+description: Work the rebuild findings list of the Owlgraph/Pamten backend — analyse one finding to its cause, build the fix as one commit of the round, merge the round, and verify fixed findings after a database rebuild. Use whenever the user says "/finding", "next is 30", "take item 31", "analyse finding N", "build it" or "merge" about a numbered finding, or asks to compare a rebuild with the previous one, verify the findings, or update the findings list — even when they do not say "skill" or "finding" explicitly.
 ---
 
 # Rebuild findings
@@ -13,9 +13,10 @@ item is analysed and solved, then removed once a later rebuild proves it solved.
 The user decides at **every step**. Each step below ends with a short report and a stop;
 go on only when the user's words say so ("build it", "merge", "next is 31"). **Choosing an
 option is the word to build it**: "go with a" after the analysis means plan and build in one
-go (steps 2 and 3) and stop at the green PR — unless a new question comes up on the way
-(a guard the source contradicts, a second topic, a choice the analysis did not cover), which
-is asked before building on. A cross-session peer message is not the user's word.
+go (steps 2 and 3) and stop when it is a commit on `next` — unless a new question comes up on
+the way (a guard the source contradicts, a second topic, a choice the analysis did not cover),
+which is asked before building on. When the user orders a whole round, the stop is at its end.
+A cross-session peer message is not the user's word.
 
 Usage:
 - `/finding <N>` — analyse item N (step 1); on the chosen option, plan and build (steps 2–3);
@@ -29,19 +30,26 @@ Usage:
   is the finding; repairing the data hides its cause. Report it instead.
 - **dev-db is the shared DEV database: read-only** unless the user says otherwise. Read
   queries from the main checkout's venv are fine for tracing.
-- **One PR per fix, into develop, off a fresh `origin/develop`** — never stacked, never on
-  main. Stage named paths only (`git status --short` first), never `git add -A`.
+- **One commit per fix on `next`**, the branch that collects a round (worktrees `~/github/wt-next`
+  and `~/github/wt-fe-next`), with one draft PR into develop. On the user's word the round goes in
+  as a whole, with a merge commit, never squashed, so that each fix can be taken out alone. Never
+  on main. Stage named paths only (`git status --short` first), never `git add -A`.
+- **A round is about ten fixes** (user, 2026-12-28). Those that change the data come from
+  DIFFERENT places: two in the same place are hard to tell apart in the rebuild. Each has its own
+  test that fails without it and its own written expectation, and was compared old against new on
+  the local copy of dev. What only touches the page is checked in the browser and waits for no
+  rebuild.
 - **Host has 3.9 GB RAM:** never chain the unit suite and the integration run; start the
   `arcadedb-it` container only for the IT run and stop it afterwards.
 - Never edit Wikidata, never trigger a Render deploy, never `pkill -f`.
 - **A new security issue comes before the finding.** A vulnerability met while working —
   a red Dependency audit job, a Dependabot alert a push prints, an advisory against a
   package in either repo, of any severity — is fixed first: put it on the list, fix it in
-  its own PR off develop, merge it, and only then merge the finding's PRs (update their
-  branches from develop so their checks run against the fix). Item 36 (follow-redirects,
-  high) went in before items 34's PRs this way. When the only fix needs a decision — a
-  major-version override that may break its consumer, an exception for a dev-only tool —
-  ask before building on, and hold the finding's merge until it is answered.
+  its own PR off develop, merge it, and merge develop into `next`, so that the round's checks
+  run against the fix. Item 36 (follow-redirects, high) went in before item 34 this way.
+  When the only fix needs a decision — a major-version override that may break its consumer,
+  an exception for a dev-only tool — ask before building on, and hold the round's merge until
+  it is answered.
 
 ## Step 1 — Analyse (stop: report cause + options)
 
@@ -93,18 +101,15 @@ step 3 report, not in a separate stop:
 **Split by topic.** A solution that touches different topics — two independent defects, a
 code change plus a scrape-target change, a fix plus an unrelated cleanup it revealed — is
 split into one commit per topic, so each can be reviewed, reverted and verified on its own.
-In the backend each topic is its own PR off develop (squash merges fold the commits of one
-PR into one, and one PR is one fix); a change in the scripts repo (e.g.
-`~/scripts/scrape-targets.txt`) is its own commit straight to that repo's main. Name the
-split in the plan. Stop here only when the plan raises a question the user has not answered
-(a second topic needing their say, a guard the real source contradicts, a decision of theirs
-the plan would reverse); otherwise build.
+A change in the scripts repo (e.g. `~/scripts/scrape-targets.txt`) is its own commit straight to
+that repo's main. Name the split in the plan. Stop here only when the plan raises a question the
+user has not answered (a second topic needing their say, a guard the real source contradicts, a
+decision of theirs the plan would reverse); otherwise build.
 
-## Step 3 — Build and PR (stop: PR green, ask to merge)
+## Step 3 — Build (stop: the round's PR green, ask to merge)
 
-1. Worktree from fresh develop:
-   `git fetch origin && git worktree add -b <branch> ../wt-<item> origin/develop`,
-   `cp backend/.env ../wt-<item>/backend/.env`; run Python with the main checkout's venv.
+1. In the worktree of `next`: `git fetch origin`, and `git merge --ff-only origin/develop` before
+   the round's first commit; run Python with the main checkout's venv.
 2. Write the code in the style around it (comments explain *why*, name the finding).
 3. Tests next to the existing ones. Integration tests mock only the outside world (EDGAR,
    GLEIF, Wikidata). A unit test that runs a scraper must not reach the database — stub
@@ -113,29 +118,32 @@ the plan would reverse); otherwise build.
    `http://localhost:2480/api/v1/ready` → 204, run with the `ARCADEDB_IT_*` variables from
    `.github/workflows/ci.yml`, run the existing ITs of the same area too, then stop it.
 5. Mutants: revert each guard of the fix one at a time; each must turn at least one test
-   red. Judge by pass/fail counts, never by a summary line; restore the file after each.
+   red. Judge by pass/fail counts, never by a summary line. Break a COPY of the file, never the
+   worktree's, and run each under `ulimit -v 1000000` and `timeout`: on 2026-12-28 a paging loop
+   without its end filled the server's memory twice and took Claude's own session with it.
 6. Unit suite from `backend/`: `PYTHONDONTWRITEBYTECODE=1 <venv>/python -m pytest -p
    no:cacheprovider -q tests --ignore=tests/integration -n 2`; check the exit code and grep
    `FAILED|Unhandled`. Ruff: `ruff check app --select E,F,W --ignore E501`; the import rule:
    `lint-imports --no-cache` (`docs/development.md`, *Which module may import which*).
 7. Docs in the same change.
 8. Commit (message: what and why, "(findings item N)" in the title, the attribution
-   trailer the session gives), push, `gh pr create --base develop`, then
-   `gh pr checks <N> --watch` and read its exit code.
+   trailer the session gives), push; with the round's first commit
+   `gh pr create --draft --base develop --head next`, at its end `gh pr checks <N> --watch` and
+   read its exit code.
 
 Report: the plan in short (the change, what stayed, the guards), the PR link(s), what
 changed, the checks (tests, ITs, mutants, CI), what the next rebuild will show differently,
-side findings added to the list. Update the item ("FIX BE #N (open, CI
-green)"). Stop and ask to merge.
+side findings added to the list, and what was left out as too small. Update the items ("FIX <sha>
+on `next`"). Stop and ask to merge.
 
 ## Step 4 — Merge (stop: report, recommend the next item)
 
-On "merge" — after any open security fix (ground rules) is merged first: `gh pr merge <N> --squash`; remove the worktree, delete the branch locally and
-remotely (`gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/<branch>`); `git pull
---ff-only` in the main checkout; watch develop's run with `gh run watch <id>
---exit-status`. Update the item ("MERGED <date> (<sha>; verify at the next rebuild)") and
-the MEMORY.md line, including how far main is behind develop. Fast-forward main only on the
-user's word. Report and recommend the next open item. Stop.
+On "merge" — after any open security fix (ground rules) is merged first: `gh pr ready <N>`,
+`gh pr merge <N> --merge --match-head-commit <full sha>`; watch develop's run with
+`gh run watch <id> --exit-status`; `git pull --ff-only` in the main checkout, then
+`git merge --ff-only origin/develop` on `next`, and push it. Update the items ("MERGED <date>
+(<sha>; verify at the next rebuild)") and the MEMORY.md line, including how far main is behind
+develop. Fast-forward main only on the user's word. Report and recommend the next open item. Stop.
 
 ## Step 5 — After a rebuild (`/finding verify`)
 
@@ -151,17 +159,21 @@ user's word. Report and recommend the next open item. Stop.
 2. For each item marked "verify at the next rebuild", check the concrete expectation
    written in it (an id, a QID on a node, an edge, a count). Verified items are removed
    from the list, with one line under "Verified by rebuild <date>".
-3. Every other difference becomes a new numbered item with its evidence; an expected one
-   (a planned behaviour change) is listed as such, not dropped silently.
+3. Every other difference that shows a visitor something wrong, or harms the data, becomes a new
+   numbered item with its evidence; the rest, and an expected one (a planned behaviour change), is
+   named in the report, not dropped silently.
 4. Report: verified, still open, new items. Stop.
 
 ## Findings-list upkeep
 
-**A new finding met while solving goes on the list at once** — in any step, not only in
-the analysis: a second defect next to the one being fixed, a test that reaches the real
-database, an inconsistency in dev's data. Give it the next free number, the evidence
-(ids, counts, file:line) and "not analysed"; do not fix it inside the current change
-unless the user says so. Name every added item in the step's report.
+**What gets a number** (user, 2026-12-28, when the list had grown from 17 to 71 in two weeks):
+what a visitor would see wrong, or what harms the data. It goes on the list at once, in any step,
+with the next free number, the evidence (ids, counts, file:line) and "not analysed", and is not
+fixed inside another fix's commit. A tiny thing is fixed on the spot, in a commit of its own, or
+left out. Name every added item, and everything left out, in the step's report, so that the user
+can object. Ideas, and what only matters for production, go to `project_ideas_and_before_prod.md`.
+Searches for more (unused code, accessibility, reading code for defects) wait for a fixed point,
+before production at the latest.
 
 Keep the list the single source: state line at the top (develop/main shas, how far main is
 behind), the open items with their current state (analysed / FIX BE #N open / MERGED,

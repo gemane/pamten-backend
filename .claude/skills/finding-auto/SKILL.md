@@ -1,6 +1,6 @@
 ---
 name: finding-auto
-description: Work the open rebuild findings of the Owlgraph/Pamten backend on your own — analyse each item, take the recommended option, build it as one green PR, merge it, go on to the next — until a rebuild is the better next step, asking the user only for a decision the analysis cannot make. Use whenever the user says "/finding-auto", "work the findings", "do all the fixes", "run through the open items", "fix everything until the rebuild" — even when they do not say "skill".
+description: Work the open rebuild findings of the Owlgraph/Pamten backend on your own — analyse each item, take the recommended option, build it as one commit on `next`, go on to the next — until a rebuild is the better next step, asking the user only for a decision the analysis cannot make. Use whenever the user says "/finding-auto", "work the findings", "do all the fixes", "run through the open items", "fix everything until the rebuild" — even when they do not say "skill".
 ---
 
 # Work the findings until a rebuild
@@ -37,16 +37,16 @@ For every open item, in the order below:
 2. **Choose the recommended option yourself** — when the recommendation is one the user
    would make without thinking twice (see *What to decide alone*). Write "option X CHOSEN
    <date> by /finding-auto" into the item, so the list shows who chose.
-3. **Build** (finding steps 2–3): worktree off fresh develop, guard against the real
+3. **Build** (finding steps 2–3): in the worktree of `next`, guard against the real
    source and dev (read-only), tests + ITs + mutants, unit suite, ruff, docs and checklist
-   lesson, one PR per topic into develop, `gh pr checks --watch` and its exit code.
-4. **Merge** (finding step 4) once CI is green: squash, delete the branch, pull develop,
-   watch develop's run **for the merge commit's sha** (`gh run list --json databaseId,headSha`
-   and select the sha — the newest row can still be the previous run), update the item
-   ("MERGED <date> hh:mm (BE #N <sha>, <M> min from the item's start; verify at the next
-   rebuild)") and the state line (develop sha, how far main is behind). The item's start is
-   the clock reading when its analysis began; write it into the item then, so the minutes
-   survive a compaction.
+   lesson, one commit per topic on `next`; update the item ("FIX <date> hh:mm (<sha> on `next`,
+   <M> min from the item's start; verify at the next rebuild)"). The item's start is the clock
+   reading when its analysis began; write it into the item then, so the minutes survive a
+   compaction.
+4. **At the end of the round** `gh pr checks --watch` and its exit code. Merging it into develop is
+   the user's word (since 2026-12-26). After that watch develop's run **for the merge commit's
+   sha** (`gh run list --json databaseId,headSha` and select the sha — the newest row can still be
+   the previous run) and update the state line (develop sha, how far main is behind).
 5. **Next item**, until the stop rule below says a rebuild is the better next step.
 
 Never: fast-forward main, start a rebuild, write to dev, edit Wikidata, trigger a deploy.
@@ -119,7 +119,7 @@ that appears goes first, always.
 
 ## Budget and pace
 
-One item is roughly an hour of work and one PR — the per-item minutes recorded at each
+One item is roughly an hour of work and one commit — the per-item minutes recorded at each
 merge are the measure, and a run whose items take far longer is worth a line in the final
 report. Keep going across context compactions:
 the findings list is the state, and every step writes it before moving on, so a run that
@@ -149,15 +149,15 @@ container (3.9 GB RAM, never chain the unit suite and an IT run) and develop.
   from `.bak` copies and `git status --short` is checked afterwards. A mutant that survives
   is either pinned by a new test (item 58's possessive) or named in the report as not a
   guard.
-- **Docs in the same PR**: the deep-dive in `docs/` where the behaviour is described, a
+- **Docs in the same commit**: the deep-dive in `docs/` where the behaviour is described, a
   lesson in the topic file under `docs/lessons/` written as the rule plus the case that
   taught it (the checklist `docs/new-source-checklist.md` only for a new general rule),
   the rebuild skill for kit changes. Never a description in the README — it is an
   overview with a documentation table (user, 2026-11-10).
-- **One PR per topic**, title "<what>: <why> (findings item N)", body with Finding / Cause /
-  Change (and what stays) / Guard / Checks / Next rebuild / Docs, the session's
-  attribution trailer. A fix plus a scrape-target change is two commits in two repos.
-- **The report after each merge** names the PR, the verify expectation written into the
+- **One commit per topic**, title "<what>: <why> (findings item N)", and a section in the round's PR
+  with Finding / Cause / Change (and what stays) / Guard / Checks / Next rebuild / Docs, the
+  session's attribution trailer. A fix plus a scrape-target change is two commits in two repos.
+- **The report after each round** names the PR, the verify expectation written into the
   item (ids, counts), side findings added, and how far main is behind develop.
 
 ## Findings-list upkeep in this mode
@@ -166,17 +166,17 @@ As in `finding`, plus: every choice this skill makes is written as "CHOSEN by
 /finding-auto" with the one-line reason; every question as "WAITING ON USER"; the state
 line gets "finding-auto run <date> hh:mm→hh:mm Vienna (<N> min): items done …, stopped
 because <rule>" — the START written when the run began, the end and the minutes when it
-stops; a run with a RESUMED time lists both spans. A new finding
-met on the way goes on the list at once with its evidence, "not analysed", and is worked
-in its turn if the rules allow, never fixed inside the current change.
+stops; a run with a RESUMED time lists both spans. What
+gets a number stands in `finding`; such an item is worked in its turn if the rules allow, never
+fixed inside another fix's commit.
 
 ## The final report
 
 When the run stops — on the stop rule or on a question — read the clock again, write the
 end time and the minutes into the state line, and report in one message:
 - the run's start and end time (Vienna) and its length in minutes, first;
-- the items merged in this run, each with its PR, its minutes and the one-line verify
-  expectation;
+- the items fixed in this run, each with its commit, its minutes and the one-line verify
+  expectation, and what was left out as too small;
 - the items waiting on the user, each with its question;
 - the items left open and why they wait for the rebuild;
 - develop's sha, how far main is behind, and the recommendation (`/rebuild`, then
