@@ -115,6 +115,7 @@ def test_the_guide_goes_from_the_database_to_the_running_app():
         "python3.13 -m venv venv && source venv/bin/activate",
         "pip install -r requirements-dev.txt",
         "cp .env.example .env",
+        "python manage.py sample-data",
         "uvicorn app.main:app --reload",
     ]
     assert (BACKEND / ".python-version").read_text().strip().startswith("3.13")

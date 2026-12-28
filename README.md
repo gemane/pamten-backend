@@ -65,10 +65,12 @@ docker compose up -d --wait             # the database, for this computer only
 python3.13 -m venv venv && source venv/bin/activate
 pip install -r requirements-dev.txt     # the app and the test tools, exact versions
 cp .env.example .env                    # works as it is
+python manage.py sample-data            # 45 invented companies, 9 people and four accounts
 uvicorn app.main:app --reload           # http://localhost:8000/docs
 ```
 
-The frontend is a repository of its own,
+What there is to see in the sample data, and the accounts to sign in with:
+[`docs/sample-data.md`](docs/sample-data.md). The frontend is a repository of its own,
 [pamten-frontend](https://github.com/gemane/pamten-frontend).
 
 What CI checks, before you push:
@@ -93,6 +95,7 @@ enforces: [`docs/development.md`](docs/development.md).
 compose.yaml             # the database for development
 backend/
 ├── manage.py            # the command line: imports, finishing steps, maintenance
+├── sample_data.py       # the invented companies and people of `manage.py sample-data`
 ├── app/
 │   ├── main.py          # the FastAPI app: CORS, routers, start-up
 │   ├── config.py        # every setting
@@ -124,6 +127,7 @@ docs/                    # see below
 | Duplicates: merging entities, merged ids, duplicate persons | [`docs/deduplication.md`](docs/deduplication.md) |
 | Running it: backups, monitoring, scrape run log, usage measurement, deployment, schema, the `manage.py` CLI | [`docs/operations.md`](docs/operations.md) |
 | Environment variables | [`docs/configuration.md`](docs/configuration.md) |
+| Sample data for a local database: what to open, the accounts | [`docs/sample-data.md`](docs/sample-data.md) |
 | Federation between instances | [`docs/federation.md`](docs/federation.md) |
 | Reporting wrong data (flags, moderators) | [`docs/verification.md`](docs/verification.md) |
 

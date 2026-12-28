@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
 # Follows the README's "Getting started" word for word and checks what it promises: the API
-# runs, a database answers behind it, and the frontend's own address may call it. CI's job
-# `Start guide` runs this on an empty machine for every pull request, because nobody who works
-# here follows the guide any more: until December 2026 it did not say to create the database,
-# and nobody noticed (findings item 447).
+# runs, with a database and the sample data behind it, a sample account can sign in, and the
+# frontend's own address may call it. CI's job `Start guide` runs this on an empty machine for
+# every pull request, because nobody who works here follows the guide any more: until December
+# 2026 it did not say to create the database, and nobody noticed (findings item 447).
 #
 # To run it yourself, take a fresh clone. The server is stopped at the end, the database stays.
 set -eo pipefail
@@ -43,5 +43,9 @@ check() {
   esac
 }
 check "the API answers, with a database behind it" '"database":"ok"' "$health"
+check "the search finds the sample data" '"name":"Tesselane Systems, Inc."' "$(curl -s "$api/v1/search/?q=tesselane")"
+check "a sample account can sign in" '"access_token"' \
+      "$(curl -s -H 'Content-Type: application/json' "$api/v1/auth/login" \
+              -d '{"email": "viewer@example.com", "password": "Tesselane-Sample-1"}')"
 check "the frontend's address may call it" "access-control-allow-origin: http://localhost:5173" \
       "$(curl -s -D - -H 'Origin: http://localhost:5173' "$api/v1/search/?q=anything")"

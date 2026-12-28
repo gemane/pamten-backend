@@ -4,6 +4,7 @@ Owlgraph management commands – run directly on the server.
 
 Usage:
   python3 manage.py init-schema
+  python3 manage.py sample-data                # invented companies for a developer's empty database
   python3 manage.py geocode [--limit N]
   python3 manage.py gleif-lei-cdf [options]   # GLEIF entities (golden copy)
   python3 manage.py gleif-rr [options]        # GLEIF relationships (golden copy)
@@ -2153,6 +2154,38 @@ def _args_init_schema(subparsers):
     p_schema.set_defaults(func=cmd_init_schema)
 
 
+def cmd_sample_data(args):
+    """Fill an empty database on this computer with invented companies, people and
+    accounts (`sample_data.py`; what there is to see: docs/sample-data.md)."""
+    import sample_data
+    from app.db.arcadedb import NoDatabase
+    from app.db.schema import ensure_indexes
+    try:
+        why = sample_data.wrong_place()                 # before anything is written, the schema included
+        if not why:
+            if ensure_indexes().get("skipped"):
+                sys.exit(1)                             # ensure_indexes has said why
+            if sample_data.already_there():
+                print("The sample data is in this database already; nothing changed.")
+                return
+            why = sample_data.not_empty()
+    except (ConnectionError, NoDatabase) as exc:
+        why = str(exc)
+    if why:
+        print(f"No sample data written — {why}.")
+        sys.exit(1)
+    counts = sample_data.write()
+    print("Sample data written: " + ", ".join(f"{n} {what}" for what, n in counts.items()))
+    print(f"Search for Tesselane. Sign in as {', '.join(sample_data.ACCOUNTS)} — password {sample_data.PASSWORD}")
+
+
+def _args_sample_data(subparsers):
+    """The arguments of `manage.py sample-data`."""
+    p_sample = subparsers.add_parser('sample-data',
+        help='Fill an empty database on this computer with invented companies, people and accounts')
+    p_sample.set_defaults(func=cmd_sample_data)
+
+
 def cmd_duplicate_names(args):
     """List same-name entity duplicates (same company under different LEIs/ids)
     for review after an import."""
@@ -2456,6 +2489,7 @@ COMMANDS = (
     _args_wikidata_suggestions,
     _args_schema_audit,
     _args_init_schema,
+    _args_sample_data,
     _args_duplicate_names,
     _args_backfill_search,
     _args_rebuild_search,
