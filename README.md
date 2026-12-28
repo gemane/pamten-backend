@@ -120,6 +120,7 @@ docs/                    # see below
 
 | Topic | Where |
 |---|---|
+| How a filing becomes a line in the graph, step by step, and where in the code | [`docs/overview.md`](docs/overview.md) |
 | Nodes, edges and their properties; the rules the database enforces | [`docs/data-model.md`](docs/data-model.md) |
 | REST API (also live at `/docs` and `/redoc`; everything under `/v1`, `/` and `/health` unversioned) | [`docs/api-reference.md`](docs/api-reference.md) |
 | Accounts, tokens, roles | [`docs/authentication.md`](docs/authentication.md) |
