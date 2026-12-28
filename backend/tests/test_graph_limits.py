@@ -9,12 +9,14 @@ bounded default and reports truncation in the X-Result-Truncated header.
 The header exists because these endpoints return bare JSON arrays. Wrapping them
 in an envelope would break the clients that read them as arrays.
 """
+import inspect
+
 import pytest
 
 from app.routers.relationships import (TRUNCATED_HEADER, TREE_DEFAULT_LIMIT, TREE_MAX_LIMIT,
-                                       OWNERS_DEFAULT_LIMIT, OWNERS_MAX_LIMIT)
-from app.timeline import HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT
-from app.routers.search import SEARCH_MAX_LIMIT
+                                       OWNERS_DEFAULT_LIMIT, OWNERS_MAX_LIMIT, owners_of, ownership_tree_of)
+from app.timeline import HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT, ownership_history_of
+from app.routers.search import SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT, search
 
 
 def _paths(n: int) -> list[dict]:
@@ -179,13 +181,6 @@ def test_search_rejects_out_of_range_limits(client, bad):
 #
 # The fix is two-part: Annotated[...] so the default is a real int, and a plain
 # core function for the endpoints that need a Response to set the header.
-
-import inspect  # noqa: E402
-
-from app.routers.search import search, SEARCH_DEFAULT_LIMIT  # noqa: E402
-from app.routers.relationships import owners_of, ownership_tree_of
-from app.timeline import ownership_history_of
-
 
 @pytest.mark.parametrize("fn", [search, owners_of, ownership_tree_of, ownership_history_of])
 def test_defaults_are_real_values_not_fastapi_objects(fn):

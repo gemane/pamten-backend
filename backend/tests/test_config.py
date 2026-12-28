@@ -7,7 +7,10 @@ which is exactly what happened when the 32-char minimum landed without the CI
 workflow's own SECRET_KEY being bumped. Hence the last test here, which checks
 the workflow file itself.
 """
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -59,3 +62,14 @@ def test_ci_workflow_secret_keys_pass_the_length_check():
     assert keys, f"no SECRET_KEY entries found in {workflow}"
     for key in keys:
         assert len(key) >= 32, f"CI SECRET_KEY is {len(key)} chars, needs >= 32: {key}"
+
+
+def test_the_suite_does_not_read_the_developers_env_file(tmp_path):
+    """With a plain copy of .env.example, which switches Wikidata off, 17 tests failed on a new
+    computer, and CI, which has no such file, could not show it (findings item 447)."""
+    (tmp_path / ".env").write_text("APP_NAME=from the file\n")
+    ask = ("import tests.conftest; from app.config import Settings, settings; "
+           "print(settings.APP_NAME); print(Settings().APP_NAME)")
+    told = subprocess.run([sys.executable, "-c", ask], cwd=tmp_path, capture_output=True, text=True,
+                          env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])})
+    assert told.stdout.splitlines() == [Settings.model_fields["APP_NAME"].default] * 2, told.stderr[-500:]

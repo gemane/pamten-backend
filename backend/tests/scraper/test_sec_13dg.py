@@ -1633,11 +1633,11 @@ class TestATotalWorkedBackFromCountAndPercent:
         # whatever the order of the list: a statement restated first must not change
         # what the next one is held against
         from app.scraper.sec_13dg import _restate_against_newest_denominator
-        a = self.wolfspeed(); b = list(reversed(self.wolfspeed()))
-        _restate_against_newest_denominator(a); _restate_against_newest_denominator(b)
-        key = lambda f: f["investor_name"]
-        assert [(f["investor_name"], f["stake_percent"], f["denominator_date"]) for f in sorted(a, key=key)] == \
-               [(f["investor_name"], f["stake_percent"], f["denominator_date"]) for f in sorted(b, key=key)]
+        a, b = self.wolfspeed(), list(reversed(self.wolfspeed()))
+        for statements in (a, b):
+            _restate_against_newest_denominator(statements)
+        assert sorted((f["investor_name"], f["stake_percent"], f["denominator_date"]) for f in a) == \
+               sorted((f["investor_name"], f["stake_percent"], f["denominator_date"]) for f in b)
 
     @pytest.mark.parametrize("pct,count,lo,hi", [
         (5.1, 2675399, 51949495, 52978198),      # one decimal: ± 0.05

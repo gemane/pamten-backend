@@ -64,8 +64,7 @@ class TestHosts:
     # licence pages, links shown to users, placeholders
     NOT_FETCHED = {"www.w3.org", "purl.org", "creativecommons.org", "opendatacommons.org",
                    "github.com", "apple.com", "www.gov.uk", "operations.osmfoundation.org",
-                   "localhost", "www", "efts", "peer.example.com", "owlgraph.example",
-                   "pamten-frontend.onrender.com"}
+                   "localhost", "www", "efts", "peer.example.com", "owlgraph.example"}
 
     def test_every_host_a_scraper_names_is_counted(self):
         # the sibling-path guard: a new source's host must go into SOURCE_HOSTS

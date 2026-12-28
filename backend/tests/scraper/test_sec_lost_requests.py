@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from app.config import settings
-from app.scraper import runner_sec, sec_client, sec_edgar
+from app.scraper import runner_sec, sec_client
 from app.scraper.run_log import mark_partial
 
 URL = "https://www.sec.gov/Archives/edgar/data/1367016/000106299322013957/form4.xml"

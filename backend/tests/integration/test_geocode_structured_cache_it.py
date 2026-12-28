@@ -47,7 +47,9 @@ def test_a_pass_after_a_rebuild_reads_its_answers_ahead(it_db, monkeypatch):
     from app.scraper import geo_cache, geocode_backfill
     monkeypatch.setattr(settings, "GEOCODING_ENABLED", True)
     monkeypatch.setattr(settings, "GEOCODING_MIN_INTERVAL", 0.0)
-    geocode._cache.clear(); geocode._full_cache.clear(); geo_cache.cool()
+    geocode._cache.clear()
+    geocode._full_cache.clear()
+    geo_cache.cool()
     known = [f"{n} Known St, Berlin" for n in range(1, 13)]
     for n, addr in enumerate(known, 1):
         it_db.run_command(f"CREATE (:Entity {{id:'k{n}', name:'Known {n}', type:'company', hq_address:'{addr}'}})")

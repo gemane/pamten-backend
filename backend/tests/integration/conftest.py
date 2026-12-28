@@ -16,17 +16,8 @@ the real read/write Cypher end-to-end.
 
 ## How to run
 
-Start a throwaway ArcadeDB (Docker), point the env at it, then run:
-
-    docker run -d --rm --name arcadedb-it -p 127.0.0.1:2480:2480 \
-        -e JAVA_OPTS="-Darcadedb.server.rootPassword=playwithdata" \
-        arcadedata/arcadedb:latest
-
-    export ARCADEDB_IT_URL=http://localhost:2480
-    export ARCADEDB_IT_USERNAME=root
-    export ARCADEDB_IT_PASSWORD=playwithdata
-
-    pytest tests/integration -v
+See README.md beside this file: the development database serves (each test creates and
+drops a database of its own on it), or a throwaway one.
 
 Without ARCADEDB_IT_URL set, every test here is SKIPPED, so the default
 `pytest` run and CI stay green with no ArcadeDB required. A dedicated

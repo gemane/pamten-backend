@@ -75,7 +75,8 @@ def test_below_the_line_nothing_is_kept(it_db):
 
 def test_the_bulk_importer_writes_the_rows_in_its_script(it_db):
     from app.scraper.bulk_import import _BatchWriter
-    _entity(it_db, "e1", "Parent"); _entity(it_db, "e2", "Child")
+    _entity(it_db, "e1", "Parent")
+    _entity(it_db, "e2", "Child")
     for pct, day in ((60.0, "2025-01-01"), (60.0, "2025-06-01"), (75.0, "2026-01-01")):
         b = _BatchWriter(batch_size=100)
         b.owns("e1", "Entity", "e2", {"stake_percent": pct, "source_id": "gleif", "source_date": day})
@@ -102,7 +103,8 @@ def test_a_merge_re_points_the_rows(it_db):
 def graph(it_db):
     """BlackRock holds Microsoft: the edge says 7.3 % today; SEC's claim went
     4.8 → 7.3 → 6.1. Microsoft holds LinkedIn at 100 % with no history."""
-    _entity(it_db, "ms", "Microsoft"); _entity(it_db, "br", "BlackRock"); _entity(it_db, "li", "LinkedIn")
+    for eid, name in (("ms", "Microsoft"), ("br", "BlackRock"), ("li", "LinkedIn")):
+        _entity(it_db, eid, name)
     it_db.run_command("MATCH (a:Entity {id:'br'}), (b:Entity {id:'ms'}) "
                       "CREATE (a)-[:OWNS {stake_percent: 6.1, source_id: 'sec', since: '2023-01-01'}]->(b)")
     it_db.run_command("MATCH (a:Entity {id:'ms'}), (b:Entity {id:'li'}) "
@@ -155,7 +157,8 @@ def test_the_series_is_found_under_an_id_merged_away_since(graph, it_client, it_
 
 
 def test_the_export_carries_every_row(graph, it_client):
-    import zipfile, io
+    import zipfile
+    import io
     r = it_client.get("/v1/export/entity/ms")
     assert r.status_code == 200
     content = zipfile.ZipFile(io.BytesIO(r.content)).read("content.xml").decode()

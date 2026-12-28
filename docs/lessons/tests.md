@@ -4,8 +4,8 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [What a test must drive](#what-a-test-must-drive) — 6
-- [Fixtures and test state](#fixtures-and-test-state) — 4
+- [What a test must drive](#what-a-test-must-drive) — 7
+- [Fixtures and test state](#fixtures-and-test-state) — 5
 - [Silent passes](#silent-passes) — 4
 
 ## What a test must drive
@@ -48,6 +48,15 @@ a file to point at.
       backend change — the frontend's fallbacks hid a field the old process did not
       serve, and the reviewer saw "still showing the name".
 
+- [ ] **A guide is followed by a machine, or it goes stale unseen.** Nobody who works on the
+      project sets it up again. The README's start guide never said to create the database, and
+      whoever followed it got an API in which every search ended in an error, behind 657
+      warnings none of which named the reason (findings item 447, noticed on 2026-12-28 by
+      following it in a fresh clone). CI's job `Start guide` now runs the README's own lines, not
+      a copy of them, and checks what they promise. Written steps somebody else has to take get
+      the same: read them out of the document and run them, and check the result a reader would
+      look at.
+
 ## Fixtures and test state
 
 - [ ] **Fixtures that enumerate edge properties assert against the schema.** The
@@ -69,6 +78,12 @@ a file to point at.
       lookup), so they passed while reading nothing. Use the `fake_arcadedb` fixture
       (records every statement, answers `[]` or what `respond()` scripts), or mark a
       deliberate request `@pytest.mark.allow_db`.
+
+- [ ] **The developer's own settings are test state too.** The suite read `backend/.env`. CI
+      has none, so there the defaults held; with a plain copy of the example, which switches
+      Wikidata off, 17 tests failed on a new computer (findings item 447, 2026-12-28).
+      `tests/conftest.py` now leaves the file out before it loads any other module of the app. A
+      test that needs a setting sets it itself.
 
 - [ ] **A module cache is test state — fix its start in `tests/conftest.py`.** A
       writer that reads a cached lookup through `db.get_session` (the source data-mode

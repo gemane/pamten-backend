@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 INTEGRATION = Path(__file__).parent / "integration"
-FILES = ["arcadedb-it.sh", "README.md", "conftest.py"]
+FILES = ["arcadedb-it.sh", "README.md"]
 
 # `-p`, then a mapping to the container's 2480 that names no host address
 PUBLISH = re.compile(r"""-p\s+["']?(?P<mapping>[^\s"']*:2480)\b""")

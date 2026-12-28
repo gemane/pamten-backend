@@ -12,6 +12,10 @@ class Settings(BaseSettings):
     APP_NAME:          str  = "Ownership Platform"
     DEBUG:             bool = False
     SCRAPER_ENABLED:                  bool = False
+    # The address every source is given with each request (the User-Agent). Who runs the
+    # scrapers on a computer of their own gives their own: the SEC and Wikimedia write to it,
+    # or block it, when something is wrong with what that computer asks.
+    SOURCE_CONTACT:                   str  = "contact@owlgraph.org"
     SCRAPER_WIKIDATA_ENABLED:         bool = True
     SCRAPER_SEC_EDGAR_ENABLED:        bool = False
     # The data mode a FRESH database seeds the Wikidata source with, and the mode

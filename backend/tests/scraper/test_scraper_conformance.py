@@ -10,6 +10,10 @@ declared as a constant — so a new scraper that forgets it fails here.
 Note: BODS pulls bulk files from S3 (no identification required) and is gated /
 tested separately; the sources that talk to identifying APIs are covered here.
 """
+import os
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -95,8 +99,17 @@ class TestScraperSendsIdentifyingUserAgent:
     def test_user_agent_includes_a_contact(self, name):
         # ToS require a reachable contact so the source can get in touch.
         ua = self._sent_user_agent(name)
-        assert "@" in ua or "http" in ua, \
-            f"{name}: User-Agent must include a contact (email or URL) — got {ua!r}"
+        assert settings.SOURCE_CONTACT in ua and "@" in ua, \
+            f"{name}: User-Agent must include the contact (SOURCE_CONTACT) — got {ua!r}"
+
+
+def test_whoever_runs_the_scrapers_names_themselves():
+    """The setting reaches every header. They are built at import, so a fresh interpreter is asked."""
+    code = ("from app.scraper import open_corporates, sec_client, user_agent\n"
+            "for m in (sec_client, open_corporates, user_agent): print(m.HEADERS['User-Agent'])")
+    out = subprocess.run([sys.executable, "-c", code], env={**os.environ, "SOURCE_CONTACT": "dev@example.com"},
+                         cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, check=True)
+    assert out.stdout.splitlines() == ["Owlgraph/1.0 dev@example.com"] * 2 + ["Owlgraph/1.0 (dev@example.com)"]
 
 
 # ── Shared helpers for node/edge-writer conformance ──────────────────────────

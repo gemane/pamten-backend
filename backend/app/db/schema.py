@@ -24,7 +24,7 @@ Design notes
 import logging
 
 from app import addresses
-from app.db.arcadedb import run_sql, run_sqlscript
+from app.db.arcadedb import NoDatabase, run_sql, run_sqlscript
 
 log = logging.getLogger(__name__)
 
@@ -896,11 +896,17 @@ def ensure_indexes() -> dict:
     """
     ok: list[str] = []
     failed: list[dict] = []
+
+    def skipped(exc: Exception) -> dict:
+        log.error("Schema bootstrap skipped — %s", exc)
+        return {"ok": ok, "failed": failed, "skipped": True}
+
     try:
         existing = _existing_schema()
-    except ConnectionError as exc:
-        log.warning("Schema bootstrap skipped — ArcadeDB unreachable: %s", exc)
-        return {"ok": ok, "failed": failed, "skipped": True}
+    except (ConnectionError, NoDatabase) as exc:
+        # One line. The full DDL against a database that was never created was 657 warnings
+        # (findings item 447), and against a wrong password it locks the account.
+        return skipped(exc)
     except Exception as exc:  # noqa: BLE001 - catalog unreadable: fall back to full DDL
         log.warning("Schema catalog unreadable (%s) — issuing the full DDL", exc)
         existing = None
@@ -922,8 +928,7 @@ def ensure_indexes() -> dict:
             ok.extend(chunk)
             continue
         except ConnectionError as exc:
-            log.warning("Schema bootstrap skipped — ArcadeDB unreachable: %s", exc)
-            return {"ok": ok, "failed": failed, "skipped": True}
+            return skipped(exc)
         except Exception as exc:  # noqa: BLE001 - one of the chunk's statements is refused: find it
             log.info("Schema script of %d statements refused (%s) — re-issuing one by one", len(chunk), exc)
         for stmt in chunk:
@@ -932,8 +937,7 @@ def ensure_indexes() -> dict:
                 ok.append(stmt)
             except ConnectionError as exc:
                 # DB not reachable — don't spam a warning per statement.
-                log.warning("Schema bootstrap skipped — ArcadeDB unreachable: %s", exc)
-                return {"ok": ok, "failed": failed, "skipped": True}
+                return skipped(exc)
             except Exception as exc:  # noqa: BLE001 - best-effort DDL
                 log.warning("Schema statement failed (%s): %s", stmt, exc)
                 failed.append({"stmt": stmt, "error": str(exc)})

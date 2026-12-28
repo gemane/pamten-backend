@@ -29,7 +29,7 @@ specification for "add source X". The contract:
    ARCADEDB_IT_URL=http://localhost:2480 ARCADEDB_IT_USERNAME=root \
      ARCADEDB_IT_PASSWORD='...' venv/bin/python -m pytest tests/integration -q
    ```
-   (Local ArcadeDB for the IT suite: one docker container — see the ops docs.)
+   (`docker compose up -d --wait` starts that database, see the [README](../README.md#getting-started).)
 3. **Deliverable**: one PR into `develop` (never stacked on another branch), containing the
    scraper, its tests, its docs updates, and the `KNOWN_SOURCES` entry — with the PR body
    stating test counts and which mutation checks were run. Ship it **manual-first**: a

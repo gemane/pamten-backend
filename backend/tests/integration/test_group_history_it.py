@@ -404,7 +404,9 @@ def test_the_same_letters_are_no_news_of_a_name(it_db, edgar, older, newer, show
                                                ("Virtuous Industries Holding", ("OO", "IN"), "Entity")])
 def test_a_party_typed_as_the_other_kind_is_the_one_the_group_has_met(it_db, edgar, name, codes, kind, filer):
     """Another code of Item 8 in the next statement is a slip, not another party."""
-    parties = lambda code: [party(name, "0001582092" if filer else None, code), OASIS, FISCHER][::1 if filer else -1]
+    def parties(code):
+        return [party(name, "0001582092" if filer else None, code), OASIS, FISCHER][::1 if filer else -1]
+
     lead = "0001582092" if filer else "0001582090"
     edgar.docs = {NOV: schedule(lead, *parties(codes[0])), DEC: schedule(lead, *parties(codes[1]))}
     _newest(it_db, edgar, acc=NOV, day="2026-11-03")

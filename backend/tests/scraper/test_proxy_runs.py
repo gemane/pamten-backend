@@ -10,7 +10,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.config import settings
-from app.scraper import runner, runner_sec_filings, sec_client
+from app.scraper import runner_sec_filings, sec_client
 
 ROWS: list[dict] = []
 FETCHED: list = []
