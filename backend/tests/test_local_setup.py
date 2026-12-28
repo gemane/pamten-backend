@@ -140,3 +140,26 @@ def test_the_project_structure_names_only_what_there_is():
         if not list(ROOT.glob(path)):
             missing.append(path)
     assert folders and missing == []
+
+
+# ── The rules for contributors ────────────────────────────────────────────────
+
+def test_the_notes_for_assistants_go_with_the_guide(from_the_example):
+    """AGENTS.md, which CLAUDE.md takes in: its commands are the README's, for one file."""
+    notes = (ROOT / "AGENTS.md").read_text()
+    block = notes.split("```bash\n", 1)[1].split("```", 1)[0]
+    files = re.findall(r"\btests/\S+\.py", block)
+    assert len(files) == 2 and [f for f in files if not (BACKEND / f).is_file()] == []
+    for command in ("docker compose up -d --wait", "ruff check .", "lint-imports --no-cache",
+                    f"ARCADEDB_IT_PASSWORD='{from_the_example.ARCADEDB_PASSWORD}'"):
+        assert command in block and command in README, command
+    assert (ROOT / "CLAUDE.md").read_text() == "@AGENTS.md\n"
+
+
+def test_the_licences_a_contributor_reads_are_those_the_check_knows():
+    from tests.test_dependency_licences import ALLOWED, FORBIDDEN
+    rule = re.search(r"- \*\*Licences\.\*\*(.*?)Its licence", (ROOT / "CONTRIBUTING.md").read_text(), re.S).group(1)
+    allowed, never = rule.split("never", 1)
+    assert set(ALLOWED.findall(allowed)) == {"MIT", "Apache", "BSD", "ISC", "PSF", "MPL"}
+    assert set(FORBIDDEN.findall(never)) == {"GPL", "AGPL", "LGPL", "SSPL", "commercial"}
+    assert not FORBIDDEN.search(allowed) and not ALLOWED.search(never)

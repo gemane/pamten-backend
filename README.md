@@ -85,7 +85,8 @@ ARCADEDB_IT_URL=http://localhost:2480 ARCADEDB_IT_PASSWORD='RootPass123!' python
 
 `docker compose stop` stops the database and keeps the data, `docker compose down -v` deletes
 it. Settings: [`docs/configuration.md`](docs/configuration.md); dependencies and the rules CI
-enforces: [`docs/development.md`](docs/development.md).
+enforces: [`docs/development.md`](docs/development.md). What a pull request needs:
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ---
 
