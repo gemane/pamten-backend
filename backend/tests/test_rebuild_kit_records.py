@@ -21,6 +21,7 @@ def _load(name):
 
 
 records, contradictions, diff = _load("records"), _load("contradictions"), _load("diff_snapshots")
+comparing = diff.compare_records
 
 TODAY = "2026-12-28"
 OWNER, ISSUER, JANE = "lei:5493006MHB84DD0ZWV18", "sec:0000000002", "sec:0000000003"
@@ -220,14 +221,14 @@ class TestTheRecords:
 
 
 class TestTheDiff:
-    def _found(self, tmp_path, name, day=TODAY, **graph):
+    def _kept(self, tmp_path, name, day=TODAY, **graph):
         path = str(tmp_path / f"{name}.json")
         records.save(records.folder(path), _graph(**graph), day)
-        return diff._contradictions(path)
+        return diff._records(path)
 
     def test_the_cases_gone_and_new_are_named_and_the_others_counted(self, tmp_path, capsys):
-        was = self._found(tmp_path, "was", change={P0: {"full_name": "Jane Example (1)"}, OWNS: {"stale": True}})
-        now = self._found(tmp_path, "now", change={P0: {"birth_date": "1995"}, OWNS: {"stale": True, "stake_percent": 10.2}})
+        was = self._kept(tmp_path, "was", change={P0: {"full_name": "Jane Example (1)"}, OWNS: {"stale": True}})
+        now = self._kept(tmp_path, "now", change={P0: {"birth_date": "1995"}, OWNS: {"stale": True, "stake_percent": 10.2}})
         diff._print_contradictions(was, now)
         assert capsys.readouterr().out == (
             "\n== records that contradict each other: 2 -> 2; gone 1, new 1\n"
@@ -239,18 +240,96 @@ class TestTheDiff:
 
     def test_each_side_is_judged_by_its_own_day(self, tmp_path, capsys):
         ends = {OWNS: {"until": "2026-12-27"}}
-        diff._print_contradictions(self._found(tmp_path, "was", day="2026-12-26", change=ends), self._found(tmp_path, "now", change=ends))
+        diff._print_contradictions(self._kept(tmp_path, "was", day="2026-12-26", change=ends), self._kept(tmp_path, "now", change=ends))
         assert "1 -> 0; gone 1, new 0" in capsys.readouterr().out
 
     def test_a_snapshot_without_records(self, tmp_path, capsys):
-        now = self._found(tmp_path, "now", change={OWNS: {"stale": True}})
-        diff._print_contradictions(diff._contradictions(str(tmp_path / "older.json")), now)
+        now = self._kept(tmp_path, "now", change={OWNS: {"stale": True}})
+        diff._print_contradictions(diff._records(str(tmp_path / "older.json")), now)
         assert "- -> 1; gone 0, new 1 (no records beside the previous snapshot)" in capsys.readouterr().out
-        diff._print_contradictions(now, diff._contradictions(str(tmp_path / "older.json")))
+        diff._print_contradictions(now, diff._records(str(tmp_path / "older.json")))
         assert capsys.readouterr().out == ""
+
+
+class TestEveryRecordFieldByField:
+    """Findings item 393: 28 holdings changed in one rebuild, the diff named four; and a name that
+    changed under the same id was seen by nobody."""
+
+    def _lines(self, was, now, days=("2026-12-27", TODAY)):
+        sides = (was, days[0]), (now, days[1])
+        return comparing.lines(comparing.compare(*sides), *sides)
+
+    def test_the_same_records_give_no_line(self):
+        assert self._lines(_graph(), _graph()) == []
+
+    def test_a_changed_figure_is_named_with_both_values(self):
+        assert self._lines(_graph(), _graph({OWNS: {"stake_percent": 9.8, "shares": 98.0, "share_class": "Common Stock"}})) == [
+            "OWNS ~ Example Holding Inc. (lei:5493006MHB84DD0ZWV18), Example Corp (sec:0000000002), sec-edgar, 13G: "
+            "share_class None → Common Stock; shares 100.0 → 98.0; stake_percent 10.0 → 9.8"]
+
+    def test_a_name_changed_under_the_same_id(self):
+        assert self._lines(_graph(), _graph({P0: {"full_name": "Example Jane"}})) == [
+            "Person ~ Example Jane (sec:0000000003): full_name Jane Example → Example Jane"]
+
+    def test_a_record_on_one_side_only_is_gone_or_new(self):
+        ended = ("OWNS", {**HOLDING, "@rid": "#3:1", "filing_type": "13D"})
+        gone, new = self._lines(_graph(more=[ended]), _graph()), self._lines(_graph(), _graph(more=[ended]))
+        assert len(gone) == len(new) == 1
+        assert gone[0].startswith("OWNS - Example Holding Inc.") and new[0].startswith("OWNS + Example Holding Inc.")
+        assert '"filing_type": "13D"' in new[0]
+
+    def test_two_records_of_one_key_are_not_paired_by_guess(self):
+        def side(one, other):
+            return _graph({OWNS: {"stake_percent": one}}, [("OWNS", {**HOLDING, "@rid": "#3:1", "stake_percent": other})])
+        assert [line.split()[1] for line in self._lines(side(1.0, 2.0), side(3.0, 4.0))] == ["-", "-", "+", "+"]
+        assert [line.split()[1] for line in self._lines(side(1.0, 2.0), side(1.0, 4.0))] == ["~"]     # the other is the same
+
+    def test_what_every_run_writes_anew_is_no_difference(self):
+        def side(rid, uuid, day, words, empty):
+            return _graph({E1: {"@rid": f"#{rid}:1", "last_seen_at": f"{day}T01:00:00Z", "search_text": words,
+                                "lei_source": f"name+country@{day} (EXAMPLE)"},
+                           OWNS: {"@rid": f"#{rid}:9", "@in": f"#{rid}:1", **empty}, ROLE: {"@in": f"#{rid}:1", "source_date": day}},
+                          [("VotingGroup", {"@rid": "#6:0", "id": uuid, "name": "Two parties"}),
+                           ("OWNS", {"@rid": "#3:5", "@out": "#6:0", "@in": f"#{rid}:1", "source_id": "sec-edgar"}),
+                           ("Claim", {"claim_key": uuid[:8], "kind": "owns", "from_id": uuid, "to_id": ISSUER}),
+                           ("MergedId", {"old_id": "sec:1", "new_id": uuid, "at": f"{day}T01:00:00Z"})])
+        assert self._lines(side(1, "33333333-3333-3333-3333-333333333333", "2026-12-26", "example corp", {"until": None}),
+                           side(8, "44444444-4444-4444-4444-444444444444", TODAY, "corp example", {})) == []
+
+    def test_a_day_that_is_not_the_run_s_own_is_a_difference(self):
+        got = self._lines(_graph({ROLE: {"source_date": "2026-12-20"}}), _graph({ROLE: {"source_date": TODAY}}))
+        assert got == ["HAS_ROLE ~ Jane Example (sec:0000000003), Example Corp (sec:0000000002), Director, sec-edgar: "
+                       "source_date 2026-12-20 → the day of the run"]
+
+    def test_a_group_is_told_by_the_company_it_holds(self):
+        def side(uuid, issuer):
+            return _graph(more=[("VotingGroup", {"@rid": "#6:0", "id": uuid, "name": "Two parties"}),
+                                ("OWNS", {"@rid": "#3:5", "@out": "#6:0", "@in": issuer, "source_id": "sec-edgar"})])
+        got = self._lines(side("33333333-3333-3333-3333-333333333333", "#1:1"), side("44444444-4444-4444-4444-444444444444", "#1:0"))
+        assert {line.split(":")[0] for line in got} >= {"VotingGroup - Two parties at Example Corp", "VotingGroup + Two parties at Example Holding Inc."}
+
+    def test_every_field_that_makes_a_record_itself_exists(self):
+        ledger = schema.all_properties()
+        assert {(t, k) for t, keys in comparing._KEYS.items() for k in keys if k not in ("from", "to")} - ledger == set()
+        assert set(comparing._KEYS) <= set(records.TYPES)
+
+    def test_the_diff_prints_a_line_a_type_and_writes_each_difference(self, tmp_path, capsys):
+        more = [("Entity", {"@rid": "#1:2", "id": "lei:NEW", "name": "New Ltd"})]
+        was, now = (_graph(), "2026-12-27"), (_graph({OWNS: {"stake_percent": 9.8, "shares": 98.0}}, more), TODAY)
+        path = tmp_path / "after-changes.txt"
+        diff._print_changes(was, now, str(path))
+        assert capsys.readouterr().out == (
+            f"\n== every record, field by field: 2 differ; each in one line of {path}\n"
+            "  Entity            2 ->      3  changed 0, gone 0, new 1\n"
+            "  OWNS              1 ->      1  changed 1, gone 0, new 0: shares 1, stake_percent 1\n")
+        assert [line.split(":")[0] for line in path.read_text().splitlines()] == [
+            "Entity + New Ltd (lei", "OWNS ~ Example Holding Inc. (lei"]
+        diff._print_changes(None, now, str(tmp_path / "none.txt"))
+        assert capsys.readouterr().out == "" and not (tmp_path / "none.txt").exists()
 
 
 def test_the_snapshot_keeps_the_records_and_the_diff_reads_them():
     snapshot, comparison = (KIT / "snapshot.py").read_text(), (KIT / "diff_snapshots.py").read_text()
     assert "records.save(records.folder(out), everything, day)" in snapshot
-    assert "_print_contradictions(*map(_contradictions, sys.argv[1:3]))" in comparison
+    assert ("was, now = map(_records, sys.argv[1:3])\n    _print_contradictions(was, now)\n"
+            '    _print_changes(was, now, os.path.splitext(sys.argv[2])[0] + "-changes.txt")') in comparison

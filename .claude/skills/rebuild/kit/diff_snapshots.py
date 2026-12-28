@@ -18,6 +18,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # the kit folder's own modules
+import compare_records  # noqa: E402
 import contradictions  # noqa: E402
 import records  # noqa: E402
 
@@ -341,18 +342,19 @@ def _print_checks(P: dict, N: dict) -> None:
             print(f"  {sign} " + (" <-> ".join(map(say, c)) if len(c) > 1 else f"self-loop {say(c[0])}"))
 
 
-def _contradictions(path: str) -> dict | None:
-    """Those among the records beside a snapshot; None where there are none (before 2026-12-28)."""
+def _records(path: str) -> tuple[dict, str] | None:
+    """The records beside a snapshot and their day; None where there are none (before 2026-12-28)."""
     folder = records.folder(path)
-    return contradictions.find(*records.load(folder)) if os.path.isdir(folder) else None
+    return records.load(folder) if os.path.isdir(folder) else None
 
 
-def _print_contradictions(was: dict | None, now: dict | None) -> None:
+def _print_contradictions(P: tuple | None, N: tuple | None) -> None:
     """The records that contradict each other, previous against new: each rule with its number, and
     by name only the cases that came and went. What a case says in full may change (a newer
     statement with the same fault) without its being another one."""
-    if now is None:
+    if N is None:
         return
+    was, now = contradictions.find(*P) if P else None, contradictions.find(*N)
     a, b = (collections.Counter((rule, who) for rule, cases in (found or {}).items() for who, _ in cases)
             for found in (was, now))
     gone, new = a - b, b - a
@@ -366,6 +368,19 @@ def _print_contradictions(was: dict | None, now: dict | None) -> None:
         for sign, cases in (("-", gone), ("+", new)):
             for case in sorted(c for c in cases.elements() if c[0] == rule):
                 print(f"      {sign} {' | '.join(filter(None, (case[1], what[case])))}")
+
+
+def _print_changes(P: tuple | None, N: tuple | None, path: str) -> None:
+    """Every record against the last rebuild's, field by field (findings item 393): a line for each
+    type, and each difference in one line of the file at `path`."""
+    if not (P and N):
+        return
+    found = compare_records.compare(P, N)
+    with open(path, "w", encoding="utf-8") as f:
+        f.writelines(line + "\n" for line in compare_records.lines(found, P, N))
+    print(f"\n== every record, field by field: {len(found)} differ; each in one line of {path}")
+    for line in compare_records.summary(found, P, N):
+        print(f"  {line}")
 
 
 def _print_timings(P: dict, N: dict) -> None:
@@ -476,7 +491,9 @@ def main() -> None:
     _print_edges(P, N)
     _print_succession(P, N)
     _print_checks(P, N)
-    _print_contradictions(*map(_contradictions, sys.argv[1:3]))
+    was, now = map(_records, sys.argv[1:3])
+    _print_contradictions(was, now)
+    _print_changes(was, now, os.path.splitext(sys.argv[2])[0] + "-changes.txt")
     _print_stake_history(P, N)
     _print_timings(P, N)
     _print_calls_by_step(P, N)

@@ -104,6 +104,10 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
   hundred new cases. A rule needs its case in `backend/tests/test_rebuild_kit_records.py`; the test also
   holds every field a rule asks for against the schema, since a rule with a misspelt one never finds
   anything and nothing says so.
+- `compare_records.py` — every record against the last rebuild's, field by field (findings item 393): the
+  diff's section prints a line for each type with the fields that changed most, and writes each difference as
+  one line into `after-changes.txt` beside the snapshot ("~" changed, with both values, "-" gone, "+" new).
+  Random ids are replaced by the names they stand for; the times of the run are left out.
 
 Step 7's passes are the `after-scrapes` profile of the backend's one list of finishing steps
 (`backend/app/finishing.py`, `manage.py finish --profile after-scrapes --dry-run` prints them); the kit runs
@@ -160,9 +164,10 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   173 statements of 24 filers were left out and the log did not say so.
 - Tables that name nobody (findings item 384, since the rebuild after 2026-12-25b): `grep "name no holder of" <kit>/rebuild.log`
   — the last line of `table statements` lists the companies whose ownership table states no holder of 5 % or more.
-  Expected are those that have none (Digital Ally, SELLAS, Virgin Galactic, New Fortress) and those that print the
-  table as text (Expand Energy, Lesaka). Another name is a layout the reader does not know: open its proxy and name it
-  in the verify. Seventy such tables were silent before.
+  Expected are those that have none and those that print the table as text; rebuild 2026-12-27 named six: SELLAS,
+  Virgin Galactic, HIVE Digital, BioXcel, and as text Expand Energy (CHESAPEAKE ENERGY CORP) and Lesaka (NET 1 UEPS).
+  Another name is a layout the reader does not know: open its proxy and name it in the verify. Seventy such tables
+  were silent before.
 - Requests a source REFUSED are not the network (findings item 132): `grep -c "REFUSED by EDGAR" <kit>/rebuild.log`
   and the `refused` kind in step 8's source calls should both be 0. Any is the source no longer
   accepting something we send — EDGAR's `count=5` cost one rebuild 540 name searches — and makes
@@ -304,10 +309,10 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   carries its percentage of the class in `bloc_percent`, and in `voting_power_pct` only what the issuer's table states;
   the log line of the table pass "N holder(s) of a 13D/G carry the voting power …" counts the groups too (about 25
   more). The snapshot has a second list, "over 100 % of the votes". TKO, Symbotic and Bio-Rad, over 100 until then, must
-  NOT be on it. Expected, by a run on a copy of the 2026-12-25b graph: Pagaya (three founders, as its own table states
-  them), and seven the reading had wrong before (findings item 398): Dick's and Mobileye (a second class the app does not
-  know), Franklin BSP Realty (a preferred series), Wolfspeed and Immunic (shares still to be issued), Avere and Fulcrum
-  (statements from before and after a financing).
+  NOT be on it. Rebuild 2026-12-27 had seven: Pagaya (three founders, as its own table states them), and six the
+  reading had wrong before (findings item 398): Mobileye (a second class the app does not know), Franklin BSP Realty (a
+  preferred series), Wolfspeed and Immunic (shares still to be issued), Avere and Fulcrum (statements from before and
+  after a financing). Dick's is off it.
 - **A family's votes once, and its names** (findings item 399, since the rebuild after 2026-12-26b): the check of the
   votes knows a group's parties by their nodes too (`MEMBER_OF` in force), as the app does. América Móvil, at 102.56 % in
   that rebuild, must NOT be on the list "over 100 % of the votes" (100.5, within the tolerance). Whichever entry a merge
@@ -339,6 +344,11 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   confirm; what stays is not looked at again. Baseline 2026-12-28: 153 cases of 12 rules, 88 of them companies
   tied to nothing. Most of the others are what the sources say themselves (9 seats at Alphabet from Google's
   days, 10 holdings of Altaba that ended with it); what is unexplained stands in findings item 418.
+- **Every record, field by field** (findings item 393, since the rebuild after 2026-12-27): the last thing to read
+  in the verify, for what no other section names — a percentage, a day, a name that changed under the same id.
+  `grep "^OWNS ~" <kit>/after-changes.txt`, `"^Person ~"`, `"^Entity ~"` first. Between 12-26b and 12-27 it was 743
+  lines: 413 persons with nothing but one fix's new `name_basis`, then that round's other fixes, Berkshire's 13F sample,
+  Wikidata's own edits and three findings (444, 445, 446), one of them a side effect no other section showed.
 - **The issuer's own share count** (findings item 254, since 2026-12-13): every reading of an issuer's 13D/G
   statements — the scrape and both calls of step 7's table pass — asks EDGAR's concept API for the issuer's
   share counts (one or two requests each, a cover more for a company with classes), so the calls by step show
