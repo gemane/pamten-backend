@@ -37,6 +37,13 @@ re-import mints the `chpsc:` node again, and the join folds it in once more.
 Before, Berkshire, Alphabet and SoftBank ended up under `chpsc:` ids. A PSC
 person keeps its `chpsc:` id: a re-import would twin it, and no hard id joins
 the twins again.
+
+**An officer's number ranks with a uuid too** (findings item 446, 2026-12-29).
+Companies House gives one person several, a CIK is one per person: every person
+of dev with a CIK stood under it, until an order of names let Nelson Peltz's
+officer entry stay in the merge. The officers' reader follows the forwarding
+row (`ch_officers._upsert_officer`), so the next run finds the person under the
+better id and makes no second one.
 """
 import logging
 import re
@@ -71,9 +78,10 @@ def keyed_id(lei: str | None = None, wikidata_id: str | None = None,
 
 
 def _rank(node_id: str, label: str = "Entity") -> int | None:
-    """Where an id stands in `_RANK` (a uuid or a corporate PSC last); None for
-    any other id — a register's own key, which is never replaced."""
-    if is_uuid(node_id) or (label == "Entity" and node_id.startswith("chpsc:")):
+    """Where an id stands in `_RANK` (a uuid, a corporate PSC and an officer's
+    number last); None for any other id — a register's own key, which is never
+    replaced."""
+    if is_uuid(node_id) or node_id.startswith("choff:") or (label == "Entity" and node_id.startswith("chpsc:")):
         return len(_RANK)
     return next((i for i, prefix in enumerate(_RANK) if node_id.startswith(prefix)), None)
 

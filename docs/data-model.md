@@ -492,8 +492,10 @@ and edges dated after it excepted.
 
 - **`id`** — `wd:{QID}` from Wikidata, `sec:{CIK}` from an SEC filing with a CIK,
   `chpsc:…` from Companies House's PSC register, `choff:{officer id}` from its register
-  of officers (the register's own key for one person across companies, never replaced),
-  a uuid for a name-only person — `app.node_ids`, as for an Entity.
+  of officers, a uuid for a name-only person — `app.node_ids`, as for an Entity. An
+  officer id is the number of an entry, and one person can have several: like a uuid it
+  gives way to `sec:` or `wd:` once the person has a CIK or an item, and the old id
+  forwards (findings item 446).
 - **`full_name`**, **`first_name`**, **`last_name`**.
 - **`name_basis`** — how an SEC person's name was got: `document` (a filing of their own
   spells it), `order` (a filing gives the order of the record's words), `typed` (a Schedule

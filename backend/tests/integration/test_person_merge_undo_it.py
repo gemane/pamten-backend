@@ -148,6 +148,18 @@ def test_the_id_the_merge_gave_the_survivor_goes_back_too(it_db):
     assert it_db.run_command("MATCH (m:MergedId) RETURN count(m) AS n")[0]["n"] == 0
 
 
+def test_an_officers_number_the_merge_replaced_comes_back(it_db):
+    """An officer's entry that took a CIK is called `sec:…` (findings item 446); the split calls it as before."""
+    it_db.run_command("CREATE (:Entity {id: 'co-a', name: 'A', type: 'company'})")
+    it_db.run_command("CREATE (:Person {id: 'choff:nelson', full_name: 'Nelson Peltz', source_id: 'ch-officers'})")
+    it_db.run_command("CREATE (:Person {id: 'sec:0000928265', full_name: 'Nelson Peltz', sec_cik: '0000928265'})")
+    _seat(it_db, "choff:nelson", "co-a", "Director", source_id="ch-officers")
+    keep, dup = _state("choff:nelson"), _state("sec:0000928265")
+    assert merge_person_records("choff:nelson", "sec:0000928265") == "sec:0000928265"
+    undo_merge(_snapshot_id(), _=_USER)
+    assert _state("choff:nelson") == keep and _state("sec:0000928265") == dup
+
+
 def test_what_was_written_since_the_merge_is_kept(it_db):
     _two_people(it_db)
     it_db.run_command("CREATE (:Entity {id: 'co-new', name: 'New', type: 'company'})")

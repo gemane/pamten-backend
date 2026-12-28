@@ -610,14 +610,14 @@ def test_a_second_pass_judges_the_pair_again_and_may_refuse_it(it_db):
     scan paired. Here the kept record and the short name carry two different
     Wikidata items — the folded record carried none, so its pair was rated
     high — and the pair waits for a human instead of merging on the folded
-    record's evidence."""
+    record's evidence. (The merge calls the kept record by its item.)"""
     from app.person_dedup import deduplicate_high_confidence
     _masseys(it_db)
     it_db.run_command("MATCH (p:Person {id: 'choff:kept'}) SET p.wikidata_id = 'Q111'")
     it_db.run_command("MATCH (p:Person {id: 'choff:short'}) SET p.wikidata_id = 'Q222'")
     res = deduplicate_high_confidence(apply=True)
-    assert _alive(it_db) == ["choff:kept", "choff:short"] and res["merged_count"] == 1
-    pair = [g for g in res["needs_review"] if {m["id"] for m in g["members"]} == {"choff:kept", "choff:short"}]
+    assert _alive(it_db) == ["choff:short", "wd:Q111"] and res["merged_count"] == 1
+    pair = [g for g in res["needs_review"] if {m["id"] for m in g["members"]} == {"wd:Q111", "choff:short"}]
     assert len(pair) == 1 and pair[0]["likely_distinct"] is True
 
 

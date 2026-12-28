@@ -5,7 +5,7 @@ the case that taught it. A box is ticked like the checklist's own — with a com
 a file to point at.
 
 - [Keep the source's spelling](#keep-the-sources-spelling) — 3
-- [Persons](#persons) — 6
+- [Persons](#persons) — 7
 - [Legal forms and decorations](#legal-forms-and-decorations) — 9
 - [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 9
 - [Matching by name](#matching-by-name) — 18
@@ -115,6 +115,14 @@ a file to point at.
       alone it was Carlos who stood surname first (findings item 399, 2026-12-27). Grade
       every name where it is read, let the merge ask the writers' rule, and end every choice
       with something of the entries' own (the name, the id).
+
+- [ ] **A tie settled by the alphabet is settled against the accents.** The rule above ended with
+      the name in alphabetical order, "no judgement". But 'o' comes before 'ø' and a capital
+      before a small letter, so at every tie the plainer spelling won: of five entries Companies
+      House has for one director, four with the ø, the fifth gave the name (findings item 446,
+      2026-12-29). It was one person of 2,925; in a register where nearly every entry has one
+      company the tie is the ordinary case. Ask first which entry knows more, then let the order
+      decide, and look at what the order prefers on real names, not on "a" and "b".
 
 ## Legal forms and decorations
 

@@ -42,8 +42,8 @@ def test_a_stamp_without_a_cik_changes_nothing(it_db):
 
 def test_another_registers_person_keeps_its_source(it_db):
     _person(it_db, "choff:abc", "Nelson Peltz", "ch-officers")
-    _stamp("choff:abc", "1345471")
-    row = _read(it_db, "choff:abc")
+    assert _stamp("choff:abc", "1345471") == "sec:0001345471"        # the id is the CIK's (item 446), the source is not
+    row = _read(it_db, "sec:0001345471")
     assert (row["source"], row["cik"]) == ("ch-officers", "0001345471")
 
 

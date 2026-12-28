@@ -241,7 +241,8 @@ request per 100 appointments: dev's 280 UK companies took 292.
 - **Per person:** the name ("SURNAME, Forename" turned into first and last name; see
   *The name's title part* below; a surname in capitals gets a name's casing, "MCKENNA" →
   "McKenna" included — `names.restore_mc`, findings item 222), the month and year of birth (the register publishes no day), and the id
-  `choff:{officer id}` — Companies House's own key for one person across companies,
+  `choff:{officer id}` — Companies House's own key, across companies (one person can
+  have several: one director on dev has five, one company each),
   taken from `links.officer.appointments`, and the nationality as the other sources
   store it: `nationalities`, each demonym as an ISO-2 code where it is recognised
   ("British" → `GB`), the register's words otherwise; a person of two nationalities is
@@ -270,7 +271,8 @@ the officer's); a node a merge moved the officer to, or another source took over
 keeps its name.
 
 A person whose `choff:` node a merge folded into another (the person dedup, a Wikidata
-twin) is followed through `MergedId`: the seat and a later resignation land on the
+twin) or called by a better id (a CIK: Nelson Peltz, findings item 446) is followed
+through `MergedId`: the seat and a later resignation land on the
 survivor, and no second node is created. The person dedup (`dedupe-persons`) is what
 joins an officer to the same person from another source — by name and an agreeing
 birth month, never by name alone.
