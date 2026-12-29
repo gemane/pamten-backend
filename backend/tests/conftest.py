@@ -447,7 +447,9 @@ def rate_limit_rows(request, monkeypatch):
     """
     from app.auth import rate_limit, router as auth_router
     from app.routers import analytics, flags
-    for limit in (auth_router._sign_ins, auth_router._mails, flags._reports, analytics._events):
+    from app.scraper import ondemand
+    for limit in (auth_router._sign_ins, auth_router._mails, flags._reports, analytics._events,
+                  ondemand._look_ups):
         limit._calls.clear()
 
     rows: dict[str, dict] = {}
@@ -472,6 +474,28 @@ def rate_limit_rows(request, monkeypatch):
 
     monkeypatch.setattr(rate_limit, "run_sql", fake_run_sql)
     return rows
+
+
+_source_time = [0.0]
+
+
+@pytest.fixture(autouse=True)
+def source_pauses(monkeypatch):
+    """The pauses between two requests to a source (`app/scraper/pace.py`) go by a clock of
+    their own, which moves when one of them sleeps: the real rule runs in every test and none
+    waits. Returns what was slept."""
+    from app.scraper import pace
+    slept: list[float] = []
+    _source_time[0] += 1_000_000            # long after the last request of the test before
+
+    def sleep(seconds: float) -> None:
+        slept.append(round(seconds, 6))
+        _source_time[0] += seconds
+
+    monkeypatch.setattr(pace, "monotonic", lambda: _source_time[0])
+    monkeypatch.setattr(pace, "sleep", sleep)
+    return slept
+
 
 # Registration now demands a KNOWN_SOURCES catalogue entry (the drift-killer:
 # a source without one has no label/credibility for the writers to stamp).

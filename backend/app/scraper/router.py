@@ -39,7 +39,7 @@ class EnsureRequest(BaseModel):
 # ── On-demand enrichment (any verified user) ──────────────────────────────────
 
 @router.post("/ensure")
-def scraper_ensure(body: EnsureRequest, _: dict = Depends(require_verified)):
+def scraper_ensure(body: EnsureRequest, user: dict = Depends(require_verified)):
     """Ensure a company is in the graph and fresh, scraping the enabled **instant**
     sources (Wikidata, SEC EDGAR, OpenCorporates — never bulk/GLEIF) only when it's
     absent, never on-demand-scraped, stale (> TTL days), the caller forces it, or a
@@ -47,7 +47,7 @@ def scraper_ensure(body: EnsureRequest, _: dict = Depends(require_verified)):
     to a DB-only response when the master switch is off. See app/scraper/ondemand.py."""
     from app.scraper.ondemand import ensure_scrape
     try:
-        return ensure_scrape(body.query, body.depth, body.force, body.country)
+        return ensure_scrape(body.query, body.depth, body.force, body.country, account=user["sub"])
     except Exception:
         logger.exception("ensure-scrape failed (query=%r, depth=%s, force=%s, country=%r)",
                          body.query, body.depth, body.force, body.country)

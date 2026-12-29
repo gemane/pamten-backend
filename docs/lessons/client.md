@@ -15,6 +15,11 @@ a file to point at.
 
 - [ ] **Rate limit and identify yourself** — `REQUEST_DELAY` after every request, a real
       `User-Agent` with a contact address. Registers block anonymous scrapers, and rightly.
+      **And one pause for all who ask.** The sleep after a request spaces out one reader's
+      requests, and the source counts what comes from our address: three look-ups at once
+      asked three times as fast. Each source has one `Pace` (`app/scraper/pace.py`) that
+      every request waits for, a repeated one too; `tests/scraper/test_pace.py` asks each
+      client twice at the same moment.
 
 - [ ] **Reuse one pooled HTTP client.** A per-request client re-resolves DNS every time,
       and on this host that made SEC scraping look broken: every fresh connection spent
