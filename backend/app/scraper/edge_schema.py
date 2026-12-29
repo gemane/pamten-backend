@@ -149,6 +149,14 @@ OWNS_PROPS: tuple = (
     # weakest value (`weakest_reading`). Unset where nobody read anything: a
     # manual entry, an edge from before the grade existed.
     "read_from",
+    # The language model that read the answer, where it did
+    # (app/scraper/second_reader.py): it pointed at the cells of the issuer's
+    # ownership table, code took the figures out of them. Beside `read_from`,
+    # which stays "table": the figures are the filing's, only who found them is
+    # another. Set where the model's reading differed from our own reader's or
+    # ours had no such row; unset everywhere else. Goes and comes with the
+    # answer, as `read_from` does.
+    "read_by_model",
     # The issuer's own ownership table says this holder's shares are counted
     # in ANOTHER holder's row (a person and the vehicle they control, a
     # subsidiary and its parent, co-trustees) — read from the table's

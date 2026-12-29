@@ -105,13 +105,14 @@ def classify(prev: dict, new: dict) -> dict:
 
 
 def _print_counts(P: dict, N: dict) -> None:
-    for k in P:
-        a, b = P[k], N.get(k)
-        if isinstance(a, int) or (isinstance(a, dict) and all(isinstance(v, (int, dict)) for v in a.values())):
+    for k in {**P, **N}:                # a count only the newer kit takes is shown from its first rebuild on
+        a, b = P.get(k), N.get(k)
+        some = b if a is None else a
+        if isinstance(some, int) or (isinstance(some, dict) and all(isinstance(v, (int, dict)) for v in some.values())):
             if a != b:
-                if isinstance(a, dict):
-                    keys = sorted(set(a) | set(b or {}), key=str)
-                    d = {x: (a.get(x), (b or {}).get(x)) for x in keys if a.get(x) != (b or {}).get(x)}
+                if isinstance(some, dict):
+                    keys = sorted({**(a or {}), **(b or {})}, key=str)
+                    d = {x: ((a or {}).get(x), (b or {}).get(x)) for x in keys if (a or {}).get(x) != (b or {}).get(x)}
                     print(f"{k}: {d}")
                 else:
                     print(f"{k}: {a} -> {b}")

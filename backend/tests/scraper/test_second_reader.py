@@ -1,0 +1,497 @@
+"""The second reader of an ownership table (app/scraper/second_reader.py): what is sent, what an answer may do, what it may not.
+
+The tables are pieces of real filings, the answers are written here by the text of the cells they point at. No model is asked."""
+import copy
+import json
+
+import pytest
+
+from app.scraper import footnote_model, proxy_footnotes, second_reader as sr, second_reader_ask as ask
+from app.scraper.proxy_statement import read_holder_table
+from tests.scraper.second_reader_cases import A, B, BEFORE, ECHOSTAR, MODEL, STRIVE, URL, cell_of, echostar, holder, page, strive
+
+
+def _said(rows):
+    return {tuple(r["names"]): (r["stake_pct"], r["share_class"], r["voting_power_pct"], r.get("read_by_model")) for r in rows}
+
+
+class TestWhatIsSent:
+    def test_the_ownership_table_as_numbered_cells_with_the_words_before_it(self):
+        text = sr.as_text("EchoStar Corporation", sr.case_of(page(ECHOSTAR)))
+        assert text.startswith(f"Company: EchoStar Corporation\n\n=== TABLE T0 ===\nWORDS BEFORE: …{BEFORE}\n")
+        assert "\nR5 | C0 Charles W. Ergen (4), (5) | C1 148,681,347 | C2 50.9% | C3 90.3%\n" in text
+
+    def test_a_table_about_pay_is_not_sent(self):
+        pay = [["Name", "Salary", "Bonus, percent of salary"], ["A Director Example", "$900,000", "120%"]]
+        [table] = sr.case_of(page(pay, before="Summary compensation.") + page(ECHOSTAR))
+        assert table["t"] == 1
+
+    def test_a_percent_sign_in_a_cell_of_its_own_belongs_to_its_figure(self):
+        rows = [["Name of beneficial owner", "Shares", "Percent", ""], ["BlackRock, Inc.", "1,000", "7.2", "%"]]
+        [table] = sr.case_of(page(rows))
+        assert table["grid"][1] == [(0, 1, "BlackRock, Inc."), (1, 2, "1,000"), (2, 4, "7.2%")]
+
+    def test_a_dollar_sign_or_a_bracket_alone_is_no_cell(self):
+        [table] = sr.case_of(page([["Name of Beneficial Owner", "", "Value", "Percent"], ["BlackRock, Inc.", "$", "1,000", "7.2%"]]))
+        assert table["grid"][1] == [(0, 1, "BlackRock, Inc."), (2, 3, "1,000"), (3, 4, "7.2%")]
+
+    def test_the_words_before_a_table_go_back_to_the_table_before_it(self):
+        """… and are the page's own: no comment, no style sheet."""
+        html = page(ECHOSTAR).replace("</body>", "<p>The next<!-- Anchor --> table.</p><style>td {top: 0}</style>" + page(STRIVE, before="Beneficial owners.")[12:])
+        first, second = sr.case_of(html)
+        assert first["before"] == BEFORE and second["before"] == "The next table. Beneficial owners."
+
+    def test_a_table_without_a_percentage_is_not_sent(self):
+        """There is no holder in it to point at."""
+        assert sr.case_of(page([["Name of Beneficial Owner", "Shares"], ["BlackRock, Inc.", "1,000"]])) == []
+
+    def test_a_table_that_goes_on_over_the_page_is_sent_too(self):
+        """The page break leaves a table of its own without a word of beneficial ownership (Ralph Lauren's two managers)."""
+        head = ["Name of Holder", "Number of Shares", "Percent of Class"]
+        html = (page([head, ["BlackRock, Inc.", "1,000", "7.2%"]])
+                + "<p>12</p><table>" + "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in (head, ["FMR LLC", "900", "6.4%"])) + "</table>")
+        assert [t["t"] for t in sr.case_of(html)] == [0, 1]
+
+    def test_nothing_that_states_an_owner_is_no_case(self):
+        assert sr.case_of("<html><body><table><tr><td>Total</td><td>5%</td></tr></table></body></html>") == []
+
+
+class TestWhatAnAnswerMayPointAt:
+    def test_a_right_answer_stands(self):
+        rows, refused = sr.rows_of(*echostar())
+        assert not refused
+        assert _said(rows) == {("Charles W. Ergen",): (50.9, "Class A", 90.3, None), ("State Street Corporation",): (6.7, "Class A", None, None),
+                               ("BlackRock, Inc.",): (6.6, "Class A", None, None),
+                               ("Vanguard Capital Management LLC",): (6.2, "Class A", None, None)}
+
+    def test_a_percent_columns_figure_needs_no_sign_of_its_own(self):
+        tables = sr.case_of(page([["Name of Beneficial Owner", "Shares", "Percent of class"], ["BlackRock, Inc.", "1,000", "7.2"]]))
+        [row], refused = sr.rows_of(tables, {"holders": [holder(tables, "BlackRock, Inc.", ("7.2", "1,000", "class", None))], "others": []})
+        assert row["stake_pct"] == 7.2 and not refused
+
+    @pytest.mark.parametrize("change, why", [
+        (lambda h, at: h.update(cell="T0R99C0"), "no such name cell"),
+        (lambda h, at: h.update(cell="the first row"), "no such name cell"),
+        (lambda h, at: h.update(names=["Charles William Ergen"]), "a name that is not in its cell"),
+        (lambda h, at: h.update(names=[]), "a name that is not in its cell"),
+        (lambda h, at: h.update(names=["Charles W. Ergen", " "]), "a name that is not in its cell"),
+        (lambda h, at: h.update(percents=[]), "no percentage"),
+        (lambda h, at: h["percents"][0].update(cell=at("148,681,347")), "no percentage in the cell"),
+        (lambda h, at: h["percents"][0].update(cell="T0R5C9"), "no percentage in the cell"),
+        (lambda h, at: h["percents"][0].update(cell=at("6.7%")), "a percentage of another row"),
+        (lambda h, at: h["percents"][0].update(security="Class C Common Stock"), "a security the text does not name"),
+        (lambda h, at: h["percents"][1].update(of="class"), "a share of the votes taken for one of a class"),
+        (lambda h, at: h["percents"][0].update(of="votes"), "votes under a heading that does not speak of them"),
+        (lambda h, at: h["percents"][0].update(shares=at("Charles W. Ergen (4), (5)").replace("C0", "C9")), "no number of shares in the cell"),
+        (lambda h, at: h["percents"][0].update(shares=at("10,669,170")), "shares of another row"),
+    ])
+    def test_a_pointer_that_does_not_hold_is_refused(self, change, why):
+        tables, answer = echostar()
+        change(answer["holders"][0], lambda text: cell_of(tables, text))
+        rows, refused = sr.rows_of(tables, answer)
+        assert [r["rejected"] for r in refused] == [why]
+        assert ("Charles W. Ergen",) not in _said(rows) and len(rows) == 3
+
+    def test_a_figure_left_of_the_name_is_not_the_holders(self):
+        rows = [["Percent of class", "Name of beneficial owner", "Shares"], ["7.2%", "BlackRock, Inc.", "1,000"]]
+        tables = sr.case_of(page(rows))
+        _, [refused] = sr.rows_of(tables, {"holders": [holder(tables, "BlackRock, Inc.", ("7.2%", "1,000", "class", None))], "others": []})
+        assert refused["rejected"] == "a percentage of another row"
+
+    def test_the_figure_of_the_holder_below_is_not_this_ones(self):
+        """The same table lets a holder's rows go on below its name — up to the next name, small holders' too."""
+        rows = [["Name of beneficial owner", "Class", "Shares", "Percent of class"],
+                ["A Founder Example", "Class A Common Stock", "10", "7.0%"], ["", "Class B Common Stock", "90", "61.0%"],
+                ["A Director Example", "Class B Common Stock", "80", "55.0%"]]
+        tables = sr.case_of(page(rows))
+        first = cell_of(tables, "A Founder Example")
+        percents = [{"cell": first.replace("R1C0", f"R{r}C3"), "shares": None, "of": "class", "security": s} for r, s in ((1, A), (2, B))]
+        answer = {"holders": [{"cell": first, "names": ["A Founder Example"], "group": False, "percents": percents}],
+                  "others": [cell_of(tables, "A Director Example")]}
+        [row], refused = sr.rows_of(tables, answer)
+        assert (row["stake_pct"], row["share_class"], refused) == (61.0, "Class B", [])
+        percents[1]["cell"] = first.replace("R1C0", "R3C3")
+        assert [r["rejected"] for r in sr.rows_of(tables, answer)[1]] == ["a percentage of another row"]
+
+    def test_a_class_its_own_heading_does_not_name(self):
+        tables, answer = strive()
+        answer["holders"][0]["percents"][0]["security"] = "Class A"
+        assert [r["rejected"] for r in sr.rows_of(tables, answer)[1]] == ["another security than its heading names"]
+
+    def test_the_percent_of_voting_stock_beside_one_of_the_class_is_the_votes(self):
+        """United States Antimony; alone in its table it is what the shares are called (NovaGold)."""
+        rows = [["Name of beneficial owner", "Shares", "Percent of Class", "Percent of Voting Stock"], ["Creative Planning, LLC", "7,435,101", "5.2%", "5.1%"]]
+        tables = sr.case_of(page(rows))
+        both = holder(tables, "Creative Planning, LLC", ("5.2%", None, "class", None), ("5.1%", None, "votes", None))
+        [row], refused = sr.rows_of(tables, {"holders": [both], "others": []})
+        assert (row["stake_pct"], row["voting_power_pct"], refused) == (5.2, 5.1, [])
+        both["percents"] = both["percents"][1:]
+        assert [r["rejected"] for r in sr.rows_of(tables, {"holders": [both], "others": []})[1]] == [
+            "votes under a heading that does not speak of them"]
+
+
+class TestTwoReadings:
+    def _read(self, html, answer, tables):
+        return sr.second_reading(read_holder_table(html), tables, answer, MODEL)["rows"]
+
+    def test_what_both_read_alike_stays_ours(self):
+        tables, answer = strive()
+        html = page(STRIVE[:5])
+        ours = read_holder_table(html)
+        tables = sr.case_of(html)
+        answer["holders"] = answer["holders"][:1]
+        assert sr.second_reading(ours, tables, answer, MODEL) == ours
+
+    def test_the_votes_our_reader_missed(self):
+        """90.3 % of the votes under "Total / Voting / Power" on three lines. The percentage does not fit the shares beside it, the
+        founder's convertible ones being in both: it counts, since our own reader has the same."""
+        tables, answer = echostar()
+        ours = read_holder_table(page(ECHOSTAR))
+        assert _said(ours["rows"])[("Charles W. Ergen",)][2] is None
+        assert sr._unfit(answer["holders"], sr._Case(tables))
+        rows = _said(sr.second_reading(ours, tables, answer, MODEL)["rows"])
+        assert rows[("Charles W. Ergen",)] == (50.9, "Class A", 90.3, MODEL)
+        assert rows[("BlackRock, Inc.",)] == (6.6, "Class A", None, None)
+
+    def test_a_table_that_numbers_its_rows(self):
+        """Our reader cuts the numbers, the model's cell has them: "1 The Vanguard Group (1)" (Ovintiv). The row keeps the name it has."""
+        numbered = ECHOSTAR[:5] + [[f"{n} {row[0]}", *row[1:]] for n, row in enumerate(ECHOSTAR[5:9], 1)]
+        tables = sr.case_of(page(numbered))
+        answer = {"holders": [holder(tables, "1 Charles W. Ergen (4), (5)", ("50.9%", "148,681,347", "class", A), ("90.3%", "148,681,347", "votes", None),
+                                     names=["Charles W. Ergen"])], "others": []}
+        ours = read_holder_table(page(numbered))
+        rows = sr.second_reading(ours, tables, answer, MODEL)["rows"]
+        assert [r["name"] for r in rows] == [r["name"] for r in ours["rows"]] == ["Charles W. Ergen", "State Street Corporation", "BlackRock, Inc.", "Vanguard Capital Management LLC"]
+        assert _said(rows)[("Charles W. Ergen",)] == (50.9, "Class A", 90.3, MODEL)
+
+    def test_a_name_our_reader_cut_short(self):
+        tables, answer = strive()
+        ours = read_holder_table(page(STRIVE))
+        rows = sr.second_reading(ours, tables, answer, MODEL)["rows"]
+        assert _said(rows)[("Ramaswamy 2021 Irrevocable Trust",)] == (14.36, "Class B", None, MODEL)
+        assert ("Ramaswamy",) not in _said(rows) and len(rows) == len(ours["rows"])
+        # the row's own name stays: the footnotes' answers call it by that
+        assert [r["name"] for r in rows] == [r["name"] for r in ours["rows"]]
+
+    def test_a_holder_our_reader_has_not(self):
+        tables, answer = echostar()
+        ours = read_holder_table(page(ECHOSTAR))
+        ours["rows"] = [r for r in ours["rows"] if r["names"] != ["BlackRock, Inc."]]
+        assert _said(sr.second_reading(ours, tables, answer, MODEL)["rows"])[("BlackRock, Inc.",)] == (6.6, "Class A", None, MODEL)
+
+    def test_a_holder_the_model_has_not_stays(self):
+        tables, answer = echostar()
+        ours = read_holder_table(page(ECHOSTAR))
+        nothing = {"holders": [], "others": []}
+        assert sr.second_reading(ours, tables, nothing, MODEL) == ours
+
+    def test_a_refused_reading_changes_nothing(self):
+        tables, answer = echostar()
+        ours = read_holder_table(page(ECHOSTAR))
+        for h in answer["holders"]:
+            h["names"] = ["Somebody Else, Inc."]
+        assert sr.second_reading(ours, tables, answer, MODEL) == ours
+
+    def test_a_percentage_that_does_not_fit_its_shares_is_not_ours_to_take(self):
+        """Four rows of one class: shares / percentage is the same total on each. One that is not, and not as our reader has it, was
+        read off the wrong column."""
+        rows = [["Name of beneficial owner", "Shares", "Percent of class", "2025 votes in favor (%)"],
+                ["BlackRock, Inc.", "10,000", "10.0%", "31.0%"], ["FMR LLC", "9,000", "9.0%", "5.5%"],
+                ["State Street Corporation", "8,000", "8.0%", "7.7%"], ["Wellington Management Group LLP", "7,000", "7.0%", "6.6%"]]
+        html = page(rows)
+        tables = sr.case_of(html)
+        answer = {"holders": [holder(tables, name, (p, n, "class", None)) for name, n, p in (
+            ("BlackRock, Inc.", "10,000", "31.0%"), ("FMR LLC", "9,000", "9.0%"),
+            ("State Street Corporation", "8,000", "8.0%"), ("Wellington Management Group LLP", "7,000", "7.0%"))], "others": []}
+        assert _said(self._read(html, answer, tables))[("BlackRock, Inc.",)] == (10.0, None, None, None)
+        ours = {"rows": []}
+        assert ("BlackRock, Inc.",) not in _said(sr.second_reading(ours, tables, answer, MODEL)["rows"])
+
+    def test_who_holds_less_than_five_percent_is_our_readers_business(self):
+        tables, answer = strive()
+        answer["holders"].append(holder(tables, "A Director Example (1)", ("3.80%", "375,264", "class", "Class B"), names=["A Director"]))
+        ours = read_holder_table(page(STRIVE))
+        rows = sr.second_reading(ours, tables, answer, MODEL)["rows"]
+        assert ("A Director Example",) in _said(rows) and ("A Director",) not in _said(rows)
+
+    def test_a_class_the_model_does_not_name_is_no_difference(self):
+        tables, answer = strive()
+        answer["holders"] = answer["holders"][:1]
+        answer["holders"][0]["percents"][0]["security"] = None
+        ours = read_holder_table(page(STRIVE))
+        assert sr.second_reading(ours, tables, answer, MODEL) == ours
+
+    def test_two_holders_in_one_cell_take_the_place_of_the_one_our_reader_made_of_them(self):
+        """First Citizens 2026: "Harris Associates LP Harris Associates, Inc." is an adviser and its general partner."""
+        cell = "Harris Associates LP Harris Associates, Inc. 111 S. Wacker Drive, Chicago, IL 60606"
+        html = page([["Name and address of beneficial owner", "Shares", "Percentage of class"], [cell, "917,000", "8.58%"]])
+        tables = sr.case_of(html)
+        names = ["Harris Associates LP", "Harris Associates, Inc."]
+        answer = {"holders": [holder(tables, cell, ("8.58%", "917,000", "class", None), names=names)], "others": []}
+        [row] = self._read(html, answer, tables)
+        assert (row["names"], row["stake_pct"], row["read_by_model"]) == (names, 8.58, MODEL)
+
+    def test_the_tables_day_and_the_rest_stay(self):
+        tables, answer = echostar()
+        ours = {**read_holder_table(page(ECHOSTAR)), "as_of": "2026-03-02"}
+        after = sr.second_reading(ours, tables, answer, MODEL)
+        assert {k: v for k, v in after.items() if k != "rows"} == {k: v for k, v in ours.items() if k != "rows"}
+
+
+def _record(answers=(), tables=None):
+    return {"v": sr.RECORD_VERSION, "url": URL, "form": "DEF 14A", "filed": "2026-03-20", "cik": "1415404", "company": "EchoStar Corporation",
+            "tables": tables or sr.case_of(page(ECHOSTAR)), "answers": list(answers)}
+
+
+def _answer(model=MODEL, at="2026-12-29T12:00:00+00:00", prompt=None, **over):
+    return {"model": model, "prompt": sr.PROMPT_VERSION if prompt is None else prompt, "asked_at": at, "batch": "msgbatch_1",
+            "input_tokens": 900, "output_tokens": 100, **{k: v for k, v in echostar()[1].items()}, **over}
+
+
+@pytest.fixture
+def bucket(monkeypatch):
+    """An object store in memory."""
+    held = {}
+    monkeypatch.setattr(sr.objectstore, "enabled", lambda: True)
+    monkeypatch.setattr(sr.objectstore, "get", held.get)
+    monkeypatch.setattr(sr.objectstore, "put", lambda key, data, content_type=None: held.__setitem__(key, data) or True)
+    return held
+
+
+class TestTheAnswerInForce:
+    def test_the_record_lies_beside_the_footnotes_by_filing(self, bucket):
+        assert sr.key_for(URL) == "footnotes/tables/0001415404/000110465926012345.json"
+        assert sr.key_for("https://www.sec.gov/cgi-bin/browse-edgar") is None
+        record = _record([_answer()])
+        assert sr.save(record) and list(bucket) == [sr.key_for(URL)]
+        assert sr.in_force({"url": URL})["answer"] == record["answers"][0]
+
+    def test_a_stored_answer_reads_like_a_fresh_one(self, bucket):
+        """JSON knows no tuples: the cells come back as lists."""
+        record = _record([_answer()])
+        ours = read_holder_table(page(ECHOSTAR))
+        sr.save(record)
+        assert sr.read(ours, sr.in_force({"url": URL})) == sr.second_reading(ours, record["tables"], record["answers"][0], MODEL)
+
+    @pytest.mark.parametrize("answers", [
+        [], [_answer(model="claude-opus-5-5")], [_answer(model="claude-sonnet-5-6")], [_answer(prompt=sr.PROMPT_VERSION + 1)],
+        [{"model": MODEL, "prompt": sr.PROMPT_VERSION, "asked_at": "2026-12-29", "no_answer": "no answer (stop_reason max_tokens)"}]])
+    def test_nobody_qualified_has_answered(self, bucket, answers):
+        sr.save(_record(answers))
+        assert sr.in_force({"url": URL}) is None
+
+    def test_the_most_capable_model_then_the_newest(self):
+        answers = [_answer(at="2026-12-29"), _answer(at="2026-12-30"), _answer(model="claude-fable-5-2", at="2026-12-28")]
+        assert sr.answer_for(_record(answers)) is answers[2]
+        assert sr.answer_for(_record(answers[:2])) is answers[1]
+
+    def test_a_record_of_another_shape_is_not_read(self):
+        assert sr.answer_for({**_record([_answer()]), "v": sr.RECORD_VERSION + 1}) is None
+
+    def test_a_bucket_that_fails_leaves_our_own_reading(self, monkeypatch):
+        def fails(key):
+            raise OSError("no route")
+        monkeypatch.setattr(sr.objectstore, "get", fails)
+        ours = read_holder_table(page(ECHOSTAR))
+        assert sr.in_force({"url": URL}) is None
+        assert sr.read(ours, None) is ours
+
+    def test_a_record_nobody_can_read_leaves_our_own_reading(self, bucket):
+        ours = read_holder_table(page(ECHOSTAR))
+        broken = {**_record(), "tables": [{"t": 0}], "answer": _answer()}
+        assert sr.read(ours, broken) is ours
+
+
+class TestTheNamesForTheRuleThatEndsAHolding:
+    def test_large_and_small_and_without_a_percentage(self):
+        rows = sr.named({**_record(), "answer": _answer()})
+        assert [r["name"] for r in rows] == ["Charles W. Ergen", "State Street Corporation", "BlackRock, Inc.",
+                                             "Vanguard Capital Management LLC", "A Director Example"]
+        assert all(r["percents"] == [] for r in rows)
+
+    def test_a_name_that_is_not_in_its_cell_saves_nobody(self):
+        answer = copy.deepcopy(_answer())
+        answer["holders"][0]["names"] = ["Somebody Else, Inc."]
+        assert "Somebody Else, Inc." not in [r["name"] for r in sr.named({**_record(), "answer": answer})]
+
+    def test_no_answer_no_names(self):
+        assert sr.named(None) == []
+
+
+class Model:
+    """The batch door of `footnote_model`, with the answers written here."""
+
+    def __init__(self, monkeypatch, room=99):
+        self.batches, self.closed, self.replies, self.looks, self.room = [], [], {}, 0, room
+        for name in ("send", "collect", "waiting", "close"):
+            monkeypatch.setattr(footnote_model, name, getattr(self, name))
+
+    def send(self, reader, cases, model, prompt, *, schema, effort, about):
+        assert (reader, prompt, schema, effort) == ("tables", sr.PROMPT, sr.TableAnswer, "medium")
+        batch = {"id": f"msgbatch_{len(self.batches) + 1}", "reader": reader, "about": about, "model": model, "sent_at": "2026-12-29T12:00:00+00:00",
+                 "cases": {str(i): c["key"] for i, c in enumerate(cases[:self.room], 1)}}
+        self.batches.append(batch)
+        return batch
+
+    def collect(self, batch, *, schema):
+        if self.looks:
+            self.looks -= 1
+            return None
+        return {url: self.replies.get(url, {**echostar()[1], "model": MODEL, "input_tokens": 900, "output_tokens": 100})
+                for url in batch["cases"].values()}
+
+    def waiting(self, reader):
+        return [b for b in self.batches if b["id"] not in self.closed]
+
+    def close(self, batch):
+        self.closed.append(batch["id"])
+
+
+def _url(cik):
+    return f"https://www.sec.gov/Archives/edgar/data/{cik}/000110465926012345/proxy.htm"
+
+
+@pytest.fixture
+def graph(monkeypatch, bucket):
+    """Three companies the table pass reads; the third is a registered fund."""
+    from app.scraper import proxy_statement, sec_client, table_pass
+    monkeypatch.setattr(table_pass, "_table_issuers", lambda limit=None: [("e1", "11", "First Example"), ("e2", "22", "Second Example"), ("e3", "33", "A Fund")])
+    monkeypatch.setattr(table_pass, "is_registered_fund", lambda subs: subs == "33")
+    monkeypatch.setattr(sec_client, "_submissions", lambda cik: cik)
+    monkeypatch.setattr(proxy_statement, "latest_table", lambda subs: ({"url": _url(subs), "form": "DEF 14A", "date": "2026-03-20"}, page(ECHOSTAR)))
+    monkeypatch.setattr(ask.time, "sleep", lambda seconds: None)
+    return bucket
+
+
+def _stored(bucket, cik):
+    return json.loads(bucket[sr.key_for(_url(cik))])
+
+
+class TestAsking:
+    def test_every_table_the_pass_reads_is_asked_about_once(self, graph, monkeypatch):
+        model = Model(monkeypatch)
+        out = ask.read_tables()
+        assert [list(b["cases"].values()) for b in model.batches] == [[_url(11), _url(22)]]
+        assert (out["tables"], out["to_ask"], out["answered"], out["stopped"]) == (2, 2, 2, None)
+        assert (out["input_tokens"], out["output_tokens"]) == (1800, 200)
+        [answer] = _stored(graph, 11)["answers"]
+        assert (answer["model"], answer["served_by"], answer["prompt"], answer["batch"]) == (MODEL, MODEL, sr.PROMPT_VERSION, "msgbatch_1")
+        assert answer["holders"] == echostar()[1]["holders"] and model.closed == ["msgbatch_1"]
+        assert out["lines"][0] == ("First Example: Charles W. Ergen: 50.9 % of Class A  →  Charles W. Ergen: 50.9 % of Class A, 90.3 % of the votes")
+        # and the next run has nobody to ask, but says again what the answers change
+        again = ask.read_tables()
+        assert (again["to_ask"], len(model.batches), again["lines"]) == (0, 1, out["lines"])
+
+    def test_a_dry_run_asks_nobody_and_keeps_nothing(self, graph, monkeypatch):
+        model = Model(monkeypatch)
+        out = ask.read_tables(dry_run=True)
+        assert (out["to_ask"], out["answered"], model.batches, graph) == (2, 0, [], {})
+        text = sr.as_text("First Example", sr.case_of(page(ECHOSTAR)))
+        assert out["worst_case"] == pytest.approx(2 * footnote_model.worst_case(text, sr.PROMPT, 4000), abs=2)
+
+    def test_the_batch_an_earlier_run_left_is_fetched_first(self, graph, monkeypatch):
+        model = Model(monkeypatch)
+        model.looks = 1
+        first = ask.read_tables(wait=0)
+        assert "still on its way" in first["stopped"] and not _stored(graph, 11)["answers"] and not model.closed
+        # a dry run says so and leaves it where it is
+        assert ask.read_tables(dry_run=True)["waiting"] == 1 and not _stored(graph, 11)["answers"] and not model.closed
+        second = ask.read_tables()
+        assert (second["answered"], second["to_ask"], len(model.batches), model.closed) == (2, 0, 1, ["msgbatch_1"])
+
+    def test_a_proxy_without_a_table_to_send_is_not_asked_about(self, graph, monkeypatch):
+        from app.scraper import proxy_statement
+        monkeypatch.setattr(proxy_statement, "latest_table", lambda subs: ({"url": _url(subs), "form": "DEF 14A", "date": "2026-03-20"}, "<p>As text.</p>"))
+        model = Model(monkeypatch)
+        out = ask.read_tables()
+        assert (out["tables"], out["to_ask"], model.batches) == (2, 0, [])
+
+    def test_it_waits_for_the_answers(self, graph, monkeypatch):
+        model = Model(monkeypatch)
+        model.looks = 3
+        assert ask.read_tables()["answered"] == 2
+
+    def test_what_does_not_fit_one_batch_goes_with_the_next(self, graph, monkeypatch):
+        model = Model(monkeypatch, room=1)
+        assert ask.read_tables()["answered"] == 2
+        assert [list(b["cases"].values()) for b in model.batches] == [[_url(11)], [_url(22)]]
+
+    def test_a_token_limit_stops_it_with_what_was_answered_kept(self, graph, monkeypatch):
+        model = Model(monkeypatch, room=1)
+        send = model.send
+
+        def once(*args, **kwargs):
+            if model.batches:
+                raise footnote_model.OverBudget("the token limit per run would be passed")
+            return send(*args, **kwargs)
+        monkeypatch.setattr(footnote_model, "send", once)
+        out = ask.read_tables()
+        assert (out["answered"], out["stopped"]) == (1, "the token limit per run would be passed")
+        assert len(_stored(graph, 11)["answers"]) == 1
+
+    def test_an_answer_that_is_none_is_kept_and_not_bought_twice(self, graph, monkeypatch):
+        model = Model(monkeypatch)
+        model.replies = {_url(11): footnote_model.NoAnswer("no answer (stop_reason max_tokens)", MODEL, 900, 4000)}
+        out = ask.read_tables()
+        assert (out["answered"], out["no_answer"], out["output_tokens"]) == (1, 1, 4100)
+        assert _stored(graph, 11)["answers"][0]["no_answer"] == "no answer (stop_reason max_tokens)"
+        assert ask.read_tables()["to_ask"] == 0
+        assert ask.read_tables(again=True)["to_ask"] == 2
+
+    def test_a_case_the_api_did_not_reach_is_asked_by_the_next_run(self, graph, monkeypatch):
+        model = Model(monkeypatch)
+        model.replies = {_url(11): None}
+        out = ask.read_tables()
+        assert (out["answered"], out["unanswered"], len(model.batches)) == (1, 1, 1)
+        model.replies = {}
+        assert ask.read_tables()["to_ask"] == 1
+
+    def test_answers_that_could_not_be_kept_are_fetched_again_and_kept_once(self, graph, monkeypatch):
+        model = Model(monkeypatch)
+        save, left = sr.save, [3]              # the two records before asking, and one answer
+
+        def some(record):
+            left[0] -= 1
+            return left[0] >= 0 and save(record)
+        monkeypatch.setattr(sr, "save", some)
+        out = ask.read_tables()
+        assert "could not be kept" in out["stopped"] and not model.closed
+        monkeypatch.setattr(sr, "save", save)
+        assert ask.read_tables()["answered"] == 1
+        assert [len(_stored(graph, c)["answers"]) for c in (11, 22)] == [1, 1] and model.closed == ["msgbatch_1"]
+
+    def test_a_record_that_cannot_be_kept_sends_nothing(self, graph, monkeypatch):
+        model = Model(monkeypatch)
+        monkeypatch.setattr(sr, "save", lambda record: False)
+        assert "could not be kept" in ask.read_tables()["stopped"] and not model.batches
+
+    @pytest.mark.parametrize("which", ["second", "e2"])
+    def test_one_company(self, graph, monkeypatch, which):
+        model = Model(monkeypatch)
+        assert ask.read_tables(company=which)["to_ask"] == 1
+        assert list(model.batches[0]["cases"].values()) == [_url(22)]
+
+    def test_a_trial_run_of_the_first_tables(self, graph, monkeypatch):
+        model = Model(monkeypatch)
+        assert ask.read_tables(limit=1)["to_ask"] == 1 and list(model.batches[0]["cases"].values()) == [_url(11)]
+
+    def test_a_model_below_the_minimum_is_not_asked(self, graph, monkeypatch):
+        model = Model(monkeypatch)
+        assert "below the minimum" in ask.read_tables(model="claude-sonnet-5-6")["stopped"] and not model.batches
+
+    def test_a_filing_that_cannot_be_read_is_named_and_the_rest_goes_on(self, graph, monkeypatch):
+        from app.scraper import sec_client
+        Model(monkeypatch)
+
+        def submissions(cik):
+            if cik == "11":
+                raise OSError("no route")
+            return cik
+        monkeypatch.setattr(sec_client, "_submissions", submissions)
+        out = ask.read_tables()
+        assert out["answered"] == 1 and "First Example: the filing could not be read (no route)" in out["lines"]
+
+    def test_the_answers_shape_is_the_one_the_readers_code_expects(self):
+        tables, answer = echostar()
+        assert sr.TableAnswer.model_validate(answer).model_dump() == answer
+        assert proxy_footnotes.meets_minimum(sr.MIN_MODEL, sr.MIN_MODEL)

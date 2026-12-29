@@ -498,7 +498,7 @@ def write_table_statements(limit: int | None = None) -> dict:
     layout the reader does not know. Seventy such tables were silent for
     months: a table read as holding nobody looks like one that does.
     Returns {companies, tables, read, failed, statements, older, nobody, lines}."""
-    from app.scraper import sec_client
+    from app.scraper import sec_client, second_reader
     from app.scraper.graph_writer import _ensure_source
     from app.scraper.proxy_statement import latest_table, read_holder_table
     from app.scraper.sources import SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL
@@ -518,7 +518,7 @@ def write_table_statements(limit: int | None = None) -> dict:
                     continue
                 filing, html = found
                 _keep_footnotes(filing, html)
-                table = read_holder_table(html, str(filing["date"])[:10])
+                table = second_reader.read(read_holder_table(html, str(filing["date"])[:10]), second_reader.in_force(filing))
                 if not any(max(r.get("stake_pct") or 0, r.get("voting_power_pct") or 0) >= TABLE_HOLDER_MIN_PCT
                            for r in table["rows"]):
                     out["nobody"].append(name)
@@ -580,7 +580,7 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     249) — {"table", "exited"}. Where it is of this very table the statements
     are not read a second time; the parent rule and everything after it run
     as they did."""
-    from app.scraper import sec_client
+    from app.scraper import sec_client, second_reader
     from app.scraper.proxy_statement import latest_table, read_holder_rows, read_holder_table
     subs = submissions if submissions is not None else sec_client._submissions(cik)
     found = latest_table(subs)
@@ -589,12 +589,13 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
                 "by_parent": 0}
     filing, html = found
     rows = read_holder_rows(html)
+    second = None if is_registered_fund(subs) else second_reader.in_force(filing)
     written = since = older = None
     by_parent = 0
     _keep_footnotes(filing, html)
     if write and source_id:
         day = str(filing["date"])[:10]
-        table = read_holder_table(html, day)
+        table = second_reader.read(read_holder_table(html, day), second)
         if statements_for and not is_registered_fund(subs):
             if read and read.get("table") == filing["url"]:
                 # read and written before the securities bridge (item 249)
@@ -622,7 +623,8 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
             # their own covers (findings item 176)
             written["voting"] = write_table_voting_power(owned_id, filing, table, holders, source_id)
     return {"filing": filing, "rows": len(rows), "written": written, "statements": since, "older": older,
-            "by_parent": by_parent, "closed": close_absent_from_table(owned_id, filing, rows)}
+            "by_parent": by_parent,
+            "closed": close_absent_from_table(owned_id, filing, rows + second_reader.named(second))}
 
 
 def _keep_footnotes(filing: dict, html: str) -> None:
@@ -681,7 +683,7 @@ def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: 
     from app.scraper.proxy_statement import _share_class
     from app.scraper.sources import SEC_EDGAR_CREDIBILITY
     try:
-        stated = {holders[r["name"]]: r["voting_power_pct"] for r in table.get("rows") or []
+        stated = {holders[r["name"]]: r for r in table.get("rows") or []
                   if r.get("voting_power_pct") is not None and holders.get(r.get("name"))}
         groups = _group_votes(owned_id, table, source_id)
         votes_alone = table.get("voting_class")
@@ -695,7 +697,8 @@ def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: 
                          {"id": owned_id, "sid": source_id}) or []:
             group = e.get("olabel") == "VotingGroup"
             of_class = e["bloc_percent"] if e.get("bloc_percent") is not None else e.get("stake_percent")
-            pct = (groups if group else stated).get(e.get("owner"))
+            row = (groups if group else stated).get(e.get("owner")) or {}
+            pct = row.get("voting_power_pct")
             if (pct is None and votes_alone and restatement_family(e.get("filing_type"))
                     and _share_class(e.get("share_class")) == votes_alone):
                 pct = of_class
@@ -703,7 +706,7 @@ def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: 
                 continue
             record_claim(kind=KIND_OWNS, from_id=e["owner"], to_id=owned_id, source_id=source_id,
                          voting_power_pct=pct, source_url=filing["url"], source_date=day,
-                         filing_type=filing["form"], read_from=READ_TABLE,
+                         filing_type=filing["form"], read_from=READ_TABLE, read_by_model=row.get("read_by_model"),
                          credibility_score=SEC_EDGAR_CREDIBILITY)
             carry += 1
             if e.get("voting_power_pct") != pct:
@@ -724,10 +727,10 @@ def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: 
 SPEAKS_FOR_THE_GROUP = 0.9
 
 
-def _group_votes(owned_id: str, table: dict, source_id: str) -> dict[str, float]:
+def _group_votes(owned_id: str, table: dict, source_id: str) -> dict[str, dict]:
     """What the issuer's own table says of the votes of each 13D filing group
-    over it: group id → the largest voting power on the row of one of its
-    parties (findings item 378).
+    over it: group id → the row of one of its parties with the largest voting
+    power (findings item 378).
 
     The table names persons and companies, not groups. The party that controls
     the group's shares has them all on its row: TPG GP A, LLC 93.7 %, Dagmar
@@ -758,12 +761,12 @@ def _group_votes(owned_id: str, table: dict, source_id: str) -> dict[str, float]
     pinned: dict[str, str] = {}
     for r in rows:
         _pin_to_statement(r, names_of, pinned, {i for i, kind in label.items() if kind == "Person"})
-    out: dict[str, float] = {}
+    out: dict[str, dict] = {}
     for g, members in parties.items():
-        votes = [r["voting_power_pct"] for r in rows if pinned.get(r["name"]) in members
+        speak = [r for r in rows if pinned.get(r["name"]) in members
                  and max(r.get("percents") or [r.get("stake_pct") or 0]) >= SPEAKS_FOR_THE_GROUP * bloc[g]]
-        if votes:
-            out[g] = max(votes)
+        if speak:
+            out[g] = max(speak, key=lambda r: r["voting_power_pct"])
     return out
 
 
@@ -1407,7 +1410,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             file_date=str(filing["date"])[:10], stake_percent=r["stake_pct"],
             voting_power_pct=r.get("voting_power_pct"), share_class=r.get("share_class"),
             source_url=filing["url"], filing_type=filing["form"], read_from=READ_TABLE,
-            filing_dates_the_stake=False, event_date=as_of,
+            read_by_model=r.get("read_by_model"), filing_dates_the_stake=False, event_date=as_of,
             since_date=as_of, since_basis="first_reported" if as_of else None)
         out["written"] += 1
         holders[r["name"]] = owner_id

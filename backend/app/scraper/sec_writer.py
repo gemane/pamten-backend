@@ -598,6 +598,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             r.value_usd        = COALESCE($vusd, r.value_usd),
             r.filing_type      = COALESCE($ftype, r.filing_type),
             r.read_from        = $rfrom,
+            r.read_by_model    = $rmodel,
             r.source_url  = COALESCE($surl,  r.source_url),
             r.source_date = COALESCE($sdate, r.source_date),
             r.since            = $csince,
@@ -619,7 +620,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         ddate=bag["denominator_date"], edate=bag["event_date"], cof=bag["co_filers"],
         filed=bag["filed_stake_percent"],
         held=bag["held_shares"], heldp=bag["held_percent"],
-        vusd=bag["value_usd"], ftype=bag["filing_type"], rfrom=bag["read_from"],
+        vusd=bag["value_usd"], ftype=bag["filing_type"], rfrom=bag["read_from"], rmodel=bag["read_by_model"],
         doi=bag["direct_or_indirect"], sbasis=bag["structure_basis"],
         csince=started["since"], cbasis=started["since_basis"],
         csurl=started["since_source_url"],
@@ -710,6 +711,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                      since_date: str | None = None,
                      since_basis: str | None = None,
                      read_from: str | None = None,
+                     read_by_model: str | None = None,
                      since_source_url: str | None = None,
                      filed_figure_only: bool = False,
                      filed_stake_percent: float | None = None,
@@ -761,7 +763,9 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
     a parent inferred from indentation, a percentage found in a cover page's
     text. Written on the claim and, when SEC holds the answer, on the edge; a
     re-read of the same filing by the same source replaces it (the new read's
-    grade is the edge's).
+    grade is the edge's). ``read_by_model``: the language model that pointed at
+    the cells, where a second reader did (`second_reader`); written and replaced
+    with the grade.
 
     ``since_date`` / ``since_basis``: the start the caller worked out from the
     filing (`sec_13dg_text._stake_start`: an original 13D/G states it, an
@@ -853,7 +857,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                  since=since, since_basis=basis, until=until, source_url=source_url,
                  source_date=file_date, credibility_score=credibility_score,
                  filing_type=filing_type, structure_basis=structure_basis,
-                 read_from=read_from, since_source_url=since_source_url,
+                 read_from=read_from, read_by_model=read_by_model, since_source_url=since_source_url,
                  co_filers=co_filers_text(co_filers),
                  stake_is_upper_bound=upper_bound,
                  filed_stake_percent=filed_stake_percent if denominator_date else None)
@@ -879,7 +883,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         filed_stake_percent=filed_stake_percent if denominator_date else None,
         value_usd=value_usd, filing_type=filing_type,
         direct_or_indirect=direct_or_indirect, structure_basis=structure_basis,
-        read_from=read_from, stale=False,
+        read_from=read_from, read_by_model=read_by_model, stale=False,
         co_filers=co_filers_text(co_filers),
         stake_is_upper_bound=upper_bound,
         count_contradicts_percent=contradicts,

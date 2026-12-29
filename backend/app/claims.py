@@ -163,6 +163,7 @@ def claim_props(
     since_source_url: str | None = None,
     structure_basis: str | None = None,
     read_from: str | None = None,
+    read_by_model: str | None = None,
     validation_sources: str | None = None,
     validation_documents: str | None = None,
     until_source_url: str | None = None,
@@ -228,6 +229,8 @@ def claim_props(
         # READ_GRADES: field > table > form > layout > prose > narrative) — the claim's own, so a
         # conflict can prefer the surer reading among equals.
         "read_from": read_from,
+        # … and the language model that read them, where one did (edge_schema)
+        "read_by_model": read_by_model,
         # Where the END was read, when a seat's departure is stated by another
         # record than its appointment (an 8-K after a Form 4): the appointment
         # keeps `source_url`/`read_from`, the departure has its own (2026-10-25).
@@ -413,6 +416,7 @@ def edge_values_from(claims: list[dict]) -> dict:
         "credibility_score": winner.get("credibility_score"),
         "filing_type": winner.get("filing_type"),
         "read_from": winner.get("read_from"),
+        "read_by_model": winner.get("read_by_model"),
     }
 
 
