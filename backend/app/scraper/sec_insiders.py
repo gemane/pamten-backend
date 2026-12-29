@@ -62,6 +62,16 @@ def _looks_like_title(text: str) -> bool:
     return 0 < len(text) <= _TITLE_MAX and not _SENTENCE.search(text)
 
 
+#: A title the box had no room for ends in a star, and the remarks go on behind
+#: the same star: "Executive Vice President and*", "*Chief Financial Officer".
+#: Of the 8,853 titles in the filings read for dev only Chubb's (once ACE) do
+#: (findings item 425).
+_GOES_ON = re.compile(r"\s*\*+\s*$")
+_BEHIND_THE_STAR = re.compile(r"^\s*\*+\s*([^\s*][^\n*]*)", re.MULTILINE)
+#: what is left hanging where a title stops: "Senior VP, Marketing &"
+_HANGING = re.compile(r"(?:[\s,&]|\band\b)+$", re.IGNORECASE)
+
+
 def _owner_name_and_basis(record: str, root) -> tuple[str, str]:
     """The reporting owner as the graph shows them (findings items 186, 195).
 
@@ -97,9 +107,16 @@ def _officer_role(title: str, remarks: str = "") -> str:
     know ("Senior Vice President and Chief Financial Officer" → CFO), else
     plain "Officer". A remarks sentence is never mined for a role: it can
     describe a post at another company. The placeholder itself reached the
-    graph as a role on five dev edges, in two spellings, until 2026-10-25."""
+    graph as a role on five dev edges, in two spellings, until 2026-10-25.
+
+    A title that ends in a star goes on in the remarks (`_GOES_ON`): Chubb's
+    CFO and its General Counsel stood as "Executive Vice President and*". Only
+    an office is taken from there, with nothing behind it: "*and Executive
+    Chairman, North America Insurance" is a division's."""
     if not _SEE_REMARKS.match(title):
-        return _title_to_role(title)
+        more = _BEHIND_THE_STAR.search(remarks) if _GOES_ON.search(title) else None
+        role = _title_to_role(more.group(1).strip()) if more and not re.search(r",|\bof\b", more.group(1)) else None
+        return role if role in _NAMED_ROLES else _title_to_role(_HANGING.sub("", _GOES_ON.sub("", title)))
     if not _looks_like_title(remarks):
         return "Officer"
     role = _title_to_role(remarks)

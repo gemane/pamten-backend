@@ -288,6 +288,10 @@ a file to point at.
       company — and falls back to "Officer" rather than ever storing the pointer). Look for the
       source's own "see elsewhere" / "not applicable" / "other" tokens before storing
       a free-text field as a fact.
+      A single sign can be such a pointer: Chubb's "Executive Vice President and*" goes on
+      behind the star in the remarks, "*Chief Financial Officer". Taking the star off, the
+      first idea, would have tidied the name and lost the office (findings item 425). Before
+      a cleaner drops a character, read in the filing what it stands for.
 
 - [ ] **A field one schema names, grep every schema's spelling of it — and keep it on every
       path that reads the document.** The issuer's CUSIP is on every 13D/G cover; the
