@@ -212,16 +212,22 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
         # a bare "Voting group · 9 parties" in a result list says nothing about
         # whose shares are involved.
         search_text = searchable(name, subject_name)
+        desc = (f"Parties acting together under a shareholders' or voting agreement "
+                f"reported to the SEC on Schedule 13D concerning {subject_name.removesuffix('.')}." if kind == VOTING_PACT else
+                f"{filer or 'A holder'} and its affiliates, reporting one holding of {subject_name} "
+                f"together on Schedule 13D — no agreement over the votes is stated.")
 
         if best:
             # Same agreement, new roster: parties join and leave, and the node
-            # should follow rather than fork. The name follows the count.
+            # should follow rather than fork. The name follows the count, the
+            # description the kind.
             session.run("""MATCH (g:VotingGroup {id: $id})
                            SET g.member_keys = $roster, g.name = $name,
                                g.name_normalized = $norm, g.search_text = $stext,
-                               g.kind = $kind, g.continued_days = $chain, g.last_scraped_at = $now""",
+                               g.kind = $kind, g.description = $desc,
+                               g.continued_days = $chain, g.last_scraped_at = $now""",
                         id=best, roster=roster, name=name, norm=norm,
-                        stext=search_text, kind=kind, chain=chain, now=now)
+                        stext=search_text, kind=kind, desc=desc, chain=chain, now=now)
             return best
         gid = str(uuid.uuid4())
         session.run(
@@ -232,11 +238,7 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
                     created_at: $now, description: $desc
                 }})""",
             id=gid, name=name, norm=norm, stext=search_text, kind=kind,
-            roster=roster, chain=chain, src=source_id, now=now,
-            desc=(f"Parties acting together under a shareholders' or voting agreement "
-                  f"reported to the SEC on Schedule 13D concerning {subject_name}." if kind == VOTING_PACT else
-                  f"{filer or 'A holder'} and its affiliates, reporting one holding of {subject_name} "
-                  f"together on Schedule 13D — no agreement over the votes is stated."))
+            roster=roster, chain=chain, src=source_id, now=now, desc=desc)
         return gid
 
 

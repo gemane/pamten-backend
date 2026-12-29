@@ -77,6 +77,22 @@ class TestGroupNodeIdentity:
         assert len(graph.run_command(
             "MATCH (g:VotingGroup) RETURN g.id AS id")) == 1
 
+    def test_what_it_is_ends_in_one_full_stop_and_follows_the_newer_statement(self, graph):
+        """ "… concerning Example Systems, Inc.." stood under every pact about an Inc. (findings item 451)."""
+        from app.scraper.sec_writer import JOINT_FILING, VOTING_PACT, _upsert_owns_sec, _upsert_voting_group
+
+        def written(name, **kind):
+            gid = _upsert_voting_group("abi", name, _roster(*ABI_ROSTER), "sec", **kind)
+            _upsert_owns_sec(gid, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup")
+            return graph.run_command("MATCH (g:VotingGroup) RETURN g.description AS d")
+
+        pact = "Parties acting together under a shareholders' or voting agreement reported to the SEC on Schedule 13D concerning "
+        assert written("Example Systems, Inc.", kind=VOTING_PACT) == [{"d": pact + "Example Systems, Inc."}]
+        assert written("Example SE", kind=VOTING_PACT) == [{"d": pact + "Example SE."}]
+        # no pact any more: the newer statement reports one filer's holding
+        assert written("Example Systems, Inc.", kind=JOINT_FILING, filer="Example LP")[0]["d"].startswith(
+            "Example LP and its affiliates, reporting one holding of Example Systems, Inc. together on Schedule 13D")
+
     def test_the_roster_is_replaced_by_the_newer_one(self, graph):
         from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
