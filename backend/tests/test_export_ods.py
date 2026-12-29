@@ -212,9 +212,10 @@ EVENTS = [{"kind": "ownership_in", "party": {"id": "br", "name": "BlackRock"}, "
           {"kind": "renamed", "party": None, "since": "1986-03-13", "until": None, "active": False,
            "former_name": "Micro-Soft", "new_name": "MICROSOFT CORPORATION"}]
 SOURCES = [{"name": "SEC EDGAR", "type": "register", "credibility_score": 98, "url": "https://example.com/13g",
-            "source_date": "2024-02-13", "last_scraped_at": "2026-09-11T12:48:35Z", "filing_type": "13G"}]
+            "source_date": "2024-02-13", "last_scraped_at": "2026-09-11T12:48:35Z", "filing_type": "13G",
+            "read_from": "field"}]
 CLAIMS_TO = [{"kind": "owns", "from_id": "br", "to_id": "ms", "stake_percent": 7.3, "source_id": "sec",
-              "source_url": "https://example.com/13g", "first_seen_at": "2026-01-01T00:00:00Z"}]
+              "source_url": "https://example.com/13g", "first_seen_at": "2026-01-01T00:00:00Z", "read_from": "layout"}]
 CLAIMS_FROM = [{"kind": "owns", "from_id": "ms", "to_id": "li", "stake_percent": 100, "source_id": "sec"}]
 # the kept stake statements, oldest first as the reader returns them
 STAKE_ROWS = [{"from_id": "br", "to_id": "ms", "source_id": "sec", "stake_percent": 4.8, "previous_percent": None,
@@ -268,6 +269,16 @@ class TestTheWorkbook:
         assert readers["profile"] == ("ms", mod.EXPORT_SECTION_LIMIT, None)
         assert readers["history"][1] >= 2_000                   # the history's own maximum
         assert "tree" not in readers                            # direct: the profile's list
+
+    @pytest.mark.parametrize("options", [ExportOptions(), ExportOptions(all_levels=True)])
+    def test_every_cell_stands_under_a_heading(self, readers, monkeypatch, options):
+        """How a claim and a source were read stood in a column without a name (findings item 389)."""
+        made = []
+        monkeypatch.setattr(mod, "ods_bytes", lambda sheets, title: made.extend(sheets) or b"")
+        build_workbook("ms", options)
+        assert len(made) == 8 and all(sheet.rows for sheet in made)
+        assert {sheet.name: {len(row) for row in sheet.rows} - {0} for sheet in made} == {
+            sheet.name: {len(sheet.columns)} for sheet in made}
 
     def test_the_overview_names_the_company_the_export_and_the_filters(self, readers):
         _, data = build_workbook("ms", ExportOptions(link="https://owlgraph.example/#graph/e/ms", min_stake=1))
@@ -347,6 +358,8 @@ class TestTheWorkbook:
                                                                  ("MICROSOFT CORPORATION", "LinkedIn")]
         assert column(s["Claims"], "Source") == [("string", "SEC EDGAR"), ("string", "SEC EDGAR")]
         assert column(s["Claims"], "First seen") == [("string", "2026-01-01T00:00:00Z"), (None, "")]
+        assert column(s["Claims"], "Read from") == [("string", "layout"), (None, "")]
+        assert column(s["Sources"], "Read from") == [("string", "field")]
 
     def test_the_stake_history_sheet_lists_every_kept_statement_oldest_first(self, readers):
         _, data = build_workbook("ms", ExportOptions())
