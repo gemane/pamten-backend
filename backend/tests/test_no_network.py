@@ -115,7 +115,7 @@ def test_faked_request(fake_arcadedb):
 '''
 
 
-def _run_probe(path):
+def _run_probe(path, database="http://localhost:2480"):
     import os
     import subprocess
     import sys
@@ -124,7 +124,7 @@ def _run_probe(path):
         [sys.executable, "-m", "pytest", "-q", "-rA", "-p", "no:cacheprovider", "-p", "no:xdist",
          "-p", "tests.conftest", "--rootdir", str(path.parent), str(path)],
         cwd=backend, capture_output=True, text=True, timeout=120,
-        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}).stdout
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "ARCADEDB_URL": database}).stdout
 
 
 def _outcome(out: str, name: str) -> set[str]:
@@ -135,10 +135,12 @@ def _outcome(out: str, name: str) -> set[str]:
         {"PASSED"} if re.search(rf"^ERROR \S*test_probe\.py::{name}\b", out, re.M) else set())
 
 
-def test_a_unit_test_that_reaches_the_database_fails(tmp_path):
+@pytest.mark.parametrize("database", ["http://localhost:2480", "http://127.0.0.1:9"],
+                         ids=["the default", "one the shell names"])
+def test_a_unit_test_that_reaches_the_database_fails(tmp_path, database):
     probe = tmp_path / "test_probe.py"
     probe.write_text(_PROBE)
-    out = _run_probe(probe)
+    out = _run_probe(probe, database)
     assert _outcome(out, "test_swallowed_request") == {"ERROR"}, out[-3000:]
     assert "unit test reached the database" in out and "/api/v1/command/" in out
     assert _outcome(out, "test_allowed_request") == {"PASSED"}     # the marker lets it out

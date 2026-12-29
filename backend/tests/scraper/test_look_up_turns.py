@@ -235,7 +235,9 @@ def test_the_page_asks_in_the_name_of_its_user(signed_in, monkeypatch):
 
 @pytest.mark.parametrize("route", ["ensure", "run"])
 def test_a_text_longer_than_any_name_is_not_looked_up(signed_in, monkeypatch, route):
+    from contextlib import nullcontext
     from app.scraper import router
+    monkeypatch.setattr(router, "record_run", lambda *a, **k: nullcontext({}))
     monkeypatch.setattr(ondemand, "ensure_scrape", lambda *a, **k: {"scraped": False})
     monkeypatch.setattr(router, "run_scrape", lambda *a, **k: {"status": "ok"})
     answers = [signed_in.post(f"/v1/scraper/{route}", json={"query": "x" * n}).status_code for n in (500, 501)]

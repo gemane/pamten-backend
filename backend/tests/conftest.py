@@ -177,15 +177,18 @@ class DatabaseAccessAttempted(RuntimeError):
     """A unit test sent a request to the database (findings item 52)."""
 
 
-def _database_address(var: str):
+def _database_address(url: str | None):
     from urllib.parse import urlsplit
-    parts = urlsplit(os.environ.get(var) or "")
+    parts = urlsplit(url or "")
     return (parts.hostname, parts.port) if parts.hostname else None
 
 
 def _is_database(url) -> bool:
+    """The settings' address counts beside the variables': `scraper_env` puts the default into
+    ARCADEDB_URL for each test, and the settings keep what the shell had given them."""
     here = (getattr(url, "host", None), getattr(url, "port", None))
-    return here in {_database_address(v) for v in ("ARCADEDB_URL", "ARCADEDB_IT_URL")}
+    return here in {_database_address(u) for u in (config.settings.ARCADEDB_URL, os.environ.get("ARCADEDB_URL"),
+                                                   os.environ.get("ARCADEDB_IT_URL"))}
 
 
 def _app_call_site() -> str:
