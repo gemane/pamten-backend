@@ -11,7 +11,7 @@ parser. Anything that does not map is either a new property (document it) or noi
 - [Addresses and places](#addresses-and-places) — 3
 - [Schema](#schema) — 6
 - [Provenance and claims](#provenance-and-claims) — 10
-- [Several writers of one field](#several-writers-of-one-field) — 3
+- [Several writers of one field](#several-writers-of-one-field) — 6
 - [Corrections](#corrections) — 2
 
 ## Fields
@@ -272,6 +272,17 @@ parser. Anything that does not map is either a new property (document it) or noi
       trees of the app for a value of that field made any other way. And ask both sides: the
       query needs the same treatment as the text, or the SEC's "Munoz" stays hidden from who
       types the name rightly.
+- [ ] **A field derived from others is made of what the record holds, never of what the
+      writer has in hand.** All writers called `app.searchable` and each still gave it only
+      the names it knew: GLEIF's nightly update its own, the scrapes the aliases without the
+      register's trading names, a merge of two people none at all. The last one hid the
+      others' names, so nobody found HP Inc. as "Hewlett-Packard Company", Barclays by its
+      company number, or Alfonso de Angoitia by "Noriega": 382 companies and 18 people on
+      2026-12-28 (findings items 411 and 428), and no error, because the field was full. Read
+      the record, lay the change over it, make the field of the result
+      (`searchable.of_company(node, **changes)`); a bulk writer reads the stored rows of its
+      batch for it. Then check the records themselves for it after a load: the field must hold
+      every word of what it is made of (`contradictions.py` of the /rebuild kit).
 - [ ] **A rule for a field holds for every writer of that field — the bulk ones too.**
       The credibility rule for names lived in the scrape's writer; GLEIF's bulk import and
       nightly delta set `name` with everything else they read, so a filer EDGAR had named

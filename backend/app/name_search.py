@@ -51,7 +51,7 @@ def _rank(node: dict, q: str, tokens: list[str] | None = None, idx: int = 0,
           nn: str | None = None, on: str | None = None) -> tuple:
     """
     Sort key (all ascending): (exact_norm, -name_token_matches, match_tier,
-    notable, -credibility, name_len, db_index).
+    bears_it, notable, -credibility, name_len, db_index).
 
     The node's name is an Entity's `name` or a Person's `full_name`.
 
@@ -85,6 +85,10 @@ def _rank(node: dict, q: str, tokens: list[str] | None = None, idx: int = 0,
       old filer's name is in force again and it ties again, as it should.
     - name_token_matches: how many query words appear in the NAME.
     - match_tier: 0 exact, 1 starts-with, 2 contains full query, 3 otherwise.
+    - bears_it: 0 when the exact match is the node's own name or the register's
+      other one, 1 when it is an alias. "The Bank of New York Mellon" is the bank
+      of that name, not its parent, whose Wikidata label it is: the two tie on
+      all before, and the parent's register would decide (findings item 411).
     - notable: 0 for a curated (wikidata_id) entity, else 1 — so within the same
       match quality the notable parent company ("Heineken Holding") floats above
       raw GLEIF registry entries ("HEINEKEN VIETNAM …"). Placed AFTER tokens+tier
@@ -119,6 +123,8 @@ def _rank(node: dict, q: str, tokens: list[str] | None = None, idx: int = 0,
         for n in map(spell, names):
             matches = max(matches, sum(1 for t in words if t and t in n))
             tier = min(tier, 0 if n == want else 1 if n.startswith(want) else 2 if want in n else 3)
+    bears_it = 0 if any(spell(n) == spell(q) for spell in (fold, write_out)
+                        for n in (shown, *_register_names(node)) if n) else 1
     exact_norm = 3
     own = node.get("name_normalized") or (normalize_entity_name(shown) if nn and shown else "")
     if nn and (own == nn
@@ -140,7 +146,7 @@ def _rank(node: dict, q: str, tokens: list[str] | None = None, idx: int = 0,
     notable = 0 if node.get("wikidata_id") else 1
     credibility = node.get("name_credibility") or 0
     name_len = len(shown) if tier <= 2 else 0
-    return (exact_norm, -matches, tier, notable, -credibility, name_len, idx)
+    return (exact_norm, -matches, tier, bears_it, notable, -credibility, name_len, idx)
 
 
 #: the ids a register gives a node — one of them makes it a register's node
@@ -409,20 +415,21 @@ def _credible_match(node: dict, tokens: list[str], nn: str | None, query: str | 
 
 
 def _form_disagrees(query: str, node: dict) -> bool:
-    """The query's legal form is none of the node's: every name the node
-    bears or bore (its own, its aliases, the register's other ones, GLEIF's
-    former legal names) ends in a form, and not one in the query's. A node
-    with a name without a form, or with one of the query's form, agrees —
-    Roche Holding Ltd is "Roche Holding AG" by its alias, Wellington
-    Management Group LLP "Wellington Management Co Llp" by EDGAR's former name.
+    """The legal form the query states is none of the node's: its own name ends in a
+    form, and neither that one nor any other name it bears or bore (its
+    aliases, the register's other ones, GLEIF's former legal names) ends in
+    the query's. A node whose own name has no form, or with a name of the
+    query's form, agrees — Roche Holding Ltd is "Roche Holding AG" by its
+    alias, Wellington Management Group LLP "Wellington Management Co Llp" by
+    EDGAR's former name. A brand or a knowledge base's label states no form,
+    and that says nothing: with "Domino's Pizza" among its aliases DOMINOS
+    PIZZA INC took "Domino's Pizza LLC" from the LLC (findings item 411).
     Only the form is compared: the words before it may stand in another order
     ("PRICE T ROWE GROUP INC") — the word rule of `_credible_match` judges
     those. A conversion no name of the node records reads as another company:
     EDGAR's "YouTube Inc" is not "YouTube LLC" (item 87's trade-off)."""
-    want = legal_form_of(query)
-    names = [n for n in [node.get("name"), *_other_spellings(node)] if n]
-    forms = [legal_form_of(n) for n in names]
-    return bool(want) and bool(forms) and all(forms) and want not in forms
+    own = legal_form_of(node.get("name") or "")
+    return bool(own) and legal_form_of(query) not in {own, *(legal_form_of(n) for n in _other_spellings(node) if n)}
 
 
 def resolve_best_person(q: str) -> dict | None:

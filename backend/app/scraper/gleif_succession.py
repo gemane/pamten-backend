@@ -33,7 +33,6 @@ from app.scraper.bulk_import import (
     _BatchWriter, _DiskMap, _now_iso, _ProgressBar, _ProgressStream,
 )
 from app.scraper.mapper import normalize_entity_name
-from app.searchable import searchable
 
 log = logging.getLogger(__name__)
 
@@ -276,7 +275,7 @@ def _write(pairs: Iterable[tuple[str, str]], name_map: _DiskMap,
         seen.add(lei)
         props = {"lei_id": lei, "source_id": source_id}
         if nm := name_map.get(lei):
-            props |= {"name": nm, "name_normalized": normalize_entity_name(nm), "search_text": searchable(nm)}
+            props |= {"name": nm, "name_normalized": normalize_entity_name(nm)}
         batch.entity(f"lei:{lei}", props)
 
     for pred, succ in pairs:

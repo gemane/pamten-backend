@@ -26,7 +26,6 @@ import zipfile
 from typing import IO
 
 from app import addresses, legal_events
-from app.searchable import searchable
 from app.scraper.bulk_import import (
     _BatchWriter, _drop_secondary_indexes, _legal_form_type, _ProgressBar,
     _ProgressStream, _rebuild_indexes,
@@ -433,12 +432,10 @@ def _entity_props(rec: dict, source_id: str, credibility_score: int) -> tuple[st
     props: dict = {
         "name": name,
         "name_normalized": normalize_entity_name(name),
-        # The register number joins the search tokens (FULL_TEXT is whole-word),
-        # so a company is findable by the id printed on its own paperwork —
-        # and so do the register's OTHER names, which is what makes a company
-        # with a non-Latin legal name findable in Latin at all.
-        # A previous or trading name finds the company too.
-        "search_text": searchable(name, *other_names, *trading, *previous, reg_number),
+        # Every list of names below finds the company, and so does the register
+        # number printed on its own paperwork: the bulk writer makes the search
+        # text of them (`searchable.of_company`). The other names are what makes
+        # one with a non-Latin legal name findable in Latin at all.
         # The register's own other CURRENT names (alternative-language legal
         # names, transliterations). Separate properties, NOT aliases: the bulk
         # writer overwrites what it sets, and aliases belong to the

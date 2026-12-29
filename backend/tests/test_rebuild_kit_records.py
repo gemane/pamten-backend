@@ -9,6 +9,7 @@ import pathlib
 import pytest
 
 from app.db import schema
+from app.searchable import COMPANY_FIELDS, of_company
 
 KIT = pathlib.Path(__file__).resolve().parents[2] / ".claude" / "skills" / "rebuild" / "kit"
 
@@ -44,12 +45,16 @@ SOUND = {
 
 
 def _graph(change=(), more=()):
-    """The sound graph with fields of single records changed ({(type, row): fields}) and records added."""
+    """The sound graph with fields of single records changed ({(type, row): fields}) and records added.
+    Everybody is found by all they are called, unless a case says otherwise."""
     graph = {t: [dict(r) for r in rows] for t, rows in SOUND.items()}
     for (t, row), fields in dict(change).items():
         graph[t][row].update(fields)
     for t, row in more:
-        graph.setdefault(t, []).append(row)
+        graph.setdefault(t, []).append(dict(row))
+    for t in ("Entity", "Person", "VotingGroup"):
+        for r in graph[t]:
+            r.setdefault("search_text", of_company({**r, "name": r.get("name") or r.get("full_name")}))
     return graph
 
 
@@ -97,6 +102,15 @@ CASES = [
     ("person name wrongly decoded", {P0: {"full_name": "SÃ¸ren Example"}}, ()),
     ("company with its own name among the others", {E1: {"aliases": ["Example Corp"]}}, ()),
     ("person with its own name among the others", {P0: {"aliases": ["Jane Example"]}}, ()),
+    *((f"{word} not found by a name of its own", {at: {field: value, "search_text": found}}, ()) for word, at, field, value, found in (
+        ("company", E1, "aliases", ["Example Works"], "Example Corp"), ("company", E1, "former_names", ["Old Corp|2020-01-01"], "example corp"),
+        ("company", E1, "gleif_former_names", ["Pre|Corp|"], "Example Corp"), ("company", E1, "registration_number", "0815", "Example Corp"),
+        ("company", E1, "description", "a maker", "Example Corporation Corp"), ("company", E0, "name", "Example Holding SE", None),
+        ("person", P0, "aliases", ["J. Sample"], "Jane Example"), ("person", P0, "full_name", "Kim Example", "Jane Example"))),
+    ("group not found by a name of its own", {}, [
+        ("VotingGroup", {"@rid": "#6:0", "id": "33333333-3333-3333-3333-333333333333", "name": "Two parties", "search_text": "Two"}),
+        ("OWNS", {**HOLDING, "@rid": "#3:1", "@out": "#6:0"}),
+        ("Claim", {"kind": "owns", "from_id": "33333333-3333-3333-3333-333333333333", "to_id": ISSUER})]),
     ("LEI with wrong check digits", {E0: {"lei_id": "5493006MHB84DD0ZWV81"}}, ()),
     ("company ends before it begins", {E1: {"dissolved_on": "1999-01-01", "founded": None}, OWNS: ENDED, ROLE: ENDED}, ()),
     ("company ends before it begins", {E1: {"dissolved_on": "2000-02-01"}, OWNS: ENDED, ROLE: ENDED}, ()),
@@ -147,6 +161,8 @@ class TestTheRules:
         ({}, [("OWNS", {**HOLDING, "@rid": "#3:1", "source_id": "gleif"})]),
         ({}, [("MergedId", {"old_id": "sec:1", "new_id": "sec:2"}), ("MergedId", {"old_id": "sec:2", "new_id": OWNER})]),
         ({E0: {"country": "PR", "jurisdiction_code": "PR"}}, ()),
+        # the day a former name ended is no word of it; how it is written in the text does not matter
+        ({E1: {"aliases": ["EXAMPLE, Corp!"], "former_names": ["Corp|2020-01-01", "Example"], "search_text": "Example CORP"}}, ()),
     ])
     def test_what_is_no_contradiction_is_left_alone(self, change, more):
         assert contradictions.find(_graph(change, more), TODAY) == {}
@@ -175,6 +191,14 @@ class TestTheRules:
         unknown = {(kind, key) for kind, key in asked if not key.startswith("@")
                    and not any((k, key) in ledger for k in (nodes if kind in nodes else {kind}))}
         assert len(asked) > 60 and unknown == set()
+
+    def test_a_company_s_names_are_the_ones_the_app_searches(self):
+        assert contradictions.SEARCHED["Entity"] == COMPANY_FIELDS
+
+    def test_every_name_that_finds_nobody_is_said(self):
+        lost = {"aliases": ["Example Works", "Example"], "registration_number": "0815", "search_text": "Example Corp"}
+        assert contradictions.find(_graph({E1: lost}), TODAY) == {"company not found by a name of its own": [
+            ["Example Corp (sec:0000000002)", "aliases: Example Works; registration_number: 0815"]]}
 
     def test_a_case_is_named_by_name_and_id_and_a_random_id_is_left_out(self):
         group = {"@rid": "#6:0", "id": "33333333-3333-3333-3333-333333333333", "name": "Two parties"}

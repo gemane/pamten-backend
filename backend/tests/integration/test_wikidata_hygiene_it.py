@@ -151,7 +151,8 @@ def test_an_item_stating_several_leis_lands_on_the_parent_per_gleif(it_db):
     by_id = {r["id"]: dict(r) for r in it_db.run_sql(
         f"SELECT id, wikidata_id, aliases FROM Entity WHERE id IN ['lei:{bank}', 'lei:{plc}']")}
     assert by_id[f"lei:{plc}"]["wikidata_id"] == "Q_PARENT"
-    assert "Barclays PLC" in (by_id[f"lei:{plc}"].get("aliases") or [])
+    # the item's label with its other names; "Barclays PLC" is the node's own name in other letters (findings item 411)
+    assert by_id[f"lei:{plc}"]["aliases"] == ["Barclays", "Barclays Bank"]
     assert by_id[f"lei:{bank}"].get("wikidata_id") is None
 
 

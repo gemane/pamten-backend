@@ -17,7 +17,7 @@ from app.db.edge_filters import has_ended, not_ended
 from app import addresses
 from app.db.paging import iter_id_pages
 from app.merged_ids import record_merge_sql
-from app.searchable import asked_for, searchable
+from app.searchable import asked_for, of_company
 from app.scraper.edge_schema import OWNS_PROPS, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL
 from app.scraper.owns_merge import fold as _fold_edges
 
@@ -514,7 +514,7 @@ _MERGE_SKIP_PROPS = frozenset({
     "id",                # the survivor's identity — the whole point of choosing it
     "name",              # survivor won on name_credibility; its name stands
     "name_normalized",   # derived from name
-    "search_text",       # rebuilt below from the merged name + description + aliases
+    "search_text",       # rebuilt below from all the merged node is called
     "name_credibility",  # handled explicitly (max)
     "created_at",        # handled explicitly (the earlier of the two)
     "aliases", "countries", "hq_locations",   # lists — unioned, not replaced
@@ -588,15 +588,9 @@ def _merge_entity_props(keep: dict, dead: dict) -> dict:
     if born and born != keep.get("created_at"):
         out["created_at"] = born
 
-    # Keep the FULL_TEXT column consistent with the merged aliases, or the company
-    # stops being findable under a name it just absorbed. The registration number
-    # is a search token too (the GLEIF importer folds it in) — rebuild it here or
-    # the first merge silently makes the company unfindable by its register id.
-    name = keep.get("name") or ""
-    description = out.get("description", keep.get("description")) or ""
-    aliases = out.get("aliases", keep.get("aliases")) or []
-    reg_number = out.get("registration_number", keep.get("registration_number")) or ""
-    out["search_text"] = searchable(name, description, *aliases, reg_number)
+    # Keep the FULL_TEXT column consistent with the merged names, or the company
+    # stops being findable under one it just absorbed, or by its register id.
+    out["search_text"] = of_company({**keep, **out})
     return out
 
 

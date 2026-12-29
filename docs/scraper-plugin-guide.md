@@ -705,7 +705,7 @@ Only needed for rows loaded by other means, or before `search_text` existed:
 
 ```bash
 python manage.py init-schema        # ensures the FULL_TEXT index exists
-python manage.py backfill-search    # fills search_text for existing rows
+python manage.py backfill-search    # fills search_text for the rows without one
 ```
 
 > If `/search` ever comes back empty after a load, the FULL_TEXT index is stale —

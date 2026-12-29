@@ -512,7 +512,7 @@ class TestKeepBetterName:
 
     def _props(self, cred=92):
         return {"name": "ソニーグループ株式会社", "name_normalized": "ソニーグループ株式会社", "name_credibility": cred,
-                "search_text": "ソニーグループ株式会社 Sony Group Corporation 0104-01-045521", "is_nominee": False}
+                "other_names": ["Sony Group Corporation"], "registration_number": "0104-01-045521", "is_nominee": False}
 
     def _held(self, cred=98, name="Sony Group Corp"):
         return {self.SONY: {"name": name, "cred": cred, "aliases": ["Sony Corp"]}}
@@ -526,7 +526,7 @@ class TestKeepBetterName:
         assert props["name_normalized"] == normalize_entity_name("Sony Group Corp")
         assert props["aliases"] == ["Sony Corp", "ソニーグループ株式会社"]
         # both names, the old aliases and GLEIF's own tokens stay findable
-        for token in ("Sony Group Corp", "Sony Corp", "ソニーグループ株式会社", "0104-01-045521"):
+        for token in ("Sony Group Corp", "Sony Corp", "ソニーグループ株式会社", "Sony Group Corporation", "0104-01-045521"):
             assert token in props["search_text"]
 
     def test_a_name_of_the_same_credibility_is_replaced_as_a_scrape_would(self):
@@ -534,6 +534,7 @@ class TestKeepBetterName:
         props = self._props(cred=92)
         assert keep_better_name(self.SONY, props, self._held(cred=92)) is False
         assert props["name"] == "ソニーグループ株式会社" and "aliases" not in props
+        assert "Sony Corp" in props["search_text"]                 # an alias of the node's, not of the row's
 
     def test_an_unchecked_gleif_record_does_not_beat_a_name_gleif_itself_would(self):
         # ENTITY_SUPPLIED_ONLY scores 82: a held GLEIF-grade name (92) stays
@@ -549,6 +550,25 @@ class TestKeepBetterName:
         assert keep_better_name("lei:OTHER", props, self._held()) is False
         assert "aliases" not in props and props["name_credibility"] == 92
 
+    def test_what_other_sources_call_the_company_stays_findable(self):
+        """The night's update wrote GLEIF's own text on every record it changed, and
+        "Foxconn" found the company no more (findings item 411)."""
+        from app.scraper.bulk_import import keep_better_name
+        held = {"name": "ソニーグループ株式会社", "cred": 92, "aliases": ["Sony"], "description": "a conglomerate",
+                "former_names": ["Tokyo Tsushin Kogyo|1958-01-01"], "gleif_trading_names": ["old brand"]}
+        props = {**self._props(), "gleif_trading_names": []}
+        assert keep_better_name(self.SONY, props, {self.SONY: held}) is False
+        assert props["search_text"] == ("ソニーグループ株式会社 a conglomerate Sony Sony Group Corporation "
+                                        "Tokyo Tsushin Kogyo 0104-01-045521")
+        assert "aliases" not in props                              # nothing of it is GLEIF's to write
+
+    def test_the_aliases_a_row_brings_join_those_of_the_node(self):
+        # the Companies House company data's previous names replaced Wikidata's
+        from app.scraper.bulk_import import keep_better_name
+        props = {**self._props(cred=98), "aliases": ["Sony Kabushiki Kaisha"]}
+        assert keep_better_name(self.SONY, props, self._held()) is False
+        assert props["aliases"] == ["Sony Corp", "Sony Kabushiki Kaisha"]
+
     def test_the_aliases_the_row_brings_are_kept(self):
         # Companies House's company data brings the previous names as aliases
         from app.scraper.bulk_import import keep_better_name
@@ -559,7 +579,7 @@ class TestKeepBetterName:
     def test_a_row_that_states_no_credibility_never_replaces_a_name_that_has_one(self):
         # the GLEIF succession pass names both ends of a succession and states none
         from app.scraper.bulk_import import keep_better_name
-        props = {"lei_id": "529900R5WX9N2OI2N910", "name": "ソニーグループ株式会社", "search_text": "ソニーグループ株式会社"}
+        props = {"lei_id": "529900R5WX9N2OI2N910", "name": "ソニーグループ株式会社"}
         assert keep_better_name(self.SONY, props, self._held(cred=92)) is True
         assert (props["name"], props["name_credibility"]) == ("Sony Group Corp", 92)
 
@@ -579,7 +599,7 @@ class TestTheWriterKeepsBetterNames:
     def _flush(self, monkeypatch, rows, held):
         from app.scraper import bulk_import
         asked: list = []
-        monkeypatch.setattr(bulk_import, "_held_names", lambda ids, above: asked.append((ids, above)) or held)
+        monkeypatch.setattr(bulk_import, "_held_names", lambda ids: asked.append(ids) or held)
         flushes: list = []
         with patch("app.scraper.bulk_import.run_sqlscript",
                    side_effect=lambda script, params=None: flushes.append(params)):
@@ -591,11 +611,11 @@ class TestTheWriterKeepsBetterNames:
 
     @pytest.mark.usefixtures("fake_arcadedb")
     def test_a_flush_writes_the_held_name_and_counts_it(self, monkeypatch):
-        gleif = {"name": "ソニーグループ株式会社", "name_credibility": 92, "search_text": "ソニーグループ株式会社"}
+        gleif = {"name": "ソニーグループ株式会社", "name_credibility": 92}
         rows = [(self.SONY, gleif), ("lei:OTHER", {"name": "NEWS CORP", "name_credibility": 92}),
                 ("lei:BARE", {"lei_id": "BARE"})]
         b, asked, flushes = self._flush(monkeypatch, rows, self.HELD)
-        assert asked == [([self.SONY, "lei:OTHER"], 92)]          # only the rows that bring a name, one read
+        assert asked == [[self.SONY, "lei:OTHER"]]                # only the rows that bring a name, one read
         params = flushes[0]
         assert params["name__0"] == "Sony Group Corp" and params["name_credibility__0"] == 98
         assert params["aliases__0"] == ["Sony Corp", "ソニーグループ株式会社"]
@@ -609,7 +629,12 @@ class TestTheWriterKeepsBetterNames:
         assert asked == [] and b.names_kept == 0
 
     @pytest.mark.usefixtures("fake_arcadedb")
-    def test_the_floor_is_the_lowest_credibility_in_the_batch(self, monkeypatch):
-        rows = [("a", {"name": "A", "name_credibility": 97}), ("b", {"name": "B"})]
-        _, asked, _ = self._flush(monkeypatch, rows, {})
-        assert asked == [(["a", "b"], 0)]
+    def test_the_text_of_a_stored_company_is_made_of_its_whole_node(self, monkeypatch):
+        # the name is GLEIF's own, so nothing is kept — and "Foxconn" was gone the next morning (findings item 411)
+        row = {"name": "鸿海精密工业股份有限公司", "name_credibility": 92}
+        held = {self.SONY: {"name": "鸿海精密工业股份有限公司", "cred": 92, "aliases": ["Foxconn"]}}
+        new = {"name": "NEW AG", "registration_number": "HRB 12", "gleif_former_names": ["OLD AG|2020-05-01"]}
+        b, _, flushes = self._flush(monkeypatch, [(self.SONY, row), ("lei:NEW", new)], held)
+        assert flushes[0]["search_text__0"] == "鸿海精密工业股份有限公司 Foxconn" and b.names_kept == 0
+        assert flushes[0]["search_text__1"] == "NEW AG OLD AG HRB 12"      # one not stored yet: of what its row brings
+        assert "aliases__0" not in flushes[0] and row == {"name": "鸿海精密工业股份有限公司", "name_credibility": 92}

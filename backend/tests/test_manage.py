@@ -20,19 +20,32 @@ def _arm(monkeypatch):
     monkeypatch.setenv("ALLOW_DESTRUCTIVE_WIPE", "true")
 
 
-def test_backfill_search_updates_entity_and_person(monkeypatch):
-    calls: list[str] = []
-    monkeypatch.setattr("app.db.arcadedb.run_sql", lambda q, *a, **k: calls.append(q))
+def test_backfill_search_writes_what_the_writers_would(monkeypatch):
+    """Every name of the node, not only its own (findings item 411); page after page until one is not full."""
+    from app.searchable import of_company
+    companies = [{"rid": f"#1:{i}", "name": f"Company {i}", "other_names": [f"Other {i}"], "registration_number": str(i)} for i in range(3)]
+    people = [{"rid": "#2:0", "full_name": "Ada Example", "aliases": ["A. Example"]}, {"rid": "#2:1", "full_name": None}]
+    left, written = {"Entity": list(companies), "Person": list(people)}, {}
+
+    def read(query, *a, **k):
+        kind = "Entity" if "FROM Entity" in query else "Person"
+        assert "WHERE search_text IS NULL LIMIT 2" in query
+        return left[kind][:2]
+
+    def write(script, params):
+        for k, line in enumerate(script.split("\n")):
+            rid = line.split()[1]
+            assert line == f"UPDATE {rid} SET search_text = :t{k};"
+            written[rid] = params[f"t{k}"]
+        for kind in left:
+            left[kind] = [r for r in left[kind] if r["rid"] not in written]
+    monkeypatch.setattr("app.db.arcadedb.run_sql", read)
+    monkeypatch.setattr("app.db.arcadedb.run_sqlscript", write)
 
     import manage
-    manage.cmd_backfill_search(_args(batch=20000))
-
-    assert any("UPDATE Entity SET search_text" in c and "WHERE search_text IS NULL LIMIT 20000" in c
-               for c in calls)
-    assert any("UPDATE Person SET search_text" in c and "WHERE search_text IS NULL LIMIT 20000" in c
-               for c in calls)
-    # name is null-guarded so a null name can't leave search_text NULL and loop forever
-    assert any("ifnull(name, '')" in c for c in calls)
+    manage.cmd_backfill_search(_args(batch=2))
+    assert written == {**{c["rid"]: of_company(c) for c in companies}, "#2:0": "Ada Example A. Example", "#2:1": ""}
+    assert "Other 2" in written["#1:2"] and written["#1:2"].endswith("2")
 
 
 def _stub_wipe(monkeypatch):

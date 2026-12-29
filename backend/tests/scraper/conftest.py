@@ -8,4 +8,4 @@ def no_held_names(monkeypatch):
     more credible source gave (`bulk_import._held_names`, findings item 165) —
     a database read. None here; a test of the rule patches it itself."""
     from app.scraper import bulk_import
-    monkeypatch.setattr(bulk_import, "_held_names", lambda ids, above: {})
+    monkeypatch.setattr(bulk_import, "_held_names", lambda ids: {})

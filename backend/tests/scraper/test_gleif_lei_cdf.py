@@ -8,6 +8,7 @@ from app.scraper.gleif_lei_cdf import (
     _country, _entity_props, _incorporated_on, _validated_credibility, _validation_sources,
     import_lei_cdf_entities,
 )
+from app.searchable import of_company
 
 
 def _w(v):
@@ -57,7 +58,7 @@ class TestOtherNames:
             {"@type": "ALTERNATIVE_LANGUAGE_LEGAL_NAME", "@xml:lang": "en",
              "$": "SAMSUNG ELECTRONICS CO., LTD"}]}})
         assert props["other_names"] == ["SAMSUNG ELECTRONICS CO., LTD"]
-        assert "SAMSUNG ELECTRONICS CO., LTD" in props["search_text"]
+        assert "SAMSUNG ELECTRONICS CO., LTD" in of_company(props)
 
     def test_a_single_entry_arrives_as_a_dict_not_a_list(self):
         # The JSON shape: one entry is a bare dict, several are a list.
@@ -84,7 +85,7 @@ class TestOtherNames:
         props = self._props({})
         # written empty, so a re-import clears what a record no longer states
         assert props["other_names"] == props["gleif_trading_names"] == props["gleif_former_names"] == []
-        assert props["search_text"] == "삼성전자(주)"
+        assert of_company(props) == "삼성전자(주)"
 
 
 class TestNamesByType:
@@ -116,7 +117,7 @@ class TestNamesByType:
         assert props["gleif_trading_names"] == ["Brand"]
         assert props["gleif_former_names"] == ["Old Co|"]
         for n in ("Old Co", "Brand", "Alt Co"):
-            assert n in props["search_text"]                  # every name still finds it
+            assert n in of_company(props)                     # every name still finds it
 
     def test_blackrock_the_only_previous_name_ends_the_day_before_the_change(self):
         # 529900VBK42Y5HHRMD23: "BLACKROCK FUNDING, INC.", a name change effective 2024-10-01
@@ -733,10 +734,10 @@ class TestRegisterId:
         # company findable by the id printed on its own paperwork.
         _, props = _entity_props(_rec("R5", "Searchable Co", reg=("RA000585", "07524813")),
                                  "gleif", 92)
-        assert "07524813" in props["search_text"]
-        assert props["search_text"].startswith("Searchable Co")
+        assert "07524813" in of_company(props)
+        assert of_company(props).startswith("Searchable Co")
         _, plain = _entity_props(_rec("R6", "Plain Co"), "gleif", 92)
-        assert plain["search_text"] == "Plain Co"
+        assert of_company(plain) == "Plain Co"
 
 
 def test_the_lei_registration_day_is_kept():

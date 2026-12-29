@@ -239,8 +239,9 @@ class TestStampRegistration:
     def _stamp(fake_db, jurisdiction, number):
         from app.scraper.runner_oc import _stamp_registration
         _stamp_registration("e1", jurisdiction, number)
-        assert len(fake_db.calls) == 1
-        cypher, params = fake_db.calls[0]
+        assert len(fake_db.calls) == 2
+        cypher, params = fake_db.calls[1]
+        assert params["search_text"] == number                     # the number finds the company (findings item 411)
         # fill-if-missing on EVERY field: this scraper resolves by name, so the
         # node may already carry a register's own statement of the same fact
         for field in ("registration_number", "companies_house_id", "register_id"):

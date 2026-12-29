@@ -287,13 +287,17 @@ def test_a_whole_name_s_legal_form_must_be_one_the_node_bears():
     nrg = {"id": "n", "name": "Nederlandse Reassurantie Groep B.V.", "name_normalized": "nederlandse reassurantie groep",
            "gleif_former_names": ["Nederlandse Reassurantie Groep N.V.|2025-12-29"]}
     assert _resolve("Nederlandse Reassurantie Groep N.V.", [nrg])["id"] == "n"
-    # a name of the node without any form agrees with every form
-    assert _resolve("Tesla, Inc.", [{**tesla_llc, "aliases": ["Tesla"]}])["id"] == "tl"
+    # its own name without any form agrees with every form …
+    assert _resolve("Tesla, Inc.", [{"id": "t", "name": "TESLA", "name_normalized": "tesla", "aliases": ["Tesla SE"]}])["id"] == "t"
+    # … a brand among its aliases, or Wikidata's label, states none and says nothing (findings item 411)
+    assert _resolve("Tesla, Inc.", [{**tesla_llc, "aliases": ["Tesla"]}]) is None
+    assert _resolve("Tesla, Inc.", [{**tesla_llc, "gleif_trading_names": ["Tesla"]}]) is None
 
 
 def test_a_group_whose_form_is_not_the_query_s_does_not_jump_its_namesake():
     # "Domino's Pizza LLC" opened DOMINOS PIZZA INC, its owner, before
     inc = {"id": "inc", "name": "DOMINOS PIZZA INC", "name_normalized": "dominos pizza"}
     llc = {"id": "llc", "name": "Domino's Pizza LLC", "name_normalized": "dominos pizza"}
-    assert _resolve_owned("Domino's Pizza LLC", [llc, inc], {"llc": {"inc"}})["id"] == "llc"
-    assert _resolve_owned("Domino's Pizza", [llc, inc], {"llc": {"inc"}})["id"] == "inc"
+    for owner in (inc, {**inc, "aliases": ["Domino's Pizza"]}):              # with its Wikidata label, too
+        assert _resolve_owned("Domino's Pizza LLC", [llc, owner], {"llc": {"inc"}})["id"] == "llc"
+        assert _resolve_owned("Domino's Pizza", [llc, owner], {"llc": {"inc"}})["id"] == "inc"

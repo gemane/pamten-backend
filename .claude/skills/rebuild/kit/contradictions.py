@@ -16,6 +16,10 @@ import re
 
 COMPANY_IDS = ("lei_id", "sec_cik", "companies_house_id", "register_id", "wikidata_id")
 PERSON_IDS = ("sec_cik", "wikidata_id")
+#: what a record is found by: the search reads `search_text`, which holds every word of these
+SEARCHED = {"Entity": ("name", "description", "aliases", "other_names", "gleif_trading_names", "former_names",
+                       "gleif_former_names", "registration_number"),
+            "Person": ("full_name", "aliases"), "VotingGroup": ("name",)}
 _COMPANY_WORD = re.compile(r"\b(LLC|LP|L\.P\.|Inc|Corp|Ltd|Fund|Trust|Partners|Capital|Holdings|Foundation"
                            r"|Company|GmbH|S\.A\.)\b", re.I)
 
@@ -155,6 +159,26 @@ def _names(g: _Graph):
                 yield f"{word} with its own name among the others", who, ""
 
 
+def _words(text) -> set:
+    return set(re.findall(r"\w+", str(text or "").lower()))
+
+
+def _searched(g: _Graph):
+    """Names nobody finds the record by (findings items 411 and 428): 382 companies and 18 people on
+    2026-12-28, each written last by somebody who knew only a part of what it is called."""
+    for kind, word in (("Entity", "company"), ("Person", "person"), ("VotingGroup", "group")):
+        for r in g.rows(kind):
+            held, lost = _words(r.get("search_text")), []
+            for field in SEARCHED[kind]:
+                for value in r[field] if isinstance(r.get(field), list) else [r.get(field)]:
+                    if field.endswith("former_names"):
+                        value = str(value or "").rpartition("|")[0] or value      # "NAME|day it ended"
+                    if _words(value) - held:
+                        lost.append(f"{field}: {value}")
+            if lost:
+                yield f"{word} not found by a name of its own", _say(r), "; ".join(lost)
+
+
 def _lei_is_sound(lei: str) -> bool:
     """The two check digits of an LEI (ISO 7064, mod 97-10)."""
     return (bool(re.fullmatch(r"[A-Z0-9]{18}\d\d", lei))
@@ -235,7 +259,7 @@ def find(records: dict, today: str) -> dict:
     """{rule: [[who, what], ...]} for the records of `records.read`, read on the day `today`; a rule
     without a case is left out."""
     g, found = _Graph(records, today), collections.defaultdict(list)
-    for part in (_holdings, _seats, _ids, _names, _companies, _persons, _references, _loose):
+    for part in (_holdings, _seats, _ids, _names, _searched, _companies, _persons, _references, _loose):
         for rule, who, what in part(g):
             found[rule].append([who, what])
     return {rule: sorted(rows) for rule, rows in sorted(found.items())}

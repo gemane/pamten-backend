@@ -12,6 +12,7 @@ from app.config import settings
 from app.database import db
 from app.scraper import country_match, edge_schema, graph_writer, mapper, sources
 from app.scraper.geocode import geocode_address
+from app.searchable import COMPANY_COLUMNS, of_company
 
 log = logging.getLogger(__name__)
 
@@ -62,12 +63,15 @@ def _stamp_registration(entity_id: str, jurisdiction_code: str | None,
         region = jurisdiction_code.split("_", 1)[1] if "_" in jurisdiction_code else ""
         register_id = make_register_id(register_for_place(iso2, region), number)
     with db.get_session() as session:
+        held = session.run(f"MATCH (e:Entity {{id: $id}}) RETURN {COMPANY_COLUMNS}", id=entity_id).single() or {}
         session.run(
             "MATCH (e:Entity {id: $id}) "
             "SET e.registration_number = COALESCE(e.registration_number, $number), "
             "    e.companies_house_id = COALESCE(e.companies_house_id, $ch), "
-            "    e.register_id = COALESCE(e.register_id, $rid)",
-            id=entity_id, number=number, ch=ch_id, rid=register_id)
+            "    e.register_id = COALESCE(e.register_id, $rid), "
+            "    e.search_text = $search_text",      # the number finds the company, as GLEIF's does
+            id=entity_id, number=number, ch=ch_id, rid=register_id,
+            search_text=of_company(held, registration_number=held.get("registration_number") or number))
 
 
 def _geocode_registered_and_attach(entity_id: str, address: dict) -> None:

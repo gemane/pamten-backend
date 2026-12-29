@@ -7,7 +7,7 @@ a file to point at.
 - [Keep the source's spelling](#keep-the-sources-spelling) — 3
 - [Persons](#persons) — 7
 - [Legal forms and decorations](#legal-forms-and-decorations) — 9
-- [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 9
+- [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 10
 - [Matching by name](#matching-by-name) — 18
 
 ## Keep the source's spelling
@@ -267,6 +267,17 @@ a file to point at.
       alias (`name_search._rank`); an alias still finds the node when no node bears
       the name. When a knowledge base conflates two legal entities, name BOTH in the
       scrape list, each by the name its register uses.
+
+- [ ] **A record that gains a name changes what that name means — ask again for every name.**
+      When companies kept Wikidata's label beside the register's name (findings item 411), 141
+      names that had found nobody found their company, and "Foxconn" the Taiwanese parent
+      instead of its Czech subsidiary. It also sent "Domino's Pizza LLC" to DOMINOS PIZZA INC,
+      since a label without a legal form counted as agreeing with every form, and "The Bank of
+      New York Mellon" to the bank's parent, whose label it is. Two rules came of it: a name
+      that states no legal form says nothing about one unless it is the record's own
+      (`name_search._form_disagrees`), and all else tied, who bears the name goes before who
+      is also called it (`_rank`). Before such a change is merged, resolve every name the
+      graph holds with the old data and the new, and read each answer that differs.
 
 - [ ] **A name has a time span — compare against the names in force on the day.**
       Store a register's former names with the day each ended (`app.former_names`) and
