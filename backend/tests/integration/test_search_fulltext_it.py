@@ -49,6 +49,17 @@ def test_no_match_returns_empty(it_db):
     assert search("zzqxjknomatch", country=None) == []
 
 
+def test_a_percent_sign_is_one_character_and_not_any_text(it_db):
+    """The way of a search the FULL_TEXT index knows nothing about: neither company has a
+    `search_text`, as after a load that was broken off."""
+    from app.routers.search import search
+    for eid, name in (("e-sign", "Growth 100% Example"), ("e-text", "Growth 100 Years of Example")):
+        it_db.run_sql("INSERT INTO Entity SET id = :id, name = :nm, country = 'AT'", {"id": eid, "nm": name})
+    for country in (None, "AT"):
+        assert {r["node"]["id"] for r in search("growth 100", country=country)} == {"e-sign", "e-text"}
+        assert {r["node"]["id"] for r in search("100% example", country=country)} == {"e-sign"}
+
+
 def test_country_filter(it_db):
     from app.routers.search import search
     _seed(it_db)

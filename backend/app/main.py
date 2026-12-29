@@ -8,6 +8,7 @@ from threading import Lock
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from app import analytics, source_calls
+from app.body_limit import BodyLimit
 from app.version import APP_VERSION
 from app.config import settings
 from app.db.arcadedb import close_client
@@ -109,6 +110,9 @@ app = FastAPI(
     debug=settings.DEBUG,
     lifespan=lifespan,
 )
+
+# first: the middleware added last is the outermost, and this one must be the innermost
+app.add_middleware(BodyLimit)
 
 # CORS – explicit allow-list via CORS_ORIGINS env var (comma-separated).
 # allow_origins=["*"] with allow_credentials=True is rejected by browsers anyway,

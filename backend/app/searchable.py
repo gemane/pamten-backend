@@ -33,6 +33,10 @@ _WRITTEN_OUT = str.maketrans({"ä": "ae", "Ä": "Ae", "ö": "oe", "Ö": "Oe", "�
                               "å": "aa", "Å": "Aa"})
 _WORD = re.compile(r"\w+")
 
+#: The longest text that is looked for. Of 11 million names in EDGAR's list, GLEIF's file and
+#: the UK register the longest has 429 characters: a longer one finds nothing and only takes time.
+LONGEST_QUERY = 500
+
 
 def fold(text: str | None) -> str:
     """The text in small letters with every accent dropped: "Döpfner" → "dopfner"."""
