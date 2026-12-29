@@ -106,6 +106,14 @@ a file to point at.
 
 ## Tables and layout
 
+- [ ] **Old code against new shows what a change does, not what both miss.** The replays below
+      had run for five weeks when a second, independent reader (a model) read 100 of the same
+      tables: 48 of 432 holders were wrong or missing in ours, and 22 of them for one cause no
+      replay could show, a footnote's letter or sign left on the name (findings items 387 and
+      425). Before a reader counts as good, have a sample read by somebody who does not know
+      its answers, and list its answers that match nothing: a name found nowhere is more often
+      misread than unknown.
+
 - [ ] **A header cell says what a column is only together with the cells around it — and a
       table can say it per row.** The ownership-table reader lent a percent column the
       class of the column to its left when its own header named none (right for "Class A

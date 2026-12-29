@@ -11,7 +11,6 @@ one company (`read_table_and_close`) or for every company with open SEC holdings
 * puts the votes the table states (`write_table_voting_power`) and the shares its
   footnotes count twice (`mark_counted_in`) on the holders' edges."""
 import logging
-import re
 from datetime import datetime, timezone
 
 from app import same_person
@@ -21,6 +20,7 @@ from app.db.anchors import edges_sql, label_or_entity
 from app.scraper import sec_writer
 from app.scraper.edge_schema import STALE_CLEAR_SQL
 from app.scraper.mapper import normalize_entity_name
+from app.scraper.names import without_affiliates
 from app.scraper.proxy_statement import TABLE_HOLDER_MIN_PCT
 
 log = logging.getLogger(__name__)
@@ -877,26 +877,9 @@ def _same_holder(a: str | None, b: str | None) -> bool:
     "BUFFETT WARREN E"; "The Vanguard Group" ~ "VANGUARD GROUP INC"). Not one
     shared word, as `named_in_table`: "Vanguard Capital Management" is another
     filer than The Vanguard Group, whose exit it follows."""
-    ka = sorted(w for w in normalize_entity_name(_without_affiliates(a)).split() if w != "the")
-    kb = sorted(w for w in normalize_entity_name(_without_affiliates(b)).split() if w != "the")
+    ka = sorted(w for w in normalize_entity_name(without_affiliates(a)).split() if w != "the")
+    kb = sorted(w for w in normalize_entity_name(without_affiliates(b)).split() if w != "the")
     return bool(ka) and ka == kb
-
-
-#: The tail a proxy table puts after a holder that reports with its group:
-#: "BlackRock, Inc. and affiliates", "The Vanguard Group, Inc. and its
-#: affiliates", "FMR LLC together with its subsidiaries" (findings item 203).
-_AFFILIATES_TAIL = re.compile(
-    r"[,;]?\s*\(?\s*(?:and|&|together\s+with|with)\s+(?:its|their|certain\s+of\s+its|certain)?\s*"
-    r"(?:affiliates|affiliated\s+(?:entities|funds|companies|persons)|subsidiaries|related\s+(?:entities|parties))"
-    r"\s*\)?\s*$", re.IGNORECASE)
-
-
-def _without_affiliates(name: str | None) -> str:
-    """A holder's name without the "and affiliates" tail a proxy table adds:
-    the holding a 13D/G reports is the filer's with its subsidiaries already,
-    so "BlackRock, Inc. and affiliates" is BlackRock, Inc.'s row — Workday's
-    2026 proxy (9 % of Class A, 3 % of the votes) beside BlackRock's 13G/A."""
-    return _AFFILIATES_TAIL.sub("", name or "").strip()
 
 
 def _statements_since(cik: str, day: str, submissions: dict | None) -> list[dict]:

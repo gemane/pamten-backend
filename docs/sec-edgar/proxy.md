@@ -20,6 +20,7 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — voting power,
     - [A percent that is no stake](#a-percent-that-is-no-stake)
     - [Where the header does not say it, the cells do](#where-the-header-does-not-say-it-the-cells-do)
     - [The row's name ends where its address begins](#the-rows-name-ends-where-its-address-begins)
+    - [A footnote's mark is no part of the name](#a-footnotes-mark-is-no-part-of-the-name)
     - [What goes on the edge](#what-goes-on-the-edge)
   - [Which rows are written](#which-rows-are-written)
   - [Which rows are not written](#which-rows-are-not-written)
@@ -467,6 +468,45 @@ Why: "717 5 th Avenue", the ordinal's "th" set apart by a superscript, was cut a
 th" and left "Slate Path Capital LP 717". A name with such a tail matched no statement
 filer and no EDGAR registrant, so the row was not written at all: 11 of the 723 tables
 read on dev (2026-11-28) had one.
+
+A number can be the name's own (`_before_street`, findings item 387): "Fund 1
+Investments, LLC", "MA 1994 B Shares, L.P.", "New Enterprise Associates 13, L.P.". It
+stays where a legal form follows it within three words, none of them a street's, and what
+stands before it is neither a company with a legal form already nor a person ("Warren E.
+Buffett 2 Berkshire Hathaway Inc." is a footnote's number and the next holder).
+
+#### A footnote's mark is no part of the name
+
+Findings items 387 and 425. `holder_names` cuts a name cell at its marks (`_MARK`):
+
+| Mark | Example |
+|---|---|
+| one small letter in brackets | "Harris Associates L.P. (e)" |
+| a number, also set apart by its tags, in round or square brackets | "Bares Capital Management, Inc. (1 3 )", "H&F Investors[1]" |
+| a sign, bare or in brackets | "Prudential Financial Inc. (*)", "Dyal Capital SLP LP†", "Jack Markell^" |
+| "as defined …" in brackets | "GAMCO Investors, Inc. (as defined below)" |
+
+What stays is the name's: capitals in brackets ("General Atlantic (CH), L.P.", "INR (II)
+Investments, LLC"), "UMH 401(k) Plan", a sign inside a word ("E*TRADE"), a plus with words
+behind it ("Canal+ SA").
+
+- **What stands behind a mark is another holder or an address.** It is taken as a second
+  name only with a legal form: "First Trust Portfolios L.P. (a) First Trust Advisors L.P.
+  (a) The Charger Corporation (a) 120 East Liberty Drive" gives three names, "Orbis
+  Investments (5) Orbis House, 25 Front Street" one.
+- The legal form behind a mark belongs to the name before it ("The Vanguard Group (1),
+  Inc.").
+- "and affiliates" goes from these names as from both sides of a comparison
+  (`names.without_affiliates`, `13dg.md`).
+- **The row's own `name` keeps the mark.** The answers of the footnote reader in the bucket
+  call a row by it; only `names`, what a holder is looked up by, are cut.
+
+Why: until 2026-12-29 only plain numbers in brackets were cut, and a name with a letter or a
+sign was found nowhere. Most of those holders have a 13D/G of their own and were in the graph
+through it. Nine were missing, among them Harris Associates with 7.78 % of Ally and the
+Larson family's trust with 10.7 % of Rockwell Medical, and three holders of News Corp did not
+carry the votes its table states. It came out when a model read 100 of these tables beside
+the reader. Of 14,733 name cells in 915 proxies, 281 gave other names after the change.
 
 #### What goes on the edge
 
