@@ -76,14 +76,18 @@ a file to point at.
 
 - [ ] **A source that never states an ending still needs one.** Insiders file nothing when
       they leave, so a roles list only grows. Close seats only from an explicit statement
-      (a "Former …" Form 4, an 8-K Item 5.02 naming a person we already list) — never from
-      silence, and never by minting the person the statement names.
+      (a "Former …" Form 4, its box "no longer subject to Section 16", an 8-K Item 5.02
+      naming a person we already list) — never from silence, and never by minting the person
+      the statement names.
 
 - [ ] **A stated ending is history, also on a database built after it.** A writer that only
       closes what it already holds makes the graph depend on WHEN it was built: Verra Mobility's
       CFO filed "Former Chief Financial Officer" the day before a rebuild — the old database kept
       him with a closed seat, the new one never showed him. Where the source states the seat and
       its end (the person's own Form 3/4), write the seat closed (findings item 74, 2026-11-07).
+      **And read it twice**: a statement of an end is filed after that end, so a seat without a
+      known start, dated by the filing, touched no stored seat and was written once more at every
+      scrape. What it states is the time before the end (findings item 472).
 
 - [ ] **When statements stop, look for the end where the thing stated about ended.** A
       holder's silence proves nothing — after a takeover nobody files again because the

@@ -658,12 +658,11 @@ def _same_seat(session, person_id: str, entity_id: str, role: str,
     (`roles.periods_overlap`) — a seat still held first, one whose end is only
     announced among them, then the spell it touches. None when the assertion
     is a new spell (or the first). An assertion without a start cannot found a
-    spell: it is about the seat held, and its end (if any) is the caller's to
-    apply only to a seat that began by then."""
+    spell: it is about the seat held, one that began by the end it states (if
+    any), and that end is the caller's to apply."""
     matches = _matching_role(session, person_id, entity_id, role)
     matches.sort(key=lambda m: (has_ended(m["until"]), m["since"] or ""))
-    return next((m for m in matches
-                 if since is None or periods_overlap(m["since"], m["until"], since, until)), None)
+    return next((m for m in matches if periods_overlap(m["since"], m["until"], since, until)), None)
 
 
 def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,

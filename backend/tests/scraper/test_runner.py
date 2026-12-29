@@ -321,6 +321,29 @@ class TestRunScrapeSecEdgar:
             run_scrape_sec_edgar("Tesla")
         assert minted == [] and roles[0][0][0] == "p-jane" and roles[0][1]["until"] == "2026-03-31"
 
+    def test_who_ticks_the_box_is_written_as_gone_and_what_they_held_is_kept(self):
+        # findings item 472: no `former` — the form is an insider's like any other,
+        # with "no longer subject to Section 16" ticked and so with an end
+        data = {**self.SEC_DATA,
+                "executives": [{"name": "Jane Doe", "role": "Director", "former": False, "left": True, "person_cik": "0002",
+                                "until": "2026-03-31", "document_type": "4", "shares_owned": 500.0}]}
+        closed, roles, owned = [], [], []
+        with patch("app.scraper.sources.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
+             patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
+             patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
+             patch("app.scraper.runner_sec._find_person", return_value="p-jane"), \
+             patch("app.scraper.sec_writer.stated_by_13dg", return_value=False), \
+             patch("app.scraper.sec_writer._upsert_role_sec", side_effect=lambda *a, **kw: roles.append((a, kw))), \
+             patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owned.append(kw)), \
+             patch("app.scraper.sec_writer._close_role_sec",
+                   side_effect=lambda *a, **kw: closed.append((a[0], a[2], kw.get("role"), kw["filing_type"])) or 0):
+            result = run_scrape_sec_edgar("Tesla")
+        assert closed == [("p-jane", "2026-03-31", "Director", "Form 4"), ("p-jane", "2026-03-31", None, "Form 4")]
+        assert [(a[0], kw["until"]) for a, kw in roles] == [("p-jane", "2026-03-31")]
+        assert [o["shares"] for o in owned if o["owner_id"] == "p-jane"] == [500.0]
+        assert [r["role"] for r in result["scraped"] if r["name"] == "Jane Doe"] == ["former Director", "insider owner"]
+
     def test_a_former_filing_without_a_date_writes_nothing(self):
         data = {**self.SEC_DATA,
                 "executives": [{"name": "Jane Doe", "role": "CFO", "former": True, "until": None}]}

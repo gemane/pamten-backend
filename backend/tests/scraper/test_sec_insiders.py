@@ -3,6 +3,7 @@ window, an insider's holding, departures from 8-K Item 5.02.
 
 Part of test_sec_edgar.py until 2026-11-25, when sec_edgar.py was split into modules."""
 import pytest
+import re
 import textwrap
 from pathlib import Path
 from unittest.mock import patch
@@ -539,16 +540,19 @@ class TestRoleDatesFromForm3:
     """
 
     def _xml(self, name, *, form="4", period="2026-04-27", officer="1", director="0",
-             title="", other="", cik="0001234"):
+             title="", other="", cik="0001234", left=None, trades=()):
         other_xml = (f"<isOther>1</isOther><otherText>{other}</otherText>" if other else "")
         return (f'<?xml version="1.0"?><ownershipDocument><documentType>{form}</documentType>'
                 f'<periodOfReport>{period}</periodOfReport>'
+                + (f'<notSubjectToSection16>{left}</notSubjectToSection16>' if left is not None else "") +
                 f'<issuer><issuerCik>0000320193</issuerCik></issuer>'
                 f'<reportingOwner><reportingOwnerId><rptOwnerCik>{cik}</rptOwnerCik>'
                 f'<rptOwnerName>{name}</rptOwnerName></reportingOwnerId>'
                 f'<reportingOwnerRelationship><isDirector>{director}</isDirector>'
                 f'<isOfficer>{officer}</isOfficer><officerTitle>{title}</officerTitle>'
-                f'{other_xml}</reportingOwnerRelationship></reportingOwner></ownershipDocument>')
+                f'{other_xml}</reportingOwnerRelationship></reportingOwner>'
+                + "".join(f"<nonDerivativeTransaction><transactionDate><value>{day}</value></transactionDate>"
+                          "</nonDerivativeTransaction>" for day in trades) + "</ownershipDocument>")
 
     def test_flags_written_as_true_are_read(self):
         # Apple's 2026 Form 3 for its new CEO: <isDirector>true</isDirector>.
@@ -651,6 +655,7 @@ class TestRoleDatesFromForm3:
             "accessionNumber": [f"0000000001-26-{i:06d}" for i in range(n)],
             "primaryDocument": [f"d{i}.xml" for i in range(n)],
             "filingDate": dates or [f"2026-0{9 - i}-01" for i in range(n)],
+            "reportDate": [re.search(r"<periodOfReport>(.*?)<", d).group(1) for d in docs],
         }}}
         served = {f"d{i}.xml": d for i, d in enumerate(docs)}
 
@@ -803,6 +808,71 @@ class TestRoleDatesFromForm3:
         execs = self._run(forms, docs)
         assert len(execs) == cap
         assert execs[0]["since"] == "2020-01-15", "the cap stops new insiders, not their Form 3s"
+
+
+class TestTheBoxNoLongerSubjectToSection16:
+    """Form 4's box "no longer subject to Section 16" (findings item 472): Reid
+    Hoffman ticked it for the day Microsoft's annual meeting elected its board
+    without him, and stood as a sitting director."""
+
+    _xml = TestRoleDatesFromForm3._xml
+    _run = TestRoleDatesFromForm3._run
+
+    @pytest.mark.parametrize("box, left", [("1", True), ("true", True), ("0", False), ("false", False), (None, False)])
+    def test_the_box_is_read(self, box, left):
+        out = _parse_form34_xml(self._xml("Hoffman Reid", officer="0", director="1", left=box))
+        assert out["left"] is left and out["former"] is False and out["role"] == "Director"
+
+    def test_a_director_who_ticks_it_has_left_the_board_that_day(self):
+        execs = self._run(["4", "3"], [
+            self._xml("Hoffman Reid", officer="0", director="1", period="2026-12-10", left="1"),
+            self._xml("Hoffman Reid", form="3", officer="0", director="1", period="2017-03-14")])
+        assert [(e["role"], e["since"], e["until"]) for e in execs] == [("Director", "2017-03-14", "2026-12-10")]
+
+    @pytest.mark.parametrize("others_day, until", [("2026-05-02", "2026-04-01"), ("2026-05-01", None), ("2026-04-01", None)])
+    def test_an_officer_has_left_a_company_whose_insiders_report_on(self, others_day, until):
+        # Alphabet's chief accounting officer resigned; LinkedIn's whole management
+        # ticked the box as Microsoft had bought it, and its chief executive stayed
+        # until 2020. 30 days: the late papers of the day the company was sold
+        execs = self._run(["4", "4"], [
+            self._xml("Pichai Sundar", title="Chief Executive Officer", period=others_day, cik="0000001"),
+            self._xml("Oftheirs Officer", title="VP, Chief Accounting Officer", period="2026-04-01", left="1", cik="0000002")])
+        assert [e["until"] for e in execs] == [None, until]
+
+    @pytest.mark.parametrize("trades, until", [
+        (("2016-08-17", "2016-12-08", "2016-10-01"), "2016-12-08"),
+        (("2016-08-17", "2061-12-08"), "2016-08-17"),            # mistyped: after the form was filed
+        ((), "2016-08-17"),
+    ])
+    def test_the_last_trade_reported_is_the_day(self, trades, until):
+        # Reid Hoffman's last form about LinkedIn: a late trade of August, and
+        # the shares Microsoft paid out in December
+        execs = self._run(["4"], [self._xml("Hoffman Reid", officer="0", director="1", period="2016-08-17", left="1",
+                                            trades=trades)], ["2016-12-09"])
+        assert execs[0]["until"] == until
+
+    def test_only_insiders_show_that_a_company_goes_on(self):
+        # LinkedIn's annual report came after the sale; nobody was an insider of it any more
+        execs = self._run(["10-K", "4"], [
+            self._xml("Annual Report", period="2016-12-31"),
+            self._xml("Weiner Jeff", title="Chief Executive Officer", period="2016-11-30", left="1")],
+            ["2017-02-10", "2016-12-02"])
+        assert [(e["role"], e["until"]) for e in execs] == [("CEO", None)]
+
+    def test_a_former_director_s_form_keeps_its_own_day(self):
+        execs = self._run(["4"], [self._xml("Doe Jane", officer="0", director="0", other="Former Director",
+                                            period="2026-03-31", left="1", trades=("2026-04-15",))], ["2026-05-01"])
+        assert execs[0]["former"] is True and execs[0]["until"] == "2026-03-31"
+
+    def test_the_newest_form_decides(self):
+        # ticked by mistake: Shenandoah's chief financial officer, 2026-02-19, and not on the next
+        execs = self._run(["4", "4"], [
+            self._xml("Volk James", title="CFO", period="2026-07-31", left="0"),
+            self._xml("Volk James", title="CFO", period="2026-02-19", left="1")])
+        assert [(e["role"], e["until"]) for e in execs] == [("CFO", None)]
+
+    def test_a_form_without_a_day_ends_nothing(self):
+        assert self._run(["4"], [self._xml("Hoffman Reid", officer="0", director="1", period="", left="1")])[0]["until"] is None
 
 
 class TestTheInsiderWindow:

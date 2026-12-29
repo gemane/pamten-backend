@@ -257,6 +257,14 @@ a file to point at.
 
 ## Fields, codes and captions
 
+- [ ] **Read every box of a form before you take its word for today.** A Form 4 says
+      "Director" of whoever was one on the day of the trade, and a box at the top says that
+      the person is no insider any more. Nobody read the box, and forty people stood as
+      sitting directors and officers who had left. List the form's fields from its schema,
+      not from the filings that looked interesting, and say for each what is done with it.
+      Then ask what else makes a filer tick it: at a takeover the whole management does, and
+      goes on working (findings item 472).
+
 - [ ] **When a guard is keyed on HOW a value was read, check the other ways of reading
       it.** The 13F path refused a foreign issuer's share count only when it came from
       the 20-F cover (`underlying`); the same count served by the XBRL concept API passed

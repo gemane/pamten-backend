@@ -465,17 +465,18 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
                 scraped.append({"type": "owns", "name": name, "role": "insider owner"})
             continue
 
-        if exec_rec.get("former"):
-            # The insider's newest filing says "Former …": close the seat. When
-            # there is none to close — a database built after the departure —
+        if exec_rec.get("former") and not exec_rec.get("until"):
+            continue
+        if exec_rec.get("until"):
+            # The insider's newest filing says "Former …", or ticks the box "no
+            # longer subject to Section 16" (`left`, findings item 472): close the
+            # seat. When there is none to close — a database built after the departure —
             # write it closed: the person's own filing states the seat and its
             # end, their Form 3 its start (findings item 74, the user's option
             # (a) of 2026-11-07). Before, the rule was "never mint someone to
             # close", and Verra Mobility's CFO Craig Conti, whose "Former Chief
             # Financial Officer" Form 4 came a day before the rebuild, was in
             # the old database with a closed seat and absent from the new one.
-            if not exec_rec.get("until"):
-                continue
             person_id = _find_person(name, target_id, source_id, sec_cik=exec_rec.get("person_cik"))
             closed = sec_writer._close_role_sec(person_id, target_id, exec_rec["until"], role=role,
                                      source_id=source_id,
@@ -497,21 +498,29 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             scraped.append({"type": "person", "name": name, "role": f"former {role}"})
             log.info("SEC EDGAR: %s HAS_ROLE %r → %r (%s, until %s)", "closed" if closed else "wrote closed",
                      name, data["name"], role, exec_rec["until"])
-            continue
-
-        person_id = graph_writer._upsert_person_by_name(name, source_id=source_id,
-                                           sec_cik=exec_rec.get("person_cik"),
-                                           name_basis=exec_rec.get("name_basis"), company_id=target_id)
-        sec_writer._upsert_role_sec(person_id, target_id, role, source_id,
-                         source_url=exec_rec.get("source_url"),
-                         source_date=exec_rec.get("source_date"),
-                         since=exec_rec.get("since"),
-                         filing_type=sec_writer.form_label(exec_rec.get("document_type")),
-                         read_from=edge_schema.READ_FIELD)
+            if exec_rec.get("former"):
+                continue
+            # The box names no office, it says the person is no insider there at
+            # all: any other seat of theirs ends too. What they held on that day
+            # is written below like any insider's.
+            sec_writer._close_role_sec(person_id, target_id, exec_rec["until"], source_id=source_id,
+                                       source_url=exec_rec.get("source_url"), source_date=exec_rec.get("source_date"),
+                                       filing_type=sec_writer.form_label(exec_rec.get("document_type")),
+                                       read_from=edge_schema.READ_FIELD)
+        else:
+            person_id = graph_writer._upsert_person_by_name(name, source_id=source_id,
+                                               sec_cik=exec_rec.get("person_cik"),
+                                               name_basis=exec_rec.get("name_basis"), company_id=target_id)
+            sec_writer._upsert_role_sec(person_id, target_id, role, source_id,
+                             source_url=exec_rec.get("source_url"),
+                             source_date=exec_rec.get("source_date"),
+                             since=exec_rec.get("since"),
+                             filing_type=sec_writer.form_label(exec_rec.get("document_type")),
+                             read_from=edge_schema.READ_FIELD)
+            scraped.append({"type": "person", "name": name, "role": role})
+            log.info("SEC EDGAR: wrote HAS_ROLE %r → %r (%s%s)", name, data["name"], role,
+                     f", since {exec_rec['since']}" if exec_rec.get("since") else "")
         role_holders[name] = person_id
-        scraped.append({"type": "person", "name": name, "role": role})
-        log.info("SEC EDGAR: wrote HAS_ROLE %r → %r (%s%s)", name, data["name"], role,
-                 f", since {exec_rec['since']}" if exec_rec.get("since") else "")
 
         # Insider (Form 4) holding → OWNS edge, so a founder/exec who holds
         # shares also shows as an owner. stake_percent is set when the issuer's

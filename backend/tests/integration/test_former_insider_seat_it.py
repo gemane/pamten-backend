@@ -55,3 +55,50 @@ def test_an_open_seat_is_closed_as_before(it_db):
     _scrape([CONTI])
     seats = _seats(it_db)
     assert len(seats) == 1 and seats[0]["until"] == "2026-11-05"
+
+
+# ── The box "no longer subject to Section 16" (findings item 472) ────────────
+#
+# Reid Hoffman's Form 4 of 2026-12-11, about Microsoft's annual meeting of the day
+# before: a director by its boxes, and an insider no more. It read as a sitting one.
+
+HOFFMAN = {"name": "Reid Hoffman", "role": "Director", "former": False, "left": True, "person_cik": "0001519339",
+           "since": None, "until": "2026-12-10", "document_type": "4", "shares_owned": 15905.0,
+           "source_url": "https://www.sec.gov/Archives/edgar/data/1682745/hoffman-index.htm",
+           "source_date": "2026-12-11"}
+
+
+def _all_seats(db):
+    return sorted((r["role"], r["since"], r["until"]) for r in db.run_command(
+        "MATCH (p:Person)-[r:HAS_ROLE]->(e:Entity) RETURN r.role AS role, r.since AS since, r.until AS until"))
+
+
+@pytest.mark.parametrize("since", [None, "2017-03-14"])
+def test_who_ticks_the_box_has_left(it_db, since):
+    who = {**HOFFMAN, "since": since}
+    _scrape([who])
+    assert _all_seats(it_db) == [("Director", since, "2026-12-10")]
+    _scrape([who])                                            # a second read
+    assert _all_seats(it_db) == [("Director", since, "2026-12-10")], "no second seat, never reopened"
+    held = it_db.run_command("MATCH (:Person)-[o:OWNS]->(:Entity) RETURN o.shares AS shares, o.until AS until")
+    assert held == [{"shares": 15905.0, "until": None}], "what the form says they held that day is written like any insider's"
+
+
+def test_the_box_ends_the_seat_the_database_had_open(it_db):
+    _scrape([{**HOFFMAN, "left": False, "until": None, "since": "2017-03-14"}])
+    assert _all_seats(it_db) == [("Director", "2017-03-14", None)]
+    _scrape([HOFFMAN])
+    assert _all_seats(it_db) == [("Director", "2017-03-14", "2026-12-10")]
+    claims = it_db.run_command("MATCH (c:Claim {kind: 'role'}) RETURN c.until AS until, c.until_source_url AS said_by")
+    assert claims == [{"until": "2026-12-10", "said_by": HOFFMAN["source_url"]}]
+
+
+def test_any_other_seat_ends_too_but_a_founder_stays_one(it_db):
+    from app.scraper.graph_writer import _upsert_role
+    _scrape([{**HOFFMAN, "left": False, "until": None}])
+    pid, eid = (it_db.run_command("MATCH (p:Person)-[:HAS_ROLE]->(e:Entity) RETURN p.id AS p, e.id AS e")[0][k] for k in "pe")
+    _upsert_role(pid, eid, "Chairman", "wikidata", since="2009-05-01")
+    _upsert_role(pid, eid, "Founder", "wikidata")
+    _scrape([HOFFMAN])
+    assert _all_seats(it_db) == [("Chairman", "2009-05-01", "2026-12-10"), ("Director", None, "2026-12-10"),
+                                 ("Founder", None, None)]

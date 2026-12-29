@@ -239,7 +239,12 @@ def _parse_form34_xml(xml_text: str) -> dict | None:
             "share_class": pick["share_class"] if pick else None,
             "holdings": holdings, "blocks": blocks, "issuer_cik": issuer_cik,
             "person_cik": owner_cik, "name_basis": name_basis, "document_type": document_type,
-            "period_of_report": period, "former": former_role is not None}
+            "period_of_report": period, "former": former_role is not None,
+            # "Check this box if no longer subject to Section 16" (Forms 4 and 5),
+            # and the day of the last trade: the report's own day is the first one's
+            "left": _xml_flag(root, "notSubjectToSection16"),
+            "last_trade": max(((day.findtext("value") or "").strip()[:10] for day in root.iter("transactionDate")),
+                              default="") or None}
 
 
 def _take_holding(known: dict, older: dict, url: str | None, day: str | None) -> None:
@@ -408,6 +413,8 @@ def fetch_executives(cik: str) -> list:
     if any(not e.get("since") for e in executives):
         _date_from_older_pages(cik, submissions, by_person, pages)
     _drop_issuer_event_dates(executives)
+    _end_seats_left(executives, max((day for form, day in zip(recent.get("form") or [], recent.get("reportDate") or [])
+                                     if form in INSIDER_FORMS and day), default=None))
     log.info("SEC EDGAR: found %d executives from Form 3/4 for CIK=%s",
              len(executives), cik)
     return executives
@@ -534,6 +541,41 @@ def _drop_issuer_event_dates(executives: list[dict]) -> None:
             log.info("SEC EDGAR: %s Form 3s dated %s — the issuer's event, not %r's seat",
                      by_date[e["since"]], e["since"], e["name"])
             e["since"] = None
+
+
+#: A company goes on without the officer who left when its insiders still file
+#: about a day this many days later.
+GOES_ON_DAYS = 30
+
+
+def _end_seats_left(executives: list[dict], newest_day: str | None) -> None:
+    """The end (``until``) of the seat of whoever ticks "no longer subject to
+    Section 16" on their newest form (``left``): the day of the last trade it
+    reports — the shares paid out at a takeover, the grant due on the day of the
+    annual meeting. The form's own day is that of the first trade, and a form
+    may bring late ones: Reid Hoffman's last as a director of LinkedIn is about
+    August 2016 and the day Microsoft bought it, 2016-12-08.
+
+    A director who is no insider any more has left the board. An officer may
+    have lost only the status, with the company's listing: LinkedIn's whole
+    management ticked the box when Microsoft had bought it on 2016-12-08, and
+    Jeff Weiner was its chief executive until June 2020. So an officer's seat
+    ends where the company's insiders report on: ``newest_day``, the latest day
+    any of its insider forms is about, lies more than `GOES_ON_DAYS` after.
+    Nobody read the box until 2026-12-29: NV Energy's board of 2013 sat on, and
+    three directors of Microsoft after the annual meeting they left at
+    (findings item 472)."""
+    for e in executives:
+        day, last = e.get("period_of_report"), e.get("last_trade")
+        if not e.get("left") or e.get("until") or not day:
+            continue
+        if last and day < last <= (e.get("source_date") or ""):      # a day after the filing is mistyped
+            day = last
+        if canonical_role(e["role"]) != "director":
+            goes_on = (datetime.fromisoformat(day[:10]) + timedelta(days=GOES_ON_DAYS)).date().isoformat()
+            if not newest_day or newest_day <= goes_on:
+                continue
+        e["until"] = day
 
 
 # ── Departures from 8-K Item 5.02 ────────────────────────────────────────────

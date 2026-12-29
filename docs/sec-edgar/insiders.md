@@ -46,6 +46,7 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — officers, dir
     - [A date the whole board shares is the issuer's event](#a-date-the-whole-board-shares-is-the-issuers-event)
   - [When a seat ended — "Former …" Form 4s and 8-K Item 5.02](#when-a-seat-ended--former--form-4s-and-8-k-item-502)
     - [A Form 4 whose relationship is "Other: Former Chief Financial Officer"](#a-form-4-whose-relationship-is-other-former-chief-financial-officer)
+    - [The box "no longer subject to Section 16"](#the-box-no-longer-subject-to-section-16)
     - [Form 8-K, Item 5.02](#form-8-k-item-502)
     - [Which record said so](#which-record-said-so)
 
@@ -825,9 +826,9 @@ seat, and is dropped (`_drop_issuer_event_dates`).
 ### When a seat ended — "Former …" Form 4s and 8-K Item 5.02
 
 A departing insider files nothing, so the roles list only ever grew: every executive who
-had ever filed a Form 4 in the index window stayed "current". Two statements of a
-departure exist on EDGAR, and both now close the seat (`_close_role_sec`, `until` on the
-edge, a claim beside it).
+had ever filed a Form 4 in the index window stayed "current". Three statements of a
+departure exist on EDGAR, and each closes the seat (`_close_role_sec`, `until` on the
+edge, a claim beside it). A founder's role is no seat and stays open.
 
 A closed seat is a new spell if reasserted later: Steve Jobs's two CEO tenures are two
 edges, which is what the timeline exists to show.
@@ -846,6 +847,30 @@ Conti, whose "Former Chief Financial Officer" Form 4 came a day before that nigh
 rebuild, was in the database before with a closed seat and absent from the new one.
 
 An 8-K stays narrative: it still closes only seats it finds.
+
+#### The box "no longer subject to Section 16"
+
+Forms 4 and 5 have a box for whoever is no insider of the company any more, neither a
+director nor an officer. The rest of the form looks like any other and still says
+"Director" (`left`, `_end_seats_left`).
+
+- **A director's seat ends.** Any other seat of the person's at the company ends with it.
+- **An officer's seat ends where the company goes on without them**: one of its insiders
+  reports about a day more than `GOES_ON_DAYS` (30) later. At a takeover the whole
+  management ticks the box, because the shares are gone, and may stay in office: Jeff
+  Weiner led LinkedIn until June 2020, three and a half years after Microsoft bought it.
+- **The day is that of the last trade the form reports.** The form's own day is that of
+  the first, and a form may bring a late one: Reid Hoffman's last about LinkedIn is dated
+  by a trade of August 2016 and reports the shares paid out on 2016-12-08 as well.
+- **The newest form decides**, as it does for the title. Six of the 168 insiders who had
+  ticked the box in the filings read so far filed again without it.
+- What the person held on that day is written like any insider's holding.
+
+Why (findings item 472): the box was not read until 2026-12-29. Forty people on dev were
+listed as sitting who had left, NV Energy's board of 2013 and the three directors
+Microsoft's annual meeting of 2026-12-10 did not elect again among them. Alphabet's
+chief accounting officer, Better Home's chief operating officer and GitLab's chief
+accounting officer had ticked it in the days after the 8-K that announced their leaving.
 
 #### Form 8-K, Item 5.02
 

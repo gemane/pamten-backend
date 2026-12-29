@@ -308,9 +308,10 @@ rebuild).
   Form 3/4 per insider, so a person who changed roles (e.g. VP → CEO) will
   show their current title, not their title at a given point in time — and
   their `since` only when their Form 3 was for that same seat.
-- **Departures are closed only where EDGAR states them.** A "Former …" Form 4
-  or an 8-K Item 5.02 naming the person; a director who simply stops filing is
-  not closed, because silence is not a statement. A former insider whose
+- **Departures are closed only where EDGAR states them.** A "Former …" Form 4,
+  one with the box "no longer subject to Section 16", or an 8-K Item 5.02 naming
+  the person; a director who simply stops filing is not closed, because silence
+  is not a statement. A former insider whose
   "Former …" filing has left the 15-month window is not read at all: a fresh
   database keeps a departed officer only while that filing is in the window.
 

@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Collection
 from datetime import datetime, timezone
 
-from app.roles import canonical_role, combined_start, end_seats_at_death
+from app.roles import canonical_role, combined_start, end_seats_at_death, is_founder_role
 from app.co_filers import encode as co_filers_text
 from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, record_claim
 from app.database import db
@@ -1662,9 +1662,11 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
         # spell is a return, not that spell: Tim Cook's older Form 4 says CEO;
         # re-asserted after the 8-K closed the seat on 2026-09-01, it opened a
         # second CEO spell that the next 8-K read closed again, once per
-        # scrape. An undated filing is dated by its filing date for this.
+        # scrape. An undated filing is dated by its filing date for this — not
+        # one that states the seat's end: it is filed after that end, and wrote
+        # the ended seat once more at every scrape (findings item 472).
         existing = _same_seat(session, person_id, entity_id, role,
-                              since or source_date, until)
+                              since or (None if until else source_date), until)
         if existing and has_ended(existing.get("until")):
             session.run(
                 """
@@ -1731,7 +1733,8 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
     The one statutory statement of a departure: a "Former …" Form 4 or an 8-K
     Item 5.02 naming the person. With `role`, only that seat is closed (Tim
     Cook leaves the CEO seat and keeps the board one); without it, every open
-    seat. Never creates a person or a seat — a departure we cannot attach to
+    seat but a founder's (`roles.is_founder_role`: nobody leaves having founded
+    the company). Never creates a person or a seat — a departure we cannot attach to
     a listed person is not written. Returns the number of seats closed.
 
     A seat whose end was only announced (`edge_filters.not_ended`: December's
@@ -1755,7 +1758,7 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
             """,
             pid=person_id, eid=entity_id, until=until)
         seats = [(r["role"], r.get("until")) for r in rows
-                 if (want is None or canonical_role(r["role"] or "") == want)
+                 if (not is_founder_role(r["role"]) if want is None else canonical_role(r["role"] or "") == want)
                  and not (r.get("until") and (r["until"] == until or r["said_by"] in newer))]
         for seat, announced in seats:
             # The seat keeps the citation of whoever drew it; the departure
