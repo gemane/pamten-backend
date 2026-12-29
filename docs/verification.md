@@ -56,7 +56,7 @@ One vertex per report:
 | `status` | `open` \| `reviewing` \| `resolved` \| `rejected` |
 | `reporter_kind` | `user` \| `anon` |
 | `reporter_id` | user id when logged in; else null |
-| `reporter_fp` | salted hash of client IP — abuse control only, never displayed |
+| `reporter_fp` | salted hash of client IP — tells a repeated report from a new one, never displayed; `''` once the report is closed |
 | `created_at`, `updated_at` | ISO timestamps |
 
 ### Addressing an edge stably
@@ -83,8 +83,8 @@ rectification/objection intake we *want* to make frictionless (see
   `reporter_fp` doesn't create a second row; the queue shows a **count**
   ("12 reports") per target+category, not 12 rows.
 - **Cap open flags per target** so one target can't be spammed into noise.
-- `reporter_fp` is a salted hash (not the raw IP), stored only for abuse control,
-  with a short retention window.
+- `reporter_fp` is a salted hash (not the raw IP), stored only to know a repeat, and
+  deleted when the report is closed: rejected, suppressed or pinned.
 
 ## Who can moderate — new `moderator` role
 
@@ -144,7 +144,7 @@ resolves anything:
 a compliant intake and audit trail — but it shapes Phase A:
 
 - Capture `reporter_kind` + timestamps + status history from the start (audit).
-- Keep `reporter_fp` a salted hash with a short retention window; never surface it.
+- Keep `reporter_fp` a salted hash, delete it when the report is closed; never surface it.
 - Design so a person's data can later be **suppressed** on request even if a
   source keeps re-reporting it (the Phase-B suppress override). Phase A must at
   least *record* such a request as a flag with `category = other` + note.

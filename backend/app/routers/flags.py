@@ -14,7 +14,7 @@ from app.database import db
 from app.db.anchors import label_or_entity, node_label
 from app.db.edge_filters import not_ended
 from app.auth.dependencies import get_current_user_optional, require_moderator
-from app.models.flag import FlagCreate, FlagStatusUpdate, FlagTargetKind, PinRequest
+from app.models.flag import FlagCreate, FlagStatus, FlagStatusUpdate, FlagTargetKind, PinRequest
 
 router = APIRouter(prefix="/flags", tags=["Verification"])
 
@@ -26,6 +26,17 @@ _reports = MemoryLimit(window=60 * 60, refusal="Too many reports. Try again late
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _moved_to(status: FlagStatus) -> str:
+    """The SET that takes the reports `f` to `status`, at `$now`.
+
+    Closing a report deletes the hash of its sender's address. The hash is there to tell a
+    second report of the same thing from the first, and `create_flag` asks that only of a
+    report that is open or in review. The privacy page says when it goes."""
+    still_to_do = status in (FlagStatus.open, FlagStatus.reviewing)
+    return (f"SET f.status = '{status.value}', f.updated_at = $now"
+            + ("" if still_to_do else ", f.reporter_fp = ''"))
 
 
 def _target_clause(data) -> tuple[str, dict]:
@@ -212,8 +223,8 @@ def update_flag_status(flag_id: str, data: FlagStatusUpdate,
     """Move a flag through triage (open ⇄ reviewing, → rejected). Moderator only."""
     with db.get_session() as session:
         rec = session.run(
-            "MATCH (f:Flag {id:$id}) SET f.status = $st, f.updated_at = $now RETURN f.id AS id",
-            id=flag_id, st=data.status.value, now=_now_iso(),
+            f"MATCH (f:Flag {{id:$id}}) {_moved_to(data.status)} RETURN f.id AS id",
+            id=flag_id, now=_now_iso(),
         ).single()
         if not rec:
             raise HTTPException(status_code=404, detail="Flag not found")
@@ -343,14 +354,12 @@ def suppress_flag(flag_id: str, merge_confirmed: bool = False, _: dict = Depends
         if tk in ("entity", "person"):
             session.run(
                 "MATCH (f:Flag) WHERE f.target_kind=$tk AND f.node_id=$nid "
-                "AND (f.status='open' OR f.status='reviewing') "
-                "SET f.status='resolved', f.updated_at=$now",
+                f"AND (f.status='open' OR f.status='reviewing') {_moved_to(FlagStatus.resolved)}",
                 tk=tk, nid=node_id, now=now)
         else:
             session.run(
                 "MATCH (f:Flag) WHERE f.target_kind=$tk AND f.from_id=$f AND f.to_id=$t "
-                "AND f.role=$role AND (f.status='open' OR f.status='reviewing') "
-                "SET f.status='resolved', f.updated_at=$now",
+                f"AND f.role=$role AND (f.status='open' OR f.status='reviewing') {_moved_to(FlagStatus.resolved)}",
                 tk=tk, f=from_id, t=to_id, role=role, now=now)
     if asked:
         merge_undo.confirm(merged, "suppress")
@@ -429,8 +438,7 @@ def pin_flag(flag_id: str, data: PinRequest, _: dict = Depends(require_moderator
         # Resolve every open/reviewing flag on this OWNS edge (clears the group).
         session.run(
             "MATCH (f:Flag) WHERE f.target_kind='owns' AND f.from_id=$f AND f.to_id=$t "
-            "AND (f.status='open' OR f.status='reviewing') "
-            "SET f.status='resolved', f.updated_at=$now",
+            f"AND (f.status='open' OR f.status='reviewing') {_moved_to(FlagStatus.resolved)}",
             f=from_id, t=to_id, now=now)
     return {"id": pin_id, "flag_id": flag_id, "status": "pinned",
             "stake_percent": stake, "ownership_type": otype}
