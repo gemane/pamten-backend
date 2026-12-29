@@ -72,6 +72,15 @@ def test_arcadedb_keeps_its_home_only_data_is_mounted():
     assert '"$ARCADEDB_DATA/databases"' in SETUP and "chown -R 1000:1000" in SETUP
 
 
+def test_the_api_takes_the_visitors_address_from_caddy_alone():
+    # without it every visitor has Caddy's address, and one who mistypes a password five
+    # times locks out all of them; with it whoever reaches the port could make one up
+    api = re.search(r"\n  api:\n(.*?)\n  caddy:\n", COMPOSE, re.S).group(1)
+    assert re.search(r'^      FORWARDED_ALLOW_IPS: "\*"$', api, re.M)
+    assert "ports:" not in api
+    assert "trusted_proxies" not in CADDY and "X-Forwarded-For" not in CADDY
+
+
 def test_caddys_healthcheck_uses_its_internal_door():
     # the public site redirects to HTTPS and has no certificate for localhost
     assert "http://localhost:8080/health" in COMPOSE

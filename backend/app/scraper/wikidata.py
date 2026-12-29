@@ -62,6 +62,7 @@ import httpx
 from functools import lru_cache
 
 from app.models.relationship import RoleType
+from app.scraper.pace import Pace
 from app.scraper.user_agent import HEADERS
 
 log = logging.getLogger(__name__)
@@ -69,6 +70,7 @@ log = logging.getLogger(__name__)
 WIKIDATA_API  = "https://www.wikidata.org/w/api.php"
 SPARQL_URL    = "https://query.wikidata.org/sparql"
 REQUEST_DELAY = 0.4   # polite spacing between Wikidata calls
+_pace         = Pace()
 _MAX_RETRIES  = 4     # retries on a transient rate-limit / gateway error or a lost request
 _MAX_BACKOFF  = 30.0  # cap on the backoff wait (seconds)
 # Transient statuses worth retrying: 429 rate-limit, plus 502/503/504 — query.wikidata.org
@@ -132,6 +134,7 @@ def _wd_get(url: str, params: dict, timeout: int) -> httpx.Response:
     delay = REQUEST_DELAY
     for attempt in range(_MAX_RETRIES + 1):
         time.sleep(delay)
+        _pace.wait(REQUEST_DELAY)
         try:
             r = httpx.get(url, params=params, headers=HEADERS, timeout=timeout)
         except _RETRY_ERRORS as exc:

@@ -160,6 +160,14 @@ a file to point at.
       keeps its "kg". Test a lone letter ("Toys R Us") and a form word that starts a name
       or sits inside one.
 
+- [ ] **A pattern for the end of a name begins once.** `\s*/…$` can begin at every space of a
+      row, and from each it reads on to the end before it gives up: a row twice as long takes
+      four times as long, and in the search a visitor writes the text. Begin at the first of
+      the row (`(?<!\s)`), give back nothing that was read (`\s*+`), and test with 50,000
+      spaces. A changed pattern has to leave every key as it was: old and new were compared
+      over 2.6 million names (EDGAR's list, GLEIF's file, the UK register, and names with
+      signs and spaces put in at random), and none differed.
+
 - [ ] **A suffix or abbreviation rule needs a word boundary, and a test with the
       values that merely END in it.** The US-suffix pattern (`US`/`USA` at the end of
       a jurisdiction) had none, so "Mauritius", "Cyprus" and "Belarus" mapped to the

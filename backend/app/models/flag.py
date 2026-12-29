@@ -38,16 +38,20 @@ class FlagStatus(str, Enum):
     rejected = "rejected"
 
 
+#: the longest id in the graph has 42 characters, the longest role 30
+_LONGEST_ID = 200
+
+
 class FlagCreate(BaseModel):
     target_kind: FlagTargetKind
     category: FlagCategory
     note: Optional[str] = Field(default=None, max_length=1000)
     # Edge targets (owns / role):
-    from_id: Optional[str] = None
-    to_id: Optional[str] = None
-    role: Optional[str] = None
+    from_id: Optional[str] = Field(default=None, max_length=_LONGEST_ID)
+    to_id: Optional[str] = Field(default=None, max_length=_LONGEST_ID)
+    role: Optional[str] = Field(default=None, max_length=_LONGEST_ID)
     # Node targets (entity / person):
-    node_id: Optional[str] = None
+    node_id: Optional[str] = Field(default=None, max_length=_LONGEST_ID)
 
     @model_validator(mode="after")
     def _require_target_fields(self):

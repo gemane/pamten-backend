@@ -12,6 +12,7 @@ from app.auth.dependencies import (
 from app.scraper import maintenance
 from app.scraper.run_log import list_runs, lost_requests_note, mark_partial, record_run
 from app.scraper.scraper_registry import get as _get_scraper, registered as _registered_scrapers
+from app.searchable import LONGEST_QUERY
 
 logger = logging.getLogger(__name__)
 
@@ -19,12 +20,14 @@ router = APIRouter(prefix="/scraper", tags=["Scraper"])
 
 
 class ScrapeRequest(BaseModel):
-    query: str = Field(..., min_length=2, description="Company or brand name to search on Wikidata")
+    query: str = Field(..., min_length=2, max_length=LONGEST_QUERY,
+                       description="Company or brand name to search on Wikidata")
     depth: int = Field(2, ge=0, le=3, description="How many subsidiary levels to follow (0–3)")
 
 
 class EnsureRequest(BaseModel):
-    query: str = Field(..., min_length=2, description="Company name to ensure is present + fresh")
+    query: str = Field(..., min_length=2, max_length=LONGEST_QUERY,
+                       description="Company name to ensure is present + fresh")
     depth: int = Field(1, ge=0, le=3, description="Ownership depth to reach (phase 1 = 1, idle phase 2 = 2)")
     force: bool = Field(False, description="Re-scrape even if the company is fresh (< TTL)")
     # The country chosen in the search box. Narrows both the DB lookup and what the
@@ -36,7 +39,7 @@ class EnsureRequest(BaseModel):
 # ── On-demand enrichment (any verified user) ──────────────────────────────────
 
 @router.post("/ensure")
-def scraper_ensure(body: EnsureRequest, _: dict = Depends(require_verified)):
+def scraper_ensure(body: EnsureRequest, user: dict = Depends(require_verified)):
     """Ensure a company is in the graph and fresh, scraping the enabled **instant**
     sources (Wikidata, SEC EDGAR, OpenCorporates — never bulk/GLEIF) only when it's
     absent, never on-demand-scraped, stale (> TTL days), the caller forces it, or a
@@ -44,7 +47,7 @@ def scraper_ensure(body: EnsureRequest, _: dict = Depends(require_verified)):
     to a DB-only response when the master switch is off. See app/scraper/ondemand.py."""
     from app.scraper.ondemand import ensure_scrape
     try:
-        return ensure_scrape(body.query, body.depth, body.force, body.country)
+        return ensure_scrape(body.query, body.depth, body.force, body.country, account=user["sub"])
     except Exception:
         logger.exception("ensure-scrape failed (query=%r, depth=%s, force=%s, country=%r)",
                          body.query, body.depth, body.force, body.country)
@@ -157,7 +160,7 @@ def sec_edgar_status():
 
 @router.post("/sec-edgar/run")
 def sec_edgar_run(
-    company: str = Query(..., min_length=2, description="Company name to look up on SEC EDGAR"),
+    company: str = Query(..., min_length=2, max_length=LONGEST_QUERY, description="Company name to look up on SEC EDGAR"),
     _: dict = Depends(require_contributor),
 ):
     """
@@ -186,7 +189,7 @@ def sec_edgar_run(
 
 @router.post("/sec-13f/run")
 def sec_13f_run(
-    company: str = Query(..., min_length=2, description="Issuer name as known to the graph"),
+    company: str = Query(..., min_length=2, max_length=LONGEST_QUERY, description="Issuer name as known to the graph"),
     force: bool = Query(False, description="Ignore the quarterly deadline gate and re-read now"),
     _: dict = Depends(require_contributor),
 ):
@@ -222,7 +225,7 @@ def sec_13f_run(
 
 @router.post("/sec-ex21/run")
 def sec_ex21_run(
-    company: str = Query(..., min_length=2, description="Issuer name as known to the graph"),
+    company: str = Query(..., min_length=2, max_length=LONGEST_QUERY, description="Issuer name as known to the graph"),
     force: bool = Query(False, description="Re-read even if this annual filing is already ingested"),
     _: dict = Depends(require_contributor),
 ):
@@ -255,7 +258,7 @@ def sec_ex21_run(
 
 @router.post("/sec-acquisitions/run")
 def sec_acquisitions_run(
-    company: str = Query(..., min_length=2, description="Acquirer name as known to the graph"),
+    company: str = Query(..., min_length=2, max_length=LONGEST_QUERY, description="Acquirer name as known to the graph"),
     force: bool = Query(False, description="Re-read even if the newest 10-K / 10-Q is already ingested"),
     max_filings: int = Query(8, ge=1, le=25, description="10-K / 10-Q filings to read, newest first"),
     _: dict = Depends(require_contributor),
@@ -291,7 +294,7 @@ def sec_acquisitions_run(
 
 @router.post("/run-all")
 def scraper_run_all(
-    company: str = Query(..., min_length=2, description="Company name to scrape across all enabled sources"),
+    company: str = Query(..., min_length=2, max_length=LONGEST_QUERY, description="Company name to scrape across all enabled sources"),
     depth:   int = Query(2, ge=0, le=3,    description="Wikidata subsidiary depth (0–3)"),
     _: dict = Depends(require_contributor),
 ):
@@ -384,7 +387,7 @@ def scraper_source_status(name: str):
 @router.post("/source/{name}/run")
 def scraper_source_run(
     name: str,
-    company: str = Query(..., min_length=2, description="Company name to scrape"),
+    company: str = Query(..., min_length=2, max_length=LONGEST_QUERY, description="Company name to scrape"),
     depth:   int = Query(2, ge=0, le=3, description="Subsidiary depth (0–3; ignored by sources that don't traverse)"),
     country: str | None = Query(None, pattern="^[A-Za-z]{2}$",
                                 description="ISO-2: reject a match the source finds in another country"),
@@ -431,7 +434,7 @@ def open_corporates_status():
 
 @router.post("/open-corporates/run")
 def open_corporates_run(
-    company: str = Query(..., min_length=2, description="Company name to look up on OpenCorporates"),
+    company: str = Query(..., min_length=2, max_length=LONGEST_QUERY, description="Company name to look up on OpenCorporates"),
     _: dict = Depends(require_contributor),
 ):
     """
@@ -610,7 +613,7 @@ def industry_backfill_run(
 
 @router.post("/proxy-statement/run")
 def proxy_statement_run(
-    company: str = Query(..., min_length=2,
+    company: str = Query(..., min_length=2, max_length=LONGEST_QUERY,
                          description="Company name to search for on EDGAR"),
     _: dict = Depends(require_contributor),
 ):
@@ -636,7 +639,7 @@ def _proxy_call(what: str, company: str, call):
 
 @router.post("/proxy-statement/write")
 def proxy_statement_write(
-    company: str = Query(..., min_length=2,
+    company: str = Query(..., min_length=2, max_length=LONGEST_QUERY,
                          description="Company name to search for on EDGAR"),
     entity_id: str | None = Query(
         None,

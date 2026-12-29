@@ -19,11 +19,6 @@ from app.routers import analytics as router
 @pytest.fixture(autouse=True)
 def _enabled(monkeypatch):
     monkeypatch.setattr(settings, "ANALYTICS_ENABLED", True)
-    with router._lock:
-        router._events.clear()
-    yield
-    with router._lock:
-        router._events.clear()
 
 
 @pytest.fixture
@@ -100,6 +95,12 @@ class TestFlooding:
         for _ in range(router.EVENT_RATE_LIMIT):
             assert _post(client, kind="usage", event="export.csv").status_code == 204
         assert _post(client, kind="usage", event="export.csv").status_code == 429
+
+    def test_a_made_up_address_is_no_new_visitor(self, client, recorded, monkeypatch):
+        monkeypatch.setattr(router, "EVENT_RATE_LIMIT", 2)
+        sent = [client.post("/v1/analytics/event", json={"kind": "usage", "event": "export.csv"},
+                            headers={"X-Forwarded-For": f"203.0.113.{i}"}).status_code for i in range(3)]
+        assert sent == [204, 204, 429]
 
     def test_the_cap_is_generous_enough_for_a_real_session(self):
         # Settled searches and deliberate clicks only — a few dozen an hour is a

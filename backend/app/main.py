@@ -8,6 +8,7 @@ from threading import Lock
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from app import analytics, source_calls
+from app.body_limit import BodyLimit
 from app.version import APP_VERSION
 from app.config import settings
 from app.db.arcadedb import close_client
@@ -19,7 +20,7 @@ from app.routers import (entities, persons, relationships, search, sources, fede
                          analytics as analytics_router)
 from app.scraper import router as scraper_router
 from app.scraper import sources_router
-from app.auth import router as auth_router
+from app.auth import rate_limit, router as auth_router
 
 # Emit app INFO logs (scrape/import progress) — without this the root logger
 # stays at WARNING and those lines are lost. No-op if handlers already exist.
@@ -67,6 +68,13 @@ async def _flush_endpoint_counts_forever() -> None:
             await asyncio.to_thread(analytics.flush_endpoint_stats, counts)
 
 
+async def _forget_old_attempts_forever() -> None:
+    """Every hour, and at each start: what was counted of a sign-in is not kept (rate_limit.py)."""
+    while True:
+        await asyncio.to_thread(rate_limit.forget_old)
+        await asyncio.sleep(60 * 60)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Best-effort schema/index bootstrap (idempotent, never fatal).
@@ -76,9 +84,11 @@ async def lifespan(app: FastAPI):
     auth_router.bootstrap_admin()
     # count the calls to each outside source and the bucket (app/source_calls.py)
     source_calls.start()
+    forgetter = asyncio.create_task(_forget_old_attempts_forever())
     flusher = (asyncio.create_task(_flush_endpoint_counts_forever())
                if settings.ANALYTICS_ENABLED else None)
     yield
+    forgetter.cancel()
     if flusher:
         flusher.cancel()
         # One last flush, so a graceful shutdown does not throw the window away.
@@ -100,6 +110,9 @@ app = FastAPI(
     debug=settings.DEBUG,
     lifespan=lifespan,
 )
+
+# first: the middleware added last is the outermost, and this one must be the innermost
+app.add_middleware(BodyLimit)
 
 # CORS – explicit allow-list via CORS_ORIGINS env var (comma-separated).
 # allow_origins=["*"] with allow_credentials=True is rejected by browsers anyway,

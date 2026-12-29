@@ -44,6 +44,13 @@ a file to point at.
       apart with what the source gives, ask whether that kind is needed before asking for
       more data.
 
+- [ ] **What is kept for one purpose goes when the purpose ends, in the statement that ends
+      it.** A report keeps a hash of its sender's address, so that a second report of the same
+      thing is told from the first. That is asked while the first is open or in review: the
+      SET that closes a report clears the hash, and every way of closing one goes through that
+      line (`_moved_to` in `app/routers/flags.py`). A retention written in a design note
+      deletes nothing. Name the code that does, and the test that closes a report each way.
+
 ## Public reads and deletion
 
 - [ ] **A new public read goes through the suppression guard and into the walk.** The

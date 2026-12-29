@@ -270,7 +270,7 @@ def test_password_reset_revokes_every_session(client, fake_db, refresh_rows):
     token = create_purpose_token("u1", RESET_PASSWORD_PURPOSE, timedelta(minutes=30),
                                  extra={"ph": password_hash_fingerprint(old_hash)})
 
-    fake_db.queue([{"hash": old_hash}], [])
+    fake_db.queue([{"hash": old_hash, "email": "user@example.com"}], [])
     r = client.post("/v1/auth/reset-password",
                     json={"token": token, "new_password": "brandnewpass"})
     assert r.status_code == 200

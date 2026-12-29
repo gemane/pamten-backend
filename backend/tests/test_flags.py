@@ -5,16 +5,6 @@ db.get_session() seam; auth, validation and rate-limiting run for real.
 import pytest
 
 
-@pytest.fixture(autouse=True)
-def _reset_flag_rate_limit():
-    from app.routers import flags
-    with flags._flag_lock:
-        flags._flag_events.clear()
-    yield
-    with flags._flag_lock:
-        flags._flag_events.clear()
-
-
 def _auth(tok):
     return {"Authorization": f"Bearer {tok}"}
 
@@ -43,6 +33,13 @@ def test_anonymous_is_rate_limited_at_two_per_window(client, fake_db):
     assert client.post("/v1/flags", json=ENTITY_FLAG).status_code == 429   # 3rd blocked
 
 
+def test_a_made_up_address_is_no_new_reporter(client, fake_db):
+    asked = [client.post("/v1/flags", json=ENTITY_FLAG, headers={"X-Forwarded-For": f"203.0.113.{i}"})
+             for i in range(3)]
+    assert [r.status_code for r in asked] == [200, 200, 429]
+    assert len({p["fp"] for _, p in fake_db.calls}) == 1
+
+
 def test_logged_in_user_has_a_higher_ceiling(client, fake_db, make_token):
     h = _auth(make_token(role="viewer", sub="u-hi"))
     for _ in range(3):
@@ -58,6 +55,15 @@ def test_duplicate_report_is_collapsed(client, fake_db):
 
 
 # ── validation ───────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("flag, field", [
+    (ENTITY_FLAG, "node_id"), (OWNS_FLAG, "from_id"), (OWNS_FLAG, "to_id"),
+    ({**OWNS_FLAG, "target_kind": "role", "role": "ceo"}, "role"),
+])
+def test_an_id_no_record_could_have_is_refused(client, fake_db, flag, field):
+    assert client.post("/v1/flags", json={**flag, field: "x" * 200}).status_code == 200
+    assert client.post("/v1/flags", json={**flag, field: "x" * 201}).status_code == 422
+
 
 def test_edge_flag_requires_endpoints(client, fake_db):
     r = client.post("/v1/flags", json={"target_kind": "owns", "category": "wrong-percent"})
@@ -161,6 +167,29 @@ def test_patch_unknown_flag_404(client, fake_db, make_token):
     r = client.patch("/v1/flags/nope", json={"status": "rejected"},
                      headers=_auth(make_token(role="moderator")))
     assert r.status_code == 404
+
+
+@pytest.mark.parametrize("found, method, path, body", [
+    ({"id": "f1"}, "PATCH", "/v1/flags/f1", {"status": "rejected"}),
+    ({"tk": "owns", "from_id": "a", "to_id": "b", "role": ""}, "POST", "/v1/flags/f1/suppress", None),
+    ({"tk": "entity", "from_id": "", "to_id": "", "role": "", "node_id": "e1"}, "POST", "/v1/flags/f1/suppress", None),
+    ({"tk": "owns", "from_id": "a", "to_id": "b"}, "POST", "/v1/flags/f1/pin", {"stake_percent": 51}),
+])
+def test_closing_a_report_deletes_the_hash_of_its_senders_address(client, fake_db, fake_arcadedb, make_token,
+                                                                  found, method, path, body):
+    fake_db.queue([found])
+    r = client.request(method, path, json=body, headers=_auth(make_token(role="moderator")))
+    assert r.status_code == 200
+    [closing] = [cypher for cypher, _ in fake_db.calls if "SET f.status" in cypher]
+    assert "f.reporter_fp = ''" in closing
+
+
+@pytest.mark.parametrize("status", ["open", "reviewing"])
+def test_a_report_still_to_be_dealt_with_keeps_the_hash(client, fake_db, make_token, status):
+    fake_db.queue([{"id": "f1"}])
+    r = client.patch("/v1/flags/f1", json={"status": status}, headers=_auth(make_token(role="moderator")))
+    assert r.status_code == 200
+    assert not any("reporter_fp" in cypher for cypher, _ in fake_db.calls)
 
 
 def test_delete_flag_requires_moderator(client, fake_db, make_token):

@@ -3,61 +3,40 @@ Verification flags API — readers report a node/edge that looks wrong; moderato
 work the queue. Phase A: capture + surface only (no resolution). See
 docs/verification.md.
 """
-import hashlib
-import threading
-import time
 import uuid
-from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from app.config import settings
+from app.callers import MemoryLimit, client_address, fingerprint
 from app.database import db
 from app.db.anchors import label_or_entity, node_label
 from app.db.edge_filters import not_ended
 from app.auth.dependencies import get_current_user_optional, require_moderator
-from app.models.flag import FlagCreate, FlagStatusUpdate, FlagTargetKind, PinRequest
+from app.models.flag import FlagCreate, FlagStatus, FlagStatusUpdate, FlagTargetKind, PinRequest
 
 router = APIRouter(prefix="/flags", tags=["Verification"])
 
-# In-memory sliding-window rate limit (mirrors the login limiter). Anonymous
-# reporters are capped tightly; signed-in users get a higher ceiling.
-ANON_RATE_LIMIT = 2            # flags per window for an anonymous fingerprint
-USER_RATE_LIMIT = 20          # flags per window for a logged-in user
-RATE_WINDOW = 60 * 60         # seconds (1 hour)
-
-_flag_events: dict[str, list[float]] = defaultdict(list)
-_flag_lock = threading.Lock()
+# Reports an hour: few for somebody who is not signed in, more for who is.
+ANON_RATE_LIMIT = 2            # by the keyed hash of the address
+USER_RATE_LIMIT = 20
+_reports = MemoryLimit(window=60 * 60, refusal="Too many reports. Try again later.")
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _client_ip(request: Request) -> str:
-    """Real client IP: first hop of X-Forwarded-For (set by Render's proxy), else
-    the socket peer."""
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+def _moved_to(status: FlagStatus) -> str:
+    """The SET that takes the reports `f` to `status`, at `$now`.
 
-
-def _fingerprint(ip: str) -> str:
-    """Salted hash of the client IP — for abuse control only, never displayed."""
-    return hashlib.sha256(f"{settings.SECRET_KEY}:{ip}".encode()).hexdigest()[:32]
-
-
-def _check_rate_limit(key: str, limit: int) -> None:
-    now = time.time()
-    with _flag_lock:
-        events = [t for t in _flag_events[key] if now - t < RATE_WINDOW]
-        _flag_events[key] = events
-        if len(events) >= limit:
-            raise HTTPException(status_code=429, detail="Too many reports. Try again later.")
-        events.append(now)
+    Closing a report deletes the hash of its sender's address. The hash is there to tell a
+    second report of the same thing from the first, and `create_flag` asks that only of a
+    report that is open or in review. The privacy page says when it goes."""
+    still_to_do = status in (FlagStatus.open, FlagStatus.reviewing)
+    return (f"SET f.status = '{status.value}', f.updated_at = $now"
+            + ("" if still_to_do else ", f.reporter_fp = ''"))
 
 
 def _target_clause(data) -> tuple[str, dict]:
@@ -78,12 +57,12 @@ def create_flag(data: FlagCreate, request: Request,
                 user: Optional[dict] = Depends(get_current_user_optional)):
     """File a report that a node/edge looks wrong. Open to everyone; signing in
     only raises the rate ceiling and records the reporter."""
-    fp = _fingerprint(_client_ip(request))
+    fp = fingerprint(client_address(request))     # for abuse control only, never displayed
     if user:
-        _check_rate_limit(f"user:{user['sub']}", USER_RATE_LIMIT)
+        _reports.take(f"user:{user['sub']}", USER_RATE_LIMIT)
         reporter_kind, reporter_id = "user", user["sub"]
     else:
-        _check_rate_limit(f"anon:{fp}", ANON_RATE_LIMIT)
+        _reports.take(f"anon:{fp}", ANON_RATE_LIMIT)
         reporter_kind, reporter_id = "anon", ""
 
     clause, params = _target_clause(data)
@@ -244,8 +223,8 @@ def update_flag_status(flag_id: str, data: FlagStatusUpdate,
     """Move a flag through triage (open ⇄ reviewing, → rejected). Moderator only."""
     with db.get_session() as session:
         rec = session.run(
-            "MATCH (f:Flag {id:$id}) SET f.status = $st, f.updated_at = $now RETURN f.id AS id",
-            id=flag_id, st=data.status.value, now=_now_iso(),
+            f"MATCH (f:Flag {{id:$id}}) {_moved_to(data.status)} RETURN f.id AS id",
+            id=flag_id, now=_now_iso(),
         ).single()
         if not rec:
             raise HTTPException(status_code=404, detail="Flag not found")
@@ -375,14 +354,12 @@ def suppress_flag(flag_id: str, merge_confirmed: bool = False, _: dict = Depends
         if tk in ("entity", "person"):
             session.run(
                 "MATCH (f:Flag) WHERE f.target_kind=$tk AND f.node_id=$nid "
-                "AND (f.status='open' OR f.status='reviewing') "
-                "SET f.status='resolved', f.updated_at=$now",
+                f"AND (f.status='open' OR f.status='reviewing') {_moved_to(FlagStatus.resolved)}",
                 tk=tk, nid=node_id, now=now)
         else:
             session.run(
                 "MATCH (f:Flag) WHERE f.target_kind=$tk AND f.from_id=$f AND f.to_id=$t "
-                "AND f.role=$role AND (f.status='open' OR f.status='reviewing') "
-                "SET f.status='resolved', f.updated_at=$now",
+                f"AND f.role=$role AND (f.status='open' OR f.status='reviewing') {_moved_to(FlagStatus.resolved)}",
                 tk=tk, f=from_id, t=to_id, role=role, now=now)
     if asked:
         merge_undo.confirm(merged, "suppress")
@@ -461,8 +438,7 @@ def pin_flag(flag_id: str, data: PinRequest, _: dict = Depends(require_moderator
         # Resolve every open/reviewing flag on this OWNS edge (clears the group).
         session.run(
             "MATCH (f:Flag) WHERE f.target_kind='owns' AND f.from_id=$f AND f.to_id=$t "
-            "AND (f.status='open' OR f.status='reviewing') "
-            "SET f.status='resolved', f.updated_at=$now",
+            f"AND (f.status='open' OR f.status='reviewing') {_moved_to(FlagStatus.resolved)}",
             f=from_id, t=to_id, now=now)
     return {"id": pin_id, "flag_id": flag_id, "status": "pinned",
             "stake_percent": stake, "ownership_type": otype}
