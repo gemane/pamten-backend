@@ -14,7 +14,7 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 
 Rotation makes theft detectable. A stolen token works only until the real client refreshes; whoever refreshes second presents an already-consumed token, which cannot happen normally. That burns the whole **family** (the chain of successors from one login), logging out thief and victim alike — other sessions, being separate families, are untouched. Session lifetime is **absolute** (`REFRESH_TOKEN_EXPIRE_DAYS`, default 30): rotation renews the secret, not the clock.
 
-Sessions end on password change (other sessions only — the caller stays signed in), password reset (all), and account deletion (rows erased, not just revoked). Already-issued access tokens are the exception in every case: they are checked against nothing, so another session stays usable until its token expires. Bounding that window is what the short TTL is for.
+Sessions end on password change (other sessions only — the caller stays signed in), password reset (all), the operator's `set-password` (all), and account deletion (rows erased, not just revoked). Already-issued access tokens are the exception in every case: they are checked against nothing, so another session stays usable until its token expires. Bounding that window is what the short TTL is for.
 
 > **Same-site requirement.** The cookie is `SameSite=Lax`, so the frontend and API must share one registrable domain — `dev.owlgraph.org` + `api-dev.owlgraph.org`. It is *not* sent from a differently-registered origin, so a frontend dev server on `localhost` talking to a deployed API gets no session refresh and falls back to re-login every 15 minutes; run the backend locally (with `REFRESH_COOKIE_SECURE=false` for plain http) to avoid that. The old `*.onrender.com` pair could never have worked: `onrender.com` is on the Public Suffix List, making those two hosts separate sites.
 
@@ -31,6 +31,8 @@ For the operator case — a password that must be rotated but nobody knows it, o
 ```bash
 python manage.py set-password someone@example.com   # prompts twice, hidden input
 ```
+
+It ends every open session of the account and says how many, so whoever was signed in with the old password is out within an access token's 15 minutes.
 
 Note that `ADMIN_PASSWORD` is **not** a way to change a password: `bootstrap_admin()` only creates a *missing* account and never overwrites an existing one, so editing that env var on an account that already exists has no effect at all.
 

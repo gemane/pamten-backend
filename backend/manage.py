@@ -1528,15 +1528,18 @@ def cmd_set_password(args):
 
     The password is read from a hidden prompt, never an argv (which would land in
     shell history and `ps` output). Same policy as the API — both call
-    password_policy_error.
+    password_policy_error. And as there, whoever is signed in with the old one is
+    signed out (findings item 458).
     """
     import getpass
     from app.auth.password_policy import password_policy_error
+    from app.auth.refresh import revoke_all_for_user
     from app.auth.security import hash_password
+    from app.config import settings
     from app.db.arcadedb import run_sql
 
     email = args.email.strip().lower()
-    rows = run_sql("SELECT email FROM User WHERE email = :e", {"e": email})
+    rows = run_sql("SELECT id FROM User WHERE email = :e", {"e": email})
     if not rows:
         print(f"No user with email {email!r}.")
         raise SystemExit(1)
@@ -1555,6 +1558,12 @@ def cmd_set_password(args):
     run_sql("UPDATE User SET password_hash = :h WHERE email = :e",
             {"h": hash_password(password), "e": email})
     print(f"Password updated for {email}.")
+    ended = revoke_all_for_user(rows[0]["id"])
+    if ended is None:
+        print("! Its open sessions could not be ended: run the command once more.")
+        raise SystemExit(1)
+    print(f"{ended} open session(s) ended. A page still open somewhere works for up to "
+          f"{settings.ACCESS_TOKEN_EXPIRE_MINUTES} minutes more.")
 
 
 def _args_set_password(subparsers):

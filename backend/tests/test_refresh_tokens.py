@@ -161,7 +161,8 @@ def test_revoke_is_silent_for_an_unknown_token(store):
 def test_revoke_all_ends_every_session_for_the_user(store):
     a, b = rt.issue("user-1"), rt.issue("user-1")
     other_user = rt.issue("user-2")
-    rt.revoke_all_for_user("user-1")
+    assert rt.revoke_all_for_user("user-1") == 2
+    assert rt.revoke_all_for_user("user-1") == 0 == rt.revoke_all_for_user("")
     for tok in (a, b):
         with pytest.raises(rt.RefreshError):
             rt.rotate(tok)
@@ -180,7 +181,7 @@ def test_revoke_all_tolerates_a_dead_store(monkeypatch):
     def boom(*_a, **_kw):
         raise RuntimeError("down")
     monkeypatch.setattr(rt, "run_sql", boom)
-    rt.revoke_all_for_user("user-1")     # must not raise into the caller
+    assert rt.revoke_all_for_user("user-1") is None     # must not raise into the caller
 
 
 # ── Purging ───────────────────────────────────────────────────────────────────

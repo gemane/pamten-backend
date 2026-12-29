@@ -174,8 +174,9 @@ def revoke_family(family_id: str) -> None:
         log.warning("refresh family revoke failed (family=%s): %s", family_id, exc)
 
 
-def revoke_all_for_user(user_id: str) -> None:
-    """End every session for an account.
+def revoke_all_for_user(user_id: str) -> int | None:
+    """End every session for an account. Returns how many (one that ran out since
+    the last sign-in counts too), None when the database did not answer.
 
     Called when the password changes, a reset completes, or the account is
     deleted — the events after which any session established with the old
@@ -184,15 +185,17 @@ def revoke_all_for_user(user_id: str) -> None:
     should stay logged in.
     """
     if not user_id:
-        return
+        return 0
     try:
-        run_sql(
+        rows = run_sql(
             "UPDATE RefreshToken SET revoked_at = :now WHERE user_id = :u "
             "AND revoked_at = 0.0",
             {"now": _now(), "u": user_id},
         )
     except Exception as exc:  # noqa: BLE001
         log.warning("refresh revoke-all failed (user=%s): %s", user_id, exc)
+        return None
+    return int((rows or [{}])[0].get("count") or 0)
 
 
 def delete_all_for_user(user_id: str) -> None:

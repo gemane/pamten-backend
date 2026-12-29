@@ -124,7 +124,7 @@ def _stub_sql(monkeypatch, select_rows):
 
 def test_set_password_hashes_and_updates(monkeypatch):
     from app.auth.security import verify_password
-    calls = _stub_sql(monkeypatch, [{"email": "boss@example.com"}])
+    calls = _stub_sql(monkeypatch, [{"id": "u1"}])
 
     import manage
     manage.cmd_set_password(_args(email="boss@example.com", password="Zt9mQ2vLp4rK"))
@@ -139,8 +139,19 @@ def test_set_password_hashes_and_updates(monkeypatch):
     assert verify_password("Zt9mQ2vLp4rK", params["h"])
 
 
+def test_set_password_is_not_done_while_the_sessions_stand(monkeypatch, capsys):
+    """The new password is in force and whoever holds the old one still signed in: say so (findings item 458)."""
+    _stub_sql(monkeypatch, [{"id": "u1"}])
+    monkeypatch.setattr("app.auth.refresh.revoke_all_for_user", lambda user_id: {"u1": None}[user_id])
+
+    import manage
+    with pytest.raises(SystemExit) as stop:
+        manage.cmd_set_password(_args(email="boss@example.com", password="Zt9mQ2vLp4rK"))
+    assert stop.value.code == 1 and "could not be ended" in capsys.readouterr().out
+
+
 def test_set_password_normalises_the_email(monkeypatch):
-    calls = _stub_sql(monkeypatch, [{"email": "boss@example.com"}])
+    calls = _stub_sql(monkeypatch, [{"id": "u1"}])
 
     import manage
     manage.cmd_set_password(_args(email="  BOSS@Example.COM  ", password="Zt9mQ2vLp4rK"))
@@ -162,7 +173,7 @@ def test_set_password_enforces_the_same_policy_as_the_api(monkeypatch):
     # Each of these is rejected by /auth/register and /auth/reset-password too —
     # both sides call password_policy_error.
     for bad in ("short", "a" * 73, "password123"):
-        calls = _stub_sql(monkeypatch, [{"email": "boss@example.com"}])
+        calls = _stub_sql(monkeypatch, [{"id": "u1"}])
         import manage
         with pytest.raises(SystemExit):
             manage.cmd_set_password(_args(email="boss@example.com", password=bad))
@@ -170,7 +181,7 @@ def test_set_password_enforces_the_same_policy_as_the_api(monkeypatch):
 
 
 def test_set_password_prompts_twice_and_rejects_a_mismatch(monkeypatch):
-    calls = _stub_sql(monkeypatch, [{"email": "boss@example.com"}])
+    calls = _stub_sql(monkeypatch, [{"id": "u1"}])
     prompts = iter(["Zt9mQ2vLp4rK", "typo-on-the-repeat"])
     monkeypatch.setattr("getpass.getpass", lambda *a, **k: next(prompts))
 
@@ -184,7 +195,7 @@ def test_set_password_prompts_twice_and_rejects_a_mismatch(monkeypatch):
 def test_set_password_reads_from_a_hidden_prompt_when_not_given(monkeypatch):
     # The password must never have to appear in argv (shell history, ps output).
     from app.auth.security import verify_password
-    calls = _stub_sql(monkeypatch, [{"email": "boss@example.com"}])
+    calls = _stub_sql(monkeypatch, [{"id": "u1"}])
     monkeypatch.setattr("getpass.getpass", lambda *a, **k: "Zt9mQ2vLp4rK")
 
     import manage
