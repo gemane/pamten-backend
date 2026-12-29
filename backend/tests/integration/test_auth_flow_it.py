@@ -63,3 +63,36 @@ def test_register_verify_login_then_reset(client):
     r = client.post("/v1/auth/reset-password",
                     json={"token": captured["reset"], "new_password": "yetanother1"})
     assert r.status_code == 400
+
+
+@pytest.mark.parametrize("by_an_admin", [False, True])
+def test_a_deleted_account_leaves_no_link_to_the_person(client, make_token, by_an_admin):
+    """The admin's route took the account alone: the reports kept the reporter's id, and the
+    sessions stayed (2026-12-29)."""
+    from app.auth.security import hash_password
+    from app.db.arcadedb import run_sql
+    from app.routers import flags
+    flags._flag_events.clear()
+    for user, email in (("u-jane", "jane@example.com"), ("u-kim", "kim@example.com")):
+        run_sql("INSERT INTO User SET id = :i, email = :e, password_hash = :h, role = 'viewer', email_verified = true",
+                {"i": user, "e": email, "h": hash_password("Zt9mQ2vLp4rK")})
+        assert client.post("/v1/auth/login", json={"email": email, "password": "Zt9mQ2vLp4rK"}).status_code == 200
+        assert client.post("/v1/flags", json={"target_kind": "entity", "node_id": f"e-{user}", "category": "outdated"},
+                           headers={"Authorization": f"Bearer {make_token(sub=user)}"}).status_code == 200
+    client.post("/v1/auth/login", json={"email": "jane@example.com", "password": "not hers"})   # a counter under her address
+
+    if by_an_admin:
+        r = client.delete("/v1/auth/users/u-jane",
+                          headers={"Authorization": f"Bearer {make_token(role='admin', sub='boss')}"})
+    else:
+        r = client.request("DELETE", "/v1/auth/me", json={"password": "Zt9mQ2vLp4rK"},
+                           headers={"Authorization": f"Bearer {make_token(sub='u-jane')}"})
+    assert r.status_code == 200
+
+    assert [u["id"] for u in run_sql("SELECT id FROM User")] == ["u-kim"]
+    reports = {f["node_id"]: (f["reporter_kind"], f["reporter_id"], bool(f["reporter_fp"]))
+               for f in run_sql("SELECT node_id, reporter_kind, reporter_id, reporter_fp FROM Flag")}
+    assert reports == {"e-u-jane": ("deleted", "", False), "e-u-kim": ("user", "u-kim", True)}
+    assert {s["user_id"] for s in run_sql("SELECT user_id FROM RefreshToken")} == {"u-kim"}
+    counters = [c["key"] for c in run_sql("SELECT key FROM RateLimit")]
+    assert not [c for c in counters if "jane" in c], counters

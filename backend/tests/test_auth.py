@@ -305,10 +305,27 @@ def test_admin_cannot_delete_own_account(client, make_token):
     assert r.status_code == 400
 
 
-def test_admin_can_delete_other_account(client, fake_db, make_token):
+def _del_other(client, make_token, user_id="u1"):
     tok = make_token(role="admin", sub="admin-1")
-    r = client.delete("/v1/auth/users/other-2", headers={"Authorization": f"Bearer {tok}"})
-    assert r.status_code == 200
+    return client.delete(f"/v1/auth/users/{user_id}", headers={"Authorization": f"Bearer {tok}"})
+
+
+def test_admin_can_delete_other_account(client, fake_db, fake_arcadedb, make_token):
+    fake_db.queue([{"email": "other@example.com"}])
+    assert _del_other(client, make_token).status_code == 200
+
+
+def test_admin_deleting_an_unknown_account_is_told_so(client, fake_db, make_token):
+    assert _del_other(client, make_token, "nobody").status_code == 404
+
+
+def test_admin_cannot_delete_the_env_bootstrap_admin(client, fake_db, make_token, monkeypatch):
+    # The next startup creates it again, whoever deleted it.
+    monkeypatch.setattr(auth_router.settings, "ADMIN_EMAIL", "Boss@example.com")
+    fake_db.queue([{"email": "boss@example.com"}])
+    r = _del_other(client, make_token)
+    assert r.status_code == 400 and "ADMIN_EMAIL" in r.json()["detail"]
+    assert all("DELETE u" not in c for c, _ in fake_db.calls)
 
 
 def test_update_role_accepts_moderator(client, fake_db, make_token):
@@ -676,6 +693,25 @@ def test_delete_own_account_anonymises_flags_instead_of_deleting_them(client, fa
     assert "f.reporter_id = ''" in cypher
     assert "DELETE" not in cypher
     assert params["id"] == "u1"
+
+
+def test_an_admins_deletion_erases_what_ones_own_does(client, fake_db, fake_arcadedb, make_token, refresh_rows):
+    """It took the account alone: the reports kept the reporter's id, the sessions and the
+    counters stayed (seen 2026-12-29 beside findings item 458)."""
+    from app.auth import refresh
+    erased = []
+    for row, delete in ((_deletion_row(), lambda: _del(client, make_token)),
+                        ([{"email": "Me@example.com"}], lambda: _del_other(client, make_token))):
+        fake_db.calls.clear()
+        fake_arcadedb.statements.clear()
+        fake_db.queue(row)
+        refresh.issue("u1")
+        assert delete().status_code == 200
+        erased.append((fake_db.calls[1:], fake_arcadedb.sent("DELETE FROM"), dict(refresh_rows)))
+    own, by_an_admin = erased
+    assert by_an_admin == own
+    reports_and_account, counters, sessions = own
+    assert len(reports_and_account) == 2 and len(counters) == 4 and not sessions
 
 
 def test_delete_own_account_refuses_for_the_env_bootstrap_admin(client, fake_db, make_token, monkeypatch):

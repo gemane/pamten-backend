@@ -609,6 +609,32 @@ def _purge_user_rate_limits(email: str, user_id: str) -> None:
             log.warning("rate-limit purge failed on account deletion: %s", exc)
 
 
+def _refuse_provisioned_account(email: str) -> None:
+    """The env-provisioned admin is recreated by bootstrap_admin() on the next startup, so
+    "deleting" it would quietly undo itself — refuse rather than promise an erasure that
+    won't hold."""
+    if settings.ADMIN_EMAIL and email == settings.ADMIN_EMAIL.strip().lower():
+        raise HTTPException(
+            status_code=400,
+            detail="This account is provisioned from ADMIN_EMAIL and would be recreated on "
+                   "the next restart. Unset ADMIN_EMAIL first, then delete it.",
+        )
+
+
+def _erase_account(user_id: str, email: str) -> None:
+    """The account and what hangs on it, whoever deletes it (`delete_own_account` says why
+    the reports stay)."""
+    with db.get_session() as session:
+        session.run(
+            "MATCH (f:Flag {reporter_id: $id}) "
+            "SET f.reporter_kind = 'deleted', f.reporter_id = '', f.reporter_fp = ''",
+            id=user_id,
+        )
+        session.run("MATCH (u:User {id: $id}) DELETE u", id=user_id)
+    refresh_store.delete_all_for_user(user_id)
+    _purge_user_rate_limits(email, user_id)
+
+
 @router.delete("/me")
 def delete_own_account(data: DeleteAccountRequest, response: Response,
                        user: dict = Depends(get_current_user)):
@@ -636,16 +662,7 @@ def delete_own_account(data: DeleteAccountRequest, response: Response,
             raise HTTPException(status_code=400, detail="Password is incorrect")
 
         email = (rec["email"] or "").strip().lower()
-
-        # The env-provisioned admin is recreated by bootstrap_admin() on the next
-        # startup, so "deleting" it would quietly undo itself — refuse rather than
-        # promise an erasure that won't hold.
-        if settings.ADMIN_EMAIL and email == settings.ADMIN_EMAIL.strip().lower():
-            raise HTTPException(
-                status_code=400,
-                detail="This account is provisioned from ADMIN_EMAIL and would be recreated on "
-                       "the next restart. Unset ADMIN_EMAIL first, then delete it.",
-            )
+        _refuse_provisioned_account(email)
 
         # Don't let the instance end up with nobody who can administer it.
         if rec["role"] == "admin":
@@ -660,16 +677,8 @@ def delete_own_account(data: DeleteAccountRequest, response: Response,
                            "deleting this account.",
                 )
 
-        session.run(
-            "MATCH (f:Flag {reporter_id: $id}) "
-            "SET f.reporter_kind = 'deleted', f.reporter_id = '', f.reporter_fp = ''",
-            id=user["sub"],
-        )
-        session.run("MATCH (u:User {id: $id}) DELETE u", id=user["sub"])
-
-    refresh_store.delete_all_for_user(user["sub"])
+    _erase_account(user["sub"], email)
     _clear_refresh_cookie(response)
-    _purge_user_rate_limits(email, user["sub"])
     log.info("Account deleted (self-service): %s", email)
     return {"message": "Your account has been deleted."}
 
@@ -832,5 +841,11 @@ def delete_user(user_id: str, current: dict = Depends(require_admin)):
     if current["sub"] == user_id:
         raise HTTPException(status_code=400, detail="Cannot delete your own account")
     with db.get_session() as session:
-        session.run("MATCH (u:User {id: $id}) DELETE u", id=user_id)
+        rec = session.run("MATCH (u:User {id: $id}) RETURN u.email AS email", id=user_id).single()
+    if not rec:
+        raise HTTPException(status_code=404, detail="User not found")
+    email = (rec["email"] or "").strip().lower()
+    _refuse_provisioned_account(email)
+    _erase_account(user_id, email)
+    log.info("Account deleted (by an admin): %s", user_id)
     return {"message": "User deleted"}
