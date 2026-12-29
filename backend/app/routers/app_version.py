@@ -61,7 +61,7 @@ def parse_version(value: str | None) -> tuple[int, int, int] | None:
     if not value:
         return None
     m = _VERSION.match(str(value))
-    if not m:
+    if not m or any(len(p or "") > 18 for p in m.groups()):      # no release has such a number, and int() raises at 4,300 digits
         return None
     return tuple(int(p) if p else 0 for p in m.groups())        # type: ignore[return-value]
 

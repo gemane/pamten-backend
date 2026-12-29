@@ -32,6 +32,14 @@ class TestParsing:
         # (0,0,0) would compare as older than everything and force an upgrade.
         assert parse_version(raw) is None
 
+    @pytest.mark.parametrize("raw", ["9" * 5000, "1." + "9" * 5000, "1.2." + "9" * 19])
+    def test_a_number_no_release_has_is_none_too(self, raw):
+        # int() refuses more than 4,300 digits: the endpoint answered 500 (findings item 470)
+        assert parse_version(raw) is None
+
+    def test_a_build_number_made_of_the_time_still_counts(self):
+        assert parse_version("1.2.20261229234500") == (1, 2, 20261229234500)
+
     def test_double_digit_components_compare_numerically(self):
         """The classic: "1.10.0" sorts before "1.9.0" as a string. This is exactly
         the bug we do not want shipped inside a client we cannot patch."""
