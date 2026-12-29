@@ -53,6 +53,17 @@ def test_every_level_once_with_one_parent_each_and_every_holding(it_db):
     assert tree["nodes"][0]["entity"]["name"] in ("mid1", "mid2")
 
 
+def test_an_ultimate_parents_line_stays_unless_a_chain_says_the_same(it_db):
+    """Which of GLEIF's "ultimate parent" lines repeats a chain is found over the whole graph and stamped
+    (`mark_ownership_shortcuts`). Leaving them out by their kind lost 58 of 484 companies, whose only line it was."""
+    for e in ("top", "only", "unchecked", "repeated"):
+        _company(it_db, e)
+    _owns(it_db, "top", "only", direct_or_indirect="indirect", shortcut=False)
+    _owns(it_db, "top", "unchecked", direct_or_indirect="indirect")
+    _owns(it_db, "top", "repeated", direct_or_indirect="indirect", shortcut=True)
+    assert {n["entity"]["id"] for n in subsidiary_tree_of("top")["nodes"]} == {"only", "unchecked"}
+
+
 def test_the_cap_is_on_companies_and_says_so(it_db):
     _seed(it_db)
     tree = subsidiary_tree_of("top", max_nodes=2)

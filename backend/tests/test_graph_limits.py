@@ -1,7 +1,7 @@
 """
 Bounds on the graph-walking read endpoints.
 
-/relationships/{ownership-tree,owners,history} used to return every row the query
+/relationships/{owners,history} used to return every row the query
 produced. On a hub node — a nominee custodian, a large holding — that is tens of
 thousands of rows: a slow query and a payload no phone can use. Each now has a
 bounded default and reports truncation in the X-Result-Truncated header.
@@ -13,24 +13,9 @@ import inspect
 
 import pytest
 
-from app.routers.relationships import (TRUNCATED_HEADER, TREE_DEFAULT_LIMIT, TREE_MAX_LIMIT,
-                                       OWNERS_DEFAULT_LIMIT, OWNERS_MAX_LIMIT, owners_of, ownership_tree_of)
+from app.routers.relationships import TRUNCATED_HEADER, OWNERS_DEFAULT_LIMIT, OWNERS_MAX_LIMIT, owners_of
 from app.timeline import HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT, ownership_history_of
 from app.routers.search import SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT, search
-
-
-def _paths(n: int) -> list[dict]:
-    """Rows shaped like the real query returns them.
-
-    The handler asks for `nodes(path)`/`relationships(path)` and gets two plain
-    lists — NOT a path object. `RETURN path` gives ArcadeDB's *string* form
-    ("(#1:3)-[#37:20725]->(#1:120)"), which is why the old code raised
-    AttributeError on every entity that actually had a subsidiary. The fake used
-    to hand back an object with .nodes/.relationships, so the mocked suite proved
-    nothing about the real shape; these rows mirror the database.
-    """
-    return [{"path_nodes": [{"id": f"n{i}"}, {"id": f"s{i}"}],
-             "path_rels": [{"stake_percent": 1}]} for i in range(n)]
 
 
 def _owner_rows(n: int) -> list[dict]:
@@ -46,62 +31,6 @@ def _owned_rows(n: int) -> list[dict]:
 def _role_rows(n: int) -> list[dict]:
     return [{"p": {"id": f"p{i}", "full_name": f"Person {i}"}, "r": {"until": None, "role": "CEO"}}
             for i in range(n)]
-
-
-# ── ownership-tree ────────────────────────────────────────────────────────────
-
-def test_tree_returns_everything_when_under_the_limit(client, fake_db):
-    fake_db.queue(_paths(3))
-    r = client.get("/v1/relationships/ownership-tree/e1", params={"limit": 10})
-    assert r.status_code == 200
-    assert len(r.json()) == 3
-    assert r.headers[TRUNCATED_HEADER] == "false"
-
-
-def test_tree_trims_to_the_limit_and_flags_truncation(client, fake_db):
-    # The handler asks for limit+1 rows to detect "there was more" without a
-    # second count query; the extra row must not reach the caller.
-    fake_db.queue(_paths(6))
-    r = client.get("/v1/relationships/ownership-tree/e1", params={"limit": 5})
-    assert len(r.json()) == 5
-    assert r.headers[TRUNCATED_HEADER] == "true"
-
-
-def test_tree_exactly_at_the_limit_is_not_reported_as_truncated(client, fake_db):
-    # The boundary the +1 fetch exists to get right: exactly `limit` rows means
-    # nothing was cut, even though the response is full.
-    fake_db.queue(_paths(5))
-    r = client.get("/v1/relationships/ownership-tree/e1", params={"limit": 5})
-    assert len(r.json()) == 5
-    assert r.headers[TRUNCATED_HEADER] == "false"
-
-
-def test_tree_applies_a_default_limit(client, fake_db):
-    fake_db.queue(_paths(TREE_DEFAULT_LIMIT + 1))
-    r = client.get("/v1/relationships/ownership-tree/e1")
-    assert len(r.json()) == TREE_DEFAULT_LIMIT
-    assert r.headers[TRUNCATED_HEADER] == "true"
-
-
-def test_tree_sends_the_limit_to_the_database(client, fake_db):
-    # Trimming in Python alone would still make ArcadeDB materialise every path.
-    fake_db.queue(_paths(2))
-    client.get("/v1/relationships/ownership-tree/e1", params={"limit": 7})
-    cypher = fake_db.calls[0][0]
-    assert "LIMIT 8" in cypher  # limit + 1
-
-
-def test_tree_rejects_a_limit_over_the_ceiling(client):
-    assert client.get("/v1/relationships/ownership-tree/e1",
-                      params={"limit": TREE_MAX_LIMIT + 1}).status_code == 422
-
-
-def test_tree_still_caps_depth(client, fake_db):
-    # Depth is interpolated into the Cypher, so the clamp is what keeps a caller
-    # from asking for an unbounded traversal.
-    fake_db.queue(_paths(1))
-    client.get("/v1/relationships/ownership-tree/e1", params={"depth": 99})
-    assert "OWNS*1..10" in fake_db.calls[0][0]
 
 
 # ── owners ────────────────────────────────────────────────────────────────────
@@ -182,7 +111,7 @@ def test_search_rejects_out_of_range_limits(client, bad):
 # The fix is two-part: Annotated[...] so the default is a real int, and a plain
 # core function for the endpoints that need a Response to set the header.
 
-@pytest.mark.parametrize("fn", [search, owners_of, ownership_tree_of, ownership_history_of])
+@pytest.mark.parametrize("fn", [search, owners_of, ownership_history_of])
 def test_defaults_are_real_values_not_fastapi_objects(fn):
     for name, param in inspect.signature(fn).parameters.items():
         if param.default is inspect.Parameter.empty:
@@ -193,7 +122,7 @@ def test_defaults_are_real_values_not_fastapi_objects(fn):
         )
 
 
-@pytest.mark.parametrize("fn", [owners_of, ownership_tree_of, ownership_history_of])
+@pytest.mark.parametrize("fn", [owners_of, ownership_history_of])
 def test_core_functions_take_no_response_argument(fn):
     # The Response is the route's business. A core function requiring one can't be
     # called in-process without inventing a fake.
@@ -202,31 +131,6 @@ def test_core_functions_take_no_response_argument(fn):
 
 def test_search_limit_default_matches_the_route(client, fake_db):
     assert inspect.signature(search).parameters["limit"].default == SEARCH_DEFAULT_LIMIT
-
-
-def test_tree_returns_nodes_and_relationships_from_the_query(client, fake_db):
-    # Shape check on the way out: whatever the driver hands back, the endpoint
-    # must emit {"nodes": [...], "relationships": [...]} per path.
-    fake_db.queue(_paths(1))
-    body = client.get("/v1/relationships/ownership-tree/e1").json()
-    assert body == [{"nodes": [{"id": "n0"}, {"id": "s0"}],
-                     "relationships": [{"stake_percent": 1}]}]
-
-
-def test_tree_asks_for_nodes_and_relationships_not_the_path_object(client, fake_db):
-    # `RETURN path` returns ArcadeDB's string form, which has no .nodes — the bug
-    # that made this endpoint 500 for every entity with a subsidiary.
-    fake_db.queue(_paths(1))
-    client.get("/v1/relationships/ownership-tree/e1")
-    cypher = fake_db.calls[0][0]
-    assert "nodes(path)" in cypher and "relationships(path)" in cypher
-    assert "RETURN path\n" not in cypher
-
-
-def test_tree_tolerates_a_path_with_no_relationships(client, fake_db):
-    fake_db.queue([{"path_nodes": [{"id": "solo"}], "path_rels": None}])
-    body = client.get("/v1/relationships/ownership-tree/e1").json()
-    assert body == [{"nodes": [{"id": "solo"}], "relationships": []}]
 
 
 # ── full-profile section limit ────────────────────────────────────────────────

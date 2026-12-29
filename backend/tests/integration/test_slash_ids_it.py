@@ -50,7 +50,7 @@ def test_the_entity_read_and_its_sources_and_owners_load(slashed):
     assert slashed.get(f"/v1/entities/{EID}").status_code == 200
     assert slashed.get(f"/v1/sources/entity/{EID}").status_code == 200
     assert slashed.get(f"/v1/relationships/owners/{EID}").status_code == 200
-    assert slashed.get(f"/v1/relationships/ownership-tree/{EID}").status_code == 200
+    assert slashed.get(f"/v1/relationships/subsidiary-tree/{EID}").status_code == 200
     assert slashed.get(f"/v1/relationships/history/{EID}").status_code == 200
     assert slashed.get(f"/v1/sources/person/{PID}").status_code == 200
 

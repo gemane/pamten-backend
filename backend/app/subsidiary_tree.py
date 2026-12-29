@@ -32,8 +32,8 @@ def subsidiary_tree_of(entity_id: str, max_nodes: int = SUBTREE_DEFAULT_NODES,
     (`_placing_parents`). `edges`
     carries every holding, so the graph can still draw a co-holder's line.
 
-    A walk, not a path query: `ownership_tree_of` returns PATHS, whose number
-    grows exponentially with depth and repeats every shared prefix. Here each
+    A walk, not a path query: the number of PATHS grows exponentially with
+    depth, and each repeats every shared prefix. Here each
     level is one adjacency expansion from the previous level's vertices by rid
     (the shape the OWNS dedup uses — never a scan), so nine levels of Chubb
     are nine round-trips. Current edges only, proven shortcuts left out — the
