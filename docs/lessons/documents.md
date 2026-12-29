@@ -541,6 +541,11 @@ a file to point at.
       record that could not exist if it were misread. Who has left a company files no insider
       form about a later day, so a seat that cites such a form stays open whatever the sentence
       seemed to say. On dev nine seats are held by that alone.
+- [ ] **A pattern for a word must have one way to read it.** Letters, then "a mark or a capital or
+      neither, then letters", any number of times: a word of n letters can be cut in 2^n ways,
+      and all are tried where the next word does not fit. 24 letters took three seconds, and a
+      filing that lost its spaces has words of forty. Let each part begin with something the
+      part before it cannot hold, and try the pattern on one long word that must not match.
 - [ ] **Build a reader of prose on all the documents there are, not on the two at hand.** The
       first one was written from two filings. The 713 items read since gave each rule its
       sentence, showed after every change what it reads otherwise, and showed which rules never

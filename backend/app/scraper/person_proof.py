@@ -78,8 +78,10 @@ _PRONOUN = re.compile(r"\b(?:he|she|they|his|her|their)\b", re.I)
 #: where a sentence ends — not after a title, an initial or a legal form
 _SENTENCE_END = re.compile(r"(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bDr)(?<!\bSt)(?<!\bInc)(?<!\bCorp)(?<!\bCo)(?<!\bLtd)(?<!\b[A-Z])"
                            r"[.!?;]\s+(?=[A-Z“\"(])")
-#: two or three words with a capital, initials among them: a person, or a company or a place
-_WORD = r"(?:[A-Z][’'])?[A-Z][a-zà-öø-ÿ]+(?:[’'-]?[A-Z]?[a-zà-öø-ÿ]+)*"        # "O’Hanley", "McKenna", "Wendy’s"
+#: two or three words with a capital, initials among them: a person, or a company or a place. Each further part
+#: of a word begins with a mark or a capital: when it need not, a word of n letters can be cut in 2^n ways, and
+#: "Responsibilitiesoftheofficers", its spaces lost, takes hours
+_WORD = r"(?:[A-Z][’'])?[A-Z][a-zà-öø-ÿ]+(?:(?:[’'-][A-Z]?|[A-Z])[a-zà-öø-ÿ]+)*"        # "O’Hanley", "McKenna", "Wendy’s"
 _CAPITALS = re.compile(rf"\b{_WORD}(?:\s+[A-Z]\.?)*(?:\s+{_WORD}){{1,2}}\b")
 #: words that make such a run something else than a person
 _NOBODY = re.compile(
