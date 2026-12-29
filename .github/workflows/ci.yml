@@ -40,13 +40,6 @@ jobs:
       - name: Run tests
         run: cd backend && python -m pytest tests/ -v --tb=short
 
-      - name: Upload test results on failure
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-results
-          path: backend/.pytest_cache/
-
   integration:
     name: Integration (real ArcadeDB)
     runs-on: ubuntu-latest
