@@ -4,10 +4,10 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [Precision](#precision) — 2
-- [Endings](#endings) — 7
-- [As of a day](#as-of-a-day) — 7
-- [Time travel](#time-travel) — 1
+- [Precision](#precision)
+- [Endings](#endings)
+- [As of a day](#as-of-a-day)
+- [Time travel](#time-travel)
 
 ## Precision
 

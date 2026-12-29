@@ -4,11 +4,11 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [Keep the source's spelling](#keep-the-sources-spelling) — 3
-- [Persons](#persons) — 7
-- [Legal forms and decorations](#legal-forms-and-decorations) — 9
-- [Aliases, former names and names in time](#aliases-former-names-and-names-in-time) — 10
-- [Matching by name](#matching-by-name) — 18
+- [Keep the source's spelling](#keep-the-sources-spelling)
+- [Persons](#persons)
+- [Legal forms and decorations](#legal-forms-and-decorations)
+- [Aliases, former names and names in time](#aliases-former-names-and-names-in-time)
+- [Matching by name](#matching-by-name)
 
 ## Keep the source's spelling
 

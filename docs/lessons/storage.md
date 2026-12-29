@@ -7,12 +7,12 @@ a file to point at.
 Map the source onto the model in [`data-model.md`](../data-model.md) before writing the
 parser. Anything that does not map is either a new property (document it) or noise.
 
-- [Fields](#fields) — 6
-- [Addresses and places](#addresses-and-places) — 3
-- [Schema](#schema) — 6
-- [Provenance and claims](#provenance-and-claims) — 10
-- [Several writers of one field](#several-writers-of-one-field) — 6
-- [Corrections](#corrections) — 2
+- [Fields](#fields)
+- [Addresses and places](#addresses-and-places)
+- [Schema](#schema)
+- [Provenance and claims](#provenance-and-claims)
+- [Several writers of one field](#several-writers-of-one-field)
+- [Corrections](#corrections)
 
 ## Fields
 

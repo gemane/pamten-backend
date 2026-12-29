@@ -1,4 +1,5 @@
-"""Every package in the runtime lock carries an allowed licence.
+"""Every package in the two locks carries an allowed licence: what the app runs with,
+and what it is built and tested with (only the first was looked at until findings item 405).
 
 The project's rule: permissive licences only — MIT, Apache 2.0, BSD, ISC, PSF,
 MPL 2.0 (public-domain dedications such as the Unlicense and MIT-0 count too) —
@@ -22,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-LOCK = Path(__file__).resolve().parents[1] / "requirements.txt"
+LOCKS = [Path(__file__).resolve().parents[1] / name for name in ("requirements.txt", "requirements-dev.txt")]
 
 ALLOWED = re.compile(r"\b(MIT|MIT-0|Apache|BSD|ISC|ISCL|PSF|Python Software Foundation|"
                      r"MPL|Mozilla Public License|Unlicense|CC0|Public Domain)\b", re.I)
@@ -62,13 +63,13 @@ def licence_of(name: str) -> str:
 
 
 def locked_packages() -> list[str]:
-    return [line.split("==")[0].strip() for line in LOCK.read_text().splitlines()
-            if re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*==", line)]
+    return sorted({line.split("==")[0].strip() for lock in LOCKS for line in lock.read_text().splitlines()
+                   if re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*==", line)})
 
 
-def test_the_lock_is_not_empty():
+def test_both_locks_are_read():
     names = locked_packages()
-    assert "fastapi" in names and len(names) > 20
+    assert {"fastapi", "pytest", "ruff"} <= set(names) and len(names) > 40
 
 
 @pytest.mark.parametrize("name", locked_packages())

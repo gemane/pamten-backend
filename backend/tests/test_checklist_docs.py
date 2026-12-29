@@ -57,4 +57,6 @@ def test_a_lessons_file_lists_its_headings_and_holds_lessons(path):
     assert "](../new-source-checklist.md)" in text
     for head in re.findall(r"^## (.+)$", text, flags=re.M):
         assert f"[{head}](#" in text, head
+    # how many lessons a heading holds stood beside it, kept by hand: wrong in ten of twelve files (findings item 405)
+    assert not re.search(r"\]\(#[^)]*\) — \d", text)
     assert re.search(r"^- \[ \] \*\*", text, flags=re.M)

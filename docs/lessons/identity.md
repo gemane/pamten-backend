@@ -7,12 +7,12 @@ a file to point at.
 This is where a new source does the most damage, because a wrong merge is much harder to
 undo than a missing one. See [`deduplication.md`](../deduplication.md) for the model.
 
-- [Hard identifiers](#hard-identifiers) — 11
-- [Registers and knowledge bases](#registers-and-knowledge-bases) — 6
-- [Finding the node](#finding-the-node) — 9
-- [When only a name proposes a pair](#when-only-a-name-proposes-a-pair) — 7
-- [People](#people) — 2
-- [Merging and writing](#merging-and-writing) — 11
+- [Hard identifiers](#hard-identifiers)
+- [Registers and knowledge bases](#registers-and-knowledge-bases)
+- [Finding the node](#finding-the-node)
+- [When only a name proposes a pair](#when-only-a-name-proposes-a-pair)
+- [People](#people)
+- [Merging and writing](#merging-and-writing)
 
 ## Hard identifiers
 
