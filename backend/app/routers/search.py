@@ -32,14 +32,13 @@ def search(
     """
     Full-text search for entities and persons.
 
-    Backed by a FULL_TEXT index on `search_text` (Entity: name + description +
-    aliases; Person: full_name + aliases), queried with `CONTAINSTEXT`. Matching
+    Backed by a FULL_TEXT index on `search_text` (every name the node holds, with
+    a company's description and number: `app/searchable.py`), queried with `CONTAINSTEXT`. Matching
     is by whole word/token and position-independent — "busch" finds "Anheuser-
     Busch InBev", and an alias finds the node it was merged into — but it does
     NOT match arbitrary mid-word substrings ("ovarti" won't find "Novartis").
     Multi-word queries require ALL words (AND), so "carlsberg group" won't match
-    every unrelated "* GROUP" company. Populate `search_text` with
-    `manage.py backfill-search`.
+    every unrelated "* GROUP" company.
 
     Results are ranked by match quality against the name:
     1. **Exact name match** — query equals the full name

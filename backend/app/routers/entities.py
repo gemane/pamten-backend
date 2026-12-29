@@ -8,6 +8,8 @@ from app.kept_answers import kept
 from app import suppressions
 from app.merged_ids import resolve_current_id
 from app.models.person import KeepSeparateRequest
+from app.scraper.mapper import normalize_entity_name
+from app.searchable import COMPANY_COLUMNS, of_company
 from collections import Counter
 from datetime import datetime, timezone
 from itertools import combinations
@@ -29,6 +31,8 @@ def create_entity(entity: EntityCreate, _: dict = Depends(require_contributor)):
             founded: $founded,
             revenue: $revenue,
             description: $description,
+            name_normalized: $name_normalized,
+            search_text: $search_text,
             created_at: $created_at
         })
         RETURN e
@@ -38,6 +42,8 @@ def create_entity(entity: EntityCreate, _: dict = Depends(require_contributor)):
         result = session.run(query,
             id=entity_id,
             created_at=datetime.now(timezone.utc).isoformat(),
+            name_normalized=normalize_entity_name(entity.name),      # what a scrape finds a company by …
+            search_text=of_company({}, **entity.model_dump()),       # … and what `/search` reads
             **entity.model_dump()
         )
         record = result.single()
@@ -286,12 +292,16 @@ def update_entity(entity_id: str, entity: EntityCreate, _: dict = Depends(requir
             country: $country,
             founded: $founded,
             revenue: $revenue,
-            description: $description
+            description: $description,
+            name_normalized: $name_normalized,
+            search_text: $search_text
         }
         RETURN e
     """
     with db.get_session() as session:
-        result = session.run(query, id=entity_id, **entity.model_dump())
+        held = session.run(f"MATCH (e:Entity {{id: $id}}) RETURN {COMPANY_COLUMNS}", id=entity_id).single() or {}
+        result = session.run(query, id=entity_id, name_normalized=normalize_entity_name(entity.name),
+                             search_text=of_company(held, **entity.model_dump()), **entity.model_dump())
         record = result.single()
         if not record:
             raise HTTPException(status_code=404, detail="Entity not found")

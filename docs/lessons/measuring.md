@@ -4,10 +4,10 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [Before writing a parser](#before-writing-a-parser) — 6
-- [Measuring a rule](#measuring-a-rule) — 9
-- [Guards and replays](#guards-and-replays) — 3
-- [Changing existing code](#changing-existing-code) — 11
+- [Before writing a parser](#before-writing-a-parser)
+- [Measuring a rule](#measuring-a-rule)
+- [Guards and replays](#guards-and-replays)
+- [Changing existing code](#changing-existing-code)
 
 ## Before writing a parser
 

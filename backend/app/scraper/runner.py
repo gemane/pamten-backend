@@ -27,12 +27,13 @@ from app.database import db
 from app.db.edge_filters import has_ended
 from app.entity_resolution import resolve_entity_id
 from app.merged_ids import resolve_current_id
-from app.searchable import asked_for, searchable
+from app.searchable import COMPANY_COLUMNS, asked_for, of_company
 from app.scraper.wikidata import (classify_candidates, search_by_statement, search_entity,
                                   search_entity_in_country, fetch_company_data, pick_candidate)
 from app.scraper import graph_writer, runner_oc, runner_sec, sources
 from app.scraper.mapper import (infer_entity_type, is_nominee_name, legal_name_key, normalize_cik, normalize_entity_name,
                                 parse_full_name, strip_edgar_tag)
+from app.scraper.names import _merge_aliases
 from app.scraper.sources import WIKIDATA_CREDIBILITY, WIKIDATA_SOURCE_NAME, WIKIDATA_SOURCE_URL
 from app.scraper.graph_writer import (
     # the shared write layer lives in graph_writer; these are the names this module calls itself
@@ -179,11 +180,6 @@ def _upsert_entity(
     # organisation the item describes (findings item 66, guard 2026-11-06).
     leis = register_pointer.ordered_leis([x for x in ([lei] if isinstance(lei, str) else lei or []) if x], item_names)
     ciks = [c for c in (normalize_cik(x) for x in ([sec_cik] if isinstance(sec_cik, str) else sec_cik or [])) if c]
-    # FULL_TEXT search field (name + description + aliases), so scraped entities
-    # are findable via /search — same content as manage.py backfill-search. The
-    # BODS importer sets this inline too; the Wikidata scraper must as well or the
-    # companies it adds never enter the search index.
-    search_text = searchable(name, description, *(aliases or []))
     with db.get_session() as session:
         # Sequential indexed lookups — an OR across these fields full-scans the
         # Entity type on ArcadeDB (see app.entity_resolution). The item's
@@ -273,19 +269,17 @@ def _upsert_entity(
             # the credibility contest below, not from the incoming one: Wikidata
             # enriching a GLEIF company must not evict the legal name from the
             # search index (SpaceX became findable only as "SpaceX" — the legal
-            # name resolved to News Corp). The losing name still joins
-            # search_text so both spellings stay searchable.
-            rec = session.run(
-                "MATCH (e:Entity {id: $id}) RETURN e.name AS name, "
-                "COALESCE(e.name_credibility, 0) AS cred, e.aliases AS aliases, "
-                "e.description AS descr",
-                id=entity_id).single()
-            if rec and rec.get("name") and rec["cred"] > credibility_score:
-                kept_name = rec["name"]
-                final_aliases = aliases or rec.get("aliases") or []
-                search_text = searchable(kept_name, name if name != kept_name else None,
-                                         description or rec.get("descr"), *final_aliases)
-                name_norm = normalize_entity_name(kept_name)
+            # name resolved to News Corp). The losing name is an alias, as
+            # `_take_register_name` has it, and the lists are united: in the text
+            # alone the next writer lost it — "Shentel" and "Foxconn" found the
+            # subsidiaries only (findings item 411).
+            rec = session.run(f"MATCH (e:Entity {{id: $id}}) RETURN COALESCE(e.name_credibility, 0) AS cred, {COMPANY_COLUMNS}",
+                              id=entity_id).single() or {}
+            shown, other = name, rec.get("name")
+            if other and rec["cred"] > credibility_score:
+                shown, other = other, name
+                name_norm = normalize_entity_name(shown)
+            aliases = _merge_aliases(rec.get("aliases"), [other, *(aliases or [])], shown)
             # founded only moves EARLIER: time travel hides a company before
             # it, and a later year from Wikidata replaced an earlier one.
             # No lei_id / sec_cik: a hard id comes from its register only
@@ -303,7 +297,7 @@ def _upsert_entity(
                     e.description     = COALESCE($desc, e.description),
                     e.search_text     = $search_text,
                     e.name_normalized = $name_norm,
-                    e.aliases         = CASE WHEN size($aliases) > 0 THEN $aliases ELSE COALESCE(e.aliases, []) END,
+                    e.aliases         = $aliases,
                     e.website         = COALESCE(e.website, $website),
                     e.logo_url        = COALESCE(e.logo_url, $logo_url),
                     e.dissolved_on    = COALESCE(e.dissolved_on, $dissolved_on),
@@ -320,10 +314,10 @@ def _upsert_entity(
                 revenue=revenue,
                 desc=description,
                 name_norm=name_norm,
-                search_text=search_text,
+                search_text=of_company(rec, name=shown, description=description or rec.get("description"), aliases=aliases),
                 cred=credibility_score,
                 employees=employees, employees_as_of=employees_as_of,
-                aliases=aliases or [],
+                aliases=aliases,
                 website=website, logo_url=logo_url, dissolved_on=dissolved_on,
             )
             # a node created by name and now identified by Wikidata gets its keyed id
@@ -356,7 +350,7 @@ def _upsert_entity(
             id=entity_id, created_at=_now_iso(),
             name=name,
             name_norm=name_norm,
-            search_text=search_text,
+            search_text=of_company({}, name=name, description=description, aliases=aliases),
             cred=credibility_score,
             founded=founded,
             revenue=revenue,
@@ -408,14 +402,19 @@ def _upsert_person(
         rec = None
         if wikidata_id:
             rec = session.run(
-                "MATCH (p:Person) WHERE p.wikidata_id = $wid RETURN p.id AS id LIMIT 1",
+                "MATCH (p:Person) WHERE p.wikidata_id = $wid "
+                "RETURN p.id AS id, p.full_name AS name, p.aliases AS aliases LIMIT 1",
                 wid=wikidata_id,
             ).single()
         if rec:
             # Backfill detail for a person first seen from a source that lacked it
             # (a node the check joined with the SEC's, a birthplace the item had
             # not on the last scrape). Only fill blanks — never overwrite what's
-            # already there.
+            # already there. The other names are united and the search text is made
+            # of the names the person has, not of this item's: a second reading of
+            # Elon Musk's took "Elon R. Musk", the SEC's, out of the search (item 428).
+            named = rec.get("name") or full_name
+            aliases = _merge_aliases(rec.get("aliases"), [full_name, *aliases], named)
             session.run(
                 """
                 MATCH (p:Person {id: $id})
@@ -432,7 +431,7 @@ def _upsert_person(
                     p.image_url    = COALESCE(p.image_url, $image),
                     p.wikipedia_url = COALESCE(p.wikipedia_url, $wikipedia),
                     p.description   = CASE WHEN COALESCE(p.description, '') = '' THEN $desc ELSE p.description END,
-                    p.aliases       = CASE WHEN size(COALESCE(p.aliases, [])) > 0 THEN p.aliases ELSE $aliases END,
+                    p.aliases       = $aliases,
                     p.nationalities = CASE WHEN size(COALESCE(p.nationalities, [])) > 0 THEN p.nationalities ELSE $nats END,
                     p.source_id     = COALESCE(p.source_id, $source_id),
                     // Derived, so it is refreshed rather than blank-filled: this
@@ -446,7 +445,7 @@ def _upsert_person(
                 id=rec["id"], bdate=birth_date, ddate=death_date, bplace=birth_place,
                 bcountry=birth_country if birth_place else None,
                 now=_now_iso(), image=image_url, wikipedia=wikipedia_url, desc=description or None,
-                search_text=_person_search_text(full_name, aliases),
+                search_text=_person_search_text(named, aliases),
                 aliases=aliases, nats=nationalities or None, source_id=source_id,
             )
             if death_date:

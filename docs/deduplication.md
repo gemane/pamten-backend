@@ -664,7 +664,9 @@ Page / Page Lawrence" survived every scrape while the *full* scan found them ins
    date the duplicate states more fully (a day against the kept month) replaces the kept
    one — it is the same date.
 3. **Alias.** The dup's `full_name` and aliases become aliases of the kept person, so it
-   stays findable (and feeds Signal 1 on the next scan).
+   stays findable (and feeds Signal 1 on the next scan). `search_text`, which is what the
+   search reads, is made anew from the name and the united aliases: until 2026-12-29 it was
+   left as it was, and "Noriega" found nobody (findings item 428).
 4. **Name.** The kept person's own. Of two entries the SEC's filings wrote, merged without
    anybody's choice (the automatic merge, `prove-persons`), the better grounded name stands,
    whichever entry is kept (`app/best_name.py`, findings item 399): "Patrick Slim Domit", as
@@ -682,10 +684,20 @@ Page / Page Lawrence" survived every scrape while the *full* scan found them ins
    skip it), then `DETACH DELETE` the dup.
 
 **Which node is kept** (`suggested_keep_id`, the first of the group's list;
-`person_dedup._stays_first`): a Wikidata node, then the most connected, then the better
-grounded name (`name_basis`), then the shortest. Last come the name's letters and the id,
-which are no judgements: without them two entries alike in everything else were told apart by
-the order the database lists its rows in (findings item 399).
+`person_dedup._stays_first`):
+
+1. a Wikidata node;
+2. a name no other member spells with its accents (`person_names.lacks_accents`: "Soren
+   Example" and "Soeren Example" stand behind "Søren Example", however many companies they have);
+3. the most connected;
+4. the better grounded name (`name_basis`), then the shortest;
+5. the name's letters and the id, which are no judgements: without them two entries alike in
+   everything else were told apart by the order the database lists its rows in (findings item
+   399). The later in code-point order comes first, small letters before capitals as in
+   `person_names.name_order`, and a random id last.
+
+Rule 2 and the direction in 5 are findings item 446: the alphabet has 'o' before 'ø', so of five
+entries of one person, one of them typed without the ø, that one stayed and gave the name.
 
 ### ArcadeDB gotcha (important)
 
@@ -786,6 +798,11 @@ Why: before, the survivor kept `wd:` while the same person met under EDGAR's own
 spelling (`_upsert_person_by_name` stamps the CIK and re-keys) became `sec:`. After the
 2026-11-03 rebuild 90 persons with a QID and a CIK were `wd:` and 36 `sec:`, by spelling
 alone.
+
+An officer's entry of Companies House (`choff:…`) that takes a CIK or an item is called by it
+too, since 2026-12-29 (findings item 446): its number was taken for the key of a person, but one
+person has several. A person of the PSC register keeps `chpsc:…`: its importer would write the
+old id again.
 
 ## Undoing a merge — `POST /persons/merge-log/{snapshot_id}/undo`
 

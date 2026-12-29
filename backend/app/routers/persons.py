@@ -7,6 +7,7 @@ from app import suppressions
 from app.merged_ids import resolve_current_id
 from app.person_dedup import ScanTooLarge, deduplicate_high_confidence, scan_duplicate_groups
 from app.person_merge import merge_person_records
+from app.searchable import searchable
 from datetime import datetime, timezone
 from itertools import combinations
 import uuid
@@ -164,6 +165,7 @@ def create_person(person: PersonCreate, _: dict = Depends(require_contributor)):
             birth_place: $birth_place,
             description: $description,
             wikipedia_url: $wikipedia_url,
+            search_text: $search_text,
             created_at: $created_at
         })
         RETURN p
@@ -174,6 +176,7 @@ def create_person(person: PersonCreate, _: dict = Depends(require_contributor)):
             id=person_id,
             created_at=datetime.now(timezone.utc).isoformat(),
             full_name=full_name,
+            search_text=searchable(full_name, *(person.aliases or [])),      # what `/search` reads
             **{**person.model_dump(), "nationalities": person.nationalities or None,
                "description": person.description or None},      # absent, never ''
         )
@@ -261,7 +264,8 @@ def update_person(person_id: str, person: PersonCreate, merge_confirmed: bool = 
             death_date: $death_date,
             birth_place: $birth_place,
             description: $description,
-            wikipedia_url: $wikipedia_url
+            wikipedia_url: $wikipedia_url,
+            search_text: $search_text
         }
         RETURN p
     """
@@ -269,6 +273,7 @@ def update_person(person_id: str, person: PersonCreate, merge_confirmed: bool = 
         result = session.run(query,
             id=person_id,
             full_name=full_name,
+            search_text=searchable(full_name, *(person.aliases or [])),
             **{**person.model_dump(), "nationalities": person.nationalities or None,
                "description": person.description or None},      # absent, never ''
         )

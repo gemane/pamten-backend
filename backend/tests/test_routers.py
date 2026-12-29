@@ -731,26 +731,6 @@ def test_owners_query_drops_proven_shortcuts(fake_db):
     assert "r.shortcut IS NULL OR r.shortcut <> true" in cypher
 
 
-def test_tree_query_drops_proven_shortcuts_on_every_hop(fake_db):
-    """COALESCE form, not _NOT_A_SHORTCUT: ArcadeDB rejects parenthesized
-    predicates inside ALL() — see the comment at the query site."""
-    from app.routers.relationships import ownership_tree_of
-    ownership_tree_of("e1", depth=3, include_indirect=True)
-    cypher, _ = fake_db.calls[0]
-    assert "ALL(e IN r WHERE" in cypher
-    assert "COALESCE(e.shortcut, false) <> true" in cypher
-    assert "(e.shortcut IS NULL" not in cypher, \
-        "parenthesized predicates inside ALL() fail on real ArcadeDB"
-
-
-def test_tree_query_keeps_the_indirect_filter_composable(fake_db):
-    from app.routers.relationships import ownership_tree_of
-    ownership_tree_of("e1", depth=3, include_indirect=False)
-    cypher, _ = fake_db.calls[0]
-    assert "COALESCE(e.shortcut, false) <> true" in cypher
-    assert "COALESCE(e.direct_or_indirect, 'direct') <> 'indirect'" in cypher
-
-
 # ── SEC acquisitions (XBRL business combinations) ──────────────────────────────
 
 def test_sec_acquisitions_run_requires_contributor(client, make_token):

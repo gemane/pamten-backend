@@ -7,6 +7,7 @@ rule for one person (`app.same_person`), the companies as evidence
 (`app.person_evidence`) and a person's page (`app.person_identity`) all compare
 with these functions."""
 import re
+import unicodedata
 from collections import defaultdict
 from itertools import combinations
 
@@ -93,6 +94,18 @@ def name_order(name: str | None, basis: str | None) -> tuple:
     of two entries a merge keeps (findings items 238 and 399). `app.best_name`
     applies it."""
     return (name_grounds(basis), len(name or ""), name or "")
+
+
+def lacks_accents(name: str | None, others) -> bool:
+    """Whether one of the other names is this very one with its accents: "Soren
+    Example" beside "Søren Example", "Mueller" beside "Müller". Whoever typed them
+    knew more; the letters without them can be made of the others, never the
+    other way round (findings item 446). A long dash or a wide letter is a way
+    to type and no accent."""
+    def accents(n: str) -> int:
+        return sum(c.isalpha() and not c.isascii() for c in unicodedata.normalize("NFKC", n))
+    name = name or ""
+    return any(accents(o) > accents(name) and fold(name) in (fold(o), write_out(o)) for o in others if o)
 
 
 def _norm_place(place: str | None) -> str:

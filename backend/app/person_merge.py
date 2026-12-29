@@ -17,6 +17,7 @@ from app.merged_ids import record_merge
 from app.person_names import _birth_parts, births_compare
 from app.scraper.edge_schema import OWNS_PROPS, RELATED_TO_PROPS, ROLE_PROPS
 from app.scraper.sources import KNOWN_SOURCES
+from app.searchable import searchable
 
 
 def _merged_birth_country(keep: dict, dup: dict) -> str | None:
@@ -167,6 +168,7 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None, evidenc
             SET {bio_set},
                 keep.description   = CASE WHEN COALESCE(keep.description, '') = '' THEN $description ELSE keep.description END,
                 keep.aliases       = $alias,
+                keep.search_text   = $search_text,
                 keep.nationalities = CASE WHEN size(COALESCE(keep.nationalities, [])) > 0 THEN keep.nationalities ELSE $nationalities END,
                 keep.match_keys    = $match_keys,
                 keep.birth_country = $birth_country,
@@ -176,6 +178,9 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None, evidenc
              created_at=_earliest_birth(keep, dup),
              description=dup_node.get("description") or None,   # absent, never ''
              alias=alias_union,
+             # the search reads this field, not the list: 'Noriega' found nobody
+             # while an alias held it (findings item 428)
+             search_text=searchable(keep_full, *alias_union),
              nationalities=dup_node.get("nationalities") or None,   # absent, never []
              # the merged person is every entry it was made of (app/person_keys.py)
              match_keys=person_keys.union(*match_keys),

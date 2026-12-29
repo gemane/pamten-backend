@@ -4,13 +4,13 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [Whose document, and which one](#whose-document-and-which-one) — 9
-- [Tables and layout](#tables-and-layout) — 11
-- [Fields, codes and captions](#fields-codes-and-captions) — 14
-- [Statements by several parties](#statements-by-several-parties) — 7
-- [Unreadable and empty](#unreadable-and-empty) — 1
-- [Reading a statement out of prose](#reading-a-statement-out-of-prose) — 2
-- [Reading with a model](#reading-with-a-model) — 5
+- [Whose document, and which one](#whose-document-and-which-one)
+- [Tables and layout](#tables-and-layout)
+- [Fields, codes and captions](#fields-codes-and-captions)
+- [Statements by several parties](#statements-by-several-parties)
+- [Unreadable and empty](#unreadable-and-empty)
+- [Reading a statement out of prose](#reading-a-statement-out-of-prose)
+- [Reading with a model](#reading-with-a-model)
 
 ## Whose document, and which one
 

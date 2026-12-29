@@ -318,7 +318,8 @@ class TestJoiningAFiler:
              "hq_street": "620 Eighth Avenue", "address": None, "source_id": "gleif", "name_credibility": 92,
              "gleif_registration_status": "LAPSED", "gleif_last_update": "2021-07-16"}
     FILER = {"id": "sec:0000071691", "sec_cik": "0000071691", "lei_id": None, "country": "US",
-             "other_names": None, "search_text": "NEW YORK TIMES CO"}
+             "name": "NEW YORK TIMES CO", "aliases": ["The Gray Lady"], "other_names": None, "description": None,
+             "registration_number": None, "gleif_former_names": None, "search_text": "NEW YORK TIMES CO"}
 
     def _run(self, verdict, rows=None, extra=(), by_name=True):
         from app.scraper.legal_identity import Filer
@@ -345,9 +346,20 @@ class TestJoiningAFiler:
         assert p["lei"] == "529900J1WEMMIW7BOH57" and p["why"] == "name+country+address@2021-07-16"
         assert "e.hq_street = COALESCE(e.hq_street, $hq_street)" in q          # gaps only
         assert "e.name =" not in q and "e.source_id =" not in q                # the filer's own stay
-        assert p["others"] == ["New York Times Co."] and "New York Times Co." in p["search"]
+        assert p["others"] == ["New York Times Co."] and "New York Times Co." in p["search_text"]
         assert rule.call_args.args[0]["lei_id"] == "529900J1WEMMIW7BOH57"
         assert self.rekeyed == [("Entity", "sec:0000071691")]   # `lei:` once it carries the LEI
+
+    def test_the_joined_node_is_found_by_the_names_of_both(self):
+        """GLEIF's number and former name fill the filer's blanks, and the text with them; what the node has
+        already stays, in its field and in the text (findings item 411)."""
+        gleif = {**self.PROPS, "registration_number": "12345", "gleif_former_names": ["Raymond Jones & Co|1857-09-14"]}
+        with patch.object(TestJoiningAFiler, "PROPS", gleif):
+            text = self._run(("join", "why"))[2][0][1]["search_text"]
+            assert text == "NEW YORK TIMES CO The Gray Lady New York Times Co. Raymond Jones & Co 12345"
+            held = [{**self.FILER, "registration_number": "777"}]
+            text = self._run(("join", "why"), rows=held)[2][0][1]["search_text"]
+        assert "777" in text and "12345" not in text
 
     def test_a_refusal_writes_nothing(self):
         got, _, writes, _ = self._run(("refuse", "registered US-MI, filer US-DE"))

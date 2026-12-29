@@ -11,10 +11,12 @@ from app import person_keys, same_person
 from app.database import db
 from app.db.arcadedb import run_sql
 from app.generations import generation_marks
+from app.node_ids import is_uuid
 from app.person_merge import merge_person_records
 from app.person_names import (_GENERATION_WORDS, _HONORIFICS, _WORD, _birth_parts, _first_compatible,
                               _name_key, _name_keys, _name_lookup_variants, _name_months, _norm_place,
-                              _surname_key, _unmarked_key, birth_clusters, births_compare, name_grounds)
+                              _surname_key, _unmarked_key, birth_clusters, births_compare, lacks_accents,
+                              name_grounds)
 from app.searchable import fold, write_out
 
 
@@ -39,16 +41,26 @@ def _member(m: dict, connected: int) -> dict:
     return {**{k: v for k, v in m.items() if k not in _NOT_LISTED}, "connected": connected}
 
 
-def _stays_first(m: dict, connected: int) -> tuple:
-    """The order a group's members stand in, the one that stays first: the
-    entry with a Wikidata item, the most connected, the better grounded name
-    (`person_names.name_grounds`), the shorter one. Then the name itself and
-    the id, which are no judgements: with two names of one length the order the
-    database lists its rows in decided, and América Móvil's Patrick Slim Domit
-    was "Domit Patrick Slim" after one rebuild and not after the next (findings
-    item 399)."""
-    name = m["full_name"] or ""
-    return (0 if m["wikidata_id"] else 1, -connected, -name_grounds(m["name_basis"]), len(name), name, m["id"])
+def _stays_first(members: list[dict], connected: list[int]) -> list[int]:
+    """The order a group's members stand in, as their places in the list; the
+    first is the one that stays: the entry with a Wikidata item, one whose name
+    no other spells with its accents (`person_names.lacks_accents`), the most
+    connected, the better grounded name (`person_names.name_grounds`), the
+    shorter one.
+
+    Then the name itself and the id, which are no judgements: with two names of
+    one length the order the database lists its rows in decided, and América
+    Móvil's Patrick Slim Domit was "Domit Patrick Slim" after one rebuild and
+    not after the next (findings item 399). The later in code-point order, as
+    `person_names.name_order` has it, small letters before capitals; and a
+    random id last, which the next rebuild makes anew."""
+    names = [m["full_name"] or "" for m in members]
+
+    def rank(i: int) -> tuple:
+        m, name = members[i], names[i]
+        return (not m["wikidata_id"], lacks_accents(name, names), -connected[i], -name_grounds(m["name_basis"]),
+                len(name), [-ord(c) for c in name], is_uuid(m["id"]), m["id"])
+    return sorted(range(len(members)), key=rank)
 
 
 def _all_persons(session) -> list[dict]:
@@ -303,7 +315,7 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
             seen.add(ids)
 
             # the one that stays is the first of them from here on (`_stays_first`)
-            order = sorted(range(len(members)), key=lambda i: _stays_first(members[i], len(ent[i])))
+            order = _stays_first(members, [len(e) for e in ent])
             members, ent, common = ([x[i] for i in order] for x in (members, ent, common))
 
             # Two numbers of one register, two marks (Sr./Jr.), or one statement

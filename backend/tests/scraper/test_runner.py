@@ -830,7 +830,20 @@ class TestUpsertEntity:
             _upsert_entity("Acme", None, None, None, "Q1")
         upd = session.run.call_args_list[-1]
         assert "e.search_text     = $search_text" in upd.args[0]
-        assert upd.kwargs["search_text"] == "Acme"
+        assert upd.kwargs["search_text"] == "Acme Old Name"          # the name it replaces stays findable
+        assert upd.kwargs["aliases"] == ["Old Name"]
+
+    def test_a_name_that_is_not_taken_becomes_an_alias(self):
+        """Wikidata's label was in the text alone, and the next writer lost it (findings item 411)."""
+        held = {"name": "鸿海精密工业股份有限公司", "cred": 92, "aliases": ["Hon Hai"], "other_names": ["Hon Hai Precision"],
+                "registration_number": "04541302", "description": "old words"}
+        ctx, session = _make_session_mock(single_returns=[{"id": "e1"}, {"lei_id": None, "sec_cik": None}, held])
+        with patch("app.scraper.runner.db.get_session", ctx):
+            _upsert_entity("Foxconn", None, None, "a maker", "Q1", aliases=["Hon Hai", "Foxconn Group"], credibility_score=60)
+        upd = session.run.call_args_list[-1].kwargs
+        assert upd["aliases"] == ["Hon Hai", "Foxconn", "Foxconn Group"]
+        assert upd["search_text"] == "鸿海精密工业股份有限公司 a maker Hon Hai Foxconn Foxconn Group Hon Hai Precision 04541302"
+        assert upd["name_norm"] == "鸿海精密工业股份有限公司"
 
 
 class TestUpsertPerson:

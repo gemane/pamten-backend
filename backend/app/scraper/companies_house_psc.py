@@ -29,7 +29,6 @@ from dataclasses import dataclass
 from typing import IO
 
 from app import addresses, person_keys
-from app.searchable import searchable
 from app.scraper.gleif_reference import (canonical_register_number,
                                           general_register_for_country, make_register_id,
                                           register_for_name, register_for_number_format,
@@ -546,8 +545,8 @@ def psc_record(rec: dict, source_id: str, credibility_score: int,
             person_keys.postcode_key((data.get("address") or {}).get("postal_code"),
                                      settings.PERSON_POSTCODE_HASH_KEY)])
         owner_props = {
+            # what the search reads is the bulk writer's (`keep_other_names`)
             "first_name": first, "last_name": last, "full_name": name,
-            "search_text": searchable(name),
             "birth_date": _birth_date(data),      # no description: absent, never ''
             # the list only when the record states one: an empty list is a blank
             "aliases": [], **({"nationalities": [nationality]} if nationality else {}),

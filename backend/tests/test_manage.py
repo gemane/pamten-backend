@@ -20,19 +20,32 @@ def _arm(monkeypatch):
     monkeypatch.setenv("ALLOW_DESTRUCTIVE_WIPE", "true")
 
 
-def test_backfill_search_updates_entity_and_person(monkeypatch):
-    calls: list[str] = []
-    monkeypatch.setattr("app.db.arcadedb.run_sql", lambda q, *a, **k: calls.append(q))
+def test_backfill_search_writes_what_the_writers_would(monkeypatch):
+    """Every name of the node, not only its own (findings item 411); page after page until one is not full."""
+    from app.searchable import of_company
+    companies = [{"rid": f"#1:{i}", "name": f"Company {i}", "other_names": [f"Other {i}"], "registration_number": str(i)} for i in range(3)]
+    people = [{"rid": "#2:0", "full_name": "Ada Example", "aliases": ["A. Example"]}, {"rid": "#2:1", "full_name": None}]
+    left, written = {"Entity": list(companies), "Person": list(people)}, {}
+
+    def read(query, *a, **k):
+        kind = "Entity" if "FROM Entity" in query else "Person"
+        assert "WHERE search_text IS NULL LIMIT 2" in query
+        return left[kind][:2]
+
+    def write(script, params):
+        for k, line in enumerate(script.split("\n")):
+            rid = line.split()[1]
+            assert line == f"UPDATE {rid} SET search_text = :t{k};"
+            written[rid] = params[f"t{k}"]
+        for kind in left:
+            left[kind] = [r for r in left[kind] if r["rid"] not in written]
+    monkeypatch.setattr("app.db.arcadedb.run_sql", read)
+    monkeypatch.setattr("app.db.arcadedb.run_sqlscript", write)
 
     import manage
-    manage.cmd_backfill_search(_args(batch=20000))
-
-    assert any("UPDATE Entity SET search_text" in c and "WHERE search_text IS NULL LIMIT 20000" in c
-               for c in calls)
-    assert any("UPDATE Person SET search_text" in c and "WHERE search_text IS NULL LIMIT 20000" in c
-               for c in calls)
-    # name is null-guarded so a null name can't leave search_text NULL and loop forever
-    assert any("ifnull(name, '')" in c for c in calls)
+    manage.cmd_backfill_search(_args(batch=2))
+    assert written == {**{c["rid"]: of_company(c) for c in companies}, "#2:0": "Ada Example A. Example", "#2:1": ""}
+    assert "Other 2" in written["#1:2"] and written["#1:2"].endswith("2")
 
 
 def _stub_wipe(monkeypatch):
@@ -111,7 +124,7 @@ def _stub_sql(monkeypatch, select_rows):
 
 def test_set_password_hashes_and_updates(monkeypatch):
     from app.auth.security import verify_password
-    calls = _stub_sql(monkeypatch, [{"email": "boss@example.com"}])
+    calls = _stub_sql(monkeypatch, [{"id": "u1"}])
 
     import manage
     manage.cmd_set_password(_args(email="boss@example.com", password="Zt9mQ2vLp4rK"))
@@ -126,8 +139,19 @@ def test_set_password_hashes_and_updates(monkeypatch):
     assert verify_password("Zt9mQ2vLp4rK", params["h"])
 
 
+def test_set_password_is_not_done_while_the_sessions_stand(monkeypatch, capsys):
+    """The new password is in force and whoever holds the old one still signed in: say so (findings item 458)."""
+    _stub_sql(monkeypatch, [{"id": "u1"}])
+    monkeypatch.setattr("app.auth.refresh.revoke_all_for_user", lambda user_id: {"u1": None}[user_id])
+
+    import manage
+    with pytest.raises(SystemExit) as stop:
+        manage.cmd_set_password(_args(email="boss@example.com", password="Zt9mQ2vLp4rK"))
+    assert stop.value.code == 1 and "could not be ended" in capsys.readouterr().out
+
+
 def test_set_password_normalises_the_email(monkeypatch):
-    calls = _stub_sql(monkeypatch, [{"email": "boss@example.com"}])
+    calls = _stub_sql(monkeypatch, [{"id": "u1"}])
 
     import manage
     manage.cmd_set_password(_args(email="  BOSS@Example.COM  ", password="Zt9mQ2vLp4rK"))
@@ -149,7 +173,7 @@ def test_set_password_enforces_the_same_policy_as_the_api(monkeypatch):
     # Each of these is rejected by /auth/register and /auth/reset-password too —
     # both sides call password_policy_error.
     for bad in ("short", "a" * 73, "password123"):
-        calls = _stub_sql(monkeypatch, [{"email": "boss@example.com"}])
+        calls = _stub_sql(monkeypatch, [{"id": "u1"}])
         import manage
         with pytest.raises(SystemExit):
             manage.cmd_set_password(_args(email="boss@example.com", password=bad))
@@ -157,7 +181,7 @@ def test_set_password_enforces_the_same_policy_as_the_api(monkeypatch):
 
 
 def test_set_password_prompts_twice_and_rejects_a_mismatch(monkeypatch):
-    calls = _stub_sql(monkeypatch, [{"email": "boss@example.com"}])
+    calls = _stub_sql(monkeypatch, [{"id": "u1"}])
     prompts = iter(["Zt9mQ2vLp4rK", "typo-on-the-repeat"])
     monkeypatch.setattr("getpass.getpass", lambda *a, **k: next(prompts))
 
@@ -171,7 +195,7 @@ def test_set_password_prompts_twice_and_rejects_a_mismatch(monkeypatch):
 def test_set_password_reads_from_a_hidden_prompt_when_not_given(monkeypatch):
     # The password must never have to appear in argv (shell history, ps output).
     from app.auth.security import verify_password
-    calls = _stub_sql(monkeypatch, [{"email": "boss@example.com"}])
+    calls = _stub_sql(monkeypatch, [{"id": "u1"}])
     monkeypatch.setattr("getpass.getpass", lambda *a, **k: "Zt9mQ2vLp4rK")
 
     import manage

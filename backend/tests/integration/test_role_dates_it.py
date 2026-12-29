@@ -52,6 +52,9 @@ def test_closing_without_a_role_ends_every_open_seat_once(it_db, pair):
     assert _close_role_sec("tc", "ap", "2026-09-01", source_id=pair) == 2
     assert _close_role_sec("tc", "ap", "2026-10-01", source_id=pair) == 0, "nothing open remains"
     assert {u for _, _, u in _roles(it_db)} == {"2026-09-01"}
+    # and the claim of each says so (findings item 423)
+    assert sorted((c["role"], c["until"]) for c in it_db.run_sql("SELECT role, until FROM Claim WHERE kind = 'role'")) == [
+        ("CEO", "2026-09-01"), ("Director", "2026-09-01")]
 
 
 def test_reasserting_a_closed_seat_opens_a_new_spell(it_db, pair):

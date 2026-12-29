@@ -4,12 +4,12 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [Politeness](#politeness) — 4
-- [Asking](#asking) — 6
-- [Caches](#caches) — 3
-- [Caps and samples](#caps-and-samples) — 7
-- [A failure is not an empty answer](#a-failure-is-not-an-empty-answer) — 10
-- [Watching the source](#watching-the-source) — 2
+- [Politeness](#politeness)
+- [Asking](#asking)
+- [Caches](#caches)
+- [Caps and samples](#caps-and-samples)
+- [A failure is not an empty answer](#a-failure-is-not-an-empty-answer)
+- [Watching the source](#watching-the-source)
 
 ## Politeness
 

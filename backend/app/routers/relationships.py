@@ -17,12 +17,12 @@ from app.pins import load_pins, apply_pin
 from app.claims import KIND_OWNS, record_claim
 from app.db.edge_filters import _NOT_A_SHORTCUT, not_ended
 from app.source_names import _source_names
-from app.subsidiary_tree import SUBTREE_DEFAULT_NODES, SUBTREE_MAX_NODES, _strip_meta, subsidiary_tree_of
+from app.subsidiary_tree import SUBTREE_DEFAULT_NODES, SUBTREE_MAX_NODES, subsidiary_tree_of
 from app.timeline import HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT, ownership_history_of
 
 router = APIRouter(prefix="/relationships", tags=["Relationships"])
 
-# These three read endpoints walk the graph and previously returned every row the
+# The read endpoints here walk the graph and previously returned every row the
 # query produced. On a hub node — a nominee custodian, a large holding — that is
 # tens of thousands of rows, which is a slow query, a multi-megabyte response and
 # an unusable payload on a phone. Each now has a bounded default that a caller can
@@ -34,7 +34,6 @@ router = APIRouter(prefix="/relationships", tags=["Relationships"])
 # expose_headers, or browsers wouldn't be allowed to read it.
 TRUNCATED_HEADER = "X-Result-Truncated"
 
-TREE_DEFAULT_LIMIT, TREE_MAX_LIMIT = 500, 5_000
 OWNERS_DEFAULT_LIMIT, OWNERS_MAX_LIMIT = 200, 1_000
 
 
@@ -200,118 +199,6 @@ def create_dual_listed(data: DualListedCreate, _: dict = Depends(require_contrib
         if not result.single():
             raise HTTPException(status_code=404, detail="One or both entities not found")
         return {"message": "Dual-listed relationship created"}
-
-
-def ownership_tree_of(
-    entity_id: str, depth: int = 3, limit: int = TREE_DEFAULT_LIMIT,
-    include_indirect: bool = True,
-) -> tuple[list[dict], bool]:
-    """Everything an entity owns, up to `depth` levels deep. Returns (paths, truncated).
-
-    Path count grows exponentially with depth, so `limit` bounds it. Which paths
-    survive the cut is the database's order, not a ranking — a truncated tree is a
-    sample of the ownership graph, not its most important part. Callers that need
-    completeness should narrow the depth rather than raise the limit.
-
-    ``include_indirect`` defaults to **True**. It briefly defaulted to False, to
-    drop GLEIF's "ultimate parent" shortcut edges on the grounds that they
-    duplicate a path the tree already contains. That is true of most of them but
-    not all: where GLEIF recorded the top of a chain and not its steps, the
-    shortcut is the only ownership there is, and excluding it made 58 of 484
-    owned entities unreachable. Whether a given shortcut is redundant is a global
-    property, computed by ``maintenance.mark_ownership_shortcuts`` and stamped on
-    the edge as ``shortcut`` — filter on that, not on the kind.
-
-    Passing False still filters by kind. Useful for a caller that genuinely wants
-    only directly-held subsidiaries, but it will omit companies whose sole link is
-    an ultimate-parent edge.
-
-    Edges with no ``direct_or_indirect`` at all (Wikidata, SEC — sources that
-    never state the distinction) are always kept: absent is not the same as
-    indirect, and dropping them would silently lose the only ownership those
-    sources record.
-
-    Kept separate from the route because the route takes a `Response` to set the
-    truncation header, and FastAPI only injects that over HTTP — an in-process
-    caller would have to invent one.
-    """
-    # depth must be interpolated as a literal — Cypher doesn't accept a parameter
-    # for variable-length path bounds. limit is an int from a validated Query, so
-    # it is safe to interpolate the same way.
-    safe_depth = max(1, min(int(depth), 10))
-    # `RETURN path` is NOT usable here: ArcadeDB hands a path back as its string
-    # form — "(#1:3)-[#37:20725]->(#1:120)" — not an object with .nodes/.relationships,
-    # so unpacking it raised AttributeError for every entity that actually had a
-    # subsidiary. nodes()/relationships() return the real documents instead.
-    # Fetch one extra row: if it comes back, there was more than `limit`.
-    # When filtering is asked for, it must hold for EVERY hop — hence ALL() over
-    # the bound edge list rather than a plain WHERE, which would test only the
-    # last edge and let a shortcut back in halfway down a chain. Verified against
-    # a real ArcadeDB: ALL() over a variable-length binding is supported.
-    # Proven-redundant shortcuts are always dropped — the docstring above has
-    # promised "filter on that, not on the kind" since the include_indirect
-    # episode, and search.py's graph endpoints already do; a tree keeping them
-    # repeats a company at every level of its group.
-    #
-    # COALESCE instead of `x IS NULL OR x <> v`: ArcadeDB's Cypher rejected any
-    # PARENTHESIZED predicate inside ALL(...) with "Variable 'e' not defined"
-    # on 26.7.3 (26.10.1 takes them), so _NOT_A_SHORTCUT — fine in a plain
-    # WHERE, used in owners_of below — is not composed here. Same null
-    # semantics: an unstamped edge is kept.
-    only_direct = ("" if include_indirect else
-                   " AND COALESCE(e.direct_or_indirect, 'direct') <> 'indirect'")
-    edge_filter = ("WHERE ALL(e IN r WHERE "
-                   f"COALESCE(e.shortcut, false) <> true{only_direct})")
-    query = f"""
-        MATCH path = (:{{root_label}} {{{{id: $entity_id}}}})-[r:OWNS*1..{safe_depth}]->(subsidiary)
-        {edge_filter}
-        RETURN nodes(path) AS path_nodes, relationships(path) AS path_rels
-        LIMIT {limit + 1}
-    """
-
-    def _walk(session, root_label: str) -> list[dict]:
-        result = session.run(query.format(root_label=root_label), entity_id=entity_id, depth=depth)
-        return [{"nodes": [_strip_meta(n) for n in (record["path_nodes"] or [])],
-                 "relationships": [_strip_meta(r) for r in (record["path_rels"] or [])]}
-                for record in result]
-
-    with db.get_session() as session:
-        paths = _walk(session, "Entity")
-        # the root may be a 13D filing group (its own vertex type since
-        # 2026-10-26) whose tree is the company it holds — asked only when the
-        # company walk found nothing, by one indexed point read
-        if not paths and session.run("MATCH (g:VotingGroup {id: $id}) RETURN g.id AS id", id=entity_id).single():
-            paths = _walk(session, "VotingGroup")
-        shown = suppressions.guard(session)
-
-    truncated = len(paths) > limit
-    # a path through a suppressed company or holding is not shown — the root's
-    # own tree is empty when the root is the suppressed one (findings item 130)
-    paths = [p for p in paths[:limit] if not _path_hidden(shown, p)]
-    return paths, truncated
-
-
-def _path_hidden(shown, path: dict) -> bool:
-    ids = [n.get("id") for n in path.get("nodes") or []]
-    return (any(shown.node(i) for i in ids)
-            or any(shown.edge("owns", a, b) for a, b in zip(ids, ids[1:])))
-
-
-@router.get("/ownership-tree/{entity_id:path}")
-def get_ownership_tree(
-    entity_id: str,
-    response: Response,
-    depth: int = 3,
-    limit: Annotated[int, Query(ge=1, le=TREE_MAX_LIMIT,
-                                description="Max paths. X-Result-Truncated says whether more exist.")] = TREE_DEFAULT_LIMIT,
-    include_indirect: Annotated[bool, Query(
-        description="Include GLEIF 'ultimate parent' edges. On by default — most duplicate a "
-                    "path the tree already contains, but some are the only link to a company, "
-                    "so excluding them by kind loses entities.")] = True,
-):
-    paths, truncated = ownership_tree_of(entity_id, depth, limit, include_indirect)
-    _mark_truncated(response, truncated)
-    return paths
 
 
 @router.get("/subsidiary-tree/{entity_id:path}")

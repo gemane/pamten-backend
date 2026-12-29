@@ -4,11 +4,11 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [What a percentage means](#what-a-percentage-means) — 8
-- [Counts and denominators](#counts-and-denominators) — 7
-- [Units, scaling and conversion](#units-scaling-and-conversion) — 4
-- [Plausibility and cross-checks](#plausibility-and-cross-checks) — 3
-- [Stake history](#stake-history) — 2
+- [What a percentage means](#what-a-percentage-means)
+- [Counts and denominators](#counts-and-denominators)
+- [Units, scaling and conversion](#units-scaling-and-conversion)
+- [Plausibility and cross-checks](#plausibility-and-cross-checks)
+- [Stake history](#stake-history)
 
 ## What a percentage means
 

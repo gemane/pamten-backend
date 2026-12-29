@@ -54,5 +54,5 @@ def test_existing_detail_is_not_overwritten(it_db):
         p = s.run("MATCH (p:Person {id: $id}) RETURN p", id=pid).single()["p"]
     assert p["birth_date"] == "1815-12-10"
     assert p["description"] == "mathematician"
-    assert list(p["aliases"]) == ["Ada"]
+    assert list(p["aliases"]) == ["Ada", "Countess"]          # names are united (findings item 428)
     assert list(p["nationalities"]) == ["GB"]

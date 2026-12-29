@@ -122,6 +122,57 @@ def test_a_person_another_source_already_ended_or_merged_is_followed(it_db):
     assert str(_seats(it_db)[("wd:Q1", "Director")]["until"])[:10] == "2026-09-30"
 
 
+def test_an_officer_with_five_numbers_keeps_the_accent_and_is_found_again(it_db):
+    """Findings item 446: Companies House holds one director under five numbers,
+    one company each, and one of them is typed without the ø. The duplicate
+    check joins the five; which name stood was settled by the alphabet, where
+    an 'o' comes before an 'ø'."""
+    from app.person_dedup import deduplicate_high_confidence
+    typed = {"08415301": ("a", "EXAMPLE, Soren"), "08415302": ("b", "EXAMPLE, Søren"), "08415303": ("c", "EXAMPLE, Søren"),
+             "08415304": ("d", "EXAMPLE, Søren"), "08415305": ("e", "EXAMPLE, Søren")}
+    for n in typed:
+        it_db.run_command(f"CREATE (:Entity {{id: 'gb-coh:{n}', name: 'Example {n} Limited', type: 'company', "
+                          f"name_normalized: 'example {n}', companies_house_id: '{n}'}})")
+
+    def run():
+        with patch.object(ch, "fetch_officers", side_effect=lambda _client, n, *a, **k: [_item(*typed[n])]):
+            return ch.run_ch_officers()
+
+    def people():
+        return [(r["id"], r["n"], r["a"]) for r in it_db.run_command(
+            "MATCH (p:Person) RETURN p.id AS id, p.full_name AS n, p.aliases AS a")]
+    assert run()["written"] == 5 and len(people()) == 5
+    assert deduplicate_high_confidence(apply=True)["merged_count"] == 4
+    assert people() == [("choff:b", "Søren Example", ["Soren Example"])]
+    # the next run finds the person under every number and leaves the name
+    run()
+    assert people() == [("choff:b", "Søren Example", ["Soren Example"])]
+    assert it_db.run_command("MATCH (:Person)-[r:HAS_ROLE]->(:Entity) RETURN count(r) AS n")[0]["n"] == 5
+
+
+def test_an_officer_who_is_an_sec_filer_too_stands_under_the_cik(it_db):
+    """An officer's number is one of several a person can have, a CIK the only
+    one: whichever entry a merge keeps, the person stands under the CIK, and
+    the next run finds them there (Nelson Peltz, findings item 446)."""
+    from app.person_merge import merge_person_records
+    _seed(it_db)
+    peltz = [_item("nelson", "PELTZ, Nelson")]
+    _run(peltz)
+    it_db.run_command("CREATE (:Person {id: 'sec:0000928265', full_name: 'Nelson Peltz', sec_cik: '0000928265', source_id: 'sec-edgar'})")
+    it_db.run_command("MATCH (p:Person {id: 'sec:0000928265'}), (e:Entity {id: 'lei:us'}) "
+                      "CREATE (p)-[:HAS_ROLE {role: 'Director', source_id: 'sec-edgar'}]->(e)")
+    assert merge_person_records("choff:nelson", "sec:0000928265", reason="a filing names the person with both") == "sec:0000928265"
+    for _ in range(2):
+        assert [r["id"] for r in it_db.run_command("MATCH (p:Person) RETURN p.id AS id")] == ["sec:0000928265"]
+        assert list(_seats(it_db)) == [("sec:0000928265", "Director")]
+        assert [(r["o"], r["n"]) for r in it_db.run_command(
+            "MATCH (m:MergedId) RETURN m.old_id AS o, m.new_id AS n")] == [("choff:nelson", "sec:0000928265")]
+        assert {r["f"] for r in it_db.run_command("MATCH (c:Claim) RETURN c.from_id AS f")} == {"sec:0000928265"}
+        _run(peltz)
+    _run([_item("nelson", "PELTZ, Nelson", resigned_on="2026-09-30")])
+    assert str(_seats(it_db)[("sec:0000928265", "Director")]["until"])[:10] == "2026-09-30"
+
+
 def test_only_and_limit_narrow_the_run(it_db):
     _seed(it_db)
     it_db.run_command("CREATE (:Entity {id: 'gb-coh:00000002', name: 'Second Ltd', type: 'company', "
@@ -188,10 +239,11 @@ def test_a_second_run_corrects_a_name_the_first_wrote_wrong(it_db):
     _seed(it_db)
     _run_named([_titled()], {"title": "Dr", "forename": "Julie", "surname": "MERRICK"})
     it_db.run_command("MATCH (p:Person {id: 'choff:julie'}) SET p.first_name = 'Julie, Dr', "
-                      "p.full_name = 'Julie, Dr Merrick', p.search_text = 'julie, dr merrick'")
+                      "p.full_name = 'Julie, Dr Merrick', p.search_text = 'julie, dr merrick', p.aliases = ['Jools Example']")
     _run_named([_titled()], {"title": "Dr", "forename": "Julie", "surname": "MERRICK"})
     p = _name(it_db, "choff:julie")
-    assert (p["f"], p["n"]) == ("Julie", "Julie Merrick") and "dr" not in p["s"]
+    # found by the name a merge gave them, too (findings item 428)
+    assert (p["f"], p["n"], p["s"]) == ("Julie", "Julie Merrick", "Julie Merrick Jools Example")
     assert it_db.run_command("MATCH (p:Person) WHERE p.id STARTS WITH 'choff:' RETURN count(p) AS n")[0]["n"] == 1
 
 

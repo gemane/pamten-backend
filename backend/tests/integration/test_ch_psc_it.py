@@ -114,6 +114,22 @@ def test_imports_person_and_corporate_pscs(it_db, tmp_path):
     assert words and (words[0]["co"], words[0]["cr"]) == (None, "Not Specified/Other")
 
 
+def test_a_person_read_again_keeps_the_names_a_merge_gave_them(it_db, tmp_path):
+    """The snapshot knows one name; the entry a merge kept has those of the others too. Read again it
+    lost them, in the list and in the search (findings item 428)."""
+    from app.scraper.companies_house_psc import import_ch_psc
+    import_ch_psc(_psc_zip(tmp_path), "ukpsc", 97)
+    it_db.run_command("MATCH (p:Person {full_name: 'Michael Charles Saunders'}) SET p.aliases = ['Mick Example'], "
+                      "p.search_text = 'Michael Charles Saunders Mick Example'")
+    import_ch_psc(_psc_zip(tmp_path), "ukpsc", 97)
+    people = {r["n"]: (r["a"], r["s"]) for r in it_db.run_command(
+        "MATCH (p:Person) RETURN p.full_name AS n, p.aliases AS a, p.search_text AS s")}
+    assert people == {"Michael Charles Saunders": (["Mick Example"], "Michael Charles Saunders Mick Example"),
+                      "Ana Perez": ([], "Ana Perez")}
+    assert [r["n"] for r in it_db.run_sql("SELECT full_name AS n FROM Person WHERE search_text CONTAINSTEXT 'mick'")] == [
+        "Michael Charles Saunders"]
+
+
 def test_a_japanese_corporate_psc_merges_with_its_lei_node(it_db, tmp_path):
     """SoftBank Group's real shape: Japan names four registers and the place
     field says "Tokyo Stock Exchange", so only the dashed registration number

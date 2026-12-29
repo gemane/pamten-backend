@@ -429,7 +429,7 @@ def refresh_rows(request, monkeypatch):
             r["revoked_at"] = params["now"]
             if "new" in params:
                 r["replaced_by"] = params["new"]
-        return []
+        return [{"count": len(rows)}]
 
     import app.auth.refresh as _refresh
     monkeypatch.setattr(_refresh, "run_sql", fake_run_sql)

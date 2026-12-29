@@ -4,9 +4,9 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [What a test must drive](#what-a-test-must-drive) — 7
-- [Fixtures and test state](#fixtures-and-test-state) — 5
-- [Silent passes](#silent-passes) — 4
+- [What a test must drive](#what-a-test-must-drive)
+- [Fixtures and test state](#fixtures-and-test-state)
+- [Silent passes](#silent-passes)
 
 ## What a test must drive
 

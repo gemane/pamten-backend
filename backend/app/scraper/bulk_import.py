@@ -33,7 +33,7 @@ from typing import IO
 from datetime import datetime, timezone
 
 from app import addresses
-from app.searchable import searchable
+from app.searchable import COMPANY_FIELDS, of_company, searchable
 from app.claims import claim_props, KIND_OWNS, KIND_ROLE, KIND_SUCCESSION
 from app.scraper.edge_schema import READ_FIELD
 
@@ -164,30 +164,39 @@ def keep_better_name(node_id: str, props: dict, held: dict[str, dict]) -> bool:
     names, until their next scrape changed them again. The more credible name
     stays; the incoming name joins the aliases (with those the row brings), and
     both stay searchable. A row that states no credibility never replaces a
-    name that has one. ``props`` is changed in place; True when the name was
-    kept. ``held``: {node id: {name, cred, aliases}} of the nodes as stored."""
-    was = held.get(node_id)
-    if not was or not props.get("name") or was["name"] == props["name"] \
-            or (was["cred"] or 0) <= (props.get("name_credibility") or 0):
+    name that has one.
+
+    Whichever name stands, the names other sources gave the node are not the
+    row's to drop: the aliases it brings join those the node has, and the search
+    text is made here, of the node as it will be (`searchable.of_company`). Each
+    importer made it of its own row, and the night's update took "Foxconn" from
+    Hon Hai's (findings item 411).
+
+    ``props`` is changed in place; True when the name was kept. ``held``: {node
+    id: its `COMPANY_FIELDS` and the name's credibility as ``cred``}, as stored."""
+    if not props.get("name"):
         return False
     from app.scraper.names import _merge_aliases
-    incoming = props["name"]
-    props["aliases"] = _merge_aliases(was["aliases"], [incoming, *(props.get("aliases") or [])], was["name"])
-    props["search_text"] = searchable(was["name"], *was["aliases"], props.get("search_text"))
-    props["name"], props["name_normalized"], props["name_credibility"] = (
-        was["name"], normalize_entity_name(was["name"]), was["cred"])
-    props["is_nominee"] = is_nominee_name(was["name"])
-    return True
+    was, incoming = held.get(node_id) or {}, props["name"]
+    stays = bool(was) and was["name"] != incoming and (was["cred"] or 0) > (props.get("name_credibility") or 0)
+    if stays:
+        props["name"], props["name_normalized"], props["name_credibility"] = (
+            was["name"], normalize_entity_name(was["name"]), was["cred"])
+        props["is_nominee"] = is_nominee_name(was["name"])
+    if stays or "aliases" in props:
+        props["aliases"] = _merge_aliases(was.get("aliases"), [*([incoming] if stays else []), *(props.get("aliases") or [])],
+                                          props["name"])
+    props["search_text"] = of_company({**was, **props})
+    return stays
 
 
-def _held_names(ids: list[str], above: int) -> dict[str, dict]:
-    """{node id: {name, cred, aliases}} of those of ``ids`` whose stored name is
-    more credible than ``above`` — one read by the unique id index."""
+def _held_names(ids: list[str]) -> dict[str, dict]:
+    """{node id: what `keep_better_name` asks of it} of those of ``ids`` that
+    are stored — one read by the unique id index."""
     from app.db.arcadedb import run_sql
-    return {r["id"]: {"name": r["name"], "cred": r["name_credibility"], "aliases": r.get("aliases") or []}
-            for r in run_sql("SELECT id, name, name_credibility, aliases FROM Entity "
-                             "WHERE id IN :ids AND name_credibility > :c", {"ids": ids, "c": above}) or []
-            if r.get("name")}
+    return {r["id"]: {**{f: r.get(f) for f in COMPANY_FIELDS}, "cred": r.get("name_credibility")}
+            for r in run_sql(f"SELECT id, name_credibility, {', '.join(COMPANY_FIELDS)} FROM Entity WHERE id IN :ids",
+                             {"ids": ids}) or [] if r.get("name")}
 
 
 def keep_better_names(rows: list[tuple[str, dict]]) -> tuple[list[tuple[str, dict]], int]:
@@ -195,21 +204,40 @@ def keep_better_names(rows: list[tuple[str, dict]]) -> tuple[list[tuple[str, dic
     rule for EVERY bulk writer, not for the importer that happened to be caught
     (GLEIF's; its succession pass, the Companies House company data and the BODS
     import set a name the same way). One indexed read of the batch's own ids,
-    and only of the rows that bring a name; the rows a name is kept on are
-    copies, the caller's stay as given. Returns (rows, how many names kept)."""
-    named = [(i, p) for i, p in rows if p.get("name")]
+    and only of the rows that bring a name, which are copied: the caller's stay
+    as given. Returns (rows, how many names kept)."""
+    named = [i for i, p in rows if p.get("name")]
     if not named:
         return rows, 0
-    held = _held_names([i for i, _ in named], min((p.get("name_credibility") or 0) for _, p in named))
-    if not held:
-        return rows, 0
-    out, kept = [], 0
+    held, out, kept = _held_names(named), [], 0
     for node_id, props in rows:
-        if node_id in held:
+        if props.get("name"):
             props = dict(props)
             kept += keep_better_name(node_id, props, held)
         out.append((node_id, props))
     return out, kept
+
+
+def keep_other_names(rows: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
+    """The same for a batch of Person rows (findings item 428). A register's
+    record knows one name of a person, the entry a merge kept those of all it
+    joined: read again, the record emptied `aliases` and the search text with
+    it. The names a row brings join those the person has. The name itself is
+    the row's: the register corrects it."""
+    from app.db.arcadedb import run_sql
+    from app.scraper.names import _merge_aliases
+    named = [i for i, p in rows if p.get("full_name")]
+    if not named:
+        return rows
+    held = {r["id"]: r.get("aliases") for r in run_sql(
+        "SELECT id, aliases FROM Person WHERE id IN :ids AND aliases.size() > 0", {"ids": named}) or []}
+    out = []
+    for node_id, props in rows:
+        if name := props.get("full_name"):
+            aliases = _merge_aliases(held.get(node_id), props.get("aliases"), name)
+            props = {**props, "aliases": aliases, "search_text": searchable(name, *aliases)}
+        out.append((node_id, props))
+    return out
 
 
 class _BatchWriter:
@@ -311,7 +339,7 @@ class _BatchWriter:
         entities, kept = keep_better_names(self._entities)
         self.names_kept += kept
         self._flush_nodes("Entity", entities)
-        self._flush_nodes("Person", self._persons)
+        self._flush_nodes("Person", keep_other_names(self._persons))
         self._flush_edges()
         self._flush_claims()
         self._entities.clear()
@@ -511,7 +539,6 @@ def _entity(batch, node_id, name, entity_type, country, founded,
     props = {
         "name": name,
         "name_normalized": normalize_entity_name(name),
-        "search_text": searchable(name),   # FULL_TEXT-indexed field powering /search
         "name_credibility": credibility_score,
         "source_id": source_id,
         "source_statement_ids": source_statement_ids or [],

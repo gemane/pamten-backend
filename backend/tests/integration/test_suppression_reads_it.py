@@ -47,8 +47,6 @@ WALK: dict[str, list[tuple[str, tuple | None]]] = {
     "/v1/entities/without-country": [("/v1/entities/without-country?basis=hq", HIDDEN)],
     "/v1/relationships/owners/{entity_id}": [("/v1/relationships/owners/co-a", HIDDEN),
                                              (f"/v1/relationships/owners/{C}", ("Acme",))],
-    "/v1/relationships/ownership-tree/{entity_id}": [("/v1/relationships/ownership-tree/co-a", HIDDEN),
-                                                     (f"/v1/relationships/ownership-tree/{C}", ("Hidden Sub",))],
     "/v1/relationships/subsidiary-tree/{entity_id}": [("/v1/relationships/subsidiary-tree/co-a", HIDDEN),
                                                       (f"/v1/relationships/subsidiary-tree/{C}", None)],
     "/v1/relationships/history/{entity_id}": [("/v1/relationships/history/co-a", HIDDEN + SEAT),

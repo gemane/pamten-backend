@@ -4,13 +4,13 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [Switches and entry points](#switches-and-entry-points) — 10
-- [Run log and freshness](#run-log-and-freshness) — 5
-- [Order of passes](#order-of-passes) — 11
-- [Finishing steps and commands](#finishing-steps-and-commands) — 5
-- [Re-runs](#re-runs) — 3
-- [Heals](#heals) — 1
-- [Documentation](#documentation) — 6
+- [Switches and entry points](#switches-and-entry-points)
+- [Run log and freshness](#run-log-and-freshness)
+- [Order of passes](#order-of-passes)
+- [Finishing steps and commands](#finishing-steps-and-commands)
+- [Re-runs](#re-runs)
+- [Heals](#heals)
+- [Documentation](#documentation)
 
 ## Switches and entry points
 

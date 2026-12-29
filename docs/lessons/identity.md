@@ -7,12 +7,12 @@ a file to point at.
 This is where a new source does the most damage, because a wrong merge is much harder to
 undo than a missing one. See [`deduplication.md`](../deduplication.md) for the model.
 
-- [Hard identifiers](#hard-identifiers) — 11
-- [Registers and knowledge bases](#registers-and-knowledge-bases) — 6
-- [Finding the node](#finding-the-node) — 9
-- [When only a name proposes a pair](#when-only-a-name-proposes-a-pair) — 7
-- [People](#people) — 2
-- [Merging and writing](#merging-and-writing) — 11
+- [Hard identifiers](#hard-identifiers)
+- [Registers and knowledge bases](#registers-and-knowledge-bases)
+- [Finding the node](#finding-the-node)
+- [When only a name proposes a pair](#when-only-a-name-proposes-a-pair)
+- [People](#people)
+- [Merging and writing](#merging-and-writing)
 
 ## Hard identifiers
 
@@ -602,7 +602,10 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       join (rebuild 10-31b, findings item 26). The GLEIF delta updates `lei:` ids only, so it
       never refreshed them, and a full GLEIF import twins them. Treat an importer's id as a register key only if it
       keys the entity itself: `gb-coh:` does, while a corporate PSC's id keys its
-      appointment and ranks with a uuid. Seed a test with the credibilities the sources
+      appointment and ranks with a uuid. An officer's number looked like a person's key and is an
+      entry's, of which one person has up to five: Nelson Peltz, with a CIK, stood under it and
+      not under `sec:` as every other filer did (findings item 446). Count how many of its keys one
+      real subject has before a key is called theirs. Seed a test with the credibilities the sources
       really stamp: the IT gave the PSC 80, so the GLEIF node won and the bug never ran.
 
 - [ ] **A write that cannot be read back keeps what it replaced.** A merge folds, fills and

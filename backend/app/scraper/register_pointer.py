@@ -194,7 +194,7 @@ def write_from_gleif(lei: str, candidates: list[str] | None = None, by_name: boo
 
 #: what a GLEIF record never fills on a filer node it joins: the filer's own
 #: name and provenance stay; its other names are united, not replaced
-_JOIN_KEEPS = frozenset({"name", "name_normalized", "search_text", "other_names", "source_id",
+_JOIN_KEEPS = frozenset({"name", "name_normalized", "other_names", "source_id",
                          "source_url", "name_credibility", "type", "lei_id"})
 
 
@@ -207,20 +207,19 @@ def _join_filer(lei: str, props: dict, extra: list[str], by_name: bool = True) -
     from app.scraper.legal_identity import JOIN, filer_facts, same_legal_entity
     from app.scraper.maintenance import _sec_lei_check_enabled
     from app.scraper.mapper import normalize_entity_name
-    from app.searchable import searchable
+    from app.searchable import COMPANY_FIELDS, of_company
     if not _sec_lei_check_enabled():
         return None
     keys = {normalize_entity_name(n) for n in [props.get("name"), *(props.get("other_names") or [])] if n} - {""} \
         if by_name else set()
     found: dict[str, dict] = {}
+    wanted = f"SELECT id, sec_cik, lei_id, country, {', '.join(COMPANY_FIELDS)} FROM Entity "
     for nn in sorted(keys):
-        for r in run_sql("SELECT id, sec_cik, lei_id, country, other_names, search_text FROM Entity "
-                         "WHERE name_normalized = :nn AND sec_cik IS NOT NULL AND lei_id IS NULL LIMIT 10",
+        for r in run_sql(wanted + "WHERE name_normalized = :nn AND sec_cik IS NOT NULL AND lei_id IS NULL LIMIT 10",
                          {"nn": nn}):
             found.setdefault(r["id"], dict(r))
     for node_id in extra:
-        for r in run_sql("SELECT id, sec_cik, lei_id, country, other_names, search_text FROM Entity "
-                         "WHERE id = :id AND sec_cik IS NOT NULL AND lei_id IS NULL", {"id": node_id}):
+        for r in run_sql(wanted + "WHERE id = :id AND sec_cik IS NOT NULL AND lei_id IS NULL", {"id": node_id}):
             found.setdefault(r["id"], dict(r))
     for node_id, node in found.items():
         if node.get("country") and props.get("country") and node["country"] != props["country"]:
@@ -235,12 +234,13 @@ def _join_filer(lei: str, props: dict, extra: list[str], by_name: bool = True) -
         fill = {k: v for k, v in props.items() if k not in _JOIN_KEEPS and v is not None}
         others = list(dict.fromkeys([*(node.get("other_names") or []), props.get("name"),
                                      *(props.get("other_names") or [])]))
-        search = searchable(node.get("search_text"), *(n for n in others if n and n not in (node.get("search_text") or "")))
+        others = [n for n in others if n]
+        search_text = of_company(node, other_names=others,
+                                 **{k: v for k, v in fill.items() if k in COMPANY_FIELDS and node.get(k) is None})
         sets = ", ".join(f"e.{k} = COALESCE(e.{k}, ${k})" for k in sorted(fill))
         run_command(f"MATCH (e:Entity {{id: $id}}) SET {sets + ', ' if sets else ''}"
-                    "e.lei_id = $lei, e.lei_source = $why, e.other_names = $others, e.search_text = $search",
-                    {**fill, "id": node_id, "lei": lei, "why": why, "others": [n for n in others if n],
-                     "search": search})
+                    "e.lei_id = $lei, e.lei_source = $why, e.other_names = $others, e.search_text = $search_text",
+                    {**fill, "id": node_id, "lei": lei, "why": why, "others": others, "search_text": search_text})
         log.info("GLEIF %s joined to the filer %s (CIK %s): %s", lei, node_id, node["sec_cik"], why)
         # the filer now carries an LEI: `sec:` becomes `lei:`, so the GLEIF
         # importers, which address the record by `lei:{LEI}`, find it

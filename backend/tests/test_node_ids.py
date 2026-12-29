@@ -49,6 +49,8 @@ class TestKeyOnLearning:
         ("sec:0001011006", {"lei": "549300ZJC0V1K2ZCKG85", "wid": "Q30321616", "cik": "0001011006"},
          "lei:549300ZJC0V1K2ZCKG85"),                                                                    # Altaba
         ("wd:Q1", {"lei": "549300ZJC0V1K2ZCKG85", "wid": "Q1", "cik": None}, "lei:549300ZJC0V1K2ZCKG85"),
+        ("choff:832LXYfzOPVht2m26e_Nq56lCV8", {"lei": None, "wid": None, "cik": "0000928265"}, "sec:0000928265"),   # Nelson Peltz
+        ("choff:1HYqMb0CSnC21UuyFL-oxQ7m0zM", {"lei": None, "wid": "Q1", "cik": None}, "wd:Q1"),
     ])
     def test_a_better_id_is_taken(self, node_id, held, want):
         got, rename = self._learn(node_id, held)
@@ -60,6 +62,7 @@ class TestKeyOnLearning:
         ("sec:0001326801", {"lei": None, "wid": "Q380", "cik": "0001326801"}),     # a QID ranks below
         ("wd:Q1", {"lei": None, "wid": "Q1", "cik": None}),
         ("sec:0000000001", {"lei": None, "wid": "Q1", "cik": None}),          # never a downgrade
+        ("choff:1HYqMb0CSnC21UuyFL-oxQ7m0zM", {"lei": None, "wid": None, "cik": None}),
     ])
     def test_an_equal_or_worse_id_is_kept(self, node_id, held):
         got, rename = self._learn(node_id, held)

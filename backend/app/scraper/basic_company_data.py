@@ -23,8 +23,7 @@ bulk load drops it) and addresses each row to the ``gb-coh:`` id and to every
 such survivor. The register is the record of a UK company, so its name, address
 and former names overwrite what GLEIF put there, as they do on a merged node.
 
-Per matched company it sets: ``name`` / ``name_normalized`` / ``search_text``
-(name + former names, FULL_TEXT-indexed), ``type`` (from CompanyCategory),
+Per matched company it sets: ``name`` / ``name_normalized``, ``type`` (from CompanyCategory),
 ``country`` (``GB``), ``incorporated_on`` (IncorporationDate — the legal entity's
 registration, never the headline ``founded`` year, which is the business's origin
 and Wikidata's to state), ``address`` + its matching key ``address_normalized``
@@ -47,7 +46,6 @@ import zipfile
 from typing import IO, Iterator
 
 from app import addresses
-from app.searchable import searchable
 from app.scraper.bulk_import import (
     _drop_secondary_indexes, _flush_script, _now_iso, _ProgressBar,
     _rebuild_indexes, keep_better_names,
@@ -322,7 +320,6 @@ def import_basic_company_data(filepath: str, credibility_score: int,
                         continue                  # curated test subset
                     matched.add(number)
                 aliases = _prev_names(row, name)
-                search_text = searchable(name, *aliases)
                 # The register's incorporation date is the legal entity's start,
                 # not the business's: it goes in `incorporated_on` and leaves
                 # `founded` (the year of origin, Wikidata's) alone.
@@ -332,7 +329,6 @@ def import_basic_company_data(filepath: str, credibility_score: int,
                 props = {
                     "name": name,
                     "name_normalized": normalize_entity_name(name),
-                    "search_text": search_text,
                     "type": _company_type(row.get("CompanyCategory")),
                     "country": "GB",
                     "incorporated_on": incorporated_on,

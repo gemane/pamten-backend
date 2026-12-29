@@ -293,7 +293,9 @@ How a rule behaves:
 #### Names
 
 - **`aliases[]`** — other names: Wikidata skos:altLabel, SEC EDGAR `formerNames`,
-  Companies House previous names.
+  Companies House previous names, and a name a source gives that is not the one shown
+  (Wikidata's "Shentel" of SHENANDOAH TELECOMMUNICATIONS CO/VA/). United: a writer adds its
+  names and takes none away.
 - **`former_names[]`** — the renames with their dates: `"NAME|YYYY-MM-DD"`, the date
   being the last day the old name applied (Companies House's change-of-name date,
   EDGAR's `to`); `"NAME|"` when a source knows the name but not the date. It is the
@@ -316,13 +318,21 @@ How a rule behaves:
   dated where GLEIF allows, read with `former_names` through `former_names.of_node`).
 - **`gleif_trading_names[]`** — GLEIF's trading names (searchable, never a legal name).
   Both since findings item 16a, kept apart from the Wikidata/SEC-owned `aliases`.
-- **`search_text`** — FULL_TEXT-indexed: name + description + aliases + registration
-  number, and behind them the plain spellings of every accented word ("Mathias Döpfner
-  dopfner doepfner"). The index matches whole words and keeps the accents, so until
-  2026-12-24 a name was not found by the letters of another keyboard (findings item 353).
-  `app/searchable.py` makes it for every writer (`tests/test_searchable.py` fails on one
-  that joins the names itself), and spells the words of a query the same way: "Muñoz" finds
-  the SEC's "Munoz". Two plain spellings: the accent dropped, and ä, ö, ü, ø, å written out.
+- **`search_text`** — FULL_TEXT-indexed: every name the node holds — the name, `aliases`,
+  `other_names`, `gleif_trading_names` and both lists of former names without their days —
+  with the description and the registration number, and behind them the plain spellings of
+  every accented word ("Mathias Döpfner dopfner doepfner").
+  - Made of the whole node by `searchable.of_company`, whoever writes (findings item 411).
+    Until 2026-12-29 each writer joined the names it had in hand, and the last one hid the
+    others': 382 of 12,195 companies were not found by a name of their own, Barclays by its
+    company number, HP Inc. as "Hewlett-Packard Company". `tests/test_searchable.py` fails
+    on a writer that makes the text itself and on a list of names the text leaves out; every
+    rebuild counts the records that lack a word of a name (the /rebuild kit's
+    `contradictions.py`).
+  - The index matches whole words and keeps the accents, so until 2026-12-24 a name was not
+    found by the letters of another keyboard (findings item 353). `app/searchable.py` spells
+    the words of a query the same way: "Muñoz" finds the SEC's "Munoz". Two plain spellings:
+    the accent dropped, and ä, ö, ü, ø, å written out.
 - **`website`** — the company's official site: Wikidata P856 / SEC submissions
   `website`+`investorWebsite`, http(s)-validated, fill-if-missing across sources.
   Display-only: unindexed and never a search token.
@@ -492,8 +502,10 @@ and edges dated after it excepted.
 
 - **`id`** — `wd:{QID}` from Wikidata, `sec:{CIK}` from an SEC filing with a CIK,
   `chpsc:…` from Companies House's PSC register, `choff:{officer id}` from its register
-  of officers (the register's own key for one person across companies, never replaced),
-  a uuid for a name-only person — `app.node_ids`, as for an Entity.
+  of officers, a uuid for a name-only person — `app.node_ids`, as for an Entity. An
+  officer id is the number of an entry, and one person can have several: like a uuid it
+  gives way to `sec:` or `wd:` once the person has a CIK or an item, and the old id
+  forwards (findings item 446).
 - **`full_name`**, **`first_name`**, **`last_name`**.
 - **`name_basis`** — how an SEC person's name was got: `document` (a filing of their own
   spells it), `order` (a filing gives the order of the record's words), `typed` (a Schedule
@@ -504,7 +516,10 @@ and edges dated after it excepted.
   399) — never for a person with a `wikidata_id` or one another register wrote. The writer's
   bookkeeping: it travels with the node like `source_id`, and no client shows it.
 - **`aliases[]`** — `alias` until 2026-10-25: one name for the one list on both node
-  types.
+  types. Every other name a source gives, united: a second reading of a Wikidata item adds
+  its names and takes none away.
+- **`search_text`** — the name, the aliases and their plain spellings, whichever writer or
+  merge touched the person last (findings item 428).
 - **`nationalities[]`** — **ISO-3166-1 alpha-2** codes, e.g. `GB`. Companies House
   records a demonym like "British", normalised on import; a value that cannot be
   recognised is kept verbatim rather than blanked.
@@ -1967,7 +1982,8 @@ the entity rather than every GLEIF record scoring the source's flat 92:
 with `name_credibility` beside it: SEC 98, Companies House 97, GLEIF 92 (less a penalty
 for a record GLEIF did not check, see *How far GLEIF checked a record*), Wikidata 80.
 
-- The Wikidata writer replaces a name only of lower or equal credibility.
+- The Wikidata writer replaces a name only of lower or equal credibility. Whichever of the
+  two does not stand joins `aliases` (findings item 411).
 - The SEC scrape gives the filer EDGAR's own name for its CIK on the same rule and keeps
   the replaced name in `aliases`, so search still finds it.
 - A name another filing spells (a 13D party, an Exhibit 21 row) never renames a node.

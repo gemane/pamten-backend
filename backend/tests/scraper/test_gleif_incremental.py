@@ -309,7 +309,7 @@ def test_the_delta_reports_the_names_its_writer_kept(monkeypatch):
     other = {"LEI": {"$": "549300ITS31QK8VRBQ14"}, "Entity": {"LegalName": {"$": "NEWS CORP"}},
              "Registration": {"RegistrationStatus": {"$": "ISSUED"}}}
     held = {"lei:529900R5WX9N2OI2N910": {"name": "Sony Group Corp", "cred": 98, "aliases": ["Sony Corp"]}}
-    monkeypatch.setattr(bulk_import, "_held_names", lambda ids, above: held)
+    monkeypatch.setattr(bulk_import, "_held_names", lambda ids: held)
     flushes = []
     with patch.object(gi, "_open_json", return_value=(io.BytesIO(b""), 0)), \
          patch.object(gi, "_iter_lei_records", return_value=iter([sony, other])), \

@@ -459,6 +459,24 @@ class TestAliasAwareRank:
         assert self._key(register, "samsung electronics") < self._key(wiki, "samsung electronics")
         assert self._key(register, "samsung electronics")[0] == 0
 
+    def test_who_bears_the_name_comes_before_who_is_also_called_it(self):
+        """All else tied, "The Bank of New York Mellon" is the bank, not its parent, whose Wikidata label
+        it is, though the parent's register counts more (findings item 411)."""
+        bank = {"name": "The Bank of New York Mellon", "name_normalized": "bank of new york mellon",
+                "wikidata_id": "Q1", "name_credibility": 92}
+        parent = {"name": "Bank of New York Mellon Corp", "name_normalized": "bank of new york mellon",
+                  "aliases": ["The Bank of New York Mellon"], "wikidata_id": "Q2", "name_credibility": 98}
+        assert self._key(bank, "the bank of new york mellon") < self._key(parent, "the bank of new york mellon")
+        # the register's other name is its own, before a knowledge base's label; a name with accents is itself
+        japan = {"name": "三菱商事株式会社", "name_normalized": "三菱商事株式会社", "other_names": ["MITSUBISHI CORPORATION"],
+                 "name_credibility": 92}
+        filer = {"name": "MITSUBISHI CORP", "name_normalized": "mitsubishi", "aliases": ["Mitsubishi Corporation"],
+                 "wikidata_id": "Q3", "name_credibility": 98}
+        assert self._key(japan, "mitsubishi corporation") < self._key(filer, "mitsubishi corporation")
+        for q in ("döpfner", "dopfner", "doepfner"):
+            assert self._key({"name": "Döpfner", "name_credibility": 60}, q) < self._key(
+                {"name": "X", "name_normalized": "dopfner", "aliases": ["Döpfner"], "wikidata_id": "Q4"}, q)
+
     def test_an_alias_in_force_beats_a_name_that_ended(self):
         in_force = {"name": "Acme Holdings plc", "name_normalized": "acme holdings",
                     "aliases": ["Acme"], "name_credibility": 92}

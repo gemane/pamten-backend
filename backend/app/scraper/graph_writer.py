@@ -26,7 +26,7 @@ from app.scraper.edge_schema import OWNS_PROPS, edge_create_clause, owns_props
 from app.node_ids import key_on_learning, mint_node_id
 from app import addresses, same_person
 from app.best_name import keep_best_name
-from app.searchable import asked_for, searchable
+from app.searchable import COMPANY_COLUMNS, asked_for, of_company, searchable
 from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, legal_name_key, name_key, normalize_cik, normalize_entity_name,
                                 parse_full_name)
 import logging
@@ -779,12 +779,6 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
         end_seats_at_death(person_id)      # a seat opened for someone since dead ends at the death
 
 
-def _search_text(name: str, description: str | None, aliases: list[str] | None) -> str:
-    """FULL_TEXT search field: name + description + aliases (same recipe as the
-    Wikidata scraper and manage.py backfill-search)."""
-    return searchable(name, description, *(aliases or []))
-
-
 #: what EDGAR states of a filer's business address (app.addresses)
 _SEC_HQ = ("full", "city", "country", "street", "postcode")
 _SEC_HQ_FILL = addresses.fill_clause("e", addresses.HEADQUARTERS, _SEC_HQ)
@@ -1266,16 +1260,10 @@ def _upsert_entity_by_name(name: str, entity_type: str = "company",
             if former_names or aliases:
                 # Fold former names into aliases + search_text, and their dated
                 # entries into former_names (unions, no clobber).
-                rec = session.run(
-                    "MATCH (e:Entity {id: $id}) RETURN e.name AS name, "
-                    "e.aliases AS aliases, e.description AS descr, "
-                    "e.former_names AS former_names",
-                    id=entity_id,
-                ).single()
-                cur_name = (rec["name"] if rec else None) or name
-                merged   = _merge_aliases(rec["aliases"] if rec else None,
-                                          [*former.names(former_names), *(aliases or [])], cur_name)
-                dated    = former.merge(rec["former_names"] if rec else None, former_names)
+                rec = session.run(f"MATCH (e:Entity {{id: $id}}) RETURN {COMPANY_COLUMNS}", id=entity_id).single() or {}
+                cur_name = rec.get("name") or name
+                merged   = _merge_aliases(rec.get("aliases"), [*former.names(former_names), *(aliases or [])], cur_name)
+                dated    = former.merge(rec.get("former_names"), former_names)
                 session.run(
                     f"""
                     MATCH (e:Entity {{id: $id}})
@@ -1294,7 +1282,7 @@ def _upsert_entity_by_name(name: str, entity_type: str = "company",
                     jurisdiction_code=jurisdiction_code, website=website,
                     **_hq_params(headquarters),
                     aliases=merged, former_names=dated,
-                    search_text=_search_text(cur_name, rec["descr"] if rec else None, merged),
+                    search_text=of_company(rec, name=cur_name, aliases=merged, former_names=dated),
                 )
             else:
                 session.run(
@@ -1346,7 +1334,7 @@ def _upsert_entity_by_name(name: str, entity_type: str = "company",
             cred=credibility_score, type=entity_type, cik=cik, lei=lei, source_id=source_id,
             country=country, jurisdiction_code=jurisdiction_code,
             **_hq_params(headquarters),
-            search_text=_search_text(name, None, aliases), aliases=aliases,
+            search_text=of_company({}, name=name, aliases=aliases), aliases=aliases,
             former_names=former.merge([], former_names),
             is_nominee=is_nominee_name(name),
         )
@@ -1356,15 +1344,15 @@ def _upsert_entity_by_name(name: str, entity_type: str = "company",
 def _take_register_name(session, entity_id: str, name: str, credibility: int) -> None:
     """Give the node the register's name when it is at least as credible as
     the name it has; the replaced name stays an alias."""
-    rec = session.run("MATCH (e:Entity {id: $id}) RETURN e.name AS name, e.name_credibility AS cred, "
-                      "e.aliases AS aliases, e.description AS descr", id=entity_id).single()
+    rec = session.run(f"MATCH (e:Entity {{id: $id}}) RETURN e.name_credibility AS cred, {COMPANY_COLUMNS}",
+                      id=entity_id).single()
     if not rec or rec["name"] == name or (rec["cred"] or 0) > credibility:
         return
     aliases = _merge_aliases(rec["aliases"], [rec["name"]] if rec["name"] else [], name)
     session.run("MATCH (e:Entity {id: $id}) SET e.name = $name, e.name_normalized = $norm, "
-                "e.name_credibility = $cred, e.aliases = $aliases, e.search_text = $st",
+                "e.name_credibility = $cred, e.aliases = $aliases, e.search_text = $search_text",
                 id=entity_id, name=name, norm=normalize_entity_name(name), cred=credibility,
-                aliases=aliases, st=_search_text(name, rec["descr"], aliases))
+                aliases=aliases, search_text=of_company(rec, name=name, aliases=aliases))
 
 
 def _upsert_person_by_name(full_name: str, source_id: str | None = None,

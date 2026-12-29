@@ -1528,15 +1528,18 @@ def cmd_set_password(args):
 
     The password is read from a hidden prompt, never an argv (which would land in
     shell history and `ps` output). Same policy as the API — both call
-    password_policy_error.
+    password_policy_error. And as there, whoever is signed in with the old one is
+    signed out (findings item 458).
     """
     import getpass
     from app.auth.password_policy import password_policy_error
+    from app.auth.refresh import revoke_all_for_user
     from app.auth.security import hash_password
+    from app.config import settings
     from app.db.arcadedb import run_sql
 
     email = args.email.strip().lower()
-    rows = run_sql("SELECT email FROM User WHERE email = :e", {"e": email})
+    rows = run_sql("SELECT id FROM User WHERE email = :e", {"e": email})
     if not rows:
         print(f"No user with email {email!r}.")
         raise SystemExit(1)
@@ -1555,6 +1558,12 @@ def cmd_set_password(args):
     run_sql("UPDATE User SET password_hash = :h WHERE email = :e",
             {"h": hash_password(password), "e": email})
     print(f"Password updated for {email}.")
+    ended = revoke_all_for_user(rows[0]["id"])
+    if ended is None:
+        print("! Its open sessions could not be ended: run the command once more.")
+        raise SystemExit(1)
+    print(f"{ended} open session(s) ended. A page still open somewhere works for up to "
+          f"{settings.ACCESS_TOKEN_EXPIRE_MINUTES} minutes more.")
 
 
 def _args_set_password(subparsers):
@@ -2214,63 +2223,42 @@ def _args_duplicate_names(subparsers):
 
 
 def cmd_backfill_search(args):
-    """Populate the FULL_TEXT-indexed `search_text` column for existing rows so
-    /search can use the index instead of a full scan. Batched to stay under the
-    DB proxy timeout. `ifnull(name, '')` guards against a null name leaving
-    search_text NULL (which would re-match the WHERE and loop forever)."""
-    from app.db.arcadedb import run_sql
-    batch = getattr(args, "batch", None) or 20000
-    # Fold aliases into search_text so a merged duplicate stays findable by its
-    # alias (a LIST can't take a FULL_TEXT index directly). ifnull(...) guards
-    # keep the result non-null even when name/aliases are absent, so a row can't
-    # re-match `search_text IS NULL` and loop forever.
-    specs = [
-        ("Entity", "ifnull(name, '') + ' ' + ifnull(description, '') + ' ' + ifnull(aliases, []).join(' ')"),
-        ("Person", "ifnull(full_name, '') + ' ' + ifnull(aliases, []).join(' ')"),
-    ]
-    for t, expr in specs:
+    """Write the FULL_TEXT-indexed `search_text` of every row that has none, as the
+    writers make it (`app.searchable`), so `/search` finds it. Batched to stay under
+    the DB proxy timeout; a row without a name gets an empty text, or it would be
+    read again for ever."""
+    from app.db.arcadedb import run_sql, run_sqlscript
+    from app.searchable import COMPANY_FIELDS, of_company, searchable
+    batch = getattr(args, "batch", None) or 2000
+    kinds = (("Entity", COMPANY_FIELDS, of_company),
+             ("Person", ("full_name", "aliases"), lambda p: searchable(p.get("full_name"), *(p.get("aliases") or []))))
+    for t, fields, text in kinds:
         total = 0
         while True:
             try:
-                r = run_sql(f"UPDATE {t} SET search_text = ({expr}) "
-                            f"WHERE search_text IS NULL LIMIT {batch}")
+                rows = run_sql(f"SELECT @rid AS rid, {', '.join(fields)} FROM {t} WHERE search_text IS NULL LIMIT {batch}") or []
             except RuntimeError as exc:
-                if "was not found" in str(exc):
-                    break
-                print(f"  {t}: {exc}")
+                if "was not found" not in str(exc):
+                    print(f"  {t}: {exc}")
                 break
-            n = int(r[0].get("count", 0)) if r and isinstance(r[0], dict) else 0
-            total += n
-            if n:
-                print(f"  {t}: +{n} (total {total})")
-            if n < batch:
+            if rows:
+                run_sqlscript("\n".join(f"UPDATE {r['rid']} SET search_text = :t{k};" for k, r in enumerate(rows)),
+                              {f"t{k}": text(r) for k, r in enumerate(rows)})
+                total += len(rows)
+                print(f"  {t}: +{len(rows)} (total {total})")
+            if len(rows) < batch:
                 break
-        print(f"  Done {t}: {total} rows, {_add_plain_spellings(t) if total else 0} with an accent spelt plainly too")
+        print(f"  Done {t}: {total} rows")
     print("Backfill complete. Ensure the FULL_TEXT index exists: python manage.py init-schema")
-
-
-def _add_plain_spellings(vtype: str) -> int:
-    """What the writers add to an accented name and SQL cannot
-    (`app.searchable`, findings item 353), on every row that lacks it."""
-    from app.db.arcadedb import run_sql
-    from app.db.paging import iter_id_pages
-    from app.searchable import searchable
-    n = 0
-    for page in iter_id_pages(vtype, columns="id, search_text"):
-        for r in page:
-            if (text := searchable(r.get("search_text"))) != (r.get("search_text") or "").strip():
-                run_sql(f"UPDATE {vtype} SET search_text = :t WHERE id = :id", {"t": text, "id": r["id"]})
-                n += 1
-    return n
 
 
 def _args_backfill_search(subparsers):
     """The arguments of `manage.py backfill-search`."""
     # backfill-search command
     p_bfs = subparsers.add_parser('backfill-search',
-        help='Populate the FULL_TEXT search_text column for existing rows (run after a bulk import)')
-    p_bfs.add_argument('--batch', type=int, default=20000,
-                       help='Rows updated per request — keep under the DB proxy timeout (default 20000)')
+        help='Fill the FULL_TEXT search_text column of the rows that have none')
+    p_bfs.add_argument('--batch', type=int, default=2000,
+                       help='Rows updated per request — keep under the DB proxy timeout (default 2000)')
     p_bfs.set_defaults(func=cmd_backfill_search)
 
 

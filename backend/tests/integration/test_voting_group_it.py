@@ -77,6 +77,22 @@ class TestGroupNodeIdentity:
         assert len(graph.run_command(
             "MATCH (g:VotingGroup) RETURN g.id AS id")) == 1
 
+    def test_what_it_is_ends_in_one_full_stop_and_follows_the_newer_statement(self, graph):
+        """ "… concerning Example Systems, Inc.." stood under every pact about an Inc. (findings item 451)."""
+        from app.scraper.sec_writer import JOINT_FILING, VOTING_PACT, _upsert_owns_sec, _upsert_voting_group
+
+        def written(name, **kind):
+            gid = _upsert_voting_group("abi", name, _roster(*ABI_ROSTER), "sec", **kind)
+            _upsert_owns_sec(gid, "abi", "sec", "unknown", "2025-01-01", None, owner_label="VotingGroup")
+            return graph.run_command("MATCH (g:VotingGroup) RETURN g.description AS d")
+
+        pact = "Parties acting together under a shareholders' or voting agreement reported to the SEC on Schedule 13D concerning "
+        assert written("Example Systems, Inc.", kind=VOTING_PACT) == [{"d": pact + "Example Systems, Inc."}]
+        assert written("Example SE", kind=VOTING_PACT) == [{"d": pact + "Example SE."}]
+        # no pact any more: the newer statement reports one filer's holding
+        assert written("Example Systems, Inc.", kind=JOINT_FILING, filer="Example LP")[0]["d"].startswith(
+            "Example LP and its affiliates, reporting one holding of Example Systems, Inc. together on Schedule 13D")
+
     def test_the_roster_is_replaced_by_the_newer_one(self, graph):
         from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
         gid = _upsert_voting_group("abi", "ABI", _roster(*ABI_ROSTER), "sec")
@@ -1170,7 +1186,6 @@ class TestAGroupIsItsOwnVertexType:
     def test_the_profile_the_history_and_the_tree_open_a_group(self, graph):
         from app.routers.search import get_full_profile
         from app.routers.sources import get_sources_for_entity
-        from app.routers.relationships import ownership_tree_of
         from app.subsidiary_tree import subsidiary_tree_of
         from app.timeline import ownership_history_of
         gid = self._group(graph)
@@ -1185,8 +1200,6 @@ class TestAGroupIsItsOwnVertexType:
         assert bloc["owner"]["type"] == "voting_group" and bloc["relationship"]["bloc_percent"] == 52.3
         events, _ = ownership_history_of(gid)
         assert [e["kind"] for e in events] == ["ownership_out"] and events[0]["party"]["id"] == "abi"
-        paths, _ = ownership_tree_of(gid, depth=2)
-        assert [p["nodes"][-1]["id"] for p in paths] == ["abi"]
         tree = subsidiary_tree_of(gid)
         assert tree["root_id"] == gid and [n["entity"]["id"] for n in tree["nodes"]] == ["abi"]
         # and its Sources panel names the register that derived it

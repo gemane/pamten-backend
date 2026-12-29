@@ -4,7 +4,7 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [Queries](#queries) — 12
+- [Queries](#queries)
 
 ## Queries
 

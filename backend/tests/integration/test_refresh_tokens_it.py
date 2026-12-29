@@ -125,6 +125,24 @@ def test_revoke_all_for_user_spares_other_users(it_db):
     assert rt.rotate(theirs)[0] == "user-2"
 
 
+def test_a_password_the_operator_sets_ends_the_sessions(it_db, capsys):
+    """As the site's own change does: who signed in with the old one stayed in for up to 30 days (findings
+    item 458)."""
+    import types
+
+    import manage
+    from app.auth.security import verify_password
+    run_sql("INSERT INTO User SET id = 'user-1', email = 'jane@example.com', password_hash = 'old', role = 'viewer'")
+    mine, second, theirs = rt.issue("user-1"), rt.issue("user-1"), rt.issue("user-2")
+    manage.cmd_set_password(types.SimpleNamespace(email=" Jane@Example.com", password="a long enough one 7"))
+    assert verify_password("a long enough one 7", run_sql("SELECT password_hash AS h FROM User")[0]["h"])
+    for raw in (mine, second):
+        with pytest.raises(rt.RefreshError):
+            rt.rotate(raw)
+    assert rt.rotate(theirs)[0] == "user-2"
+    assert "2 open session(s) ended" in capsys.readouterr().out
+
+
 def test_delete_all_removes_the_rows(it_db):
     raw = rt.issue("user-1")
     rt.issue("user-2")

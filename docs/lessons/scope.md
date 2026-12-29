@@ -4,9 +4,9 @@ Part of [the new-source checklist](../new-source-checklist.md): the rules of thi
 the case that taught it. A box is ticked like the checklist's own — with a command, a test or
 a file to point at.
 
-- [Licence and purpose](#licence-and-purpose) — 4
-- [Personal data](#personal-data) — 2
-- [Public reads and deletion](#public-reads-and-deletion) — 4
+- [Licence and purpose](#licence-and-purpose)
+- [Personal data](#personal-data)
+- [Public reads and deletion](#public-reads-and-deletion)
 
 ## Licence and purpose
 

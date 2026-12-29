@@ -171,10 +171,10 @@ _EDGE_TYPES: list[str] = [
 # Full-text indexes powering /search. A FULL_TEXT index (tokenized, queried with
 # the `CONTAINSTEXT` operator) turns name search from an un-indexable
 # `toLower(name) CONTAINS` full scan — ~12s on 3M entities — into an index
-# lookup. It lives on a dedicated `search_text` column (name [+ description])
-# because FULL_TEXT can't share a property with the existing LSM indexes the
-# scrapers use for exact-match resolution. Populate search_text with
-# `manage.py backfill-search` (and the BODS importer sets it inline).
+# lookup. It lives on a dedicated `search_text` column (every name of the node,
+# app/searchable.py) because FULL_TEXT can't share a property with the existing LSM indexes the
+# scrapers use for exact-match resolution. Every writer sets it;
+# `manage.py backfill-search` fills it for rows written by other means.
 _FULLTEXT_INDEXES: list[tuple[str, str]] = [
     ("Entity", "search_text"),
     ("Person", "search_text"),

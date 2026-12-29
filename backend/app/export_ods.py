@@ -531,10 +531,11 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
                         "Also asserted by"], role_rows),
         Sheet("Timeline", ["Kind", "Party", "Role", "Ownership type", "Stake", "Since", "Since basis", "Until",
                            "Current"], timeline_rows),
-        Sheet("Sources", ["Source", "Type", "Credibility", "URL", "Record date", "Last read", "Filing"], source_rows),
+        Sheet("Sources", ["Source", "Type", "Credibility", "URL", "Record date", "Last read", "Filing",
+                          "Read from"], source_rows),
         Sheet("Claims", ["Kind", "From", "To", "Role", "Ownership type", "Stake", "Voting power",
                          "Group's share of the class", "Since", "Since basis", "Until", "Source", "Filing", "Source URL", "Source date", "Credibility",
-                         "First seen", "Last seen"], claim_rows),
+                         "First seen", "Last seen", "Read from"], claim_rows),
         Sheet("Stake history", ["Kind", "Owner", "Company", "As of", "Stake", "Previous", "Source", "Filing",
                                 "Source URL", "Recorded", "Basis", "Share total"], stake_rows),
     ]
