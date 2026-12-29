@@ -81,8 +81,9 @@ ANSWER_FIELDS: tuple = (
     "until", "until_reason",
     "source_id", "credibility_score", "source_url", "source_date",
     "filing_type",
-    # how reliably that source's values were read (edge_schema.READ_GRADES)
-    "read_from",
+    # how reliably that source's values were read (edge_schema.READ_GRADES), and by which
+    # model where one did
+    "read_from", "read_by_model",
     # how far the register checked the record (edge_schema)
     "validation_sources", "validation_documents",
 )

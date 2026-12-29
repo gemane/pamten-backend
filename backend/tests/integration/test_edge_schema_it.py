@@ -42,7 +42,7 @@ _SAMPLE = {
     "filing_type": "13G/A",
     "since_basis": "first_listed", "since_source_url": "https://sec.example.test/ex21-2014",
     "structure_basis": "ex21_indent", "since_not_before": "2019-01-01",
-    "read_from": "table",
+    "read_from": "table", "read_by_model": "claude-opus-5-6",
     "counted_in": "sec:0000000042", "counted_in_extent": "full", "counted_in_basis": "stated",
     "counted_in_quote": "Shares directly owned by EH are included in the number of shares beneficially owned by AIEH.",
     "counted_in_via": "AI Entertainment Holdings LLC", "counted_in_model": "claude-fable-5-2",

@@ -84,6 +84,18 @@ class TestSnapshot:
                                       [DIXON, BRK, "sec-edgar", None, "13F"]]
         assert all(len(row) == len(diff.OWNS_FIELDS) for row in snap["owns_edges"])
 
+    def test_what_a_model_read_is_counted_and_shown_from_the_first_rebuild_on(self, capsys):
+        """A count the last rebuild's kit did not take yet has nothing to stand against, and is the one
+        the verify is waiting for."""
+        def sql(q):
+            if "read_by_model" in q:
+                return [{"n": 14 if "FROM OWNS" in q else 31}]
+            return _fake_sql(q)
+        snap = snapshot.take(sql, _fake_cypher)
+        assert snap["read_by_model"] == {"OWNS": 14, "Claim": 31}
+        diff._print_counts({"owns_active": 7, "gone": 1}, {"owns_active": 7, "gone": 0, "read_by_model": snap["read_by_model"], "runs": []})
+        assert capsys.readouterr().out.splitlines() == ["gone: 1 -> 0", "read_by_model: {'Claim': (None, 31), 'OWNS': (None, 14)}"]
+
     def test_the_cypher_asks_for_the_filing_type(self):
         asked = []
         def cy(q):

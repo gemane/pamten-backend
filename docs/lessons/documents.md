@@ -551,6 +551,32 @@ a file to point at.
       off an issuer's edges that its table did not want. Send no more of a document than the
       question needs — a Form 3 carries a home address.
 
+- [ ] **Let a model point at the value and let code read it.** A figure a model writes down
+      looks the same whether it is right or not. The second reader of the ownership tables
+      (`second_reader.py`) gets a table as numbered cells and answers with cell numbers and
+      copied words. Then there is something to check: the name has to stand in its cell, the
+      figure in the holder's row, and the heading above it must not say something else. Keep
+      the cells as sent with the answer, and take the values from them anew at every reading:
+      a better check then needs no new question, and a change to our own reader moves no cell.
+- [ ] **A second reader adds and corrects, it takes nothing away.** Where two readings of one
+      document meet, decide first what a bad answer can do. Here a row both read alike stays
+      ours and unmarked, a row that differs takes the model's cells and says so
+      (`read_by_model`), a row ours alone has stays, and the names the model saw can keep a
+      holding from being ended but end none. So an empty or careless answer changes nothing.
+      Compare the readings row by row before building: of a hundred tables the model was right
+      on all 432 holders and our reader on 403, and what differed was twenty rows of companies,
+      eleven of them names. And leave the rule what the rule does as well: it dates a table as
+      surely as the model does, so nobody is asked about the day.
+- [ ] **Spoil the answers on purpose before you trust the checks.** Real answers were all right,
+      so they say nothing about what a check catches. Moved to the row below, to the next
+      column or to the next name, one holder at a time, 2,336 spoiled answers showed that 42
+      get through, and where: mostly in tables that name one holder twice.
+- [ ] **What was paid for must be findable after a crash.** A batch of questions is answered
+      within hours, and the run that sent it may be gone by then. Its record goes to the bucket
+      as soon as it is sent and leaves it only when the answers are kept; the next run fetches
+      it before it asks anything new, and the answers are booked under keys of their own, so
+      that fetching twice counts once.
+
 - [ ] **A broad guard decides who is asked, never what is answered.** Where words alone
       hold a figure back (a 13D/G that speaks of warrants stays as filed), let a model read
       only the held-back ones, and let its answer do one of two things: lift the guard, or

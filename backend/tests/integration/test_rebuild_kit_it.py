@@ -34,9 +34,10 @@ def test_the_snapshot_reads_every_owns_edge_with_its_filing_type(it_db):
     it_db.run_command(f"MATCH (a:Entity {{id:'{DIXON}'}}), (b:Entity {{id:'{BRK}'}}) "
                       "CREATE (a)-[:OWNS {source_id:'sec-edgar', filing_type:'13F', until:null}]->(b)")
     it_db.run_command(f"MATCH (a:Entity {{id:'{BLK}'}}), (b:Entity {{id:'{BRK}'}}) "
-                      "CREATE (a)-[:OWNS {source_id:'sec-edgar', filing_type:'13G/A', until:'2026-03-13'}]->(b)")
+                      "CREATE (a)-[:OWNS {source_id:'sec-edgar', filing_type:'13G/A', until:'2026-03-13', read_by_model:'claude-opus-5-6'}]->(b)")
     snapshot, diff = _load("snapshot"), _load("diff_snapshots")
     snap = snapshot.take(run_sql, run_query)
+    assert snap["read_by_model"] == {"OWNS": 1, "Claim": 0}
     assert snap["owns_edges"] == [[BLK, BRK, "sec-edgar", "2026-03-13", "13G/A"],
                                   [DIXON, BRK, "sec-edgar", None, "13F"]]
     assert snap["owns_by_filing"] == {"13F": 1, "13G/A": 1}

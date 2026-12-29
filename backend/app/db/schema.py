@@ -414,7 +414,7 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
     "Claim": (
         "claim_key", "kind", "from_id", "to_id", "source_id", "ownership_type", "role", "since",
         "until", "source_url", "source_date", "share_class", "denominator_date", "event_date",
-        "filing_type", "since_basis", "since_source_url", "structure_basis", "read_from",
+        "filing_type", "since_basis", "since_source_url", "structure_basis", "read_from", "read_by_model",
         "validation_sources", "validation_documents", "first_seen_at", "last_seen_at",
         "until_source_url", "co_filers",
     ),
@@ -424,7 +424,7 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         "denominator_date", "event_date", "cover_cusip", "co_filers", "stale_since", "stale_reason", "stale_source_url",
         "ultimate_since", "ultimate_until", "validation_sources",
         "validation_documents", "filing_type", "since_basis", "since_source_url",
-        "since_not_before", "structure_basis", "read_from",
+        "since_not_before", "structure_basis", "read_from", "read_by_model",
         # a holder whose shares the issuer's table counts in another's row
         # (edge_schema.COUNTED_IN)
         "counted_in", "counted_in_extent", "counted_in_basis", "counted_in_quote",
