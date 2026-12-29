@@ -47,8 +47,15 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
 
 
+# ── Tokens ────────────────────────────────────────────────────────────────────
+# All of them are JWTs signed with the one SECRET_KEY, so a good signature does not say what
+# a token is for. Its ``purpose`` does, and whoever reads a token asks for the one it takes:
+# neither a reset link nor a sign-in still waiting for its second factor is an access token.
+ACCESS_PURPOSE = "access"
+
+
 def create_access_token(data: dict) -> str:
-    payload = data.copy()
+    payload = {**data, "purpose": ACCESS_PURPOSE}
     payload["exp"] = datetime.now(timezone.utc) + timedelta(
         minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )
@@ -56,12 +63,15 @@ def create_access_token(data: dict) -> str:
 
 
 def decode_token(token: str) -> dict:
-    return jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+    """The claims of an access token. Raises jwt.InvalidTokenError for anything else."""
+    claims = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+    if claims.get("purpose") != ACCESS_PURPOSE:
+        raise jwt.InvalidTokenError("not an access token")
+    return claims
 
 
 # ── Purpose-scoped, self-contained links (email verify / password reset) ──────
-# These are signed JWTs — no server-side token store. A ``purpose`` claim keeps
-# an access token from being usable as a reset link and vice-versa.
+# No server-side token store: the link carries who and what it is for.
 
 class TokenError(Exception):
     """Raised when a purpose token is invalid, expired, or the wrong purpose."""

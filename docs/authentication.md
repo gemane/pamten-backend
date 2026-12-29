@@ -8,6 +8,8 @@ Access tokens are JWTs signed with `SECRET_KEY` (HS256, **15-minute** expiry —
 python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
+**What a token is for.** The links in our emails and the pending token between the password and the second factor are JWTs signed with the same key, so a good signature says only that a token is one of ours. Its `purpose` claim says which one: `access`, `verify_email`, `pwd_reset` or `mfa_pending`. Whoever reads a token takes one purpose and answers `401` or `400` to any other (`decode_token` and `verify_purpose_token` in `app/auth/security.py`).
+
 **Sessions (refresh tokens).** A 15-minute access token would mean logging in four times an hour, so sessions are carried by a separate refresh token — the opposite shape to a JWT: opaque, stored server-side (hashed, in `RefreshToken`), and therefore **revocable**. It is delivered as an `httpOnly` cookie, so JavaScript cannot read it and an XSS bug cannot steal the long-lived credential.
 
 `POST /auth/refresh` trades the cookie for a new access token and **rotates** the cookie; `POST /auth/logout` revokes it. Both are unauthenticated by design — they are called exactly when the access token has expired. Refreshing re-reads the account, so a role change or a deletion takes effect within one access-token lifetime rather than lingering for the life of the session.
@@ -57,7 +59,7 @@ Protected routes use FastAPI `Depends`:
 
 | Dependency | Requirement |
 |---|---|
-| `get_current_user` | Any valid JWT |
+| `get_current_user` | A valid access token |
 | `require_admin` | Role must be `admin` |
 | `require_moderator` | Role must be `admin` or `moderator` (data-moderation / verification queue) |
 | `require_contributor` | Role must be `admin` or `contributor` |
