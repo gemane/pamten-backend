@@ -175,9 +175,28 @@ def named_in_table(aliases: list[str], table_names: list[str]) -> bool:
     Vanguard Group" ~ "VANGUARD GROUP INC"; Lennar's Miller family group —
     MP Alpha, the Miller Charitable Fund — ~ "Stuart Miller"). Generous on
     purpose: a wrong match only keeps a statement open, a missed one would end
-    a true holding."""
+    a true holding.
+
+    A name of common words only — "M Partners Fund LP", "Capital International
+    Investors" — has no such word, and counts as a whole, wherever it stands in
+    the other ("Capital International Investors, a division of Capital Research
+    and Management Company"). Without that no table ever named such a holder:
+    Compass Minerals' proxy lists M Partners Fund with 5.47 %, and ended its
+    holding (findings item 467)."""
+    from app.scraper.mapper import normalize_entity_name
     held = frozenset().union(*map(_name_tokens, table_names)) if table_names else frozenset()
-    return any(_name_tokens(alias) & held for alias in aliases)
+    if any(_name_tokens(alias) & held for alias in aliases):
+        return True
+    rows = [normalize_entity_name(name or "") for name in table_names]
+    return any(_in_the_other(normalize_entity_name(alias or ""), row) for alias in aliases for row in rows)
+
+
+def _in_the_other(a: str, b: str) -> bool:
+    """True when one of two names (`normalize_entity_name`) stands in the other
+    word for word. A single word does only when it is the whole of both: a cell
+    that says no more than "Fund" names nobody."""
+    short, long = sorted((a, b), key=len)
+    return bool(short) and (short == long or " " in short and f" {short} " in f" {long} ")
 
 
 def _name_words(name: str | None) -> list[str]:
@@ -191,11 +210,13 @@ def _same_lead(a: str, b: str) -> bool:
     company's leading word, a person's surname (the last word; EDGAR writes it
     first — "BUFFETT WARREN E" — so either name's may sit anywhere in the
     other). A person and a company meet in the surname or the leading word:
-    "Stuart Miller" ~ "THE MILLER CHARITABLE FUND"."""
+    "Stuart Miller" ~ "THE MILLER CHARITABLE FUND". A name of common words only
+    has no such word: the whole name says it ("Capital International
+    Investors", findings item 467)."""
     from app.scraper.mapper import is_person_name
     wa, wb = _name_words(a), _name_words(b)
     if not wa or not wb:
-        return False
+        return _same_holder(a, b)
     pa, pb = is_person_name(a), is_person_name(b)
     if pa and pb:
         return wa[-1] in wb or wb[-1] in wa

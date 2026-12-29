@@ -391,6 +391,14 @@ a file to point at.
       rules over the whole graph — the whole-name rule looked safest and would have
       written 212 holders twice.
 
+- [ ] **A list of words that say nothing needs an answer for the name made of nothing else.**
+      "Fund", "Partners", "Capital", "International", "Investors" and single letters were left out
+      before two holders' names were compared, and that is right for "Vanguard Group". Of "M Partners
+      Fund LP" nothing remained, so no table ever named it, and the proxy that lists it with 5.47 %
+      ended its holding (findings item 467). An empty set shares nothing with anything and raises
+      nothing: where a filter can leave nothing, say what holds then (here the whole name), and run
+      the filter over every name there is to see whom it empties.
+
 - [ ] **A name the cleaner left dirty fails silently at every exact match after
       it.** The table reader cut a holder's address at the first "number, then a
       letter"; "717 5 th Avenue" gave "Slate Path Capital LP 717", "P.O. Box 897"

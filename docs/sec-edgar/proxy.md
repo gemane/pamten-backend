@@ -660,7 +660,8 @@ Their holders' names, aliases and controlling parents, and the open statements'
 reporting persons (`covers_row`, findings item 214).
 
 The names agree in the word that says who the holder is — a company's leading word, a
-person's surname.
+person's surname. A name without such a word ("Capital International Investors") agrees as a
+whole or not at all (`_same_holder`, findings item 467).
 
 - Not the one shared word that keeps a statement open, `named_in_table`: by it 26 rows
   on dev were left out for a word like "acquisition", "asset" or "insurance" — "ML

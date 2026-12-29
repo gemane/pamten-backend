@@ -102,6 +102,27 @@ def test_the_holders_the_table_no_longer_names_end_on_its_date(it_db):
     assert _close()[0] == 0                       # idempotent
 
 
+def test_a_holder_with_a_name_of_common_words_is_found_in_the_table(it_db):
+    """Findings item 467: Compass Minerals' proxy lists M Partners Fund LP with
+    5.47 %, and the table pass ended its holding on that proxy's day. "Fund" and
+    "partners" say nothing about who holds, a single letter neither, and nothing
+    was left to compare."""
+    _seed(it_db)
+    listed, gone = "sec:0000000467", "sec:0000000468"
+    for eid, name in ((listed, "M Partners Fund LP"), (gone, "Fund 1 Investments, LLC")):
+        it_db.run_command(f"CREATE (:Entity {{id: '{eid}', name: '{name}', type: 'company'}})")
+        _statement(eid, "2025-11-18", 5.49, "13G")
+        PERSONS[eid] = [name]
+    try:
+        _close(ROWS + [{"name": "M Partners Fund LP", "percents": [5.47]}])
+        owners = _owners(it_db)
+    finally:
+        for eid in (listed, gone):
+            PERSONS.pop(eid)
+    assert owners[listed]["until"] is None
+    assert (owners[gone]["until"], owners[gone]["why"]) == ("2026-04-10", "not_in_issuer_table")
+
+
 def test_a_holder_is_closed_only_when_over_5_percent_by_both_figures(it_db):
     """Findings item 250: Morgan Stanley filed 4.9 % of Teleflex in February; a
     buyback later makes the same shares 5.45 %, and the table of April — right
