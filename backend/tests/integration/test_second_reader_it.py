@@ -29,7 +29,7 @@ def bucket(monkeypatch):
 
 def _answered(bucket, tables, answer):
     from app.scraper import second_reader as sr
-    bucket[sr.key_for(URL)] = json.dumps({
+    bucket[sr.SHELF.key_for(URL)] = json.dumps({
         "v": sr.RECORD_VERSION, "url": URL, "form": "DEF 14A", "filed": "2026-03-20", "cik": CIK, "company": "Example Corp",
         "tables": tables, "answers": [{"model": MODEL, "prompt": sr.PROMPT_VERSION, "asked_at": "2026-12-29T12:00:00+00:00",
                                        "input_tokens": 900, "output_tokens": 100, **answer}]}).encode()

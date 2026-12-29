@@ -1097,66 +1097,76 @@ def _args_proxy_footnotes(subparsers):
     p_pf.set_defaults(func=cmd_proxy_footnotes)
 
 
-def cmd_second_reader(args):
-    """Have a model read the companies' newest ownership tables beside our own reader
-    (app/scraper/second_reader_ask.py) — the only place it is asked; the answers are kept in the bucket."""
-    _apply_direct_db_url(args)
+def _run_model_reader(args, command: str, least: str, what: str, ask, then: str) -> None:
+    """One of the two readers that have a model read whole filings: refuse to start where nothing would come of
+    it, ask, say what the model read otherwise and what it cost. ``least``: the least capable model accepted.
+    ``ask``: the reader's own run. ``then``: how the answers reach the graph."""
     from app.config import settings
-    from app.scraper import proxy_footnotes, second_reader, second_reader_ask
-    model = args.model or second_reader.MIN_MODEL
+    from app.scraper import model_run, proxy_footnotes
+    model = args.model or least
     if not (settings.SCRAPER_ENABLED and settings.SCRAPER_SEC_EDGAR_ENABLED):
-        print("second-reader reads EDGAR: set SCRAPER_ENABLED=true and SCRAPER_SEC_EDGAR_ENABLED=true to run it")
+        print(f"{command} reads EDGAR: set SCRAPER_ENABLED=true and SCRAPER_SEC_EDGAR_ENABLED=true to run it")
         sys.exit(1)
-    if not proxy_footnotes.meets_minimum(model, second_reader.MIN_MODEL):
-        print(f"{model} is below the minimum model ({second_reader.MIN_MODEL}) — its answers would not be used")
+    if not proxy_footnotes.meets_minimum(model, least):
+        print(f"{model} is below the minimum model ({least}) — its answers would not be used")
         sys.exit(1)
     if not args.dry_run and not settings.ANTHROPIC_API_KEY:
-        print("second-reader asks a model: set ANTHROPIC_API_KEY (or run it with --dry-run to see what would be asked)")
+        print(f"{command} asks a model: set ANTHROPIC_API_KEY (or run it with --dry-run to see what would be asked)")
         sys.exit(1)
     if args.token_limit is not None:
         settings.FOOTNOTE_TOKENS_PER_RUN = args.token_limit       # this run only
-    res = second_reader_ask.read_tables(company=args.company, limit=args.limit, dry_run=args.dry_run, model=model,
-                                        again=args.again,
-                                        wait=second_reader_ask.WAIT_MINUTES if args.wait is None else args.wait)
+    res = ask(company=args.company, limit=args.limit, dry_run=args.dry_run, model=model, again=args.again,
+              wait=model_run.WAIT_MINUTES if args.wait is None else args.wait)
     for line in res["lines"]:
         print(f"  {line}")
     if args.dry_run:
-        print(f"{res['to_ask']} of {res['tables']} tables {model} has not read yet: at most {res['worst_case']:,} tokens "
-              "(the tables sent, and the longest answer allowed — a real answer is far shorter; dry run: nobody was asked)")
+        print(f"{res['to_ask']} of {res[what]} {what} {model} has not read yet: at most {res['worst_case']:,} tokens "
+              f"(the {what} sent, and the longest answer allowed — a real answer is far shorter; dry run: nobody was asked)")
         if res["waiting"]:
             print(f"  {res['waiting']} batch(es) of an earlier run are on their way; the next run fetches them first")
     else:
-        print(f"{res['answered']} of {res['tables']} tables read by {model}, {res['no_answer']} without a usable answer, "
+        print(f"{res['answered']} of {res[what]} {what} read by {model}, {res['no_answer']} without a usable answer, "
               f"{res['unanswered']} not answered; {res['input_tokens']:,} tokens in, {res['output_tokens']:,} out")
     _say_tokens()
     if res["answered"]:
-        print("  the answers reach the graph with the next table pass: a scrape of the company, "
-              "`close-absent-from-table`, or a rebuild")
+        print(f"  the answers reach the graph with {then}")
     if res["stopped"]:
         print(f"  ! stopped: {res['stopped']}")
         sys.exit(1)
 
 
+def _model_reader_args(subparsers, command: str, func, help: str, what: str, least: str) -> None:
+    """The arguments the two readers share."""
+    p = subparsers.add_parser(command, help=help)
+    p.add_argument('--company', help='Only the companies whose name contains this (or the node id)')
+    p.add_argument('--limit', type=int, help=f'Only the first N {what} not read yet (a trial run)')
+    p.add_argument('--dry-run', action='store_true', help='Count what would be asked; ask nobody')
+    p.add_argument('--model', help=f'Ask this model instead of the least one accepted ({least})')
+    p.add_argument('--token-limit', type=int,
+                   help='The most tokens (in + out) this run may spend, instead of FOOTNOTE_TOKENS_PER_RUN; '
+                        'the monthly limit FOOTNOTE_TOKENS_PER_MONTH holds beside it')
+    p.add_argument('--again', action='store_true', help='Ask even where this model has answered this prompt')
+    p.add_argument('--wait', type=float, help='Minutes to wait for the answers (default 90); the next run fetches what is late')
+    p.add_argument('--db-url', help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
+    p.set_defaults(func=func)
+
+
+def cmd_second_reader(args):
+    """Have a model read the companies' newest ownership tables beside our own reader
+    (app/scraper/second_reader_ask.py) — the only place it is asked; the answers are kept in the bucket."""
+    _apply_direct_db_url(args)
+    from app.scraper import second_reader, second_reader_ask
+    _run_model_reader(args, "second-reader", second_reader.MIN_MODEL, "tables", second_reader_ask.read_tables,
+                      "the next table pass: a scrape of the company, `close-absent-from-table`, or a rebuild")
+
+
 def _args_second_reader(subparsers):
     """The arguments of `manage.py second-reader`."""
-    p_sr = subparsers.add_parser(
-        'second-reader',
-        help="Have a model read every company's newest ownership table beside our own reader, where no answer is "
-             "stored yet. Sent as a batch, at half the price. Needs the scraper flags and ANTHROPIC_API_KEY; "
-             "spends tokens. Answers are kept in the bucket (footnotes/tables/)")
-    p_sr.add_argument('--company', help='Only the companies whose name contains this (or the node id)')
-    p_sr.add_argument('--limit', type=int, help='Only the first N tables not read yet (a trial run)')
-    p_sr.add_argument('--dry-run', action='store_true', help='Count what would be asked; ask nobody')
-    p_sr.add_argument('--model', help='Ask this model instead of the least one accepted (second_reader.MIN_MODEL)')
-    p_sr.add_argument('--token-limit', type=int,
-                      help='The most tokens (in + out) this run may spend, instead of FOOTNOTE_TOKENS_PER_RUN; '
-                           'the monthly limit FOOTNOTE_TOKENS_PER_MONTH holds beside it')
-    p_sr.add_argument('--again', action='store_true', help='Ask even where this model has answered this prompt')
-    p_sr.add_argument('--wait', type=float,
-                      help='Minutes to wait for the answers (default 90); the next run fetches what is late')
-    p_sr.add_argument('--db-url',
-                       help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
-    p_sr.set_defaults(func=cmd_second_reader)
+    _model_reader_args(
+        subparsers, 'second-reader', cmd_second_reader,
+        "Have a model read every company's newest ownership table beside our own reader, where no answer is "
+        "stored yet. Sent as a batch, at half the price. Needs the scraper flags and ANTHROPIC_API_KEY; "
+        "spends tokens. Answers are kept in the bucket (footnotes/tables/)", 'tables', 'second_reader.MIN_MODEL')
 
 
 def _say_tokens():

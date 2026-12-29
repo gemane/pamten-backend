@@ -16,7 +16,7 @@ footnotes (`proxy_footnotes`):
    own reader has it.
 2. **A minimum model** (`MIN_MODEL`): the one the test was made with.
 3. **Nothing is asked twice, and nothing by a scrape or a rebuild.** The cells as
-   sent and the answer as given lie in the shared bucket by filing (`key_for`);
+   sent and the answer as given lie in the shared bucket by filing (`SHELF`);
    `manage.py second-reader` alone asks (`second_reader_ask`). The values are
    taken from the stored cells each time, so a better check needs no new question.
 4. **One budget** with the other readers (`footnote_model`).
@@ -31,7 +31,6 @@ is asked about it.
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
 import statistics
@@ -40,14 +39,12 @@ from typing import Literal
 from bs4 import BeautifulSoup, NavigableString
 from pydantic import BaseModel
 
-from app import objectstore
-from app.scraper import proxy_footnotes
 from app.scraper import proxy_statement as ps
+from app.scraper.model_answers import Shelf
 from app.scraper.names import without_affiliates
 
 log = logging.getLogger(__name__)
 
-PREFIX = proxy_footnotes.PREFIX + "tables/"
 #: the record's shape; bump when `case_of` changes what is sent
 RECORD_VERSION = 1
 #: bump with every change of `PROMPT` — an answer names the prompt it answered
@@ -417,55 +414,12 @@ def second_reading(table: dict, tables: list[dict], answer: dict, model: str) ->
 
 # ── the record in the bucket ──────────────────────────────────────────────────
 
-def key_for(url: str | None) -> str | None:
-    """``footnotes/tables/{cik}/{accession}.json`` of a filing's document URL."""
-    key = proxy_footnotes.key_for(url)
-    return PREFIX + key[len(proxy_footnotes.PREFIX):] if key else None
-
-
-def load(url: str | None) -> dict | None:
-    """The filing's record from the bucket, or None."""
-    key = key_for(url)
-    blob = objectstore.get(key) if key else None
-    if not blob:
-        return None
-    try:
-        return json.loads(blob)
-    except ValueError:
-        log.warning("second reader: %s is not JSON — ignored", key)
-        return None
-
-
-def save(record: dict) -> bool:
-    key = key_for(record.get("url"))
-    return bool(key) and objectstore.put(key, json.dumps(record, ensure_ascii=False).encode(), "application/json")
-
-
-def _answers(record: dict | None) -> list[dict]:
-    """The usable and unusable answers to the current question about the record's cells."""
-    if not record or record.get("v") != RECORD_VERSION:
-        return []
-    return [a for a in record.get("answers") or [] if a.get("prompt") == PROMPT_VERSION]
-
-
-def answer_for(record: dict | None) -> dict | None:
-    """The answer in force: of those by a model that meets the minimum the most
-    capable model's, the newest of these. None when nobody qualified has answered."""
-    good = [a for a in _answers(record) if "holders" in a and proxy_footnotes.meets_minimum(a.get("model"), MIN_MODEL)]
-    return max(good, key=lambda a: (proxy_footnotes.model_rank(a["model"]), a.get("asked_at") or ""), default=None)
+SHELF = Shelf("tables/", version=RECORD_VERSION, prompt=PROMPT_VERSION, min_model=MIN_MODEL, answered="holders")
 
 
 def in_force(filing: dict) -> dict | None:
-    """The filing's record with its answer in force under "answer", or None —
-    also when the bucket does not answer: a second reader must not cost the
-    pass its first one."""
-    try:
-        record = load(filing.get("url"))
-        answer = answer_for(record)
-    except Exception as exc:  # noqa: BLE001 - see above
-        log.warning("second reader: the answer about %s not read, our own reading counts: %s", filing.get("url"), exc)
-        return None
-    return {**record, "answer": answer} if answer else None
+    """The filing's record with its answer in force under "answer", or None."""
+    return SHELF.in_force(filing.get("url"))
 
 
 def read(table: dict, record: dict | None) -> dict:

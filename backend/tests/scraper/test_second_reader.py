@@ -6,7 +6,8 @@ import json
 
 import pytest
 
-from app.scraper import footnote_model, proxy_footnotes, second_reader as sr, second_reader_ask as ask
+from app import objectstore
+from app.scraper import footnote_model, model_run, proxy_footnotes, second_reader as sr, second_reader_ask as ask
 from app.scraper.proxy_statement import read_holder_table
 from tests.scraper.second_reader_cases import A, B, BEFORE, ECHOSTAR, MODEL, STRIVE, URL, cell_of, echostar, holder, page, strive
 
@@ -252,46 +253,46 @@ def _answer(model=MODEL, at="2026-12-29T12:00:00+00:00", prompt=None, **over):
 def bucket(monkeypatch):
     """An object store in memory."""
     held = {}
-    monkeypatch.setattr(sr.objectstore, "enabled", lambda: True)
-    monkeypatch.setattr(sr.objectstore, "get", held.get)
-    monkeypatch.setattr(sr.objectstore, "put", lambda key, data, content_type=None: held.__setitem__(key, data) or True)
+    monkeypatch.setattr(objectstore, "enabled", lambda: True)
+    monkeypatch.setattr(objectstore, "get", held.get)
+    monkeypatch.setattr(objectstore, "put", lambda key, data, content_type=None: held.__setitem__(key, data) or True)
     return held
 
 
 class TestTheAnswerInForce:
     def test_the_record_lies_beside_the_footnotes_by_filing(self, bucket):
-        assert sr.key_for(URL) == "footnotes/tables/0001415404/000110465926012345.json"
-        assert sr.key_for("https://www.sec.gov/cgi-bin/browse-edgar") is None
+        assert sr.SHELF.key_for(URL) == "footnotes/tables/0001415404/000110465926012345.json"
+        assert sr.SHELF.key_for("https://www.sec.gov/cgi-bin/browse-edgar") is None
         record = _record([_answer()])
-        assert sr.save(record) and list(bucket) == [sr.key_for(URL)]
+        assert sr.SHELF.save(record) and list(bucket) == [sr.SHELF.key_for(URL)]
         assert sr.in_force({"url": URL})["answer"] == record["answers"][0]
 
     def test_a_stored_answer_reads_like_a_fresh_one(self, bucket):
         """JSON knows no tuples: the cells come back as lists."""
         record = _record([_answer()])
         ours = read_holder_table(page(ECHOSTAR))
-        sr.save(record)
+        sr.SHELF.save(record)
         assert sr.read(ours, sr.in_force({"url": URL})) == sr.second_reading(ours, record["tables"], record["answers"][0], MODEL)
 
     @pytest.mark.parametrize("answers", [
         [], [_answer(model="claude-opus-5-5")], [_answer(model="claude-sonnet-5-6")], [_answer(prompt=sr.PROMPT_VERSION + 1)],
         [{"model": MODEL, "prompt": sr.PROMPT_VERSION, "asked_at": "2026-12-29", "no_answer": "no answer (stop_reason max_tokens)"}]])
     def test_nobody_qualified_has_answered(self, bucket, answers):
-        sr.save(_record(answers))
+        sr.SHELF.save(_record(answers))
         assert sr.in_force({"url": URL}) is None
 
     def test_the_most_capable_model_then_the_newest(self):
         answers = [_answer(at="2026-12-29"), _answer(at="2026-12-30"), _answer(model="claude-fable-5-2", at="2026-12-28")]
-        assert sr.answer_for(_record(answers)) is answers[2]
-        assert sr.answer_for(_record(answers[:2])) is answers[1]
+        assert sr.SHELF.answer_for(_record(answers)) is answers[2]
+        assert sr.SHELF.answer_for(_record(answers[:2])) is answers[1]
 
     def test_a_record_of_another_shape_is_not_read(self):
-        assert sr.answer_for({**_record([_answer()]), "v": sr.RECORD_VERSION + 1}) is None
+        assert sr.SHELF.answer_for({**_record([_answer()]), "v": sr.RECORD_VERSION + 1}) is None
 
     def test_a_bucket_that_fails_leaves_our_own_reading(self, monkeypatch):
         def fails(key):
             raise OSError("no route")
-        monkeypatch.setattr(sr.objectstore, "get", fails)
+        monkeypatch.setattr(objectstore, "get", fails)
         ours = read_holder_table(page(ECHOSTAR))
         assert sr.in_force({"url": URL}) is None
         assert sr.read(ours, None) is ours
@@ -359,12 +360,12 @@ def graph(monkeypatch, bucket):
     monkeypatch.setattr(table_pass, "is_registered_fund", lambda subs: subs == "33")
     monkeypatch.setattr(sec_client, "_submissions", lambda cik: cik)
     monkeypatch.setattr(proxy_statement, "latest_table", lambda subs: ({"url": _url(subs), "form": "DEF 14A", "date": "2026-03-20"}, page(ECHOSTAR)))
-    monkeypatch.setattr(ask.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(model_run.time, "sleep", lambda seconds: None)
     return bucket
 
 
 def _stored(bucket, cik):
-    return json.loads(bucket[sr.key_for(_url(cik))])
+    return json.loads(bucket[sr.SHELF.key_for(_url(cik))])
 
 
 class TestAsking:
@@ -448,21 +449,21 @@ class TestAsking:
 
     def test_answers_that_could_not_be_kept_are_fetched_again_and_kept_once(self, graph, monkeypatch):
         model = Model(monkeypatch)
-        save, left = sr.save, [3]              # the two records before asking, and one answer
+        save, left = sr.SHELF.save, [3]              # the two records before asking, and one answer
 
         def some(record):
             left[0] -= 1
             return left[0] >= 0 and save(record)
-        monkeypatch.setattr(sr, "save", some)
+        monkeypatch.setattr(sr.SHELF, "save", some)
         out = ask.read_tables()
         assert "could not be kept" in out["stopped"] and not model.closed
-        monkeypatch.setattr(sr, "save", save)
+        monkeypatch.setattr(sr.SHELF, "save", save)
         assert ask.read_tables()["answered"] == 1
         assert [len(_stored(graph, c)["answers"]) for c in (11, 22)] == [1, 1] and model.closed == ["msgbatch_1"]
 
     def test_a_record_that_cannot_be_kept_sends_nothing(self, graph, monkeypatch):
         model = Model(monkeypatch)
-        monkeypatch.setattr(sr, "save", lambda record: False)
+        monkeypatch.setattr(sr.SHELF, "save", lambda record: False)
         assert "could not be kept" in ask.read_tables()["stopped"] and not model.batches
 
     @pytest.mark.parametrize("which", ["second", "e2"])
