@@ -29,26 +29,39 @@ _RECOVERY_CODE_COUNT = 10
 # Keeps the $2b$ hash format, so hashes from the previous passlib+bcrypt stack
 # still verify.
 _BCRYPT_MAX_BYTES = 72
+_BCRYPT_ROUNDS = 12
+
+# The hash of no password, as costly to compare with as a real one.
+_NO_PASSWORD = f"$2b${_BCRYPT_ROUNDS}${'.' * 53}"
 
 
 def hash_password(password: str) -> str:
     pw = password.encode("utf-8")[:_BCRYPT_MAX_BYTES]
-    return bcrypt.hashpw(pw, bcrypt.gensalt()).decode("utf-8")
+    return bcrypt.hashpw(pw, bcrypt.gensalt(_BCRYPT_ROUNDS)).decode("utf-8")
 
 
-def verify_password(plain: str, hashed: str) -> bool:
+def verify_password(plain: str, hashed: str | None) -> bool:
+    """Whether `plain` is the password behind `hashed`. Without one (an email no account has)
+    the answer is no, after the same time: a quick one would tell that there is no account."""
     try:
         return bcrypt.checkpw(
             plain.encode("utf-8")[:_BCRYPT_MAX_BYTES],
-            hashed.encode("utf-8"),
+            (hashed or _NO_PASSWORD).encode("utf-8"),
         )
     except (ValueError, TypeError):
         # Malformed/empty stored hash — treat as a failed auth, never raise.
         return False
 
 
+# ── Tokens ────────────────────────────────────────────────────────────────────
+# All of them are JWTs signed with the one SECRET_KEY, so a good signature does not say what
+# a token is for. Its ``purpose`` does, and whoever reads a token asks for the one it takes:
+# neither a reset link nor a sign-in still waiting for its second factor is an access token.
+ACCESS_PURPOSE = "access"
+
+
 def create_access_token(data: dict) -> str:
-    payload = data.copy()
+    payload = {**data, "purpose": ACCESS_PURPOSE}
     payload["exp"] = datetime.now(timezone.utc) + timedelta(
         minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )
@@ -56,12 +69,15 @@ def create_access_token(data: dict) -> str:
 
 
 def decode_token(token: str) -> dict:
-    return jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+    """The claims of an access token. Raises jwt.InvalidTokenError for anything else."""
+    claims = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+    if claims.get("purpose") != ACCESS_PURPOSE:
+        raise jwt.InvalidTokenError("not an access token")
+    return claims
 
 
 # ── Purpose-scoped, self-contained links (email verify / password reset) ──────
-# These are signed JWTs — no server-side token store. A ``purpose`` claim keeps
-# an access token from being usable as a reset link and vice-versa.
+# No server-side token store: the link carries who and what it is for.
 
 class TokenError(Exception):
     """Raised when a purpose token is invalid, expired, or the wrong purpose."""

@@ -437,51 +437,41 @@ def refresh_rows(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _mock_rate_limit(monkeypatch):
-    """Replace the DB-backed rate-limit functions with a pure in-memory implementation.
+def rate_limit_rows(request, monkeypatch):
+    """Back the counter of sign-ins, codes and mails with an in-memory table instead of
+    ArcadeDB, and start every test with nothing counted.
 
-    Patches ``check_rate_limit``, ``record_attempt``, and ``clear_attempts`` at
-    the call site (``app.auth.router``) so unit tests never touch ArcadeDB.
-    Each test gets a fresh store that resets automatically between tests.
-
-    The ``test_rate_limit.py`` tests bypass this fixture — they import and test
-    ``app.auth.rate_limit`` functions directly, using their own ``run_sql`` mock.
+    Like ``refresh_rows``: the statements are answered here, so the real
+    ``app/auth/rate_limit.py`` counts in every test that signs in, and an integration test
+    counts in its own database. Yields the rows by their key.
     """
-    import time as _time
-    from fastapi import HTTPException
-    from app.auth import router as _auth_router
-    from app.auth.rate_limit import _LOCKOUT_DURATIONS
+    from app.auth import rate_limit, router as auth_router
+    from app.routers import analytics, flags
+    for limit in (auth_router._sign_ins, auth_router._mails, flags._reports, analytics._events):
+        limit._calls.clear()
 
-    # timestamps: key → list[float]
-    # lockouts:   key → (lockout_until: float, lockout_count: int)
-    _timestamps: dict[str, list] = {}
-    _lockouts:   dict[str, tuple] = {}
+    rows: dict[str, dict] = {}
+    if request.node.get_closest_marker("integration"):
+        return rows
 
-    def _check(key: str, limit: int, window: int) -> None:
-        now = _time.time()
-        lu, lc = _lockouts.get(key, (0.0, 0))
-        if lu > now:
-            raise HTTPException(status_code=429, detail="Too many requests. Try again later.")
-        ts = [t for t in _timestamps.get(key, []) if t > now - window]
-        if len(ts) >= limit:
-            dur = _LOCKOUT_DURATIONS[min(lc, len(_LOCKOUT_DURATIONS) - 1)]
-            _lockouts[key] = (now + dur, lc + 1)
-            _timestamps[key] = ts
-            raise HTTPException(status_code=429, detail="Too many requests. Try again later.")
+    def fake_run_sql(sql: str, params: dict, **_kw):
+        verb = sql.split()[0]
+        if verb == "SELECT":
+            row = rows.get(params["k"])
+            return [dict(row)] if row else []
+        if verb == "UPDATE":
+            rows[params["k"]] = {"timestamps": list(params["ts"]), "lockout_until": params["lu"],
+                                 "lockout_count": params["lc"], "expires_at": params["exp"]}
+            return []
+        below = params.get("below", "").rstrip("%")
+        for k in list(rows):
+            if (k == params.get("k") or (below and k.startswith(below))
+                    or rows[k]["expires_at"] < params.get("now", 0)):
+                del rows[k]
+        return []
 
-    def _record(key: str, window: int) -> None:
-        now = _time.time()
-        ts = [t for t in _timestamps.get(key, []) if t > now - window]
-        ts.append(now)
-        _timestamps[key] = ts
-
-    def _clear(key: str) -> None:
-        _timestamps.pop(key, None)
-        _lockouts.pop(key, None)
-
-    monkeypatch.setattr(_auth_router, "check_rate_limit", _check)
-    monkeypatch.setattr(_auth_router, "record_attempt",   _record)
-    monkeypatch.setattr(_auth_router, "clear_attempts",   _clear)
+    monkeypatch.setattr(rate_limit, "run_sql", fake_run_sql)
+    return rows
 
 # Registration now demands a KNOWN_SOURCES catalogue entry (the drift-killer:
 # a source without one has no label/credibility for the writers to stamp).

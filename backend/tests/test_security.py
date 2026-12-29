@@ -80,6 +80,30 @@ def test_purpose_token_tampered_signature_rejected():
         verify_purpose_token(tok + "x", "verify_email")
 
 
+@pytest.mark.parametrize("purpose", ["mfa_pending", "pwd_reset", "verify_email", "", None])
+@pytest.mark.parametrize("method, path, body", [
+    ("GET", "me", None), ("GET", "mfa/status", None), ("DELETE", "me", {"password": "x"}),
+    ("POST", "change-password", {"current_password": "x", "new_password": "y"}),
+])
+def test_only_an_access_token_signs_in(client, fake_db, purpose, method, path, body):
+    """One key signs all our tokens, and its signature was all that was asked for."""
+    import jwt
+
+    from app.config import settings
+    claims = {"sub": "u1", "email": "me@example.com", "role": "admin"} | ({} if purpose is None else {"purpose": purpose})
+    token = jwt.encode(claims, settings.SECRET_KEY, algorithm="HS256")
+    r = client.request(method, f"/v1/auth/{path}", json=body, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 401 and not fake_db.calls
+
+
+def test_a_sign_in_that_waits_for_its_code_is_no_session_yet(client, fake_db):
+    fake_db.queue([{"u": {"id": "u1", "email": "me@example.com", "role": "viewer", "email_verified": True,
+                          "password_hash": hash_password("Zt9mQ2vLp4rK"), "mfa_enabled": True}}])
+    r = client.post("/v1/auth/login", json={"email": "me@example.com", "password": "Zt9mQ2vLp4rK"})
+    pending = r.json()["mfa_token"]
+    assert client.get("/v1/auth/me", headers={"Authorization": f"Bearer {pending}"}).status_code == 401
+
+
 def test_password_hash_fingerprint_changes_with_the_hash():
     a = password_hash_fingerprint(hash_password("one"))
     b = password_hash_fingerprint(hash_password("two"))

@@ -413,8 +413,8 @@ class TestTypedProperties:
     def test_dates_are_not_typed(self):
         for vtype, prop, ptype in schema._TYPED_PROPERTIES:
             assert ptype != "DATE" and ptype != "DATETIME"
-            if vtype == "RefreshToken":
-                continue                    # epoch seconds, a DOUBLE on purpose (app.auth.refresh)
+            if vtype in ("RefreshToken", "RateLimit"):
+                continue                    # epoch seconds, a DOUBLE on purpose (app.auth)
             assert not prop.endswith(("_date", "_at", "since", "until")), prop
 
     def test_share_counts_are_doubles_not_longs(self):

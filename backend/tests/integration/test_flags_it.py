@@ -22,7 +22,6 @@ def _req(ip="1.2.3.4"):
 
 
 def test_flag_create_collapse_summary_and_patch(it_db):
-    flags._flag_events.clear()
     user = {"sub": "u1"}   # logged-in → higher rate ceiling for the test
 
     # Two distinct flags on the same node (different categories).
@@ -56,7 +55,6 @@ def test_flag_create_collapse_summary_and_patch(it_db):
 
 
 def test_flag_on_an_owns_edge_addressed_by_natural_key(it_db):
-    flags._flag_events.clear()
     flags.create_flag(
         FlagCreate(target_kind="owns", from_id="a", to_id="b", category="wrong-percent"),
         _req(ip="9.9.9.9"), user={"sub": "u2"})

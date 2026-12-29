@@ -130,8 +130,8 @@ _INDEXES: list[tuple[str, str, str]] = [
     # mobile minimum-supported-version policy (see routers/app_version.py). Keyed
     # so a lookup is indexed; the value is JSON so a policy updates atomically.
     ("AppSetting",  "key",          "UNIQUE"),
-    # Rate-limit buckets: sliding-window attempt timestamps keyed by bucket id
-    # (e.g. "login:<ip>:<email>", "email:<email>", "mfa:<user_id>").
+    # How often somebody tried, for the limits (app/auth/rate_limit.py): what is counted
+    # in words, whose it is as a keyed hash ("login:<email>:<address>", "mfa:<user id>").
     ("RateLimit",   "key",          "UNIQUE"),
     # Per-source assertions behind an edge (see app/claims.py). claim_key is
     # UNIQUE — one row per (kind, from, to, source) — which is what makes a
@@ -358,6 +358,9 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("User",         "mfa_enabled",       "BOOLEAN"),
     ("User",         "recovery_code_hashes", "LIST"),
     ("RateLimit",    "timestamps",        "LIST"),
+    ("RateLimit",    "lockout_until",     "DOUBLE"),    # epoch seconds
+    ("RateLimit",    "lockout_count",     "INTEGER"),
+    ("RateLimit",    "expires_at",        "DOUBLE"),
     ("Peer",         "enabled",           "BOOLEAN"),
     ("Peer",         "credibility_score", "INTEGER"),
 ]

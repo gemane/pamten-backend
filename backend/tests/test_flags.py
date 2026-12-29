@@ -2,17 +2,6 @@
 Unit tests for the verification flags API. ArcadeDB is faked at the
 db.get_session() seam; auth, validation and rate-limiting run for real.
 """
-import pytest
-
-
-@pytest.fixture(autouse=True)
-def _reset_flag_rate_limit():
-    from app.routers import flags
-    with flags._flag_lock:
-        flags._flag_events.clear()
-    yield
-    with flags._flag_lock:
-        flags._flag_events.clear()
 
 
 def _auth(tok):
@@ -41,6 +30,13 @@ def test_anonymous_is_rate_limited_at_two_per_window(client, fake_db):
     assert client.post("/v1/flags", json=ENTITY_FLAG).status_code == 200
     assert client.post("/v1/flags", json=ENTITY_FLAG).status_code == 200
     assert client.post("/v1/flags", json=ENTITY_FLAG).status_code == 429   # 3rd blocked
+
+
+def test_a_made_up_address_is_no_new_reporter(client, fake_db):
+    asked = [client.post("/v1/flags", json=ENTITY_FLAG, headers={"X-Forwarded-For": f"203.0.113.{i}"})
+             for i in range(3)]
+    assert [r.status_code for r in asked] == [200, 200, 429]
+    assert len({p["fp"] for _, p in fake_db.calls}) == 1
 
 
 def test_logged_in_user_has_a_higher_ceiling(client, fake_db, make_token):

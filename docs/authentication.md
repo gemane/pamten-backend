@@ -8,6 +8,8 @@ Access tokens are JWTs signed with `SECRET_KEY` (HS256, **15-minute** expiry —
 python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
+**What a token is for.** The links in our emails and the pending token between the password and the second factor are JWTs signed with the same key, so a good signature says only that a token is one of ours. Its `purpose` claim says which one: `access`, `verify_email`, `pwd_reset` or `mfa_pending`. Whoever reads a token takes one purpose and answers `401` or `400` to any other (`decode_token` and `verify_purpose_token` in `app/auth/security.py`).
+
 **Sessions (refresh tokens).** A 15-minute access token would mean logging in four times an hour, so sessions are carried by a separate refresh token — the opposite shape to a JWT: opaque, stored server-side (hashed, in `RefreshToken`), and therefore **revocable**. It is delivered as an `httpOnly` cookie, so JavaScript cannot read it and an XSS bug cannot steal the long-lived credential.
 
 `POST /auth/refresh` trades the cookie for a new access token and **rotates** the cookie; `POST /auth/logout` revokes it. Both are unauthenticated by design — they are called exactly when the access token has expired. Refreshing re-reads the account, so a role change or a deletion takes effect within one access-token lifetime rather than lingering for the life of the session.
@@ -20,7 +22,7 @@ Sessions end on password change (other sessions only — the caller stays signed
 
 **The admin account.** Set `ADMIN_EMAIL` + `ADMIN_PASSWORD` and that account is provisioned as admin on every startup (created if it doesn't exist, from the hashed `ADMIN_PASSWORD`; never overwritten if it already exists). With `ADMIN_EMAIL` set, self-registration only ever creates `viewer`s. This is the recommended way to get an admin on a fresh database — it avoids the race where, on an empty DB, whoever hits the public `/auth/register` first would become admin. If `ADMIN_EMAIL` is **not** set, the legacy fallback applies: the first account to register becomes admin.
 
-**Email verification & password reset.** Registration creates the account with `email_verified=false`, emails a verification link, and — with `REQUIRE_EMAIL_VERIFICATION=true` (default) — **blocks login until the email is verified** (`403 email_not_verified`, which the UI turns into a *resend* prompt). `POST /auth/forgot-password` emails a reset link and always returns `200` (no account-existence leak); `POST /auth/reset-password` sets the new password. The verify/reset links are **self-contained signed JWTs** (purpose-scoped, TTL-bounded) — no server-side token table; a reset link embeds a fingerprint of the current password hash so it **self-invalidates** once used. The env/bootstrap admin and the legacy first-user admin are stamped verified so they're never locked out.
+**Email verification & password reset.** Registration creates the account with `email_verified=false`, emails a verification link, and — with `REQUIRE_EMAIL_VERIFICATION=true` (default) — **blocks login until the email is verified** (`403 email_not_verified`, which the UI turns into a *resend* prompt). `POST /auth/forgot-password` emails a reset link and returns `200` whether or not the address has an account; `POST /auth/reset-password` sets the new password. The verify/reset links are **self-contained signed JWTs** (purpose-scoped, TTL-bounded) — no server-side token table; a reset link embeds a fingerprint of the current password hash so it **self-invalidates** once used. The env/bootstrap admin and the legacy first-user admin are stamped verified so they're never locked out.
 
 **The `email_verified` claim.** The access token carries it from the moment it is issued, and `GET /auth/me` reports the claim as it stands. A user who verifies while signed in gets the new value with the next token (the refresh, at most `ACCESS_TOKEN_EXPIRE_MINUTES` later); `require_verified` — the gate for on-demand scraping — asks the database when the claim says no, so nobody is refused in between.
 
@@ -47,17 +49,42 @@ Two cases are refused rather than half-honoured:
 
 Admins delete *other* users with `DELETE /auth/users/{id}`. The same goes and the same stays (`_erase_account`), and the bootstrap account is refused there too.
 
-**Password policy.** The rules live in one place, `app/auth/password_policy.py` (`password_policy_error`), shared by register, reset, change, and `manage.py set-password`, so the API and CLI can't drift apart. User-chosen passwords must be **at least 8 characters** and are checked against a **common-password blocklist** — the top ~10k most common passwords (`app/auth/common_passwords.txt`, from [SecLists](https://github.com/danielmiessler/SecLists), MIT licence), so weak-but-long-enough choices like `password123` are rejected. There are deliberately **no character-composition rules** (per NIST SP 800-63B). Online guessing is further limited by login rate-limiting (5 attempts / 15 min) and optional TOTP MFA. The env `ADMIN_PASSWORD` bootstrap is exempt (operator-set, not user input).
+**Password policy.** The rules live in one place, `app/auth/password_policy.py` (`password_policy_error`), shared by register, reset, change, and `manage.py set-password`, so the API and CLI can't drift apart. User-chosen passwords must be **at least 8 characters** and are checked against a **common-password blocklist** — the top ~10k most common passwords (`app/auth/common_passwords.txt`, from [SecLists](https://github.com/danielmiessler/SecLists), MIT licence), so weak-but-long-enough choices like `password123` are rejected. There are deliberately **no character-composition rules** (per NIST SP 800-63B). Online guessing is further limited by [the number of tries](#how-often-one-may-try) and optional TOTP MFA. The env `ADMIN_PASSWORD` bootstrap is exempt (operator-set, not user input).
 
 **Email transport** is provider-agnostic (`app/notifications/email.py`) — `EMAIL_BACKEND` picks the backend: `scaleway` (Scaleway Transactional Email HTTPS API via `SCALEWAY_SECRET_KEY` + `SCALEWAY_PROJECT_ID`, region `SCALEWAY_TEM_REGION` default `fr-par`), `resend` (Resend HTTPS API via `RESEND_API_KEY`), `smtp` (stdlib `smtplib`; works with Gmail locally), or the default `console` (logs the message + link, so local dev and tests need no credentials). The two HTTPS backends both work from **Render, which blocks outbound SMTP**. Adding another provider is a ~15-line `EmailSender` subclass. `EMAIL_FROM` must be a sender the backend accepts — for Scaleway/Resend an address on a domain verified with the provider (SPF/DKIM/DMARC), e.g. `noreply@owlgraph.org`; `APP_BASE_URL` sets the origin used in the emailed links.
 
-**Two-factor auth (TOTP).** Users can enable an authenticator-app second factor (`POST /auth/mfa/setup` → scan the returned `otpauth://` QR → `POST /auth/mfa/enable` with a code, which returns 10 one-time **recovery codes**). Once enabled, `login` returns `{mfa_required, mfa_token}` instead of an access token; the client exchanges that pending token + a 6-digit code (or a recovery code) at `POST /auth/mfa/verify` for the real token. TOTP uses `cryptography` (RFC 6238, ±1 step for clock drift); the secret + hashed recovery codes live as schemaless `User` props. `mfa/verify` is rate-limited per account, and disabling requires a current code.
+**Two-factor auth (TOTP).** Users can enable an authenticator-app second factor (`POST /auth/mfa/setup` → scan the returned `otpauth://` QR → `POST /auth/mfa/enable` with a code, which returns 10 one-time **recovery codes**). Once enabled, `login` returns `{mfa_required, mfa_token}` instead of an access token; the client exchanges that pending token + a 6-digit code (or a recovery code) at `POST /auth/mfa/verify` for the real token. TOTP uses `cryptography` (RFC 6238, ±1 step for clock drift); the secret + hashed recovery codes live as schemaless `User` props. Disabling requires a current code, and codes are [counted](#how-often-one-may-try) at both places.
 
 Protected routes use FastAPI `Depends`:
 
 | Dependency | Requirement |
 |---|---|
-| `get_current_user` | Any valid JWT |
+| `get_current_user` | A valid access token |
 | `require_admin` | Role must be `admin` |
 | `require_moderator` | Role must be `admin` or `moderator` (data-moderation / verification queue) |
 | `require_contributor` | Role must be `admin` or `contributor` |
+
+## How often one may try
+
+A try is counted before it is answered; over the limit the answer is `429`. "Locked" means refused for 15 minutes, the next time for an hour, then for four hours, then for a day. The numbers stand at the top of `app/auth/router.py`, `app/routers/flags.py` and `app/routers/analytics.py`.
+
+| What | Counted for | Limit | Kept in |
+|---|---|---|---|
+| Wrong passwords at the sign-in | one email from one address | 5 in 15 minutes, then locked | database |
+| | one email from all addresses | 100 in an hour | database |
+| Sign-ins, right or wrong | one address | 60 in 15 minutes | memory |
+| Wrong codes (`/mfa/verify`, `/mfa/disable`) | one account | 5 in 15 minutes, then locked | database |
+| Wrong current passwords (`/change-password`, `DELETE /auth/me`) | one account | 5 in 15 minutes, then locked | database |
+| Mails asked for (`/register`, `/resend-verification`, `/forgot-password`) | one inbox, from one address | 3 in 15 minutes, then locked | database |
+| | one inbox, from all addresses | 10 in a day | database |
+| | one address | 30 in an hour | memory |
+| Reports (`POST /flags`) | one address; one account when signed in | 2 in an hour; 20 | memory |
+| Usage events (`POST /analytics/event`) | one address | 240 in an hour | memory |
+
+- **What a stranger can use up for somebody else does not lock.** The two limits over all addresses open again as soon as their window has room. A code or a current password is asked only of whoever has the password or an open session.
+- **Getting it right forgets the wrong ones.** So does a password reset, for the sign-in.
+- **No answer tells whether an email has an account**, nor does the time it takes: a sign-in compares a password for an unknown email too, and a registration hashes the new password before it looks the address up.
+
+**Whose address.** `client_address` (`app/callers.py`) decides it for all of them. A visitor can send any header, and the first entry of `X-Forwarded-For` is the visitor's own, so only what the proxy in front writes itself counts: `CF-Connecting-IP` on Render, in our own setup what Caddy passes on ([`CLIENT_IP_HEADER`](configuration.md)). An IPv6 address counts as its /64 network, all of which belongs to one connection.
+
+**What is kept.** The database (type `RateLimit`) counts what a restart must not start afresh. A row holds the times of the attempts and, in place of the email, the address and the account's id, a keyed hash of each. It is deleted a day after its last attempt or the end of its lock; the app looks every hour.

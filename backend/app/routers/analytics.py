@@ -15,18 +15,15 @@ memory for abuse control, never stored, never shown.
 Reading is admin-only. Aggregates are not personal data about the searcher, but
 free text people typed is not something to hand out either.
 """
-import hashlib
 import logging
-import time
-from collections import defaultdict
-from threading import Lock
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from app import analytics
 from app.auth.dependencies import require_admin
+from app.callers import MemoryLimit, client_address, fingerprint
 from app.config import settings
 from app.database import db
 
@@ -34,35 +31,10 @@ log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
-RATE_WINDOW = 3600          # seconds
-EVENT_RATE_LIMIT = 240      # events per window per fingerprint — a busy session,
+EVENT_RATE_LIMIT = 240      # events an hour per fingerprint — a busy session,
                             # not a flood: settled searches and deliberate clicks
-                            # only, so a real user produces a few dozen an hour.
-
-_lock = Lock()
-_events: dict[str, list[float]] = defaultdict(list)
-
-
-def _client_ip(request: Request) -> str:
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
-
-
-def _fingerprint(ip: str) -> str:
-    """Salted hash of the client IP — abuse control only, never stored or shown."""
-    return hashlib.sha256(f"{settings.SECRET_KEY}:{ip}".encode()).hexdigest()[:32]
-
-
-def _check_rate_limit(key: str) -> None:
-    now = time.time()
-    with _lock:
-        recent = [t for t in _events[key] if now - t < RATE_WINDOW]
-        _events[key] = recent
-        if len(recent) >= EVENT_RATE_LIMIT:
-            raise HTTPException(status_code=429, detail="Too many events.")
-        _events[key].append(now)
+                            # only, so a real user produces a few dozen.
+_events = MemoryLimit(window=60 * 60, refusal="Too many events.")
 
 
 class AnalyticsEvent(BaseModel):
@@ -89,7 +61,8 @@ def record_event(body: AnalyticsEvent, request: Request):
     if not settings.ANALYTICS_ENABLED:
         return Response(status_code=204)
 
-    _check_rate_limit(_fingerprint(_client_ip(request)))
+    # The fingerprint is for abuse control only: never stored, never shown.
+    _events.take(fingerprint(client_address(request)), EVENT_RATE_LIMIT)
 
     try:
         if body.kind == "search":
