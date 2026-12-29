@@ -1769,11 +1769,14 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
                 """,
                 pid=person_id, eid=entity_id, role=seat, until=until, now=now,
                 surl=source_url, announced=announced)
-    if seats and source_id:
-        close_role_claim(from_id=person_id, to_id=entity_id, source_id=source_id, role=seats[0][0],
-                         until=until, until_source_url=source_url, until_read_from=read_from,
-                         source_date=source_date, filing_type=filing_type,
-                         credibility_score=credibility_score)
+    if source_id:
+        # each seat has a claim of its own: a departure without a role ended both of a chief
+        # executive on the board, and one claim said so (findings item 423)
+        for seat, _ in seats:
+            close_role_claim(from_id=person_id, to_id=entity_id, source_id=source_id, role=seat,
+                             until=until, until_source_url=source_url, until_read_from=read_from,
+                             source_date=source_date, filing_type=filing_type,
+                             credibility_score=credibility_score)
     return len(seats)
 
 

@@ -51,6 +51,16 @@ class TestTheWritersPassIt:
         assert kw["filing_type"] == "8-K" and kw["until"] == "2026-01-01"
         assert kw["until_source_url"] == "u" and kw["until_read_from"] == "narrative"
 
+    def test_a_departure_without_a_role_ends_the_claim_of_every_seat(self):
+        """Each seat has a claim of its own, and only the first got the end (findings item 423)."""
+        _, ctx = _session(rows=[{"role": "CEO"}, {"role": "Director"}])
+        with patch.object(sec_writer, "close_role_claim") as cc, patch.object(sec_writer.db, "get_session", ctx):
+            assert sec_writer._close_role_sec("p1", "e1", "2026-01-01", source_id="sec-edgar", source_url="u") == 2
+            assert [c.kwargs["role"] for c in cc.call_args_list] == ["CEO", "Director"]
+            assert {(c.kwargs["until"], c.kwargs["until_source_url"]) for c in cc.call_args_list} == {("2026-01-01", "u")}
+            sec_writer._close_role_sec("p1", "e1", "2026-01-01")            # a close nobody is cited for
+        assert cc.call_count == 2
+
     def test_without_one_the_claim_says_nothing(self):
         _, ctx = _session()
         with patch.object(sec_writer, "record_claim") as rc, patch.object(sec_writer.db, "get_session", ctx):
