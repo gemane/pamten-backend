@@ -295,7 +295,8 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     issuer: the officers' rows can sit in a table the reader missed).
     Kept too: a statement filed later, one under 5 % as filed or as its
     count stands against the newest share total (the table cannot
-    contradict it), a 13F, and a holding of a class the table's heading calls
+    contradict it) — a filing group's percentage likewise —, a 13F, and a
+    holding of a class the table's heading calls
     non-voting — or of one its statement does not name, where the table has
     such a class (findings item 384): the rule that asks for the table
     (Regulation S-K, Item 403) asks for the holders of the VOTING classes.
@@ -322,7 +323,7 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     unlisted |= {None} if unlisted else set()
     closed = 0
     for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, filing_type, source_date, "
-                     "since, stake_percent, filed_stake_percent, stake_is_upper_bound, share_class, source_url "
+                     "since, stake_percent, filed_stake_percent, bloc_percent, stake_is_upper_bound, share_class, source_url "
                      f"FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL AND source_id = 'sec-edgar'",
                      {"id": owned_id}) or []:
         if _share_class(e.get("share_class")) in unlisted:
@@ -349,9 +350,12 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
         # And the count against the newer total: Dimensional filed 5.1 % of
         # CNB Financial and holds 3.63 % of the shares there are now — a
         # table need not name it, and judging the filed figure alone closed
-        # it (findings item 265).
+        # it (findings item 265). A 13D group states no stake, its percentage
+        # is the bloc's: JAB's last report of 4.4 % of Keurig Dr Pepper and 37
+        # more groups under 5 % stood as ended by a table that owed them no
+        # row (findings item 397).
         if any(isinstance(p, (int, float)) and p < 5
-               for p in (e.get("filed_stake_percent"), e.get("stake_percent"))):
+               for p in (e.get("filed_stake_percent"), e.get("stake_percent"), e.get("bloc_percent"))):
             continue
         if e.get("stake_is_upper_bound") and (e.get("stake_percent") or 0) <= 5:
             # "Less than 5 %" is under 5 % as filed (findings item 291)
