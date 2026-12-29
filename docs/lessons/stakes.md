@@ -435,8 +435,10 @@ a file to point at.
       A figure with a property of its own is a third reading: a 13D group states its
       percentage in `bloc_percent`, the rule looked at the two others, found none and took
       "no percent" for "may be over 5 %" — 38 groups under 5 % stood as ended (findings
-      item 397). When a value moves to a new property, search for every rule that reads the
-      old one.
+      item 397). The pass that asks an issuer for its classes looked for holdings with
+      `shares` the same way, and a group's count is `voting_shares`: Tradeweb's four classes
+      counted as one (findings item 400). When a value moves to a new property, search for
+      every rule that reads the old one.
 
 - [ ] **Ask what a percentage is a percentage OF before adding it to anything.**
       A 13D/G is filed on a class of securities, and the registrant is only who issued

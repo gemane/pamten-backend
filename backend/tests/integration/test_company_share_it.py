@@ -150,6 +150,33 @@ def test_the_pass_asks_edgar_only_about_issuers_whose_holders_name_a_class(it_db
     assert any(line.startswith("Smith Douglas Homes Corp: 3 set, 0 cleared (A 8,372,261 + B 42,435,897)") for line in res["lines"])
 
 
+def test_a_class_only_a_filing_group_names_is_a_class_of_the_company(it_db):
+    """Findings item 400: Tradeweb's single holders say "Common Stock", its
+    13D group "Class A Common Stock", with a count of votes and none of shares.
+    Nobody asked for the classes, and the company counted as one of a single
+    class: the group's percentage of Class A was shown as its votes."""
+    from app.scraper import company_share
+    from app.scraper.sec_writer import _upsert_owns_sec, _upsert_voting_group
+    _seed(it_db, holders={"sec:price": ("Entity", 16832836, 15.01, None, "COMMON STOCK", None),
+                          "sec:gone": ("Entity", 1000000, 0.9, None, "Class A Common Stock", "2026-03-31")})
+    counts = {"A": 112143000.0, "B": 96933000.0}
+
+    def mark():
+        with patch("app.scraper.sec_shares.fetch_shares_outstanding_detail",
+                   return_value=SharesOutstanding(sum(counts.values()), "2026-10-23", counts)):
+            company_share.mark_all()
+        return it_db.run_command(f"MATCH (e:Entity {{id: '{SDH}'}}) RETURN e.share_classes AS n")[0]["n"]
+    assert mark() is None                       # only a holding that has ended names one
+    gid = _upsert_voting_group(subject_id=SDH, subject_name="Smith Douglas Homes Corp", roster=["One plc", "Two Ltd"],
+                               source_id=SID, filer="One plc")
+    _upsert_owns_sec(owner_id=gid, owned_id=SDH, source_id=SID, owner_label="VotingGroup", ownership_type="controlling",
+                     file_date="2026-11-14", stake_percent=None, bloc_percent=50.8, voting_shares=119921521,
+                     share_class="Class A Common Stock", filing_type="13D/A", source_url="https://www.sec.gov/x-index.htm")
+    assert mark() == 2
+    assert _edges(it_db)["sec:price"][:2] == (15.01, pytest.approx(8.05, abs=0.01))
+    assert _edges(it_db)[gid] == (None, None, None, None)      # the group's own count is of votes: nothing to divide
+
+
 def test_an_issuer_edgar_does_not_answer_for_keeps_what_it_has_and_the_pass_goes_on(it_db):
     from app.scraper import company_share
     _seed(it_db)
