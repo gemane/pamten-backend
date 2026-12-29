@@ -239,10 +239,11 @@ def test_a_second_run_corrects_a_name_the_first_wrote_wrong(it_db):
     _seed(it_db)
     _run_named([_titled()], {"title": "Dr", "forename": "Julie", "surname": "MERRICK"})
     it_db.run_command("MATCH (p:Person {id: 'choff:julie'}) SET p.first_name = 'Julie, Dr', "
-                      "p.full_name = 'Julie, Dr Merrick', p.search_text = 'julie, dr merrick'")
+                      "p.full_name = 'Julie, Dr Merrick', p.search_text = 'julie, dr merrick', p.aliases = ['Jools Example']")
     _run_named([_titled()], {"title": "Dr", "forename": "Julie", "surname": "MERRICK"})
     p = _name(it_db, "choff:julie")
-    assert (p["f"], p["n"]) == ("Julie", "Julie Merrick") and "dr" not in p["s"]
+    # found by the name a merge gave them, too (findings item 428)
+    assert (p["f"], p["n"], p["s"]) == ("Julie", "Julie Merrick", "Julie Merrick Jools Example")
     assert it_db.run_command("MATCH (p:Person) WHERE p.id STARTS WITH 'choff:' RETURN count(p) AS n")[0]["n"] == 1
 
 

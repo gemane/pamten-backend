@@ -504,6 +504,34 @@ class TestAStatedEndStands:
         assert params["active__0"] is False
 
 
+class TestKeepOtherNames:
+    """A person's row brings the one name its register knows; the names the person gained stay
+    (findings item 428)."""
+
+    def _kept(self, rows, held):
+        from app.scraper import bulk_import
+        with patch("app.db.arcadedb.run_sql", return_value=held) as read:
+            out = bulk_import.keep_other_names(rows)
+        return out, read
+
+    def test_the_names_of_the_entry_and_of_the_row_are_united(self):
+        row = {"full_name": "Jane Q. Example", "aliases": ["J. Example"], "birth_date": "1960-04"}
+        out, read = self._kept([("chpsc:1", row)], [{"id": "chpsc:1", "aliases": ["Jane Sample", "Jane Q. Example"]}])
+        assert out == [("chpsc:1", {**row, "aliases": ["Jane Sample", "J. Example"],
+                                    "search_text": "Jane Q. Example Jane Sample J. Example"})]
+        assert row["aliases"] == ["J. Example"] and "search_text" not in row        # the caller's stays as given
+        assert read.call_args.args[1] == {"ids": ["chpsc:1"]}
+
+    def test_a_person_nobody_knew_is_found_by_the_name_of_the_row(self):
+        out, _ = self._kept([("chpsc:2", {"full_name": "Søren Example", "aliases": []})], [{"id": "chpsc:1", "aliases": ["Kim"]}])
+        assert out[0][1]["aliases"] == [] and out[0][1]["search_text"] == "Søren Example soren soeren"
+
+    def test_a_row_without_a_name_is_left_as_it_is(self):
+        rows = [("chpsc:1", {"birth_date": "1960-04"})]
+        out, read = self._kept(rows, [])
+        assert out == rows and not read.called
+
+
 class TestKeepBetterName:
     """`keep_better_name` (findings item 165): a bulk write follows the scrape's
     rule — a register's name replaces a node's name only when it is at least as

@@ -366,11 +366,14 @@ def _upsert_officer(session, rec: dict, source_id: str, now: str) -> str:
                 search_text=_person_search_text(rec["full_name"], None))
             return pid
     elif rec.get("full_name"):
-        session.run("MATCH (p:Person {id: $id}) WHERE p.source_id = $source_id AND p.full_name <> $full "
-                    "SET p.first_name = $first, p.last_name = $last, p.full_name = $full, "
-                    "p.search_text = $search_text",
-                    id=pid, source_id=source_id, first=rec["first_name"], last=rec["last_name"],
-                    full=rec["full_name"], search_text=_person_search_text(rec["full_name"], None))
+        # with the names a merge gave this entry (findings item 428)
+        stands = session.run("MATCH (p:Person {id: $id}) WHERE p.source_id = $source_id AND p.full_name <> $full "
+                             "RETURN p.aliases AS aliases", id=pid, source_id=source_id, full=rec["full_name"]).single()
+        if stands:
+            session.run("MATCH (p:Person {id: $id}) SET p.first_name = $first, p.last_name = $last, p.full_name = $full, "
+                        "p.search_text = $search_text",
+                        id=pid, first=rec["first_name"], last=rec["last_name"], full=rec["full_name"],
+                        search_text=_person_search_text(rec["full_name"], stands["aliases"]))
     session.run("MATCH (p:Person {id: $id}) SET p.last_scraped_at = $now, "
                 "p.birth_date = COALESCE(p.birth_date, $birth), "
                 "p.nationalities = CASE WHEN size(COALESCE(p.nationalities, [])) > 0 "

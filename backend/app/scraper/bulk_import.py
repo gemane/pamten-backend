@@ -33,7 +33,7 @@ from typing import IO
 from datetime import datetime, timezone
 
 from app import addresses
-from app.searchable import COMPANY_FIELDS, of_company
+from app.searchable import COMPANY_FIELDS, of_company, searchable
 from app.claims import claim_props, KIND_OWNS, KIND_ROLE, KIND_SUCCESSION
 from app.scraper.edge_schema import READ_FIELD
 
@@ -218,6 +218,28 @@ def keep_better_names(rows: list[tuple[str, dict]]) -> tuple[list[tuple[str, dic
     return out, kept
 
 
+def keep_other_names(rows: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
+    """The same for a batch of Person rows (findings item 428). A register's
+    record knows one name of a person, the entry a merge kept those of all it
+    joined: read again, the record emptied `aliases` and the search text with
+    it. The names a row brings join those the person has. The name itself is
+    the row's: the register corrects it."""
+    from app.db.arcadedb import run_sql
+    from app.scraper.names import _merge_aliases
+    named = [i for i, p in rows if p.get("full_name")]
+    if not named:
+        return rows
+    held = {r["id"]: r.get("aliases") for r in run_sql(
+        "SELECT id, aliases FROM Person WHERE id IN :ids AND aliases.size() > 0", {"ids": named}) or []}
+    out = []
+    for node_id, props in rows:
+        if name := props.get("full_name"):
+            aliases = _merge_aliases(held.get(node_id), props.get("aliases"), name)
+            props = {**props, "aliases": aliases, "search_text": searchable(name, *aliases)}
+        out.append((node_id, props))
+    return out
+
+
 class _BatchWriter:
     """
     Buffers BODS node upserts and edge creates, flushing them to ArcadeDB in
@@ -317,7 +339,7 @@ class _BatchWriter:
         entities, kept = keep_better_names(self._entities)
         self.names_kept += kept
         self._flush_nodes("Entity", entities)
-        self._flush_nodes("Person", self._persons)
+        self._flush_nodes("Person", keep_other_names(self._persons))
         self._flush_edges()
         self._flush_claims()
         self._entities.clear()

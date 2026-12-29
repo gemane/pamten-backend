@@ -130,7 +130,7 @@ def test_one_function_makes_every_search_text():
 
 #: who names the parts itself: a person's name and aliases are all there is of them, a voting
 #: group has its own two, a trusted peer sends a bare name
-_NAME_THE_PARTS = {"best_name.keep_best_name", "companies_house_psc.psc_record", "federation._upsert_entity",
+_NAME_THE_PARTS = {"best_name.keep_best_name", "bulk_import.keep_other_names", "federation._upsert_entity",
                    "federation._upsert_person", "graph_writer._person_search_text", "person_merge.merge_person_records",
                    "persons.create_person", "persons.update_person", "sec_writer._upsert_voting_group"}
 
