@@ -20,6 +20,7 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — officers, dir
   - [Archive URL](#archive-url)
   - [XML parsing](#xml-parsing)
     - [The title box can say "See Remarks"](#the-title-box-can-say-see-remarks)
+    - [A title can go on in the remarks](#a-title-can-go-on-in-the-remarks)
     - [The owner's name](#the-owners-name)
     - [A person's only — a company is kept as filed](#a-persons-only--a-company-is-kept-as-filed)
   - [Which insiders — the last 15 months](#which-insiders--the-last-15-months)
@@ -393,6 +394,22 @@ officer of Grupo Televisa" — an officer of Televisa, the CEO of its subsidiary
 
 Why: until 2026-10-25 the pointer itself reached the graph as a role on five dev seats,
 in two spellings.
+
+#### A title can go on in the remarks
+
+The title box holds 30 characters. Chubb ends a longer title in a star and goes on behind
+the same star in the remarks (findings item 425): "Executive Vice President and*" and
+"*Chief Financial Officer".
+
+- The rest gives the role when it is an office the graph has a name for (CFO, General
+  Counsel …) and nothing stands behind it.
+- A comma or "of" makes it another unit's: "*and Executive Chairman, North America
+  Insurance" is a division's. The role is then the box's words alone, without the star.
+- An "and", "&" or comma a title ends in goes in any filing ("Senior VP, Marketing &").
+
+Why: until 2026-12-29 Chubb's CFO and its General Counsel both stood as "Executive Vice
+President and*". Of 8,853 titles in the filings read for dev, 49 end in a star, all of them
+Chubb's (once ACE's); 9 more stop at an "and" or a comma.
 
 #### The owner's name
 

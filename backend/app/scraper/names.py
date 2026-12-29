@@ -235,6 +235,27 @@ def without_titles(name: str | None) -> str:
     return _DEGREE.sub("", _CIVIL_TITLE.sub("", plain)).strip()
 
 
+#: The words about its scope a proxy table puts behind a holder's name:
+#: "BlackRock, Inc. and affiliates", "The Vanguard Group, Inc. and its
+#: affiliates", "FMR LLC together with its subsidiaries" (findings item 203),
+#: "CURO Group Holdings Corp (and its subsidiaries)", "ALPS Advisers, Inc. and
+#: its advised entities", "PNC Bank, N.A. and affiliates (including shares held
+#: in Barbey Family trust accounts)" and "Two Seas Capital LP, et. al." (item 387)
+_AFFILIATES_TAIL = _re.compile(
+    r"[,;]?\s*\(?\s*(?:and|&|together\s+with|with)\s+(?:its|their|certain\s+of\s+its|certain)?\s*"
+    r"(?:affiliates?|(?:affiliated|advised)\s+(?:entities|funds|companies|persons)|subsidiaries|related\s+(?:entities|parties))"
+    r"\s*\)?\s*(?:\(including\b[^()]*\)\s*)?$"
+    r"|[,;]?\s+et\.?\s+al\b.*$", _re.I)
+
+
+def without_affiliates(name: str | None) -> str:
+    """A holder's name without the "and affiliates" tail a proxy table adds:
+    the holding a 13D/G reports is the filer's with its subsidiaries already,
+    so "BlackRock, Inc. and affiliates" is BlackRock, Inc.'s row — Workday's
+    2026 proxy (9 % of Class A, 3 % of the votes) beside BlackRock's 13G/A."""
+    return _AFFILIATES_TAIL.sub("", name or "").strip()
+
+
 #: a footnote's mark: "(1)", "(2)" touching the word before it, "†", "**", a superscript
 _FOOTNOTE_MARK = _re.compile(r"[†‡§*¹²³⁴⁵⁶⁷⁸⁹⁰]+|\(\s*\d+\s*\)")
 

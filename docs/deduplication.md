@@ -201,7 +201,8 @@ So `Page Lawrence` and `Lawrence Page` both key to `(lawrence, page)`.
 
 Same `(birth_date, normalized birth_place)` → same person across unrelated name
 spellings (e.g. "Larry Page" / "Lawrence Page" if both carry a birth date). Birth place
-may be missing (BODS gives date only); a shared date alone still counts.
+may be missing (BODS gives date only); a shared date alone still counts. The date is a full
+one: a year and a place, `1950-00-00` in New York City, say nothing (findings item 372).
 
 ### Signal 3 — surname + shared company + compatible given name
 

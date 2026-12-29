@@ -57,6 +57,8 @@ import httpx
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 from app.scraper.countries import _ISO2_COUNTRY
+from app.scraper.names import without_affiliates
+from app.scraper.table_day import paragraphs_before, record_date, table_as_of
 
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
@@ -315,8 +317,25 @@ def _clean_name(text: str) -> str:
     table then ended the 8.18 % it states (findings item 347)."""
     name = _FOOTNOTE_RE.sub("", text).strip()
     prefix = _AFFILIATED_PREFIX.match(name)
-    m = _ADDRESS_RE.search(name, prefix.end() if prefix else 0)
-    return (name[:m.start()] if m else name).strip(" ,")
+    return _before_street(_ADDRESS_RE, name, prefix.end() if prefix else 0).strip(" ,")
+
+
+def _before_street(street: re.Pattern, name: str, begin: int = 0) -> str:
+    """The name up to the street ``street`` finds behind it. A number inside
+    the name is none (findings item 387): "Fund 1 Investments, LLC" (10.2 % of
+    Genesco), "MA 1994 B Shares, L.P." (Carnival) and "Shopify Strategic
+    Holdings 3 LLC" (18.8 % of Klaviyo's Class B) were "Fund", "MA" and "Shopify
+    Strategic Holdings", names nobody bears. It is the name's own where the
+    first legal form of the text stands within three words behind it, and a
+    footnote's behind a person ("Warren E. Buffett 2 Berkshire Hathaway Inc.")."""
+    from app.scraper.mapper import is_person_name
+    for m in street.finditer(name, begin):
+        before = name[:m.start()]
+        if (_NUMBER_IN_NAME.match(name, m.start()) and not _FORM_IN_NAME.search(before)
+                and (before.endswith("Series") or not is_person_name(before))):
+            continue
+        return before
+    return name
 
 
 def _parse_pct(text: str | None) -> tuple[float | None, bool]:
@@ -911,7 +930,7 @@ def _holder_rows(table) -> list[dict] | None:
             if not name or _NOT_AN_OWNER.search(name) or not has_data:
                 current = None
                 continue
-            current = {"name": name, "percents": [], "raw": _clean_name(owner_cell),
+            current = {"name": name, "percents": [], "raw": owner_cell,
                        "several_classes": several, **silent, "classes": set(), "chain": False}
             rows.append(current)
         if current is not None:
@@ -1024,7 +1043,6 @@ def read_holder_rows(html: str) -> list[dict]:
 # of it. The table states, per holder, the percent of each class and — on a
 # multi-class issuer — of the votes, as of a record date.
 
-_AS_OF = re.compile(r"\bas\s+of\s+([A-Z][a-z]{2,8}\.?\s+\d{1,2},?\s+\d{4})", re.IGNORECASE)
 _CLASS = re.compile(r"\b(class|series)\s+([A-Z]{1,2}|\d)\b(?!\w)", re.IGNORECASE)
 #: words after "class" that name no class: "Title or Class of Securities",
 #: "Class of Shares or Units" (LENSAR, Forward Air read as "Class OF")
@@ -1047,7 +1065,7 @@ def _class_match(text: str | None) -> re.Match | None:
 #: an address run into the name: "GAMCO Investors, Inc. One Corporate Center
 #: Rye, NY", "MUFG 4-5, Marunouchi 1-chome" — a street number, or "One"
 #: followed by a place word
-_STREET = re.compile(r"\s+(\d[\d-]*,?\s+[A-Z]|One\s+[A-Z][a-z]+\s+(Center|Centre|Plaza|Street|Avenue|Way|Drive|Road|Park|Place|Square)\b).*$")
+_STREET = re.compile(r"\s+(\d[\d-]*,?\s+[A-Z]|One\s+[A-Z][a-z]+\s+(Center|Centre|Plaza|Street|Avenue|Way|Drive|Road|Park|Place|Square)\b)")
 #: an address that begins with no digit (findings item 338). 32 of the 3,661
 #: five-percent rows of 944 proxies kept one on the holder's name, and a name
 #: with it is found nowhere: "MetLife Investment Management, LLC One
@@ -1064,6 +1082,9 @@ _NUMBER_WORD_STREET = re.compile(
 #: It begins with a capital: the Trust Company "of the West" is no address
 _BUILDING = re.compile(r"\s*(?=[A-Z0-9])(?:(?:[A-Z0-9][\w.'\u2019&-]*|of|the),?\s+){0,4}" + _PLACE_WORD)
 _FORM_IN_NAME = re.compile(r"\b(?:LLC|L\.L\.C\.|LP|L\.P\.|LLP|Inc\.?|Ltd\.?|Limited|Corp\.?|Corporation|Company|Co\.?|N\.A\.|PLC|plc)(?!\w)")
+#: a number that is the name's own (`_before_street`): at most three words, none
+#: of them a street's, and a legal form behind it
+_NUMBER_IN_NAME = re.compile(r"\s+\d{1,4}(?:\s+(?!" + _PLACE_WORD + r")[A-Z][\w.'\u2019&-]*){0,3},?\s+" + _FORM_IN_NAME.pattern)
 
 
 def _without_address(name: str) -> str:
@@ -1071,44 +1092,63 @@ def _without_address(name: str) -> str:
     the LAST legal form of the text — "State Street Corporation State Street
     Global Advisors Trust Company" goes on with a second holder, not with a
     street."""
-    name = _NUMBER_WORD_STREET.sub("", _STREET.sub("", name))
+    name = _NUMBER_WORD_STREET.sub("", _before_street(_STREET, name))
     forms = list(_FORM_IN_NAME.finditer(name))
     if forms and _BUILDING.match(name, forms[-1].end()):
         name = name[:forms[-1].end()]
     return name.strip(" ,")
 
 
-def _iso_date(text: str) -> str | None:
-    from datetime import datetime
-    t = re.sub(r"\s+", " ", text.replace(".", "")).replace(",", "").strip()
-    for fmt in ("%B %d %Y", "%b %d %Y"):
-        try:
-            return datetime.strptime(t, fmt).date().isoformat()
-        except ValueError:
-            continue
-    return None
+#: What points to a footnote behind a name, beside the plain number `holder_name`
+#: cuts (findings items 387 and 425): one small letter ("(a)"), a number set
+#: apart by its tags ("(1 3 )") or in square brackets, a sign, bare or in
+#: brackets — and "(as defined below)". Capitals in brackets are the name's
+#: ("General Atlantic (CH), L.P.", "INR (II) Investments, LLC"); so are "UMH
+#: 401(k) Plan", a sign inside a word ("E*TRADE") and a "+" with words behind it
+#: ("Canal+ SA")
+_MARK = re.compile(
+    r"\s*(?:(?<!\d)[(\[]\s*(?:[a-z]|\d[\d\s,]*|[*†‡§^+#°●]+|as\s+defined\b[^()]*)\s*[)\]}]"
+    r"|[" + _SUPERSCRIPTS + r"]+|[*†‡§°●]+(?=[\s(\[,]|$)|[+#^]+(?=\s*(?:[^\w\s]|$)))")
 
 
-def table_as_of(header_text: str, before_text: str) -> str | None:
-    """The record date a table speaks as of: its own header ("Shares
-    Beneficially Owned as of April 2, 2026", Sirius XM) first, else the
-    sentence before it ("… as of March 2, 2026, by …")."""
-    for text in (header_text, before_text):
-        for m in _AS_OF.finditer(text or ""):
-            day = _iso_date(m.group(1))
-            if day:
-                return day
-    return None
+def _marked_parts(text: str) -> list[str]:
+    """An owner's cell cut at its footnotes' marks; the legal form behind one
+    ("The Vanguard Group (1), Inc.") is still the name's."""
+    parts: list[str] = []
+    for part in _MARK.split(text):
+        if parts and _FORM_IN_NAME.match(part.lstrip(" ,")):
+            parts[-1] += part
+        elif part.strip(" ,;"):
+            parts.append(part)
+    return parts
 
 
 def holder_names(text: str) -> list[str]:
     """A table's owner cell → the names it may stand for, in order: footnotes,
-    an appended address and "Entities affiliated with" cut, and two names
-    joined by "/" split ("Warren E. Buffett/Berkshire Hathaway Inc." on
-    Domino's 2026 proxy)."""
-    name = _AFFILIATED_PREFIX.sub("", holder_name(text))
-    name = _without_address(name)
-    return [p.strip(" ,") for p in name.split("/") if p.strip(" ,")] if name else []
+    an appended address, "Entities affiliated with" and "and affiliates" cut,
+    and two names joined by "/" split ("Warren E. Buffett/Berkshire Hathaway
+    Inc." on Domino's 2026 proxy) or by the first one's footnote: "First Trust
+    Portfolios L.P. (a) First Trust Advisors L.P. (a)". Behind a mark only a
+    company is taken for a second holder — "Independent Franchise Partners (d)
+    Level 1, 10 Portman Square" goes on with its address, and a place reads
+    like a person.
+
+    The names are what a holder is looked up by, exactly: one footnote letter
+    left on "Harris Associates L.P. (e)" and its 7.6 % of Ally Financial was
+    nobody's (findings item 387)."""
+    from app.scraper.mapper import has_entity_suffix
+
+    def plain(cell: str) -> str:
+        return without_affiliates(_without_address(_AFFILIATED_PREFIX.sub("", holder_name(cell)))).strip(" ,")
+    parts = _marked_parts(text)
+    if not parts:
+        return []
+    # an address may begin before the mark: "State Street Corporation State (6)
+    # State Street Financial Center" (C. H. Robinson)
+    names = [min(plain(parts[0]), plain(" ".join(parts)), key=len)]
+    names += [n for n in (plain(p) for p in parts[1:] if not _is_address_line(p))
+              if has_entity_suffix(n) and not _BUILDING.fullmatch(n)]
+    return list(dict.fromkeys(p.strip(" ,") for n in names for p in re.split(r"[/|]", n) if p.strip(" ,")))
 
 
 def _share_class(header: str | None) -> str | None:
@@ -1202,13 +1242,14 @@ def holder_stake(columns: list[tuple[str, float]], several_classes: bool = False
             "voting_power_pct": max(voting) if voting else None}
 
 
-def read_holder_table(html: str) -> dict:
+def read_holder_table(html: str, filed: str | None = None) -> dict:
     """The holders an ownership table states a percent for, with what the
     graph needs to write them: {"as_of", "rows": [{"name", "names", "group",
     "percents", "stake_pct", "share_class", "voting_power_pct"}], "voting_class"} —
-    a name listed twice kept once (its first row). "voting_class": the class
-    that votes alone ("Class B"), where the heading calls every other one
-    non-voting (`_only_voting_class`)."""
+    a name listed twice kept once (its first row). "as_of": the day the table
+    speaks for (`table_day.table_as_of`), never one after ``filed``, the
+    filing's own. "voting_class": the class that votes alone ("Class B"), where
+    the heading calls every other one non-voting (`_only_voting_class`)."""
     soup = BeautifulSoup(html, "lxml")
     as_of = voting_class = None
     out: dict[str, dict] = {}
@@ -1220,14 +1261,14 @@ def read_holder_table(html: str) -> dict:
             grid = _grid(table)
             first = _first_data_row(grid) or 0
             header_text = " ".join(c[2] for row in grid[:first] for c in row)
-            before = " ".join(reversed([t.strip() for t in table.find_all_previous(string=True, limit=40)]))
-            as_of = table_as_of(header_text, before)
+            as_of = table_as_of(header_text, paragraphs_before(table), filed,
+                                lambda: record_date(soup.get_text(" "), filed))
         voting_class = voting_class or _share_class(rows[0].get("only_vote"))
         for r in rows:
             if r["name"] in out or not r.get("columns"):
                 continue
-            raw = r.get("raw") or r["name"]
-            out[r["name"]] = {"name": r["name"], "names": holder_names(raw),
+            raw = _clean_name(r["raw"])
+            out[r["name"]] = {"name": r["name"], "names": holder_names(r["raw"]),
                               # "Entities affiliated with X", "X and affiliated
                               # entities": the stake is the group's, not X's own
                               "group": bool(_AFFILIATED_PREFIX.search(raw) or _GROUP_WORDS.search(raw)),

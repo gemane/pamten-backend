@@ -11,7 +11,6 @@ one company (`read_table_and_close`) or for every company with open SEC holdings
 * puts the votes the table states (`write_table_voting_power`) and the shares its
   footnotes count twice (`mark_counted_in`) on the holders' edges."""
 import logging
-import re
 from datetime import datetime, timezone
 
 from app import same_person
@@ -21,6 +20,7 @@ from app.db.anchors import edges_sql, label_or_entity
 from app.scraper import sec_writer
 from app.scraper.edge_schema import STALE_CLEAR_SQL
 from app.scraper.mapper import normalize_entity_name
+from app.scraper.names import without_affiliates
 from app.scraper.proxy_statement import TABLE_HOLDER_MIN_PCT
 
 log = logging.getLogger(__name__)
@@ -295,7 +295,8 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     issuer: the officers' rows can sit in a table the reader missed).
     Kept too: a statement filed later, one under 5 % as filed or as its
     count stands against the newest share total (the table cannot
-    contradict it), a 13F, and a holding of a class the table's heading calls
+    contradict it) — a filing group's percentage likewise —, a 13F, and a
+    holding of a class the table's heading calls
     non-voting — or of one its statement does not name, where the table has
     such a class (findings item 384): the rule that asks for the table
     (Regulation S-K, Item 403) asks for the holders of the VOTING classes.
@@ -322,7 +323,7 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     unlisted |= {None} if unlisted else set()
     closed = 0
     for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, filing_type, source_date, "
-                     "since, stake_percent, filed_stake_percent, stake_is_upper_bound, share_class, source_url "
+                     "since, stake_percent, filed_stake_percent, bloc_percent, stake_is_upper_bound, share_class, source_url "
                      f"FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL AND source_id = 'sec-edgar'",
                      {"id": owned_id}) or []:
         if _share_class(e.get("share_class")) in unlisted:
@@ -349,9 +350,12 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
         # And the count against the newer total: Dimensional filed 5.1 % of
         # CNB Financial and holds 3.63 % of the shares there are now — a
         # table need not name it, and judging the filed figure alone closed
-        # it (findings item 265).
+        # it (findings item 265). A 13D group states no stake, its percentage
+        # is the bloc's: JAB's last report of 4.4 % of Keurig Dr Pepper and 37
+        # more groups under 5 % stood as ended by a table that owed them no
+        # row (findings item 397).
         if any(isinstance(p, (int, float)) and p < 5
-               for p in (e.get("filed_stake_percent"), e.get("stake_percent"))):
+               for p in (e.get("filed_stake_percent"), e.get("stake_percent"), e.get("bloc_percent"))):
             continue
         if e.get("stake_is_upper_bound") and (e.get("stake_percent") or 0) <= 5:
             # "Less than 5 %" is under 5 % as filed (findings item 291)
@@ -493,7 +497,7 @@ def write_table_statements(limit: int | None = None) -> dict:
                     continue
                 filing, html = found
                 _keep_footnotes(filing, html)
-                table = read_holder_table(html)
+                table = read_holder_table(html, str(filing["date"])[:10])
                 if not any(max(r.get("stake_pct") or 0, r.get("voting_power_pct") or 0) >= TABLE_HOLDER_MIN_PCT
                            for r in table["rows"]):
                     out["nobody"].append(name)
@@ -568,8 +572,8 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     by_parent = 0
     _keep_footnotes(filing, html)
     if write and source_id:
-        table = read_holder_table(html)
         day = str(filing["date"])[:10]
+        table = read_holder_table(html, day)
         if statements_for and not is_registered_fund(subs):
             if read and read.get("table") == filing["url"]:
                 # read and written before the securities bridge (item 249)
@@ -873,26 +877,9 @@ def _same_holder(a: str | None, b: str | None) -> bool:
     "BUFFETT WARREN E"; "The Vanguard Group" ~ "VANGUARD GROUP INC"). Not one
     shared word, as `named_in_table`: "Vanguard Capital Management" is another
     filer than The Vanguard Group, whose exit it follows."""
-    ka = sorted(w for w in normalize_entity_name(_without_affiliates(a)).split() if w != "the")
-    kb = sorted(w for w in normalize_entity_name(_without_affiliates(b)).split() if w != "the")
+    ka = sorted(w for w in normalize_entity_name(without_affiliates(a)).split() if w != "the")
+    kb = sorted(w for w in normalize_entity_name(without_affiliates(b)).split() if w != "the")
     return bool(ka) and ka == kb
-
-
-#: The tail a proxy table puts after a holder that reports with its group:
-#: "BlackRock, Inc. and affiliates", "The Vanguard Group, Inc. and its
-#: affiliates", "FMR LLC together with its subsidiaries" (findings item 203).
-_AFFILIATES_TAIL = re.compile(
-    r"[,;]?\s*\(?\s*(?:and|&|together\s+with|with)\s+(?:its|their|certain\s+of\s+its|certain)?\s*"
-    r"(?:affiliates|affiliated\s+(?:entities|funds|companies|persons)|subsidiaries|related\s+(?:entities|parties))"
-    r"\s*\)?\s*$", re.IGNORECASE)
-
-
-def _without_affiliates(name: str | None) -> str:
-    """A holder's name without the "and affiliates" tail a proxy table adds:
-    the holding a 13D/G reports is the filer's with its subsidiaries already,
-    so "BlackRock, Inc. and affiliates" is BlackRock, Inc.'s row — Workday's
-    2026 proxy (9 % of Class A, 3 % of the votes) beside BlackRock's 13G/A."""
-    return _AFFILIATES_TAIL.sub("", name or "").strip()
 
 
 def _statements_since(cik: str, day: str, submissions: dict | None) -> list[dict]:

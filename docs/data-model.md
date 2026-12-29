@@ -1112,7 +1112,10 @@ qualifiers (P580/P582):
 Several statements fold to the earliest start, ended only when every one has.
 
 - Dates keep their precision (`wikibase:timePrecision`): a year is `YYYY-00-00`, a month
-  `YYYY-MM-00` — Wikidata's own January 1st is not the source's day.
+  `YYYY-MM-00` — Wikidata's own January 1st is not the source's day. A person's birth and
+  death too since findings item 372: 69 of dev's 347 birth dates are a year alone and stood
+  as 1 January. A decade or a century ("20th century", written 2000-01-01) is no date, and of
+  several statements of the best rank the fullest counts, of two equally full the later.
 - The generic writer writes an ended statement as its own closed edge and combines the
   start of a current one; an undated assertion is dated by the scrape day.
 - Ownership is claims-only on this deployment, so the claims carry these dates; the

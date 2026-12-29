@@ -137,13 +137,14 @@ def end_seats_at_death(person_id: str) -> dict:
         if not death:
             return out
         qid = rows[0].get("wikidata_id")
+        stated = _date_parts(str(death))        # a death of "2022" is after every start in 2022
         seats = run_sql(f"SELECT @rid AS rid, role, since FROM {edges_sql('HAS_ROLE', 'out', 'Person')} WHERE {not_ended()}",
                         {"id": person_id})
         for seat in seats or []:
             if is_founder_role(seat.get("role")):
                 out["founders_kept"] += 1
                 continue
-            if seat.get("since") and str(seat["since"]) > str(death):
+            if seat.get("since") and str(seat["since"])[:len(stated)] > stated:
                 out["after_death"] += 1
                 continue
             sets = "until = :d, until_reason = :why"

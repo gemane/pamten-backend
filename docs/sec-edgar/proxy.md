@@ -20,7 +20,9 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — voting power,
     - [A percent that is no stake](#a-percent-that-is-no-stake)
     - [Where the header does not say it, the cells do](#where-the-header-does-not-say-it-the-cells-do)
     - [The row's name ends where its address begins](#the-rows-name-ends-where-its-address-begins)
+    - [A footnote's mark is no part of the name](#a-footnotes-mark-is-no-part-of-the-name)
     - [What goes on the edge](#what-goes-on-the-edge)
+    - [The day the table speaks for](#the-day-the-table-speaks-for)
   - [Which rows are written](#which-rows-are-written)
   - [Which rows are not written](#which-rows-are-not-written)
     - [A row under 5 %](#a-row-under-5-)
@@ -468,21 +470,97 @@ th" and left "Slate Path Capital LP 717". A name with such a tail matched no sta
 filer and no EDGAR registrant, so the row was not written at all: 11 of the 723 tables
 read on dev (2026-11-28) had one.
 
+A number can be the name's own (`_before_street`, findings item 387): "Fund 1
+Investments, LLC", "MA 1994 B Shares, L.P.", "New Enterprise Associates 13, L.P.". It
+stays where a legal form follows it within three words, none of them a street's, and what
+stands before it is neither a company with a legal form already nor a person ("Warren E.
+Buffett 2 Berkshire Hathaway Inc." is a footnote's number and the next holder).
+
+#### A footnote's mark is no part of the name
+
+Findings items 387 and 425. `holder_names` cuts a name cell at its marks (`_MARK`):
+
+| Mark | Example |
+|---|---|
+| one small letter in brackets | "Harris Associates L.P. (e)" |
+| a number, also set apart by its tags, in round or square brackets | "Bares Capital Management, Inc. (1 3 )", "H&F Investors[1]" |
+| a sign, bare or in brackets | "Prudential Financial Inc. (*)", "Dyal Capital SLP LP†", "Jack Markell^" |
+| "as defined …" in brackets | "GAMCO Investors, Inc. (as defined below)" |
+
+What stays is the name's: capitals in brackets ("General Atlantic (CH), L.P.", "INR (II)
+Investments, LLC"), "UMH 401(k) Plan", a sign inside a word ("E*TRADE"), a plus with words
+behind it ("Canal+ SA").
+
+- **What stands behind a mark is another holder or an address.** It is taken as a second
+  name only with a legal form: "First Trust Portfolios L.P. (a) First Trust Advisors L.P.
+  (a) The Charger Corporation (a) 120 East Liberty Drive" gives three names, "Orbis
+  Investments (5) Orbis House, 25 Front Street" one.
+- The legal form behind a mark belongs to the name before it ("The Vanguard Group (1),
+  Inc.").
+- "and affiliates" goes from these names as from both sides of a comparison
+  (`names.without_affiliates`, `13dg.md`).
+- **The row's own `name` keeps the mark.** The answers of the footnote reader in the bucket
+  call a row by it; only `names`, what a holder is looked up by, are cut.
+
+Why: until 2026-12-29 only plain numbers in brackets were cut, and a name with a letter or a
+sign was found nowhere. Most of those holders have a 13D/G of their own and were in the graph
+through it. Nine were missing, among them Harris Associates with 7.78 % of Ally and the
+Larson family's trust with 10.7 % of Rockwell Medical, and three holders of News Corp did not
+carry the votes its table states. It came out when a model read 100 of these tables beside
+the reader. Of 14,733 name cells in 915 proxies, 281 gave other names after the change.
+
 #### What goes on the edge
 
 - A voting-power column is `voting_power_pct`, and so is the percent of the only class
   that votes. A holder with a 13D/G of its own gets it beside the statement's stake, a 13D
   filing group from the row of the party that speaks for it (`13dg.md`, *What a group
   votes*).
-- The table's **record date** ("Shares Beneficially Owned as of April 2, 2026" in the
-  header, else "as of …" in the text before it) is the start, as a lower bound
-  (`since_basis` first_reported) and `event_date`.
+- The table's **day** (next section) is the start, as a lower bound (`since_basis`
+  first_reported) and `event_date`.
 - The edge carries `filing_type` "DEF 14A" or "10-K/A", `read_from` table, the filing as
   `source_url`.
 
 A data row's figure has a digit. Why: Skydance's header row ("Name of Beneficial Owner |
 Shares | % | Shares | %") was once taken for the first data row — "%" looked like a
 figure — so the table read as none.
+
+#### The day the table speaks for
+
+Findings item 462, `table_day.table_as_of`. It dates the holdings the table names, and the
+statements "filed since the table" are counted from it: too late a day, and one filed in
+between is judged by a table that could not know it.
+
+The heading's own day comes first ("Shares Beneficially Owned as of April 2, 2026"). Else
+the text in front of the table is read by paragraph and sentence. Of the sentences that
+state a day the best kind counts, and of that kind the nearest:
+
+1. one that speaks of the table and its holders ("The following table sets forth, as of
+   March 19, 2026, … beneficially owned"), or says what day the figures are of ("amounts
+   and percentages are as of March 16, 2026");
+2. one that counts the shares ("based on 157,991,593 shares … outstanding as of …");
+3. one that counts the 60 days within which a right to shares is as good as a share;
+4. one that speaks of a beneficial owner.
+
+- **A day needs the words in front of it.** "As of" dates what the sentence states. "On"
+  and "at" date events as well ("our Offering, which closed on April 16"), so a holding, a
+  share count or somebody's knowledge of one has to stand before them ("known to us at").
+- **Of two days in one sentence the first:** "the ownership as of December 31, 2025 of the
+  only persons known by us as of February 20, 2026" (Whirlpool).
+- **A day after the filing's is not the table's.** Carnival's table of January 13 counts the
+  shares its directors can acquire until March 14, and was filed on February 27.
+- **Not the table's either:** one officer's own day ("as of October 29, 2025, the date on
+  which she stopped serving", Baxter), what a plan has left, a unit's exchange ratio.
+- **"As of the Record Date"** is what one proxy in ten says. The day is the first the
+  document states as such: the notice of the meeting opens it.
+- A table without a day takes the next ownership table's. Where none has one, none is
+  stored.
+
+Why: until 2026-12-29 the first "as of" of the 40 pieces of text before the table was the
+day. Ivanhoe Electric's was a stockholders' agreement of 2021, Goodyear's the end of an
+audit in ten months. Of 723 proxies 121 get another day by this rule and 106 one where they
+had none; one loses a day that was the end of a fiscal year. It came out, as the footnotes'
+marks did, when a model read 100 of these tables: of the 67 days it stated 66 are ours now,
+and in the last the model is wrong.
 
 ### Which rows are written
 

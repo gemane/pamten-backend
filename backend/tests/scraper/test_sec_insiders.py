@@ -6,6 +6,7 @@ import pytest
 import textwrap
 from pathlib import Path
 from unittest.mock import patch
+from xml.sax.saxutils import escape
 
 
 from app.scraper.sec_insiders import _title_to_role, _parse_form34_xml
@@ -125,6 +126,32 @@ class TestParseForm34Xml:
         # an ordinary title box is read as before, remarks or not
         assert _officer_role("Chief Executive Officer", "unrelated remarks") == "CEO"
         assert _officer_role("Treasurer", "Chief Financial Officer") == "Treasurer"
+
+    # Chubb's Form 4s of 2026 (CIK 896159): the box holds 30 characters, the
+    # rest of the title stands behind the same star in the remarks (item 425)
+    @pytest.mark.parametrize("title, remarks, role", [
+        ("Executive Vice President and*", "*Chief Financial Officer", "CFO"),
+        ("Executive Vice President and*", "*General Counsel", "General Counsel"),
+        ("Executive Vice President and*", "Exhibit 24 - Power of Attorney\n\n*General Counsel", "General Counsel"),
+        # no office the graph has a name for, or one of a division: the box alone
+        ("Chief Risk Officer and*", "*Chief Actuary", "Chief Risk Officer"),
+        ("Executive Vice President*", "*& Chief Investment Officer, Chubb Limited", "Executive Vice President"),
+        ("Executive Vice President*", "* Chubb Group and President, North America Insurance", "Executive Vice President"),
+        ("Senior Vice President,*", "*Chubb Group. President, Chubb Life.", "Senior Vice President"),
+        ("Vice Chrm, Chubb Group*", "*and Executive Chairman, North America Insurance", "Vice Chrm, Chubb Group"),
+        ("Executive Vice President*", "*President of Overseas General Insurance", "Executive Vice President"),
+        ("Executive Vice President*", "", "Executive Vice President"),
+        # a star in the remarks alone says nothing about the title (Google's Form 4s)
+        ("President, Technology", "**Chief Executive Officer", "President"),
+        # a title that stops in the middle, without a star (Energy Fuels, VeriSign)
+        ("Senior VP, Marketing &", "", "Senior VP, Marketing"),
+        ("Chief Accounting Officer and", "", "Chief Accounting Officer"),
+        ("Senior Vice President,", "", "Senior Vice President"),
+        ("Senior Vice President, Brand", "", "Senior Vice President, Brand"),
+    ])
+    def test_a_title_the_box_had_no_room_for(self, title, remarks, role):
+        xml = self._make_xml("DOE JANE", is_officer="1", title=escape(title), remarks=escape(remarks))
+        assert _parse_form34_xml(xml)["role"] == role
 
     def test_director(self):
         xml = self._make_xml("KIMBAL MUSK", is_director="1")

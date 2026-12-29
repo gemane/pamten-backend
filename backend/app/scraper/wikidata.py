@@ -769,6 +769,23 @@ def _one_birth_country(codes: str | None, place: str | None) -> str | None:
     return found[0] if place and len(found) == 1 else None
 
 
+def _life_date(row: dict, key: str) -> str | None:
+    """A birth or death date as precisely as Wikidata states it (`_date`): 69 of
+    dev's 347 birth dates are a year alone, which Wikidata writes as its
+    1 January, and stood as a birthday (findings item 372). A decade or a
+    century is no date: "20th century", written 2000-01-01, made Lynn
+    Elsenhans a child of the year 2000."""
+    return None if int(_v(row, f"{key}P") or 11) < 9 else _date(row, key)
+
+
+def _fuller_date(a: str | None, b: str | None) -> str | None:
+    """Of the dates an item states for one event, all of the same rank, the one
+    that says more — Neal Mohan's 1972-07-14 and not "1973" —, of two that say
+    as much the later one: always the same answer, and what an age or a life's
+    end can at least be held to."""
+    return max(filter(None, (a, b)), key=lambda d: (-d.count("-00"), d), default=None)
+
+
 def _fetch_person_details(qids: set[str]) -> dict[str, dict]:
     """
     Fetch per-person detail — date of birth (P569) / death (P570), place of birth
@@ -787,7 +804,7 @@ def _fetch_person_details(qids: set[str]) -> dict[str, dict]:
         return {}
     values = " ".join(f"wd:{q}" for q in sorted(qids))
     query = f"""
-    SELECT ?person ?birth ?death
+    SELECT ?person ?birth ?birthP ?death ?deathP
            (SAMPLE(?bpLabel) AS ?birthPlace)
            (GROUP_CONCAT(DISTINCT ?bpCountry; separator="|") AS ?birthCountries)
            (SAMPLE(?img) AS ?image)
@@ -797,8 +814,11 @@ def _fetch_person_details(qids: set[str]) -> dict[str, dict]:
            (GROUP_CONCAT(DISTINCT ?instance; separator="|") AS ?instances)
     WHERE {{
       VALUES ?person {{ {values} }}
-      OPTIONAL {{ ?person wdt:P569 ?birth }}
-      OPTIONAL {{ ?person wdt:P570 ?death }}
+      # What wdt: gives — the statements of the best rank — with their precision
+      OPTIONAL {{ ?person p:P569 ?birthS . ?birthS a wikibase:BestRank ; psv:P569 ?birthV .
+                  ?birthV wikibase:timeValue ?birth ; wikibase:timePrecision ?birthP }}
+      OPTIONAL {{ ?person p:P570 ?deathS . ?deathS a wikibase:BestRank ; psv:P570 ?deathV .
+                  ?deathV wikibase:timeValue ?death ; wikibase:timePrecision ?deathP }}
       OPTIONAL {{ ?person wdt:P19 ?bp . ?bp rdfs:label ?bpLabel . FILTER(LANG(?bpLabel) = "en") }}
       # The birthplace's country (P17, best rank = today's) as its ISO code, so
       # the panel can say "Rio de Janeiro, Brazil". Not for a place that IS a
@@ -811,13 +831,18 @@ def _fetch_person_details(qids: set[str]) -> dict[str, dict]:
       OPTIONAL {{ ?person skos:altLabel ?alias . FILTER(LANG(?alias) = "en") }}
       OPTIONAL {{ ?person wdt:P31 ?instance }}
     }}
-    GROUP BY ?person ?birth ?death
+    GROUP BY ?person ?birth ?birthP ?death ?deathP
     """
     r = _wd_get(SPARQL_URL, {"query": query, "format": "json"}, timeout=30)
     details: dict[str, dict] = {}
     for row in r.json()["results"]["bindings"]:
         pqid = _qid(_v(row, "person"))
-        if not pqid or pqid in details:
+        if not pqid:
+            continue
+        born, died = _life_date(row, "birth"), _life_date(row, "death")
+        if seen := details.get(pqid):          # a row per date, where an item states several
+            seen["birth_date"] = _fuller_date(seen["birth_date"], born)
+            seen["death_date"] = _fuller_date(seen["death_date"], died)
             continue
         nats      = [c for c in (_v(row, "nats")    or "").split("|") if c]
         aliases   = [a for a in (_v(row, "aliases") or "").split("|") if a]
@@ -828,8 +853,8 @@ def _fetch_person_details(qids: set[str]) -> dict[str, dict]:
         # (no P31 returned) stays None → treated as a person.
         is_human = ("Q5" in instances) if instances else None
         details[pqid] = {
-            "birth_date":    (_v(row, "birth") or "")[:10] or None,
-            "death_date":    (_v(row, "death") or "")[:10] or None,
+            "birth_date":    born,
+            "death_date":    died,
             "birth_place":   _v(row, "birthPlace") or None,
             "birth_country": _one_birth_country(_v(row, "birthCountries"), _v(row, "birthPlace")),
             "image_url":     commons_thumb_url(_v(row, "image")),

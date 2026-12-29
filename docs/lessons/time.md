@@ -13,6 +13,10 @@ a file to point at.
 
 - [ ] **Dates carry their real precision.** UK PSC publishes month and year only; storing
       a fabricated day makes two different people look like the same one.
+      A source may write the coarse date as a full one and say beside it how much of it is
+      meant: Wikidata's year is its 1 January, its century 2000-01-01, with `timePrecision`
+      next to it. Seats were read with it, births and deaths were not, for a year (findings
+      item 372). When one field of a source has a precision, every date of that source has.
 
 - [ ] **A value kept at its source's precision is compared at the precision both state.**
       Whatever reads the field across sources — a dedupe, a conflict check — must not
@@ -190,6 +194,14 @@ a file to point at.
       `since`: storing the filing date as the start made News Corp's FY2026 Exhibit 21
       "acquire" 200 subsidiaries in 2026. Where older lists exist, their unbroken run
       gives a lower bound — store it with `since_basis` saying so.
+
+- [ ] **A day in a text dates what its sentence speaks of.** The first "as of" in front of an
+      ownership table was taken for the table's day. In 121 of 723 proxies it was another's:
+      a stockholders' agreement of 2021, the end of an audit in ten months, the options of a
+      plan at the year's end (findings item 462). Read by sentence, rank the sentences by
+      what they speak of, and take none when no sentence speaks of the thing you date. Then
+      take each part of such a rule out and count the real documents that change: more than
+      ten parts of the first version changed one filing's day between them, and went.
 
 - [ ] **A place has a date: take the filer's newest statement of it, in its own context.** The
       annual report is a year's snapshot — Liberty Media became a Nevada company three months

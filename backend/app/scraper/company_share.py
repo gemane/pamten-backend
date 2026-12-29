@@ -184,11 +184,17 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
     holdings names a lettered class — and every issuer that carries a value
     from an earlier run, so it is cleared when the class is gone. Reads EDGAR
     (the issuer's share counts); writes nothing else than the three
-    properties. ``only``: one issuer id."""
+    properties. ``only``: one issuer id.
+
+    Every open holding's title counts, whether or not its own count can be
+    divided: at Tradeweb and Biglari Holdings the only one to name a class is a
+    13D filing group's, whose count is `voting_shares`. Asked for holdings with
+    `shares`, both passed for companies with one class, and 50.8 % of Class A
+    was shown as 50.8 % of the votes (findings item 400)."""
     from app.db.arcadedb import run_query
     rows = [dict(r) for r in run_query(
         "MATCH ()-[r:OWNS]->(e:Entity) WHERE r.source_id = 'sec-edgar' AND e.sec_cik IS NOT NULL "
-        "AND (r.company_percent IS NOT NULL OR (r.until IS NULL AND r.shares IS NOT NULL)) "
+        "AND (r.company_percent IS NOT NULL OR r.until IS NULL) "
         "RETURN e.id AS id, e.name AS name, e.sec_cik AS cik, e.share_classes AS known, "
         "collect(DISTINCT r.share_class) AS titles, "
         "sum(CASE WHEN r.company_percent IS NOT NULL THEN 1 ELSE 0 END) AS marked", {})]

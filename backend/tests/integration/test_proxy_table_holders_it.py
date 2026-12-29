@@ -77,6 +77,25 @@ def test_the_controlling_holder_is_written_once_from_the_table(it_db):
     assert [(c["filing_type"], c["stake_percent"], c["read_from"]) for c in claim] == [("10-K/A", 100.0, "table")]
 
 
+def test_a_footnotes_mark_behind_the_name_hides_no_holder(it_db):
+    """From the page to the edge (findings items 387 and 425). The row keeps
+    the name the footnote answers in the bucket call it by; the holder is
+    looked up without the mark."""
+    from app.scraper.proxy_statement import read_holder_table
+    _seed(it_db)
+    table = read_holder_table(
+        "<p>Shares beneficially owned as of February 20, 2026</p><table>"
+        "<tr><th>Name of Beneficial Owner</th><th>Shares Beneficially Owned</th><th>Percent of Class</th></tr>"
+        "<tr><td>BlackRock, Inc. (a) 50 Hudson Yards New York, NY 10001</td><td>7,100,000</td><td>7.1%</td></tr>"
+        "<tr><td>Berkshire Hathaway Inc. and affiliates\u2020</td><td>8,000,000</td><td>8.0%</td></tr></table>")
+    holders: dict = {}
+    out = _write(table, holders=holders)
+    assert (out["written"], out["unresolved"]) == (2, 0)
+    assert {k: (e["pct"], str(e["since"])[:10]) for k, e in _edges(it_db).items()} == {
+        BLK: (7.1, "2026-02-20"), BRK: (8.0, "2026-02-20")}
+    assert holders == {"BlackRock, Inc. (a)": BLK, "Berkshire Hathaway Inc. and affiliates\u2020": BRK}
+
+
 def test_a_pair_a_statement_speaks_for_is_not_written(it_db):
     from app.scraper.sec_writer import _upsert_owns_sec
     _seed(it_db)
@@ -513,7 +532,7 @@ def _answers(table, lost_readings):
     from app.scraper import sec_client
     reading = {"n": 0}
 
-    def read_table(html):
+    def read_table(html, filed=None):
         reading["n"] += 1
         return table
 

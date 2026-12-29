@@ -37,6 +37,21 @@ def test_a_death_date_closes_the_open_seats_but_not_the_founders(it_db):
     assert claim["until"] is None
 
 
+def test_a_year_of_death_ends_a_seat_that_began_in_it(it_db):
+    """Of Thomas Murphy's death Wikidata states the year alone, 2022: a seat
+    taken that March is not "after the death" (findings item 372)."""
+    from app.scraper.runner import _upsert_entity, _upsert_person
+    from app.scraper.graph_writer import _upsert_role
+
+    pid = _upsert_person("Ann Example", None, "", "Q28", source_id="wikidata")
+    co = _upsert_entity("Example Corp", None, None, "", "Q29", source_id="wikidata")
+    for role, since in (("Board Member", "2022-03-01"), ("Chairman", "2023-01-01"), ("CEO", "2021-00-00")):
+        _upsert_role(pid, co, role, "wikidata", since=since, source_url="w")
+    _upsert_person("Ann Example", None, "", "Q28", death_date="2022-00-00", source_id="wikidata")
+    assert {role: s["until"] for role, s in _seats(it_db, pid).items()} == \
+        {"Board Member": "2022-00-00", "CEO": "2022-00-00", "Chairman": None}
+
+
 def test_a_seat_opened_for_someone_already_dead_ends_at_once(it_db):
     from app.scraper.runner import _upsert_person
     from app.scraper.sec_writer import _upsert_role_sec

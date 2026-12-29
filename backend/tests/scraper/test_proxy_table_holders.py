@@ -8,8 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.scraper.proxy_statement import (holder_names, holder_stake, read_holder_rows, read_holder_table,
-                                         table_as_of)
+from app.scraper.proxy_statement import holder_names, holder_stake, read_holder_rows, read_holder_table
 
 FIXTURES = Path(__file__).parent / "fixtures" / "proxy_table"
 
@@ -109,19 +108,75 @@ def test_better_home_takes_the_largest_class_and_marks_the_group_rows():
     ("Fund Two Harbors West Capital", ["Fund Two Harbors West Capital"]),
     ("Park West Asset Management LLC", ["Park West Asset Management LLC"]),
     ("Fund Two Harbors", ["Fund Two Harbors"]),
+    # a footnote's letter or sign is no part of the name (findings items 387 and 425)
+    ("Harris Associates L.P. (e)", ["Harris Associates L.P."]),
+    ("BlackRock, Inc.(a) 50 Hudson Yards New York, NY 10001", ["BlackRock, Inc."]),
+    ("Bares Capital Management, Inc. (1 3 )", ["Bares Capital Management, Inc."]),      # a 13, set apart by its tags
+    ("H&F Investors[1]", ["H&F Investors"]),
+    ("Prudential Financial Inc. (*)", ["Prudential Financial Inc."]),
+    ("Dyal Capital SLP LP† 399 Park Avenue", ["Dyal Capital SLP LP"]),
+    ("Jack Markell^", ["Jack Markell"]),
+    ("Timothy J. O’Shaughnessy^ +(g)", ["Timothy J. O’Shaughnessy"]),
+    ("Kevin P. Reilly, Jr. † °", ["Kevin P. Reilly, Jr."]),
+    ("Paul Cunningham (4)(6)(7}", ["Paul Cunningham"]),
+    ("GAMCO Investors, Inc. (as defined below) (f)", ["GAMCO Investors, Inc."]),
+    ("The Vanguard Group (3), Inc.", ["The Vanguard Group, Inc."]),                     # the name goes on behind it
+    # … and what else stands in brackets, or a sign in a word, is
+    ("General Atlantic (CH), L.P.", ["General Atlantic (CH), L.P."]),
+    ("INR (II) Investments, LLC (4)", ["INR (II) Investments, LLC"]),
+    ("SVF Investments (UK) Limited", ["SVF Investments (UK) Limited"]),
+    ("Albert (Al) Rabil III", ["Albert (Al) Rabil III"]),
+    ("UMH 401(k) Plan", ["UMH 401(k) Plan"]),
+    ("E*TRADE Financial Corporation", ["E*TRADE Financial Corporation"]),
+    ("Canal+ SA", ["Canal+ SA"]),
+    ("SPDR PORTFOLIO S&P 500 ® ETF", ["SPDR PORTFOLIO S&P 500 ® ETF"]),
+    # a mark ends a name: behind it stands a second holder …
+    ("First Trust Portfolios L.P. (a) First Trust Advisors L.P. (a) The Charger Corporation (a) 120 East Liberty Drive, Suite 400",
+     ["First Trust Portfolios L.P.", "First Trust Advisors L.P.", "The Charger Corporation"]),
+    ("Warren E. Buffett (3) Berkshire Hathaway Inc. and affiliated entities 3555 Farnam Street Omaha, NE 68131",
+     ["Warren E. Buffett", "Berkshire Hathaway Inc."]),
+    # … or its address, which a place without a number did not say
+    ("Independent Franchise Partners (d) Level 1, 10 Portman Square London", ["Independent Franchise Partners"]),
+    ("Orbis Investments (5) Orbis House, 25 Front Street, Hamilton, Bermuda HM11", ["Orbis Investments"]),
+    ("State Street Corporation (6) State Street Financial Center 1 Congress St., Suite 1 Boston, MA 02114",
+     ["State Street Corporation"]),
+    ("State Street Corporation State (6) State Street Financial Center One Congress Street, Suite 1 Boston, MA 02114",
+     ["State Street Corporation"]),
+    ("Tilman J. Fertitta (3)(4) c/o Fertitta Entertainment, Inc. 1510 West Loop South Houston, TX 77027", ["Tilman J. Fertitta"]),
+    # the words about its scope go, as from both names before they are compared (findings item 203)
+    ("PNC Bank, N.A. and affiliates (including shares held in Barbey Family trust accounts)", ["PNC Bank, N.A."]),
+    ("BlackRock, Inc. and certain affiliates (b)", ["BlackRock, Inc."]),
+    ("GAMCO Investors, Inc. and affiliates One Corporate Center Rye, NY 10580", ["GAMCO Investors, Inc."]),
+    ("Carlos Slim Helú, et al. Paseo de las Palmas 736", ["Carlos Slim Helú"]),
+    ("Qatar Investment Authority | Seismic Holding LLC", ["Qatar Investment Authority", "Seismic Holding LLC"]),
+    # a number inside a name is no street's (findings item 387) …
+    ("Fund 1 Investments, LLC (7) 100 Carr 115, Unit 1900 Rincon, Puerto Rico 00677", ["Fund 1 Investments, LLC"]),
+    ("MA 1994 B Shares, L.P. (3) 1201 North Market Street Wilmington, DE", ["MA 1994 B Shares, L.P."]),
+    ("HHCF Series 21 Sub, LLC", ["HHCF Series 21 Sub, LLC"]),
+    ("Shopify Strategic Holdings 3 LLC (8)", ["Shopify Strategic Holdings 3 LLC"]),
+    ("Entities affiliated with New Enterprise Associates 13, L.P.", ["New Enterprise Associates 13, L.P."]),
+    # … unless it stands behind a person, or a street's word follows
+    ("Warren E. Buffett 2 Berkshire Hathaway Inc. 3555 Farnam St. Omaha, NE 68131", ["Warren E. Buffett"]),
+    ("Invesco 1331 Spring Street Invesco Ltd.", ["Invesco"]),
+    ("FMR LLC 3 BlackRock, Inc.", ["FMR LLC"]),                                         # the name had its legal form
 ])
 def test_holder_names(cell, names):
     assert holder_names(cell) == names
 
 
-@pytest.mark.parametrize("header, before, day", [
-    ("Shares Beneficially Owned as of April 2, 2026", "", "2026-04-02"),
-    ("Name", "the following table sets forth, as of March 1, 2026, the beneficial", "2026-03-01"),
-    ("Name", "as of Feb. 27 2026", "2026-02-27"),
-    ("Name", "as of the record date", None),
-])
-def test_table_as_of(header, before, day):
-    assert table_as_of(header, before) == day
+def test_a_row_keeps_the_name_its_footnote_answer_is_stored_under():
+    """The names a holder is looked up by lose the footnote's letter, the row's
+    own name does not: the answers in the bucket (`proxy_footnotes`) call the
+    row by it (findings item 387)."""
+    rows = read_holder_table(_rows_html(HEAD, "Harris Associates L.P. (e)|1,000,000|7.6%",
+                                        "Nicolas H. Jammet and affiliates(4)|900,000|32.1%",
+                                        "Warren E. Buffett (3) Berkshire Hathaway Inc.|800,000|8.5%",
+                                        "(5) Entities affiliated with NGP|700,000|6.2%"))["rows"]
+    assert [(r["name"], r["names"], r["group"]) for r in rows] == [
+        ("Harris Associates L.P. (e)", ["Harris Associates L.P."], False),
+        ("Nicolas H. Jammet and affiliates", ["Nicolas H. Jammet"], False),       # his own, with his vehicles'
+        ("Warren E. Buffett Berkshire Hathaway Inc.", ["Warren E. Buffett", "Berkshire Hathaway Inc."], False),
+        ("Entities affiliated with NGP", ["NGP"], True)]
 
 
 def test_holder_stake_keeps_the_voting_power_apart():
@@ -920,6 +975,11 @@ def test_a_row_two_statement_holders_answer_to_is_not_pinned():
     ("Wellington Management Group LLP and certain of its affiliates", "Wellington Management Group LLP"),
     ("Price T Rowe Associates Inc & affiliated entities", "Price T Rowe Associates Inc"),
     ("T. Rowe Price Associates, Inc. (and affiliates)", "T. Rowe Price Associates, Inc."),
+    ("CURO Group Holdings Corp (and its subsidiaries)", "CURO Group Holdings Corp"),
+    ("Goldman Sachs Group, Inc. and Affiliate", "Goldman Sachs Group, Inc."),
+    ("ALPS Advisers, Inc. and its advised entities", "ALPS Advisers, Inc."),
+    ("Two Seas Capital LP, et. al.", "Two Seas Capital LP"),
+    ("GAMCO INVESTORS, INC. ET AL", "GAMCO INVESTORS, INC."),
     # a name with "and" or "&" in it keeps it
     ("Capital Research and Management Company", "Capital Research and Management Company"),
     ("Johnson & Johnson", "Johnson & Johnson"),
@@ -928,8 +988,8 @@ def test_a_row_two_statement_holders_answer_to_is_not_pinned():
     ("Jones and Affiliates Capital LLC", "Jones and Affiliates Capital LLC"),   # only a tail goes
 ])
 def test_the_affiliates_tail_of_a_table_row(name, bare):
-    from app.scraper.table_pass import _without_affiliates
-    assert _without_affiliates(name) == bare
+    from app.scraper.names import without_affiliates
+    assert without_affiliates(name) == bare
 
 
 def test_a_row_and_affiliates_is_pinned_to_its_holders_statement():
