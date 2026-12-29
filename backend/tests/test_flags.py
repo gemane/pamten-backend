@@ -169,6 +169,29 @@ def test_patch_unknown_flag_404(client, fake_db, make_token):
     assert r.status_code == 404
 
 
+@pytest.mark.parametrize("found, method, path, body", [
+    ({"id": "f1"}, "PATCH", "/v1/flags/f1", {"status": "rejected"}),
+    ({"tk": "owns", "from_id": "a", "to_id": "b", "role": ""}, "POST", "/v1/flags/f1/suppress", None),
+    ({"tk": "entity", "from_id": "", "to_id": "", "role": "", "node_id": "e1"}, "POST", "/v1/flags/f1/suppress", None),
+    ({"tk": "owns", "from_id": "a", "to_id": "b"}, "POST", "/v1/flags/f1/pin", {"stake_percent": 51}),
+])
+def test_closing_a_report_deletes_the_hash_of_its_senders_address(client, fake_db, fake_arcadedb, make_token,
+                                                                  found, method, path, body):
+    fake_db.queue([found])
+    r = client.request(method, path, json=body, headers=_auth(make_token(role="moderator")))
+    assert r.status_code == 200
+    [closing] = [cypher for cypher, _ in fake_db.calls if "SET f.status" in cypher]
+    assert "f.reporter_fp = ''" in closing
+
+
+@pytest.mark.parametrize("status", ["open", "reviewing"])
+def test_a_report_still_to_be_dealt_with_keeps_the_hash(client, fake_db, make_token, status):
+    fake_db.queue([{"id": "f1"}])
+    r = client.patch("/v1/flags/f1", json={"status": status}, headers=_auth(make_token(role="moderator")))
+    assert r.status_code == 200
+    assert not any("reporter_fp" in cypher for cypher, _ in fake_db.calls)
+
+
 def test_delete_flag_requires_moderator(client, fake_db, make_token):
     assert client.delete("/v1/flags/f1").status_code == 401
     assert client.delete("/v1/flags/f1", headers=_auth(make_token(role="contributor"))).status_code == 403

@@ -12,7 +12,7 @@ import pytest
 from fastapi import Response
 
 from app.routers import flags
-from app.models.flag import FlagCreate, FlagStatusUpdate
+from app.models.flag import FlagCreate, FlagStatusUpdate, PinRequest
 
 pytestmark = pytest.mark.integration
 
@@ -61,6 +61,48 @@ def test_flag_on_an_owns_edge_addressed_by_natural_key(it_db):
     # Addressed by the edge's from/to natural key.
     assert flags.flag_summary(from_id="a", to_id="b")["open"] == 1
     assert flags.flag_summary(from_id="a", to_id="c")["open"] == 0
+
+
+def _reject(flag_id):
+    flags.update_flag_status(flag_id, FlagStatusUpdate(status="rejected"), _=None)
+
+
+def _suppress(flag_id):
+    flags.suppress_flag(flag_id, _=None)
+
+
+def _pin(flag_id):
+    flags.pin_flag(flag_id, PinRequest(stake_percent=51), _=None)
+
+
+_ON_THE_HOLDING = {"target_kind": "owns", "from_id": "O", "to_id": "T", "category": "wrong-percent"}
+_ON_THE_COMPANY = {"target_kind": "entity", "node_id": "T", "category": "not-real"}
+
+
+@pytest.mark.parametrize("about, close, closed_as, closes_all", [
+    (_ON_THE_HOLDING, _reject, "rejected", False), (_ON_THE_HOLDING, _suppress, "resolved", True),
+    (_ON_THE_COMPANY, _suppress, "resolved", True), (_ON_THE_HOLDING, _pin, "resolved", True)])
+def test_a_closed_report_has_lost_the_hash_of_its_senders_address(it_db, about, close, closed_as, closes_all):
+    """The hash tells a second report of the same thing from the first. That is asked while the
+    first is open or in review, so there it stays, and closing the report deletes it."""
+    def report(ip, what=about):
+        return flags.create_flag(FlagCreate(**what), _req(ip), user={"sub": ip})   # signed in: 20 an hour, not 2
+
+    def kept():
+        return {f["id"]: (f["status"], bool(f["fp"])) for f in it_db.run_query(
+            "MATCH (f:Flag) RETURN f.id AS id, f.status AS status, f.reporter_fp AS fp")}
+
+    first, second = report("192.0.2.1")["id"], report("192.0.2.2")["id"]
+    elsewhere = report("192.0.2.1", {"target_kind": "person", "node_id": "P", "category": "other"})["id"]
+    flags.update_flag_status(second, FlagStatusUpdate(status="reviewing"), _=None)
+    assert kept() == {first: ("open", True), second: ("reviewing", True), elsewhere: ("open", True)}
+    assert [report(ip)["status"] for ip in ("192.0.2.1", "192.0.2.2")] == ["duplicate", "duplicate"]
+
+    close(first)
+
+    assert kept() == {first: (closed_as, False), elsewhere: ("open", True),
+                      second: (closed_as, False) if closes_all else ("reviewing", True)}
+    assert report("192.0.2.1")["status"] == "open"       # who sent it may report it again
 
 
 
