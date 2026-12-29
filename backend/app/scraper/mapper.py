@@ -241,9 +241,13 @@ def join_dotted_letters(lowered: str) -> str:
     return DOTTED_LETTERS.sub(lambda m: m.group(0).replace(".", ""), lowered)
 
 
+# A pattern for the end of a name that begins with spaces begins at the first of a row
+# (``(?<!\s)``) and gives back nothing it has read (``\s*+``). Begun at each of them it reads
+# the row again every time, and a row twice as long takes four times as long.
+
 #: The German partnership forms are a legal form only as the last word: "Siemens
 #: Beteiligungen GmbH & Co. KG", "Henkel AG & Co. KGaA" — never "KG Mobility Corp".
-_PARTNERSHIP_FORM = re.compile(r"\s+(?:kgaa|kg)\.?\s*$", re.IGNORECASE)
+_PARTNERSHIP_FORM = re.compile(r"(?<!\s)\s++(?:kgaa|kg)\.?\s*+$", re.IGNORECASE)
 
 
 def strip_partnership_form(name: str) -> str:
@@ -271,7 +275,7 @@ _TRAILING_LEGAL_FORM = trailing_form(LEGAL_FORM_WORDS)
 
 #: "&" or "and" left at the end once the legal form went: "& Co" and "and
 #: Company" are one legal phrase, and its first half alone is no name.
-_DANGLING_CONJUNCTION = re.compile(r"(?:\s+(?:&|and))+\s*$")
+_DANGLING_CONJUNCTION = re.compile(r"(?<!\s)(?:\s++(?:&|and))++\s*+$")
 
 
 #: Straight, curly and modifier-letter apostrophes. EDGAR writes "DOMINOS PIZZA
@@ -333,7 +337,8 @@ _US_STATE_CODES = frozenset(
 #: and the article EDGAR moves to the end ("Co/The")
 _EDGAR_TAG_WORDS = frozenset({"new", "old", "adr", "can", "fa", "fi", "the"})
 #: the last "/" or "\" segment of a name, with or without spaces and a closing slash
-_EDGAR_TAG = re.compile(r"\s*[/\\]\s*([A-Za-z0-9][A-Za-z0-9-]*)?\s*([/\\])?\s*$")
+_EDGAR_TAG = re.compile(r"(?<!\s)\s*+[/\\]\s*+([A-Za-z0-9][A-Za-z0-9-]*+)?+\s*+([/\\])?+\s*+$")
+_LAST_SLASH = re.compile(r"(?<!\s)\s*+/\s*+$")
 #: a legal form written with a slash, which is part of the name: Belgian SA/NV,
 #: Danish A/S, I/S, K/S, P/S, Brazilian S/A, and "d/b/a"
 _SLASHED_FORM = re.compile(r"(?i)\b(?:s\.?a\.?\s*/\s*n\.?v|n\.?v\.?\s*/\s*s\.?a|[aikp]\s*/\s*s|s\s*/\s*a|d\s*/\s*b\s*/\s*a)\.?\s*$")
@@ -381,7 +386,7 @@ def strip_trailing_forms(name: str, form: re.Pattern = _TRAILING_LEGAL_FORM) -> 
     stays in front where every source writes it (2026-10-30)."""
     name = name.strip()
     while True:
-        cut = strip_dangling_conjunction(re.sub(r"\s*/\s*$", "", form.sub("", name)).strip())
+        cut = strip_dangling_conjunction(_LAST_SLASH.sub("", form.sub("", name)).strip())
         if not cut or cut == name:
             return name
         name = cut
@@ -511,7 +516,7 @@ def normalize_entity_name(name: str) -> str:
 # ── A legal name's key: the legal form kept ───────────────────────────────────
 
 # "Northwest Natural Gas Company (dba NW Natural)": the name is before it
-_ALIAS = re.compile(r"\s*\((?:dba|d/b/a|fka|f/k/a|formerly|aka|a/k/a)\b[^()]*\)", re.I)
+_ALIAS = re.compile(r"(?<!\s)\s*+\((?:dba|d/b/a|fka|f/k/a|formerly|aka|a/k/a)\b[^()]*\)", re.I)
 #: of a name as typed; `_LEADING_THE` above is for a finished key, in lower case already
 _LEADING_THE_ANY_CASE = re.compile(r"^\s*the\s+", re.I)
 

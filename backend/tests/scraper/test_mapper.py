@@ -1,12 +1,13 @@
 """
 Tests for mapper.py — pure functions, no mocks needed.
 """
+import time
 
 import pytest
 
 from app.scraper.mapper import (
-    normalize_entity_name, is_person_name, is_nominee_name, has_entity_suffix, derive_ownership_type,
-    strip_edgar_tag,
+    legal_name_key, normalize_entity_name, is_person_name, is_nominee_name, has_entity_suffix, derive_ownership_type,
+    strip_dangling_conjunction, strip_edgar_tag, strip_partnership_form, strip_trailing_forms,
 )
 
 
@@ -411,6 +412,34 @@ class TestEdgarTag:
         # a tagged row with another legal form is a subsidiary, not the filer
         assert not _is_filer("Foo Technologies LLC /DE/", "Foo Technologies, Inc.")
         assert _is_filer("FOO TECHNOLOGIES INC/DE", "Foo Technologies, Inc.")
+
+
+class TestRowsOfSpaces:
+    """The patterns for the end of a name take a row of spaces at once. Begun anew at each
+    space, 50,000 of them took ten to twenty seconds; now it is a few milliseconds."""
+
+    @pytest.mark.parametrize("end", ["!", "/ !", "(dba x", "& !", "kg !", "/de !"])
+    @pytest.mark.parametrize("function", [
+        strip_edgar_tag, strip_partnership_form, strip_dangling_conjunction, strip_trailing_forms,
+        normalize_entity_name, legal_name_key])
+    def test_a_long_one_takes_no_time(self, function, end):
+        started = time.perf_counter()
+        function("acme" + " " * 50_000 + end)
+        assert time.perf_counter() - started < 1
+
+    @pytest.mark.parametrize("function, name, left", [
+        (strip_edgar_tag, "Acme Corp   /DE/  ", "Acme Corp"),
+        (strip_edgar_tag, "Acme Corp  /  DE  /", "Acme Corp"),
+        (strip_edgar_tag, "Acme Corp /DE/   /NEW/", "Acme Corp"),
+        (strip_edgar_tag, "Acme / Corp", "Acme / Corp"),
+        (strip_partnership_form, "Acme GmbH & Co.   KG  ", "Acme GmbH & Co."),
+        (strip_dangling_conjunction, "acme  &   and  ", "acme"),
+        (strip_dangling_conjunction, "acme  &  sons", "acme  &  sons"),
+        (strip_trailing_forms, "acme sa  /  nv", "acme"),
+        (legal_name_key, "Acme Company   (dba  Example)", "acmeco"),
+    ])
+    def test_a_short_one_is_dropped_as_before(self, function, name, left):
+        assert function(name) == left
 
 
 class TestDottedLettersAndGermanForms:
