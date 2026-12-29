@@ -254,6 +254,47 @@ class TestRunScrapeSecEdgar:
             run_scrape_sec_edgar("Tesla")
         assert len(role_calls) == 1 and role_calls[0][1]["since"] == "2026-09-01"
 
+    def test_a_title_of_two_offices_is_two_seats_of_one_person(self):
+        """Each with its own start; one line in the run's list, one holding (findings item 468)."""
+        data = {**self.SEC_DATA,
+                "executives": [{"name": "Jane Doe", "role": "President", "since": "2020-05-04", "person_cik": "0002",
+                                "also": [{"role": "CEO", "since": "2023-01-01"}, {"role": "CFO", "since": None}],
+                                "source_url": "https://www.sec.gov/f4", "document_type": "4", "shares_owned": 500.0}]}
+        roles, owned = [], []
+        with patch("app.scraper.sources.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
+             patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
+             patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
+             patch("app.scraper.graph_writer._upsert_person_by_name", return_value="p-jane"), \
+             patch("app.scraper.sec_writer.stated_by_13dg", return_value=False), \
+             patch("app.scraper.sec_writer._upsert_role_sec", side_effect=lambda *a, **kw: roles.append((a, kw))), \
+             patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owned.append(kw["owner_id"])):
+            result = run_scrape_sec_edgar("Tesla")
+        assert [(a[0], a[2], kw["since"]) for a, kw in roles] == [
+            ("p-jane", "President", "2020-05-04"), ("p-jane", "CEO", "2023-01-01"), ("p-jane", "CFO", None)]
+        assert {(kw["source_url"], kw["filing_type"]) for _, kw in roles} == {("https://www.sec.gov/f4", "Form 4")}
+        assert owned.count("p-jane") == 1
+        assert [r["role"] for r in result["scraped"] if r["name"] == "Jane Doe"] == ["President, CEO, CFO", "insider owner"]
+
+    def test_a_former_filing_ends_every_office_it_names(self):
+        """The one on the graph is closed, the other written closed, with its own start (findings item 468)."""
+        data = {**self.SEC_DATA,
+                "executives": [{"name": "Jane Doe", "role": "President", "former": True, "until": "2026-03-31", "person_cik": "0002",
+                                "since": "2020-05-04", "also": [{"role": "CEO", "since": "2023-01-01"}]}]}
+        closed, roles = [], []
+        with patch("app.scraper.sources.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
+             patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
+             patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
+             patch("app.scraper.runner_sec._find_person", return_value="p-jane"), \
+             patch("app.scraper.sec_writer._upsert_role_sec", side_effect=lambda *a, **kw: roles.append((a, kw))), \
+             patch("app.scraper.sec_writer._close_role_sec",
+                   side_effect=lambda *a, **kw: closed.append((a[2], kw["role"])) or int(kw["role"] == "President")):
+            result = run_scrape_sec_edgar("Tesla")
+        assert closed == [("2026-03-31", "President"), ("2026-03-31", "CEO")]
+        assert [(a[2], kw["since"], kw["until"]) for a, kw in roles] == [("CEO", "2023-01-01", "2026-03-31")]
+        assert [r["role"] for r in result["scraped"] if r["name"] == "Jane Doe"] == ["former President, CEO"]
+
     def test_a_former_filing_closes_the_seat_and_creates_nobody(self):
         data = {**self.SEC_DATA,
                 "executives": [{"name": "Jane Doe", "role": "CFO", "former": True,

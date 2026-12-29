@@ -291,7 +291,7 @@ a file to point at.
 
 - [ ] **A placeholder in a field is not a value.** Form 4's title box says "See Remarks"
       when the title is in the remarks box; five dev seats carried the placeholder as
-      their role until 2026-10-25 (`sec_insiders._officer_role` now reads the remarks — only
+      their role until 2026-10-25 (`sec_insiders._officer_roles` now reads the remarks — only
       when they read as a title, since a sentence there can describe a post at another
       company — and falls back to "Officer" rather than ever storing the pointer). Look for the
       source's own "see elsewhere" / "not applicable" / "other" tokens before storing
@@ -300,6 +300,16 @@ a file to point at.
       behind the star in the remarks, "*Chief Financial Officer". Taking the star off, the
       first idea, would have tidied the name and lost the office (findings item 425). Before
       a cleaner drops a character, read in the filing what it stands for.
+
+- [ ] **A field of free text can state several facts: return all of them, and look at the
+      words the rule passes over.** A Form 4's title box was read for one office, in a fixed
+      order, and the first one found was the seat. "President & CEO" was the president, and 29
+      companies on dev had no chief executive although their own filings name one; "President,
+      Automotive" was the president of the company, since nothing looked at the other word
+      (findings item 468). Read such a field word by word, and let a word nobody knows limit
+      what stands beside it. Then list the values of the column: 255 different roles on 1,448
+      seats, and companies with a chief financial officer and no chief executive, had been
+      there to see.
 
 - [ ] **A field one schema names, grep every schema's spelling of it — and keep it on every
       path that reads the document.** The issuer's CUSIP is on every 13D/G cover; the

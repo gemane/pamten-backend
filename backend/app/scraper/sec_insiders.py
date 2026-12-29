@@ -15,7 +15,7 @@ import httpx
 from app.roles import canonical_role
 from app.scraper.mapper import (has_entity_suffix)
 from app.scraper import sec_13dg_text, sec_client, sec_lookup, sec_shares
-from app.scraper.officer_title import EVERY_OFFICE
+from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
 from app.scraper.who_leaves import leavers
 from app.share_class import series_letter
 
@@ -42,11 +42,6 @@ MAX_8K_FETCH     = 12     # newest 8-Ks with Item 5.02 read for departures
 #: "See remarks below").
 _SEE_REMARKS = re.compile(r"^\s*see\s+remarks?\b", re.IGNORECASE)
 
-#: The roles `_title_to_role` names on its own. Anything else it returns is the
-#: title as written — fine for a title box, never for a remarks paragraph.
-_NAMED_ROLES = frozenset({"CEO", "CFO", "COO", "CTO", "General Counsel", "Chairman", "President"})
-
-
 #: A remarks box that is a sentence, not a title. Televisa's Form 4 for its
 #: cable company's chief says "Mr. Valim is the Chief Executive Officer of
 #: izzi, Grupo Televisa, S.A.B.'s cable company, and on that basis he may be
@@ -62,6 +57,20 @@ def _looks_like_title(text: str) -> bool:
     Officer" — not a sentence about the filer."""
     text = (text or "").strip()
     return 0 < len(text) <= _TITLE_MAX and not _SENTENCE.search(text)
+
+
+#: Behind the title a remarks box goes on, on the next line or with the list of
+#: exhibits: "President and Chief Executive Officer. Exhibit 24 - Power of Attorney".
+_BEHIND_THE_TITLE = re.compile(r"\s*\n|[\s.,;–-]*\bexhibits?\b", re.IGNORECASE)
+_TITLE_IS = re.compile(r"^(?:the\s+)?reporting\s+person(?:['’]s\s+title)?\s+is\s+", re.IGNORECASE)
+
+
+def _title_in_remarks(remarks: str) -> str:
+    """The title a remarks box begins with, "" where it begins with none
+    (`_looks_like_title`). Richard Cohen stood as an "Officer" of Symbotic; the box
+    says "Reporting Person is Board Chair, President and Chief Executive Officer"."""
+    text = _TITLE_IS.sub("", _BEHIND_THE_TITLE.split((remarks or "").strip(), maxsplit=1)[0])
+    return text if _looks_like_title(text) else ""
 
 
 #: A title the box had no room for ends in a star, and the remarks go on behind
@@ -103,46 +112,29 @@ def _owner_name_and_basis(record: str, root) -> tuple[str, str]:
     return sec_lookup.person_record_name(record), sec_13dg_text.NAME_RECORD
 
 
-def _officer_role(title: str, remarks: str = "") -> str:
-    """An officer's role from the title box — or, when the box says "See
-    Remarks", from the remarks when they READ AS A TITLE and name a role we
-    know ("Senior Vice President and Chief Financial Officer" → CFO), else
-    plain "Officer". A remarks sentence is never mined for a role: it can
-    describe a post at another company. The placeholder itself reached the
-    graph as a role on five dev edges, in two spellings, until 2026-10-25.
+def _officer_roles(title: str, remarks: str = "") -> list[str]:
+    """The roles an officer's title stands for: every office of the company it
+    names ("Chairman and CEO" is two seats, findings item 468), else the title as
+    filed ("President, Automotive").
 
-    A title that ends in a star goes on in the remarks (`_GOES_ON`): Chubb's
-    CFO and its General Counsel stood as "Executive Vice President and*". Only
-    an office is taken from there, with nothing behind it: "*and Executive
-    Chairman, North America Insurance" is a division's."""
-    if not _SEE_REMARKS.match(title):
-        more = _BEHIND_THE_STAR.search(remarks) if _GOES_ON.search(title) else None
-        role = _title_to_role(more.group(1).strip()) if more and not re.search(r",|\bof\b", more.group(1)) else None
-        return role if role in _NAMED_ROLES else _title_to_role(_HANGING.sub("", _GOES_ON.sub("", title)))
-    if not _looks_like_title(remarks):
-        return "Officer"
-    role = _title_to_role(remarks)
-    return role if role in _NAMED_ROLES else "Officer"
+    When the box says "See Remarks" the title is the remarks' — where they READ
+    AS A TITLE and name an office ("Senior Vice President and Chief Financial
+    Officer" → CFO), else plain "Officer". A remarks sentence is never mined for
+    a role: it can describe a post at another company. The placeholder itself
+    reached the graph as a role on five dev edges, in two spellings, until
+    2026-10-25.
 
-
-def _title_to_role(title: str) -> str:
-    """Map an officer title string to a canonical role."""
-    t = title.lower()
-    if "chief executive" in t or t == "ceo":
-        return "CEO"
-    if "chief financial" in t or t == "cfo":
-        return "CFO"
-    if "chief operating" in t or t == "coo":
-        return "COO"
-    if "chief technology" in t or "chief technical" in t or t == "cto":
-        return "CTO"
-    if "general counsel" in t or "chief legal" in t:
-        return "General Counsel"
-    if "chairman" in t:
-        return "Chairman"
-    if "president" in t and "vice" not in t:
-        return "President"
-    return title or "Officer"
+    A title that ends in a star goes on in the remarks (`_GOES_ON`), and is read
+    as one: Chubb's CFO and its General Counsel stood as "Executive Vice President
+    and*". "*and Executive Chairman, North America Insurance" is a division's
+    office, and the box's words stand alone."""
+    if _SEE_REMARKS.match(title):
+        return named_offices(_title_in_remarks(remarks)) or [OTHER_OFFICE]
+    whole = box = _GOES_ON.sub("", title)
+    more = _BEHIND_THE_STAR.search(remarks) if box != title else None
+    if more:
+        whole = f"{box} {more.group(1)}"
+    return named_offices(whole) or [_HANGING.sub("", box) or OTHER_OFFICE]
 
 
 # ── Executives from Form 3/4 (structured XML) ────────────────────────────────
@@ -205,8 +197,8 @@ def _parse_form34_xml(xml_text: str) -> dict | None:
     # Form 4: the transaction date, which says nothing about tenure.
     period        = (root.findtext(".//periodOfReport") or "").strip() or None
 
-    former_role = None
-    if not (is_director or is_officer):
+    former = not (is_director or is_officer)
+    if former:
         # "Other" with a text like "Former Chief Executive Officer": the
         # insider's newest filing says the position has ENDED, and it is the
         # only structured statement of a departure EDGAR has. A pure investor
@@ -214,7 +206,10 @@ def _parse_form34_xml(xml_text: str) -> dict | None:
         m = _FORMER_TEXT.search(other_text)
         if not m:
             return None
-        former_role = _title_to_role(m.group("title").strip()) if m.group("title").strip() else "Officer"
+        ended = m.group("title").strip()
+        roles = named_offices(ended) or [ended or OTHER_OFFICE]
+    else:
+        roles = _officer_roles(officer_title, remarks) if is_officer else ["Director"]
 
     # 'LAST FIRST' is how EDGAR writes a human being. A company that files a
     # Form 4 (a director-company, a 10% owner) keeps its name as filed: turned
@@ -222,9 +217,8 @@ def _parse_form34_xml(xml_text: str) -> dict | None:
     # runner minted a Person with Embraer's CIK and a seat (findings item 21).
     raw_name = name_elem.text.strip()
     name, name_basis = (raw_name, None) if has_entity_suffix(raw_name) else _owner_name_and_basis(raw_name, root)
-    role = former_role or (_officer_role(officer_title, remarks) if is_officer else "Director")
-    if is_officer and _SEE_REMARKS.match(officer_title) and _looks_like_title(remarks):
-        officer_title = remarks                           # the title as the filer actually wrote it
+    if is_officer and _SEE_REMARKS.match(officer_title):
+        officer_title = _title_in_remarks(remarks) or officer_title      # the title as the filer actually wrote it
     # The reporting owner's own CIK — a hard person key, one per filer across
     # every filing and spelling. Padded to 10 like every CIK we store.
     owner_cik_raw = (owner.findtext(".//rptOwnerCik") or "").strip()
@@ -236,17 +230,35 @@ def _parse_form34_xml(xml_text: str) -> dict | None:
     holdings = _form4_holdings(root)
     pick = stake_for(holdings, None)
 
-    return {"name": name, "title": officer_title, "role": role,
+    return {"name": name, "title": officer_title, "role": roles[0], "also": [{"role": r} for r in roles[1:]],
             "shares_owned": pick["shares_owned"] if pick else None,
             "share_class": pick["share_class"] if pick else None,
             "holdings": holdings, "blocks": blocks, "issuer_cik": issuer_cik,
             "person_cik": owner_cik, "name_basis": name_basis, "document_type": document_type,
-            "period_of_report": period, "former": former_role is not None,
+            "period_of_report": period, "former": former,
             # "Check this box if no longer subject to Section 16" (Forms 4 and 5),
             # and the day of the last trade: the report's own day is the first one's
             "left": _xml_flag(root, "notSubjectToSection16"),
             "last_trade": max(((day.findtext("value") or "").strip()[:10] for day in root.iter("transactionDate")),
                               default="") or None}
+
+
+def seats(insider: dict) -> list[dict]:
+    """The seats an insider's newest filing states, each with its ``role`` and
+    ``since``: the record itself, and one for every further office of a title that
+    names several (findings item 468)."""
+    return [insider, *(insider.get("also") or ())]
+
+
+def _date_seats(known: dict, form3: dict, url: str | None) -> bool:
+    """A listed insider's Form 3 dates the undated seats it names itself. One for
+    a different seat (VP then, CEO now) dates the wrong thing: their "President"
+    of 2015 is no start for the CEO they are beside it today."""
+    named = {canonical_role(s["role"]) for s in seats(form3)}
+    began = [s for s in seats(known) if not s.get("since") and canonical_role(s["role"]) in named]
+    for seat in began:
+        seat["since"], seat["since_url"] = form3["period_of_report"], url
+    return bool(began)
 
 
 def _take_holding(known: dict, older: dict, url: str | None, day: str | None) -> None:
@@ -382,7 +394,8 @@ def fetch_executives(cik: str) -> list:
             result["source_date"] = filing_dates[i] if i < len(filing_dates) else None
             # The newest filing IS the Form 3: the seat starts on its date. A
             # "Former …" filing instead closes the seat on its date.
-            result["since"] = result["period_of_report"] if is_form3 and not result["former"] else None
+            for seat in seats(result):
+                seat["since"] = result["period_of_report"] if is_form3 and not result["former"] else None
             result["until"] = result["period_of_report"] if result["former"] else None
             executives.append(result)
             by_person[key] = result
@@ -397,13 +410,9 @@ def fetch_executives(cik: str) -> list:
                 # with its own date and link (findings item 160).
                 _take_holding(known, result, sec_client._filing_index_url(cik, accessions[i]) or None,
                               filing_dates[i] if i < len(filing_dates) else None)
-        if known is not None and is_form3 and not result["former"] and not known.get("since") \
-                and canonical_role(result["role"]) == canonical_role(known["role"]):
-            # Their Form 3, older than the Form 4 we listed them from, and for
-            # the same seat: that is when it began. A Form 3 for a different
-            # seat (VP then, CEO now) dates the wrong thing and is left alone.
-            known["since"] = result["period_of_report"]
-            known["since_url"] = sec_client._filing_index_url(cik, accessions[i]) or None
+        if known is not None and is_form3 and not result["former"]:
+            # Their Form 3, older than the Form 4 we listed them from
+            _date_seats(known, result, sec_client._filing_index_url(cik, accessions[i]) or None)
 
     # The inline index holds the newest ~1,000 filings — for Microsoft, back to
     # 2020 — so a long-serving officer's Form 3 is on an older page.
@@ -412,7 +421,7 @@ def fetch_executives(cik: str) -> list:
     if scanned >= MAX_FORM4_SCAN:
         log.warning("SEC EDGAR: CIK=%s files more than %d Form 3/4s in its insider window — "
                     "the oldest were not read", cik, MAX_FORM4_SCAN)
-    if any(not e.get("since") for e in executives):
+    if _undated(executives):
         _date_from_older_pages(cik, submissions, by_person, pages)
     _drop_issuer_event_dates(executives)
     _end_seats_left(executives, max((day for form, day in zip(recent.get("form") or [], recent.get("reportDate") or [])
@@ -420,6 +429,10 @@ def fetch_executives(cik: str) -> list:
     log.info("SEC EDGAR: found %d executives from Form 3/4 for CIK=%s",
              len(executives), cik)
     return executives
+
+
+def _undated(executives) -> bool:
+    return any(not s.get("since") for e in executives for s in seats(e))
 
 
 def _window_pages(submissions: dict, filing_dates: list, window_start: str | None) -> dict:
@@ -477,7 +490,7 @@ def _date_from_older_pages(cik: str, submissions: dict, by_person: dict,
     issuer_cik_int = sec_client._cik_int(cik)
     read = dated = 0
     for f in files[:MAX_OLDER_PAGES]:
-        if not any(not e.get("since") for e in by_person.values()):
+        if not _undated(by_person.values()):
             break
         try:
             page = (loaded or {}).get(f["name"]) or sec_client._get(f"{sec_client.SUBMISSIONS_URL}/{f['name']}")
@@ -508,15 +521,10 @@ def _date_from_older_pages(cik: str, submissions: dict, by_person: dict,
             if result.get("issuer_cik") and sec_client._cik_int(result["issuer_cik"]) != issuer_cik_int:
                 continue
             known = by_person.get(result.get("person_cik") or result["name"])
-            if known is None or known.get("since"):
-                continue
-            if canonical_role(result["role"]) != canonical_role(known["role"]):
-                continue
-            known["since"] = result["period_of_report"]
-            known["since_url"] = sec_client._filing_index_url(cik, accessions[i]) or None
-            dated += 1
+            if known is not None and _date_seats(known, result, sec_client._filing_index_url(cik, accessions[i]) or None):
+                dated += 1
     if read:
-        log.info("SEC EDGAR: %d Form 3(s) read from older pages for CIK=%s, %d seat(s) dated",
+        log.info("SEC EDGAR: %d Form 3(s) read from older pages for CIK=%s, %d people's seats dated",
                  read, cik, dated)
     return dated
 
@@ -535,14 +543,15 @@ def _drop_issuer_event_dates(executives: list[dict]) -> None:
     """
     by_date: dict[str, int] = {}
     for e in executives:
-        if e.get("since"):
-            by_date[e["since"]] = by_date.get(e["since"], 0) + 1
+        for day in {s["since"] for s in seats(e) if s.get("since")}:       # one Form 3, however many offices it names
+            by_date[day] = by_date.get(day, 0) + 1
     clusters = {d for d, n in by_date.items() if n >= FORM3_CLUSTER}
     for e in executives:
-        if e.get("since") in clusters:
-            log.info("SEC EDGAR: %s Form 3s dated %s — the issuer's event, not %r's seat",
-                     by_date[e["since"]], e["since"], e["name"])
-            e["since"] = None
+        for seat in seats(e):
+            if seat.get("since") in clusters:
+                log.info("SEC EDGAR: %s Form 3s dated %s — the issuer's event, not %r's seat",
+                         by_date[seat["since"]], seat["since"], e["name"])
+                seat["since"] = None
 
 
 #: A company goes on without the officer who left when its insiders still file

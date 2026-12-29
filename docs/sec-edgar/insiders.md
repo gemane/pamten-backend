@@ -19,6 +19,7 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — officers, dir
   - [Primary document path caveat](#primary-document-path-caveat)
   - [Archive URL](#archive-url)
   - [XML parsing](#xml-parsing)
+    - [A title can name several offices](#a-title-can-name-several-offices)
     - [The title box can say "See Remarks"](#the-title-box-can-say-see-remarks)
     - [A title can go on in the remarks](#a-title-can-go-on-in-the-remarks)
     - [The owner's name](#the-owners-name)
@@ -377,17 +378,37 @@ Key fields in Form 3/4 XML:
 The relationship flags are written as `1` by older filings and as `true` by newer ones
 (Apple's 2026 Form 3 for its new CEO) — read both, or the newest insiders vanish.
 
+#### A title can name several offices
+
+"Chairman and CEO" is two seats of one person. `named_offices` (`officer_title.py`) reads
+the title word by word and gives every office of the company it names: chairman, vice
+chairman, president, general counsel, and the chief executive, financial, operating and
+technology officers, in the short forms filers use as well ("Exec. Chairman, Pres, & CEO").
+
+- **Each office is a seat** (`seats`), with its own start and its own claim. The holding
+  is written once.
+- **An office limited to a part of the company is not the company's.** "President,
+  Automotive", "KFC Division CEO" and "Interim CEO" stand as filed.
+- **A title that names none of them stands as filed**: "Chief Accounting Officer".
+
+Why (findings item 468): until 2026-12-29 the reader looked for one office after the other
+and took the first it found. "President & CEO" was the president, "Vice Chairman & CFO"
+the chairman, and the president of a division the president of the company. At 45
+companies on dev the filings named a chief executive the reader had passed over; 29 of
+them, T. Rowe Price and Lennar among them, had none from any other source.
+
 #### The title box can say "See Remarks"
 
 That is EDGAR's own pointer to the filing-level `<remarks>` element, where the filer
 wrote the title (Berkshire's 2026 Form 4s: `<officerTitle>See Remarks</officerTitle>` …
 `<remarks>Senior Vice President and Chief Financial Officer</remarks>`).
 
-- The reader maps the remarks (→ CFO, General Counsel, Chairman, …) **only when they
-  read as a title** — short, no sentence (`_officer_role`, `_looks_like_title`).
-- Otherwise it records a plain "Officer": never the placeholder, never the paragraph,
-  and never a role mined out of a sentence, because the sentence can describe a post at
-  another company.
+- The remarks are read like a title box **only when they read as a title** — short, no
+  sentence (`_title_in_remarks`, `_looks_like_title`). "Reporting Person is …" before it
+  and the list of exhibits behind it are no part of the title.
+- Where they name no office of the company the role is a plain "Officer": never the
+  placeholder, never the paragraph, and never a role mined out of a sentence, because the
+  sentence can describe a post at another company.
 
 The case: Televisa's Form 4 says "Mr. Valim is the Chief Executive Officer of izzi,
 Grupo Televisa, S.A.B.'s cable company, and on that basis he may be considered an
@@ -402,10 +423,9 @@ The title box holds 30 characters. Chubb ends a longer title in a star and goes 
 the same star in the remarks (findings item 425): "Executive Vice President and*" and
 "*Chief Financial Officer".
 
-- The rest gives the role when it is an office the graph has a name for (CFO, General
-  Counsel …) and nothing stands behind it.
-- A comma or "of" makes it another unit's: "*and Executive Chairman, North America
-  Insurance" is a division's. The role is then the box's words alone, without the star.
+- The two halves are read as one title.
+- Where it names no office of the company, the role is the box's words alone, without the
+  star: "*and Executive Chairman, North America Insurance" is a division's office.
 - An "and", "&" or comma a title ends in goes in any filing ("Senior VP, Marketing &").
 
 Why: until 2026-12-29 Chubb's CFO and its General Counsel both stood as "Executive Vice
@@ -795,15 +815,16 @@ transition date; Jennifer Newstead's 2026-03-01.
 What the code does:
 
 - `fetch_executives` keeps reading **Form 3s past the insider cap** (they are a few a
-  year; `MAX_FORM3_SCAN`) and attaches `since` to the listed person when the Form 3 is
-  for the **same seat** as their current one (`canonical_role`).
+  year; `MAX_FORM3_SCAN`) and attaches `since` to **each seat of the listed person that
+  the Form 3 names as well** (`_date_seats`, by `canonical_role`). A president who became
+  chief executive later has two seats and may have a start for one of them only.
 - A Form 3 for a different seat — VP then, CEO now — dates the wrong thing and is left
   alone.
 
 #### The older index pages
 
 The inline submissions index holds only the newest ~1,000 filings (Microsoft: back to
-August 2020). So while a listed person is still undated the **older index pages**
+August 2020). So while a listed person's seat is still undated the **older index pages**
 (`filings.files`; Microsoft has two, 2008–2020 and 1994–2008, with 58 Form 3s) are read
 too — at most `MAX_OLDER_PAGES` pages and `MAX_OLDER_FORM3` documents, Form 3 entries
 only (`_date_from_older_pages`). Index pages are never cached; the Form 3 documents are.
@@ -836,7 +857,7 @@ edges, which is what the timeline exists to show.
 #### A Form 4 whose relationship is "Other: Former Chief Financial Officer"
 
 - The insider's newest filing says the seat ended; `periodOfReport` dates it. Rare, but
-  structured and exact.
+  structured and exact. "Former President and CEO" ends both.
 - Where there is no seat to close — a database built after the departure — the seat is
   written CLOSED: the person's own filing states the position and its end, their Form 3
   (inline or on an older page) its start.

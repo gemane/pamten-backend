@@ -16,7 +16,7 @@ from app.config import settings
 from app.database import db
 from app.db.edge_filters import not_ended
 from app.scraper import country_match, edge_schema, graph_writer, mapper, ownership_filings, sec_writer, sources
-from app.scraper.sec_insiders import holding_source
+from app.scraper.sec_insiders import holding_source, seats
 
 log = logging.getLogger(__name__)
 
@@ -427,9 +427,9 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     role_holders: dict[str, str] = {}      # name → person id, for the departures below
     for exec_rec in data.get("executives", []):
         name = exec_rec.get("name", "").strip()
-        role = exec_rec.get("role", "Executive")
         if not name:
             continue
+        roles = ", ".join(seat["role"] for seat in seats(exec_rec))
 
         # A 10% owner that files Form 4 is an ENTITY, not an officer — Berkshire
         # Hathaway Inc files Form 4s about the companies it holds. Record its
@@ -478,26 +478,27 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             # Financial Officer" Form 4 came a day before the rebuild, was in
             # the old database with a closed seat and absent from the new one.
             person_id = _find_person(name, target_id, source_id, sec_cik=exec_rec.get("person_cik"))
-            closed = sec_writer._close_role_sec(person_id, target_id, exec_rec["until"], role=role,
-                                     source_id=source_id,
+            for seat in seats(exec_rec):
+                closed = sec_writer._close_role_sec(person_id, target_id, exec_rec["until"], role=seat["role"],
+                                         source_id=source_id,
+                                         source_url=exec_rec.get("source_url"),
+                                         source_date=exec_rec.get("source_date"),
+                                         filing_type=sec_writer.form_label(exec_rec.get("document_type")),
+                                         read_from=edge_schema.READ_FIELD) if person_id else 0
+                if not closed:
+                    person_id = person_id or graph_writer._upsert_person_by_name(name, source_id=source_id,
+                                                                    sec_cik=exec_rec.get("person_cik"),
+                                                                    name_basis=exec_rec.get("name_basis"),
+                                                                    company_id=target_id)
+                    sec_writer._upsert_role_sec(person_id, target_id, seat["role"], source_id,
                                      source_url=exec_rec.get("source_url"),
                                      source_date=exec_rec.get("source_date"),
+                                     since=seat.get("since"), until=exec_rec["until"],
                                      filing_type=sec_writer.form_label(exec_rec.get("document_type")),
-                                     read_from=edge_schema.READ_FIELD) if person_id else 0
-            if not closed:
-                person_id = person_id or graph_writer._upsert_person_by_name(name, source_id=source_id,
-                                                                sec_cik=exec_rec.get("person_cik"),
-                                                                name_basis=exec_rec.get("name_basis"),
-                                                                company_id=target_id)
-                sec_writer._upsert_role_sec(person_id, target_id, role, source_id,
-                                 source_url=exec_rec.get("source_url"),
-                                 source_date=exec_rec.get("source_date"),
-                                 since=exec_rec.get("since"), until=exec_rec["until"],
-                                 filing_type=sec_writer.form_label(exec_rec.get("document_type")),
-                                 read_from=edge_schema.READ_FIELD)
-            scraped.append({"type": "person", "name": name, "role": f"former {role}"})
-            log.info("SEC EDGAR: %s HAS_ROLE %r → %r (%s, until %s)", "closed" if closed else "wrote closed",
-                     name, data["name"], role, exec_rec["until"])
+                                     read_from=edge_schema.READ_FIELD)
+                log.info("SEC EDGAR: %s HAS_ROLE %r → %r (%s, until %s)", "closed" if closed else "wrote closed",
+                         name, data["name"], seat["role"], exec_rec["until"])
+            scraped.append({"type": "person", "name": name, "role": f"former {roles}"})
             if exec_rec.get("former"):
                 continue
             # The box names no office, it says the person is no insider there at
@@ -511,15 +512,16 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             person_id = graph_writer._upsert_person_by_name(name, source_id=source_id,
                                                sec_cik=exec_rec.get("person_cik"),
                                                name_basis=exec_rec.get("name_basis"), company_id=target_id)
-            sec_writer._upsert_role_sec(person_id, target_id, role, source_id,
-                             source_url=exec_rec.get("source_url"),
-                             source_date=exec_rec.get("source_date"),
-                             since=exec_rec.get("since"),
-                             filing_type=sec_writer.form_label(exec_rec.get("document_type")),
-                             read_from=edge_schema.READ_FIELD)
-            scraped.append({"type": "person", "name": name, "role": role})
-            log.info("SEC EDGAR: wrote HAS_ROLE %r → %r (%s%s)", name, data["name"], role,
-                     f", since {exec_rec['since']}" if exec_rec.get("since") else "")
+            for seat in seats(exec_rec):
+                sec_writer._upsert_role_sec(person_id, target_id, seat["role"], source_id,
+                                 source_url=exec_rec.get("source_url"),
+                                 source_date=exec_rec.get("source_date"),
+                                 since=seat.get("since"),
+                                 filing_type=sec_writer.form_label(exec_rec.get("document_type")),
+                                 read_from=edge_schema.READ_FIELD)
+                log.info("SEC EDGAR: wrote HAS_ROLE %r → %r (%s%s)", name, data["name"], seat["role"],
+                         f", since {seat['since']}" if seat.get("since") else "")
+            scraped.append({"type": "person", "name": name, "role": roles})
         role_holders[name] = person_id
 
         # Insider (Form 4) holding → OWNS edge, so a founder/exec who holds

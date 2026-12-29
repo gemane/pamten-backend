@@ -102,3 +102,56 @@ def test_any_other_seat_ends_too_but_a_founder_stays_one(it_db):
     _scrape([HOFFMAN])
     assert _all_seats(it_db) == [("Chairman", "2009-05-01", "2026-12-10"), ("Director", None, "2026-12-10"),
                                  ("Founder", None, None)]
+
+
+# ── A title that names several offices (findings item 468) ───────────────────
+
+TWO = {"name": "Craig C Conti", "role": "President", "also": [{"role": "CEO", "since": "2023-01-01"}], "former": False,
+       "person_cik": "0001747814", "since": "2020-05-04", "until": None, "document_type": "4", "shares_owned": 500.0,
+       "source_url": "https://www.sec.gov/Archives/edgar/data/1682745/two-index.htm", "source_date": "2026-05-06"}
+
+
+def test_president_and_ceo_is_two_seats_each_with_its_claim(it_db):
+    for _ in range(2):                                        # and a second read adds nothing
+        _scrape([TWO])
+        assert _all_seats(it_db) == [("CEO", "2023-01-01", None), ("President", "2020-05-04", None)]
+        claims = it_db.run_command("MATCH (c:Claim {kind: 'role'}) RETURN c.role AS role, c.since AS since, c.source_url AS url")
+        assert sorted((c["role"], c["since"]) for c in claims) == [("CEO", "2023-01-01"), ("President", "2020-05-04")]
+        assert {c["url"] for c in claims} == {TWO["source_url"]}
+    assert it_db.run_command("MATCH (p:Person)-[o:OWNS]->(:Entity) RETURN p.id AS who, o.shares AS shares") == [
+        {"who": "sec:0001747814", "shares": 500.0}], "one person, one holding"
+
+
+def test_the_seat_an_older_reading_had_drawn_gets_the_other_beside_it(it_db):
+    """Before 2026-12-29 "President & CEO" was the President alone."""
+    _scrape([{**TWO, "also": []}])
+    assert _all_seats(it_db) == [("President", "2020-05-04", None)]
+    _scrape([TWO])
+    assert _all_seats(it_db) == [("CEO", "2023-01-01", None), ("President", "2020-05-04", None)]
+
+
+@pytest.mark.parametrize("end", [{"former": True}, {"left": True}])
+def test_both_offices_end_together(it_db, end):
+    gone = {**TWO, **end, "until": "2026-11-05", "source_date": "2026-11-06"}
+    _scrape([TWO])
+    _scrape([gone])
+    ended = [("CEO", "2023-01-01", "2026-11-05"), ("President", "2020-05-04", "2026-11-05")]
+    assert _all_seats(it_db) == ended
+    _scrape([gone])
+    assert _all_seats(it_db) == ended, "no second seat, never reopened"
+
+
+@pytest.mark.parametrize("end", [{"former": True}, {"left": True}])
+def test_on_a_fresh_database_both_are_written_closed(it_db, end):
+    _scrape([{**TWO, **end, "until": "2026-11-05", "source_date": "2026-11-06"}])
+    assert _all_seats(it_db) == [("CEO", "2023-01-01", "2026-11-05"), ("President", "2020-05-04", "2026-11-05")]
+
+
+def test_another_source_s_seat_takes_the_office_not_a_second_seat(it_db):
+    """Wikidata's "Chief Executive Officer" and the CEO of the title are one seat."""
+    from app.scraper.graph_writer import _upsert_role
+    _scrape([{**TWO, "also": []}])
+    pid, eid = (it_db.run_command("MATCH (p:Person)-[:HAS_ROLE]->(e:Entity) RETURN p.id AS p, e.id AS e")[0][k] for k in "pe")
+    _upsert_role(pid, eid, "Chief Executive Officer", "wikidata")
+    _scrape([TWO])
+    assert len(_all_seats(it_db)) == 2

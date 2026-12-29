@@ -1,9 +1,11 @@
-"""Which offices of the company an officer's title names (findings item 471).
+"""Which offices of the company an officer's title names (findings items 468, 471).
 
 A title is free text, in the thirty characters of a Form 4's box as in the
 sentence of an 8-K: "Chairman and CEO", "EVP, CFO and Treasurer", "President,
 Automotive". It may name several offices of the company, or none: the
-president of a division is not the president of the company.
+president of a division is not the president of the company. Until 2026-12-29
+a title was one office, whichever word the code looked for first, and 29
+companies on dev had no chief executive ("President & CEO" was the President).
 
 So the title is read word by word. What is known is an office (`_OFFICES`) or
 another job (`_JOBS`: a rank, the secretary, a chief of something else); every
