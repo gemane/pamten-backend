@@ -58,6 +58,7 @@ from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 from app.scraper.countries import _ISO2_COUNTRY
 from app.scraper.names import without_affiliates
+from app.scraper.table_day import paragraphs_before, record_date, table_as_of
 
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
@@ -1042,7 +1043,6 @@ def read_holder_rows(html: str) -> list[dict]:
 # of it. The table states, per holder, the percent of each class and — on a
 # multi-class issuer — of the votes, as of a record date.
 
-_AS_OF = re.compile(r"\bas\s+of\s+([A-Z][a-z]{2,8}\.?\s+\d{1,2},?\s+\d{4})", re.IGNORECASE)
 _CLASS = re.compile(r"\b(class|series)\s+([A-Z]{1,2}|\d)\b(?!\w)", re.IGNORECASE)
 #: words after "class" that name no class: "Title or Class of Securities",
 #: "Class of Shares or Units" (LENSAR, Forward Air read as "Class OF")
@@ -1097,29 +1097,6 @@ def _without_address(name: str) -> str:
     if forms and _BUILDING.match(name, forms[-1].end()):
         name = name[:forms[-1].end()]
     return name.strip(" ,")
-
-
-def _iso_date(text: str) -> str | None:
-    from datetime import datetime
-    t = re.sub(r"\s+", " ", text.replace(".", "")).replace(",", "").strip()
-    for fmt in ("%B %d %Y", "%b %d %Y"):
-        try:
-            return datetime.strptime(t, fmt).date().isoformat()
-        except ValueError:
-            continue
-    return None
-
-
-def table_as_of(header_text: str, before_text: str) -> str | None:
-    """The record date a table speaks as of: its own header ("Shares
-    Beneficially Owned as of April 2, 2026", Sirius XM) first, else the
-    sentence before it ("… as of March 2, 2026, by …")."""
-    for text in (header_text, before_text):
-        for m in _AS_OF.finditer(text or ""):
-            day = _iso_date(m.group(1))
-            if day:
-                return day
-    return None
 
 
 #: What points to a footnote behind a name, beside the plain number `holder_name`
@@ -1265,13 +1242,14 @@ def holder_stake(columns: list[tuple[str, float]], several_classes: bool = False
             "voting_power_pct": max(voting) if voting else None}
 
 
-def read_holder_table(html: str) -> dict:
+def read_holder_table(html: str, filed: str | None = None) -> dict:
     """The holders an ownership table states a percent for, with what the
     graph needs to write them: {"as_of", "rows": [{"name", "names", "group",
     "percents", "stake_pct", "share_class", "voting_power_pct"}], "voting_class"} —
-    a name listed twice kept once (its first row). "voting_class": the class
-    that votes alone ("Class B"), where the heading calls every other one
-    non-voting (`_only_voting_class`)."""
+    a name listed twice kept once (its first row). "as_of": the day the table
+    speaks for (`table_day.table_as_of`), never one after ``filed``, the
+    filing's own. "voting_class": the class that votes alone ("Class B"), where
+    the heading calls every other one non-voting (`_only_voting_class`)."""
     soup = BeautifulSoup(html, "lxml")
     as_of = voting_class = None
     out: dict[str, dict] = {}
@@ -1283,8 +1261,8 @@ def read_holder_table(html: str) -> dict:
             grid = _grid(table)
             first = _first_data_row(grid) or 0
             header_text = " ".join(c[2] for row in grid[:first] for c in row)
-            before = " ".join(reversed([t.strip() for t in table.find_all_previous(string=True, limit=40)]))
-            as_of = table_as_of(header_text, before)
+            as_of = table_as_of(header_text, paragraphs_before(table), filed,
+                                lambda: record_date(soup.get_text(" "), filed))
         voting_class = voting_class or _share_class(rows[0].get("only_vote"))
         for r in rows:
             if r["name"] in out or not r.get("columns"):

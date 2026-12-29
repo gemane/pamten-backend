@@ -255,7 +255,7 @@ def keep(filing: dict, html: str, table: dict | None = None) -> dict | None:
         return None
     if table is None:
         from app.scraper.proxy_statement import read_holder_table
-        table = read_holder_table(html)
+        table = read_holder_table(html, str(filing.get("date") or "")[:10] or None)
     record = {
         "v": RECORD_VERSION, "url": filing["url"], "form": filing.get("form"), "filed": str(filing.get("date") or "")[:10],
         "kept_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

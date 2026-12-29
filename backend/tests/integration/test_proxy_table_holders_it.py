@@ -532,7 +532,7 @@ def _answers(table, lost_readings):
     from app.scraper import sec_client
     reading = {"n": 0}
 
-    def read_table(html):
+    def read_table(html, filed=None):
         reading["n"] += 1
         return table
 

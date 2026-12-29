@@ -497,7 +497,7 @@ def write_table_statements(limit: int | None = None) -> dict:
                     continue
                 filing, html = found
                 _keep_footnotes(filing, html)
-                table = read_holder_table(html)
+                table = read_holder_table(html, str(filing["date"])[:10])
                 if not any(max(r.get("stake_pct") or 0, r.get("voting_power_pct") or 0) >= TABLE_HOLDER_MIN_PCT
                            for r in table["rows"]):
                     out["nobody"].append(name)
@@ -572,8 +572,8 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     by_parent = 0
     _keep_footnotes(filing, html)
     if write and source_id:
-        table = read_holder_table(html)
         day = str(filing["date"])[:10]
+        table = read_holder_table(html, day)
         if statements_for and not is_registered_fund(subs):
             if read and read.get("table") == filing["url"]:
                 # read and written before the securities bridge (item 249)

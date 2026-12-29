@@ -195,6 +195,14 @@ a file to point at.
       "acquire" 200 subsidiaries in 2026. Where older lists exist, their unbroken run
       gives a lower bound — store it with `since_basis` saying so.
 
+- [ ] **A day in a text dates what its sentence speaks of.** The first "as of" in front of an
+      ownership table was taken for the table's day. In 121 of 723 proxies it was another's:
+      a stockholders' agreement of 2021, the end of an audit in ten months, the options of a
+      plan at the year's end (findings item 462). Read by sentence, rank the sentences by
+      what they speak of, and take none when no sentence speaks of the thing you date. Then
+      take each part of such a rule out and count the real documents that change: more than
+      ten parts of the first version changed one filing's day between them, and went.
+
 - [ ] **A place has a date: take the filer's newest statement of it, in its own context.** The
       annual report is a year's snapshot — Liberty Media became a Nevada company three months
       after its 10-K said Delaware, and the join with GLEIF (Nevada) was refused; its 10-Q

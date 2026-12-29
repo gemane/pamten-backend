@@ -141,7 +141,7 @@ def test_an_amended_annual_report_without_a_table_is_not_the_table(it_db):
          patch.object(sec_client, "_get_text",
                       side_effect=lambda url, *a, **k: "amendment" if url.endswith("amendment2.htm") else "proxy"), \
          patch("app.scraper.proxy_statement.read_holder_table",
-               side_effect=lambda html: TABLE if html == "proxy" else {"rows": []}), \
+               side_effect=lambda html, filed=None: TABLE if html == "proxy" else {"rows": []}), \
          patch("app.scraper.proxy_statement.read_holder_rows", side_effect=lambda html: rows if html == "proxy" else []):
         res = write_table_statements()
     assert res["lines"] == ["GCI Liberty Inc: 1 statement holders written — 13D/G filed since its DEF 14A of 2026-03-12"]

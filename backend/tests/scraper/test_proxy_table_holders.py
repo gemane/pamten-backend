@@ -8,8 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.scraper.proxy_statement import (holder_names, holder_stake, read_holder_rows, read_holder_table,
-                                         table_as_of)
+from app.scraper.proxy_statement import holder_names, holder_stake, read_holder_rows, read_holder_table
 
 FIXTURES = Path(__file__).parent / "fixtures" / "proxy_table"
 
@@ -178,16 +177,6 @@ def test_a_row_keeps_the_name_its_footnote_answer_is_stored_under():
         ("Nicolas H. Jammet and affiliates", ["Nicolas H. Jammet"], False),       # his own, with his vehicles'
         ("Warren E. Buffett Berkshire Hathaway Inc.", ["Warren E. Buffett", "Berkshire Hathaway Inc."], False),
         ("Entities affiliated with NGP", ["NGP"], True)]
-
-
-@pytest.mark.parametrize("header, before, day", [
-    ("Shares Beneficially Owned as of April 2, 2026", "", "2026-04-02"),
-    ("Name", "the following table sets forth, as of March 1, 2026, the beneficial", "2026-03-01"),
-    ("Name", "as of Feb. 27 2026", "2026-02-27"),
-    ("Name", "as of the record date", None),
-])
-def test_table_as_of(header, before, day):
-    assert table_as_of(header, before) == day
 
 
 def test_holder_stake_keeps_the_voting_power_apart():
