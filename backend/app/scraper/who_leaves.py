@@ -129,7 +129,9 @@ class _People:
             # listed as "Andrew Justin Mackenzie Thomson", spoken of as "Justin Thomson"
             first, last = words
             given = tuple(w for w in (x.strip(".,") for x in _plain(name).split()) if w != last and (w == first or len(w) > 2))
-            surname = re.compile(rf"\b{re.escape(last)}\b(?!-\w)")
+            # EDGAR's "Demuro Gerard J" is the filing's "DeMuro"; a name all in capitals is a company's: "Example SA"
+            capitals = "" if last.isupper() else rf"(?!{re.escape(last.upper())}\b)"
+            surname = re.compile(rf"\b{capitals}{re.escape(last[0])}(?i:{re.escape(last[1:])})\b(?!-\w)")
             spoken = [self._spoken(text, m, given) for m in surname.finditer(text)]
             # "Mr. Smith" is ours when the item names no other Smith (ONEOK's board has a Gerald and a Wayne)
             only_one = not any(kind == "other" for kind, _ in spoken)

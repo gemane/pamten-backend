@@ -916,7 +916,9 @@ business days.
   Counsel" each loses the office named with them.
 - A person is named by the surname with a first name of theirs or a short form of it (Bob
   Iger), or with an honorific where the item names nobody else of that surname. A bare
-  surname never matches, and "Thomas S. Murphy" is not the "Jr." on the same list.
+  surname never matches, and "Thomas S. Murphy" is not the "Jr." on the same list. Capitals
+  inside the surname do not matter: the index of EDGAR's filers has "Demuro" for the "DeMuro"
+  of the filing.
 - It is nobody's departure when the word describes somebody ("the retired chairman of
   BASF"), names the end of a term ("until her earlier resignation or removal"), a condition
   ("if Ms. Roe resigns"), an agreement that ends, a seat on a committee, or another company

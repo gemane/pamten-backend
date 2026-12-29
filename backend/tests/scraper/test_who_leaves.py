@@ -315,6 +315,11 @@ def test_nobody_else_leaves(text, names, issuer, expected):
      {"Ed Mueller": {"Director": "2026-05-04"}}),
     ("an initial is nobody else's", "On May 4, 2026, Mr. D. Colvin resigned from the Board.", ["Donald A Colvin"], None,
      {"Donald A Colvin": {"Director": "2026-05-04"}}),
+    ("listed without the capital inside the surname", "In addition, on September 10, 2021, Gerard J. DeMuro resigned from the Board.",
+     ["Gerard J Demuro"], "Zanite Acquisition Corp.", {"Gerard J Demuro": {"Director": "2021-09-10"}}),
+    ("the letters of a legal form are no surname",
+     "On May 4, 2026, Ms. Sa, who joined the Company from Example SA, resigned from the Board.", ["Jane Sa"], None,
+     {"Jane Sa": {"Director": "2026-05-04"}}),
 )
 def test_the_person_is_found_under_the_name_the_item_uses(text, names, issuer, expected):
     assert _read(text, *names, issuer=issuer) == expected
