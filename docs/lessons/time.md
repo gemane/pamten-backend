@@ -13,6 +13,10 @@ a file to point at.
 
 - [ ] **Dates carry their real precision.** UK PSC publishes month and year only; storing
       a fabricated day makes two different people look like the same one.
+      A source may write the coarse date as a full one and say beside it how much of it is
+      meant: Wikidata's year is its 1 January, its century 2000-01-01, with `timePrecision`
+      next to it. Seats were read with it, births and deaths were not, for a year (findings
+      item 372). When one field of a source has a precision, every date of that source has.
 
 - [ ] **A value kept at its source's precision is compared at the precision both state.**
       Whatever reads the field across sources — a dedupe, a conflict check — must not

@@ -280,7 +280,8 @@ def scan_duplicate_groups(seed_ids: list[str] | None = None) -> list[dict]:
             name_keys = {nk for name in [p["full_name"], *p["aliases"]] for nk in _name_keys(name) if nk}
             for nk in name_keys:
                 by_name[nk].append(p)
-            if p["birth_date"] and p["birth_place"]:
+            # a day, not a year alone: many were born in New York City in 1950 (item 372)
+            if p["birth_place"] and len(_birth_parts(p["birth_date"])) == 3:
                 by_birth[(p["birth_date"], _norm_place(p["birth_place"]))].append(p)
             if (surname := _surname_key(p["last_name"], p["full_name"])):
                 by_surname[surname].append(p)

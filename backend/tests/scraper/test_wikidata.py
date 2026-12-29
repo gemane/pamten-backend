@@ -576,6 +576,44 @@ class TestFetchPersonDetails:
         assert d["aliases"] == ["Elon", "Technoking"]
         assert d["is_human"] is True                  # instance-of Q5
 
+    @staticmethod
+    def _dated(birth=None, birth_p=None, death=None, death_p=None):
+        row = {"person": {"value": "http://www.wikidata.org/entity/Q1"}}
+        for key, value in (("birth", birth), ("birthP", birth_p), ("death", death), ("deathP", death_p)):
+            if value:
+                row[key] = {"value": value if key.endswith("P") else f"{value}T00:00:00Z"}
+        return row
+
+    @pytest.mark.parametrize("stated, precision, date", [
+        ("1959-01-01", "9", "1959-00-00"),        # a year alone, which Wikidata writes as its 1 January
+        ("1957-08-01", "10", "1957-08-00"),       # a month
+        ("1952-01-01", "11", "1952-01-01"),       # somebody is born on 1 January
+        ("2000-01-01", "7", None),                # "20th century": Lynn Elsenhans, born in 2000
+        ("1955-01-01", "8", None),                # "1950s"
+    ])
+    def test_a_birth_and_a_death_date_keep_their_precision(self, stated, precision, date):
+        # findings item 372
+        rows = [self._dated(birth=stated, birth_p=precision), self._dated(death=stated, death_p=precision)]
+        with patch("httpx.get", return_value=self._resp(rows[:1])), patch("time.sleep"):
+            assert _fetch_person_details({"Q1"})["Q1"]["birth_date"] == date
+        with patch("httpx.get", return_value=self._resp(rows[1:])), patch("time.sleep"):
+            assert _fetch_person_details({"Q1"})["Q1"]["death_date"] == date
+
+    @pytest.mark.parametrize("stated, date", [
+        ([("1973-01-01", "9"), ("1972-07-14", "11")], "1972-07-14"),       # Neal Mohan: the day says more than a year
+        ([("1950-01-01", "7"), ("1950-01-01", "9")], "1950-00-00"),        # Peter Reinhart: a century and a year
+        ([("1959-01-01", "9"), ("1960-01-01", "9")], "1960-00-00"),        # Amin Nasser: two years, always the later
+        ([("1980-03-01", "10"), ("1980-01-01", "9")], "1980-03-00"),
+    ])
+    def test_of_several_dates_the_fullest_whatever_the_order(self, stated, date):
+        for rows in (stated, stated[::-1]):
+            births = [self._dated(birth=d, birth_p=p) for d, p in rows]
+            deaths = [self._dated(death=d, death_p=p) for d, p in rows]
+            with patch("httpx.get", return_value=self._resp(births)), patch("time.sleep"):
+                assert _fetch_person_details({"Q1"})["Q1"]["birth_date"] == date
+            with patch("httpx.get", return_value=self._resp(deaths)), patch("time.sleep"):
+                assert _fetch_person_details({"Q1"})["Q1"]["death_date"] == date
+
     def test_non_human_flagged(self):
         # a company (P31 present, no Q5) wrongly appearing in a person slot
         rows = [{"person":    {"value": "http://www.wikidata.org/entity/Q312"},
@@ -606,6 +644,11 @@ class TestFetchPersonDetails:
         assert "wdt:P31" in query and "instances" in query
         assert "wdt:P18" in query and "?image" in query     # the portrait
         assert "schema:about" in query and "https://en.wikipedia.org/" in query   # the article
+        # the dates with their precision, of the best rank as wdt: has it — a deprecated date is none
+        for prop, date in (("P569", "?birth"), ("P570", "?death")):
+            assert f"?person p:{prop} {date}S . {date}S a wikibase:BestRank ; psv:{prop} {date}V" in query
+            assert f"{date}V wikibase:timeValue {date} ; wikibase:timePrecision {date}P" in query
+        assert "GROUP BY ?person ?birth ?birthP ?death ?deathP" in query
 
     @pytest.mark.parametrize("codes, place, expected", [
         ("US", "East Lansing", "US"),

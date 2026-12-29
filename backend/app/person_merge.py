@@ -187,10 +187,10 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None, evidenc
              **{p: dup_node.get(p) for p in BIO_COALESCE})
 
         # The two dates are one birth date told at two precisions (the register's
-        # month, Wikidata's day): the person keeps the fuller one, whichever
-        # node carried it (findings item 122).
+        # month, Wikidata's day or year): the person keeps the fuller one,
+        # whichever node carried it (findings items 122 and 372).
         kept_birth, dup_birth = keep_node.get("birth_date"), dup_node.get("birth_date")
-        if (births_compare(kept_birth, dup_birth) == "same"
+        if (births_compare(kept_birth, dup_birth) != "different"
                 and len(_birth_parts(dup_birth)) > len(_birth_parts(kept_birth))):
             session.run("MATCH (keep:Person {id:$keep}) SET keep.birth_date = $birth", keep=keep, birth=dup_birth)
 

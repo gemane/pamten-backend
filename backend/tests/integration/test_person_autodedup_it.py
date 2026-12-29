@@ -407,6 +407,28 @@ def test_a_year_alone_that_agrees_merges_nobody(it_db):
     assert res["needs_review"][0]["likely_distinct"] is False
 
 
+def test_a_year_and_a_place_are_no_sign_of_one_person(it_db):
+    """Two of the many born in New York City in 1950: a full date and a place
+    say who somebody is, under any name; a year does not (findings item 372)."""
+    from app.person_dedup import scan_duplicate_groups
+    for pid, name, birth in (("a", "Ann Example", "1950-00-00"), ("b", "Bob Sample", "1950-00-00"),
+                             ("c", "Cleo Example", "1951-03-02"), ("d", "Kleo Specimen", "1951-03-02")):
+        it_db.run_command(f"CREATE (:Person {{id: '{pid}', full_name: '{name}', birth_date: '{birth}', birth_place: 'New York City'}})")
+    assert [sorted(m["id"] for m in g["members"]) for g in scan_duplicate_groups()] == [["c", "d"]]
+
+
+def test_the_merged_person_keeps_the_month_over_a_year(it_db):
+    """Wikidata's year and the register's month in it: whichever entry stays,
+    it bears the fuller date (findings item 372)."""
+    from app.person_merge import merge_person_records
+    _people(it_db, ("wd:Q1", "Ann Example", "1957-00-00"), ("choff:a", "Ann Example", "1957-08"),
+            ("wd:Q2", "Bob Sample", "1957-00-00"), ("choff:b", "Bob Sample", "1958-08"))
+    merge_person_records("wd:Q1", "choff:a")
+    merge_person_records("wd:Q2", "choff:b")                    # a human joined them, though the years differ
+    births = {r["id"]: r["b"] for r in it_db.run_command("MATCH (p:Person) RETURN p.id AS id, p.birth_date AS b")}
+    assert births == {"wd:Q1": "1957-08", "wd:Q2": "1957-00-00"}
+
+
 def test_the_two_who_share_a_month_merge_beside_a_namesake_born_in_another(it_db):
     from app.person_dedup import deduplicate_high_confidence
     _people(it_db, ("choff:a", "Mark Stephen Jones", "1959-11"), ("choff:b", "Mark Stephen Jones", "1959-11"),
