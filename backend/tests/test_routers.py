@@ -353,6 +353,28 @@ def test_search_rejects_short_query(client):
     assert client.get("/v1/search/", params={"q": "a"}).status_code == 422
 
 
+def test_search_rejects_a_text_longer_than_any_name(client, fake_db):
+    with _patch_search([]):
+        assert client.get("/v1/search/", params={"q": "a" * 500}).status_code == 200
+        assert client.get("/v1/search/", params={"q": "a" * 501}).status_code == 422
+
+
+def test_search_takes_a_country_code_or_none(client, fake_db):
+    with _patch_search([]):
+        assert client.get("/v1/search/", params={"q": "acme", "country": ""}).status_code == 200
+        assert client.get("/v1/search/", params={"q": "acme", "country": "DEU"}).status_code == 422
+
+
+def test_a_percent_sign_in_the_query_is_one_character_of_it(client, fake_db):
+    """In LIKE it stands for any text: the fallback may not take it for that."""
+    asked = []
+    with _patch_search([]), patch("app.name_search.run_sql",
+                                  side_effect=lambda sql, params=None: asked.append(params) or [{"n": 1}]
+                                  if "count(*)" in sql else asked.append(params) or []):
+        client.get("/v1/search/", params={"q": "100% Example"})
+    assert [p["pat"] for p in asked if p and "pat" in p] == ["%100? example%"]
+
+
 def test_search_falls_back_to_substring_when_fulltext_empty(client, fake_db):
     # FULL_TEXT (CONTAINSTEXT) returns nothing — a degraded index — but the company
     # is in the DB and the LIKE fallback finds it.
@@ -393,6 +415,21 @@ def test_search_does_not_read_every_company_of_a_large_graph(client, fake_db, co
     with _patch_search(entities=[], fallback=[hit], companies=companies):
         r = client.get("/v1/search/", params={"q": "softbank"})
     assert r.status_code == 200 and [x["node"]["id"] for x in r.json()] == found
+
+
+def test_every_name_a_route_looks_for_has_a_longest_length():
+    """What is done to a name takes longer than the name grows. A new route that
+    looks for one without `LONGEST_QUERY` is found here."""
+    from app.main import app
+    from app.searchable import LONGEST_QUERY
+    spec = app.openapi()
+    fields = [(path, p["name"], p["schema"]) for path, ops in spec["paths"].items() for op in ops.values()
+              for p in op.get("parameters", []) if p["in"] == "query"]
+    fields += [(model, name, schema) for model, body in spec["components"]["schemas"].items()
+               for name, schema in body.get("properties", {}).items() if model.endswith(("Request", "Create"))]
+    names = {(where, name): schema.get("maxLength") for where, name, schema in fields
+             if name in ("q", "query", "company") or (where, name) == ("EntityCreate", "name")}
+    assert len(names) == 13 and set(names.values()) == {LONGEST_QUERY}, names
 
 
 def test_search_ranks_notable_wikidata_entity_first(client, fake_db):

@@ -7,14 +7,16 @@ Two pieces:
   * `decide_scrape` — a PURE freshness decision (absent / never-on-demand / stale / deepen
     / force / fresh). No DB, fully unit-testable.
   * `ensure_scrape` — the orchestrator: resolve the query to a DB entity (same ranking as
-    /search), decide, and if needed run the enabled **instant** sources (never bulk/GLEIF),
-    guarded by a per-target in-flight lock, then return the reloaded profile.
+    /search), decide, and if needed run the enabled **instant** sources (never bulk/GLEIF)
+    when it is its `_turn`, then return the reloaded profile.
 """
 import logging
 import threading
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from app.callers import MemoryLimit
 from app.config import settings
 from app.scraper.graph_writer import _with_autodedup, join_written_persons, mark_source_lost
 from app.scraper.mapper import normalize_entity_name
@@ -130,11 +132,45 @@ def _clear_miss(key: str) -> None:
     run_sql("DELETE FROM ScrapeMiss WHERE key = :k", {"k": key})
 
 
-# Serialise scrapes of the same target so a double-click / concurrent request doesn't
-# queue a second identical scrape. The 30-day freshness gate is the primary damper; this
-# just stops overlap. Keyed by the normalized company name.
+# A look-up asks the sources for up to a minute, and holds one of the forty threads that
+# answer everybody. So a few run at once and the rest are served from the DB. More would not
+# be quicker: the SEC answers ten requests a second, which three or four look-ups use up.
+AT_ONCE = 4
+AT_ONCE_PER_ACCOUNT = 2
+PER_ACCOUNT_AN_HOUR = 120         # the page asks twice for a company: at depth 1, then 2
+_look_ups = MemoryLimit(window=60 * 60)
+
+# What is asked right now, by `_miss_key`, and which account asked. Also keeps a double-click
+# from asking for the same company twice at once.
 _inflight_lock = threading.Lock()
-_inflight: set[str] = set()
+_inflight: dict[str, str | None] = {}
+
+
+@contextmanager
+def _turn(key: str, account: str | None):
+    """The turn of one look-up, for as long as the block runs. Yields None, or why it is not
+    its turn: `in_progress` (this search is being asked already) or `busy`."""
+    with _inflight_lock:
+        why_not = _why_not(key, account)
+        if not why_not:
+            _inflight[key] = account
+    try:
+        yield why_not
+    finally:
+        if not why_not:
+            with _inflight_lock:
+                del _inflight[key]
+
+
+def _why_not(key: str, account: str | None) -> str | None:
+    if key in _inflight:
+        return "in_progress"
+    if account is None:                   # a command of ours, which asks one after the other
+        return None
+    if (len(_inflight) >= AT_ONCE or list(_inflight.values()).count(account) >= AT_ONCE_PER_ACCOUNT
+            or not _look_ups.allows(account, PER_ACCOUNT_AN_HOUR)):
+        return "busy"
+    return None
 
 
 @_with_autodedup
@@ -265,7 +301,7 @@ def _scrape_person(query: str, country: str | None, person: dict | None,
 
 
 def ensure_scrape(query: str, depth: int = 1, force: bool = False,
-                  country: str | None = None) -> dict:
+                  country: str | None = None, account: str | None = None) -> dict:
     """Ensure `query`'s company is present + fresh, scraping the instant sources only when
     the freshness rule says so. Returns {scraped, reason, entity_id, depth_reached,
     sources_run, profile}. Idempotent and safe to call twice (phase-1 depth 1, then
@@ -280,7 +316,11 @@ def ensure_scrape(query: str, depth: int = 1, force: bool = False,
     the DB lookup that decides freshness resolves within that country, the sources are
     told to reject a match found elsewhere, and the re-resolve afterwards is scoped the
     same way. Without it the German query "Alphabet" would be answered — from the DB or
-    from Wikidata — with the company in Mountain View."""
+    from Wikidata — with the company in Mountain View.
+
+    `account` is the id of the user who asks. Each has a share of the look-ups that run at
+    once and in an hour (`_turn`); beyond it the answer comes from the DB, with the reason
+    `busy`."""
     from app.name_search import resolve_best_entity
     from app.profile import of_company
 
@@ -300,7 +340,11 @@ def ensure_scrape(query: str, depth: int = 1, force: bool = False,
                                             now=datetime.now(timezone.utc))
             if not settings.SCRAPER_ENABLED and person_decision.should_scrape:
                 return _person_result(person.get("id"), "disabled", False)
-            result = _scrape_person(query, country, person, person_decision)
+            asks = person_decision.should_scrape
+            with _turn(_miss_key(query, country), account) if asks else nullcontext() as why_not:
+                if why_not:
+                    return _person_result(person.get("id"), why_not, False)
+                result = _scrape_person(query, country, person, person_decision)
             if result:
                 return result
     decision = decide_scrape(entity, requested_depth=depth, force=force,
@@ -340,31 +384,25 @@ def ensure_scrape(query: str, depth: int = 1, force: bool = False,
     # Same key as the miss memory: two searches are the same search when the name
     # and the country match. Two countries are two scrapes and must not block
     # each other.
-    key = miss_key
-    with _inflight_lock:
-        if key in _inflight:
-            return _served_from_db("in_progress")    # already scraping this target
-        _inflight.add(key)
-    try:
+    with _turn(miss_key, account) as why_not:
+        if why_not:
+            return _served_from_db(why_not)
         ran = _run_instant_sources(query, decision, country)
         names_run, target_id = ran["names_run"], ran["target_id"]
         source_totals = ran.get("source_totals", {})
-    finally:
-        with _inflight_lock:
-            _inflight.discard(key)
 
-    if not target_id:                                # re-resolve (node may be new/merged)
-        again = resolve_best_entity(query, country)
-        target_id = again.get("id") if again else None
+        if not target_id:                            # re-resolve (node may be new/merged)
+            again = resolve_best_entity(query, country)
+            target_id = again.get("id") if again else None
 
-    if not target_id:
-        # No company by that name anywhere. Before recording a miss, ask whether
-        # the name is a person: `_scrape_node` refuses humans, so a search for
-        # somebody's name reaches here having written nothing.
-        person_result = _scrape_person(query, country, None, decision)
-        if person_result:
-            _clear_miss(miss_key)
-            return person_result
+        if not target_id:
+            # No company by that name anywhere. Before recording a miss, ask whether
+            # the name is a person: `_scrape_node` refuses humans, so a search for
+            # somebody's name reaches here having written nothing.
+            person_result = _scrape_person(query, country, None, decision)
+            if person_result:
+                _clear_miss(miss_key)
+                return person_result
     if target_id:
         _clear_miss(miss_key)
     else:

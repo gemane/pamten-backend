@@ -13,11 +13,11 @@ as the durable cache, so backfills only ever geocode what is still missing.
 """
 import logging
 import threading
-import time
 
 import httpx
 
 from app.config import settings
+from app.scraper.pace import Pace
 
 log = logging.getLogger(__name__)
 
@@ -25,8 +25,7 @@ Coord = tuple[float, float]  # (latitude, longitude)
 
 _client: httpx.Client | None = None
 _client_lock = threading.Lock()
-_last_request = 0.0
-_rate_lock = threading.Lock()
+_pace = Pace()
 _cache: dict[tuple, Coord | None] = {}
 
 
@@ -53,12 +52,7 @@ def close_client() -> None:
 
 def _throttle() -> None:
     """Block until at least GEOCODING_MIN_INTERVAL has passed since the last call."""
-    global _last_request
-    with _rate_lock:
-        wait = settings.GEOCODING_MIN_INTERVAL - (time.monotonic() - _last_request)
-        if wait > 0:
-            time.sleep(wait)
-        _last_request = time.monotonic()
+    _pace.wait(settings.GEOCODING_MIN_INTERVAL)
 
 
 def geocode_address(address: dict) -> Coord | None:

@@ -252,8 +252,9 @@ def _entity_candidate_rows(q_lower: str, nn: str | None, country: str | None) ->
     # only on a graph small enough to read (`_SCAN_MAX_COMPANIES`).
     if not rows and settings.SEARCH_SUBSTRING_FALLBACK and q_lower and _small_enough_to_scan():
         # NB: the param must not be named `like` — ArcadeDB's parser reads `:like` as the
-        # LIKE keyword and rejects the statement.
-        pat = f"%{q_lower}%"
+        # LIKE keyword and rejects the statement. A "%" of the query's own would stand for any
+        # text, and each more takes the comparison longer: "?" is any one character.
+        pat = "%" + q_lower.replace("%", "?") + "%"
         if country:
             fb_sql = ("SELECT FROM Entity WHERE name.toLowerCase() LIKE :pat "
                       "AND country = :country LIMIT 20")

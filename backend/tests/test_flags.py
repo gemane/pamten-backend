@@ -2,6 +2,7 @@
 Unit tests for the verification flags API. ArcadeDB is faked at the
 db.get_session() seam; auth, validation and rate-limiting run for real.
 """
+import pytest
 
 
 def _auth(tok):
@@ -54,6 +55,15 @@ def test_duplicate_report_is_collapsed(client, fake_db):
 
 
 # ── validation ───────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("flag, field", [
+    (ENTITY_FLAG, "node_id"), (OWNS_FLAG, "from_id"), (OWNS_FLAG, "to_id"),
+    ({**OWNS_FLAG, "target_kind": "role", "role": "ceo"}, "role"),
+])
+def test_an_id_no_record_could_have_is_refused(client, fake_db, flag, field):
+    assert client.post("/v1/flags", json={**flag, field: "x" * 200}).status_code == 200
+    assert client.post("/v1/flags", json={**flag, field: "x" * 201}).status_code == 422
+
 
 def test_edge_flag_requires_endpoints(client, fake_db):
     r = client.post("/v1/flags", json={"target_kind": "owns", "category": "wrong-percent"})

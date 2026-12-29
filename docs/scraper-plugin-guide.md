@@ -74,11 +74,14 @@ only raise on genuine errors (network failure, auth error).
 
 ### Rate limiting
 
-Always sleep between requests:
+Always pause between requests. The pause is the source's, shared by all who ask it at the
+same time (`app/scraper/pace.py`):
 
 ```python
 REQUEST_DELAY = 0.2   # seconds
-time.sleep(REQUEST_DELAY)
+_pace = Pace()
+
+_pace.wait(REQUEST_DELAY)      # before every request
 ```
 
 SEC EDGAR allows 10 req/s → 0.12s delay.
@@ -105,11 +108,11 @@ HEADERS = {"User-Agent": "Owlgraph/1.0 contact@owlgraph.org"}
 
 ```python
 def _get(path: str) -> dict:
+    _pace.wait(REQUEST_DELAY)
     r = httpx.get(BASE_URL + path, headers=HEADERS, timeout=20)
     if r.status_code == 401:
         raise PermissionError("API requires a token. Set MY_API_KEY env var.")
     r.raise_for_status()
-    time.sleep(REQUEST_DELAY)
     payload = r.json()
     if "error" in payload:
         raise RuntimeError(f"API error: {payload['error']}")
@@ -733,7 +736,7 @@ lessons behind it in [`lessons/`](lessons/).
 - [ ] `scrape_company()` returns `None` (not an exception) when not found
 - [ ] `401` and other auth errors raise `PermissionError` with an actionable message
 - [ ] HTTP 200 error payloads are checked and raise `RuntimeError`
-- [ ] `time.sleep(REQUEST_DELAY)` called after every request
+- [ ] `_pace.wait(REQUEST_DELAY)` called before every request
 - [ ] `User-Agent` header set in every request
 - [ ] API key read from `settings`, never hardcoded
 - [ ] `SCRAPER_<SOURCE>_ENABLED` defaults to `False` in `config.py`

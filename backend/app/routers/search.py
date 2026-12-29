@@ -5,7 +5,7 @@ from app.database import db
 from app.db.arcadedb import run_sql
 from app.scraper.mapper import normalize_entity_name
 from app.suppressions import load_suppressed_nodes
-from app.searchable import asked_for
+from app.searchable import LONGEST_QUERY, asked_for
 from app import registered_address
 from app.name_search import (_clean, _entity_candidate_rows, _parent_before_subsidiary, _rank,
                              _register_before_twin)
@@ -19,8 +19,8 @@ SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT = 20, 50
 
 @router.get("/")
 def search(
-    q: Annotated[str, Query(min_length=2)],
-    country: Annotated[str | None, Query()] = None,
+    q: Annotated[str, Query(min_length=2, max_length=LONGEST_QUERY)],
+    country: Annotated[str | None, Query(max_length=2)] = None,
     # Annotated form, so the default is a real int rather than a Query object.
     # This function is also called directly (integration tests, and any future
     # in-process caller), where FastAPI never resolves the default — with

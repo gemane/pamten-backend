@@ -1,6 +1,8 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional
 from enum import Enum
+
+from app.searchable import LONGEST_QUERY
 
 
 class EntityType(str, Enum):
@@ -17,7 +19,7 @@ class EntityType(str, Enum):
 
 
 class EntityCreate(BaseModel):
-    name: str
+    name: str = Field(max_length=LONGEST_QUERY)
     type: EntityType
     country: Optional[str] = None
     founded: Optional[int] = None
@@ -27,5 +29,6 @@ class EntityCreate(BaseModel):
 
 class EntityResponse(EntityCreate):
     id: str
+    name: str                # as it is stored, however long
 
     model_config = ConfigDict(from_attributes=True)

@@ -177,15 +177,18 @@ class DatabaseAccessAttempted(RuntimeError):
     """A unit test sent a request to the database (findings item 52)."""
 
 
-def _database_address(var: str):
+def _database_address(url: str | None):
     from urllib.parse import urlsplit
-    parts = urlsplit(os.environ.get(var) or "")
+    parts = urlsplit(url or "")
     return (parts.hostname, parts.port) if parts.hostname else None
 
 
 def _is_database(url) -> bool:
+    """The settings' address counts beside the variables': `scraper_env` puts the default into
+    ARCADEDB_URL for each test, and the settings keep what the shell had given them."""
     here = (getattr(url, "host", None), getattr(url, "port", None))
-    return here in {_database_address(v) for v in ("ARCADEDB_URL", "ARCADEDB_IT_URL")}
+    return here in {_database_address(u) for u in (config.settings.ARCADEDB_URL, os.environ.get("ARCADEDB_URL"),
+                                                   os.environ.get("ARCADEDB_IT_URL"))}
 
 
 def _app_call_site() -> str:
@@ -447,7 +450,9 @@ def rate_limit_rows(request, monkeypatch):
     """
     from app.auth import rate_limit, router as auth_router
     from app.routers import analytics, flags
-    for limit in (auth_router._sign_ins, auth_router._mails, flags._reports, analytics._events):
+    from app.scraper import ondemand
+    for limit in (auth_router._sign_ins, auth_router._mails, flags._reports, analytics._events,
+                  ondemand._look_ups):
         limit._calls.clear()
 
     rows: dict[str, dict] = {}
@@ -472,6 +477,28 @@ def rate_limit_rows(request, monkeypatch):
 
     monkeypatch.setattr(rate_limit, "run_sql", fake_run_sql)
     return rows
+
+
+_source_time = [0.0]
+
+
+@pytest.fixture(autouse=True)
+def source_pauses(monkeypatch):
+    """The pauses between two requests to a source (`app/scraper/pace.py`) go by a clock of
+    their own, which moves when one of them sleeps: the real rule runs in every test and none
+    waits. Returns what was slept."""
+    from app.scraper import pace
+    slept: list[float] = []
+    _source_time[0] += 1_000_000            # long after the last request of the test before
+
+    def sleep(seconds: float) -> None:
+        slept.append(round(seconds, 6))
+        _source_time[0] += seconds
+
+    monkeypatch.setattr(pace, "monotonic", lambda: _source_time[0])
+    monkeypatch.setattr(pace, "sleep", sleep)
+    return slept
+
 
 # Registration now demands a KNOWN_SOURCES catalogue entry (the drift-killer:
 # a source without one has no label/credibility for the writers to stamp).

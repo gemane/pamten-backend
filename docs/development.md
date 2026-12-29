@@ -108,6 +108,22 @@ sides, or the pass to one above them: `industry_fill.py` asks EDGAR for the code
 `industry.py` stores, and the SEC reader uses `industry.py`. An import moved into a function
 changes nothing, the check sees it there too.
 
+## What a route takes from outside
+
+Anybody can call a public route, and what it costs the server depends on what they send. What
+holds for the routes there are holds for a new one:
+
+- **A text has a longest length** (`max_length`): `searchable.LONGEST_QUERY` for a name that is
+  looked for, 200 characters for an id. A body of more than 256 KB is refused before a route
+  sees it (`app/body_limit.py`).
+- **A pattern reads a text once.** One for the end of a name begins at the first of a row of
+  spaces, not at each of them ([the case](lessons/names.md#legal-forms-and-decorations)).
+- **What asks a source takes a turn** (`ondemand._turn`). It keeps one of the forty threads
+  that answer everybody, for up to a minute, so a few run at once, and whoever comes too many
+  gets what the database has.
+- **A request to a source waits for the source's `Pace`** (`app/scraper/pace.py`), which all
+  who ask it share.
+
 ## How a statement finds its rows
 
 A lookup that knows the id or the name it wants and still reads a whole table answers at

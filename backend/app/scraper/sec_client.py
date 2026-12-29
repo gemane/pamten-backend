@@ -20,6 +20,7 @@ import logging
 import httpx
 
 from app.config import settings
+from app.scraper.pace import Pace
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ COMPANYCONCEPT_URL = "https://data.sec.gov/api/xbrl/companyconcept"
 # Same pattern as scraper/geocode.py and db/arcadedb.py.
 _client: httpx.Client | None = None
 _client_lock = threading.Lock()
+_pace = Pace()
 
 
 def _get_client() -> httpx.Client:
@@ -219,6 +221,12 @@ def _request_lost(url: str, params: dict | None, exc: BaseException, retried: bo
 _retried: contextvars.ContextVar[bool] = contextvars.ContextVar("sec_request_retried", default=False)
 
 
+def _ask(url: str, params: dict | None) -> httpx.Response:
+    """One request, at the pace all threads share."""
+    _pace.wait(REQUEST_DELAY)
+    return _get_client().get(url, params=params)
+
+
 def _response(url: str, params: dict | None) -> httpx.Response:
     _retried.set(False)
     # Filings are immutable, so an Archives file is served from the on-disk
@@ -237,12 +245,12 @@ def _response(url: str, params: dict | None) -> httpx.Response:
     retried = False
     try:
         try:
-            r = _get_client().get(url, params=params)
+            r = _ask(url, params)
         except _RETRY_ERRORS as exc:
             log.warning("SEC EDGAR: %s on %s, retrying once", type(exc).__name__, url)
             retried = True
             time.sleep(REQUEST_DELAY)
-            r = _get_client().get(url, params=params)
+            r = _ask(url, params)
         else:
             waits = _waits(url, r.status_code)
             for n, pause in enumerate(waits, 1):
@@ -254,7 +262,7 @@ def _response(url: str, params: dict | None) -> httpx.Response:
                             "once" if len(waits) == 1 else f"({n} of {len(waits)})", wait)
                 retried = True
                 time.sleep(wait)
-                r = _get_client().get(url, params=params)
+                r = _ask(url, params)
                 if not _asked_again(url, r.status_code):
                     break
         r.raise_for_status()

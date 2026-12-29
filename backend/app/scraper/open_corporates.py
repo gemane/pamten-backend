@@ -48,11 +48,13 @@ import logging
 import httpx
 
 from app.config import settings
+from app.scraper.pace import Pace
 
 log = logging.getLogger(__name__)
 
 BASE_URL     = "https://api.opencorporates.com/v0.4"
 REQUEST_DELAY = 0.2   # 5 req/s max on free tier
+_pace         = Pace()
 
 HEADERS = {
     "User-Agent": f"Owlgraph/1.0 {settings.SOURCE_CONTACT}",
@@ -84,6 +86,7 @@ def _params(extra: dict | None = None) -> dict:
 
 def _get(path: str, params: dict | None = None) -> dict:
     url = f"{BASE_URL}{path}"
+    _pace.wait(REQUEST_DELAY)
     r = httpx.get(url, params=_params(params), headers=HEADERS, timeout=20)
     if r.status_code == 401:
         raise PermissionError(

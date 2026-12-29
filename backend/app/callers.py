@@ -80,6 +80,11 @@ class MemoryLimit:
 
     def take(self, key: str, limit: int) -> None:
         """Count one call, or refuse it (HTTP 429) when `key` has had its `limit`."""
+        if not self.allows(key, limit):
+            raise HTTPException(status_code=429, detail=self.refusal)
+
+    def allows(self, key: str, limit: int) -> bool:
+        """Count one call, unless `key` has had its `limit`: whether it was counted."""
         now = time.time()
         since = now - self.window
         with self._lock:
@@ -88,5 +93,6 @@ class MemoryLimit:
                 self._swept = now
             calls = [t for t in self._calls.get(key, ()) if t > since]
             if len(calls) >= limit:
-                raise HTTPException(status_code=429, detail=self.refusal)
+                return False
             self._calls[key] = [*calls, now]
+            return True
