@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.scraper import sec_writer
+from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE
 
 #: the runner and the pipelines that were part of it until 2026-11-25
 RUNNERS = sorted((pathlib.Path(__file__).resolve().parents[1] / "app" / "scraper").glob("runner*.py"))
@@ -61,11 +62,44 @@ class TestTheWritersPassIt:
             sec_writer._close_role_sec("p1", "e1", "2026-01-01")            # a close nobody is cited for
         assert cc.call_count == 2
 
+    def test_a_seat_that_cites_a_later_report_stays_open(self):
+        """Who reported a holding after the "departure" is still there: 33 of the
+        58 seats an 8-K had ended on dev were (findings item 471)."""
+        _, ctx = _session(rows=[{"role": "CEO", "cites": "form-4-of-june"}, {"role": "Director", "cites": "proxy"}])
+        with patch.object(sec_writer, "close_role_claim") as cc, patch.object(sec_writer.db, "get_session", ctx):
+            assert sec_writer._close_role_sec("p1", "e1", "2026-05-01", source_id="sec-edgar", source_url="u",
+                                              later=("form-4-of-june", "form-4-of-july")) == 1
+        assert [c.kwargs["role"] for c in cc.call_args_list] == ["Director"]
+
     def test_without_one_the_claim_says_nothing(self):
         _, ctx = _session()
         with patch.object(sec_writer, "record_claim") as rc, patch.object(sec_writer.db, "get_session", ctx):
             sec_writer._upsert_role_sec("p1", "e1", "Director", "sec-edgar")
         assert rc.call_args.kwargs["filing_type"] is None
+
+
+class TestWhichSeatsADepartureEnds:
+    """`_ends_with`: the 8-K names an office, a kind of seats or nothing; the
+    seat is called what its source calls it (findings item 471)."""
+    SEATS = ("CEO", "Chief Financial Officer", "SVP, GC and Secretary", "SVP, Finance", "Interim CEO", "President, Automotive",
+             "Director", "Board Member", "Chairman", "Chair and CEO", "Vice Chairman", "Executive Chairman", "Founder")
+
+    @pytest.mark.parametrize("role, ended", [
+        ("CEO", {"CEO"}),                                       # who is "Chair and CEO" may stay the chair
+        ("Chief Executive Officer", {"CEO"}),
+        ("CFO", {"Chief Financial Officer"}),
+        ("General Counsel", {"SVP, GC and Secretary"}),
+        ("Director", {"Director", "Board Member"}),
+        ("Chairman", {"Chairman", "Executive Chairman"}),
+        ("President", set()),                                   # of the company, not of a division
+        (OTHER_OFFICE, {"SVP, Finance", "Interim CEO", "President, Automotive"}),
+        (EVERY_OFFICE, {"CEO", "Chief Financial Officer", "SVP, GC and Secretary", "SVP, Finance", "Interim CEO",
+                        "President, Automotive", "Chair and CEO"}),
+        (None, set(SEATS) - {"Founder"}),
+        ("", set(SEATS) - {"Founder"}),
+    ])
+    def test_by_what_it_names(self, role, ended):
+        assert {seat for seat in self.SEATS if sec_writer._ends_with(role, seat)} == ended
 
 
 class TestEveryRunnerCallSitePassesIt:

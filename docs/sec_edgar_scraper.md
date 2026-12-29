@@ -34,7 +34,8 @@ change of behaviour. All of it is in `backend/app/scraper/`:
 | `sec_13dg_text.py` | Reading a statement's cover page and text; the stake arithmetic |
 | `sec_13dg_xml.py` | Reading a structured statement (the XML filed since December 2024) |
 | `sec_holdings.py` | A filer's own 13D/G statements (`fetch_filer_holdings`) |
-| `sec_insiders.py` | Form 3/4/5 insiders, 8-K departures, an insider's holding |
+| `sec_insiders.py` | Form 3/4/5 insiders, the 8-Ks with departures, an insider's holding |
+| `who_leaves.py` | Whom an 8-K's Item 5.02 says is leaving, when, and which seats |
 | `sec_shares.py` | Shares outstanding, the denominator of a stake |
 | `sec_13f.py` | Quarterly 13F holders, a manager's affiliated filers |
 
@@ -64,6 +65,7 @@ no writer (findings item 402; `tests/test_base_modules.py` holds them there):
 | `cusip.py` | Whether nine characters are a CUSIP: the check digit |
 | `group_members.py` | The parties of a joint 13D/G as keys, and when two are one party |
 | `countries.py` | The ISO code of a country or a nationality, however it is written |
+| `officer_title.py` | Which offices of the company an officer's title names |
 | `app/share_class.py` | Which share class a title names |
 
 ---

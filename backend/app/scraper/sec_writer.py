@@ -24,6 +24,7 @@ from app.scraper.edge_schema import OWNS_PROPS, PASSED_TO_ESTATE, READ_FIELD, ST
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _relabel_if_more_credible, _same_seat
 from app.scraper.group_members import _member_key, _same_member, _split_member_key
 from app.scraper.mapper import coherent_ownership_type, normalize_cik, normalize_entity_name
+from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
 from app.share_class import of_another_class
 
@@ -1717,11 +1718,29 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
         end_seats_at_death(person_id)      # an old Form 4 of someone since dead opens no seat
 
 
+#: a seat on the board, as `roles.canonical_role` has it
+_ON_THE_BOARD = {"director", "chairman", "vice chairman"}
+
+
+def _ends_with(role: str | None, seat: str | None) -> bool:
+    """Whether who leaves ``role`` leaves this seat (`_close_role_sec`). "SVP, GC
+    and Secretary" is the general counsel's; who is "Chair and CEO" may stay the
+    chair."""
+    kind, offices = canonical_role(seat), [canonical_role(office) for office in named_offices(seat or "")]
+    if role in (None, "", EVERY_OFFICE, OTHER_OFFICE) and is_founder_role(seat):
+        return False
+    if role == EVERY_OFFICE:
+        return kind not in _ON_THE_BOARD and not (offices and _ON_THE_BOARD.issuperset(offices))
+    if role == OTHER_OFFICE:
+        return not offices and kind != "director"
+    return not role or canonical_role(role) == kind or offices == [canonical_role(role)]
+
+
 def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None = None,
                     source_id: str | None = None, source_url: str | None = None,
                     source_date: str | None = None, credibility_score: int = 98,
                     read_from: str | None = None, filing_type: str | None = None,
-                    newer: Collection[str] = ()) -> int:
+                    newer: Collection[str] = (), later: Collection[str] = ()) -> int:
     """End the person's open seat(s) at the company on `until`.
 
     ``read_from``: how the departure was read — a "Former …" Form 4 is a
@@ -1734,8 +1753,17 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
     Item 5.02 naming the person. With `role`, only that seat is closed (Tim
     Cook leaves the CEO seat and keeps the board one); without it, every open
     seat but a founder's (`roles.is_founder_role`: nobody leaves having founded
-    the company). Never creates a person or a seat — a departure we cannot attach to
+    the company). Two roles are kinds of seats: `officer_title.OTHER_OFFICE` is what
+    the graph has no name for (Mark Nelson is no longer Chevron's "Executive Vice
+    President, Oil, Products & Gas" and stays its Vice Chairman), `EVERY_OFFICE`
+    everything but the board (Vicki Hollub retired and is still a director of
+    Occidental). Never creates a person or a seat — a departure we cannot attach to
     a listed person is not written. Returns the number of seats closed.
+
+    A seat that cites a filing in ``later`` stays open: the person reported
+    about a day after the departure, and the seat is what the report says they
+    are (`sec_insiders.fetch_departures`). 33 of the 58 seats an 8-K had ended
+    on dev were still held (findings item 471).
 
     A seat whose end was only announced (`edge_filters.not_ended`: December's
     8-K says February) takes the day this statement gives: the company moved
@@ -1745,20 +1773,20 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
     update as in a rebuild (findings item 415).
     """
     now = datetime.now(timezone.utc).isoformat()
-    want = canonical_role(role) if role else None
     with db.get_session() as session:
-        # Only a seat that began on or before the departure: a 2022 8-K about
+        # Only a seat that began before the departure: a 2022 8-K about
         # someone who returned in 2024 closed the new seat with an end before
         # its start — absent in every year — and the next scrape reopened it.
+        # One that begins on the day is the one the person changed to.
         rows = session.run(
             f"""
             MATCH (p:Person {{id: $pid}})-[r:HAS_ROLE]->(e:Entity {{id: $eid}})
-            WHERE {not_ended("r")} AND (r.since IS NULL OR r.since <= $until)
-            RETURN r.role AS role, r.until AS until, r.until_source_url AS said_by
+            WHERE {not_ended("r")} AND (r.since IS NULL OR r.since < $until)
+            RETURN r.role AS role, r.until AS until, r.until_source_url AS said_by, r.source_url AS cites
             """,
             pid=person_id, eid=entity_id, until=until)
         seats = [(r["role"], r.get("until")) for r in rows
-                 if (not is_founder_role(r["role"]) if want is None else canonical_role(r["role"] or "") == want)
+                 if _ends_with(role, r["role"]) and r.get("cites") not in later
                  and not (r.get("until") and (r["until"] == until or r["said_by"] in newer))]
         for seat, announced in seats:
             # The seat keeps the citation of whoever drew it; the departure
@@ -1768,7 +1796,7 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
                 """
                 MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
                 WHERE r.role = $role AND ((r.until IS NULL AND $announced IS NULL) OR r.until = $announced)
-                  AND (r.since IS NULL OR r.since <= $until)
+                  AND (r.since IS NULL OR r.since < $until)
                 SET r.until = $until, r.last_scraped_at = $now,
                     r.until_source_url = COALESCE($surl, r.until_source_url)
                 """,

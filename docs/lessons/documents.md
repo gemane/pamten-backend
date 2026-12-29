@@ -521,6 +521,22 @@ a file to point at.
       director of a report against every company the report names (73 people, 103 companies, six
       documents) showed at once whom it had given a colleague's post. Keep the passages that
       went wrong as test cases, in the document's own words.
+- [ ] **A word in a sentence is about one person, not about everybody the sentence names.** The
+      reader of the 8-Ks looked for "resign", took every name in the sentence and gave them its
+      day. An announcement names the one who goes, the successor, and a new director who once
+      retired from a bank: 33 of the 58 seats it had ended were still held. Ask the word whom
+      it is about, when, and what of; and no answer to one of the three is no fact (findings
+      item 471).
+- [ ] **Let a form contradict the prose.** Before trusting a sentence look for a structured
+      record that could not exist if it were misread. Who has left a company files no insider
+      form about a later day, so a seat that cites such a form stays open whatever the sentence
+      seemed to say. On dev nine seats are held by that alone.
+- [ ] **Build a reader of prose on all the documents there are, not on the two at hand.** The
+      first one was written from two filings. The 713 items read since gave each rule its
+      sentence, showed after every change what it reads otherwise, and showed which rules never
+      changed anything: those came out again. Then try what everybody writes and none of the
+      documents happens to say: "from Chief Executive Officer to Executive Chairman" had ended
+      the chair as well.
 
 ## Reading with a model
 

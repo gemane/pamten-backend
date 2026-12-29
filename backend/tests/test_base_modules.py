@@ -19,6 +19,7 @@ ALLOWED = {
     "app.scraper.countries": set(),
     "app.scraper.cusip": set(),
     "app.scraper.mapper": {"app.models.relationship"},
+    "app.scraper.officer_title": set(),
     "app.scraper.group_members": {"app.scraper.mapper", "app.scraper.sec_client"},
 }
 

@@ -985,9 +985,9 @@ class TestTheInsiderWindow:
 
 class TestDeparturesFromEightK:
     """A departing insider files nothing; the company announces it in an 8-K,
-    Item 5.02. The submissions index says which 8-Ks carry the item; the text
-    is prose, read only for names we already list. Both sentences below are
-    the real filings (Apple 2026-04-20, Microsoft 2026-06-05).
+    Item 5.02. The submissions index says which 8-Ks carry the item; what its
+    prose says is read by `who_leaves.leavers` (tests/scraper/test_who_leaves.py).
+    The sentences below are Apple's of 2026-04-20.
     """
 
     COOK = ("On April 20, 2026, Apple Inc. (“Apple”) announced that Tim Cook will transition "
@@ -996,57 +996,6 @@ class TestDeparturesFromEightK:
             "On April 17, 2026, the Board appointed John Ternus, Apple’s Senior Vice President "
             "of Hardware Engineering, as Chief Executive Officer and a member of the Board, in "
             "each case effective on the Transition Date. Mr. Ternus, 50, joined Apple in 2001.")
-    HOFFMAN = ("(b) On June 2, 2026, Reid Hoffman, a member of the Board of Directors of "
-               "Microsoft Corporation (the “Company”) since 2017, informed the Company of his "
-               "decision not to stand for re-election at the Company’s 2026 annual shareholder "
-               "meeting (the “Annual Meeting”). Mr. Hoffman will continue to serve as a director "
-               "until the Annual Meeting.")
-
-    def test_an_effective_date_closes_the_named_seat(self):
-        from app.scraper.sec_insiders import _departures_in_text
-        out = _departures_in_text(self.COOK, ["Timothy D Cook", "John Ternus"], "2026-04-20")
-        assert out == [{"name": "Timothy D Cook", "until": "2026-09-01", "role": "CEO",
-                        "sentence": out[0]["sentence"]}]
-
-    def test_a_notice_without_a_date_does_not_close_anything(self):
-        # Hoffman still serves until a meeting whose date the text does not give.
-        from app.scraper.sec_insiders import _departures_in_text
-        assert _departures_in_text(self.HOFFMAN, ["Reid Hoffman"], "2026-06-05") == []
-
-    def test_a_past_departure_is_dated_by_its_sentence(self):
-        from app.scraper.sec_insiders import _departures_in_text
-        text = ("On March 3, 2026, Jane Doe resigned as Chief Financial Officer of the Company. "
-                "Mr. Roe passed away on February 1, 2026.")
-        out = _departures_in_text(text, ["Jane Doe", "Richard Roe"], "2026-03-05")
-        assert {(d["name"], d["until"], d["role"]) for d in out} == {
-            ("Jane Doe", "2026-03-03", None), ("Richard Roe", "2026-02-01", None)}
-
-    def test_a_past_departure_without_any_date_takes_the_filing_date(self):
-        from app.scraper.sec_insiders import _departures_in_text
-        out = _departures_in_text("Ms. Doe resigned as a director.", ["Jane Doe"], "2026-03-05")
-        assert out and out[0]["until"] == "2026-03-05"
-
-    def test_a_succession_closes_only_the_person_after_the_verb(self):
-        # Both real Apple sentences (2026-01-02 and 2025-12-05). Borders and
-        # Newstead are the successors and must stay open.
-        from app.scraper.sec_insiders import _departures_in_text
-        kondo = "Mr. Borders succeeds Chris Kondo in the role of Principal Accounting Officer."
-        out = _departures_in_text(kondo, ["Ben Borders", "Chris Kondo"], "2026-01-02")
-        assert [(d["name"], d["until"], d["role"]) for d in out] == \
-            [("Chris Kondo", "2026-01-02", "Principal Accounting Officer")]
-        adams = ("Apple announced that Jennifer Newstead will become Apple’s general counsel on "
-                 "March 1, 2026, following a transition of duties from Kate Adams, who has served "
-                 "as Apple’s general counsel since 2017.")
-        out = _departures_in_text(adams, ["Jennifer Newstead", "Katherine L Adams"], "2025-12-05")
-        assert [(d["name"], d["until"]) for d in out] == [("Katherine L Adams", "2026-03-01")]
-
-    def test_a_surname_alone_never_matches(self):
-        # One 8-K names several people; "Cook" in a sentence about someone else
-        # must not close Tim Cook's seat.
-        from app.scraper.sec_insiders import _departures_in_text
-        text = "On May 1, 2026, the Company's head of Cook County operations resigned."
-        assert _departures_in_text(text, ["Timothy D Cook"], "2026-05-02") == []
-
     def test_the_item_is_cut_out_of_the_whole_filing_without_its_heading(self):
         from app.scraper.sec_insiders import _item_502_text
         html = ("<p>Item 2.02 Results.</p><p>Item 5.02 Departure of Directors. "
@@ -1072,20 +1021,12 @@ class TestDeparturesFromEightK:
                  "Corporation and the Corporation’s Vice Chairman – Non-Insurance Operations since 2018.")
 
     def test_the_heading_s_departure_closes_nobody(self):
-        from app.scraper.sec_insiders import _ITEM_502_HEADING_RX, _departures_in_text
-        text = _ITEM_502_HEADING_RX.sub("", self.BERKSHIRE)
+        from app.scraper.sec_insiders import _item_502_text
+        from app.scraper.who_leaves import leavers
+        text = _item_502_text(f"<p>Item 5.02 {self.BERKSHIRE}</p><p>SIGNATURES</p>")
         assert text.startswith("b) On May 3, 2025")
         # an appointment is not a departure: nobody in this 8-K leaves
-        assert _departures_in_text(text, ["Gregory E Abel", "Warren E Buffett"], "2025-05-08") == []
-
-    def test_a_lettered_paragraph_starts_its_own_sentence(self):
-        # "2026. b) Ms. Doe …" — a lowercase enumerator after a period used to
-        # glue the appointment onto the resignation before it.
-        from app.scraper.sec_insiders import _departures_in_text
-        text = ("a) Mr. Roe resigned effective March 1, 2026. b) Ms. Doe was appointed Chief "
-                "Financial Officer effective March 1, 2026. (c) Mr. Poe was elected a director.")
-        out = _departures_in_text(text, ["Richard Roe", "Jane Doe", "Edgar Poe"], "2026-03-05")
-        assert [(d["name"], d["until"]) for d in out] == [("Richard Roe", "2026-03-01")]
+        assert leavers(text, ["Gregory E Abel", "Warren E Buffett"], "2025-05-08") == []
 
     def test_end_to_end_only_8ks_with_item_502_are_opened(self):
         from unittest.mock import patch
@@ -1137,6 +1078,83 @@ class TestDeparturesFromEightK:
         assert accessions(cook) == ["0000000001-26-000004", "0000000001-26-000003"]
         assert accessions(doe) == ["0000000001-26-000004", "0000000001-26-000003", "0000000001-26-000001"]
         assert cook["newer"][-1] == cook["source_url"] and doe["newer"][-1] == doe["source_url"]
+
+    @staticmethod
+    def _filed(*filings, name="Example Corp", former=()):
+        """EDGAR's index of a company and the documents behind it, newest first:
+        (form, day of the report, day filed, the text of Item 5.02 or None)."""
+        from unittest.mock import patch
+        from app.scraper import sec_client, sec_insiders
+        n = len(filings)
+        recent = {"form": [f[0] for f in filings], "items": ["5.02" if f[3] else "" for f in filings],
+                  "accessionNumber": [f"0000000001-26-{n - i:06d}" for i in range(n)],
+                  "primaryDocument": [f"{n - i}.htm" for i in range(n)],
+                  "reportDate": [f[1] for f in filings], "filingDate": [f[2] for f in filings]}
+        texts = {f"{n - i}.htm": f[3] for i, f in enumerate(filings)}
+
+        def read(*names):
+            with patch.object(sec_client, "_get", return_value={
+                    "name": name, "formerNames": [{"name": f} for f in former], "filings": {"recent": recent}}), \
+                 patch.object(sec_client, "_get_text", side_effect=lambda url, params=None:
+                              f"<p>Item 5.02 {texts[url.split('/')[-1]]}</p><p>SIGNATURE</p>"):
+                return sec_insiders.fetch_departures("1", list(names))
+        return read
+
+    def test_a_departure_names_the_insider_forms_about_a_later_day(self):
+        """Who left files none; who only changed the post does, and their seat
+        cites it (findings item 471). Only an insider form counts, by the day it
+        is about, not the day it was filed on."""
+        read = self._filed(("4/A", "2026-08-03", "2026-08-04", None), ("DEF 14A", "2026-07-20", "2026-07-20", None),
+                           ("4", "2026-06-30", "2026-07-02", None), ("5", "2026-07-01", "2026-07-03", None),
+                           ("4", "", "2026-07-05", None), ("13F-HR", "2026-09-30", "2026-10-05", None),
+                           ("8-K", "2026-06-15", "2026-06-18", "On June 15, 2026, Jane Roe resigned from the Board, effective June 30, 2026."))
+        [d] = read("Jane Roe")
+        assert d["until"] == "2026-06-30"
+        assert [url.split("/")[-1][:20] for url in d["later"]] == ["0000000001-26-000007", "0000000001-26-000004"]
+
+    def test_a_departure_on_no_stated_day_is_on_the_reported_one(self):
+        """An 8-K reports an event of a day and is filed up to four days later."""
+        text = "Ms. Roe resigned from the Board."
+        assert [d["until"] for d in self._filed(("8-K", "2026-06-15", "2026-06-18", text))("Jane Roe")] == ["2026-06-15"]
+        assert [d["until"] for d in self._filed(("8-K", "", "2026-06-18", text))("Jane Roe")] == ["2026-06-18"]
+
+    def test_the_company_is_known_by_its_former_name_too(self):
+        """Yahoo is called Altaba today; who retired from another company is not ours."""
+        text = "On July 26, 2016, Jane Roe retired from Yahoo Inc."
+        read = self._filed(("8-K", "2016-07-26", "2016-07-26", text), name="Altaba Inc.", former=["YAHOO INC"])
+        assert [(d["role"], d["until"]) for d in read("Jane Roe")] == [(None, "2016-07-26")]
+        assert self._filed(("8-K", "2016-07-26", "2016-07-26", text), name="Altaba Inc.")("Jane Roe") == []
+
+    def test_an_office_left_earlier_ends_before_all_the_rest(self):
+        """Franklin BSP Realty's president became the chief executive in February
+        and left in September: the newest word first would have ended both seats
+        in September. A later end of one office changes nothing in the order."""
+        read = self._filed(
+            ("8-K", "2026-09-15", "2026-09-16", "Ms. Roe resigned from the Company on September 15, 2026."),
+            ("8-K", "2026-02-10", "2026-02-11", "Ms. Roe resigned as President of the Company on February 10, 2026."))
+        president, rest = read("Jane Roe")
+        assert (president["role"], president["until"]) == ("President", "2026-02-10")
+        assert (rest["role"], rest["until"]) == (None, "2026-09-15")
+        assert president["source_url"] in rest["newer"], "September does not move February's end"
+        read = self._filed(
+            ("8-K", "2026-02-10", "2026-02-11", "Ms. Roe resigned from the Company on February 10, 2026."),
+            ("8-K", "2026-01-05", "2026-01-05", "Ms. Roe will step down as President of the Company effective March 31, 2026."))
+        assert [(d["role"], d["until"]) for d in read("Jane Roe")] == [(None, "2026-02-10"), ("President", "2026-03-31")]
+
+    def test_one_office_or_another_person_changes_nothing_in_the_order(self):
+        march = ("8-K", "2026-03-10", "2026-03-11", "Ms. Roe resigned as Treasurer of the Company on March 10, 2026.")
+        read = self._filed(("8-K", "2026-09-15", "2026-09-16", "Ms. Roe resigned as President of the Company on September 15, 2026."), march)
+        assert [d["until"] for d in read("Jane Roe")] == ["2026-09-15", "2026-03-10"]
+        read = self._filed(("8-K", "2026-09-15", "2026-09-16", "Mr. Poe resigned from the Company on September 15, 2026."), march)
+        poe, roe = read("Jane Roe", "Richard Poe")
+        assert (poe["name"], poe["newer"]) == ("Richard Poe", (poe["source_url"],)) and roe["name"] == "Jane Roe"
+
+    def test_the_same_holds_for_who_stays_on_the_board(self):
+        from app.scraper.officer_title import EVERY_OFFICE
+        read = self._filed(
+            ("8-K", "2026-09-15", "2026-09-16", "Ms. Roe retired on September 15, 2026. Ms. Roe will continue to serve as a director."),
+            ("8-K", "2026-02-10", "2026-02-11", "Ms. Roe resigned as President of the Company on February 10, 2026."))
+        assert [(d["role"], d["until"]) for d in read("Jane Roe")] == [("President", "2026-02-10"), (EVERY_OFFICE, "2026-09-15")]
 
     def test_nobody_to_look_for_costs_no_request(self):
         from unittest.mock import patch

@@ -15,6 +15,8 @@ import httpx
 from app.roles import canonical_role
 from app.scraper.mapper import (has_entity_suffix)
 from app.scraper import sec_13dg_text, sec_client, sec_lookup, sec_shares
+from app.scraper.officer_title import EVERY_OFFICE
+from app.scraper.who_leaves import leavers
 from app.share_class import series_letter
 
 log = logging.getLogger(__name__)
@@ -586,37 +588,8 @@ def _end_seats_left(executives: list[dict], newest_day: str | None) -> None:
 # a company must announce departures and appointments within four business
 # days. The submissions index says WHICH 8-Ks carry Item 5.02 (`items`), so
 # no document is opened blind; the item text itself is prose, read only for
-# names we already list — never to mint anyone.
+# names we already list — never to mint anyone (`who_leaves.leavers`).
 
-_MONTHS = {m: i for i, m in enumerate(
-    ("january", "february", "march", "april", "may", "june", "july", "august",
-     "september", "october", "november", "december"), 1)}
-_DATE_RX = re.compile(
-    r"\b(January|February|March|April|May|June|July|August|September|October|"
-    r"November|December)\s+(\d{1,2}),\s+(\d{4})\b")
-_EFFECTIVE_RX = re.compile(r"\beffective\s+(?:as\s+of\s+|on\s+)?" + _DATE_RX.pattern, re.IGNORECASE)
-#: Anything that says a seat ends, however it is phrased.
-_DEPARTURE_RX = re.compile(
-    r"\b(?:resign|retir|step(?:ped|s)?\s+down|depart|ceas|terminat|passed\s+away|"
-    r"died|death|will\s+leave|leaving|no\s+longer\s+serv|transition\s+from|"
-    r"not\s+(?:to\s+)?stand\s+for\s+re-?election)", re.IGNORECASE)
-#: A succession names TWO people: the successor before the verb, the person
-#: leaving after it — "Mr. Borders succeeds Chris Kondo", "a transition of
-#: duties from Kate Adams". Only the name after the verb is a departure, and
-#: the sentence's date (the successor's start) is when the seat ends.
-_SUCCESSION_RX = re.compile(
-    r"\b(?:succeed(?:s|ed)|replac(?:es|ed)|transition\s+of\s+(?:duties|responsibilities)\s+from"
-    r"|assum(?:es|ed)\s+the\s+(?:role|position|duties)\s+(?:of\s+[\w ,]+?\s+)?from)\b",
-    re.IGNORECASE)
-#: A departure already in the past — datable from the sentence's own date.
-_HARD_PAST_RX = re.compile(
-    r"\b(?:resigned|retired|passed\s+away|died|was\s+terminated|ceased|"
-    r"stepped\s+down|departed)\b", re.IGNORECASE)
-#: "… from his role as Chief Executive Officer to …" — which seat is ending.
-_ROLE_AS_RX = re.compile(
-    r"\b(?:role|position|office|capacity|service|duties)\s+(?:as|of)\s+(?:a\s+|the\s+)?"
-    r"(?:Company['’]s\s+)?(?P<title>[A-Z][A-Za-z&,\- ]{2,60}?)"
-    r"(?=\s+(?:to|and|of\s+the|effective|at|,)|[.;])")
 _ITEM_502_RX = re.compile(r"Item\s*5\.02\.?(?P<text>.*?)(?=Item\s*\d\.\d\d|SIGNATURES?\b)",
                           re.IGNORECASE | re.DOTALL)
 #: The item's statutory heading, which every 8-K repeats after "Item 5.02" in
@@ -631,15 +604,6 @@ _ITEM_502_HEADING_RX = re.compile(
     r"^\s*(?:(?:Departure\s+of\s+Directors(?:\s+or\s+Certain\s+Officers)?|Election\s+of\s+Directors|"
     r"Appointment\s+of\s+Certain\s+Officers|Compensatory\s+Arrangements\s+of\s+Certain\s+Officers)"
     r"\s*[;,.]?\s*)+", re.IGNORECASE)
-#: Sentence ends — but not the dot of an honorific ("Mr. Cook"). A lettered
-#: enumerator "(b) On May 4, 2025 …" / "b) …" starts a sentence too: the item's
-#: sub-paragraphs are lettered, and a lowercase "b)" after a period used to
-#: glue two paragraphs into one sentence.
-_SENTENCE_RX = re.compile(r"(?<!\bMr\.)(?<!\bMs\.)(?<!\bMrs\.)(?<!\bDr\.)(?<=[.!?])\s+(?=[A-Z(“\"]|\(?[a-z]\)\s)")
-
-
-def _iso_from_words(m) -> str:
-    return f"{int(m.group(3)):04d}-{_MONTHS[m.group(1).lower()]:02d}-{int(m.group(2)):02d}"
 
 
 def _item_502_text(html_text: str) -> str | None:
@@ -648,68 +612,19 @@ def _item_502_text(html_text: str) -> str | None:
     return _ITEM_502_HEADING_RX.sub("", m.group("text")).strip() if m else None
 
 
-def _name_rx(full_name: str) -> re.Pattern | None:
-    """The person as prose names them: "Tim Cook", "Timothy D. Cook", "Mr. Cook".
-
-    The surname must be there; the first name may be a short form (Tim for
-    Timothy) or replaced by an honorific. A bare surname never matches — one
-    8-K names several people.
-    """
-    parts = [p for p in re.split(r"\s+", full_name.strip()) if p]
-    if len(parts) < 2 or len(parts[-1]) < 3:
-        return None
-    last, first = re.escape(parts[-1]), parts[0].rstrip(".")
-    stem = re.escape(first[:3]) if len(first) >= 3 else re.escape(first)
-    return re.compile(
-        rf"\b(?:(?:Mr|Ms|Mrs|Dr|Messrs)\.?\s+{last}\b|{stem}[\w.]*\s+(?:[A-Z][\w.]*\s+)?{last}\b)")
-
-
-def _departures_in_text(text: str, names: list[str], filed: str | None) -> list[dict]:
-    """Which of `names` the Item 5.02 text says are leaving, and from when.
-
-    A sentence must name the person AND say a seat ends. The end date is the
-    sentence's "effective <date>" when it states one; failing that, a
-    departure already in the past ("resigned", "passed away") is dated by the
-    sentence's own date, or the filing date. A forward-looking notice with no
-    effective date — "decided not to stand for re-election at the annual
-    meeting" — is NOT closed: the person still serves, and the meeting date is
-    not in the text.
-    """
-    out: dict[tuple, dict] = {}
-    patterns = [(n, _name_rx(n)) for n in names]
-    for sentence in _SENTENCE_RX.split(text):
-        succession = _SUCCESSION_RX.search(sentence)
-        if not succession and not _DEPARTURE_RX.search(sentence):
-            continue
-        # In a succession only the person named AFTER the verb is leaving.
-        zone = sentence[succession.end():] if succession else sentence
-        for name, rx in patterns:
-            if rx is None or not rx.search(zone):
-                continue
-            eff = _EFFECTIVE_RX.search(sentence)
-            if eff:
-                until = _iso_from_words(eff)
-            elif succession or _HARD_PAST_RX.search(sentence):
-                d = _DATE_RX.search(sentence)
-                until = _iso_from_words(d) if d else filed
-            else:
-                continue
-            if not until:
-                continue
-            rm = _ROLE_AS_RX.search(sentence)
-            role = _title_to_role(rm.group("title").strip()) if rm else None
-            out.setdefault((name, role), {"name": name, "until": until, "role": role,
-                                          "sentence": sentence.strip()[:300]})
-    return list(out.values())
-
-
 def fetch_departures(cik: str, names: list[str], limit: int = MAX_8K_FETCH) -> list[dict]:
     """Departures of the named people from the company's newest 8-Ks with
     Item 5.02, newest first. One submissions read (the index says which 8-Ks
     qualify), then at most `limit` primary documents — Archives files, so
     cached forever. ``newer`` of each: the links of the 8-Ks filed after the one
     that says it, one that could not be read among them, and its own — what an
-    end they announced is not replaced by (`sec_writer._close_role_sec`)."""
+    end they announced is not replaced by (`sec_writer._close_role_sec`).
+
+    ``later`` of each: the links of the insiders' Forms 3, 4 and 5 about a day
+    after that end. Who really left files none; who changed the post states the
+    new one there. So a seat that cites such a form is held after that end,
+    whatever was read out of the prose (findings item 471). A proxy says nothing
+    of the kind: its table names last year's officers too."""
     if not names:
         return []
     try:
@@ -723,7 +638,11 @@ def fetch_departures(cik: str, names: list[str], limit: int = MAX_8K_FETCH) -> l
     accessions   = recent.get("accessionNumber", [])
     primary_docs = recent.get("primaryDocument", [])
     filing_dates = recent.get("filingDate",      [])
+    report_dates = recent.get("reportDate",      [])
     cik_int = sec_client._cik_int(cik)
+    company = " ".join(filter(None, [submissions.get("name"), *[f.get("name") for f in submissions.get("formerNames") or []]]))
+    cited = [(day, sec_client._filing_index_url(cik, acc))
+             for form, day, acc in zip(forms, report_dates, accessions) if form in INSIDER_FORMS and day]
 
     found: dict[tuple, dict] = {}
     passed: list[str] = []
@@ -749,14 +668,27 @@ def fetch_departures(cik: str, names: list[str], limit: int = MAX_8K_FETCH) -> l
         if not text:
             continue
         filed = filing_dates[i] if i < len(filing_dates) else None
-        for d in _departures_in_text(text, names, filed):
+        reported = report_dates[i] if i < len(report_dates) else None
+        for d in leavers(text, names, reported or filed, company):
             d["source_url"]  = link
             d["source_date"] = filed
             d["newer"]       = tuple(passed)
+            d["later"]       = tuple(url for day, url in cited if day > d["until"])
             found.setdefault((d["name"], d["role"]), d)     # newest 8-K wins
     log.info("SEC EDGAR: %d departure(s) in %d 8-K(s) with Item 5.02 for CIK=%s",
              len(found), read, cik)
-    return list(found.values())
+    departures: list[dict] = []
+    for d in found.values():
+        # Michael Comparato stopped as president in February, to be the chief executive, and left in
+        # September: the newest word ends every seat, but the president's in February
+        at = next((i for i, last in enumerate(departures) if d["role"] and last["role"] in (None, EVERY_OFFICE)
+                   and last["name"] == d["name"] and last["until"] > d["until"]), None)
+        if at is None:
+            departures.append(d)
+        else:
+            departures[at]["newer"] += (d["source_url"],)
+            departures.insert(at, d)
+    return departures
 
 
 def fetch_insider_holding(name: str, issuer_cik: str,

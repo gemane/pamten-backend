@@ -364,7 +364,8 @@ class TestRunScrapeSecEdgar:
             asked.append((cik, sorted(names)))
             return [{"name": "Elon Musk", "until": "2026-09-01", "role": "CEO",
                      "source_url": "https://www.sec.gov/8k", "source_date": "2026-09-02",
-                     "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k")}]
+                     "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k"),
+                     "later": ("https://www.sec.gov/form4",)}]
         with patch("app.scraper.sources.get_source_enabled", return_value=True), \
              patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=self.SEC_DATA), \
@@ -384,7 +385,9 @@ class TestRunScrapeSecEdgar:
                             # was read out of Item 5.02's sentences
                             "filing_type": "8-K", "read_from": "narrative",
                             # what an end they announced is not moved by
-                            "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k")})]
+                            "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k"),
+                            # a seat that cites one of these is held after it
+                            "later": ("https://www.sec.gov/form4",)})]
         assert any(r["role"] == "departed CEO" for r in result["scraped"])
 
     def test_person_investor_classified_as_person(self):

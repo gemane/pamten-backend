@@ -883,11 +883,58 @@ business days.
 - The item text is running text — the closing claim is graded `narrative`, the weakest
   reading there is — so it is read **only for names we already list** (this scan plus
   the people already on the graph) and never to mint anyone.
-- A sentence must name the person (surname plus first name or an honorific — a bare
-  surname never matches) and say a seat ends.
-- The date is the sentence's *effective* date when stated, else — for a departure
-  already in the past ("resigned", "passed away") — the sentence's own date or the
-  filing date.
+- An announcement names more people than the one who leaves. So each word that says a seat
+  ends is asked whom it is about, when, and what of (`who_leaves.leavers`).
+
+**Whom.** "Resigned", "will retire" and "Ms. Doe's departure" are about who stands before;
+"the resignation of", "succeeds" and "a transition of duties from" about who stands after.
+"Mr. Gary will succeed Michael Bless, who will step down" ends the seat of Bless alone.
+
+- Names in one breath leave together: "Eve Howard and Deneen Howell resigned". In "the
+  Company terminated Drew Buckley, Chief Executive Officer, … and Kelly Goodman, General
+  Counsel" each loses the office named with them.
+- A person is named by the surname with a first name of theirs or a short form of it (Bob
+  Iger), or with an honorific where the item names nobody else of that surname. A bare
+  surname never matches, and "Thomas S. Murphy" is not the "Jr." on the same list.
+- It is nobody's departure when the word describes somebody ("the retired chairman of
+  BASF"), names the end of a term ("until her earlier resignation or removal"), a condition
+  ("if Ms. Roe resigns"), an agreement that ends, a seat on a committee, or another company
+  or an earlier year ("retired from Walmart Inc.").
+
+**When.** The day that belongs to the word: the effective one before the one it was said on,
+the nearer one where a sentence has two. "Effective as of the Transition Date" is the day the
+item has given that name. A successor's first day ends the seat of who is succeeded. What
+has happened ("resigned", "passed away") on no day of its own takes the sentence's, else the
+day the 8-K reports.
+
+**What.** The seats the words behind it name, in the graph's terms:
+
+| The item says | What ends (`sec_writer._ends_with`) |
+|---|---|
+| an office: "as Chief Financial Officer" | the seat of that office, "SVP, GC and Secretary" for the general counsel among them; the others stay |
+| the board: "as a director", "not to stand for re-election" | the directorship; the chair only where it is named |
+| a task the graph has no office for: "Head of Global Distribution" | every seat that names no office of the company, not the directorship |
+| the company, the employment, a mere rank, or nothing: "will retire" | every seat |
+| … and "will continue to serve as a director" in another sentence | every seat but those on the board |
+
+What the person becomes or stays is not left: "from Chief Executive Officer to Executive
+Chairman", "and retains the position of Chairman", "but not as a director".
+
+An item says it more than once: a day given as that of the change beats the day of the
+announcement, and the earliest such day a later one.
+
+**A later report holds the seat.** Prose keeps its surprises. Who has left files no more
+insider forms; who changed the post states the new one there. So a seat that cites a Form
+3, 4 or 5 about a day after the end that was read stays open (`later`, from the days in the
+submissions index). A proxy does not count: its table lists last year's officers as well.
+
+**Why** (findings item 471): until 2026-12-29 everybody named in a sentence with a word like
+"resign" was taken to leave, on the sentence's day. Of the 58 SEC seats an 8-K had ended on
+dev 33 were still held: Jesse Gary, appointed chief executive of Century Aluminum, lost the
+seat there on the day the predecessor stepped down, and Vicki Hollub was no longer a director
+of Occidental. The reader was built on the 713 items read until then; the sentences behind
+its rules, most of them word for word from those filings, stand in
+`tests/scraper/test_who_leaves.py`.
 
 **A day that lies ahead is an announcement.** HubSpot's 8-K of December 2026 says that its
 CFO leaves on 2027-02-11. The seat carries that day at once and stays among the company's
@@ -902,20 +949,12 @@ current ones until then ([In force today](../data-model.md#in-force-today)).
 "decided not to stand for re-election at the annual meeting" leaves him serving until a
 meeting whose date the text does not give.
 
-**Where the sentence names the seat** ("from his role as Chief Executive Officer to
-Executive Chair"), only that seat closes; Tim Cook keeps his board seat.
-
 **The statutory heading is stripped.** The item's heading ("Departure of Directors or
 Certain Officers; Election of Directors; …") is stripped before reading and a lettered
 paragraph ("b) On May 4, 2025 …") starts its own sentence. Why: until 2026-10-25 the
 heading stayed glued to paragraph b) of Berkshire's May-2025 8-K, its word "Departure"
 made that paragraph a departure, and Greg Abel — named in it as the *appointed* CEO —
 was closed on the day his seat began.
-
-**A succession names two people** — "Mr. Borders succeeds Chris Kondo in the role of
-Principal Accounting Officer", "following a transition of duties from Kate Adams". Only
-the person named *after* the verb is leaving; the successor before it stays open, and
-the sentence's date (the successor's start) ends the seat.
 
 #### Which record said so
 
