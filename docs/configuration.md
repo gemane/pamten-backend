@@ -16,6 +16,8 @@ Every environment variable the backend reads (`app/config.py`). On your own comp
 | `REFRESH_COOKIE_DOMAIN` | `` (host-only) | Leave empty unless a host other than the API must receive the cookie |
 | `REFRESH_COOKIE_SECURE` | `true` | HTTPS-only cookie. Set `false` only for a plain-http local backend |
 | `CORS_ORIGINS` | `` (none) | Comma-separated list of allowed frontend origins |
+| `CLIENT_IP_HEADER` | `` (on Render `CF-Connecting-IP`) | The header in which the proxy in front of the API names the visitor's address, which the limits on sign-ins, mails and reports count by ([authentication.md](authentication.md#how-often-one-may-try)). Only a header that a visitor cannot write themselves. Empty = the address of the connection, which uvicorn takes from `X-Forwarded-For` for the proxies in `FORWARDED_ALLOW_IPS` (`deploy/docker-compose.yml`) |
+| `RENDER` | `false` | Set to `true` by Render itself on every service; decides the default of `CLIENT_IP_HEADER` |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | none | Provision this account as admin on startup (created if missing). When set, self-registration never grants admin — avoids the "first person to `/register` becomes admin" race on a fresh DB |
 | `REQUIRE_EMAIL_VERIFICATION` | `true` | Block login until the account's email is verified |
 | `EMAIL_VERIFY_TTL_HOURS` / `PASSWORD_RESET_TTL_MINUTES` | `24` / `60` | How long the links in the verification and the reset email work |

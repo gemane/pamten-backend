@@ -132,6 +132,12 @@ class Settings(BaseSettings):
     # deployed service.
     REFRESH_COOKIE_SECURE:            bool = True
     CORS_ORIGINS:                     str  = ""
+    # The header in which the proxy in front names the visitor's address, for the limits that
+    # count by it (app/callers.py): only one that a visitor cannot write themselves. Empty =
+    # the connection's address; on Render, which sets RENDER on every service, the one its
+    # network writes (a request that brings the header along is refused there).
+    CLIENT_IP_HEADER:                 str  = ""
+    RENDER:                           bool = False
     # Admin bootstrap: when ADMIN_EMAIL is set, that account is provisioned as
     # admin on startup (created if missing, from ADMIN_PASSWORD) — so a fresh DB
     # has an admin without the "first person to /register becomes admin" race.
@@ -214,6 +220,10 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def client_ip_header(self) -> str:
+        return self.CLIENT_IP_HEADER or ("CF-Connecting-IP" if self.RENDER else "")
 
 
 settings = Settings()

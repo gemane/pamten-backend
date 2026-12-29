@@ -3,9 +3,10 @@ import uuid
 from datetime import timedelta
 from fastapi import APIRouter, HTTPException, Depends, Request, Response, BackgroundTasks
 from pydantic import BaseModel, EmailStr, field_validator
+from app.callers import MemoryLimit, client_address
 from app.config import settings
 from app.database import db
-from app.auth import refresh as refresh_store
+from app.auth import rate_limit, refresh as refresh_store
 from app.auth.security import (
     hash_password, verify_password, create_access_token,
     create_purpose_token, verify_purpose_token, password_hash_fingerprint, TokenError,
@@ -15,7 +16,6 @@ from app.auth.security import (
 from app.auth.dependencies import get_current_user, require_admin
 from app.auth.password_policy import is_common_password, password_policy_error
 from app.notifications.i18n import DEFAULT_LANGUAGE, normalize as normalize_language
-from app.auth.rate_limit import check_rate_limit, record_attempt, clear_attempts
 from app.notifications.email import (
     send_verification_email, send_password_reset_email, send_account_exists_email,
 )
@@ -93,20 +93,63 @@ def bootstrap_admin() -> None:
     except Exception as exc:  # noqa: BLE001 - never fail startup on this
         log.warning("Admin bootstrap skipped: %s", exc)
 
-LOGIN_RATE_LIMIT = 5           # attempts
-LOGIN_RATE_WINDOW = 15 * 60    # seconds
 
-# Throttle outbound email (verification resend / password reset) per address, so
-# the endpoints can't be used to spam an inbox. Applied before any user lookup so
-# it never reveals whether an address exists.
-EMAIL_SEND_LIMIT = 3
-EMAIL_SEND_WINDOW = 15 * 60
+# ── How often one may try ─────────────────────────────────────────────────────
+#
+# (how many, in how many seconds). The narrow limit counts for one email from one address and
+# locks longer each time (rate_limit.take), so a stranger locks out nobody but themselves. The
+# one from anywhere is for whoever has many addresses to guess or to write from; it is wide,
+# and opens again as soon as its window has room.
+#
+# All of them are counted before anything is looked up or compared, so a refusal does not tell
+# whether the email has an account.
+TRIES = (5, 15 * 60)                     # wrong passwords, or codes
+TRIES_ANYWHERE = (100, 60 * 60)
+MAILS = (3, 15 * 60)                     # mails to one inbox
+MAILS_ANYWHERE = (10, 24 * 60 * 60)
+
+# What one address may ask for altogether, whoever it is about: a sign-in costs the server a
+# third of a second, a registration a mail to somebody. A company or a conference room can
+# share one address, so there is room for one.
+SIGN_INS_PER_ADDRESS = 60
+MAILS_PER_ADDRESS = 30
+_sign_ins = MemoryLimit(window=15 * 60)
+_mails = MemoryLimit(window=60 * 60)
 
 
-def _rate_limit_email(email: str) -> None:
-    key = f"email:{email}"
-    check_rate_limit(key, EMAIL_SEND_LIMIT, EMAIL_SEND_WINDOW)
-    record_attempt(key, EMAIL_SEND_WINDOW)
+def _count_sign_in(request: Request, email: str) -> list[str]:
+    """Count this sign-in or refuse it. The keys returned are forgotten if the password is right."""
+    address = client_address(request)
+    _sign_ins.take(address, SIGN_INS_PER_ADDRESS)
+    here, anywhere = rate_limit.key("login", email, address), rate_limit.key("login", email)
+    rate_limit.take(here, *TRIES)
+    rate_limit.take(anywhere, *TRIES_ANYWHERE, escalate=False)
+    return [here, anywhere]
+
+
+def _count_mail(request: Request, email: str) -> None:
+    """Count a mail to `email` or refuse it: for every call that has one sent."""
+    address = client_address(request)
+    _mails.take(address, MAILS_PER_ADDRESS)
+    rate_limit.take(rate_limit.key("mail", email, address), *MAILS)
+    rate_limit.take(rate_limit.key("mail", email), *MAILS_ANYWHERE, escalate=False)
+
+
+def _count_code(user_id: str) -> str:
+    """Count a code of the second factor or refuse it. The key returned is forgotten if it is right."""
+    row_key = rate_limit.key("mfa", user_id)
+    rate_limit.take(row_key, *TRIES)
+    return row_key
+
+
+def _require_password(user_id: str, password: str, stored_hash: str, refusal: str) -> None:
+    """The password of somebody signed in, asked for once more. Counted like a sign-in, or a
+    session left open would be a place to guess it."""
+    row_key = rate_limit.key("password", user_id)
+    rate_limit.take(row_key, *TRIES)
+    if not verify_password(password, stored_hash):
+        raise HTTPException(status_code=400, detail=refusal)
+    rate_limit.clear(row_key)
 
 
 class _EmailPasswordRequest(BaseModel):
@@ -175,7 +218,7 @@ def _request_language(request: Request) -> str:
     return normalize_language(request.headers.get(LANGUAGE_HEADER))
 
 
-def _user_language(session, user_id: str, fallback: str) -> str:
+def _owner_language(account, fallback: str) -> str:
     """The account owner's own language, for mail addressed to them.
 
     A password reset or an account-exists notice goes to the account holder,
@@ -183,12 +226,8 @@ def _user_language(session, user_id: str, fallback: str) -> str:
     stranger probing for accounts. Their stored preference wins; the requester's
     language is only the fallback for accounts predating this field.
     """
-    try:
-        rec = session.run("MATCH (u:User {id: $id}) RETURN u.language AS lang",
-                          id=user_id).single()
-    except Exception:  # noqa: BLE001 — never block an email on this lookup
-        return fallback
-    return normalize_language(rec["lang"]) if rec and rec["lang"] else fallback
+    stored = account["lang"] if account else None
+    return normalize_language(stored) if stored else fallback
 
 
 def _issue_verification_email(background: BackgroundTasks, user_id: str, email: str,
@@ -285,28 +324,15 @@ def _token_response(response: Response, user_id: str, email: str, role: str,
     return _access_token_payload(user_id, email, role, email_verified)
 
 
-def _login_rate_limit_key(request: Request, email: str) -> str:
-    client_ip = request.client.host if request.client else "unknown"
-    return f"login:{client_ip}:{email}"
-
-
-def _check_login_rate_limit(key: str) -> None:
-    check_rate_limit(key, LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW)
-
-
-def _record_login_failure(key: str) -> None:
-    record_attempt(key, LOGIN_RATE_WINDOW)
-
-
-def _clear_login_attempts(key: str) -> None:
-    clear_attempts(key)
-
-
 @router.post("/register")
 def register(data: RegisterRequest, background: BackgroundTasks, response: Response,
              request: Request):
     _validate_password(data.password)
+    _count_mail(request, data.email)
     language = _request_language(request)
+    # Before the look-up. It takes a third of a second, and if only a new address waited for
+    # it, the time would tell which one has an account.
+    password_hash = hash_password(data.password)
 
     # Generic response used for both new and duplicate registrations — never
     # reveals whether the address already has an account (email enumeration).
@@ -320,10 +346,12 @@ def register(data: RegisterRequest, background: BackgroundTasks, response: Respo
                 "MATCH (u:User {email: $e}) RETURN u.id AS id", e=data.email).single()
         if rec_existing:
             # Address already registered — notify the owner silently and return
-            # the same generic response so the caller learns nothing.
-            owner_language = _user_language(session, rec_existing["id"], language)
+            # the same generic response so the caller learns nothing. The language is a
+            # question of its own because a new address asks the database twice too.
+            owner = session.run("MATCH (u:User {id: $id}) RETURN u.language AS lang",
+                                id=rec_existing["id"]).single()
             background.add_task(_safe_send, send_account_exists_email, data.email,
-                                owner_language)
+                                _owner_language(owner, language))
             return {**_REGISTER_OK, "email": data.email}
 
         # When an admin is provisioned from env (ADMIN_EMAIL), self-registration
@@ -349,7 +377,7 @@ def register(data: RegisterRequest, background: BackgroundTasks, response: Respo
             })
             """,
             id=user_id, email=data.email,
-            hash=hash_password(data.password), role=role, verified=verified,
+            hash=password_hash, role=role, verified=verified,
             language=language,
         )
 
@@ -362,21 +390,18 @@ def register(data: RegisterRequest, background: BackgroundTasks, response: Respo
 
 @router.post("/login")
 def login(data: LoginRequest, request: Request, response: Response):
-    rate_limit_key = _login_rate_limit_key(request, data.email)
-    _check_login_rate_limit(rate_limit_key)
+    counted = _count_sign_in(request, data.email)
 
     with db.get_session() as session:
         rec = session.run("MATCH (u:User {email: $e}) RETURN u", e=data.email).single()
-        if not rec:
-            _record_login_failure(rate_limit_key)
-            raise HTTPException(status_code=401, detail="Invalid email or password")
-        user = dict(rec["u"])
+        user = dict(rec["u"]) if rec else {}
 
-    if not verify_password(data.password, user["password_hash"]):
-        _record_login_failure(rate_limit_key)
+    # An email without an account is compared as well, so that both take the same time.
+    if not verify_password(data.password, user.get("password_hash")):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
-    _clear_login_attempts(rate_limit_key)
+    for row_key in counted:
+        rate_limit.clear(row_key)
 
     # Block login until the email is verified. `email_verified` is absent on
     # accounts created before this feature — treat missing as unverified, but the
@@ -482,16 +507,15 @@ def resend_verification(data: _EmailOnlyRequest, background: BackgroundTasks,
                         request: Request):
     """Re-send the verification link. Always returns 200 (never reveals whether
     the address exists or is already verified)."""
-    _rate_limit_email(data.email)
+    _count_mail(request, data.email)
     with db.get_session() as session:
         rec = session.run(
-            "MATCH (u:User {email: $e}) RETURN u.id AS id, u.email_verified AS verified",
-            e=data.email,
+            "MATCH (u:User {email: $e}) RETURN u.id AS id, u.email_verified AS verified, "
+            "u.language AS lang", e=data.email,
         ).single()
-        language = (_user_language(session, rec["id"], _request_language(request))
-                    if rec else DEFAULT_LANGUAGE)
     if rec and not rec["verified"]:
-        _issue_verification_email(background, rec["id"], data.email, language)
+        _issue_verification_email(background, rec["id"], data.email,
+                                  _owner_language(rec, _request_language(request)))
     return {"message": "If that account exists and is unverified, a verification email was sent."}
 
 
@@ -499,16 +523,15 @@ def resend_verification(data: _EmailOnlyRequest, background: BackgroundTasks,
 def forgot_password(data: _EmailOnlyRequest, background: BackgroundTasks,
                     request: Request):
     """Send a password-reset link. Always returns 200 — no user enumeration."""
-    _rate_limit_email(data.email)
+    _count_mail(request, data.email)
     with db.get_session() as session:
         rec = session.run(
-            "MATCH (u:User {email: $e}) RETURN u.id AS id, u.password_hash AS hash",
-            e=data.email,
+            "MATCH (u:User {email: $e}) RETURN u.id AS id, u.password_hash AS hash, "
+            "u.language AS lang", e=data.email,
         ).single()
-        language = (_user_language(session, rec["id"], _request_language(request))
-                    if rec else DEFAULT_LANGUAGE)
     if rec:
-        _issue_password_reset_email(background, rec["id"], data.email, rec["hash"], language)
+        _issue_password_reset_email(background, rec["id"], data.email, rec["hash"],
+                                    _owner_language(rec, _request_language(request)))
     return {"message": "If that account exists, a password-reset email was sent."}
 
 
@@ -522,7 +545,8 @@ def reset_password(data: ResetPasswordRequest):
 
     with db.get_session() as session:
         rec = session.run(
-            "MATCH (u:User {id: $id}) RETURN u.password_hash AS hash", id=claims["sub"],
+            "MATCH (u:User {id: $id}) RETURN u.password_hash AS hash, u.email AS email",
+            id=claims["sub"],
         ).single()
         if not rec:
             raise HTTPException(status_code=400, detail="Invalid link")
@@ -539,6 +563,8 @@ def reset_password(data: ResetPasswordRequest):
     # A reset is the "I lost control of this account" path, so every existing
     # session ends here — including one an attacker may be holding.
     refresh_store.revoke_all_for_user(claims["sub"])
+    # What was guessed or mistyped was the old password: nobody waits for that any more.
+    rate_limit.clear_all("login", rec["email"])
     return {"message": "Password updated. You can now log in."}
 
 
@@ -569,8 +595,7 @@ def change_password(data: ChangePasswordRequest, response: Response,
             raise HTTPException(status_code=404, detail="User not found")
         # Check the current password before the policy check on the new one, so a
         # caller without the current password learns nothing about the policy.
-        if not verify_password(data.current_password, rec["hash"]):
-            raise HTTPException(status_code=400, detail="Current password is incorrect")
+        _require_password(user["sub"], data.current_password, rec["hash"], "Current password is incorrect")
         _validate_password(data.new_password)
         if verify_password(data.new_password, rec["hash"]):
             raise HTTPException(status_code=400,
@@ -585,28 +610,6 @@ def change_password(data: ChangePasswordRequest, response: Response,
     except Exception as exc:  # noqa: BLE001 — the password change itself succeeded
         log.warning("could not re-issue session after password change: %s", exc)
     return {"message": "Password updated."}
-
-
-def _purge_user_rate_limits(email: str, user_id: str) -> None:
-    """Drop the RateLimit rows keyed to a deleted account.
-
-    Keys are built in a few shapes (see the helpers above): ``user:<id>``,
-    ``mfa:<id>``, ``email:<addr>`` and ``login:<ip>:<addr>``. The login key
-    embeds the client IP, so that one has to be matched by suffix. Best-effort —
-    a leftover counter must never keep the deletion itself from completing.
-    """
-    from app.db.arcadedb import run_sql
-
-    for query, params in (
-        ("DELETE FROM RateLimit WHERE key = :k", {"k": f"user:{user_id}"}),
-        ("DELETE FROM RateLimit WHERE key = :k", {"k": f"mfa:{user_id}"}),
-        ("DELETE FROM RateLimit WHERE key = :k", {"k": f"email:{email}"}),
-        ("DELETE FROM RateLimit WHERE key LIKE :k", {"k": f"login:%:{email}"}),
-    ):
-        try:
-            run_sql(query, params)
-        except Exception as exc:  # noqa: BLE001 - never block the deletion
-            log.warning("rate-limit purge failed on account deletion: %s", exc)
 
 
 def _refuse_provisioned_account(email: str) -> None:
@@ -632,7 +635,8 @@ def _erase_account(user_id: str, email: str) -> None:
         )
         session.run("MATCH (u:User {id: $id}) DELETE u", id=user_id)
     refresh_store.delete_all_for_user(user_id)
-    _purge_user_rate_limits(email, user_id)
+    for kind, whose in (("login", email), ("mail", email), ("mfa", user_id), ("password", user_id)):
+        rate_limit.clear_all(kind, whose)
 
 
 @router.delete("/me")
@@ -658,8 +662,7 @@ def delete_own_account(data: DeleteAccountRequest, response: Response,
         ).single()
         if not rec:
             raise HTTPException(status_code=404, detail="User not found")
-        if not verify_password(data.password, rec["hash"]):
-            raise HTTPException(status_code=400, detail="Password is incorrect")
+        _require_password(user["sub"], data.password, rec["hash"], "Password is incorrect")
 
         email = (rec["email"] or "").strip().lower()
         _refuse_provisioned_account(email)
@@ -679,7 +682,7 @@ def delete_own_account(data: DeleteAccountRequest, response: Response,
 
     _erase_account(user["sub"], email)
     _clear_refresh_cookie(response)
-    log.info("Account deleted (self-service): %s", email)
+    log.info("Account deleted (self-service): %s", user["sub"])
     return {"message": "Your account has been deleted."}
 
 
@@ -758,10 +761,12 @@ def mfa_disable(data: MfaCodeRequest, user: dict = Depends(get_current_user)):
             raise HTTPException(status_code=404, detail="User not found")
         if not u.get("mfa_enabled"):
             return {"enabled": False}
+        counted = _count_code(user["sub"])
         ok = (verify_totp(u.get("totp_secret") or "", data.code)
               or hash_recovery_code(data.code) in (u.get("recovery_code_hashes") or []))
         if not ok:
             raise HTTPException(status_code=400, detail="That code isn't valid.")
+        rate_limit.clear(counted)
         session.run(
             "MATCH (u:User {id: $id}) SET u.mfa_enabled = false, u.totp_secret = '', "
             "u.mfa_pending_secret = '', u.recovery_code_hashes = $empty",
@@ -779,15 +784,14 @@ def mfa_verify(data: MfaVerifyRequest, response: Response):
     except TokenError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    key = f"mfa:{claims['sub']}"
-    _check_login_rate_limit(key)
+    counted = _count_code(claims["sub"])
     with db.get_session() as session:
         u = _load_user(session, claims["sub"])
         if not u or not u.get("mfa_enabled"):
             raise HTTPException(status_code=400, detail="Invalid request")
 
         if verify_totp(u.get("totp_secret") or "", data.code):
-            _clear_login_attempts(key)
+            rate_limit.clear(counted)
             return _token_response(response, u["id"], u["email"], u["role"],
                                    email_verified=bool(u.get("email_verified")))
 
@@ -798,11 +802,10 @@ def mfa_verify(data: MfaVerifyRequest, response: Response):
             remaining.remove(digest)
             session.run("MATCH (u:User {id: $id}) SET u.recovery_code_hashes = $h",
                         id=u["id"], h=remaining)
-            _clear_login_attempts(key)
+            rate_limit.clear(counted)
             return _token_response(response, u["id"], u["email"], u["role"],
                                    email_verified=bool(u.get("email_verified")))
 
-    _record_login_failure(key)
     raise HTTPException(status_code=401, detail="Invalid code")
 
 

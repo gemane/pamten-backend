@@ -52,6 +52,10 @@ services:
       ARCADEDB_USERNAME: root
       ARCADEDB_PASSWORD: ${ARCADEDB_ROOT_PASSWORD}
       ARCADEDB_DATABASE: ${ARCADEDB_DATABASE:-owlgraph}
+      # uvicorn takes the visitor's address from X-Forwarded-For: the limits on sign-ins,
+      # mails and reports count by it. Any sender is believed because Caddy is the only one
+      # that reaches this port, and it writes the header anew, whatever the visitor sent.
+      FORWARDED_ALLOW_IPS: "*"
     volumes:
       # The files the importers read (GLEIF golden copies, the Companies House
       # snapshots) and their scratch space — downloaded on the host by

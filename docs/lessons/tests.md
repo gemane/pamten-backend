@@ -48,6 +48,15 @@ a file to point at.
       backend change — the frontend's fallbacks hid a field the old process did not
       serve, and the reviewer saw "still showing the name".
 
+- [ ] **A stand-in answers for the database, never for the rule.** `conftest.py` replaced the
+      three functions of the sign-in limit by a copy of them, in every test, the integration
+      tests included. The copy did not have the mistake the real ones had (every new key began
+      with one shared list), and a test that looked in the real database for counters left over
+      passed because none was ever written. From August to December 2026 nothing was red. Since
+      then `rate_limit_rows` answers the three statements, the real functions count, and an
+      integration test counts in its own database. Put a fake at the last line before the
+      outside world, and see that a test for "nothing is left" finds something first.
+
 - [ ] **A guide is followed by a machine, or it goes stale unseen.** Nobody who works on the
       project sets it up again. The README's start guide never said to create the database, and
       whoever followed it got an API in which every search ended in an error, behind 657

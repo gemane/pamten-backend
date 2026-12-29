@@ -388,10 +388,11 @@ def test_forgot_password_no_enumeration_but_sends_when_present(client, fake_db):
         r = client.post("/v1/auth/forgot-password", json={"email": "ghost@example.com"})
     assert r.status_code == 200 and not send.called
     # known email -> 200, email sent with a reset token
-    fake_db.queue([{"id": "u1", "hash": hash_password("oldpassword")}])
+    fake_db.queue([{"id": "u1", "hash": hash_password("oldpassword"), "lang": "de"}])
     with patch.object(auth_router, "send_password_reset_email") as send:
         r = client.post("/v1/auth/forgot-password", json={"email": "real@example.com"})
     assert r.status_code == 200 and send.called
+    assert send.call_args.args[-1] == "de"      # the owner's language, not the caller's
 
 
 def test_reset_password_updates_hash_then_self_invalidates(client, fake_db):
@@ -401,7 +402,7 @@ def test_reset_password_updates_hash_then_self_invalidates(client, fake_db):
         extra={"ph": password_hash_fingerprint(old_hash)})
 
     # first use: lookup returns the old hash (fingerprint matches) -> update
-    fake_db.queue([{"hash": old_hash}], [])
+    fake_db.queue([{"hash": old_hash, "email": "user@example.com"}], [])
     r = client.post("/v1/auth/reset-password", json={"token": token, "new_password": "brandnewpass"})
     assert r.status_code == 200
 
@@ -503,7 +504,7 @@ def test_change_password_wrong_current_reveals_nothing_about_the_policy(client, 
 def test_forgot_password_survives_email_send_failure(client, fake_db):
     # A blocked/failing transport (e.g. Render blocks SMTP) must not 500 or hang —
     # the send is best-effort in a background task.
-    fake_db.queue([{"id": "u1", "hash": hash_password("oldpassword")}])
+    fake_db.queue([{"id": "u1", "hash": hash_password("oldpassword"), "lang": None}])
     with patch.object(auth_router, "send_password_reset_email", side_effect=RuntimeError("smtp blocked")):
         r = client.post("/v1/auth/forgot-password", json={"email": "real@example.com"})
     assert r.status_code == 200
@@ -695,23 +696,23 @@ def test_delete_own_account_anonymises_flags_instead_of_deleting_them(client, fa
     assert params["id"] == "u1"
 
 
-def test_an_admins_deletion_erases_what_ones_own_does(client, fake_db, fake_arcadedb, make_token, refresh_rows):
+def test_an_admins_deletion_erases_what_ones_own_does(client, fake_db, make_token, refresh_rows, rate_limit_rows):
     """It took the account alone: the reports kept the reporter's id, the sessions and the
     counters stayed (seen 2026-12-29 beside findings item 458)."""
-    from app.auth import refresh
+    from app.auth import rate_limit, refresh
     erased = []
     for row, delete in ((_deletion_row(), lambda: _del(client, make_token)),
                         ([{"email": "Me@example.com"}], lambda: _del_other(client, make_token))):
         fake_db.calls.clear()
-        fake_arcadedb.statements.clear()
         fake_db.queue(row)
         refresh.issue("u1")
+        rate_limit.take(rate_limit.key("login", "me@example.com", "192.0.2.7"), 5, 900)
         assert delete().status_code == 200
-        erased.append((fake_db.calls[1:], fake_arcadedb.sent("DELETE FROM"), dict(refresh_rows)))
+        erased.append((fake_db.calls[1:], dict(rate_limit_rows), dict(refresh_rows)))
     own, by_an_admin = erased
     assert by_an_admin == own
     reports_and_account, counters, sessions = own
-    assert len(reports_and_account) == 2 and len(counters) == 4 and not sessions
+    assert len(reports_and_account) == 2 and not counters and not sessions
 
 
 def test_delete_own_account_refuses_for_the_env_bootstrap_admin(client, fake_db, make_token, monkeypatch):
@@ -746,18 +747,25 @@ def test_admin_can_delete_own_account_when_another_admin_remains(client, fake_db
     assert any("DELETE u" in c for c, _ in fake_db.calls)
 
 
-def test_delete_own_account_purges_rate_limit_counters(client, fake_db, make_token):
-    # Leftover counters keyed to the address would otherwise outlive the account.
+def test_the_log_does_not_keep_the_address_of_a_deleted_account(client, fake_db, make_token, caplog):
     fake_db.queue(_deletion_row(), [], [])
-    sql_calls: list[tuple] = []
-    with patch("app.db.arcadedb.run_sql", lambda q, p=None, *a, **k: sql_calls.append((q, p or {}))):
+    with caplog.at_level("INFO"):
         assert _del(client, make_token).status_code == 200
+    assert "Account deleted" in caplog.text and "me@example.com" not in caplog.text
 
-    keys = [p.get("k") for _, p in sql_calls]
-    assert "user:u1" in keys
-    assert "mfa:u1" in keys
-    assert "email:me@example.com" in keys
-    assert "login:%:me@example.com" in keys  # login keys embed the client IP
+
+def test_delete_own_account_purges_rate_limit_counters(client, fake_db, make_token, rate_limit_rows):
+    # Leftover counters keyed to the address would otherwise outlive the account.
+    from app.auth.rate_limit import key, take
+    mine = [key("login", "me@example.com"), key("login", "me@example.com", "192.0.2.7"),
+            key("mail", "me@example.com"), key("mail", "me@example.com", "192.0.2.7"),
+            key("mfa", "u1"), key("password", "u1")]
+    others = [key("login", "you@example.com", "192.0.2.7"), key("mfa", "u2")]
+    for k in mine + others:
+        take(k, 5, 900)
+    fake_db.queue(_deletion_row(), [], [])
+    assert _del(client, make_token).status_code == 200
+    assert set(rate_limit_rows) == set(others)
 
 
 def test_delete_own_account_survives_a_rate_limit_purge_failure(client, fake_db, make_token):
@@ -768,7 +776,7 @@ def test_delete_own_account_survives_a_rate_limit_purge_failure(client, fake_db,
     def _boom(*a, **k):
         raise RuntimeError("db hiccup")
 
-    with patch("app.db.arcadedb.run_sql", _boom):
+    with patch("app.auth.rate_limit.run_sql", _boom):
         assert _del(client, make_token).status_code == 200
 
 

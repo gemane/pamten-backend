@@ -31,6 +31,8 @@ Full REST surface. Auth is JWT bearer (see [`authentication.md`](authentication.
 ---
 
 ## Auth
+Where a password, a code or a mail is asked for, too many tries are answered with `429` ([the limits](authentication.md#how-often-one-may-try)).
+
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/auth/register` | — | Create account (first → admin, rest → viewer). Non-admins are created unverified and emailed a link; response has `verification_required:true` and **no token** |
@@ -38,8 +40,8 @@ Full REST surface. Auth is JWT bearer (see [`authentication.md`](authentication.
 | POST | `/auth/refresh` | cookie | Trade the refresh cookie for a new access token, rotating the cookie. `401` (and the cookie is cleared) if it is missing, expired, revoked, or replayed |
 | POST | `/auth/logout` | cookie | Revoke this session and clear the cookie. Idempotent — `200` even with no session |
 | POST | `/auth/verify-email` | — | Confirm an email from the emailed token `{token}` |
-| POST | `/auth/resend-verification` | — | Re-send the verification link `{email}` (rate-limited; always `200`) |
-| POST | `/auth/forgot-password` | — | Email a password-reset link `{email}` (always `200` — no user enumeration) |
+| POST | `/auth/resend-verification` | — | Re-send the verification link `{email}` (`200` whether or not there is such an account) |
+| POST | `/auth/forgot-password` | — | Email a password-reset link `{email}` (`200` whether or not there is such an account) |
 | POST | `/auth/reset-password` | — | Set a new password from the emailed token `{token, new_password}` (link is single-use) |
 | POST | `/auth/change-password` | bearer | Change your own password `{current_password, new_password}` — the self-service route that needs no email. Revokes other sessions and re-issues the caller's. `400` on a wrong current password, a policy violation, or reusing the current password |
 | DELETE | `/auth/me` | bearer | **Permanently delete your own account** `{password}`. Re-authenticates with the password. Removes the User node (password hash, TOTP secret, recovery codes) and the account's rate-limit counters; flags the user filed are anonymised, not deleted. `400` for a wrong password, for the `ADMIN_EMAIL` bootstrap account, or when you are the last admin |
