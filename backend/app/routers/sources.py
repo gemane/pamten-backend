@@ -93,7 +93,7 @@ _PROVENANCE_QUERIES = (
            s.credibility_score AS credibility_score, s.url AS source_home_url,
            c.source_url AS source_url, c.source_date AS source_date,
            c.last_seen_at AS last_scraped_at, c.filing_type AS filing_type,
-           c.read_from AS read_from, c.validation_sources AS validation_sources,
+           c.read_from AS read_from, c.read_by_model AS read_by_model, c.validation_sources AS validation_sources,
            c.validation_documents AS validation_documents,
            c.kind AS fact_kind, c.from_id AS fact_from, c.to_id AS fact_to, c.role AS fact_role
     """,
@@ -186,15 +186,20 @@ def _dedupe_source_rows(rows: list[dict]) -> list[dict]:
             # how surely the record was read (edge_schema.READ_GRADES); unset
             # for the node's own provenance rows and facts from before the grade
             "read_from":         r.get("read_from"),
+            # the language model that read some of the record's facts: one table's
+            # rows are read by our own reader, the odd one by the model
+            "read_by_model":     r.get("read_by_model"),
             # how far the register checked the record (GLEIF's corroboration
             # level and the document it was checked against); unset elsewhere
             "validation_sources":   r.get("validation_sources"),
             "validation_documents": r.get("validation_documents"),
         }
         cur = best.get(key)
+        by_model = row["read_by_model"] or (cur or {}).get("read_by_model")
         if cur is None or (row["source_date"] or "", row["last_scraped_at"] or "") \
                 > (cur["source_date"] or "", cur["last_scraped_at"] or ""):
             best[key] = row
+        best[key]["read_by_model"] = by_model
     return sorted(best.values(), key=lambda x: -(x["credibility_score"] or 0))
 
 
@@ -216,7 +221,7 @@ def get_sources_for_entity(entity_id: str):
     # supports __getitem__/get but not dict(rec) on a whole multi-column row.
     _COLS = ("id", "name", "type", "credibility_score", "source_home_url",
              "source_url", "source_date", "last_scraped_at", "filing_type", "read_from",
-             "validation_sources", "validation_documents")
+             "read_by_model", "validation_sources", "validation_documents")
     rows: list[dict] = []
     with db.get_session() as session:
         # nothing is cited for a suppressed node, and the record behind a
@@ -247,7 +252,7 @@ _PERSON_PROVENANCE_QUERIES = (
            s.credibility_score AS credibility_score, s.url AS source_home_url,
            r.source_url AS source_url, r.source_date AS source_date,
            r.last_scraped_at AS last_scraped_at, r.filing_type AS filing_type,
-           r.read_from AS read_from,
+           r.read_from AS read_from, r.read_by_model AS read_by_model,
            'owns' AS fact_kind, p.id AS fact_from, x.id AS fact_to, '' AS fact_role
     """,
     # Roles this person holds
@@ -282,7 +287,7 @@ def get_sources_for_person(person_id: str):
     """
     _COLS = ("id", "name", "type", "credibility_score", "source_home_url",
              "source_url", "source_date", "last_scraped_at", "filing_type", "read_from",
-             "validation_sources", "validation_documents")
+             "read_by_model", "validation_sources", "validation_documents")
     rows: list[dict] = []
     with db.get_session() as session:
         # as for a company: nothing for a suppressed person, no link to the

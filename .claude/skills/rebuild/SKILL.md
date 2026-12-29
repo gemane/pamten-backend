@@ -186,6 +186,11 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   "N case(s) in the bucket: M holding(s) counted in another holder's statement"). It asks no model and reads no
   filing. A holder that filed a newer statement since the case was asked loses its mark until
   `manage.py statement-overlaps` is run again (manual, spends tokens) — say so in the verify, it is no finding.
+- **What a model read in the ownership tables** (the second reader, `second_reader.py`): the table pass puts the
+  answers stored in the bucket (`footnotes/tables/`) beside our own reading, and where the two differ the holding or
+  the claim says `read_by_model`; the snapshot counts both (`read_by_model`). No model is asked in a rebuild. A table
+  newer than the last `manage.py second-reader` is read by our own reader alone, so the count falls with every new
+  proxy until the command is run again (manual, spends tokens): say so in the verify, it is no finding.
 - **The members a group had** (findings item 339, since the rebuild after 2026-12-22): a party a newer 13D of its
   group no longer names keeps its line, ended on that statement's day, and an older statement of a group writes its
   parties as members of its day (the log line "is an older statement of its group, which carries the one of … — its

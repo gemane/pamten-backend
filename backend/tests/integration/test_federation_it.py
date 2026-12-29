@@ -182,6 +182,23 @@ def test_import_records_the_peers_claim(it_db):
     assert len(claims_for(from_id=oid, to_id=tid)) == 1
 
 
+def test_how_an_answer_was_read_travels_with_it(it_db):
+    """The grade, and the model that read it, where one did: on the export, the peer's edge and the peer's claim."""
+    from app.claims import claims_for
+    from app.routers.federation import build_export, import_snapshot
+    it_db.run_command("CREATE (:Entity {id:'a', name:'Alpha Trust', type:'company', wikidata_id:'Q7101'})")
+    it_db.run_command("CREATE (:Entity {id:'b', name:'Beta Corp', type:'company', wikidata_id:'Q7102'})")
+    it_db.run_command("MATCH (a:Entity {id:'a'}), (b:Entity {id:'b'}) CREATE (a)-[:OWNS {stake_percent: 14.36, "
+                      "ownership_type: 'minority', read_from: 'table', read_by_model: 'claude-opus-5-6'}]->(b)")
+    snap = build_export()
+    it_db.run_command("MATCH (e:Entity) DETACH DELETE e")
+    import_snapshot(snap, "Peer: Reader", 70)
+    edge = it_db.run_command("MATCH (a:Entity {wikidata_id:'Q7101'})-[r:OWNS]->(b:Entity {wikidata_id:'Q7102'}) RETURN "
+                             "a.id AS a, b.id AS b, r.read_from AS rf, r.read_by_model AS rm")[0]
+    [claim] = claims_for(from_id=edge["a"], to_id=edge["b"])
+    assert (edge["rf"], edge["rm"]) == (claim["read_from"], claim["read_by_model"]) == ("table", "claude-opus-5-6")
+
+
 def test_register_id_reconciles_across_the_federation(it_db):
     """Round-trip: a company whose ONLY identifier is its register number must
     come back as the same node, not a duplicate — and the created node must

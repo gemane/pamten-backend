@@ -367,6 +367,19 @@ def test_a_group_votes_what_the_table_states_of_the_party_that_speaks_for_it(it_
     assert [(c[1], c[2]) for c in _voting_claims("g-b")] == [(72.3, None)]
 
 
+def test_the_votes_a_model_read_say_so_on_the_claim_alone(it_db):
+    """The holding is the statement's, which nobody but us read; only the votes on it are the table's
+    (`second_reader`). Of two rows that speak for the group the one with more votes is taken, with its mark."""
+    from app.claims import claims_for
+    _family(it_db)
+    norman, steven, other = FAMILY
+    rows = [steven, {**norman, "read_by_model": "claude-opus-5-6"}, other]
+    assert _write({"as_of": "2026-03-02", "rows": rows}, {}) == 1
+    by_form = {c["filing_type"]: c.get("read_by_model") for c in claims_for(from_id="g-b", to_id=SDH, kind="owns")}
+    assert by_form == {"DEF 14A": "claude-opus-5-6", "13D/A": None}
+    assert it_db.run_command("MATCH (:VotingGroup)-[r:OWNS]->(:Entity) RETURN r.read_by_model AS m")[0]["m"] is None
+
+
 def test_two_statements_of_one_family_get_the_same_votes(it_db):
     _family(it_db)
     _family(it_db, "g-a", 10.5, "Class A Common Stock", (NORMAN, STEVEN))

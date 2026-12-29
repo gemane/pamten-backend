@@ -1257,7 +1257,7 @@ the SEC edge (its "listed since 2013" with it) for the next SEC scrape to redraw
 #### The answer — one source's, moved as a unit
 
 The answer is the stake, voting, type, share counts, `until`, source, link, date,
-credibility, filing type, `read_from`, and `validation_sources` / `validation_documents`
+credibility, filing type, `read_from`, `read_by_model`, and `validation_sources` / `validation_documents`
 (how far the register checked the record behind it — see *How far GLEIF checked a
 relationship*).
 
@@ -1672,10 +1672,25 @@ Rules:
   improving (`manage.py quality-report` counts edges per source and grade), never a
   reason to admit a weaker source.
 
+**`read_by_model`** stands beside the grade where a language model found the value: the
+model's name, on the claim and the OWNS edge. One reader does so far, the second one of an
+issuer's ownership table
+([proxy.md](sec-edgar/proxy.md#the-table-read-a-second-time-by-a-model-second_readerpy)).
+
+- The grade stays `table`. The model points at cells of the filing and code takes the figures
+  out of them, so the value is as surely the filing's; only who found it is another.
+- It is set only where the model's reading differed from our own reader's, or ours had no such
+  row. A row both read alike carries no mark.
+- It goes and comes with the answer, as `read_from` does. Where only the votes came out of the
+  table and the holding out of the holder's own 13D/G, it stands on the table's claim alone.
+- It is no part of `answer_rank`: a value is not less sure for it.
+- The Sources panel and the export's Sources and Claims sheets show it, and a peer gets it with
+  the holding.
+
 ## The OWNS property schema
 
 `app/scraper/edge_schema.py` is the one place that knows what sits on an edge:
-`OWNS_PROPS` (32 properties), `ROLE_PROPS`, `RELATED_TO_PROPS`.
+`OWNS_PROPS`, `ROLE_PROPS`, `RELATED_TO_PROPS`.
 
 - The merge paths generate their Cypher from it.
 - The two runner writers build their CREATEs from `owns_props(**kw)`, which rejects any

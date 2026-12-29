@@ -86,64 +86,9 @@ def test_merge_missing_person_404(it_db):
     assert exc.value.status_code == 404
 
 
-# ── The fifth edge-recreate block (found 2026-08-28 validating a live dedup) ──
-# merge_person_records kept its own list of 11 of the 25 OWNS properties and
-# migrated no claims: the audit behind the edge schema found four recreate
-# blocks, all in maintenance.py, and missed this one in the router.
-
-def test_a_person_merge_carries_every_owns_property(it_db):
-    from app.person_merge import merge_person_records
-    from app.scraper.edge_schema import OWNS_PROPS
-
-    sample = {"stake_percent": 8.05, "voting_power_pct": 51.9, "bloc_percent": 52.3,
-              "ownership_type": "minority", "since": "2020-01-01", "until": None,
-              "until_reason": "withdrawn", "source_id": "sec",
-              "credibility_score": 98, "source_url": "https://example.test/f",
-              "source_date": "2026-01-02", "last_scraped_at": "2026-08-28T00:00Z",
-              "interest_types": ["voting-rights"], "direct_or_indirect": "direct",
-              "psc_self_link": "/company/x/psc/1", "share_class": "Common Stock",
-              "shares": 159121937, "shares_outstanding": 1965328900, "denominator_date": "2026-05-15", "event_date": "2025-12-31",
-              "cover_cusip": "037833100",
-              "co_filers": '[{"name":"The Charger Corporation","type":"HC"}]',
-              "voting_shares": 1020598157, "stale": True, "stale_since": "2026-06-30",
-              "stale_reason": "13f_not_confirmed", "stale_source_url": None, "shortcut": False,
-              "also_ultimate": True, "ultimate_since": "2019-05-05",
-              "ultimate_until": None, "value_usd": 1234.5,
-              "filing_type": "13G/A",
-              "since_basis": "first_listed", "since_source_url": "https://sec.example.test/ex21-2014",
-              "structure_basis": "ex21_indent", "since_not_before": "2019-01-01",
-              "read_from": "table", "validation_sources": "FULLY_CORROBORATED",
-              "validation_documents": "ACCOUNTS_FILING",
-              "counted_in": "sec:0000000042", "counted_in_extent": "full", "counted_in_basis": "stated",
-              "counted_in_quote": "Shares directly owned by EH are included in the shares beneficially owned by AIEH.",
-              "counted_in_via": "AI Entertainment Holdings LLC", "counted_in_model": "claude-fable-5-2",
-              "counted_in_source_url": "https://sec.example.test/def14a", "counted_in_read_from": "table",
-              "company_percent": 0.0345, "company_shares": 1404286070, "company_as_of": "2026-10-28",
-              "merger_percent": 0.05, "merger_target_percent": 0.04, "merger_target_name": "Target Corp",
-              "merger_day": "2026-05-28", "merger_source_url": "https://sec.example.test/target-13g",
-              "held_shares": 410000, "held_percent": 0.0292, "filed_stake_percent": 0.03,
-              "security_kind": "preferred", "stake_is_upper_bound": True,
-              "count_contradicts_percent": True}
-    assert set(sample) == set(OWNS_PROPS), "keep the fixture in step with the schema"
-
-    it_db.run_command("CREATE (:Person {id:'keep', full_name:'Warren Buffett', aliases: []})")
-    it_db.run_command("CREATE (:Person {id:'dup', full_name:'Warren E Buffett', aliases: []})")
-    it_db.run_command("CREATE (:Entity {id:'brk', name:'Berkshire Hathaway', type:'company'})")
-    assigns = ", ".join(f"{k}: ${k}" for k in sample)
-    it_db.run_command(
-        f"MATCH (p:Person {{id:'dup'}}), (e:Entity {{id:'brk'}}) "
-        f"CREATE (p)-[:OWNS {{{assigns}}}]->(e)", sample)
-
-    merge_person_records("keep", "dup")
-
-    rows = it_db.run_command(
-        "MATCH (:Person {id:'keep'})-[r:OWNS]->(:Entity {id:'brk'}) RETURN "
-        + ", ".join(f"r.{p} AS {p}" for p in OWNS_PROPS))
-    assert len(rows) == 1
-    lost = [p for p in OWNS_PROPS
-            if sample[p] is not None and rows[0].get(p) != sample[p]]
-    assert not lost, f"the merge dropped {lost}"
-
+# merge_person_records migrated no claims (found 2026-08-28 validating a live dedup), and kept its own
+# list of 11 of the 25 OWNS properties. That it carries every property of a holding is checked in
+# test_edge_schema_it.py, for each on its own.
 
 def test_a_person_merge_takes_the_claims_with_it(it_db):
     from app.claims import KIND_OWNS, claims_for, record_claim

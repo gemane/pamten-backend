@@ -1,20 +1,22 @@
 """The one place that calls a language model (app/scraper/proxy_footnotes.py for
-an ownership table's footnotes, app/scraper/statement_overlaps.py for holders'
-own statements).
+an ownership table's footnotes, second_reader_ask.py for the table itself,
+statement_overlaps.py and statement_explanations.py for holders' own statements).
 
 Anthropic's Messages API through the official SDK, one request per table and
-share class, or per case of statements: the task as the system prompt (the same bytes every time, so the
-API caches it), the case as the user message, the answer as JSON of a schema,
-checked here. The key is `ANTHROPIC_API_KEY` (env only, never logged). What is sent
-is public filing text — which names people: the provider is a processor of
-personal data and is listed in the record of processing (pamten-legal).
+share class, or per case of statements: the task as the system prompt (the same
+bytes every time, so the API caches it), the case as the user message, the
+answer as JSON of a schema, checked here. Hundreds of cases go as one batch
+(`send`, `collect`), at half the price. The key is `ANTHROPIC_API_KEY` (env
+only, never logged). What is sent is public filing text — which names people:
+the provider is a processor of personal data and is listed in the record of
+processing (pamten-legal).
 
 Nothing here decides anything: the caller checks every relation against the
 filing (`proxy_footnotes.check`).
 
 **Every request is paid for, so every request passes ONE budget first** — one
 for every reader together, never one per reader: this module is the only one
-that imports the SDK (a test holds that), and `ask` the only door.
+that imports the SDK (a test holds that), and `ask` and `send` the only doors.
 
 - The limits: tokens per run (this process) and per calendar month (UTC, a
   ledger in the bucket that every process and every environment shares).
@@ -23,7 +25,8 @@ that imports the SDK (a test holds that), and `ask` the only door.
   estimate from the characters is no bound for text full of numbers), and an
   answer as long as its `max_tokens` allows.
 - The worst case is RESERVED in the ledger before the request and replaced by
-  what the API reports afterwards — also for an answer that is thrown away. The
+  what the API reports afterwards — also for an answer that is thrown away. A
+  batch reserves the worst case of all its cases together. The
   ledger is one object per request under `footnotes/_usage/YYYY-MM/`, its
   numbers in the key: nothing is read, changed and written back, so two
   commands at once cannot lose each other's entry, and each sees the other's
@@ -197,21 +200,33 @@ def _release(reservation: str) -> None:
         log.warning("footnote model: the reservation %s could not be removed and stays counted", reservation)
 
 
+def _tokens(usage_) -> tuple[int, int]:
+    """(in, out) of what the API says a request cost."""
+    return ((usage_.input_tokens or 0) + (usage_.cache_read_input_tokens or 0) + (usage_.cache_creation_input_tokens or 0),
+            usage_.output_tokens or 0)
+
+
+def _book(reservation: str, spent_in: int, spent_out: int, number: str = "") -> bool:
+    """Write what a request cost beside its reservation, in the month of the
+    reservation. ``number``: the case of a batch, whose answers share one."""
+    key = _ENTRY_RE.sub(f"{number and '-' + number}.spent-{spent_in}-{spent_out}.json", reservation)
+    body = {"requests": 1, "input_tokens": spent_in, "output_tokens": spent_out}
+    if objectstore.put(key, json.dumps(body).encode(), "application/json"):
+        return True
+    # the reservation stays, so the month counts the worst case instead
+    _run["unrecorded"] = True
+    log.error("footnote model: %s tokens spent and NOT written to the ledger — nobody is asked again in this run",
+              f"{spent_in + spent_out:,}")
+    return False
+
+
 def _spend(usage_, reservation: str) -> tuple[int, int]:
     """Count what a request cost, in this process and in the month's ledger:
     the reservation is replaced by what the API reports."""
-    spent_in = (usage_.input_tokens or 0) + (usage_.cache_read_input_tokens or 0) + (usage_.cache_creation_input_tokens or 0)
-    spent_out = usage_.output_tokens or 0
+    spent_in, spent_out = _tokens(usage_)
     _run["tokens"] += spent_in + spent_out
-    key = _ENTRY_RE.sub(f".spent-{spent_in}-{spent_out}.json", reservation)
-    body = {"requests": 1, "input_tokens": spent_in, "output_tokens": spent_out}
-    if objectstore.put(key, json.dumps(body).encode(), "application/json"):
+    if _book(reservation, spent_in, spent_out):
         _release(reservation)
-    else:
-        # the reservation stays, so the month counts the worst case instead
-        _run["unrecorded"] = True
-        log.error("footnote model: %s tokens spent and NOT written to the ledger — nobody is asked again in this run",
-                  f"{spent_in + spent_out:,}")
     return spent_in, spent_out
 
 
@@ -229,6 +244,33 @@ class Answer(BaseModel):
     relations: list[Relation]
     not_a_holder: list[str]
     independent: bool
+
+
+def _client():
+    """The SDK's client — or `Unavailable`, before anything is asked of the API."""
+    if not settings.ANTHROPIC_API_KEY:
+        raise Unavailable("ANTHROPIC_API_KEY is not set")
+    _ready()
+    import anthropic
+    return anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+
+
+def _format(schema: type[BaseModel]) -> dict:
+    import anthropic
+    return {"type": "json_schema", "schema": anthropic.transform_schema(schema.model_json_schema())}
+
+
+def _read(response, schema: type[BaseModel], spent_in: int, spent_out: int) -> dict:
+    """The fields of a paid answer, with what it cost; `NoAnswer` when it is none."""
+    if response.stop_reason != "end_turn":
+        # a refusal or a cut-off answer is no answer; a guess is not stored
+        raise NoAnswer(f"no answer (stop_reason {response.stop_reason})", response.model, spent_in, spent_out)
+    try:
+        answer = schema.model_validate_json("".join(b.text for b in response.content if b.type == "text"))
+    except ValidationError as exc:
+        raise NoAnswer(f"no answer (not of the schema: {exc.error_count()} error(s))",
+                       response.model, spent_in, spent_out) from exc
+    return {**answer.model_dump(), "model": response.model, "input_tokens": spent_in, "output_tokens": spent_out}
 
 
 def _counted(client, request: dict, model: str) -> int:
@@ -254,16 +296,13 @@ def ask(case: str, model: str, prompt: str, *, schema: type[BaseModel] = Answer,
     its ``schema`` and the longest answer it may give, ``max_tokens``. Every
     reader comes through here, and so through the one budget. Raises `Unavailable` (`OverBudget` when a token
     limit stands in the way: nothing was sent)."""
-    if not settings.ANTHROPIC_API_KEY:
-        raise Unavailable("ANTHROPIC_API_KEY is not set")
-    _ready()
+    client = _client()
     import anthropic
-    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
     request = dict(
         model=model,
         system=[{"type": "text", "text": prompt, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": case}],
-        output_config={"format": {"type": "json_schema", "schema": anthropic.transform_schema(schema.model_json_schema())}},
+        output_config={"format": _format(schema)},
     )
     reservation = _reserve(_counted(client, request, model) + max_tokens)
     try:
@@ -286,12 +325,142 @@ def ask(case: str, model: str, prompt: str, *, schema: type[BaseModel] = Answer,
         raise Unavailable(f"not reached: {exc}") from exc
     source_calls.count("anthropic", "ok", what=model)
     spent_in, spent_out = _spend(response.usage, reservation)      # before anything can throw the answer away: it was paid for
-    if response.stop_reason != "end_turn":
-        # a refusal or a cut-off answer is no answer; a guess is not stored
-        raise NoAnswer(f"no answer (stop_reason {response.stop_reason})", response.model, spent_in, spent_out)
+    return _read(response, schema, spent_in, spent_out)
+
+
+# ── many cases at once ────────────────────────────────────────────────────────
+
+#: the batches on their way, one object each: what was sent, and for whom
+BATCHES = "footnotes/_batches/"
+#: what the last batch of this process reserved, by batch id: its answers cost
+#: less, and the run gets the difference back
+_sent: dict[str, int] = {}
+
+
+def send(reader: str, cases: list[dict], model: str, prompt: str, *, schema: type[BaseModel], effort: str,
+         about: dict | None = None) -> dict:
+    """Send cases as ONE batch: half the price of `ask`, the answers as a rule
+    within the hour, after a day at the latest. ``cases``: [{"key": what the
+    answer belongs to, "text", "max_tokens"}]. As many as fit both limits by
+    their worst case go, in their order; the rest waits for another batch.
+    ``about``: what the reader wants to know again when the answers are here.
+
+    Returns the batch's record {"id", "reader", "about", "model", "reservation",
+    "cases": {number: key}, "sent_at"}. It lies in the bucket until `close`, so a run
+    that breaks off loses nothing it has paid for. Raises `Unavailable`
+    (`OverBudget` when not even the first case fits): nothing was sent."""
+    client = _client()
+    import anthropic
+    rooms = {name: room for name, room in left().items() if room is not None}
+    requests, keys, need = [], {}, 0
+    for number, case in enumerate(cases, 1):
+        request = dict(model=model, system=prompt, messages=[{"role": "user", "content": case["text"]}],
+                       output_config={"effort": effort, "format": _format(schema)})
+        worst = _counted(client, request, model) + case["max_tokens"]
+        tight = min(rooms, key=rooms.get, default=None)
+        if tight and need + worst > rooms[tight]:
+            if not requests:
+                raise _over(tight, rooms[tight], worst)
+            break
+        need += worst
+        keys[str(number)] = case["key"]
+        requests.append({"custom_id": str(number), "params": {"max_tokens": case["max_tokens"], **request}})
+    if not requests:
+        raise Unavailable("no case to send")
+    reservation = _reserve(need)
     try:
-        answer = schema.model_validate_json("".join(b.text for b in response.content if b.type == "text"))
-    except ValidationError as exc:
-        raise NoAnswer(f"no answer (not of the schema: {exc.error_count()} error(s))",
-                       response.model, spent_in, spent_out) from exc
-    return {**answer.model_dump(), "model": response.model, "input_tokens": spent_in, "output_tokens": spent_out}
+        # sent ONCE. The SDK repeats a request whose answer did not come; a batch that did arrive would then be made
+        # and paid for a second time, and nobody would know of the first
+        batch = client.with_options(max_retries=0).messages.batches.create(requests=requests)
+    except anthropic.APIStatusError as exc:
+        source_calls.count("anthropic", source_calls.status_kind(exc.status_code), what=f"{model} (batch)")
+        _release(reservation)
+        raise Unavailable(f"HTTP {exc.status_code}: {exc.message}") from exc
+    except anthropic.APIConnectionError as exc:
+        # as in `ask`: perhaps it arrived, and is paid for
+        source_calls.count("anthropic", "error", what=f"{model} (batch)")
+        raise Unavailable(f"not reached: {exc} The batch may be on its way all the same: "
+                          "look in the Console before you send it again") from exc
+    source_calls.count("anthropic", "ok", what=f"{model} (batch)")
+    _run["tokens"] += need
+    _sent[batch.id] = need
+    record = {"id": batch.id, "reader": reader, "about": about or {}, "model": model, "reservation": reservation, "cases": keys,
+              "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    if not objectstore.put(f"{BATCHES}{batch.id}.json", json.dumps(record).encode(), "application/json"):
+        # this run can still fetch it; after it nobody would know of it
+        log.error("footnote model: batch %s was sent and its record NOT kept — if this run ends before its answers "
+                  "are here, they are lost", batch.id)
+    return record
+
+
+def waiting(reader: str) -> list[dict]:
+    """The batches of a reader whose answers were not taken over yet, oldest first."""
+    keys = objectstore.keys(BATCHES)
+    if keys is None:
+        raise Unavailable(f"the batches on their way ({BATCHES}) could not be listed")
+    out = []
+    for key in keys:
+        blob = objectstore.get(key)
+        try:
+            record = json.loads(blob or b"")
+        except ValueError:
+            raise Unavailable(f"the batch record {key} could not be read") from None
+        if record.get("reader") == reader:
+            out.append(record)
+    return sorted(out, key=lambda r: r["sent_at"])
+
+
+def collect(record: dict, *, schema: type[BaseModel]) -> dict[str, dict | NoAnswer | None] | None:
+    """The answers of a batch, or None while it is on its way: {key: the answer
+    as `ask` gives it; `NoAnswer` for one that was paid for and is none; None for
+    a case the API did not answer and does not charge — an error, or not reached
+    within its day}. The ledger is settled. The caller keeps the answers and then
+    calls `close`; a batch collected twice is paid and counted once. The API keeps
+    answers for 29 days: after that every case is None, and what they cost stays
+    counted as reserved."""
+    client = _client()
+    import anthropic
+    try:
+        batch = client.messages.batches.retrieve(record["id"])
+        if batch.archived_at:
+            log.warning("footnote model: the answers of batch %s, sent %s, are no longer kept; its cases are open again",
+                        record["id"], record["sent_at"])
+            return dict.fromkeys(record["cases"].values())
+        if batch.processing_status != "ended":
+            return None
+        results = list(client.messages.batches.results(record["id"]))
+    except anthropic.APIStatusError as exc:
+        raise Unavailable(f"batch {record['id']}: HTTP {exc.status_code}: {exc.message}") from exc
+    except Exception as exc:  # noqa: BLE001 - not reached, or the file of answers broke off: the HTTP library's own errors
+        raise Unavailable(f"batch {record['id']} not read: {type(exc).__name__}: {exc}") from exc
+    out: dict[str, dict | NoAnswer | None] = {}
+    spent, booked = 0, True
+    for r in results:
+        key = record["cases"].get(r.custom_id)
+        if key is None:
+            log.warning("footnote model: batch %s answers a case it was not given: %s", record["id"], r.custom_id)
+            continue
+        if r.result.type != "succeeded":
+            source_calls.count("anthropic", "error", what=record["model"])
+            log.warning("footnote model: batch %s, %s: %s", record["id"], key, r.result.type)
+            out[key] = None
+            continue
+        source_calls.count("anthropic", "ok", what=record["model"])
+        spent_in, spent_out = _tokens(r.result.message.usage)
+        spent += spent_in + spent_out
+        booked = _book(record["reservation"], spent_in, spent_out, r.custom_id) and booked
+        try:
+            out[key] = _read(r.result.message, schema, spent_in, spent_out)
+        except NoAnswer as exc:
+            out[key] = exc
+    if booked:
+        _release(record["reservation"])
+    _run["tokens"] += spent - _sent.pop(record["id"], spent)
+    return out
+
+
+def close(record: dict) -> None:
+    """A batch's answers are kept: forget it."""
+    if not objectstore.delete(f"{BATCHES}{record['id']}.json"):
+        log.warning("footnote model: the record of batch %s could not be removed; its answers will be taken over again",
+                    record["id"])

@@ -47,16 +47,16 @@ def _seed_provenance(arcadedb):
 
 def _seed_claim(arcadedb, *, from_id, to_id, source_id,
                 source_url=None, source_date=None, last_seen="2026-07-12T09:00:00+00:00",
-                read_from=None, validation_sources=None, validation_documents=None):
+                read_from=None, validation_sources=None, validation_documents=None, read_by_model=None):
     from app.claims import KIND_OWNS, claim_key
 
     arcadedb.run_command(
         "CREATE (:Claim {claim_key: $k, kind: $kind, from_id: $f, to_id: $t, "
-        "source_id: $s, source_url: $u, source_date: $d, last_seen_at: $seen, read_from: $rf, "
+        "source_id: $s, source_url: $u, source_date: $d, last_seen_at: $seen, read_from: $rf, read_by_model: $rm, "
         "validation_sources: $vs, validation_documents: $vd})",
         {"k": claim_key(KIND_OWNS, from_id, to_id, source_id), "kind": KIND_OWNS,
          "f": from_id, "t": to_id, "s": source_id, "u": source_url,
-         "d": source_date, "seen": last_seen, "rf": read_from,
+         "d": source_date, "seen": last_seen, "rf": read_from, "rm": read_by_model,
          "vs": validation_sources, "vd": validation_documents},
     )
 
@@ -94,6 +94,23 @@ def test_the_reading_grade_reaches_the_row(it_db):
     by_url = {r["url"]: r for r in get_sources_for_entity("e-target")}
     assert by_url["https://www.sec.gov/Archives/edgar/data/1/cover.htm"]["read_from"] == "form"
     assert by_url["https://www.sec.gov/Archives/edgar/data/1/primary.htm"]["read_from"] is None
+
+
+@pytest.mark.parametrize("facts", [[("11", None), ("12", "claude-opus-5-6")], [("12", None), ("11", "claude-opus-5-6")],
+                                   [("11", "claude-opus-5-6"), ("12", None)], [("12", "claude-opus-5-6"), ("11", None)]])
+def test_one_fact_a_model_read_is_said_of_its_filing(it_db, facts):
+    """A table's rows are one filing's facts and share a row in the panel. Most are read by our own reader; the
+    one the model read is named, whichever was read last and whichever comes first."""
+    from app.routers.sources import get_sources_for_entity
+    _seed_provenance(it_db)
+    url = "https://www.sec.gov/Archives/edgar/data/1/proxy.htm"
+    for n, (day, model) in enumerate(facts):
+        it_db.run_command(f"CREATE (:Entity {{id: 'e-{n}', name: 'Holder {n}'}})")
+        _seed_claim(it_db, from_id=f"e-{n}", to_id="e-target", source_id="s1", source_url=url, source_date="2026-03-20",
+                    last_seen=f"2026-07-{day}T09:00:00+00:00", read_from="table", read_by_model=model)
+    by_url = {r["url"]: r for r in get_sources_for_entity("e-target")}
+    assert (by_url[url]["read_from"], by_url[url]["read_by_model"]) == ("table", "claude-opus-5-6")
+    assert by_url["https://www.sec.gov/Archives/edgar/data/1/primary.htm"]["read_by_model"] is None
 
 
 def test_sources_endpoint_returns_provenance(it_db):

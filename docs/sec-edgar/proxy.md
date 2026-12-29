@@ -1,6 +1,6 @@
 # SEC EDGAR: The proxy statement — DEF 14A
 
-Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — voting power, the ownership table's holders, and its footnotes.
+Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — voting power, the ownership table's holders, its footnotes, and the table read a second time by a model.
 
 - [Voting power — the proxy statement (DEF 14A)](#voting-power--the-proxy-statement-def-14a)
   - [What `/write` records](#what-write-records)
@@ -61,6 +61,13 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — voting power,
     - [The check](#the-check)
     - [The record](#the-record)
     - [What the statement answers do](#what-the-statement-answers-do)
+- [The table read a second time, by a model (`second_reader.py`)](#the-table-read-a-second-time-by-a-model-second_readerpy)
+  - [The model points, code reads](#the-model-points-code-reads)
+  - [What is checked](#what-is-checked)
+  - [Two readings made one](#two-readings-made-one)
+  - [What the second reader does not do](#what-the-second-reader-does-not-do)
+  - [Asked by hand, in batches](#asked-by-hand-in-batches)
+  - [Measured on 100 tables](#measured-on-100-tables)
 
 ---
 
@@ -1069,10 +1076,12 @@ The model writes no holder, no percent and no edge.
 #### 4. A token budget
 
 `footnote_model.py`. Every request is paid for, so each passes two limits first. It is
-**one budget for every reader together** — the table reader, `statement-overlaps`,
-`statement-explanations` ([13dg.md](13dg.md)) and any reader added later: `footnote_model.ask` is the only door to the model (no other module
-imports the SDK; a test holds that), and a new reader brings its task, its answer's schema
-and the longest answer it may give through the same door.
+**one budget for every reader together** — the footnotes' reader, `statement-overlaps`,
+`statement-explanations` ([13dg.md](13dg.md)), the [second reader](#asked-by-hand-in-batches)
+of the table and any reader added later. `footnote_model` is the only module that imports the
+SDK (a test holds that), and it has two doors: `ask` for one case, `send` for many at once. A
+new reader brings its task, its answer's schema and the longest answer it may give through one
+of them.
 
 | Limit | Default | Counts |
 |---|---|---|
@@ -1082,7 +1091,8 @@ and the longest answer it may give through the same door.
 - A request is sent only when its **worst case** fits both: the text sent, **counted by the
   API** before it is sent (`messages.count_tokens` — free, no model is asked; plus 2 %,
   because the API calls its count an estimate), and an answer as long as the request allows
-  (16,000 tokens for the two readers here). A limit is never passed, and the pass stops
+  (16,000 tokens for the two readers here; a batch reserves the worst case of all its cases
+  together). A limit is never passed, and the pass stops
   there (exit 1, "stopped: the token limit per …"). Three characters a token, the estimate
   used before, is no bound for a text full of numbers; it is still what `--dry-run` prints,
   which asks nobody.
@@ -1090,7 +1100,7 @@ and the longest answer it may give through the same door.
   by what the API reports — also for an answer thrown away (a refusal, one cut off). The
   SDK's `messages.parse` raised on a cut-off answer before the count could be read, so the
   call is `messages.create` with the schema and the JSON is validated here.
-- The ledger is **one object per request**, its numbers in the key
+- The ledger is **one object per request** (one per answer of a batch), its numbers in the key
   (`….reserved-17020.json`, then `….spent-1000-40.json`): nothing is read, changed and
   written back, so two commands at the same moment cannot lose each other's entry. The
   reservation is written first and the month checked after, so each sees the other's: both
@@ -1307,3 +1317,148 @@ Measured on dev's four cases (2026-11-29, Claude Fable, one answer each):
 Not solved by this: two holders whose counts overlap only in part (Dick's two persons,
 who share the trusts' 12,056,390 shares and each hold a few of their own) — `partial` is
 stored, and the total still adds both.
+
+---
+
+## The table read a second time, by a model (`second_reader.py`)
+
+`proxy_statement.py` reads an ownership table by rules, and every year's layouts need new
+ones. By December 2026 fifteen findings had been about one more way to lay a table out, and
+ten more causes were known (findings item 463).
+
+So a table may be read twice: by our own reader as always, and by a language model that is
+shown its cells. Where the two say the same, nothing changes. Where they differ, the model's
+cells count, and what is written from them says so (`read_by_model`, see *How surely it was
+read* in [data-model.md](../data-model.md#how-surely-it-was-read--read_from)).
+
+A table nobody asked about is read as before. So is every table when there is no key, no
+bucket, or an answer that cannot be read.
+
+### The model points, code reads
+
+`case_of` cuts the tables out of the filing that may state who owns the company, with the
+words in front of each. The choice is wide on purpose: about a table left out here nobody is
+asked. `as_text` numbers every cell:
+
+```
+=== TABLE T75 ===
+WORDS BEFORE: …Security ownership of certain beneficial owners and management
+R0 | C0 Name | C3-5 Shares Beneficially Owned | C6-8 Percent of Class
+R3 | C0 Example Capital, L.P. (1) | C3-5 12,345,678 | C6-8 11.2%
+```
+
+The answer names cells, never a figure: "the holder's name stands in T75R3C0 and reads *Example
+Capital, L.P.*, the percentage is T75R3C6, of one class, its shares are T75R3C3". The figures
+are then taken out of the cells by the code that takes them out of our own reader's
+(`_parse_pct`, `holder_name`, `holder_stake`), so a stake, its class and the votes mean the
+same whoever found them.
+
+The cells as sent are kept with the answer and the figures are taken from them anew at every
+reading. A better check needs no new question, and a change to how our reader cuts a table
+moves no cell number.
+
+### What is checked
+
+`_refused`. A holder of the answer counts only when:
+
+- its name stands word for word in the cell it points at;
+- each percentage is one, stands in the same table, to the right of the name, in the name's
+  row or below it, and above the next holder's name;
+- the shares it goes with stand in the row of the percentage;
+- the security it names is in the text that was sent;
+- the heading above the figure does not say something else: a share of the votes needs one
+  that speaks of votes, a share of a class one that does not, and a heading that names a
+  security names the same one.
+
+A holder that fails stays as our own reader has it, and the command prints why.
+
+One check refuses nothing by itself (`_unfit`). Of one security in one table, shares divided by
+the percentage give the same total on every row, so a percentage far off that total was
+probably taken from another column. But a holder whose shares include convertible ones is off
+by them and right (EchoStar, LENSAR). Such a percentage counts only where our own reader has it
+too.
+
+### Two readings made one
+
+`second_reading`, row by row:
+
+| The two readings | What counts |
+|---|---|
+| say the same: stake, class, votes, names | our own row, without a mark |
+| differ | the model's cells, marked |
+| only the model has the row, with 5 % or more | the model's cells, marked |
+| only ours has the row | our own row |
+| under 5 % | our own row |
+
+**The model adds and corrects, it takes nothing away.** An empty or careless answer therefore
+changes nothing. In the test four rows were no holders of the company, and the model was right
+to leave them out: Kayne DL 2021's beside Kayne Anderson BDC's, Flex's in the table of the
+company it had spun off. They stay in the reading all the same. None of them finds an owner in
+the graph.
+
+A class the model does not name is no contradiction, since it says "nothing names it".
+
+### What the second reader does not do
+
+- **It ends no holding.** The names it saw, the small holders' too, are added to those the
+  table names (`named`), so it can keep `close_absent_from_table` from ending a holding, never
+  make it end one.
+- **It adds no person.** A row becomes an owner by the rules every table row goes through
+  (*Which rows are written*): a person only where the graph has them already.
+- **It does not date the table.** `table_day` does ([The day the table speaks
+  for](#the-day-the-table-speaks-for)). It agreed with the model in 66 of 67 tables and was
+  right in the last.
+- **It is not asked about a registered fund**, whose table is not written either.
+
+### Asked by hand, in batches
+
+Only `manage.py second-reader` asks (`second_reader_ask.py`), never a scrape and never a
+rebuild. It goes over the companies the table pass reads and asks about each newest table
+this model has not answered yet.
+
+- **The answers wait in the shared bucket**, `footnotes/tables/{cik}/{accession}.json`: the
+  cells as sent and every answer with its model, its prompt version and its tokens. They reach
+  the graph with the next table pass: a scrape of the company, `close-absent-from-table`, or a
+  rebuild.
+- **A minimum model**, `MIN_MODEL` (`claude-opus-5-6`), the one the test below was made with.
+  It is also the one asked, unless `--model` names a better one.
+- **Many tables go as one batch** (`footnote_model.send`), at half the price. As many go as fit
+  both token limits by their worst case.
+- **A batch that was paid for is not lost.** Its record lies in the bucket
+  (`footnotes/_batches/`) until its answers are kept. A run that broke off, or stopped waiting
+  after 90 minutes (`--wait`), leaves it to the next one, which fetches it before it asks
+  anything new. The API keeps answers for 29 days: the tables of a batch nobody fetched by then
+  are open again.
+- **A batch is sent once.** The SDK repeats a request whose answer did not come, and there is no
+  key that makes a batch safe to repeat: one that did arrive would be paid for twice. When the
+  connection breaks at that moment, the run stops and says to look in the Console first.
+- **An answer that is none** (a refusal, one cut off) is kept as such, and not asked again
+  without `--again`.
+- `--dry-run` says how many tables would be asked about and the most it could cost, and asks
+  nobody.
+
+What is sent is a public filing's tables, which name people and give some holders' business
+addresses. Anthropic is a processor (record of processing, pamten-legal).
+
+### Measured on 100 tables
+
+2026-12-29, each table read twice by Claude Opus 5.6. Every row on which the two readers
+differed was compared with the filing by hand; where they agreed, both were taken as right, so
+a mistake both make would not show.
+
+| Reader | Holders of 5 % and more as filed, of 432 |
+|---|---|
+| our own | 384, and 403 after two fixes the test led to (findings items 387, 425) |
+| the model | 432, in both runs |
+
+- The checks refused none of the holders the model named in either run.
+- Its cells counted for 32 rows. Twelve stood in registered funds' tables, about which nobody is
+  asked now. The other 20, at 13 companies: eleven names ("Thomas Kaplan Chairman of the
+  Board"), four shares of the votes, four classes and one stake (Figma's founder, 98.1 % of
+  Class B where ours read 65.8 %).
+- Then the answers were spoiled on purpose, one holder at a time. Pointed at the figure of the
+  row below, 350 of 376 changed nothing: refused, and our own reader had the holder. In 19 the
+  row fell back to our own reading, which was not as filed. 7 got through, most of them where a
+  table names the same holder twice.
+- A table took about 3,000 tokens in and 500 out in the median, the largest 15,700 and 9,100.
+  All 714 of dev's tables would take about 2.9 million, more than a month's limit.
