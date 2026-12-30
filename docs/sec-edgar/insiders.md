@@ -104,6 +104,8 @@ What the code does:
 - The OWNS edge carries the filing that states the shares (`holding_url` /
   `holding_date`, `holding_source`), and so does a shared vehicle.
 - A row of 0 — sold out — is a position, and ends it.
+- The end of the shares ends it too, as it ends a 13D/G's: see *When the shares ceased to
+  exist* in [the 13D/G notes](13dg.md#when-the-shares-ceased-to-exist--a-mergers-25-nse-a-takeovers-form-15).
 - The person-centric lookup (`fetch_insider_holding`) passes a grant-only Form 4 the
   same way.
 

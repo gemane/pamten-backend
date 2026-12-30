@@ -573,3 +573,11 @@ class TestTheClassAlone:
     def test_an_end_that_stands_is_not_refused(self):
         ends, refused, _ = self._class_ends([SPRINT_25], {})
         assert [e["date"] for e in ends] == ["2020-04-01"] and refused == []
+
+
+@pytest.mark.parametrize("form, ends", [
+    ("13D", True), ("13G/A", True), ("DEF 14A", True), ("10-K/A", True), ("Form 4", True), ("Form 3", True),
+    ("13F", False), ("EX-21", False), ("10-K XBRL", False), ("RR", False), (None, False)])
+def test_which_holdings_end_with_the_shares_they_are_about(form, ends):
+    from app.scraper.sec_writer import _ends_with_its_class
+    assert _ends_with_its_class(form) is ends

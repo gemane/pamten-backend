@@ -33,16 +33,18 @@ def graph(it_db):
     return it_db
 
 
-def _scrape(holding):
-    from app.scraper import ownership_filings, runner, runner_sec, sec_edgar, sec_filer, sec_insiders, sources
+def _scrape(holding, executives=(), ends=()):
+    from app.scraper import ownership_filings, runner, runner_sec, sec_class_end, sec_client, sec_edgar, sec_filer, sec_insiders, sources
     asked = []
 
     def fake_holding(name, cik, shares_out, person_cik=None):
         asked.append((name, person_cik))
         return holding
-    payload = {"name": "Tesla, Inc.", "cik": "0001318605", "ownership_filings": [], "executives": [],
+    payload = {"name": "Tesla, Inc.", "cik": "0001318605", "ownership_filings": [], "executives": list(executives),
                "holdings": [], "former_names": [], "lei": None}
     with patch.object(sec_edgar, "scrape_company", return_value=payload), \
+         patch.object(sec_client, "_submissions", return_value={}), \
+         patch.object(sec_class_end, "class_ends", return_value=list(ends)), \
          patch.object(sec_filer, "fetch_filer_country", return_value=None), \
          patch.object(sec_filer, "fetch_filer_headquarters", return_value=None), \
          patch.object(sec_filer, "fetch_filer_website", return_value=None), \
@@ -173,22 +175,68 @@ def test_the_rerun_finds_a_filer_re_keyed_after_the_sec_run(it_db):
     assert runner_sec._node_id_now("lei:9DJT3UXIJIZJI4WXO774") == "lei:9DJT3UXIJIZJI4WXO774"  # a live id stays
 
 
-def _ask_alone(found=None):
-    """`run_sec_seat_holders` with EDGAR answering `found[name]` (nothing by default) → the names asked."""
-    from app.scraper import runner, runner_sec, sec_insiders, sec_shares, sources
+def _ask_alone(found=None, ends=()):
+    """`run_sec_seat_holders` with EDGAR answering `found[name]` (nothing by default) → the names asked.
+    ``ends``: the class ends on the company's list, or the error of reading it."""
+    from app.scraper import runner, runner_sec, sec_class_end, sec_client, sec_insiders, sec_shares, sources
     asked = []
 
     def fake_holding(name, cik, shares_out, person_cik=None):
         asked.append(name)
         return (found or {}).get(name)
     with patch.object(sec_shares, "fetch_shares_outstanding_detail", return_value=None), \
+         patch.object(sec_client, "_submissions", return_value={}), \
+         patch.object(sec_class_end, "class_ends", side_effect=ends if isinstance(ends, Exception) else [list(ends)]) as read, \
          patch.object(sec_insiders, "fetch_departures", return_value=[]), \
          patch.object(sec_insiders, "fetch_insider_holding", side_effect=fake_holding), \
          patch.object(sources, "get_source_enabled", return_value=True), \
          patch.object(runner.settings, "SCRAPER_ENABLED", True), \
          patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
         runner_sec.run_sec_seat_holders("tsla", "0001318605", "Tesla, Inc.")
+    assert read.call_count == bool(found)       # the list is read for a holding just written, never without one
     return asked
+
+
+# the shares ceased after the seat holder's last Form 4 (a takeover's 25-NSE)
+TAKEN_OVER = {"date": "2026-01-16", "form": "25-NSE", "class": "Common Stock", "url": "https://www.sec.gov/25"}
+
+
+@pytest.fixture
+def sec(graph):
+    """The graph with the SEC's source under its real id, which the rules about its holdings ask for."""
+    graph.run_command("MATCH (s:Source {id:'sec'}) SET s.id = 'sec-edgar'")
+    return graph
+
+
+def _held(graph):
+    return [(r["until"], r["why"], r["url"]) for r in graph.run_command(
+        "MATCH (p:Person)-[r:OWNS]->(e:Entity {id:'tsla'}) RETURN r.until AS until, r.until_reason AS why, r.until_source_url AS url")]
+
+
+@pytest.mark.parametrize("way", ["the company's own scrape", "the pass alone"])
+def test_a_seat_holders_last_form_4_from_before_the_shares_ceased_is_an_ended_holding(sec, way):
+    """An officer of LinkedIn stood as its holder by a Form 4 of 2015, though its
+    shares ended with Microsoft's takeover in 2016: the class ends were applied
+    before the insiders' holdings were written, and to 13D/G statements alone."""
+    if way == "the pass alone":
+        _ask_alone({"Robyn Denholm": HOLDING}, ends=[TAKEN_OVER])
+    else:
+        _scrape(HOLDING, ends=[TAKEN_OVER])
+    assert _held(sec) == [("2026-01-16", "class_ended", TAKEN_OVER["url"])]
+
+
+def test_an_insider_read_again_after_the_takeover_keeps_the_one_ended_holding(sec):
+    insider = {"name": "Jordan Example", "role": "Director", "person_cik": "0001999999", "shares_owned": 5000.0,
+               "share_class": "Common Stock", "source_url": "https://www.sec.gov/form4", "source_date": "2025-05-08",
+               "document_type": "4", "former": False}
+    for _ in range(2):
+        _scrape(None, executives=[insider], ends=[TAKEN_OVER])
+        assert _held(sec) == [("2026-01-16", "class_ended", TAKEN_OVER["url"])]
+
+
+def test_a_list_nobody_could_read_leaves_what_was_written(sec):
+    _ask_alone({"Robyn Denholm": HOLDING}, ends=RuntimeError("timeout"))
+    assert _held(sec) == [(None, None, None)]
 
 
 def test_seat_holders_are_asked_in_turn(graph):

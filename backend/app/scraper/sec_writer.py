@@ -16,7 +16,7 @@ from typing import NamedTuple
 
 from app.roles import canonical_role, combined_start, end_seats_at_death, is_founder_role
 from app.co_filers import encode as co_filers_text
-from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, record_claim
+from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, filing_family, record_claim
 from app.database import db
 from app.db.anchors import edges_sql, label_or_entity
 from app.db.edge_filters import has_ended, not_ended
@@ -1303,16 +1303,20 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
     return closed
 
 
+#: the statements a holder's shares of one class are read from, by
+#: `claims.filing_family`: a 13D/G, the issuer's ownership table (findings item
+#: 194), an insider's Form 3, 4 or 5. Not a 13F, which is another rulebook's
+_OF_A_CLASS = frozenset({"13dg", "def14a", "insider"})
+
+
 def _ends_with_its_class(filing_type: str | None) -> bool:
-    """A holding a class end closes: a 13D/G statement's, or one read from the
-    issuer's ownership table (findings item 194). Not a 13F's."""
-    from app.scraper.maintenance import restatement_family
-    return restatement_family(filing_type) or is_table_filing(filing_type)
+    """A holding a class end closes (`close_at_class_end`)."""
+    return filing_family(filing_type) in _OF_A_CLASS
 
 
 def close_at_class_end(owned_id: str, ends: list[dict], refused: list[dict] | None = None) -> int:
-    """End the 13D/G holdings of `owned_id` whose shares ceased to exist
-    (findings item 99): every open SEC statement filed before a class end of
+    """End the holdings of `owned_id` whose shares ceased to exist (findings
+    item 99): every open 13D/G statement filed before a class end of
     `sec_class_end.class_ends` closes on that day, `until_reason` CLASS_ENDED,
     `until_source_url` the Form 25 / 15, no stale mark — SoftBank's 83.8 % of
     Sprint on 2020-04-01, LinkedIn's holders on 2016-12-08.
@@ -1330,7 +1334,9 @@ def close_at_class_end(owned_id: str, ends: list[dict], refused: list[dict] | No
     A holding read from the issuer's own ownership table ends the same way
     (findings item 194): the table pass runs first since then and writes the
     holders of a company whose class has just ended, and the shares the table
-    counted ceased with the class as the 13D/G's did.
+    counted ceased with the class as the 13D/G's did. So does what an insider's
+    Form 4 states: three of them stood as holders of LinkedIn, NV Energy and
+    AuthenTec years after the takeover.
 
     ``refused``: the ends of a class whose issuer is held on (`class_ends`).
     One of them ends the holdings that name that very class, no other
@@ -1442,8 +1448,8 @@ def close_held_by_subsidiary(issuer_id: str | None = None) -> list[str]:
 
 
 def close_ended_classes(limit: int | None = None) -> dict:
-    """`close_at_class_end` for every company with an SEC CIK that open
-    13D/G holdings point at — the whole graph, for a rebuild or a server
+    """`close_at_class_end` for every company with an SEC CIK that an open
+    holding of a class points at — the whole graph, for a rebuild or a server
     where holder-side scrapes (BlackRock's, SoftBank's own filings) wrote into
     companies nobody scrapes. One submissions request per company plus one per
     Form 15 / 25 it lists. Returns {companies, read, failed, closed, lines}."""

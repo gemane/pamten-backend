@@ -149,6 +149,52 @@ def test_the_whole_graph_pass_reads_a_company_held_only_through_its_table(it_db)
     assert (res["companies"], res["closed"]) == (1, 1)
 
 
+# ── an insider's holding: three stood open on dev years after the takeover ──
+
+INSIDER = "sec:0001999999"
+
+
+def _form4(it_db, filed, person=INSIDER, form="Form 4", **more):
+    from app.scraper.sec_writer import _upsert_owns_sec
+    it_db.run_command(f"CREATE (:Person {{id: '{person}', full_name: 'Jordan Example', sec_cik: '{person[4:]}'}})")
+    _upsert_owns_sec(owner_id=person, owned_id=SPRINT, source_id=SID, ownership_type="minority", file_date=filed,
+                     stake_percent=None, shares=63234.0, share_class="Common Stock", filing_type=form, filing_dates_the_stake=False,
+                     source_url=f"https://www.sec.gov/{person}/{filed}", owner_label="Person", **more)
+
+
+def _insiders(it_db):
+    return sorted((r["who"], r["until"], r["why"], r["url"]) for r in it_db.run_command(
+        "MATCH (p:Person)-[r:OWNS]->(b:Entity {id: $b}) RETURN p.id AS who, r.until AS until, r.until_reason AS why, "
+        "r.until_source_url AS url", {"b": SPRINT}))
+
+
+def test_what_an_insider_held_ends_with_its_class(it_db):
+    from app.scraper.sec_writer import close_at_class_end
+    _companies(it_db)
+    _form4(it_db, "2018-11-18")
+    _form4(it_db, "2020-04-03", person="sec:0002999999")       # about a day after the end: not of the ended class
+    assert close_at_class_end(SPRINT, [END]) == 1
+    assert _insiders(it_db) == [(INSIDER, "2020-04-01", "class_ended", END["url"]), ("sec:0002999999", None, None, None)]
+
+
+def test_the_whole_graph_pass_reads_a_company_an_insider_alone_holds(it_db):
+    from app.scraper.sec_writer import close_ended_classes
+    _companies(it_db)
+    _form4(it_db, "2018-11-18")
+    with patch("app.scraper.sec_class_end.class_ends", return_value=[END]):
+        res = close_ended_classes()
+    assert (res["companies"], res["closed"]) == (1, 1)
+
+
+def test_the_whole_graph_pass_does_not_ask_for_a_company_a_13f_alone_names(it_db):
+    from app.scraper.sec_writer import close_ended_classes
+    _companies(it_db)
+    _statement(TMUS, "2019-01-01", 4.0, form="13F")
+    with patch("app.scraper.sec_class_end.class_ends", return_value=[END]) as read:
+        assert close_ended_classes()["companies"] == 0
+    read.assert_not_called()
+
+
 # ── a class of its own ends while the issuer is held on (findings item 351) ──
 
 LMC, LINONIA, CORVEX, JANUS, MALONE = "sec:0001560385", "sec:LINONIA", "sec:CORVEX", "sec:JANUS", "sec:MALONE"

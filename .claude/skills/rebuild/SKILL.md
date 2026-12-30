@@ -336,6 +336,9 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   BlackRock's holdings of Tesla and of Franklin Templeton end `reported_by_parent`, on 2026-09-30 and 2026-03-31, however
   often the two were scraped; before, "not in the issuer's table" on the proxy's day when a scrape came before
   BlackRock's subsidiary list. "N closed — reported by the holder's parent" counts these corrections too.
+- **What an insider held of a company taken over** (no number, since the rebuild after 2026-12-29): a Form 4's holding
+  ends with its class as a 13D/G's does. Expected: three more holdings `class_ended`, James Kevin Scott → LinkedIn
+  (2016-12-08), Jonathan S Halkyard → NV Energy (2013-12-20) and Jean Schmitt → AuthenTec (2012-10-04).
 - **A company under its present name** (findings item 371, since the rebuild after 2026-12-29): a company that only
   other companies' statements name is asked for at EDGAR before it is written, and bears the name in force with its
   former ones dated. Expected: 107 companies are called something else than on 2026-12-29 (91 had given that name up, 16

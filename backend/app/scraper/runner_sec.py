@@ -412,15 +412,17 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     # reports are the whole-graph passes' (`close-ended-classes`,
     # `close-absent-from-table`).
     table_lost = 0
+    ends: list[dict] = []
+    of_class: list[dict] = []        # the ends of one class of an issuer that is held on
     if data.get("cik"):
         try:
             from app.scraper.sec_class_end import class_ends
             from app.scraper.sec_client import _submissions
-            from app.scraper.sec_writer import close_at_class_end
             from app.scraper.table_pass import read_table_and_close
             subs = _submissions(data["cik"])
-            of_class: list[dict] = []        # the ends of one class of an issuer that is held on
-            close_at_class_end(target_id, class_ends(data["cik"], subs, of_class), of_class)
+            refused: list[dict] = []
+            ends, of_class = class_ends(data["cik"], subs, refused), refused
+            sec_writer.close_at_class_end(target_id, ends, of_class)
             # ...and writes the 5 % holders its table states that no
             # statement covers (findings item 86). Not when this scrape lost
             # its 13D/G owners to the network (findings item 156): the table
@@ -593,9 +595,11 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
                                # dated and per class; the bare total only for a scrape result that predates it
                                data.get("shares_outstanding_detail") or data.get("shares_outstanding"),
                                source_id, scraped, role_holders)
-    # … and once more: a Form 4 is written after the statements, and it is all
-    # there is of a dead person who had filed no 13D/G of their own
+    # … and once more, since a Form 4 is written after the statements: it is all
+    # there is of a dead person who had filed no 13D/G of their own, and it ends
+    # with its class as they do
     ownership_filings._end_what_passed_to_an_estate(target_id, data.get("ownership_filings") or [])
+    sec_writer.close_at_class_end(target_id, ends, of_class)
 
     log.info(
         "SEC EDGAR runner: finished %r — %d nodes written",
@@ -877,6 +881,21 @@ def seat_rerun_target(result) -> str | None:
     return current if seat_holders_without_holdings(current) - set(result["seats_asked"]) else None
 
 
+def _end_with_their_class(entity_id: str, cik: str, company_name: str) -> None:
+    """End what the seat holders just written hold, where the company's shares
+    have ceased since (`sec_writer.close_at_class_end`): the founder of a company
+    taken over years ago is found by their last Form 4 before the takeover."""
+    from app.scraper.sec_class_end import class_ends
+    from app.scraper.sec_client import _submissions
+    of_class: list[dict] = []
+    try:
+        ends = class_ends(cik, _submissions(cik), of_class)
+    except Exception as exc:  # noqa: BLE001 — what was written stands without it
+        log.warning("SEC EDGAR: class ends of %r not read: %s", company_name, exc)
+        return
+    sec_writer.close_at_class_end(entity_id, ends, of_class)
+
+
 @graph_writer._with_autodedup
 def run_sec_seat_holders(entity_id: str, cik: str, company_name: str) -> dict:
     """The seat-holders pass on its own (`_seat_holders_pass`), for a filer the
@@ -889,6 +908,8 @@ def run_sec_seat_holders(entity_id: str, cik: str, company_name: str) -> dict:
     detail = fetch_shares_outstanding_detail(cik)
     scraped: list[dict] = []
     asked = _seat_holders_pass(entity_id, cik, company_name, asdict(detail) if detail else None, source_id, scraped)
+    if scraped:
+        _end_with_their_class(entity_id, cik, company_name)
     log.info("SEC EDGAR: seat holders of %r looked up once more after the other sources — %d written",
              company_name, len(scraped))
     return {"status": "ok", "company": company_name, "entity_id": entity_id, "total": len(scraped),
