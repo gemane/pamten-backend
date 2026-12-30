@@ -206,12 +206,15 @@ def case_text(record: dict) -> str:
 
 def _says(quote: str | None, text: str, *numbers: int) -> bool:
     """Is the quote verbatim in the text, and does it state each number
-    (written with or without thousands separators)?"""
+    (written with or without thousands separators)? A count may stand there
+    with a part of a share ("1,555,555.57 shares", "338,614.00 shares"), which
+    the cover's count, read as whole shares, leaves out."""
     quote = _squash(quote)
     if len(quote) < 12 or quote not in text:
         return False
     digits = re.sub(r"(?<=\d),(?=\d{3})", "", quote)
-    return all(re.search(rf"(?<![\d.]){n}(?![\d.]*\d)", digits) for n in numbers)
+    part = {n: r"(?:\.\d+)?" if n >= 1000 else "" for n in numbers}      # "9.99" is no count of nine
+    return all(re.search(rf"(?<![\d.]){n}{part[n]}(?![\d.]*\d)", digits) for n in numbers)
 
 
 #: the most numbers of one quote that are tried as the parts of a sum

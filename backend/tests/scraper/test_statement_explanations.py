@@ -193,6 +193,27 @@ class TestTheCheck:
         answer = _answer(stated_total=46_982_093, quote_total=TOTAL.replace("45,088,610", "46,982,093"))
         assert se.check(answer, _record(text=text)) is None
 
+    # Jane Street on Strive, Vivo on Pasithea
+    PARTS = "The reported holding includes 1,555,555.57 shares that can be acquired from warrants."
+    PARTS_TOTAL = "based on 88,453,685 shares outstanding as of September 25, 2026"
+
+    def test_a_count_may_stand_there_with_a_part_of_a_share(self):
+        answer = _answer(held=5_180_671, unissued=1_555_555, stated_total=88_453_685, quote_held=self.PARTS,
+                         quote_unissued=self.PARTS, quote_total=self.PARTS_TOTAL)
+        record = _record(text=f"{self.PARTS} It is {self.PARTS_TOTAL}.", aggregate=6_736_226, percent=7.5)
+        assert se.check(answer, record) == {"kind": "split", "held": 5_180_671, "unissued": 1_555_555, "stated_total": 88_453_685}
+
+    @pytest.mark.parametrize("text, number, there", [
+        ("an aggregate of (i) 338,614.00 shares", 338_614, True),
+        ("an aggregate of 1,555,555.57 shares", 1_555_555, True),
+        ("limited to 9.99% of the class of shares", 9, False),                    # a percentage is no count
+        ("in all 338,614.00.5 shares of the class", 338_614, False),
+        ("an aggregate of 1,338,614.00 shares", 338_614, False),
+        ("an aggregate of 12.338614 of the shares", 338_614, False),
+    ])
+    def test_the_part_of_a_share_ends_the_number(self, text, number, there):
+        assert se._says(text, text, number) is there
+
     def test_a_number_is_not_found_inside_a_longer_one(self):
         text = TEXT.replace("1,893,483", "11,893,483")
         assert se.check(_answer(quote_unissued=NOTES.replace("1,893,483", "11,893,483")), _record(text=text)) is None
