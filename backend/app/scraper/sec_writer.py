@@ -543,6 +543,12 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
     started = combine_since({f: held.get(f) for f in SINCE_FIELDS},
                             {"since": bag["since"], "since_basis": bag["since_basis"],
                              "since_source_url": bag["since_source_url"]})
+    # Why a spell ended, and the record that says so, belong to that end: a
+    # write that opens the spell again, or ends it on another day, takes them
+    # off (findings item 386). State Street's holding of Berkshire stood open
+    # with "no longer in the issuer's table" behind it. The rule that had closed
+    # it sets them again where it still applies.
+    ended = held if bag["until"] and str(held.get("until") or "")[:10] == str(bag["until"])[:10] else {}
     # Refresh last_scraped_at and backfill the specific record URL/date
     # onto edges created before provenance (COALESCE keeps existing
     # values when this scrape didn't yield a URL). The stake and its
@@ -562,6 +568,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         WHERE r.source_id = $sid {active_only}
         SET r.last_scraped_at = $now,
             r.until       = $until,
+            r.until_reason = $uwhy, r.until_source_url = $usaid,
             r.stale       = false, r.stale_since = null,
             r.stale_reason = null, r.stale_source_url = null,
             r.stake_percent    = $stake,
@@ -613,6 +620,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         """,
         oid=owner_id, nid=owned_id, sid=bag["source_id"], now=bag["last_scraped_at"],
         surl=bag["source_url"], sdate=bag["source_date"], until=bag["until"],
+        uwhy=ended.get("until_reason"), usaid=ended.get("until_source_url"),
         stake=bag["stake_percent"], bound=bag["stake_is_upper_bound"], otype=bag["ownership_type"],
         contra=bag["count_contradicts_percent"],
         vote=bag["voting_power_pct"], bloc=bag["bloc_percent"], sclass=bag["share_class"], skind=bag["security_kind"],
@@ -1239,12 +1247,6 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
                 log.info("SEC: %s's 13D/G holding of %s ends %s — reported by its parent since",
                          s_id, x, end)
                 closed += 1
-            # a spell this rule closed that a re-read reopened, and that no
-            # parent statement replaces any longer, carries no stale reason
-            session.run(
-                """MATCH (s:Entity)-[r:OWNS]->(x:Entity {id: $x})
-                   WHERE r.until IS NULL AND r.until_reason = $why
-                   SET r.until_reason = null""", x=x, why=REPORTED_BY_PARENT)
     return closed
 
 

@@ -2137,7 +2137,7 @@ class TestClassEndInTheScrape:
         close.assert_called_once_with("sprint-id", ends, [])
         # the issuer's own scrape also writes its table's holders (findings item 86)
         self.table.assert_called_once_with("sprint-id", "0000101830", {"subs": 1}, write=True, source_id="src",
-                                                  exited=None)
+                                                  exited=None, insiders=[])
 
     def test_the_ends_of_one_class_reach_the_closer_apart(self):
         # findings item 351: the issuer is held on, one of its classes is not

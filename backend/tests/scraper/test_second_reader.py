@@ -300,6 +300,7 @@ class TestTheNamesForTheRuleThatEndsAHolding:
         assert [r["name"] for r in rows] == ["Charles W. Ergen", "State Street Corporation", "BlackRock, Inc.",
                                              "Vanguard Capital Management LLC", "A Director Example"]
         assert all(r["percents"] == [] for r in rows)
+        assert [r["name"] for r in rows if not r.get("of_five")] == ["A Director Example"]
 
     def test_a_name_that_is_not_in_its_cell_saves_nobody(self):
         answer = copy.deepcopy(_answer())

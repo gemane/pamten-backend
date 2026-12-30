@@ -437,10 +437,11 @@ def named(record: dict | None) -> list[dict]:
     """Every holder the model saw in the filing's tables, the small ones too, as
     rows for `table_pass.close_absent_from_table` — without a percentage: they
     can keep a holding from being ended, and are no evidence that the table
-    lists the holders of 5 % (`read_holder_rows`)."""
+    lists the holders of 5 % (`read_holder_rows`). ``of_five``: the model has
+    them among those holders, so the name is none of a director's under 5 %."""
     if not record:
         return []
     case = _Case(record["tables"])
     names = [n for h in record["answer"]["holders"] for n in h["names"] if _plain(n) and _plain(n) in _plain(case.at(h["cell"]))]
-    names += [ps.holder_name(text) for ref in record["answer"]["others"] for text in [case.at(ref)] if text]
-    return [{"name": n, "percents": []} for n in names]
+    others = [ps.holder_name(text) for ref in record["answer"]["others"] for text in [case.at(ref)] if text]
+    return [{"name": n, "percents": [], "of_five": True} for n in names] + [{"name": n, "percents": []} for n in others]

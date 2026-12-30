@@ -162,6 +162,14 @@ a file to point at.
       one of them is in `failed_sections`; the retry or the whole-graph pass applies
       it then.
 
+- [ ] **A rule that asks the graph who somebody is runs too early in the scrape that
+      writes it: hand it what was read. Then scrape an empty database twice, and see that
+      the second run changes nothing.** The ownership-table rule judges no director and takes
+      no evidence from a table of the company's own people alone, both by the seats in the
+      graph; the scrape writes the seats after the table. So Berkshire's first scrape ended
+      State Street's and BlackRock's statements, the next one opened them again, and a
+      company read once kept the wrong end (findings item 386).
+
 - [ ] **A pass that selects its work by "what is still open" must run before the pass
       that closes it.** The ownership-table pass reads only companies with an open
       holding; the class-end pass ran first, closed Personalis's last holding the day its

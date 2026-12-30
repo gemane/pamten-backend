@@ -294,6 +294,26 @@ def _write_group_history(target_id: str, data: dict, source_id: str) -> None:
         log.warning("SEC EDGAR: the older statements of the 13D groups over %r not read: %s", data["name"], exc)
 
 
+def _is_company(exec_rec: dict) -> bool:
+    """A 10% owner that files Form 4 is an ENTITY, not an officer — Berkshire
+    Hathaway Inc files Form 4s about the companies it holds. A CIK an Entity
+    already holds is a company too, whatever the name looks like."""
+    return (mapper.has_entity_suffix(exec_rec.get("name", "").strip())
+            or ownership_filings._vertex_holding_cik(exec_rec.get("person_cik")) == "Entity")
+
+
+def _insiders_read(data: dict) -> list[dict]:
+    """The people whose seats this scrape is about to write, as the ownership
+    table's rule asks for them (`table_pass.close_absent_from_table`):
+    [{"name", "role", "until"}]. The table is applied first — its holders and a
+    Form 4's take turns in that order — so the graph does not know them yet on
+    a company's first scrape (findings item 386)."""
+    return [{"name": rec["name"].strip(), "role": seat["role"], "until": rec.get("until")}
+            for rec in data.get("executives") or []
+            if rec.get("name", "").strip() and not _is_company(rec) and (rec.get("until") or not rec.get("former"))
+            for seat in seats(rec)]
+
+
 def _owners_were_lost(data: dict) -> bool:
     """Did this scrape lose the issuer's 13D/G owners to the network
     (`sec_client.SECTION_OWNERS` among its `failed_sections`, findings item
@@ -414,7 +434,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
                 # the holders whose statements just read report no position
                 # are not written from the table (findings item 159)
                 table = read_table_and_close(target_id, data["cik"], subs, write=True, source_id=source_id,
-                                             exited=data.get("ownership_exits"))
+                                             exited=data.get("ownership_exits"), insiders=_insiders_read(data))
                 if table.get("written"):
                     log.info("SEC EDGAR: %r's ownership table: %s", data["name"], table["written"])
                 # a holder's name search lost to the network: the holder is not
@@ -431,12 +451,10 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             continue
         roles = ", ".join(seat["role"] for seat in seats(exec_rec))
 
-        # A 10% owner that files Form 4 is an ENTITY, not an officer — Berkshire
-        # Hathaway Inc files Form 4s about the companies it holds. Record its
-        # holding as an entity owner; never mint a Person or a director role for
-        # a company. (The role writers below assume a natural person.) A CIK an
-        # Entity already holds is a company too, whatever the name looks like.
-        if mapper.has_entity_suffix(name) or ownership_filings._vertex_holding_cik(exec_rec.get("person_cik")) == "Entity":
+        # A company that files Form 4: record its holding as an entity owner;
+        # never mint a Person or a director role for a company. (The role
+        # writers below assume a natural person.)
+        if _is_company(exec_rec):
             shares = exec_rec.get("shares_owned")
             if shares and shares > 0:
                 ent_id = graph_writer._upsert_entity_by_name(name=name, entity_type="company",

@@ -272,6 +272,9 @@ a file to point at.
       - **An end**: when the source says a holding or role is over, close the edge
         with `until` (+ `until_reason`), never delete it. A deleted edge is missing
         from every past year too. A 0 % amendment is an exit, not a 0 % holding.
+        What says why it ended goes with the end: a write that opens the holding
+        again, or ends it on another day, takes the reason and its document off
+        (findings item 386).
       - **"As of" vs "said on"**: the day the facts were true (13D/G *date of event*
         → `event_date`, a register's snapshot date) is a different fact from the day
         they were published (`source_date`). Store both; never use one as the other.

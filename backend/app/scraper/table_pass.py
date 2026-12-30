@@ -257,11 +257,12 @@ def covers_row(aliases: list[str], table_names: list[str]) -> bool:
     return any(_same_lead(a, n) for a in aliases for n in table_names)
 
 
-def _role_holders(owned_id: str) -> list[str]:
-    """The names of the people holding a role at the issuer."""
+def _role_holders(owned_id: str) -> list[dict]:
+    """The people who hold or held a role at the issuer: [{"name", "role", "until", "source"}]."""
     from app.db.arcadedb import run_query
-    return [r["n"] for r in run_query("MATCH (p:Person)-[:HAS_ROLE]->(e:Entity {id: $id}) RETURN DISTINCT p.full_name AS n",
-                                      {"id": owned_id}) or [] if r.get("n")]
+    return [r for r in run_query("MATCH (p:Person)-[r:HAS_ROLE]->(e:Entity {id: $id}) "
+                                 "RETURN p.full_name AS name, r.role AS role, r.until AS until, r.source_id AS source", {"id": owned_id}) or []
+            if r.get("name")]
 
 
 def _holder_aliases(owner_id: str, owner_label: str | None = "Entity") -> list[str]:
@@ -305,7 +306,24 @@ def statement_persons(source_url: str | None) -> list[str]:
         return []
 
 
-def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> int:
+def _in_office(seat: dict, day: str) -> bool:
+    """Whether a seat at the issuer puts its holder among the directors and
+    officers its table of ``day`` lists. A founder as such is not one of them,
+    nor is somebody who had left: Pierre Omidyar's 5 % of eBay, reported in
+    2019, is no longer in a proxy he has no office in."""
+    from app.roles import is_founder_role, periods_overlap
+    return not is_founder_role(seat.get("role")) and periods_overlap(None, seat.get("until"), day, None)
+
+
+def _own_people_read(rows: list[dict], big: list[str]) -> bool:
+    """Whether the table's part with the company's own people was read: a row
+    under 5 %, or with no figure ("*"), of somebody it does not also list with
+    5 % (``big``). A holder of 5 % the second reader named (``of_five``) is none."""
+    return any(not named_in_table([r["name"]], big) for r in rows
+               if not r.get("of_five") and not any(p >= 5 for p in r.get("percents") or []))
+
+
+def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insiders: list[dict] | None = None) -> int:
     """End the 13D/G holdings of `owned_id` its own ownership table no longer
     names (findings item 99): every open SEC statement that FILED 5 % or more (or no
     percent) and was filed at least TABLE_LEAD_DAYS before the table's filing,
@@ -322,8 +340,25 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     company's own directors and officers only (Berkshire's), is no evidence. A holder is looked for under its own names, its controlling
     parents' and — read only for a holding about to close — every reporting
     person its statement names; a statement that cannot be read is kept, and
-    so is an insider's (a holder named like a person with a role at the
-    issuer: the officers' rows can sit in a table the reader missed).
+    so is an insider's (a holder named like a person in office at the
+    issuer on the table's day, `_in_office`).
+
+    The people of the company are asked for twice, because the officers' rows
+    can sit in a table the reader missed (findings item 386):
+
+    - by their seats: those in the graph, and ``insiders``, [{"name", "role",
+      "until"}], the ones the issuer's own scrape has just read. It writes
+      them after the table, so on a company's first scrape the graph knows
+      nobody, and Berkshire's own table ended State Street's and BlackRock's
+      statements there, which the second scrape opened again;
+    - by the rows (`_own_people_read`): a table read without a single row under
+      5 % says nothing about a PERSON or a family's group, unless the issuer's
+      people are known from their own filings. Duolingo's proxy lists its
+      founders on the page after the funds; only the funds were read, nobody
+      had scraped the company, and a founder with 47.7 % of the Class B ended
+      there. The New York Times' is read the same way, but its board is known,
+      and Carlos Slim Helú, 9.87 % in 2019, is none of it.
+
     Kept too: a statement filed later, one under 5 % as filed or as its
     count stands against the newest share total (the table cannot
     contradict it) — a filing group's percentage likewise —, a 13F, and a
@@ -339,8 +374,9 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     from app.scraper.maintenance import restatement_family
     from app.scraper.proxy_statement import _share_class
     big = [r["name"] for r in rows if any(p >= 5 for p in r.get("percents") or [])]
-    insiders = _role_holders(owned_id)
-    if not big or all(named_in_table([n], insiders) for n in big):
+    seats = [*_role_holders(owned_id), *({**s, "source": "sec-edgar"} for s in insiders or [])]
+    own_people = [s["name"] for s in seats]
+    if not big or all(named_in_table([n], own_people) for n in big):
         # no 5 % holder, or only the issuer's own directors and officers —
         # Berkshire's proxy lists Buffett and its board, not the funds that
         # hold its Class B stock: no list of 5 % holders, no evidence
@@ -348,6 +384,8 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     table_day = str(filing["date"])[:10]
     cutoff = (_date.fromisoformat(table_day) - timedelta(days=TABLE_LEAD_DAYS)).isoformat()
     names = [r["name"] for r in rows]
+    in_office = [s["name"] for s in seats if _in_office(s, table_day)]
+    people_known = _own_people_read(rows, big) or any(s["source"] == "sec-edgar" and _in_office(s, table_day) for s in seats)
     # the classes this table owes no list of holders for, and the holding whose
     # class nobody named among them
     unlisted = {c for r in rows for c in r.get("no_vote") or []}
@@ -359,12 +397,14 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
                      {"id": owned_id}) or []:
         if _share_class(e.get("share_class")) in unlisted:
             continue
+        if not people_known and e.get("olabel") != "Entity":
+            continue
         if sec_writer.is_table_filing(e.get("filing_type")):
             # a holding an earlier table stated (findings item 86): a newer
             # table that no longer names it ends it — no statement to read
             if (str(e.get("source_date") or "")[:10] < table_day
                     and not named_in_table(_holder_aliases(e["owner"], e.get("olabel")), names)
-                    and not named_in_table(_holder_aliases(e["owner"], e.get("olabel")), insiders)):
+                    and not named_in_table(_holder_aliases(e["owner"], e.get("olabel")), in_office)):
                 run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
                         + STALE_CLEAR_SQL, {"d": table_day, "why": sec_writer.NOT_IN_TABLE, "u": filing["url"]})
                 log.info("SEC: %s's table holding of %s ends %s — not in the newer table", e["owner"], owned_id, table_day)
@@ -399,12 +439,12 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
         # a table of their own that the reader can miss — Dick's 2026 proxy
         # read as its four funds, and Edward W. Stack (chairman, 19.69 %)
         # would have closed
-        if named_in_table(aliases, names) or named_in_table(aliases, insiders):
+        if named_in_table(aliases, names) or named_in_table(aliases, in_office):
             continue
         # the group the statement reports — read only for a holding that
         # would close, one request each
         persons = statement_persons(e.get("source_url"))
-        if not persons or named_in_table(persons, names) or named_in_table(persons, insiders):
+        if not persons or named_in_table(persons, names) or named_in_table(persons, in_office):
             continue
         run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
                 + STALE_CLEAR_SQL, {"d": table_day, "why": sec_writer.NOT_IN_TABLE, "u": filing["url"]})
@@ -559,7 +599,7 @@ def write_table_statements(limit: int | None = None) -> dict:
 def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = None,
                          write: bool = False, source_id: str | None = None,
                          statements_for: str | None = None, exited: list[str] | None = None,
-                         read: dict | None = None) -> dict:
+                         read: dict | None = None, insiders: list[dict] | None = None) -> dict:
     """The issuer's newest ownership table (DEF 14A / 10-K/A within
     `proxy_statement.TABLE_MAX_AGE_DAYS`) read and applied: {"filing", "rows",
     "closed", "written", "statements"}; no table filing → {"filing": None,
@@ -589,7 +629,10 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     read and wrote those statements before the identity steps (findings item
     249) — {"table", "exited"}. Where it is of this very table the statements
     are not read a second time; the parent rule and everything after it run
-    as they did."""
+    as they did.
+
+    ``insiders``: the people the issuer's own scrape has just read, whose seats
+    it writes after the table (`close_absent_from_table`, findings item 386)."""
     from app.scraper import sec_client, second_reader
     from app.scraper.proxy_statement import latest_table, read_holder_rows, read_holder_table
     subs = submissions if submissions is not None else sec_client._submissions(cik)
@@ -638,7 +681,7 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
             written["voting"] = write_table_voting_power(owned_id, filing, table, holders, source_id)
     return {"filing": filing, "rows": len(rows), "written": written, "statements": since, "older": older,
             "by_parent": by_parent,
-            "closed": close_absent_from_table(owned_id, filing, rows + second_reader.named(second))}
+            "closed": close_absent_from_table(owned_id, filing, rows + second_reader.named(second), insiders)}
 
 
 def _keep_footnotes(filing: dict, html: str) -> None:

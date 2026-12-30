@@ -285,6 +285,12 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   2026-12-29 graph: BlackRock, Inc. has 93 holdings more (DEF 14A, Ingles Markets' 10-K/A), Bancorp 18.7 % (the old
   statement said 14.6), Annaly 7.8 (11.4), eBay 9.86 (8.5); of the old filer's 102 open 13D/G holdings seven stay (News
   Corp, Berkshire, Republic Airways, Barclays, Sony, Baidu, América Móvil: no row names the parent, or there is no table).
+- **Whom an ownership table may end** (findings item 386, since the rebuild after 2026-12-29): a company's first scrape
+  hands the table's rule the directors and officers it has just read, and a person's or a group's holding is judged
+  only by a table that shows the company's own people, or where these are known from filings of their own. Expected:
+  Severin Hacker → Duolingo (7.6 %) is open, Pierre Omidyar → eBay ends 2026-04-30 `not_in_issuer_table`, Carlos Slim
+  Helú → New York Times stays ended; State Street's 5.5 % and BlackRock Finance's 8.0 % of Berkshire stay open and
+  carry no `until_reason` any more. No open holding of the snapshot has one.
 - **The table's voting power** (findings item 176, since 2026-12-02): step 7's table pass keeps the voting power
   an issuer's table states for a holder with a 13D/G of its own — per issuer "N holder(s) of a 13D/G carry the
   voting power its DEF 14A … states", and in the summary "N holder(s) with a 13D/G of their own carry the voting
