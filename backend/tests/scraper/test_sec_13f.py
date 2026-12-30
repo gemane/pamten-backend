@@ -337,6 +337,19 @@ class TestFetch13FHolders:
         assert h["filer_name"] == "Gigafund Management Company, LLC"
         assert h["source_url"].endswith(f"{GIGA_ACC}-index.htm")
 
+    @pytest.mark.parametrize("block, signed", [
+        ("<signatureBlock><name>Jane M. Doe</name><title>Trustee</title><signature>Jane M. Doe</signature></signatureBlock>", "Jane M. Doe"),
+        ("<signatureBlock><title>Trustee</title></signatureBlock>", None), ("", None)])
+    def test_the_name_under_the_filing_comes_with_the_holder(self, block, signed):
+        # findings item 368: how a manager who is a person writes their name
+        docs = _giga_docs()
+        docs[f"{GIGA_DIR}/primary_doc.xml"] = docs[f"{GIGA_DIR}/primary_doc.xml"].replace("</formData>", f"{block}</formData>")
+        g, t = _serve_13f([_fts_hit(GIGA_ACC, "1713833", "Gigafund Management Company, LLC", "2026-08-12")], docs)
+        with g, t:
+            out = fetch_13f_holders("SpaceX", known_names=["Space Exploration Technologies Corp."])
+        [holder] = out["holders"]
+        assert (holder["filer_name"], holder["signed"]) == ("Gigafund Management Company, LLC", signed)
+
     def test_a_failed_later_page_keeps_the_holders_already_read(self):
         # EFTS 500s deterministically on deep pagination for some queries
         # (SpaceX from=30). The tail must not sink the run: page one's holders

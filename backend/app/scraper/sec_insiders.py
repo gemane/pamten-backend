@@ -100,16 +100,8 @@ def _owner_name_and_basis(record: str, root) -> tuple[str, str]:
     With the name, how it was got (`sec_13dg_text.NAME_*`): the person's
     writer keeps the best-grounded name of all the forms it sees, whichever
     was read first (findings item 238)."""
-    written = [n for sig in root.findall(".//ownerSignature")
-               for n in sec_13dg_text.signed_names(sig.findtext("signatureName"))]
-    spelled = sec_13dg_text.spelled_by_document(record, written)
-    if spelled:
-        return spelled, sec_13dg_text.spelling_basis(record, written, spelled)
-    # the signature shortens or misspells a word: its order, the record's words (item 234)
-    ordered = sec_13dg_text.ordered_by_document(record, written)
-    if ordered:
-        return ordered, sec_13dg_text.NAME_ORDER
-    return sec_lookup.person_record_name(record), sec_13dg_text.NAME_RECORD
+    return sec_13dg_text.name_from_record(record, [
+        n for sig in root.findall(".//ownerSignature") for n in sec_13dg_text.signed_names(sig.findtext("signatureName"))])
 
 
 def _officer_roles(title: str, remarks: str = "") -> list[str]:

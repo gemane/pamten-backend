@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from app import entity_resolution, industry
 from app.database import db
 from app.scraper import graph_writer, group_members, mapper, sec_13dg_text, sec_writer
+from app.scraper.names import without_titles
 
 log = logging.getLogger(__name__)
 
@@ -129,6 +130,31 @@ def _person_by_record(name: str, cik: str | None) -> bool:
     with db.get_session() as session:
         rows = list(session.run("MATCH (p:Person {sec_cik: $cik}) RETURN p.full_name AS n LIMIT 1", cik=cik))
     return bool(rows) and sec_13dg_text._same_person(typed, sec_13dg_text._person_words(rows[0]["n"]))
+
+
+def write_manager(name: str, cik: str | None, source_id: str, *, signed: str | None = None,
+                  company_id: str | None = None, **of_a_company) -> tuple[str | None, str]:
+    """Who files a Form 13F, or stands on its cover as another manager, as what
+    EDGAR's record shows: → (the node's id, its label).
+
+    Mostly a company. But a trustee who decides over clients' money files in
+    their own name: six of the 304 such holders of Berkshire on dev, each written
+    as a company named surname first (findings item 368). Asked are the names
+    without a legal form alone, and those of somebody called Bank or Trust.
+    ``signed``: the name under the filing, which may spell the person's as it is
+    spoken; ``company_id``: the company held; ``of_a_company``: what the caller
+    knows besides, for the company's writer."""
+    from app.scraper.sec_filer import fetch_filer_name, is_a_human_being
+    if (mapper.has_entity_suffix(name) and not mapper.form_is_a_surname(name)) or not is_a_human_being(cik, name):
+        return graph_writer._upsert_entity_by_name(name=name, entity_type="company", cik=cik, source_id=source_id,
+                                                   **of_a_company), "Entity"
+    record = without_titles(fetch_filer_name(cik) or name)
+    written = [n for n in (without_titles(name), *sec_13dg_text.signed_names(signed))
+               # the record's own words tell nothing of their order
+               if sec_13dg_text._person_words(n) != sec_13dg_text._person_words(record)]
+    full_name, basis = sec_13dg_text.name_from_record(record, written)
+    return graph_writer._upsert_person_by_name(full_name, source_id=source_id, sec_cik=cik, name_basis=basis,
+                                               company_id=company_id), "Person"
 
 
 def _full(words: list[str]) -> list[str]:

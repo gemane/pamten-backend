@@ -183,7 +183,11 @@ def test_titles_and_degrees_are_no_part_of_a_persons_name(typed, name):
     ("Ana Bauer, not individually but solely as Trustee", "Ana Bauer"), ("Ana Bauer solely as co-trustee", "Ana Bauer"),
     ("Ana Bauer, acting in her individual capacity", "Ana Bauer"), ("Ana Bauer as the sole executor of an estate", "Ana Bauer"),
     ("Dr. Ana Bauer, Jr., M.D., as trustee", "Ana Bauer, Jr."),
+    # EDGAR's records have no comma (findings item 368)
+    ("DOE JANE M TRUSTEE", "DOE JANE M"), ("Doe Jane Co-Trustee", "Doe Jane"), ("DOE JANE TRUSTEES", "DOE JANE"),
+    ("DOE JANE M AS TRUSTEE", "DOE JANE M"),
     # a name is all there is, or holds such a word itself
+    ("Doe Trustee", "Doe Trustee"), ("TRUSTEE", "TRUSTEE"), ("Trustee Jane M", "Trustee Jane M"),
     ("Sole Andrew L.", "Sole Andrew L."), ("Khalid As Sudairi", "Khalid As Sudairi"), ("Manager John", "Manager John"),
     ("(as trustee)", "(as trustee)"), ("Ana Bauer, Jr.", "Ana Bauer, Jr."),
 ])

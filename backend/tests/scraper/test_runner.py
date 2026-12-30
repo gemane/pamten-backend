@@ -25,6 +25,7 @@ from app.scraper.sec_writer import _upsert_role_sec
 from app.scraper.runner_oc import run_scrape_open_corporates
 from app.scraper.runner_sec import run_scrape_sec_edgar
 from app.config import settings
+from tests.scraper import filer_records
 
 
 # ── Provenance URL helpers (pure) ──────────────────────────────────────────────
@@ -2258,6 +2259,37 @@ class TestOneCikOneVertexType:
         assert self._told("Berkshire Hathaway Inc", "Schanzer Bruce J") is False and self.asked == []
         assert self._told("Bruce Schanzer", "Schanzer Bruce J", stated=True) is True and self.asked == []
         assert self._told("Bruce Schanzer", "Schanzer Bruce J", cik=None) is False and self.asked == []
+
+    @pytest.mark.parametrize("name, signed, record, shown", [
+        # findings item 368: a trustee who files a Form 13F in their own name
+        ("DOE JANE M", "Jane M. Doe", filer_records.person("DOE JANE M"), ("Jane M. Doe", "document")),
+        ("DOE JANE M", "Richard Roe", filer_records.person("DOE JANE M"), ("Jane M Doe", "record")),           # an employee signs
+        ("DOE JANE M", None, filer_records.person("DOE JANE M"), ("Jane M Doe", "record")),
+        ("DOE JANE M TRUSTEE", None, filer_records.person("DOE JANE M TRUSTEE"), ("Jane M Doe", "record")),
+        ("Jane M. Doe", "Richard Roe", filer_records.person("DOE JANE M"), ("Jane M. Doe", "document")),       # the cover spells it
+        ("BANK JANE M", None, filer_records.person("BANK JANE M"), ("Jane M Bank", "record")),
+    ])
+    def test_a_manager_who_is_a_person_is_written_as_one(self, name, signed, record, shown):
+        from app.scraper.ownership_filings import write_manager
+        with patch("app.scraper.sec_client._submissions", return_value=record), \
+             patch("app.scraper.graph_writer._upsert_entity_by_name") as entity, \
+             patch("app.scraper.graph_writer._upsert_person_by_name", return_value="p") as human:
+            assert write_manager(name, "9990001", "sec", signed=signed, company_id="brk", country="US") == ("p", "Person")
+        entity.assert_not_called()
+        human.assert_called_once_with(shown[0], source_id="sec", sec_cik="9990001", name_basis=shown[1], company_id="brk")
+
+    @pytest.mark.parametrize("name, record, asked", [
+        ("Eversource Energy", filer_records.company("EVERSOURCE ENERGY"), True), ("BANK OF EXAMPLE", filer_records.company("BANK OF EXAMPLE"), True),
+        ("Example Family Trust", filer_records.person("DOE JANE M"), False), ("Gigafund Management Company, LLC", None, False)])
+    def test_any_other_manager_is_a_company(self, name, record, asked):
+        from app.scraper.ownership_filings import write_manager
+        with patch("app.scraper.sec_client._submissions", return_value=record) as fetched, \
+             patch("app.scraper.graph_writer._upsert_entity_by_name", return_value="e") as entity, \
+             patch("app.scraper.graph_writer._upsert_person_by_name") as human:
+            assert write_manager(name, "9990001", "sec", signed="Jane Doe", company_id="brk", country="US") == ("e", "Entity")
+        human.assert_not_called()
+        entity.assert_called_once_with(name=name, entity_type="company", cik="9990001", source_id="sec", country="US")
+        assert fetched.called is asked
 
     def test_the_vertex_lookup(self):
         from app.scraper.ownership_filings import _vertex_holding_cik

@@ -1564,6 +1564,23 @@ def spelling_basis(record: str, written: list[str], name: str) -> str:
     return NAME_DOCUMENT if own and sec_lookup.person_display_name(own) == name else NAME_RECORD
 
 
+def name_from_record(record: str, written: list[str]) -> tuple[str, str]:
+    """A person EDGAR's record names, as the graph shows them, and how the name
+    was got (`NAME_*`): as a document of their own spells it (``written``: whom
+    its signature names), else the record's words in that document's order, else
+    turned from surname first. One rule for the forms people file about
+    themselves (`sec_insiders`) and about what they manage (Form 13F,
+    `ownership_filings.write_manager`)."""
+    spelled = spelled_by_document(record, written)
+    if spelled:
+        return spelled, spelling_basis(record, written, spelled)
+    # the signature shortens or misspells a word: its order, the record's words (item 234)
+    ordered = ordered_by_document(record, written)
+    if ordered:
+        return ordered, NAME_ORDER
+    return sec_lookup.person_record_name(record), NAME_RECORD
+
+
 def ordered_by_document(record: str, written: list[str]) -> str | None:
     """The record's own words in the order a document writes them, where the
     document names this person but not word for word — it shortens a word to

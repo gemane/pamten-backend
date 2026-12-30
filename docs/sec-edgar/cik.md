@@ -362,7 +362,9 @@ The record is asked for only where the name does not settle it:
 - a reporting owner of a Form 3/4 whose surname reads as a legal form
   ([Insiders](insiders.md#a-persons-only--a-company-is-kept-as-filed));
 - a filer or co-filer of a 13D/G who states an entity's code under a name of a person's shape, or "IN"
-  under a name with a legal form ([13D/G](13dg.md)).
+  under a name with a legal form ([13D/G](13dg.md));
+- a manager who files a Form 13F under a name without a legal form, or with one that can be a
+  surname ([Form 13F](13f.md)).
 
 "Paul de Sa" as a proxy or a signature page writes it has no number to ask about.
 `mapper.has_entity_suffix` therefore does not take "Sa" after "de" for a legal form: the three such

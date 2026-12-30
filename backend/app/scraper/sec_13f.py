@@ -495,22 +495,26 @@ def _issuer_code(cusip: str | None) -> str | None:
 def _13f_table(filing: dict) -> dict | None:
     """One filing as {rows: its information table's (`_13f_rows`), packed — a big
     manager's has ten thousand, and a run keeps some hundreds of tables until it
-    knows every identifier —, period, manager}; None when the table was not there."""
+    knows every identifier —, period, manager, signed: the name under it}; None
+    when the table was not there."""
     info, primary = _13f_documents(filing["filer_cik"], filing["accession"])
     if not info:
         return None
-    period = manager = None
+    period = manager = signed = None
     if primary:
         try:
             proot = ET.fromstring(primary)
             period = sec_client._iso_date(sec_13dg_xml._xml_child(proot, "periodOfReport"))
             manager = sec_13dg_xml._xml_child(proot, "name")
+            block = proot.find(".//{*}signatureBlock")
+            signed = sec_13dg_xml._xml_child(block, "name") if block is not None else None
         except ET.ParseError:
             pass
     if not manager:
         # "Gigafund Management Company, LLC  (CIK 0001713833)" → the name
         manager = re.sub(r"\s*\(CIK[^)]*\)\s*$", "", filing["display_name"]).strip()
-    return {"rows": zlib.compress(json.dumps(_13f_rows(info)).encode()), "period": period, "manager": manager}
+    return {"rows": zlib.compress(json.dumps(_13f_rows(info)).encode()), "period": period,
+            "manager": manager, "signed": signed}
 
 
 def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str], cusips: list[str]) -> dict:
@@ -558,6 +562,7 @@ def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str
             holders.append({
                 "filer_cik":   f["filer_cik"],
                 "filer_name":  read["manager"],
+                "signed":      read["signed"],
                 "shares":      agg["shares"],
                 "value_usd":   agg["value"] or None,
                 "share_class": share_class or None,

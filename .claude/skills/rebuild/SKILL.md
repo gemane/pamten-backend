@@ -227,6 +227,11 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   (0001903923, 9.5 % of Dave Inc.'s Class A). "JOHN FICHTHORN" (0001411509) is written "John Fichthorn". The section
   "one id on a company and a person" stays empty. Another company gone beside a new person of the same id: read its
   record at EDGAR and name it in the verify.
+- **13F managers who are people** (findings item 368, since the rebuild after 2026-12-29): the six trustees among
+  Berkshire's 13F holders are persons under the same `sec:` ids, no longer companies — Michael J Puzo (0001053914),
+  Kurt F Somerville (0001215208), Laurie J Hall (0001388382), Mark B Elefante (0001661535), Dennis R Delaney
+  (0001661536), Yejiel Titiun (0002118914). Phase E's total does not move by it, and a percentage neither. One missing
+  with its holding is the sample's churn; one that is a company again is a finding.
 - **The persons are joined by one rule** (findings item 276, since the first rebuild with `app/same_person.py`): a
   writer knows a person by number or as its own source's entry at the same company, and the duplicate check joins the
   rest. Expected: about 31 more person merges in the log than before (SEC and Wikidata entries of letter for letter the

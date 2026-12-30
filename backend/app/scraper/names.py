@@ -223,6 +223,11 @@ _CAPACITY = _re.compile(
     rf"|\s*[,(]\s*(?:(?:acting\s+)?as|{_PART}))\b.*$", _re.I | _re.S)
 
 
+#: EDGAR's records have no comma: "DOE JANE M TRUSTEE", as 26 people's end (findings
+#: item 368). Two words have to be left
+_TRUSTEE_AT_THE_END = _re.compile(r"(?<=\S)\s+(?:co-?\s?)?trustees?\s*$", _re.I)
+
+
 def without_titles(name: str | None) -> str:
     """A human being's name without the title before it, the degrees behind
     it and the capacity they sign in: "Dr. Maha Katabi", "Athena Countouriotis,
@@ -232,6 +237,8 @@ def without_titles(name: str | None) -> str:
     as Trustee of the Ray Dolby 2002 Trust A dated April 19, 2002" is a trust
     that is named by its trustee, with a number of its own at EDGAR."""
     plain = _CAPACITY.sub("", (name or "").strip())
+    bare = _TRUSTEE_AT_THE_END.sub("", plain)
+    plain = bare if " " in bare else plain
     return _DEGREE.sub("", _CIVIL_TITLE.sub("", plain)).strip()
 
 

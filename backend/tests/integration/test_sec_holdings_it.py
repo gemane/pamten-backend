@@ -13,6 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from app.scraper import ownership_filings, runner, runner_sec, runner_sec_filings
+from tests.scraper import filer_records
 
 pytestmark = pytest.mark.integration
 
@@ -162,6 +163,26 @@ def test_affiliates_are_linked_with_a_named_relation(it_db):
         "SELECT name FROM (SELECT expand(out('RELATED_TO')) FROM Entity WHERE sec_cik='0000102909')")
     assert {r["name"] for r in rows} == {"VANGUARD CAPITAL MANAGEMENT LLC",
                                          "VANGUARD FIDUCIARY TRUST CO"}
+
+
+def test_a_filer_and_a_co_manager_who_are_people(it_db):
+    # findings item 368: the same command for a trustee who files in their own name, beside a colleague
+    records = {"9990001": filer_records.person("DOE JANE M"), "9990002": filer_records.person("ROE RICHARD")}
+    with patch("app.scraper.sec_client._submissions", side_effect=lambda cik: records.get(cik.lstrip("0"), {})), \
+         patch("app.scraper.sec_holdings.fetch_filer_holdings", return_value=HOLDINGS[:1]), \
+         patch("app.scraper.sec_13f.fetch_affiliated_managers", return_value=[
+             {"cik": "0009990002", "name": "ROE RICHARD", "source_url": "https://sec.gov/13f"},
+             {"cik": "0000933478", "name": "VANGUARD FIDUCIARY TRUST CO", "source_url": "https://sec.gov/13f"}]), \
+         patch.object(ownership_filings, "_record_sec_industry") as industry, \
+         patch.object(runner.settings, "SCRAPER_ENABLED", True), \
+         patch.object(runner.settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
+        result = runner_sec_filings.run_sec_holdings("0009990001")
+    assert (result["total"], result["affiliates"]) == (1, 2)
+    held = it_db.run_command("MATCH (p:Person)-[r:OWNS]->(e:Entity) RETURN p.id AS id, p.full_name AS n, e.name AS e, r.stake_percent AS pct")
+    assert [(r["id"], r["n"], r["e"], r["pct"]) for r in held] == [("sec:0009990001", "Jane M Doe", "Hologic Inc", 7.49)]
+    beside = it_db.run_command("MATCH (:Person {id:'sec:0009990001'})-[r:RELATED_TO]->(b) RETURN labels(b)[0] AS kind, b.id AS id")
+    assert sorted((r["kind"], r["id"]) for r in beside) == [("Entity", "sec:0000933478"), ("Person", "sec:0009990002")]
+    assert [c.args[0] for c in industry.call_args_list] == ["sec:0000859737"]            # the company held, nobody else
 
 
 def test_the_relation_is_labelled_and_sourced(it_db):

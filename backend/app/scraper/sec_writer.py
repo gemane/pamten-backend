@@ -962,7 +962,7 @@ def _dissolution_closed(session, owner_label: str, owner_id: str, owned_id: str,
 FINAL_REPORT = "final_report"
 
 
-def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: dict):
+def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: dict, owner_label: str = "Entity"):
     """Write one holding read on the FILER's side (`sec_holdings.fetch_filer_holdings`).
 
     The one place those rows are written from. Two runners wrote them, each with
@@ -973,7 +973,7 @@ def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: 
     or none, so a holder scraped after its issuer took them off the edge again
     (findings item 261)."""
     return _upsert_owns_sec(
-        owner_id=owner_id, owned_id=owned_id, source_id=source_id,
+        owner_id=owner_id, owned_id=owned_id, source_id=source_id, owner_label=owner_label,
         read_from=holding.get("read_from"),  # XML `field` or old cover `form` (item 44)
         ownership_type=holding.get("ownership_type", "unknown"),   # the row's own (item 191)
         file_date=holding.get("file_date"),
