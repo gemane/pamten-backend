@@ -96,6 +96,17 @@ a file to point at.
       list. After a rebuild, group the lost requests by HTTP status before reading them as
       network loss: hundreds of 400s on one endpoint are the source changing, not the line.
 
+- [ ] **A statement the source has struck out can still be the one you need: read what is
+      struck out before you leave it out.** Wikidata's short form (`wdt:`) passes over
+      deprecated statements, which is right for a wrong birth date. But an ISO code stands in
+      force on ONE item: "NL" on the Kingdom of the Netherlands, struck out on the Netherlands,
+      which every Dutch town and company states, and "DK" is struck out on the Kingdom of
+      Denmark, whose citizens Carlsberg's directors are. Seven Danes had no nationality, eight
+      birthplaces no country, and nothing said so (findings item 476). For a value that only
+      translates another (a code, a unit, a name of a type) ask for the statement whatever its
+      rank, list the struck-out ones once and decide on each: six codes, of which "CS" stays out,
+      because it stood for two countries.
+
 - [ ] **Trust measured behaviour over documented behaviour.** EDGAR's full-text search
       documents 10 results per page and returns ~100, relevance-ordered where date order
       is needed; GLEIF's thumbnail sizes 400 anything off-bucket. Probe the real API once

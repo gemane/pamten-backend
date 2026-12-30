@@ -551,6 +551,7 @@ class TestItemEvidence:
         assert get.call_args.args[0] == wikidata.SPARQL_URL
         query = get.call_args.kwargs["params"]["query"]
         assert query.count("wd:Q1359568") == 4 and query.count("FILTER(?rank != wikibase:DeprecatedRank)") == 2
+        assert f"ps:P17 ?place ; wikibase:rank ?rank . FILTER(?rank != wikibase:DeprecatedRank) {wikidata.country_code('?place', '?country')} }}" in query
         # the query service takes no branch that is nothing but such a pair (HTTP 500)
         assert "rdfs:label|skos:altLabel" not in query
 
@@ -558,6 +559,38 @@ class TestItemEvidence:
         from app.scraper import wikidata
         with patch("httpx.get", return_value=self._answer()), patch("time.sleep"):
             assert wikidata.item_evidence("Q1") == {"countries": set(), "isins": set(), "names": set()}
+
+
+class TestCountryCode:
+    """The code of a country's item, whatever the rank of its statement: "NL" is struck out on the
+    Netherlands and "DK" on the Kingdom of Denmark (findings item 476)."""
+
+    def test_a_code_that_is_struck_out_is_read(self):
+        from app.scraper import wikidata
+        # "CS" stood for Czechoslovakia and for Serbia and Montenegro
+        assert wikidata.country_code("?nat", "?natCode") == '?nat p:P297/ps:P297 ?natCode . FILTER(?natCode != "CS")'
+
+    def test_a_chief_executives_nationality(self):
+        from app.scraper import wikidata
+        answer = MagicMock(status_code=200)
+        answer.json.return_value = {"results": {"bindings": []}}
+        with patch("httpx.get", return_value=answer) as get, patch("time.sleep"):
+            fetch_company_data("Q1")
+        asks = f"?ceo wdt:P27 ?ceoNationality . {wikidata.country_code('?ceoNationality', '?ceoNationalityCode')} }}"
+        assert sum(asks in c.kwargs["params"]["query"] for c in get.call_args_list) == 1
+
+    def test_every_question_reads_it_so(self):
+        import re
+        from pathlib import Path
+
+        import app
+        asked = {}
+        for path in sorted(Path(app.__file__).parent.rglob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            assert "wdt:P297" not in source, f"{path.name}: a code that is struck out is not found this way"
+            if n := len(re.findall(r"\{country_code\(", source)):
+                asked[path.name] = n
+        assert asked == {"wikidata.py": 4, "wikidata_suggestions.py": 1}
 
 
 # ── _fetch_person_details ─────────────────────────────────────────────────────
@@ -667,7 +700,10 @@ class TestFetchPersonDetails:
         query = mock_get.call_args.kwargs["params"]["query"]
         assert "wdt:P19" in query and "birthPlace" in query
         assert "wdt:P17" in query and "birthCountries" in query     # the place's country
-        assert "FILTER NOT EXISTS" in query                        # …not for a place that is one
+        from app.scraper.wikidata import country_code
+        assert f"?bpc wdt:P17 ?bpcc . {country_code('?bpcc', '?bpCountry')}" in query
+        assert f"?person wdt:P27 ?nat . {country_code('?nat', '?natCode')}" in query
+        assert "FILTER NOT EXISTS { ?bpc p:P297 ?own }" in query   # …not for a place that is one, the Netherlands too
         assert "wdt:P31" in query and "instances" in query
         assert "wdt:P18" in query and "?image" in query     # the portrait
         assert "schema:about" in query and "https://en.wikipedia.org/" in query   # the article

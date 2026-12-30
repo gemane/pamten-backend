@@ -177,13 +177,13 @@ def fetch_country_codes(country_qids: set[str]) -> dict[str, str]:
     megabyte each, and cut the answer: of 42 countries nine did not come,
     Mexico, India and South Korea among them, and a company there was never
     suggested as sure."""
-    from app.scraper.wikidata import SPARQL_URL, _wd_get
+    from app.scraper.wikidata import SPARQL_URL, _wd_get, country_code
     codes: dict[str, str] = {}
     qids = sorted(country_qids)
     for i in range(0, len(qids), _SPARQL_BATCH):
         places = " ".join(f"wd:{q}" for q in qids[i:i + _SPARQL_BATCH])
         body = _wd_get(SPARQL_URL, {"format": "json", "query": (
-            f"SELECT ?place ?code WHERE {{ VALUES ?place {{ {places} }} ?place wdt:P297 ?code }}")}, timeout=120).json()
+            f"SELECT ?place ?code WHERE {{ VALUES ?place {{ {places} }} {country_code('?place', '?code')} }}")}, timeout=120).json()
         for b in (body.get("results") or {}).get("bindings") or []:
             codes[b["place"]["value"].rsplit("/", 1)[-1]] = b["code"]["value"].upper()
     return codes

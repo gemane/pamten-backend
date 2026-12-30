@@ -261,6 +261,17 @@ def country_item(iso2: str) -> str | None:
     return hits[0]["title"] if hits else None
 
 
+def country_code(place: str, code: str) -> str:
+    """The pattern that gives the ISO-2 code (P297) of a country's item, whatever
+    the rank of the statement. A code stands on one item: "NL" is in force on the
+    Kingdom of the Netherlands and struck out on the Netherlands, the country
+    every Dutch company and town states; "DK" is struck out on the Kingdom of
+    Denmark, whose citizens Carlsberg's directors are: they had no nationality
+    (findings item 476). Of the six codes struck out only "CS" is not read: it
+    stands on Czechoslovakia and on Serbia and Montenegro."""
+    return f'{place} p:P297/ps:P297 {code} . FILTER({code} != "CS")'
+
+
 def item_evidence(qid: str) -> dict:
     """What an item states that tells whose it is: its countries (P17, as
     ISO-2 codes), its securities (P946) and its English names, as ``{"countries",
@@ -272,7 +283,7 @@ def item_evidence(qid: str) -> dict:
     # branch is an error of the query service (HTTP 500)
     r = _wd_get(SPARQL_URL, {"format": "json", "query": (
         f"SELECT ?country ?isin ?name WHERE {{ "
-        f"{{ wd:{qid} p:P17 ?st . ?st ps:P17 ?place ; {stated} ?place wdt:P297 ?country }} UNION "
+        f"{{ wd:{qid} p:P17 ?st . ?st ps:P17 ?place ; {stated} {country_code('?place', '?country')} }} UNION "
         f"{{ wd:{qid} p:P946 ?st . ?st ps:P946 ?isin ; {stated} }} UNION "
         f"{{ wd:{qid} rdfs:label ?name . FILTER(LANG(?name) = 'en') }} UNION "
         f"{{ wd:{qid} skos:altLabel ?name . FILTER(LANG(?name) = 'en') }} }}")}, timeout=30)
@@ -496,7 +507,7 @@ def _sparql(qid: str) -> list:
                OPTIONAL {{ ?ceoStmt pqv:P580/wikibase:timePrecision ?ceoStartP }}
         OPTIONAL {{ ?ceoStmt pq:P582 ?ceoEnd }}
                OPTIONAL {{ ?ceoStmt pqv:P582/wikibase:timePrecision ?ceoEndP }}
-        OPTIONAL {{ ?ceo wdt:P27 ?ceoNationality . ?ceoNationality wdt:P297 ?ceoNationalityCode }}
+        OPTIONAL {{ ?ceo wdt:P27 ?ceoNationality . {country_code('?ceoNationality', '?ceoNationalityCode')} }}
         OPTIONAL {{ ?ceo schema:description ?ceoDescription . FILTER(LANG(?ceoDescription) = "en") }}
       }}
       UNION {{ ?item p:P112 ?founderStmt . ?founderStmt ps:P112 ?founder .
@@ -849,11 +860,11 @@ def _fetch_person_details(qids: set[str]) -> dict[str, dict]:
       # The birthplace's country (P17, best rank = today's) as its ISO code, so
       # the panel can say "Rio de Janeiro, Brazil". Not for a place that IS a
       # country (it has a P297 of its own): "Germany, Germany" says nothing.
-      OPTIONAL {{ ?person wdt:P19 ?bpc . ?bpc wdt:P17 ?bpcc . ?bpcc wdt:P297 ?bpCountry .
-                  FILTER NOT EXISTS {{ ?bpc wdt:P297 ?own }} }}
+      OPTIONAL {{ ?person wdt:P19 ?bpc . ?bpc wdt:P17 ?bpcc . {country_code('?bpcc', '?bpCountry')}
+                  FILTER NOT EXISTS {{ ?bpc p:P297 ?own }} }}
       OPTIONAL {{ ?person wdt:P18 ?img }}
       OPTIONAL {{ ?article schema:about ?person ; schema:isPartOf <https://en.wikipedia.org/> }}
-      OPTIONAL {{ ?person wdt:P27 ?nat . ?nat wdt:P297 ?natCode }}
+      OPTIONAL {{ ?person wdt:P27 ?nat . {country_code('?nat', '?natCode')} }}
       OPTIONAL {{ ?person skos:altLabel ?alias . FILTER(LANG(?alias) = "en") }}
       OPTIONAL {{ ?person wdt:P31 ?instance }}
     }}

@@ -537,12 +537,17 @@ and edges dated after it excepted.
     empty list beside the scalar and every reader needed a fallback.
   - **Absent when no source stated one** — never `[]`, as a scalar is never `''`; 196
     dev persons carried an empty list until 2026-10-25.
+  - Wikidata's code of a country is read whatever the rank of its statement
+    (`wikidata.country_code`): `DK` is struck out on the Kingdom of Denmark, whose citizens
+    seven of dev's Danes are, and they had no nationality (findings item 476). A state of the
+    past has its own code where it had one (`SU`), and none otherwise.
 - **`birth_date`** — **month and year only** where the source publishes no more, which
   is the case for UK PSC and the Companies House officers.
 - **`birth_place`**.
 - **`birth_country`** — the birthplace's country as an **ISO-3166-1 alpha-2** code, e.g.
   `BR` beside "Rio de Janeiro". It is Wikidata's P17 of the P19 place, so **today's**
-  country: Gandhi's Porbandar reads `IN`, not British India. Added 2026-11-10.
+  country: Gandhi's Porbandar reads `IN`, not British India. Added 2026-11-10. For a town in
+  the Netherlands only since 2026-12-30: `NL` is struck out on that item too.
   - Written only beside the place it qualifies and from the same read: a place another
     source wrote first takes no country it was not stated with, and a merge keeps the
     country with its place.

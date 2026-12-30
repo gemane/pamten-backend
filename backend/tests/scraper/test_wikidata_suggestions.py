@@ -233,6 +233,8 @@ class TestReadingWikidata:
             assert ws.fetch_country_codes({f"Q{i}" for i in range(1000, 1151)} | {"Q30"}) == {"Q30": "US"}
         from app.scraper.wikidata import SPARQL_URL
         assert [url for url, _ in asked] == [SPARQL_URL] * 3 and [q.count("wd:Q") for _, q in asked] == [2, 150, 2]
+        # a code that is struck out counts: "NL" on the Netherlands
+        assert "?place p:P297/ps:P297 ?code" in asked[0][1]
 
     def test_an_answer_the_api_cut_raises(self):
         from app.scraper.wikidata import WikidataApiError
