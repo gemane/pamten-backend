@@ -12,18 +12,20 @@ import re
 import uuid
 from collections.abc import Collection
 from datetime import datetime, timezone
+from typing import NamedTuple
 
-from app.roles import canonical_role, combined_start, end_seats_at_death
+from app.roles import canonical_role, combined_start, end_seats_at_death, is_founder_role
 from app.co_filers import encode as co_filers_text
-from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, record_claim
+from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, filing_family, record_claim
 from app.database import db
 from app.db.anchors import edges_sql, label_or_entity
 from app.db.edge_filters import has_ended, not_ended
 from app.searchable import searchable
 from app.scraper.edge_schema import OWNS_PROPS, PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause, owns_props
-from app.scraper.graph_writer import _now_iso, _record_edge_parties, _relabel_if_more_credible, _same_seat
+from app.scraper.graph_writer import _now_iso, _record_edge_parties, _same_seat, _take_over_if_more_credible
 from app.scraper.group_members import _member_key, _same_member, _split_member_key
 from app.scraper.mapper import coherent_ownership_type, normalize_cik, normalize_entity_name
+from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
 from app.share_class import of_another_class
 
@@ -76,6 +78,53 @@ def _rosters_match(a: list, b: list) -> bool:
     return shared >= _GROUP_MATCH_MIN_SHARED and shared / smaller >= _GROUP_MATCH_MIN_RATIO
 
 
+class GroupStatement(NamedTuple):
+    """One statement of a 13D filing group, by what tells which schedule it is of."""
+    day: str                           # filed on
+    roster: list[str]                  # its parties' keys, who files it first
+    continues: Collection[str] = ()    # the filing days of the statements it says it continues
+    amendment_no: int | None = None    # its number among the schedule's amendments
+
+
+def is_continued_by(statement: GroupStatement, later: GroupStatement) -> bool:
+    """Whether ``later`` is a later statement of the Schedule 13D ``statement``
+    is of, where their rosters do not show it.
+
+    A group is one Schedule 13D and its amendments, whoever files them. An
+    amendment bears a number and names the statements it continues by their
+    filing days (`sec_13dg_text.continued_days`). ``later`` is one when the
+    two share a party and
+
+    - it names the day ``statement`` was filed (findings item 335). Bio-Rad's
+      Amendment No. 6 was Alice N. Schwartz's with her trust; she died, and
+      No. 9 is Norman D. Schwartz's with the trusts he now is trustee of: one
+      party shared of two, and the same block stood under two groups.
+      Symbotic's No. 3 was Janet L. Cohen's, No. 4 is her co-trustee David A.
+      Ladensohn's. Or
+    - both go back to the same original schedule, the oldest day each names,
+      and who files ``later`` is a party of ``statement`` (item 383). Mid Penn
+      Bancorp's No. 5 was Susan D. Hudson's, with Philip A. Norcross and two
+      companies; No. 6 is his, with two others, and names no amendment, only
+      the schedule of November 2024.
+
+    A party shared, because the days are read from prose and one of another
+    kind in the passage must not join two schedules. Who files the later one,
+    because two of a family may open a schedule each on one day, with a company
+    in both: Ksenia I. and Kirill I. Zyuzin's at Mechel. And a number that does
+    not go on is another schedule's, whatever day is named: Igor V. Zyuzin's
+    No. 29 and Ksenia's No. 1 were filed on the day her No. 2 names."""
+    if (later.day and statement.day > later.day) or not _roster_overlap(statement.roster, later.roster):
+        return False
+    numbered = statement.amendment_no is not None and later.amendment_no is not None
+    if numbered and statement.amendment_no >= later.amendment_no:
+        return False
+    if statement.day and statement.day in later.continues:
+        return True
+    return (numbered and bool(statement.continues and later.continues)
+            and min(statement.continues) == min(later.continues)
+            and bool(_roster_overlap(later.roster[:1], statement.roster)))
+
+
 #: what a 13D filing group is (findings item 103, the user's choice of
 #: 2026-11-11): a voting pact names an agreement over the votes; every other
 #: joint statement is one holder with its affiliates filing together
@@ -93,7 +142,8 @@ def _voting_group_name(size: int, kind: str = VOTING_PACT, filer: str | None = N
 
 
 def _group_of_roster(session, subject_id: str, roster: list, file_date: str | None = None,
-                     continues: list | None = None, share_class: str | None = None) -> tuple[str | None, str | None]:
+                     continues: list | None = None, share_class: str | None = None,
+                     amendment_no: int | None = None) -> tuple[str | None, str | None]:
     """(id, day) of the group over ``subject_id`` that ``roster`` is — the one
     sharing the most parties among those whose rosters match — and the filing
     day of the newest statement its holding carries; (None, None) for none.
@@ -105,50 +155,33 @@ def _group_of_roster(session, subject_id: str, roster: list, file_date: str | No
     Class A by two parties, for Class B, 97.2 % of it, by the same two and two
     more. Told by the roster alone, one replaced the other.
 
-    Where no roster matches, the group is found by its SCHEDULE (findings item
-    335): a group is one Schedule 13D and its amendments, whoever files them.
-    Bio-Rad's Amendment No. 6 was Alice N. Schwartz's with her trust; she died,
-    and Amendment No. 9 is Norman D. Schwartz's with the trusts he now is
-    trustee of — one party shared of two, so no roster match, and the same
-    block stood under two groups. Symbotic's Amendment No. 3 was Janet L.
-    Cohen's, No. 4 is her co-trustee David A. Ladensohn's. Each amendment
-    names the statements it continues by their filing days (``continues``,
-    `sec_13dg_text.continued_days`), so:
-
-    - a statement that continues the day a group's holding carries IS that
-      group's next statement;
-    - a statement of ``file_date`` that a group's own statement continues
-      (the days kept on the node, ``continued_days``) is that group's older one.
-
-    Either way they share a party as well: the days are read from prose, and
-    a date of another kind in the passage must not join two schedules."""
-    best, best_shared, days, rosters, chains, held = None, 0, {}, {}, {}, {}
+    Where no roster matches, the group is found by its SCHEDULE
+    (`is_continued_by`): the statement on hand is the next one of the statement
+    a group's holding carries, or an older one of it."""
+    best, best_shared, carried, held = None, 0, {}, {}
     # a group with an ended holding beside the open one speaks by the newer, which comes last
     for row in sorted(session.run(
             """MATCH (g:VotingGroup)-[r:OWNS]->(s:Entity {id: $sid})
-               RETURN g.id AS id, g.member_keys AS roster, g.continued_days AS chain,
+               RETURN g.id AS id, g.member_keys AS roster, g.continued_days AS chain, g.amendment_no AS number,
                       r.source_date AS day, r.share_class AS held""", sid=subject_id), key=lambda r: str(r.get("day") or "")):
         gid = row["id"]
-        days[gid], held[gid] = str(row.get("day") or "")[:10], row.get("held")
-        rosters[gid], chains[gid] = row["roster"] or [], row.get("chain") or []
-    newest_first = sorted((g for g in days if not of_another_class(share_class, held[g])), key=lambda g: days[g], reverse=True)
+        carried[gid] = GroupStatement(str(row.get("day") or "")[:10], row["roster"] or [], row.get("chain") or [], row.get("number"))
+        held[gid] = row.get("held")
+    newest_first = sorted((g for g in carried if not of_another_class(share_class, held[g])),
+                          key=lambda g: carried[g].day, reverse=True)
     for gid in newest_first:
-        if _rosters_match(roster, rosters[gid]):
-            shared = _roster_overlap(roster, rosters[gid])
+        if _rosters_match(roster, carried[gid].roster):
+            shared = _roster_overlap(roster, carried[gid].roster)
             if shared > best_shared:
                 best, best_shared = gid, shared
     if not best:
-        mine, own_day = set(continues or []), str(file_date or "")[:10]
-        for gid in newest_first:
-            same_schedule = days[gid] in mine or (own_day and own_day in chains[gid])
-            if same_schedule and _roster_overlap(roster, rosters[gid]):
-                best = gid
-                break
-    return best, (days.get(best) or None) if best else None
+        mine = GroupStatement(str(file_date or "")[:10], roster, continues or [], amendment_no)
+        best = next((g for g in newest_first if is_continued_by(carried[g], mine) or is_continued_by(mine, carried[g])), None)
+    return best, (carried[best].day or None) if best else None
 
 
-def newer_group_of(subject_id: str, roster: list, file_date: str | None,
-                   share_class: str | None = None) -> tuple[str, str] | None:
+def newer_group_of(subject_id: str, roster: list, file_date: str | None, share_class: str | None = None,
+                   continues: list | None = None, amendment_no: int | None = None) -> tuple[str, str] | None:
     """(id, day) of the roster's group when the statement it already carries is
     NEWER than a filing of ``file_date`` — which is then not the group's word:
     its roster, name and holding stay the newer statement's (findings item
@@ -168,19 +201,21 @@ def newer_group_of(subject_id: str, roster: list, file_date: str | None,
     if not file_date:
         return None
     with db.get_session() as session:
-        # … or by its schedule: a statement the group's own names among those it continues (item 335)
-        gid, day = _group_of_roster(session, subject_id, roster, file_date=file_date, share_class=share_class)
+        # … or by its schedule: the group's own statement is a later one of it (items 335, 383)
+        gid, day = _group_of_roster(session, subject_id, roster, file_date, continues, share_class, amendment_no)
     return (gid, day) if gid and day and day > str(file_date)[:10] else None
 
 
 def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
                          source_id: str, kind: str = VOTING_PACT, filer: str | None = None,
-                         continues: list | None = None, share_class: str | None = None) -> str:
+                         continues: list | None = None, share_class: str | None = None,
+                         file_date: str | None = None, amendment_no: int | None = None) -> str:
     """The node standing for a 13D filing group, found by its roster — or by
     its schedule, where the lead filer and the roster changed (``continues``,
-    the filing days of the statements this one says it continues:
-    `_group_of_roster`, findings item 335) — among the groups that report on the
-    same shares (``share_class``, the title on the cover, item 358).
+    the filing days of the statements this one says it continues, and
+    ``amendment_no``, its own number: `is_continued_by`, findings items 335 and
+    383) — among the groups that report on the same shares (``share_class``, the
+    title on the cover, item 358).
 
     Deliberately not routed through `_upsert_entity_by_name`: that resolves on
     `name_normalized`, so two groups whose names normalise alike would silently
@@ -189,9 +224,10 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
     """
     now = _now_iso()
     with db.get_session() as session:
-        best = _group_of_roster(session, subject_id, roster, continues=continues, share_class=share_class)[0]
-        # the statements this one continues, by their filing days: what an
-        # older statement of the schedule, read later, is known by (item 335)
+        best = _group_of_roster(session, subject_id, roster, file_date, continues, share_class, amendment_no)[0]
+        # the statements this one continues, by their filing days, and its
+        # number: what an older statement of the schedule, read later, is
+        # known by (items 335, 383)
         chain = sorted({str(d)[:10] for d in continues or []})
 
         # Named for what it is and how big, not for the company it holds: the
@@ -225,20 +261,20 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
                            SET g.member_keys = $roster, g.name = $name,
                                g.name_normalized = $norm, g.search_text = $stext,
                                g.kind = $kind, g.description = $desc,
-                               g.continued_days = $chain, g.last_scraped_at = $now""",
+                               g.continued_days = $chain, g.amendment_no = $number, g.last_scraped_at = $now""",
                         id=best, roster=roster, name=name, norm=norm,
-                        stext=search_text, kind=kind, desc=desc, chain=chain, now=now)
+                        stext=search_text, kind=kind, desc=desc, chain=chain, number=amendment_no, now=now)
             return best
         gid = str(uuid.uuid4())
         session.run(
             f"""CREATE (g:VotingGroup {{
                     id: $id, name: $name, name_normalized: $norm, search_text: $stext,
                     type: '{VOTING_GROUP_TYPE}', kind: $kind, member_keys: $roster,
-                    continued_days: $chain, source_id: $src, last_scraped_at: $now,
+                    continued_days: $chain, amendment_no: $number, source_id: $src, last_scraped_at: $now,
                     created_at: $now, description: $desc
                 }})""",
             id=gid, name=name, norm=norm, stext=search_text, kind=kind,
-            roster=roster, chain=chain, src=source_id, now=now, desc=desc)
+            roster=roster, chain=chain, number=amendment_no, src=source_id, now=now, desc=desc)
         return gid
 
 
@@ -542,6 +578,12 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
     started = combine_since({f: held.get(f) for f in SINCE_FIELDS},
                             {"since": bag["since"], "since_basis": bag["since_basis"],
                              "since_source_url": bag["since_source_url"]})
+    # Why a spell ended, and the record that says so, belong to that end: a
+    # write that opens the spell again, or ends it on another day, takes them
+    # off (findings item 386). State Street's holding of Berkshire stood open
+    # with "no longer in the issuer's table" behind it. The rule that had closed
+    # it sets them again where it still applies.
+    ended = held if bag["until"] and str(held.get("until") or "")[:10] == str(bag["until"])[:10] else {}
     # Refresh last_scraped_at and backfill the specific record URL/date
     # onto edges created before provenance (COALESCE keeps existing
     # values when this scrape didn't yield a URL). The stake and its
@@ -561,6 +603,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         WHERE r.source_id = $sid {active_only}
         SET r.last_scraped_at = $now,
             r.until       = $until,
+            r.until_reason = $uwhy, r.until_source_url = $usaid,
             r.stale       = false, r.stale_since = null,
             r.stale_reason = null, r.stale_source_url = null,
             r.stake_percent    = $stake,
@@ -612,6 +655,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         """,
         oid=owner_id, nid=owned_id, sid=bag["source_id"], now=bag["last_scraped_at"],
         surl=bag["source_url"], sdate=bag["source_date"], until=bag["until"],
+        uwhy=ended.get("until_reason"), usaid=ended.get("until_source_url"),
         stake=bag["stake_percent"], bound=bag["stake_is_upper_bound"], otype=bag["ownership_type"],
         contra=bag["count_contradicts_percent"],
         vote=bag["voting_power_pct"], bloc=bag["bloc_percent"], sclass=bag["share_class"], skind=bag["security_kind"],
@@ -953,7 +997,7 @@ def _dissolution_closed(session, owner_label: str, owner_id: str, owned_id: str,
 FINAL_REPORT = "final_report"
 
 
-def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: dict):
+def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: dict, owner_label: str = "Entity"):
     """Write one holding read on the FILER's side (`sec_holdings.fetch_filer_holdings`).
 
     The one place those rows are written from. Two runners wrote them, each with
@@ -964,7 +1008,7 @@ def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: 
     or none, so a holder scraped after its issuer took them off the edge again
     (findings item 261)."""
     return _upsert_owns_sec(
-        owner_id=owner_id, owned_id=owned_id, source_id=source_id,
+        owner_id=owner_id, owned_id=owned_id, source_id=source_id, owner_label=owner_label,
         read_from=holding.get("read_from"),  # XML `field` or old cover `form` (item 44)
         ownership_type=holding.get("ownership_type", "unknown"),   # the row's own (item 191)
         file_date=holding.get("file_date"),
@@ -1113,16 +1157,50 @@ WHOLE_CLASS_PCT = 99.5
 #: spells closed by a rule rather than by a filing: a re-read of a filing from
 #: inside one updates it instead of drawing a new open edge beside it, and the
 #: rule closes it again after the scrape (app.dissolution, the parent rule,
-#: the class end, the issuer's table)
+#: the class end, the holder that became a subsidiary, the issuer's table)
 #: why a holding's spell ended because the issuer's own ownership table no
 #: longer names the holder (`close_absent_from_table`, findings item 99)
 NOT_IN_TABLE = "not_in_issuer_table"
-_RULE_CLOSED = ("dissolution", "merged", "split", REPORTED_BY_PARENT, CLASS_ENDED, NOT_IN_TABLE, PASSED_TO_ESTATE)
+_RULE_CLOSED = ("dissolution", "merged", "split", REPORTED_BY_PARENT, CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE,
+                PASSED_TO_ESTATE)
+#: … and those whose day says no more than "by then": the holding may have
+#: ended before, and does where the holder's parent had reported by that day
+#: (`close_reported_by_parent`, findings item 392)
+_BY_THEN = (CLASS_ENDED, NOT_IN_TABLE)
 
 
 def _statement_day(edge: dict) -> str:
     """The day a 13D/G statement was made: its filing date."""
     return str(edge.get("source_date") or "")[:10]
+
+
+def names_passed_on(filed: dict[str, str], by: str) -> dict[str, dict]:
+    """The holders that filed under a name which is their parent's by the day
+    ``by``: {holder: {"id", "name", "cik"} of that parent}. ``filed``: each
+    holder's id with the day of its statement.
+
+    A group that sets a new company above itself hands its name up: the old
+    BlackRock (CIK 0001364742) filed as "BlackRock Inc." until 2024-09-26 and is
+    BlackRock Finance, Inc. since, a subsidiary of the new BlackRock, Inc. (CIK
+    0002012383). A later paper that names "BlackRock, Inc." means the new one,
+    though the old one's statement bears the name on its cover (findings item
+    469). Only where the graph holds the open controlling edge between the two,
+    and only while the holder has not filed under its new name: then it speaks
+    for itself."""
+    from app.db.arcadedb import run_sql
+    from app.former_names import NODE_PROPERTIES, gave_up
+    out: dict[str, dict] = {}
+    if not filed:
+        return out
+    for r in sorted(run_sql(
+            "SELECT @in.id AS holder, @in.name AS name, @in.former_names AS former_names, "
+            "@in.gleif_former_names AS gleif_former_names, @out.id AS parent, @out.name AS heir, @out.sec_cik AS cik "
+            f"FROM {edges_sql('OWNS', 'in', where='id IN :ids')} WHERE until IS NULL AND ownership_type = 'controlling'",
+            {"ids": sorted(filed)}) or [], key=lambda r: str(r.get("parent"))):
+        node = {k: r.get(k) for k in ("name", *NODE_PROPERTIES)}
+        if gave_up(node, r.get("heir"), after=filed[r["holder"]], by=by):
+            out.setdefault(r["holder"], {"id": r["parent"], "name": r["heir"], "cik": r.get("cik")})
+    return out
 
 
 def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None = None) -> int:
@@ -1148,12 +1226,29 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
     Berkshire and National Indemnity). A 13F is another rulebook and is not
     compared. S's claim stays: S did say it.
 
+    The issuer's own ownership table is P's word in one case: when the name it
+    lists P by is the one S filed under (`names_passed_on`, findings item 469).
+    BlackRock, Inc. has filed nothing about 91 companies on dev, whose tables
+    list it with 5 % and more; the statement of January 2024 that stood there
+    is the same group's older word. A table that names a parent by its own old
+    name says nothing about what its subsidiary filed (T. Rowe Price).
+
+    An end that says only "by then" (`_BY_THEN`) is corrected where the parent
+    had reported before it (findings item 392). Which company controls which
+    comes from the parent's own subsidiary list, and that may be read last:
+    Tesla's scrape knew of no link between the two BlackRocks, so its proxy of
+    2026-10-19 ended the old one's statement, "no longer in the table", though
+    the new one had reported as of 2026-09-30. The table's address goes with
+    its day. Whether the parent's own statement has ended by such a rule
+    since makes no difference: it did report.
+
     Scope: the owners of ``owned_id``, the companies ``parent_id``'s
     subsidiaries report, or the whole graph (neither). Returns how many
     holdings it closed. Dates are compared in Python (Cypher coerces ISO
     strings)."""
+    from app.db.arcadedb import run_sql
     from app.scraper.maintenance import restatement_family
-    sid = "sec-edgar"
+    sid, by_then = "sec-edgar", list(_BY_THEN)
     with db.get_session() as session:
         if owned_id:
             targets = [owned_id]
@@ -1161,61 +1256,67 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
             targets = sorted({r["x"] for r in session.run(
                 """MATCH (p:Entity {id: $p})-[c:OWNS]->(s:Entity)-[b:OWNS]->(x:Entity)
                    WHERE c.until IS NULL AND c.ownership_type = 'controlling'
-                     AND b.until IS NULL AND b.source_id = $sid
-                   RETURN DISTINCT x.id AS x""", p=parent_id, sid=sid)})
+                     AND (b.until IS NULL OR b.until_reason IN $by_then) AND b.source_id = $sid
+                   RETURN DISTINCT x.id AS x""", p=parent_id, sid=sid, by_then=by_then)})
         else:
             targets = sorted({r["x"] for r in session.run(
                 """MATCH (s:Entity)-[b:OWNS]->(x:Entity)
-                   WHERE b.until IS NULL AND b.source_id = $sid AND b.filing_type IS NOT NULL
-                   RETURN x.id AS x, count(b) AS n""", sid=sid) if r["n"] > 1})
+                   WHERE (b.until IS NULL OR b.until_reason IN $by_then) AND b.source_id = $sid
+                     AND b.filing_type IS NOT NULL
+                   RETURN x.id AS x, count(b) AS n""", sid=sid, by_then=by_then) if r["n"] > 1})
         closed = 0
         for x in targets:
-            held = {r["s"]: dict(r["r"]) for r in session.run(
-                """MATCH (s:Entity)-[r:OWNS]->(x:Entity {id: $x})
-                   WHERE r.until IS NULL AND r.source_id = $sid AND r.filing_type IS NOT NULL
-                   RETURN s.id AS s, r""", x=x, sid=sid)
-                if restatement_family(r["r"].get("filing_type"))}
-            if len(held) < 2:
+            stated = run_sql(
+                "SELECT @rid AS rid, @out.id AS s, filing_type, source_date, since, until "
+                f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = :sid AND filing_type IS NOT NULL "
+                "AND @out.@type = 'Entity' AND (until IS NULL OR until_reason IN :by_then)",
+                {"id": x, "sid": sid, "by_then": by_then}) or []
+            held = [e for e in stated if restatement_family(e.get("filing_type"))]
+            listed = [e for e in stated if is_table_filing(e.get("filing_type"))]
+            if not held or len(held) + len(listed) < 2:
                 continue
-            for s_id, mine in held.items():
-                parents = [r["p"] for r in session.run(
+            filed: dict[str, str] = {}
+            for e in held:
+                filed[e["s"]] = max(filed.get(e["s"], ""), _statement_day(e))
+            heirs = names_passed_on(filed, max(map(_statement_day, listed))) if listed else {}
+            for s_id in filed:
+                parents = {r["p"] for r in session.run(
                     """MATCH (p:Entity)-[c:OWNS]->(s:Entity {id: $s})
                        WHERE c.until IS NULL AND c.ownership_type = 'controlling'
-                       RETURN DISTINCT p.id AS p""", s=s_id)]
-                newer = [held[p] for p in parents
-                         if p in held and p != s_id and _statement_day(held[p]) > _statement_day(mine)]
-                if not newer:
-                    continue
-                theirs = min(newer, key=_statement_day)
-                start = str(theirs.get("since") or "")[:10]
-                end = start if start and start > _statement_day(mine) else _statement_day(theirs)
-                session.run(
-                    """MATCH (s:Entity {id: $s})-[r:OWNS]->(x:Entity {id: $x})
-                       WHERE r.until IS NULL AND r.source_id = $sid
-                       SET r.until = $end, r.until_reason = $why, """ + STALE_CLEAR_CYPHER,
-                    s=s_id, x=x, sid=sid, end=end, why=REPORTED_BY_PARENT)
-                log.info("SEC: %s's 13D/G holding of %s ends %s — reported by its parent since",
-                         s_id, x, end)
-                closed += 1
-            # a spell this rule closed that a re-read reopened, and that no
-            # parent statement replaces any longer, carries no stale reason
-            session.run(
-                """MATCH (s:Entity)-[r:OWNS]->(x:Entity {id: $x})
-                   WHERE r.until IS NULL AND r.until_reason = $why
-                   SET r.until_reason = null""", x=x, why=REPORTED_BY_PARENT)
+                       RETURN DISTINCT p.id AS p""", s=s_id)} - {s_id}
+                heir = heirs[s_id]["id"] if s_id in heirs else None
+                said = [e for e in held if e["s"] in parents] + [e for e in listed if e["s"] == heir]
+                for mine in (e for e in held if e["s"] == s_id):
+                    newer = [e for e in said if _statement_day(e) > _statement_day(mine)]
+                    if not newer:
+                        continue
+                    theirs = min(newer, key=_statement_day)
+                    start = str(theirs.get("since") or "")[:10]
+                    end = start if start and start > _statement_day(mine) else _statement_day(theirs)
+                    if mine.get("until") and str(mine["until"])[:10] <= end:
+                        continue
+                    run_sql(f"UPDATE {mine['rid']} SET until = :d, until_reason = :why, until_source_url = null, "
+                            + STALE_CLEAR_SQL, {"d": end, "why": REPORTED_BY_PARENT})
+                    log.info("SEC: %s's 13D/G holding of %s ends %s — reported by its parent since",
+                             s_id, x, end)
+                    closed += 1
     return closed
 
 
+#: the statements a holder's shares of one class are read from, by
+#: `claims.filing_family`: a 13D/G, the issuer's ownership table (findings item
+#: 194), an insider's Form 3, 4 or 5. Not a 13F, which is another rulebook's
+_OF_A_CLASS = frozenset({"13dg", "def14a", "insider"})
+
+
 def _ends_with_its_class(filing_type: str | None) -> bool:
-    """A holding a class end closes: a 13D/G statement's, or one read from the
-    issuer's ownership table (findings item 194). Not a 13F's."""
-    from app.scraper.maintenance import restatement_family
-    return restatement_family(filing_type) or is_table_filing(filing_type)
+    """A holding a class end closes (`close_at_class_end`)."""
+    return filing_family(filing_type) in _OF_A_CLASS
 
 
 def close_at_class_end(owned_id: str, ends: list[dict], refused: list[dict] | None = None) -> int:
-    """End the 13D/G holdings of `owned_id` whose shares ceased to exist
-    (findings item 99): every open SEC statement filed before a class end of
+    """End the holdings of `owned_id` whose shares ceased to exist (findings
+    item 99): every open 13D/G statement filed before a class end of
     `sec_class_end.class_ends` closes on that day, `until_reason` CLASS_ENDED,
     `until_source_url` the Form 25 / 15, no stale mark — SoftBank's 83.8 % of
     Sprint on 2020-04-01, LinkedIn's holders on 2016-12-08.
@@ -1233,7 +1334,9 @@ def close_at_class_end(owned_id: str, ends: list[dict], refused: list[dict] | No
     A holding read from the issuer's own ownership table ends the same way
     (findings item 194): the table pass runs first since then and writes the
     holders of a company whose class has just ended, and the shares the table
-    counted ceased with the class as the 13D/G's did.
+    counted ceased with the class as the 13D/G's did. So does what an insider's
+    Form 4 states: three of them stood as holders of LinkedIn, NV Energy and
+    AuthenTec years after the takeover.
 
     ``refused``: the ends of a class whose issuer is held on (`class_ends`).
     One of them ends the holdings that name that very class, no other
@@ -1345,8 +1448,8 @@ def close_held_by_subsidiary(issuer_id: str | None = None) -> list[str]:
 
 
 def close_ended_classes(limit: int | None = None) -> dict:
-    """`close_at_class_end` for every company with an SEC CIK that open
-    13D/G holdings point at — the whole graph, for a rebuild or a server
+    """`close_at_class_end` for every company with an SEC CIK that an open
+    holding of a class points at — the whole graph, for a rebuild or a server
     where holder-side scrapes (BlackRock's, SoftBank's own filings) wrote into
     companies nobody scrapes. One submissions request per company plus one per
     Form 15 / 25 it lists. Returns {companies, read, failed, closed, lines}."""
@@ -1634,12 +1737,12 @@ def form_label(document_type: str | None) -> str:
 def _upsert_role_sec(person_id: str, entity_id: str, role: str,
                      source_id: str, source_url: str | None = None,
                      source_date: str | None = None, credibility_score: int = 98,
-                     since: str | None = None, until: str | None = None,
+                     since: str | None = None, until: str | None = None, held_on: str | None = None,
                      read_from: str | None = None, filing_type: str | None = None):
     """Create a HAS_ROLE edge attributed to SEC EDGAR if not already present.
 
     ``read_from``: how the seat was read (`edge_schema.READ_GRADES`) — a Form
-    3/4 or Form D field. On the claim, a created seat, a relabelled one.
+    3/4 or Form D field. On the claim, a created seat, one it takes over.
     ``filing_type``: which KIND of record stated the seat ("Form 4", "Form 3",
     "Form D") — on the claim, where the Sources panel shows it beside the
     source; the ownership claims carried it from the start, the seat claims
@@ -1651,12 +1754,16 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
     when this scrape didn't yield them). `since` is the person's Form 3 date —
     the day they became an insider in this seat — and backfills an undated
     edge the same way; it never overwrites a date another source stated.
+    ``until`` is an end the filing itself states, and so its own document.
+    ``held_on``: the day the filing is about, where that is not the day it was
+    filed.
     """
     _record_edge_parties(entity_id)
+    end_url, end_read_from = (source_url, read_from) if until else (None, None)
     record_claim(kind=KIND_ROLE, from_id=person_id, to_id=entity_id, source_id=source_id,
                  role=role, source_url=source_url, source_date=source_date,
-                 since=since, until=until, credibility_score=credibility_score,
-                 read_from=read_from, filing_type=filing_type)
+                 since=since, until=until, until_source_url=end_url, until_read_from=end_read_from,
+                 credibility_score=credibility_score, read_from=read_from, filing_type=filing_type)
     # HAS_ROLE is not gated by claims-only — the mode suppresses ownership
     # structure, not people (see graph_writer._upsert_role).
     now = datetime.now(timezone.utc).isoformat()
@@ -1666,9 +1773,13 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
         # spell is a return, not that spell: Tim Cook's older Form 4 says CEO;
         # re-asserted after the 8-K closed the seat on 2026-09-01, it opened a
         # second CEO spell that the next 8-K read closed again, once per
-        # scrape. An undated filing is dated by its filing date for this.
+        # scrape. An undated filing is dated by the day it is about, else its
+        # filing date: a director's last Form 4 is about the day they left and
+        # filed days later. Not one that states the seat's end: it is filed
+        # after that end. Both wrote the ended seat once more at every scrape
+        # (findings item 472).
         existing = _same_seat(session, person_id, entity_id, role,
-                              since or source_date, until)
+                              since or (None if until else held_on or source_date), until)
         if existing and has_ended(existing.get("until")):
             session.run(
                 """
@@ -1684,6 +1795,8 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
             # two precisions) — a Form 3 three days after Wikidata's
             # appointment day used to open a second "Director" seat. An end
             # that was announced for a day ahead stays on it.
+            label = _take_over_if_more_credible(session, person_id, entity_id, existing, role, credibility_score,
+                                                source_id, source_url, source_date, read_from)
             session.run(
                 f"""
                 MATCH (p:Person {{id: $pid}})-[r:HAS_ROLE]->(e:Entity {{id: $eid}})
@@ -1693,25 +1806,22 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
                     r.source_date = COALESCE($sdate, r.source_date),
                     r.since       = $start
                 """,
-                pid=person_id, eid=entity_id, role=existing["role"], now=now,
+                pid=person_id, eid=entity_id, role=label, now=now,
                 surl=source_url, sdate=source_date,
                 start=combined_start(existing.get("since"), since),
             )
-            _relabel_if_more_credible(session, person_id, entity_id,
-                                      existing["role"], role, existing["cred"],
-                                      credibility_score, source_id, read_from)
             return
         session.run(
             """
             MATCH (p:Person {id: $pid}), (e:Entity {id: $eid})
             CREATE (p)-[:HAS_ROLE {
-                role: $role, since: $since, until: $until,
+                role: $role, since: $since, until: $until, until_source_url: $until_surl,
                 source_id: $sid, credibility_score: $score,
                 source_url: $surl, source_date: $sdate, last_scraped_at: $now,
                 read_from: $rfrom
             }]->(e)
             """,
-            pid=person_id, eid=entity_id, role=role, since=since, until=until,
+            pid=person_id, eid=entity_id, role=role, since=since, until=until, until_surl=end_url,
             sid=source_id, score=credibility_score, rfrom=read_from,
             surl=source_url, sdate=source_date, now=now,
         )
@@ -1719,24 +1829,54 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
         end_seats_at_death(person_id)      # an old Form 4 of someone since dead opens no seat
 
 
+#: a seat on the board, as `roles.canonical_role` has it
+_ON_THE_BOARD = {"director", "chairman", "vice chairman"}
+
+
+def _ends_with(role: str | None, seat: str | None) -> bool:
+    """Whether who leaves ``role`` leaves this seat (`_close_role_sec`). "SVP, GC
+    and Secretary" is the general counsel's; who is "Chair and CEO" may stay the
+    chair."""
+    kind, offices = canonical_role(seat), [canonical_role(office) for office in named_offices(seat or "")]
+    if role in (None, "", EVERY_OFFICE, OTHER_OFFICE) and is_founder_role(seat):
+        return False
+    if role == EVERY_OFFICE:
+        return kind not in _ON_THE_BOARD and not (offices and _ON_THE_BOARD.issuperset(offices))
+    if role == OTHER_OFFICE:
+        return not offices and kind != "director"
+    return not role or canonical_role(role) == kind or offices == [canonical_role(role)]
+
+
 def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None = None,
                     source_id: str | None = None, source_url: str | None = None,
                     source_date: str | None = None, credibility_score: int = 98,
-                    read_from: str | None = None, filing_type: str | None = None,
-                    newer: Collection[str] = ()) -> int:
+                    read_from: str | None = None, read_by_model: str | None = None, filing_type: str | None = None,
+                    newer: Collection[str] = (), later: Collection[str] = ()) -> int:
     """End the person's open seat(s) at the company on `until`.
 
     ``read_from``: how the departure was read — a "Former …" Form 4 is a
     field, an 8-K Item 5.02 is narrative (a name, a verb and a date out of
     an announcement's sentence). Recorded on the closing claim only; the seat
     keeps the grade of whoever drew it. ``filing_type``: the record that
-    stated the departure ("Form 4", "8-K"), on that claim likewise.
+    stated the departure ("Form 4", "8-K"), on that claim likewise, as
+    ``read_by_model``, the language model whose reading of it counts
+    (`departure_reader`).
 
     The one statutory statement of a departure: a "Former …" Form 4 or an 8-K
     Item 5.02 naming the person. With `role`, only that seat is closed (Tim
     Cook leaves the CEO seat and keeps the board one); without it, every open
-    seat. Never creates a person or a seat — a departure we cannot attach to
+    seat but a founder's (`roles.is_founder_role`: nobody leaves having founded
+    the company). Two roles are kinds of seats: `officer_title.OTHER_OFFICE` is what
+    the graph has no name for (Mark Nelson is no longer Chevron's "Executive Vice
+    President, Oil, Products & Gas" and stays its Vice Chairman), `EVERY_OFFICE`
+    everything but the board (Vicki Hollub retired and is still a director of
+    Occidental). Never creates a person or a seat — a departure we cannot attach to
     a listed person is not written. Returns the number of seats closed.
+
+    A seat that cites a filing in ``later`` stays open: the person reported
+    about a day after the departure, and the seat is what the report says they
+    are (`sec_insiders.fetch_departures`). 33 of the 58 seats an 8-K had ended
+    on dev were still held (findings item 471).
 
     A seat whose end was only announced (`edge_filters.not_ended`: December's
     8-K says February) takes the day this statement gives: the company moved
@@ -1746,20 +1886,20 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
     update as in a rebuild (findings item 415).
     """
     now = datetime.now(timezone.utc).isoformat()
-    want = canonical_role(role) if role else None
     with db.get_session() as session:
-        # Only a seat that began on or before the departure: a 2022 8-K about
+        # Only a seat that began before the departure: a 2022 8-K about
         # someone who returned in 2024 closed the new seat with an end before
         # its start — absent in every year — and the next scrape reopened it.
+        # One that begins on the day is the one the person changed to.
         rows = session.run(
             f"""
             MATCH (p:Person {{id: $pid}})-[r:HAS_ROLE]->(e:Entity {{id: $eid}})
-            WHERE {not_ended("r")} AND (r.since IS NULL OR r.since <= $until)
-            RETURN r.role AS role, r.until AS until, r.until_source_url AS said_by
+            WHERE {not_ended("r")} AND (r.since IS NULL OR r.since < $until)
+            RETURN r.role AS role, r.until AS until, r.until_source_url AS said_by, r.source_url AS cites
             """,
             pid=person_id, eid=entity_id, until=until)
         seats = [(r["role"], r.get("until")) for r in rows
-                 if (want is None or canonical_role(r["role"] or "") == want)
+                 if _ends_with(role, r["role"]) and r.get("cites") not in later
                  and not (r.get("until") and (r["until"] == until or r["said_by"] in newer))]
         for seat, announced in seats:
             # The seat keeps the citation of whoever drew it; the departure
@@ -1769,7 +1909,7 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
                 """
                 MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
                 WHERE r.role = $role AND ((r.until IS NULL AND $announced IS NULL) OR r.until = $announced)
-                  AND (r.since IS NULL OR r.since <= $until)
+                  AND (r.since IS NULL OR r.since < $until)
                 SET r.until = $until, r.last_scraped_at = $now,
                     r.until_source_url = COALESCE($surl, r.until_source_url)
                 """,
@@ -1781,6 +1921,7 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
         for seat, _ in seats:
             close_role_claim(from_id=person_id, to_id=entity_id, source_id=source_id, role=seat,
                              until=until, until_source_url=source_url, until_read_from=read_from,
+                             until_read_by_model=read_by_model,
                              source_date=source_date, filing_type=filing_type,
                              credibility_score=credibility_score)
     return len(seats)

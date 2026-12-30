@@ -187,6 +187,25 @@ def test_a_family_group_matches_the_familys_listed_member():
     assert named_in_table(persons, ["Stuart Miller", "The Vanguard Group", "BlackRock, Inc."])
 
 
+@pytest.mark.parametrize("holder, row, expected", [
+    ("M Partners Fund LP", "M PARTNERS FUND, L.P.", True),               # Compass Minerals lists it with 5.47 %, and ended it
+    ("Global X Management CO LLC", "Global X Management Company LLC", True),
+    ("Capital International Investors", "Capital International Investors (1 4 )", True),       # Astronics' footnote marks
+    ("Capital International Investors, a division of Capital Research and Management Company",
+     "Capital International Investors", True),                           # the other way round
+    ("X Corp.", "X CORP", True),                                         # one letter, and the whole of both
+    ("Capital International Investors", "Capital Research Global Investors", False),           # a sister
+    ("Fund 1 Investments, LLC", "M Partners Fund LP", False),
+    ("M Partners Fund LP", "Fund", False), ("Fund", "M Partners Fund LP", False),              # a broken cell names nobody
+    ("M Partners Fund LP", "HM Partners Fund LP", False),                # words, not letters
+    ("", "Fund", False), ("M Partners Fund LP", "", False), ("", "", False),
+])
+def test_a_name_of_common_words_only_counts_as_a_whole(holder, row, expected):
+    # findings item 467
+    assert named_in_table([holder], ["BlackRock, Inc.", row]) is expected
+    assert named_in_table(["Somebody Else", holder], [row]) is expected
+
+
 # ── A row a statement covers, for the writing side (findings item 214) ────────
 
 @pytest.mark.parametrize("alias, row, expected", [
@@ -205,6 +224,11 @@ def test_a_family_group_matches_the_familys_listed_member():
     ("Harel Insurance Investments", "Migdal Insurance & Financial Holdings Ltd.", False),
     ("NET Power Energy Holdings", "Baker Hughes Energy Services LLC", False),
     ("", "BlackRock, Inc.", False), ("BlackRock, Inc.", "", False), ("LLC", "The Co", False),
+    # no word names the holder: the whole name does (findings item 467)
+    ("Capital International Investors", "CAPITAL INTERNATIONAL INVESTORS", True),
+    ("Capital International Investors", "Capital International Inc /Ca/", False),
+    ("Capital International Investors", "Capital Research Global Investors", False),
+    ("M Partners Fund LP", "Fund 1 Investments, LLC", False),
 ])
 def test_covers_row(alias, row, expected):
     assert covers_row([alias], [row]) is expected
@@ -217,3 +241,27 @@ def test_covers_row_is_narrower_than_the_rule_that_keeps_a_statement_open():
     assert covers_row(["Crestview Partners II GP, L.P.", "CVRV Acquisition LLC"],
                       ["Somebody Else", "Crestview Advisors, L.L.C."])   # any alias, any name of the cell
     assert not covers_row([], ["BlackRock, Inc."]) and not covers_row(["BlackRock, Inc."], [])
+
+
+# ── A row that bears the name a filer passed on to its parent (findings item 469) ──
+
+def test_a_holder_filed_on_the_day_of_its_newest_statement():
+    from app.scraper.table_pass import _passed_on
+    statements = [{"owner": "old", "source_date": "2025-02-05"}, {"owner": "old", "source_date": "2024-01-31"},
+                  {"owner": "fmr", "source_date": "2026-02-10"}, {"owner": "nobody knows", "source_date": None}]
+    with patch("app.scraper.sec_writer.names_passed_on", return_value={}) as asked:
+        _passed_on(statements, "2026-04-20")
+    asked.assert_called_once_with({"old": "2025-02-05", "fmr": "2026-02-10", "nobody knows": ""}, "2026-04-20")
+
+
+@pytest.mark.parametrize("row, found", [
+    (["BlackRock, Inc."], ("new", {"old", "older"})),
+    (["BLACKROCK INC and affiliates"], ("new", {"old", "older"})),
+    (["Warren E. Buffett", "Example Holdings Inc."], ("top", {"example"})),     # a cell with two names
+    (["BlackRock Fund Advisors"], (None, set())),                               # another company of the group
+    (["The Vanguard Group"], (None, set()))])
+def test_the_parent_a_row_names_and_who_passed_the_name_on(row, found):
+    from app.scraper.table_pass import _heir_named
+    blackrock = {"id": "new", "name": "BlackRock, Inc.", "cik": None}
+    heirs = {"old": blackrock, "example": {"id": "top", "name": "Example Holdings, Inc.", "cik": None}, "older": dict(blackrock)}
+    assert _heir_named(row, heirs) == found

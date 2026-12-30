@@ -23,7 +23,9 @@ source, not Wikidata alone: the SEC part reads the item's CIK pointer from the
 node Wikidata writes, and without it resolved "T. Rowe Price Associates, Inc."
 to another legal entity; the 2026-11-04 Wikidata-only retry then wrote the item
 and never re-ran the SEC part (findings item 54) — and A3 the SEC parts that
-came back `partial` (a section lost to the network, findings item 41).
+came back `partial` (a section lost to the network, findings item 41). Then A4,
+always: the run-all once more for the companies of A the SEC part did not find
+(findings items 263 and 445).
 
 Each step writes its run-log row, as the API would. Usage: replay_scrapes.py [A|B|C|C2|D|E|F ...]
 """
@@ -75,9 +77,13 @@ SEC_PARTIAL: list[str] = []
 # as the node Anheuser-Busch InBev's 13D group wrote. On 2026-12-14 that section
 # was lost to the network, A3 read it again two hours later, and BRC — target 181,
 # long past by then — stayed "not found": five holdings and three companies less
-# than the day before. So when A2 or A3 had anything to retry, every company of A
-# the SEC part did not find gets its run-all once more (A4). Nothing lost, no A4:
-# a rebuild without a loss compares as before.
+# than the day before. So every company of A the SEC part did not find gets its
+# run-all once more (A4), after the retries.
+# Always, since findings item 445: it ran only when A2 or A3 had something to retry.
+# The second reading finds more than what a loss had hidden: Wikidata's word that
+# Heineken N.V. owns Heineken International B.V. can be written only once the
+# subsidiary has its item, which is phase B. Rebuild 2026-12-27 lost nothing, so it
+# had no A4 and lacked that claim: two rebuilds must do the same work to compare.
 SEC_NOT_FOUND: list[str] = []
 # Findings item 96 (the user's word, 2026-11-11): phase C wrote every subsidiary
 # edge undated, and the history pass that dates them ("owned since at least",
@@ -141,9 +147,11 @@ def short(res):
     out = {k: res.get(k) for k in ("status", "total", "written", "enriched", "filings_fetched",
                                    "filings_total", "priority_found", "priority_known") if k in res}
     # the 13F searches EDGAR's index did not answer (findings item 331): the
-    # line of 2026-12-22 read {'status': 'ok', 'total': 278, …} with 15 lost
-    if res.get("searches_failed"):
-        out["searches_failed"] = res["searches_failed"]
+    # line of 2026-12-22 read {'status': 'ok', 'total': 278, …} with 15 lost;
+    # and the filings it found and could not read (item 362)
+    for lost in ("searches_failed", "tables_failed"):
+        if res.get(lost):
+            out[lost] = res[lost]
     return out
 
 
@@ -228,7 +236,7 @@ if SEC_PARTIAL:
                 run["note"] = "lost to the network: " + ", ".join(res.get("failed_sections") or [])
         return (res.get("status"), res.get("total"), res.get("failed_sections") or None)
     phase("A3 SEC retry for the partial parts", sorted(set(SEC_PARTIAL)), retry_sec)
-if "A" in steps and SEC_NOT_FOUND and (WIKIDATA_FAILED or SEC_PARTIAL):
+if "A" in steps and SEC_NOT_FOUND:
     NOT_FOUND_IN_A = [name for name in SEC_NOT_FOUND if name in TARGETS]
 
     def retry_not_found(name):
@@ -251,8 +259,8 @@ if "C2" in steps:
           lambda n: short(run_sec_ex21_history(n)))
 if "D" in steps:
     phase("D acquisitions", ACQ, lambda n: short(run_sec_acquisitions(n)))
-# A 13F run that lost a search of EDGAR's index is `partial` and not marked as
-# read for the quarter (findings item 331), so it can simply be run again: once,
+# A 13F run that lost a search of EDGAR's index or a filing is `partial` and not marked
+# as read for the quarter (findings items 331, 362), so it can simply be run again: once,
 # as A3 does for a company scrape. On 2026-12-22 fifteen searches for Berkshire's
 # holders got a 500 in three minutes; all of them answered the next morning.
 F13_PARTIAL: list[str] = []

@@ -15,11 +15,12 @@ def party(name, cik=None, code="IN", shares=100, pct=6.1):
             f"<percentOfClass>{pct}</percentOfClass><typeOfReportingPerson>{code}</typeOfReportingPerson></reportingPersonInfo>")
 
 
-def schedule(filer, *parties, issuer=ISSUER, issuer_name=ISSUER_NAME, note="", title="Common Stock"):
-    """A Schedule 13D/A filed under ``filer``'s number."""
+def schedule(filer, *parties, issuer=ISSUER, issuer_name=ISSUER_NAME, note="", title="Common Stock", number=None):
+    """A Schedule 13D/A filed under ``filer``'s number, the schedule's amendment ``number``."""
+    numbered = f"<amendmentNo>{number}</amendmentNo>" if number else ""
     return (f'<?xml version="1.0"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13D"><headerData>'
             f"<submissionType>SCHEDULE 13D/A</submissionType><filerInfo><filer><filerCredentials><cik>{filer}</cik>"
-            f"</filerCredentials></filer></filerInfo></headerData><formData><coverPageHeader>"
+            f"</filerCredentials></filer></filerInfo></headerData><formData><coverPageHeader>{numbered}"
             f"<securitiesClassTitle>{escape(title)}</securitiesClassTitle><dateOfEvent>12/01/2026</dateOfEvent>"
             f"<issuerInfo><issuerCIK>{issuer}</issuerCIK><issuerName>{issuer_name}</issuerName></issuerInfo>"
             f"</coverPageHeader><reportingPersons>{''.join(parties)}</reportingPersons><items1To7><item1>"

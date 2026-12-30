@@ -523,6 +523,12 @@ _MERGE_SKIP_PROPS = frozenset({
 })
 
 
+#: What one statement says, and is carried across together or not at all: the
+#: loser's currency beside the survivor's amount would be a wrong number
+#: (findings item 477). The figure first; the others mean nothing without it.
+_ONE_STATEMENT = (("revenue", "revenue_currency", "revenue_as_of"), ("employees", "employees_as_of"))
+
+
 def _merge_entity_props(keep: dict, dead: dict) -> dict:
     """The properties to write onto ``keep`` when folding ``dead`` into it.
 
@@ -544,6 +550,10 @@ def _merge_entity_props(keep: dict, dead: dict) -> dict:
         current = keep.get(key)
         if current in (None, "", []):
             out[key] = value
+    for figure, *beside in _ONE_STATEMENT:
+        if figure not in out:
+            for key in beside:
+                out.pop(key, None)
 
     # Lists: union, keeping the survivor's order first. The loser's NAME becomes
     # an alias so the company stays findable under it (SEC's "Page Lawrence" ->

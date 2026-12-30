@@ -5,6 +5,8 @@ pass runs only depth-aware sources. Registry + resolvers are faked (no DB/networ
 """
 import contextlib
 
+import pytest
+
 import app.scraper.runner  # noqa: F401 - ensures the module is importable / built-ins register
 from app.config import settings
 from app.scraper import ondemand
@@ -110,6 +112,54 @@ def test_deepen_runs_only_depth_aware_sources(monkeypatch):
     assert out["reason"] == "deepen"
     assert [c[0] for c in calls] == ["wikidata"]        # sec_edgar (depth-blind) skipped
     assert calls == [("wikidata", 2, None)]
+
+
+def _switch_off(*names):
+    for name in names:
+        def run(q, d, c=None):
+            raise AssertionError("a source that is off was asked")
+        register(ScraperSpec(name, run, (lambda: False), kind="instant", depth_aware=name == "wikidata"))
+
+
+def _nothing_is_counted(monkeypatch):
+    def used(*a, **k):
+        raise AssertionError("nobody was asked: no look-up is taken, no miss remembered")
+    monkeypatch.setattr(ondemand, "_turn", used)
+    monkeypatch.setattr(ondemand, "_record_miss", used)
+
+
+def _just_scraped(depth):
+    from datetime import datetime, timezone
+    return {"id": "e1", "on_demand_scraped": True, "scrape_depth": depth,
+            "last_scraped_at": datetime.now(timezone.utc).isoformat()}
+
+
+@pytest.mark.parametrize("depth", [1, 2])
+def test_with_no_source_that_goes_deeper_a_company_is_fresh(monkeypatch, depth):
+    """Wikidata switched off (findings item 455): the SEC's scrape stamps depth 0, and
+    every later opening asked for a deeper pass that no source could make."""
+    calls = _setup(monkeypatch, entity=_just_scraped(0))
+    _switch_off("wikidata")
+    _nothing_is_counted(monkeypatch)
+    out = ondemand.ensure_scrape("Acme", depth=depth, force=False)
+    assert (out["scraped"], out["reason"], out["sources_run"], calls) == (False, "fresh", [], [])
+    assert out["profile"]["entity"]["id"] == "e1"
+
+
+def test_the_deeper_pass_is_made_up_for_once_the_source_is_on_again(monkeypatch):
+    calls = _setup(monkeypatch, entity=_just_scraped(0))
+    out = ondemand.ensure_scrape("Acme", depth=1, force=False)
+    assert (out["scraped"], out["reason"], calls) == (True, "deepen", [("wikidata", 1, None)])
+
+
+@pytest.mark.parametrize("entity, force", [(None, False), ({"id": "e1", "on_demand_scraped": False}, False),
+                                           ({"id": "e1", "on_demand_scraped": True}, True)])
+def test_with_every_source_off_nothing_was_scraped(monkeypatch, entity, force):
+    calls = _setup(monkeypatch, entity=entity)
+    _switch_off("wikidata", "sec_edgar")
+    _nothing_is_counted(monkeypatch)
+    out = ondemand.ensure_scrape("Acme", depth=1, force=force)
+    assert (out["scraped"], out["reason"], out["sources_run"], calls) == (False, "disabled", [], [])
 
 
 def test_master_switch_off_serves_db_without_scraping(monkeypatch):

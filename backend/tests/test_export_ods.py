@@ -176,7 +176,8 @@ class TestKeepsStake:
 
 PROFILE = {
     "entity": {"id": "ms", "name": "MICROSOFT CORPORATION", "type": "company", "country": "US",
-               "founded": 1975, "revenue": 331800000000, "employees": 228000, "hq_city": "Redmond",
+               "founded": 1975, "revenue": 331800000000, "revenue_currency": "USD", "revenue_as_of": 2026,
+               "employees": 228000, "employees_as_of": 2025, "hq_city": "Redmond",
                "hq_country": "US", "website": "https://example.com", "lei_id": "LEI1"},
     "counts": {"owners": 2, "subsidiaries": 2, "executives": 1},
     "owners": [
@@ -285,7 +286,9 @@ class TestTheWorkbook:
         rows = {r[0][1]: r[1] for r in sheets_of(data)["Overview"][1:] if r[0][1]}
         assert rows["Name"] == ("string", "MICROSOFT CORPORATION")
         assert rows["Founded"] == ("float", "1975")
-        assert rows["Employees"] == ("float", "228000")
+        assert rows["Employees"] == ("float", "228000") and rows["Employees year"] == ("float", "2025")
+        assert rows["Revenue"] == ("float", "331800000000")
+        assert rows["Revenue currency"] == ("string", "USD") and rows["Revenue year"] == ("float", "2026")
         assert rows["Headquarters"] == ("string", "Redmond, US")
         assert rows["Website"] == ("string", "https://example.com")
         assert rows["Owners"] == ("float", "2")
@@ -364,13 +367,14 @@ class TestTheWorkbook:
     def test_a_record_a_model_read_says_which(self, readers, monkeypatch):
         import app.routers.sources as sources
         from app import claims
-        by_model = {"read_from": "table", "read_by_model": "claude-opus-5-6"}
+        by_model = {"read_from": "table", "read_by_model": "claude-opus-5-6", "until_read_by_model": "claude-fable-5-2"}
         monkeypatch.setattr(sources, "get_sources_for_entity", lambda eid: [SOURCES[0], {**SOURCES[0], **by_model}])
         monkeypatch.setattr(claims, "claims_for", lambda from_id=None, to_id=None, kind=None:
                             [{**CLAIMS_TO[0], **by_model}] if to_id else CLAIMS_FROM)
         s = sheets_of(build_workbook("ms", ExportOptions())[1])
         assert column(s["Sources"], "Read by the model") == [(None, ""), ("string", "claude-opus-5-6")]
         assert column(s["Claims"], "Read by the model") == [("string", "claude-opus-5-6"), (None, "")]
+        assert column(s["Claims"], "End read by the model") == [("string", "claude-fable-5-2"), (None, "")]
 
     def test_the_stake_history_sheet_lists_every_kept_statement_oldest_first(self, readers):
         _, data = build_workbook("ms", ExportOptions())

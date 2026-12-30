@@ -55,6 +55,22 @@ def test_import_reconciles_on_external_id_no_duplicate(it_db):
     assert n == 1   # matched on QID, not duplicated by the different name spelling
 
 
+def test_a_name_alone_finds_the_company_of_its_country(it_db):
+    """Several companies share a name's key, its legal form dropped; the first
+    the database answered with was taken, wherever it is (findings item 430)."""
+    from app.routers.federation import import_snapshot
+    for node_id, name, country in (("nl", "Delta B.V.", "NL"), ("mx", "Delta S.A.", "MX")):
+        it_db.run_command("CREATE (:Entity {id: $id, name: $name, name_normalized: 'delta', search_text: $name, "
+                          "type: 'company', country: $country})", {"id": node_id, "name": name, "country": country})
+    snap = {"format": "owlgraph-federation", "version": 1, "persons": [], "ownerships": [],
+            "entities": [{"name": "Delta", "type": "company", "country": "MX", "sec_cik": "0000000001"},
+                         {"name": "Delta", "type": "company", "country": "BR", "lei_id": "BR"}]}
+    import_snapshot(snap, "Peer: T", 60)
+    rows = it_db.run_command("MATCH (e:Entity) RETURN e.id AS id, e.country AS country, e.lei_id AS lei")
+    assert {r["id"] for r in rows if r["country"] != "BR"} == {"nl", "mx"}
+    assert [r["lei"] for r in rows if r["country"] == "BR"] == ["BR"]          # in neither country: its own
+
+
 def test_status_counts(it_db, monkeypatch):
     from app.config import settings
     from app.routers.federation import federation_status

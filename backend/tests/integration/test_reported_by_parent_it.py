@@ -48,7 +48,14 @@ def _listed(parent, child, ownership_type="controlling", until=None):
 def _owners(it_db, owned=DAVITA):
     return {(r["a"], r["until"]): r for r in it_db.run_command(
         "MATCH (a:Entity)-[r:OWNS]->(b:Entity {id: $b}) RETURN a.id AS a, r.until AS until, "
-        "r.until_reason AS why, r.stale AS stale, r.stale_reason AS sreason", {"b": owned})}
+        "r.until_reason AS why, r.until_source_url AS url, r.stale AS stale, r.stale_reason AS sreason", {"b": owned})}
+
+
+def _end(it_db, owner, day, why, owned=DAVITA):
+    """The open holding ended, as another rule or the filing itself has done."""
+    it_db.run_command("MATCH (:Entity {id: $o})-[r:OWNS]->(:Entity {id: $d}) WHERE r.until IS NULL SET r.until = $day, "
+                      "r.until_reason = $why, r.until_source_url = 'https://www.sec.gov/proxy.htm'",
+                      {"o": owner, "d": owned, "day": day, "why": why})
 
 
 def _davita(it_db):
@@ -84,12 +91,16 @@ def test_re_reading_the_subsidiarys_filing_updates_the_closed_spell(it_db):
     assert spells == ["2025-03-31"]                  # the one spell, no twin drawn beside it
 
 
-def test_the_list_read_after_both_statements_still_ends_it(it_db):
-    # a rebuild reads DaVita's owners before BlackRock's Exhibit 21
+@pytest.mark.parametrize("by_table", [False, True])
+def test_the_list_read_after_both_statements_still_ends_it(it_db, by_table):
+    # a rebuild reads DaVita's owners before BlackRock's Exhibit 21; and by then
+    # the company's table may have ended the old one (Tesla, findings item 392)
     from app.scraper import runner_sec_filings
     _companies(it_db)
     it_db.run_command(f"MATCH (e:Entity {{id: '{NEW}'}}) SET e.sec_cik = '0002012383'")
     _statement(OLD, DAVITA, "2024-01-31", 5.2)
+    if by_table:
+        _end(it_db, OLD, "2025-04-28", "not_in_issuer_table")
     _statement(NEW, DAVITA, "2025-04-25", 5.5831, since="2025-03-31")
     data = {"subsidiaries": [{"name": "BlackRock Finance, Inc.", "jurisdiction": "Delaware"}],
             "form": "10-K", "filing_date": "2026-02-25", "url": "https://www.sec.gov/blk-ex21_1.htm"}
@@ -131,7 +142,148 @@ def test_a_holdings_run_ends_it(it_db):
     assert _owners(it_db)[(OLD, "2025-03-31")]["why"] == "reported_by_parent"
 
 
+@pytest.mark.parametrize("scope", [{"owned_id": DAVITA}, {"parent_id": NEW}, {}])
+@pytest.mark.parametrize("why", ["not_in_issuer_table", "class_ended"])
+def test_an_end_that_says_by_then_moves_to_the_parents_report(it_db, scope, why):
+    """Tesla's own table had ended the old BlackRock's 13G on 2026-10-19: no link
+    between the two was known yet. The new one had reported as of 2026-09-30."""
+    from app.scraper.sec_writer import close_reported_by_parent
+    _davita(it_db)
+    _end(it_db, OLD, "2025-06-10", why)
+    assert close_reported_by_parent(**scope) == 1
+    [old] = [r for r in _owners(it_db).values() if r["a"] == OLD]
+    assert (old["until"], old["why"], old["url"]) == ("2025-03-31", "reported_by_parent", None)
+    assert close_reported_by_parent(**scope) == 0
+
+
+@pytest.mark.parametrize("day, why", [
+    ("2025-03-31", "not_in_issuer_table"), ("2025-02-01", "not_in_issuer_table"),    # gone when the parent reported
+    ("2025-06-10", None), ("2025-06-10", "dissolution"),                             # an exit, an end with a day of its own
+])
+def test_an_end_that_stays_as_it_is(it_db, day, why):
+    from app.scraper.sec_writer import close_reported_by_parent
+    _davita(it_db)
+    _end(it_db, OLD, day, why)
+    assert close_reported_by_parent(owned_id=DAVITA) == 0
+    assert _owners(it_db)[(OLD, day)]["why"] == why
+
+
+def test_each_spell_of_the_subsidiary_is_judged_by_itself(it_db):
+    # an old one the table ended before the parent reported, one it ended after, an open one filed since
+    from app.scraper.sec_writer import close_reported_by_parent
+    _companies(it_db)
+    _listed(NEW, OLD)
+    for filed, pct, ended in (("2022-02-01", 6.1, "2023-05-01"), ("2024-01-31", 5.2, "2025-06-10"), ("2026-02-02", 5.4, None)):
+        _statement(OLD, DAVITA, filed, pct)
+        if ended:
+            _end(it_db, OLD, ended, "not_in_issuer_table")
+    _statement(NEW, DAVITA, "2025-04-25", 5.58, since="2025-03-31")
+    assert close_reported_by_parent(owned_id=DAVITA) == 1
+    assert {k[1]: r["why"] for k, r in _owners(it_db).items() if k[0] == OLD} == {
+        "2023-05-01": "not_in_issuer_table", "2025-03-31": "reported_by_parent", None: None}
+
+
+@pytest.mark.parametrize("open_still", [True, False])
+def test_the_parents_statement_counts_after_its_own_end(it_db, open_still):
+    # both left the table: the older one had ended with the parent's first report all the same
+    from app.scraper.sec_writer import close_reported_by_parent
+    _davita(it_db)
+    _end(it_db, NEW, "2026-04-20", "not_in_issuer_table")
+    if not open_still:
+        _end(it_db, OLD, "2026-04-20", "not_in_issuer_table")
+    _statement(NEW, DAVITA, "2026-11-12", 5.1)
+    assert close_reported_by_parent(owned_id=DAVITA) == 1
+    assert {k: r["why"] for k, r in _owners(it_db).items()} == {
+        (OLD, "2025-03-31"): "reported_by_parent", (NEW, "2026-04-20"): "not_in_issuer_table", (NEW, None): None}
+
+
+def test_a_company_listed_under_itself_is_not_its_own_parent(it_db):
+    from app.scraper.sec_writer import close_reported_by_parent
+    _companies(it_db)
+    # no writer draws it; a merge of a parent and its subsidiary leaves it
+    it_db.run_command("MATCH (e:Entity {id: $o}) CREATE (e)-[:OWNS {ownership_type: 'controlling', source_id: 'gleif'}]->(e)", {"o": OLD})
+    _statement(OLD, DAVITA, "2024-01-31", 5.2)
+    _end(it_db, OLD, "2025-06-10", "not_in_issuer_table")
+    # a second holding, which a later amendment dates back into the time of the first
+    _statement(OLD, DAVITA, "2025-07-31", 5.4)
+    _statement(OLD, DAVITA, "2025-10-31", 5.5, since="2025-05-31")
+    assert close_reported_by_parent(owned_id=DAVITA) == 0
+    assert {k[1]: r["why"] for k, r in _owners(it_db).items()} == {"2025-06-10": "not_in_issuer_table", None: None}
+
+
+def _named_by_the_old_filers_name(it_db, former=("BlackRock Inc.|2024-09-26",)):
+    """DaVita's own proxy lists BlackRock, Inc., which never reported DaVita itself."""
+    _companies(it_db)
+    _listed(NEW, OLD)
+    it_db.run_command(f"MATCH (e:Entity {{id: '{OLD}'}}) SET e.former_names = $f", {"f": list(former)})
+    _statement(NEW, DAVITA, "2026-04-20", 6.9, since="2026-03-31", form="DEF 14A")
+    _statement(OLD, DAVITA, "2024-01-31", 5.2, since="2023-12-31")          # read after the table
+
+
+@pytest.mark.parametrize("scope", [{"owned_id": DAVITA}, {"parent_id": NEW}, {}])
+def test_the_issuers_table_is_the_parents_word_under_the_name_the_old_filer_gave_up(it_db, scope):
+    # findings item 469: Bank of America and State Street listed both BlackRocks
+    from app.scraper.sec_writer import close_reported_by_parent
+    _named_by_the_old_filers_name(it_db)
+    assert close_reported_by_parent(**scope) == 1
+    owners = _owners(it_db)
+    assert owners[(OLD, "2026-03-31")]["why"] == "reported_by_parent"        # the day the table speaks as of
+    assert [k for k in owners if k[1] is None] == [(NEW, None)]
+    assert close_reported_by_parent(**scope) == 0
+
+
+def test_the_table_of_that_year_counts_when_a_newer_one_has_left_the_parent_out(it_db):
+    from app.scraper.sec_writer import close_reported_by_parent
+    _named_by_the_old_filers_name(it_db)
+    _end(it_db, NEW, "2027-04-19", "not_in_issuer_table")
+    assert close_reported_by_parent(owned_id=DAVITA) == 1
+    assert (OLD, "2026-03-31") in _owners(it_db)
+
+
+@pytest.mark.parametrize("parents", [("sec:0002012383", NEW), (NEW, "sec:0002012383")])
+def test_whose_name_passed_to_whom(it_db, parents):
+    # GLEIF dates the change too; and a parent the graph holds twice is one answer, whichever link came first
+    from app.scraper.sec_writer import names_passed_on
+    _companies(it_db, ("sec:0002012383", "BlackRock, Inc."))
+    for parent in parents:
+        _listed(parent, OLD)
+    it_db.run_command(f"MATCH (e:Entity {{id: '{OLD}'}}) SET e.gleif_former_names = $f", {"f": ["BLACKROCK, INC.|2024-09-30"]})
+    it_db.run_command(f"MATCH (e:Entity {{id: '{NEW}'}}) SET e.sec_cik = '0002012383'")
+    assert names_passed_on({OLD: "2024-01-31", DAVITA: "2024-01-31"}, "2026-04-20") == {
+        OLD: {"id": NEW, "name": "BlackRock, Inc.", "cik": "0002012383"}}
+    assert names_passed_on({OLD: "2024-01-31"}, "2024-06-30") == {} == names_passed_on({}, "2026-04-20")
+
+
 class TestWhatStaysOpen:
+    def test_a_filer_that_has_reported_under_its_new_name_since(self, it_db):
+        # its newest statement decides, not the one of its old name the table had ended
+        from app.scraper.sec_writer import close_reported_by_parent
+        _companies(it_db)
+        _listed(NEW, OLD)
+        it_db.run_command(f"MATCH (e:Entity {{id: '{OLD}'}}) SET e.former_names = ['BlackRock Inc.|2024-09-26']")
+        _statement(OLD, DAVITA, "2024-01-31", 5.2)
+        _end(it_db, OLD, "2024-06-10", "class_ended")
+        _statement(OLD, DAVITA, "2025-02-01", 5.4)
+        _statement(NEW, DAVITA, "2026-04-20", 6.9, form="DEF 14A")
+        assert close_reported_by_parent(owned_id=DAVITA) == 0
+
+    def test_a_table_that_names_the_parent_by_its_own_name(self, it_db):
+        # T. Rowe Price Associates files, the proxy names T. Rowe Price Group:
+        # the row says nothing newer than the subsidiary did
+        from app.scraper.sec_writer import close_reported_by_parent
+        _named_by_the_old_filers_name(it_db, former=())
+        assert close_reported_by_parent(owned_id=DAVITA) == 0
+
+    def test_a_table_that_does_not_name_the_parent(self, it_db):
+        # News Corp's lists the holders of its voting class: no word on the new BlackRock, whatever name passed on
+        from app.scraper.sec_writer import close_reported_by_parent
+        _companies(it_db, ("sec:0000102909", "VANGUARD GROUP INC"))
+        _listed(NEW, OLD)
+        it_db.run_command(f"MATCH (e:Entity {{id: '{OLD}'}}) SET e.former_names = ['BlackRock Inc.|2024-09-26']")
+        _statement(OLD, DAVITA, "2024-01-31", 5.2)
+        _statement("sec:0000102909", DAVITA, "2026-04-20", 8.1, form="DEF 14A")
+        assert close_reported_by_parent(owned_id=DAVITA) == 0
+
     def test_a_minority_stake_in_the_filer_is_no_group(self, it_db):
         from app.scraper.sec_writer import close_reported_by_parent
         _companies(it_db)

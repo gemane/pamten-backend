@@ -86,7 +86,8 @@ _ENTITY_SUFFIXES = re.compile(
     r"associates|advisors|advisers|securities|financial|"
     r"investment|investments|asset|assets|bank|bancorp|"
     # European legal forms (S.A.R.L., GmbH, S.A., N.V., B.V., etc.)
-    r"sarl|s\.a\.r\.l|gmbh|sa|ag|nv|bv|se|sas|srl|spa|oy|ab|as|aps|"
+    # "de Sa" is a surname: the three such names of EDGAR's list are people (findings item 381)
+    r"sarl|s\.a\.r\.l|gmbh|(?<!\bde )sa|ag|nv|bv|se|sas|srl|spa|oy|ab|as|aps|"
     # Portuguese / Spanish / French "company" and its abbreviations — Cia. Bozano
     # (Embraer's holding-company shareholder) was minted as a Person without them
     r"cia|cía|companhia|compa[nñ][ií]a|compagnie|ltda|sociedad|sociedade|soci[eé]t[eé])\b"
@@ -141,6 +142,20 @@ def has_entity_suffix(name: str | None) -> bool:
     that files Form 4 as a 10% owner, or a 13G whose Item 8 code was misread,
     must never be minted as a Person (Berkshire Hathaway Inc was)."""
     return bool(name and _ENTITY_SUFFIXES.search(name)) or is_estate_name(name)
+
+
+#: the legal forms that are people's surnames too, by EDGAR's list of 1,064,697 names
+_SURNAMES_LIKE_A_FORM = frozenset(("bank", "corp", "sa", "sas", "se", "trust"))
+
+
+def form_is_a_surname(record: str | None) -> bool:
+    """A filer record whose one legal form is its first word, where EDGAR writes
+    a person's surname, and is one of the few that are: "BANK JANE M" — and "BANK
+    OF ALMA". Which of the two it is only the record's other fields say
+    (`sec_filer.is_a_human_being`, findings item 381): of the list's 140 such
+    names some twenty are people. "AB VOLVO" and "SOCIETE GENERALE" are none."""
+    first, _, rest = (record or "").strip().partition(" ")
+    return first.lower() in _SURNAMES_LIKE_A_FORM and bool(rest.strip()) and not has_entity_suffix(rest)
 
 
 def is_person_name(name: str) -> bool:

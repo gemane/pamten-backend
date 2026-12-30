@@ -241,7 +241,8 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("Entity", "employees_as_of",  "INTEGER"),
     ("Entity", "name_credibility", "INTEGER"),
     ("Entity", "scrape_depth",     "INTEGER"),
-    ("Entity", "revenue",          "DOUBLE"),
+    ("Entity", "revenue",          "DOUBLE"),    # in `revenue_currency`
+    ("Entity", "revenue_as_of",    "INTEGER"),
     ("Entity", "ads_ratio",        "DOUBLE"),    # shares one depositary share represents (sec_ads)
     # the pins of both places (app.addresses)
     *[("Entity", f, "DOUBLE") for f in addresses.coordinate_fields()],
@@ -281,6 +282,8 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("OWNS", "value_usd",          "DOUBLE"),
     # the holding over every ordinary share of a multi-class issuer (item 176)
     ("Entity", "share_classes",      "INTEGER"),
+    # … and what the issuer's own ownership table says of the votes (item 398)
+    ("Entity", "votes_by_class",     "BOOLEAN"),
     ("OWNS", "company_percent",    "DOUBLE"),
     ("OWNS", "company_shares",     "DOUBLE"),
     # an estimate of a holding across a share merger, for a holder of both companies (item 309)
@@ -332,6 +335,7 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     # happened to carry; a declaration pins them)
     ("VotingGroup",  "member_keys",       "LIST"),      # the group's roster (cik|name per party)
     ("VotingGroup",  "continued_days",    "LIST"),      # the statements its own continues, by filing day (item 335)
+    ("VotingGroup",  "amendment_no",      "INTEGER"),   # … and its own number among the schedule's amendments (item 383)
     ("VotingGroup",  "statement_days",    "LIST"),      # the filing days of the statements read for it (item 339)
     ("Person",       "scrape_depth",      "INTEGER"),
     ("Person",       "on_demand_scraped", "BOOLEAN"),
@@ -390,7 +394,7 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         # the LEI to an EDGAR CIK (app.scraper.sec_lei); or what joined it
         # without one (app.scraper.legal_identity: "name+place", ...)
         "lei_source_url", "lei_source",
-        "website", "logo_url", "search_text", "source_id", "source_url",
+        "website", "logo_url", "revenue_currency", "search_text", "source_id", "source_url",
         "validation_sources", "gleif_registration_status", "lei_registration_date",
         "gleif_last_update",
         "incorporated_on", "dissolved_on", "end_kind", "company_status",
@@ -419,7 +423,7 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         "until", "source_url", "source_date", "share_class", "denominator_date", "event_date",
         "filing_type", "since_basis", "since_source_url", "structure_basis", "read_from", "read_by_model",
         "validation_sources", "validation_documents", "first_seen_at", "last_seen_at",
-        "until_source_url", "co_filers",
+        "until_source_url", "until_read_by_model", "co_filers",
     ),
     "OWNS": (
         "ownership_type", "since", "until", "until_reason", "source_id", "source_url",

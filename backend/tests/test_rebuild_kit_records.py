@@ -60,11 +60,30 @@ def _graph(change=(), more=()):
 
 HOLDING, SEAT = SOUND["OWNS"][0], SOUND["HAS_ROLE"][0]
 OWNS, ROLE, E0, E1, P0 = ("OWNS", 0), ("HAS_ROLE", 0), ("Entity", 0), ("Entity", 1), ("Person", 0)
-ENDED = {"until": "2021-01-01"}
+FORM = "https://www.sec.gov/Archives/edgar/data/2/000000000221000001/0000000002-21-000001-index.htm"
+ENDED = {"until": "2021-01-01", "until_source_url": FORM}
+OFFICERS = "https://find-and-update.company-information.service.gov.uk/company/00000001/officers"
 JANES = (("OWNS", {**HOLDING, "@rid": "#3:1", "@out": "#2:0"}), ("Claim", {"kind": "owns", "from_id": JANE, "to_id": ISSUER}))
+
+
+
+def _two_groups(held=(), **second):
+    """Two filing groups that hold ISSUER: Example's with one affiliate, and Sample's with Example, who files for it no
+    more — ``second``: what of Sample's is different, ``held``: what of its holding."""
+    rows = []
+    for n, (name, keys, days) in enumerate((("Example", ["1|example", "|affiliate"], ["2025-03-01", "2024-11-08"]),
+                                            ("Sample", ["|sample", "|example"], ["2024-11-08", "2026-04-30"]))):
+        group = {"@rid": f"#6:{n}", "id": f"{n}3333333-3333-3333-3333-333333333333", "name": f"Joint filing · {name}",
+                 "member_keys": keys, "continued_days": days, **(second if n else {})}
+        rows += [("VotingGroup", group), ("OWNS", {**HOLDING, "@rid": f"#3:{n + 1}", "@out": f"#6:{n}", **(dict(held) if n else {})}),
+                 ("Claim", {"kind": "owns", "from_id": group["id"], "to_id": ISSUER})]
+    return rows
+
 
 #: (rule, what of the sound graph is changed, records added)
 CASES = [
+    ("one Schedule 13D under two groups", {}, _two_groups()),
+    ("one Schedule 13D under two groups", {}, _two_groups(member_keys=["|sample", "1|e. example"])),     # one number, two spellings
     ("holding ends before it begins", {OWNS: {"until": "2018-06-30"}}, ()),
     ("holding ends in the future", {OWNS: {"until": "2027-06-30"}}, ()),
     ("holding begins in the future", {OWNS: {"since": "2027-06-30"}}, ()),
@@ -79,12 +98,17 @@ CASES = [
     ("ended and marked as outdated", {OWNS: {**ENDED, "stale": True, "stale_reason": "final_report"}}, ()),
     ("outdated without a reason", {OWNS: {"stale": True}}, ()),
     ("holding without a source", {OWNS: {"source_id": None}}, ()),
-    ("seat ends before it begins", {ROLE: {"until": "2009-01-01"}}, ()),
+    ("seat ends before it begins", {ROLE: {**ENDED, "until": "2009-01-01"}}, ()),
     ("seat begins in the future", {ROLE: {"since": "2027-01-01"}}, ()),
     ("open seat of a dead person", {P0: {"death_date": "2024-06-30"}}, ()),
     ("open seat at a dissolved company", {E1: {"dissolved_on": "2024-06-30"}, OWNS: ENDED}, ()),
     ("open seat at over 95", {P0: {"birth_date": "1930"}}, ()),
     ("one seat open twice", {}, [("HAS_ROLE", {**SEAT, "@rid": "#4:1", "role": "director"})]),
+    ("one seat ended twice", {ROLE: ENDED}, [("HAS_ROLE", {**SEAT, **ENDED, "@rid": "#4:1", "role": "director"})]),
+    ("seat ended without the record of its end", {ROLE: {"until": "2021-01-01"}}, ()),
+    *(("one source's name over another's link", change, ()) for change in (
+        {ROLE: {"source_id": "wikidata", "source_url": FORM}}, {OWNS: {"source_id": "gleif", "source_url": FORM}},
+        {OWNS: {"source_url": "https://www.wikidata.org/wiki/Q42"}})),
     ("seat held under 18", {P0: {"birth_date": "1995-04-02"}}, ()),
     ("seat older than the company", {ROLE: {"since": "1999-00-00"}}, ()),
     *((f"two companies with one {key}", {E0: {key: "5493006MHB84DD0ZWV18"}, E1: {key: "5493006MHB84DD0ZWV18"}}, ())
@@ -153,7 +177,12 @@ class TestTheRules:
         ({OWNS: {"stake_percent": 2.3, "count_contradicts_percent": True}}, ()),    # said already
         ({OWNS: {"held_percent": 10.0}}, ()),
         ({OWNS: {"stale": True, "stale_reason": "final_report"}}, ()),
-        ({ROLE: {"until": "2027-03-31"}}, ()),                      # a departure that is announced (item 415)
+        ({ROLE: {**ENDED, "until": "2027-03-31"}}, ()),             # a departure that is announced (item 415)
+        ({ROLE: ENDED}, [("HAS_ROLE", {**SEAT, **ENDED, "@rid": "#4:1", "since": "2001", "until": "2005-05-01"})]),
+        ({ROLE: {"source_id": "wikidata", "until": "2021-01-01"}}, ()),     # an item states an end, no record of it
+        ({ROLE: {"source_url": FORM}, OWNS: {"source_url": FORM}}, ()),
+        ({ROLE: {"source_id": "ch-officers", "source_url": OFFICERS}}, ()),
+        ({ROLE: {"source_id": "wikidata", "source_url": "https://example.com/board"}}, ()),
         ({ROLE: {"role": "Founder"}, P0: {"death_date": "2024-06-30"}}, ()),
         ({ROLE: ENDED, P0: {"birth_date": "1920"}}, ()),
         ({}, [("HAS_ROLE", {**SEAT, "@rid": "#4:1", "role": "Chair"})]),
@@ -161,6 +190,10 @@ class TestTheRules:
         ({}, [("OWNS", {**HOLDING, "@rid": "#3:1", "source_id": "gleif"})]),
         ({}, [("MergedId", {"old_id": "sec:1", "new_id": "sec:2"}), ("MergedId", {"old_id": "sec:2", "new_id": OWNER})]),
         ({E0: {"country": "PR", "jurisdiction_code": "PR"}}, ()),
+        *(({}, _two_groups(**other)) for other in (                 # two groups, two schedules (item 383)
+            {"continued_days": ["2024-11-09", "2025-03-01"]}, {"continued_days": []}, {"member_keys": ["|sample", "2|other"]},
+            {"held": ENDED})),
+        ({}, [(t, {**r, "continued_days": None} if t == "VotingGroup" else r) for t, r in _two_groups()]),
         # the day a former name ended is no word of it; how it is written in the text does not matter
         ({E1: {"aliases": ["EXAMPLE, Corp!"], "former_names": ["Corp|2020-01-01", "Example"], "search_text": "Example CORP"}}, ()),
     ])
@@ -199,6 +232,10 @@ class TestTheRules:
         lost = {"aliases": ["Example Works", "Example"], "registration_number": "0815", "search_text": "Example Corp"}
         assert contradictions.find(_graph({E1: lost}), TODAY) == {"company not found by a name of its own": [
             ["Example Corp (sec:0000000002)", "aliases: Example Works; registration_number: 0815"]]}
+
+    def test_two_groups_of_one_schedule_are_named_with_their_company(self):
+        assert contradictions.find(_graph((), _two_groups()), TODAY) == {"one Schedule 13D under two groups": [
+            ["Joint filing · Example and Joint filing · Sample -> Example Corp (sec:0000000002)", "filed on 2024-11-08"]]}
 
     def test_a_case_is_named_by_name_and_id_and_a_random_id_is_left_out(self):
         group = {"@rid": "#6:0", "id": "33333333-3333-3333-3333-333333333333", "name": "Two parties"}

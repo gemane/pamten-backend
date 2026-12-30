@@ -122,10 +122,13 @@ def end_seats_at_death(person_id: str) -> dict:
     the source's error, left open and counted in `after_death`). The edge says
     why (`until_reason = death`) and cites the person's Wikidata item when one
     is known; the source's claim is NOT touched — it stated no end, and the
-    claim is what the source said. Called by the person writer when a death
-    date arrives and by the seat writers when they open a seat for someone
-    already dead; nothing to do for the living. Two dev directors sat on open
-    boards years after their deaths (2026-10-25)."""
+    claim is what the source said. Called where a death date arrives — the
+    person writer, a contributor's edit, a merge whose one entry has the date and
+    the other the seat (findings item 449) — and by the seat writers when they
+    open a seat for someone already dead; nothing to do for the living. An end the
+    rule gave rests on the date: where that was corrected or cleared, the seat is
+    open again first. Two dev directors sat on open boards years after their deaths
+    (2026-10-25)."""
     from app.db.arcadedb import run_sql
     out = {"closed": 0, "founders_kept": 0, "after_death": 0}
     # Best-effort, as `record_claim` is: a scrape that succeeded must not be
@@ -134,12 +137,18 @@ def end_seats_at_death(person_id: str) -> dict:
     try:
         rows = run_sql("SELECT death_date, wikidata_id FROM Person WHERE id = :id", {"id": person_id})
         death = (rows or [{}])[0].get("death_date") if rows else None
+        table = edges_sql('HAS_ROLE', 'out', 'Person')
+        given = run_sql(f"SELECT @rid AS rid, until FROM {table} WHERE until_reason = :why",
+                        {"id": person_id, "why": DEATH})
+        for seat in given or []:
+            if seat.get("until") != death:
+                for field in ("until", "until_reason", "until_source_url"):      # one a statement: ArcadeDB
+                    run_sql(f"UPDATE {seat['rid']} REMOVE {field}")
         if not death:
             return out
         qid = rows[0].get("wikidata_id")
         stated = _date_parts(str(death))        # a death of "2022" is after every start in 2022
-        seats = run_sql(f"SELECT @rid AS rid, role, since FROM {edges_sql('HAS_ROLE', 'out', 'Person')} WHERE {not_ended()}",
-                        {"id": person_id})
+        seats = run_sql(f"SELECT @rid AS rid, role, since FROM {table} WHERE {not_ended()}", {"id": person_id})
         for seat in seats or []:
             if is_founder_role(seat.get("role")):
                 out["founders_kept"] += 1

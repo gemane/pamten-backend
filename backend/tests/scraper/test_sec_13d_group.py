@@ -376,6 +376,32 @@ def test_the_groups_figure_moves_with_the_filers():
         == (pytest.approx(3.427, abs=0.001), pytest.approx(17.057, abs=0.001))
 
 
+def test_a_figure_divided_again_says_what_was_filed():
+    """Findings item 391: QXO's group read 27.6 % on the page and its statement 35.9 %, without a word."""
+    from app.scraper.ownership_filings import _group_figure
+    amtech = _filing("Piton Capital Partners LLC", "2026-06-01", 4.1, 600_000, (20.6, 2_986_341))
+    _divided(amtech, 17_508_024)
+    assert _group_figure(amtech) == {"bloc_percent": pytest.approx(17.057, abs=0.001), "filed_stake_percent": 20.6,
+                                     "shares_outstanding": 17_508_024, "denominator_date": "2026-11-10"}
+    # by the total its own numbers give it is what was filed: that total, and no other figure beside it
+    as_filed = _filing("Piton Capital Partners LLC", "2026-06-01", 4.1, 600_000, (20.6, 2_986_341))
+    sec_13dg._restate_against_newest_denominator([as_filed])
+    assert _group_figure(as_filed) == {"bloc_percent": 20.6, "filed_stake_percent": None,
+                                       "shares_outstanding": 14_496_801, "denominator_date": None}
+
+
+def test_a_group_without_a_figure_of_its_own_says_the_same_of_its_filers():
+    from app.scraper.ownership_filings import _group_figure
+    alone = _filing("Alpha LP", "2026-05-13", 5.0, 5_000_000)
+    _divided(alone, 125_000_000)
+    assert _group_figure(alone) == {"bloc_percent": 4.0, "filed_stake_percent": 5.0, "shares_outstanding": 125_000_000,
+                                    "denominator_date": "2026-11-10"}
+    # a pact's bloc is never divided: the total beside it is the filer's own holding's
+    pact = _filing("BRC S.a R.L.", "2026-05-13", 5.0, 5_000_000, bloc_percent=52.3)
+    _divided(pact, 125_000_000)
+    assert pact["denominator_date"] == "2026-11-10" and _group_figure(pact) == {"bloc_percent": 52.3}
+
+
 def test_shares_still_to_be_issued_stay_in_the_groups_total():
     """QXO: both rows count the company's 219,000,000 warrant and preferred shares — the same total, 27.5 % and not 32.6."""
     qxo = _filing("Jacobs Private Equity II, LLC", "2026-04-18", 35.7, 394_218_132, (35.9, 395_600_215),

@@ -18,7 +18,7 @@ import httpx
 from app import co_filers, former_names, share_deals
 from app.share_class import _class_key, class_letter, names_a_class
 from app.scraper.edge_schema import PASSED_TO_ESTATE, READ_FIELD, READ_FORM
-from app.scraper.mapper import derive_ownership_type, has_entity_suffix
+from app.scraper.mapper import derive_ownership_type, has_entity_suffix, is_person_name, normalize_cik
 from app.scraper.names import without_titles
 from app.scraper import security_kind, sec_13d_group, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_last_report, sec_lookup, sec_names, sec_shares
 
@@ -227,6 +227,8 @@ class _Statement:
     voting_pact: bool = False  # co-filers who vote each other's shares (item 103)
     #: the filing days of the statements a 13D amendment says it continues (item 335)
     continues: list[str] = field(default_factory=list)
+    #: … and its number among the schedule's amendments (item 383)
+    amendment_no: int | None = None
 
     def parties_hold(self) -> bool:
         """Whether some party of a joint 13D reports a position, whoever files."""
@@ -381,7 +383,43 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
     st.voting_pact = sec_13dg_text._is_voting_pact(xml.get("schedule") or "13D", len(xml.get("persons") or []),
                                     xml.get("raw_text"))
     st.continues = sec_13dg_text.continued_days(inv.get("form_type"), xml.get("raw_text"))
+    st.amendment_no = xml.get("amendment_no")
     return st
+
+
+def total_on_paper(text: str, aggregate: int | None, percent: float | None, form_type: str | None,
+                   filed: str | None, final=None) -> tuple[int | None, bool]:
+    """The class total a typed schedule's percent is of, and whether the
+    schedule writes it (`total_stated`) — one reading for the issuer's scrape
+    and the holder's.
+
+    Where it writes none, the total is worked back from count and percent, as
+    a structured schedule's is, and judged like one (`_is_class_total`,
+    `_another_measure`; findings item 473). Without it the statement was never
+    divided again: JoeBen Bevirt's 95,277,964 shares stood at the 13.56 % of
+    Joby they were in March 2024, beside holders divided by the 980 M shares
+    there are now.
+
+    Only while the count still stands. The filer owes an amendment when it
+    changes as long as it holds 5 % and has not made its last report, and the
+    statement speaks for the holding for its form's time
+    (`maintenance.restated`). FMR's 4.1 % of Verisign, its last word in 2012,
+    is no share of today's class.
+
+    ``percent``: None where the cover states a ceiling, "Less than 5%"."""
+    stated = sec_13dg_text._shares_outstanding(text)
+    if stated:
+        return stated, True
+    from app.scraper.maintenance import restated
+    today = date.today().isoformat()
+    if (not percent or percent < sec_13dg_text.LAST_REPORT_CEILING
+            or sec_13dg_text._final_since(final, None, filed, percent)
+            or not restated(sec_client._short_form(form_type), filed, today)):
+        return None, False
+    in_other_words = sec_13dg_text.stated_total_of(text, aggregate, percent)
+    if in_other_words:
+        return in_other_words, True
+    return sec_13dg_xml._derive_total(aggregate, percent), False
 
 
 def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: list[str]) -> "_Statement | None":
@@ -413,6 +451,7 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         st.passive = not bloc
         st.voting_pact = sec_13dg_text._is_voting_pact(inv["form_type"], sec_13dg_text._cover_page_count(text), text)
         st.continues = sec_13dg_text.continued_days(inv["form_type"], text)
+        st.amendment_no = sec_13dg_text.amendment_number(inv["form_type"], text)
         st.pct, st.voting = sec_13dg_text._own_stake_and_voting(cover, st.pct, document=text, in_group=bloc)
         # a ceiling only where the stake IS the row's figure (a stake split off
         # the power rows is a division of counts, no bound)
@@ -425,11 +464,11 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         aggregate = sec_13dg_text._parse_aggregate_from_text(cover)
         st.shares = sec_13dg_xml._shares_held(sec_13dg_text._parse_power_rows(cover), aggregate, in_group=bloc,
                                               percent=st.reported, stated_totals=sec_13dg_text._stated_totals(text))
-        st.shares_total = sec_13dg_text._shares_outstanding(text)
-        st.own_conversion = sec_13dg_text.assumes_own_conversion(cover, aggregate, st.reported)
-        st.unissued = sec_13dg_text.counts_unissued_shares(cover)
-        # a cover's total is always read from its words (`_shares_outstanding`)
-        st.total_stated = bool(st.shares_total)
+        st.shares_total, st.total_stated = total_on_paper(
+            text, aggregate, None if st.upper_bound else st.reported, inv["form_type"], inv.get("file_date"), st.final)
+        explained = sec_13dg_text.explained_on_paper(text, cover, inv["form_type"])
+        st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, aggregate, st.reported)
+        st.unissued = sec_13dg_text.counts_unissued_shares(explained)
         st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)
         st.co_filers = sec_13dg_text._co_filers_from_covers(text, inv["investor_name"], inv["form_type"])
         st.together = sec_13d_group.together_on_covers(text) if bloc else None
@@ -448,6 +487,33 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
     except httpx.HTTPError:
         pass
     return st
+
+
+def _individual(name: str, stated: bool | None, cik: str | None) -> bool | None:
+    """Item 8's answer to "is this a human being", unless it gives an entity's
+    code for a name of a person's shape whose record at EDGAR is a person's
+    (`sec_filer.is_a_human_being`). Paras Chitrakar's one Schedule 13D, about Dave
+    Inc., gives "OO", and the filer stood as a company named "Chitrakar Paras"
+    (findings item 381). The writer asks the same (`ownership_filings._is_individual`);
+    it is asked here because a person's name is turned and a company's is not."""
+    if stated is False and is_person_name(name) and sec_filer.is_a_human_being(cik, name):
+        return True
+    return stated
+
+
+def _type_code(block: dict) -> str | None:
+    """Item 8's code of a co-filer's block — "IN" where it gives an entity's for
+    somebody whom EDGAR's record shows to be a person (`_individual`)."""
+    stated = sec_13dg_text._individual_by_code(block.get("type_code"))
+    if stated is False and _individual(block["name"], stated, normalize_cik(block.get("cik"))):
+        return "IN"
+    return block.get("type_code")
+
+
+def _a_companys_name(name: str, individual: bool | None, cik: str | None) -> bool:
+    """A name with a legal form in it, whatever Item 8 says — but for somebody
+    called Bank or Trust, whom EDGAR's record shows to be a person."""
+    return has_entity_suffix(name) and not (individual and sec_filer.is_a_human_being(cik, name))
 
 
 def _shown_name(inv: dict, st: "_Statement") -> str:
@@ -479,7 +545,8 @@ def _shown_name_and_basis(inv: dict, st: "_Statement") -> tuple[str, str | None]
     name = sec_lookup.holder_display_name(raw)
     # ... and a record with one of EDGAR's tags is nobody's bare name: never
     # turned, whatever Item 8 says (findings item 189)
-    if st.is_individual is False or has_entity_suffix(name) or sec_lookup.is_tagged_record(raw):
+    if (st.is_individual is False or _a_companys_name(name, st.is_individual, inv.get("investor_cik"))
+            or sec_lookup.is_tagged_record(raw)):
         return name, None
     words = sec_13dg_text._person_words(raw)
     # Not the filer's name over again: a structured schedule's own block is
@@ -531,9 +598,9 @@ def _member_name_and_basis(block: dict) -> tuple[str, str | None]:
     filer (findings item 399): turned by us, or typed as it is spoken. None for
     a company, and where nothing says which of the two it is: EDGAR lists the
     name in this very order, or there is no list."""
-    name = block["name"]
-    if (sec_13dg_text._individual_by_code(block.get("type_code")) is not True
-            or has_entity_suffix(name) or sec_lookup.is_tagged_record(name)):
+    name, cik = block["name"], normalize_cik(block.get("cik"))
+    individual = sec_13dg_text._individual_by_code(_type_code(block))
+    if individual is not True or _a_companys_name(name, individual, cik) or sec_lookup.is_tagged_record(name):
         return name, None
     listed = sec_names.lists_exactly(name)
     turned = sec_lookup.surname_first_to_natural(name), sec_13dg_text.NAME_RECORD
@@ -558,12 +625,12 @@ def _member_name_and_basis(block: dict) -> tuple[str, str | None]:
 
 def _group_member(block: dict) -> dict:
     """A co-filer's block of a structured schedule, as the group's writer takes it."""
-    name, basis = _member_name_and_basis(block)
-    return {"name": sec_13dg_text.shown_member_name(name, block.get("type_code")), "name_basis": basis,
+    (name, basis), code = _member_name_and_basis(block), _type_code(block)
+    return {"name": sec_13dg_text.shown_member_name(name, code), "name_basis": basis,
             "cik": block["cik"], "source": "xml",
             # Item 8's code: IN means a human being. Stated by the filer, so the
             # writer need not guess from the shape of the name.
-            "type_code": block.get("type_code"),
+            "type_code": code,
             # the name a company had before, where the block says it
             **({"former_names": [block["former_name"]]} if block.get("former_name") else {})}
 
@@ -595,7 +662,7 @@ def co_filers_of_schedule(xml: dict, person: dict | None) -> list[dict]:
         if not key or key in seen:
             continue
         seen.add(key)
-        rows.append(co_filers.row(sec_13dg_text.shown_member_name(_member_name(o), o.get("type_code")),
+        rows.append(co_filers.row(sec_13dg_text.shown_member_name(_member_name(o), _type_code(o)),
                                   o.get("type_code"), o.get("aggregate"), o.get("percent"),
                                   person.get("aggregate")))
     return rows
@@ -720,6 +787,7 @@ def _person_before(inv: dict) -> str | None:
 
 def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | None, until: str | None) -> dict:
     """One holder of the issuer, as `fetch_ownership_filings` returns it."""
+    st.is_individual = _individual(inv["investor_name"], st.is_individual, inv["investor_cik"])
     name, name_basis = _shown_name_and_basis(inv, st)
     return {
         "investor_name":    name,
@@ -796,8 +864,10 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         # issuer side draws as a group (findings item 103)
         "voting_pact":      st.voting_pact,
         # the statements this amendment says it continues, by their filing
-        # days: how the writer knows a group whose lead filer changed (item 335)
+        # days, and its own number: how the writer knows a group whose lead
+        # filer changed (items 335, 383)
         "continues":        st.continues,
+        "amendment_no":     st.amendment_no,
         # The other reporting persons of a joint 13G — a family, not a group:
         # written on the filer's holding as the statement's own words
         # (findings item 241)
@@ -1786,3 +1856,7 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
         f["ownership_type"] = derive_ownership_type(pct, f.get("form_type") or "")
     for f, g in groups:
         f["group_percent"] = g["stake_percent"]
+        # … and says what was filed and what it is of now, as a holder's does
+        # (`ownership_filings._group_figure`, findings item 391)
+        f["group_filed_percent"] = g.get("filed_stake_percent")
+        f["group_total"], f["group_total_date"] = g["shares_outstanding"], g["denominator_date"]

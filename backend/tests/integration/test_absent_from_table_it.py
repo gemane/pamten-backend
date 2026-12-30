@@ -75,10 +75,10 @@ def _owners(it_db):
         "r.until_reason AS why, r.until_source_url AS url, r.stale AS stale", {"b": SIRIUS})}
 
 
-def _close(rows=ROWS):
+def _close(rows=ROWS, insiders=None):
     from app.scraper.table_pass import close_absent_from_table
     with patch("app.scraper.table_pass.statement_persons", side_effect=_persons) as read:
-        return close_absent_from_table(SIRIUS, FILING, rows), read
+        return close_absent_from_table(SIRIUS, FILING, rows, insiders), read
 
 
 def test_the_holders_the_table_no_longer_names_end_on_its_date(it_db):
@@ -100,6 +100,27 @@ def test_the_holders_the_table_no_longer_names_end_on_its_date(it_db):
     # Buffett (the Sirius table lists Berkshire, not him — his cover page names Berkshire)
     assert sorted(c.args[0] for c in read.call_args_list) == sorted([_url(APOLLO), _url(CNA), _url(BUFFETT)])
     assert _close()[0] == 0                       # idempotent
+
+
+def test_a_holder_with_a_name_of_common_words_is_found_in_the_table(it_db):
+    """Findings item 467: Compass Minerals' proxy lists M Partners Fund LP with
+    5.47 %, and the table pass ended its holding on that proxy's day. "Fund" and
+    "partners" say nothing about who holds, a single letter neither, and nothing
+    was left to compare."""
+    _seed(it_db)
+    listed, gone = "sec:0000000467", "sec:0000000468"
+    for eid, name in ((listed, "M Partners Fund LP"), (gone, "Fund 1 Investments, LLC")):
+        it_db.run_command(f"CREATE (:Entity {{id: '{eid}', name: '{name}', type: 'company'}})")
+        _statement(eid, "2025-11-18", 5.49, "13G")
+        PERSONS[eid] = [name]
+    try:
+        _close(ROWS + [{"name": "M Partners Fund LP", "percents": [5.47]}])
+        owners = _owners(it_db)
+    finally:
+        for eid in (listed, gone):
+            PERSONS.pop(eid)
+    assert owners[listed]["until"] is None
+    assert (owners[gone]["until"], owners[gone]["why"]) == ("2026-04-10", "not_in_issuer_table")
 
 
 def test_a_holder_is_closed_only_when_over_5_percent_by_both_figures(it_db):
@@ -157,17 +178,20 @@ def test_a_filing_group_under_5_percent_is_not_ended_by_the_table(it_db):
     """Findings item 397: a 13D group states no stake of its own, only the
     percentage of its bloc. JAB's last report on Keurig Dr Pepper says 4.4 %:
     the table, which lists who holds more than 5 %, need not name it — and
-    ended it all the same, with 37 groups more on dev."""
+    ended it all the same, with 37 groups more on dev. Nor one that filed 4.9 %
+    and is over 5 % by a newer total alone (findings item 391)."""
     from app.scraper.sec_writer import _upsert_owns_sec, _upsert_voting_group
     _seed(it_db)
     groups = {}
-    for name, bloc, last in (("Four Example Partners", 4.4, "2025-11-14"), ("Six Example Partners", 6.2, None)):
+    newer = {"filed_stake_percent": 4.9, "shares_outstanding": 19_230_769, "denominator_date": "2026-05-01"}
+    for name, bloc, last, more in (("Four Example Partners", 4.4, "2025-11-14", {}), ("Six Example Partners", 6.2, None, {}),
+                                   ("Five Example Partners", 5.2, None, newer)):
         gid = groups[name] = _upsert_voting_group(subject_id=SIRIUS, subject_name="SIRIUS XM HOLDINGS INC.",
                                                   roster=[name, f"{name} GP"], source_id=SID, filer=name)
         _upsert_owns_sec(owner_id=gid, owned_id=SIRIUS, source_id=SID, owner_label="VotingGroup",
                          ownership_type="minority", file_date="2025-11-14", stake_percent=None, bloc_percent=bloc,
                          voting_shares=1_000_000, filing_type="13D/A", since_date="2025-11-14",
-                         since_basis="first_reported", source_url=_url(gid), final_report=last)
+                         since_basis="first_reported", source_url=_url(gid), final_report=last, **more)
         PERSONS[gid] = [name]
     try:
         _close()
@@ -175,8 +199,9 @@ def test_a_filing_group_under_5_percent_is_not_ended_by_the_table(it_db):
     finally:
         for gid in groups.values():
             PERSONS.pop(gid)
-    four, six = (owners[groups[n]] for n in groups)
+    four, six, five = (owners[groups[n]] for n in groups)
     assert four["until"] is None and four["stale"]              # open, and dimmed as its last report
+    assert five["until"] is None
     assert (six["until"], six["why"]) == ("2026-04-10", "not_in_issuer_table")
 
 
@@ -269,14 +294,19 @@ def test_an_amended_annual_report_without_a_table_does_not_replace_the_proxy(it_
     assert owners[BRK]["until"] is None
 
 
-def test_a_table_of_the_companys_own_directors_is_no_evidence(it_db):
+@pytest.mark.parametrize("seat, insiders", [
+    ("role: 'Chairman'", None), ("role: 'Chairman', until: '2026-01-31'", None), ("role: 'Founder'", None),
+    (None, [{"name": "Warren E. Buffett", "role": "Chairman", "until": None}]),      # the scrape has just read it
+], ids=["sits", "left before the table", "founder", "not written yet"])
+def test_a_table_of_the_companys_own_directors_is_no_evidence(it_db, seat, insiders):
     # Berkshire's 2026 proxy lists Buffett (38.4 %) and its board — not the funds
     # that hold its Class B stock — so BlackRock's 13G/A is not contradicted
     _seed(it_db)
-    it_db.run_command(f"MATCH (p:Person {{id: '{BUFFETT}'}}), (e:Entity {{id: '{SIRIUS}'}}) "
-                      "CREATE (p)-[:HAS_ROLE {role: 'Chairman', source_id: 'sec-edgar'}]->(e)")
+    if seat:
+        it_db.run_command(f"MATCH (p:Person {{id: '{BUFFETT}'}}), (e:Entity {{id: '{SIRIUS}'}}) "
+                          f"CREATE (p)-[:HAS_ROLE {{{seat}, source_id: 'sec-edgar'}}]->(e)")
     n, read = _close([{"name": "Warren E. Buffett", "percents": [38.4]},
-                      {"name": "Susan A. Buffett", "percents": [0.2]}])
+                      {"name": "Susan A. Buffett", "percents": [0.2]}], insiders)
     assert n == 0 and read.call_count == 0
     assert all(o["until"] is None for o in _owners(it_db).values())
 
@@ -294,11 +324,218 @@ def test_an_insiders_statement_is_never_judged(it_db):
                      since_date="2025-02-17", since_basis="first_reported", source_url=_url("p-stack"))
     PERSONS["p-stack"] = ["Edward W. Stack"]
     try:
-        _close()
+        _, read = _close()
     finally:
         PERSONS.pop("p-stack")
     assert _owners(it_db)["p-stack"]["until"] is None
     assert _owners(it_db)[APOLLO]["until"] == "2026-04-10"
+    assert _url("p-stack") not in [c.args[0] for c in read.call_args_list]      # his name is enough, no filing is read
+
+
+# ── whom the table owes a row: the company's own people (findings item 386) ──
+
+FUNDS = [{"name": "Berkshire Hathaway Inc.", "percents": [37.1]}, {"name": "The Vanguard Group", "percents": [5.4]},
+         {"name": "John C. Malone", "percents": [6.6]}]
+DIRECTOR = {"name": "Gregory B. Maffei", "percents": []}               # his cell says "*", less than 1 %
+FOUNDER, FAMILY = "p-founder", "Example Family Trust"
+
+
+def _founder(it_db, *seats, source="wikidata"):
+    """A person's 13G of 7.6 % and a family's 13D group of 6.2 %, beside the statements of `_seed`."""
+    from app.scraper.sec_writer import _upsert_owns_sec, _upsert_voting_group
+    it_db.run_command(f"CREATE (:Person {{id: '{FOUNDER}', full_name: 'Jordan Example'}})")
+    for role, until in seats:
+        it_db.run_command(f"MATCH (p:Person {{id: '{FOUNDER}'}}), (e:Entity {{id: '{SIRIUS}'}}) "
+                          "CREATE (p)-[:HAS_ROLE {role: $r, until: $u, source_id: $s}]->(e)", {"r": role, "u": until, "s": source})
+    family = _upsert_voting_group(subject_id=SIRIUS, subject_name="SIRIUS XM HOLDINGS INC.", roster=[FAMILY, "Sam Sample"],
+                                  source_id=SID, filer=FAMILY)
+    for owner, label, stake in ((FOUNDER, "Person", {"stake_percent": 7.6}),
+                                (family, "VotingGroup", {"stake_percent": None, "bloc_percent": 6.2})):
+        _upsert_owns_sec(owner_id=owner, owned_id=SIRIUS, source_id=SID, owner_label=label, ownership_type="minority",
+                         file_date="2025-04-17", filing_type="13G/A", since_date="2025-04-17", since_basis="first_reported",
+                         source_url=_url(owner), **stake)
+    return family, {FOUNDER: ["Jordan Example"], family: [FAMILY, "Sam Sample"]}
+
+
+@pytest.mark.parametrize("more, judged", [
+    ([], False),
+    ([DIRECTOR], True),
+    ([{"name": "Gregory B. Maffei", "percents": [2.29]}], True),
+    ([{"name": "The Vanguard Group", "percents": []}], False),         # the second reader names the funds again, without a figure …
+    ([{"name": "Dodge & Cox", "percents": [], "of_five": True}], False),   # … and one our own reader missed
+], ids=["the funds alone", "a director under 1 %", "a director with 2.29 %", "a fund named twice", "a fund only the model saw"])
+def test_a_person_is_judged_only_by_a_table_whose_own_people_were_read(it_db, more, judged):
+    """Duolingo's proxy lists its founders on the page after the funds. The four
+    funds were read, nobody had scraped the company, and a founder with 47.7 % of
+    the Class B "was no longer in the table"."""
+    _seed(it_db)
+    family, persons = _founder(it_db)
+    with patch.dict(PERSONS, persons):
+        _close(FUNDS + more)
+    owners = _owners(it_db)
+    assert [owners[x]["until"] for x in (FOUNDER, family)] == (["2026-04-10"] * 2 if judged else [None] * 2)
+    assert owners[APOLLO]["until"] == "2026-04-10"                     # a company is judged by the funds' part
+
+
+@pytest.mark.parametrize("seat, source, handed, judged", [
+    (("Director", None), SID, None, True),
+    (None, None, [{"name": "Gregory B. Maffei", "role": "Director", "until": None}], True),
+    (("Director", "2025-12-31"), SID, None, False),
+    (None, None, [{"name": "Gregory B. Maffei", "role": "Director", "until": "2025-12-31"}], False),
+    (("CEO", None), "wikidata", None, False),
+], ids=["a director", "a director the scrape has just read", "one who left", "one who left, just read", "a chief executive Wikidata names"])
+def test_where_the_board_is_known_the_funds_part_judges_a_person_too(it_db, seat, source, handed, judged):
+    """The New York Times' proxy is read without its directors' page as well.
+    They are known from their own filings, and Carlos Slim Helú, 9.87 % in
+    2019, is none of them. Wikidata names one or two of a board."""
+    _seed(it_db)
+    family, persons = _founder(it_db)
+    if seat:
+        it_db.run_command("CREATE (:Person {id: 'p-maffei', full_name: 'Gregory B. Maffei'})")
+        it_db.run_command(f"MATCH (p:Person {{id: 'p-maffei'}}), (e:Entity {{id: '{SIRIUS}'}}) "
+                          "CREATE (p)-[:HAS_ROLE {role: $r, until: $u, source_id: $s}]->(e)", {"r": seat[0], "u": seat[1], "s": source})
+    with patch.dict(PERSONS, persons):
+        _close(FUNDS, handed)
+    assert [_owners(it_db)[x]["until"] for x in (FOUNDER, family)] == ["2026-04-10" if judged else None] * 2
+
+
+def test_a_fund_whose_statement_names_somebody_in_office_is_not_judged(it_db):
+    """Its cover names the chairman, whose own row stands in the table the reader missed."""
+    _seed(it_db)
+    _founder(it_db, ("Chairman", None), source=SID)
+    with patch.dict(PERSONS, {APOLLO: ["Apollo Investment Fund IV, L.P.", "Jordan Example"]}):
+        _close(FUNDS)
+    assert {x: _owners(it_db)[x]["until"] for x in (APOLLO, CNA)} == {APOLLO: None, CNA: "2026-04-10"}
+
+
+@pytest.mark.parametrize("seat, judged", [
+    (("Chairman", None), False),
+    (("Founder", None), True), (("Co-Founder", None), True),
+    (("Director", "2025-12-31"), True),
+    (("Director", "2026-06-01"), False), (("Director", "2026-04-10"), False), (("Director", "2026-00-00"), False),
+], ids=["sits", "founder", "co-founder", "left before", "left since", "left that day", "left that year"])
+def test_only_who_is_in_office_on_the_tables_day_is_never_judged(it_db, seat, judged):
+    """Pierre Omidyar's 5 % of eBay, reported in 2019: the first scrape ended it
+    with the proxy, the next one, which knew him as the founder, opened it again."""
+    _seed(it_db)
+    _, persons = _founder(it_db, seat)
+    with patch.dict(PERSONS, persons):
+        _close(FUNDS + [DIRECTOR])
+    assert _owners(it_db)[FOUNDER]["until"] == ("2026-04-10" if judged else None)
+
+
+def test_an_older_tables_holder_who_sits_there_is_not_judged_either(it_db):
+    _seed(it_db)
+    from app.scraper.sec_writer import _upsert_owns_sec
+    for pid, name, role in (("p-sits", "Jordan Example", "Director"), ("p-founded", "Alex Sample", "Founder"), ("p-gone", "Robin Placeholder", None)):
+        it_db.run_command(f"CREATE (:Person {{id: '{pid}', full_name: '{name}'}})")
+        if role:
+            it_db.run_command(f"MATCH (p:Person {{id: '{pid}'}}), (e:Entity {{id: '{SIRIUS}'}}) CREATE (p)-[:HAS_ROLE {{role: '{role}'}}]->(e)")
+        _upsert_owns_sec(owner_id=pid, owned_id=SIRIUS, source_id=SID, owner_label="Person", ownership_type="minority",
+                         file_date="2025-04-11", stake_percent=6.0, filing_type="DEF 14A", filing_dates_the_stake=False)
+    _close(FUNDS)
+    assert {p: _owners(it_db)[p]["until"] for p in ("p-sits", "p-founded", "p-gone")} == dict.fromkeys(("p-sits", "p-founded", "p-gone"))
+    _close(FUNDS + [DIRECTOR])
+    assert {p: _owners(it_db)[p]["until"] for p in ("p-sits", "p-founded", "p-gone")} == {
+        "p-sits": None, "p-founded": "2026-04-10", "p-gone": "2026-04-10"}
+
+
+OWN_TABLE = "<table>" + "".join(f"<tr><td>{a}</td><td>{b}</td><td>{c}</td></tr>" for a, b, c in (
+    ("Name of Beneficial Owner", "Class A Shares Beneficially Owned", "Percentage of Class"),
+    ("Jordan Example", "206,363", "38.4%"), ("Sam Sample", "1,200", "0.2%"), ("Robin Placeholder", "10", "*"))) + "</table>"
+
+
+def _scrape_of_its_own(lists):
+    """One scrape of a company whose proxy lists its own directors and officers
+    alone, as Berkshire's does, with a fund's 13G and two directors' Form 4s."""
+    from app.config import settings
+    from app.scraper import runner_sec
+    # a name that shares no word with a row's: one word is enough for a row to be the holder's
+    fund = {"investor_name": "Nonesuch Street Corp", "investor_cik": "0000093751", "is_individual": False, "form_type": "SCHEDULE 13G/A",
+            "filing_type": "13G/A", "file_date": "2024-01-29", "stake_percent": 5.3, "shares": 70_000_000, "ownership_type": "minority",
+            "since": "2023-12-31", "since_basis": "amendment", "source_url": _url("sec:0000093751")}
+    seat = {"document_type": "4", "former": False, "source_url": "https://www.sec.gov/f4.xml", "source_date": "2026-02-01"}
+    data = {"cik": "0009067983", "name": "Example Holdings Inc", "lei": None, "former_names": [], "ownership_filings": [fund], "holdings": [],
+            "executives": [{"name": "Jordan Example", "role": "CEO", "person_cik": "0000315091", **seat},
+                           {"name": "Sam Sample", "role": "Director", "person_cik": "0000315092", **seat}],
+            "shares_outstanding": None, "shares_outstanding_detail": None, "failed_sections": []}
+    subs = {"cik": "9067983", "filings": {"recent": {"form": ["DEF 14A"]}}}
+    with patch.object(settings, "SCRAPER_ENABLED", True), patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
+         patch("app.scraper.sources.get_source_enabled", return_value=True), \
+         patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
+         patch("app.scraper.sec_filer.fetch_filer_country", return_value="US"), \
+         patch("app.scraper.sec_filer.fetch_filer_headquarters", return_value=None), \
+         patch("app.scraper.sec_filer.fetch_filer_website", return_value=None), \
+         patch("app.scraper.sec_filer.fetch_filer_sic", return_value=None), \
+         patch("app.scraper.sec_client._submissions", return_value=subs), \
+         patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
+         patch("app.scraper.sec_insiders.fetch_insider_holding", return_value=None), \
+         patch("app.scraper.sec_lookup._exact_name_registrant", return_value=None), \
+         patch("app.scraper.sec_lookup._browse_index", return_value=[]), \
+         patch("app.scraper.sec_class_end.class_ends", return_value=[]), \
+         patch("app.scraper.graph_writer._geocode_after_scrape", return_value={}), \
+         patch("app.scraper.proxy_statement.latest_table", return_value=(FILING, lists)), \
+         patch("app.scraper.table_pass.statement_persons", return_value=["Nonesuch Street Corp"]):
+        runner_sec.run_scrape_sec_edgar("Example Holdings Inc")
+
+
+def test_the_first_scrape_of_a_company_judges_by_its_people_like_the_second(it_db):
+    """The table is applied before the seats of the same scrape are written.
+    Berkshire's first scrape ended State Street's and BlackRock's statements by
+    a table that owes them no row; the second opened them again."""
+    seen = []
+    for _ in range(2):
+        _scrape_of_its_own(OWN_TABLE)
+        [edge] = it_db.run_command("MATCH (:Entity {sec_cik: '0000093751'})-[r:OWNS]->(:Entity) RETURN r.until AS until, "
+                                   "r.until_reason AS why, r.stake_percent AS pct")
+        seen.append((edge["until"], edge["why"], edge["pct"]))
+    assert seen == [(None, None, 5.3)] * 2
+    assert it_db.run_command("MATCH (p:Person)-[r:HAS_ROLE]->() RETURN count(r) AS n")[0]["n"] == 2
+
+
+def test_whom_a_scrape_hands_to_the_tables_rule(it_db):
+    from app.scraper.runner_sec import _insiders_read
+    it_db.run_command("CREATE (:Entity {id: 'sec:0000000901', name: 'Robin Placeholder', sec_cik: '0000000901'})")
+    assert _insiders_read({"executives": [
+        {"name": " Jordan Example ", "role": "CEO", "also": [{"role": "Chairman"}]},
+        {"name": "Sam Sample", "role": "Director", "until": "2026-04-01", "former": True},
+        {"name": "Alex Sample", "role": "CFO", "former": True},                         # says no day: no seat is written
+        {"name": "Example Partners LP", "role": "Director"},                            # a company
+        {"name": "Robin Placeholder", "role": "Director", "person_cik": "0000000901"},   # a company by its number
+        {"name": "  ", "role": "Director"}]}) == [
+        {"name": "Jordan Example", "role": "CEO", "until": None}, {"name": "Jordan Example", "role": "Chairman", "until": None},
+        {"name": "Sam Sample", "role": "Director", "until": "2026-04-01"}]
+    assert _insiders_read({}) == []
+
+
+def test_a_holding_that_is_opened_again_loses_the_reason_of_its_end(it_db):
+    """State Street → Berkshire stood open with `not_in_issuer_table` and the
+    proxy's address behind it."""
+    _seed(it_db)
+    _close()
+    assert _owners(it_db)[APOLLO]["why"] == "not_in_issuer_table"
+    _statement(APOLLO, "2003-03-12", 16.16, "13D/A")                    # the next scrape reads it again …
+    _close(ROWS + [{"name": "Apollo Investment Fund IV", "percents": [16.2]}])   # … and a table that names the holder
+    apollo = _owners(it_db)[APOLLO]
+    assert (apollo["until"], apollo["why"], apollo["url"]) == (None, None, None)
+
+
+@pytest.mark.parametrize("day, kept", [("2020-04-01", True), ("2020-03-15", False)])
+def test_an_end_the_filing_states_keeps_the_reason_of_the_same_day_only(it_db, day, kept):
+    """An exit that names the day the class ended is that end told again; one of
+    another day is an end of its own."""
+    from app.scraper.sec_writer import _upsert_owns_sec
+    _seed(it_db)
+    it_db.run_command("MATCH (:Entity {id: $a})-[r:OWNS]->(:Entity {id: $b}) SET r.until = '2020-04-01', r.until_reason = 'class_ended', "
+                      "r.until_source_url = 'https://www.sec.gov/25-nse.htm'", {"a": APOLLO, "b": SIRIUS})
+    if not kept:                                                        # open, with a reason an older version left on it
+        it_db.run_command("MATCH (:Entity {id: $a})-[r:OWNS]->(:Entity {id: $b}) SET r.until = null", {"a": APOLLO, "b": SIRIUS})
+    _upsert_owns_sec(owner_id=APOLLO, owned_id=SIRIUS, source_id=SID, ownership_type="minority", file_date="2020-05-01", stake_percent=0,
+                     filing_type="13D/A", until=day, source_url=_url(APOLLO))
+    [apollo] = [r for r in it_db.run_command("MATCH (a:Entity {id: $a})-[r:OWNS]->(b) RETURN r.until AS until, r.until_reason AS why, "
+                                             "r.until_source_url AS url", {"a": APOLLO})]
+    assert (apollo["until"], apollo["why"], apollo["url"]) == \
+        (day, *(("class_ended", "https://www.sec.gov/25-nse.htm") if kept else (None, None)))
 
 
 def test_a_holder_named_behind_entities_affiliated_with_stays_open(it_db):

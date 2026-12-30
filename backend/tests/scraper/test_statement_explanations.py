@@ -193,6 +193,27 @@ class TestTheCheck:
         answer = _answer(stated_total=46_982_093, quote_total=TOTAL.replace("45,088,610", "46,982,093"))
         assert se.check(answer, _record(text=text)) is None
 
+    # Jane Street on Strive, Vivo on Pasithea
+    PARTS = "The reported holding includes 1,555,555.57 shares that can be acquired from warrants."
+    PARTS_TOTAL = "based on 88,453,685 shares outstanding as of September 25, 2026"
+
+    def test_a_count_may_stand_there_with_a_part_of_a_share(self):
+        answer = _answer(held=5_180_671, unissued=1_555_555, stated_total=88_453_685, quote_held=self.PARTS,
+                         quote_unissued=self.PARTS, quote_total=self.PARTS_TOTAL)
+        record = _record(text=f"{self.PARTS} It is {self.PARTS_TOTAL}.", aggregate=6_736_226, percent=7.5)
+        assert se.check(answer, record) == {"kind": "split", "held": 5_180_671, "unissued": 1_555_555, "stated_total": 88_453_685}
+
+    @pytest.mark.parametrize("text, number, there", [
+        ("an aggregate of (i) 338,614.00 shares", 338_614, True),
+        ("an aggregate of 1,555,555.57 shares", 1_555_555, True),
+        ("limited to 9.99% of the class of shares", 9, False),                    # a percentage is no count
+        ("in all 338,614.00.5 shares of the class", 338_614, False),
+        ("an aggregate of 1,338,614.00 shares", 338_614, False),
+        ("an aggregate of 12.338614 of the shares", 338_614, False),
+    ])
+    def test_the_part_of_a_share_ends_the_number(self, text, number, there):
+        assert se._says(text, text, number) is there
+
     def test_a_number_is_not_found_inside_a_longer_one(self):
         text = TEXT.replace("1,893,483", "11,893,483")
         assert se.check(_answer(quote_unissued=NOTES.replace("1,893,483", "11,893,483")), _record(text=text)) is None
@@ -216,23 +237,48 @@ class TestTheCheck:
         assert se.check(_answer(capped=True, quote_reason="a 9.99% blocker applies"), record) is None
 
     BOILERPLATE = "presuming that all warrants, if any, held by the reporting person were exercised, which it does not hold"
+    PLAIN_TOTAL = "based on 46,982,093 shares outstanding"
 
     def test_words_that_were_not_about_the_count_make_it_plain(self):
-        record = _record(text=self.BOILERPLATE)
-        no = {"counts_unissued": "no", "held": None, "unissued": None, "stated_total": None, "quote_held": None,
-              "quote_unissued": None, "quote_total": None, "quote_reason": self.BOILERPLATE}
-        assert se.check(_answer(**no), record) == {"kind": "plain"}
+        record = _record(text=f"{self.BOILERPLATE}; {self.PLAIN_TOTAL}")
+        no = {"counts_unissued": "no", "held": None, "unissued": None, "stated_total": 46_982_093, "quote_held": None,
+              "quote_unissued": None, "quote_total": self.PLAIN_TOTAL, "quote_reason": self.BOILERPLATE}
+        assert se.check(_answer(**no), record) == {"kind": "plain", "stated_total": 46_982_093}
+        assert se.check(_answer(**{**no, "held": 18_745_855}), record)["kind"] == "plain"
+        assert se.check(_answer(**{**no, "held": 18_745_854}), record) is None
         assert se.check(_answer(**{**no, "quote_reason": "the reporting person holds no warrants"}), record) is None
         assert se.check(_answer(**{**no, "quote_reason": None}), record) is None
         assert se.check(_answer(**{**no, "capped": True}), record) is None
         assert se.check(_answer(**{**no, "unissued": 5}), record) is None
 
+    # Findings item 260 — Millennium on Whirlpool, on Better Home and on Immunic
+    MILLENNIUM = ("the percent of the class reported herein as beneficially owned by such reporting person gives effect to "
+                  "shares deemed to be outstanding as provided in Rule 13d-3(d)(1)(i), if any, presuming that all those "
+                  "warrants to purchase shares of the class reported herein that are held or otherwise controlled by any "
+                  "reporting person are exercisable within sixty days of the date hereof.")
+
+    def test_no_without_a_total_that_proves_it_is_the_models_word_alone(self):
+        """The same clause stands on every statement of the filer: it says neither
+        that warrants are in the count nor that none are."""
+        no = {"counts_unissued": "no", "held": None, "unissued": None, "stated_total": None, "quote_held": None,
+              "quote_unissued": None, "quote_total": None, "quote_reason": self.MILLENNIUM}
+        assert se.check(_answer(**no), _record(text=self.MILLENNIUM)) is None
+        # … nor does the count itself in a sentence, which says nothing of what it is made of
+        count = "The reporting person beneficially owns 18,745,855 shares."
+        held = {**no, "held": 18_745_855, "quote_held": count}
+        assert se.check(_answer(**held), _record(text=f"{count} {self.MILLENNIUM}")) is None
+
     def test_a_plain_count_whose_stated_total_gives_the_percent(self):
-        total = "based on 46,982,093 shares outstanding"
+        total = self.PLAIN_TOTAL
         record = _record(text=f"{self.BOILERPLATE}; {total}")
         no = {"counts_unissued": "no", "held": None, "unissued": None, "quote_held": None, "quote_unissued": None,
               "quote_reason": self.BOILERPLATE, "quote_total": total}
         assert se.check(_answer(**no, stated_total=46_982_093), record) == {"kind": "plain", "stated_total": 46_982_093}
+        # a total that stands in no sentence, and one the count is not the filed percent of
+        assert se.check(_answer(**{**no, "quote_total": self.BOILERPLATE}, stated_total=46_982_093), record) is None
+        other = "based on 45,088,610 shares outstanding"
+        assert se.check(_answer(**{**no, "quote_total": other}, stated_total=45_088_610),
+                        _record(text=f"{self.BOILERPLATE}; {other}")) is None
         assert se.check(_answer(**no, stated_total=46_982_09), record) is None
 
 

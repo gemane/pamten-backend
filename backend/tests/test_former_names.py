@@ -1,7 +1,7 @@
 """app.former_names — a company's former names with the day each ended."""
 import pytest
 
-from app.former_names import ended, ended_keys, entry, merge, names, parse, rename_events, same_name
+from app.former_names import ended, ended_keys, entry, gave_up, merge, names, parse, rename_events, same_name
 
 
 class TestEntryAndParse:
@@ -143,6 +143,34 @@ class TestEnded:
 
     def test_nothing(self):
         assert ended(None) == [] and ended_keys(None, "X") == set()
+
+
+class TestGaveUp:
+    """A name that passed on to another company between two days (findings
+    item 469): the old BlackRock filed as "BlackRock Inc." and is BlackRock
+    Finance, Inc. since the autumn of 2024."""
+    OLD = {"name": "BlackRock Finance, Inc.", "former_names": TestEnded.BLACKROCK}
+
+    @pytest.mark.parametrize("after, by, gone", [
+        ("2024-01-31", "2026-03-26", True),       # its 13G, and the proxy that names "BlackRock, Inc."
+        ("2024-09-26", "2024-09-27", True),       # the last day in force, and the first without it
+        ("2024-01-31", "2024-08-01", False),      # still its own when the table was made
+        ("2025-02-05", "2026-03-26", False),      # filed under the new name: it speaks for itself
+        ("", "2026-03-26", False)])               # nobody knows when it filed
+    def test_between_two_days(self, after, by, gone):
+        assert gave_up(self.OLD, "BlackRock, Inc.", after, by) is gone
+
+    @pytest.mark.parametrize("node, name", [
+        ({"name": "T. Rowe Price Associates, Inc.", "former_names": []}, "T. Rowe Price Group, Inc."),   # never its name
+        ({"name": "BlackRock Finance, Inc.", "former_names": ["BlackRock Inc.|"]}, "BlackRock, Inc."),   # nobody knows since when
+        ({"name": "BlackRock, Inc.", "former_names": TestEnded.BLACKROCK}, "BlackRock, Inc."),           # it has the name again
+        (OLD, None), (OLD, "Inc."), ({}, "BlackRock, Inc."), (None, "BlackRock, Inc.")])
+    def test_not_given_up(self, node, name):
+        assert gave_up(node, name, "2024-01-31", "2026-03-26") is False
+
+    def test_a_name_only_gleif_dates(self):
+        assert gave_up({"name": "BlackRock Finance, Inc.", "gleif_former_names": ["BLACKROCK, INC.|2024-09-30"]},
+                       "BlackRock, Inc.", "2024-01-31", "2026-03-26") is True
 
 
 class TestOfNode:

@@ -16,7 +16,7 @@ from app.config import settings
 from app.database import db
 from app.db.edge_filters import not_ended
 from app.scraper import country_match, edge_schema, graph_writer, mapper, ownership_filings, sec_writer, sources
-from app.scraper.sec_insiders import holding_source
+from app.scraper.sec_insiders import holding_source, seats
 
 log = logging.getLogger(__name__)
 
@@ -294,6 +294,30 @@ def _write_group_history(target_id: str, data: dict, source_id: str) -> None:
         log.warning("SEC EDGAR: the older statements of the 13D groups over %r not read: %s", data["name"], exc)
 
 
+def _is_company(exec_rec: dict) -> bool:
+    """A 10% owner that files Form 4 is an ENTITY, not an officer — Berkshire
+    Hathaway Inc files Form 4s about the companies it holds. A CIK an Entity
+    already holds is a company too, whatever the name looks like. The reader's
+    word first (``is_company``): it has asked EDGAR's record about a surname
+    that reads as a legal form, which the name alone cannot tell (findings item
+    381)."""
+    told = exec_rec.get("is_company")
+    return ((mapper.has_entity_suffix(exec_rec.get("name", "").strip()) if told is None else told)
+            or ownership_filings._vertex_holding_cik(exec_rec.get("person_cik")) == "Entity")
+
+
+def _insiders_read(data: dict) -> list[dict]:
+    """The people whose seats this scrape is about to write, as the ownership
+    table's rule asks for them (`table_pass.close_absent_from_table`):
+    [{"name", "role", "until"}]. The table is applied first — its holders and a
+    Form 4's take turns in that order — so the graph does not know them yet on
+    a company's first scrape (findings item 386)."""
+    return [{"name": rec["name"].strip(), "role": seat["role"], "until": rec.get("until")}
+            for rec in data.get("executives") or []
+            if rec.get("name", "").strip() and not _is_company(rec) and (rec.get("until") or not rec.get("former"))
+            for seat in seats(rec)]
+
+
 def _owners_were_lost(data: dict) -> bool:
     """Did this scrape lose the issuer's 13D/G owners to the network
     (`sec_client.SECTION_OWNERS` among its `failed_sections`, findings item
@@ -388,15 +412,17 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     # reports are the whole-graph passes' (`close-ended-classes`,
     # `close-absent-from-table`).
     table_lost = 0
+    ends: list[dict] = []
+    of_class: list[dict] = []        # the ends of one class of an issuer that is held on
     if data.get("cik"):
         try:
             from app.scraper.sec_class_end import class_ends
             from app.scraper.sec_client import _submissions
-            from app.scraper.sec_writer import close_at_class_end
             from app.scraper.table_pass import read_table_and_close
             subs = _submissions(data["cik"])
-            of_class: list[dict] = []        # the ends of one class of an issuer that is held on
-            close_at_class_end(target_id, class_ends(data["cik"], subs, of_class), of_class)
+            refused: list[dict] = []
+            ends, of_class = class_ends(data["cik"], subs, refused), refused
+            sec_writer.close_at_class_end(target_id, ends, of_class)
             # ...and writes the 5 % holders its table states that no
             # statement covers (findings item 86). Not when this scrape lost
             # its 13D/G owners to the network (findings item 156): the table
@@ -414,7 +440,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
                 # the holders whose statements just read report no position
                 # are not written from the table (findings item 159)
                 table = read_table_and_close(target_id, data["cik"], subs, write=True, source_id=source_id,
-                                             exited=data.get("ownership_exits"))
+                                             exited=data.get("ownership_exits"), insiders=_insiders_read(data))
                 if table.get("written"):
                     log.info("SEC EDGAR: %r's ownership table: %s", data["name"], table["written"])
                 # a holder's name search lost to the network: the holder is not
@@ -427,16 +453,14 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     role_holders: dict[str, str] = {}      # name → person id, for the departures below
     for exec_rec in data.get("executives", []):
         name = exec_rec.get("name", "").strip()
-        role = exec_rec.get("role", "Executive")
         if not name:
             continue
+        roles = ", ".join(seat["role"] for seat in seats(exec_rec))
 
-        # A 10% owner that files Form 4 is an ENTITY, not an officer — Berkshire
-        # Hathaway Inc files Form 4s about the companies it holds. Record its
-        # holding as an entity owner; never mint a Person or a director role for
-        # a company. (The role writers below assume a natural person.) A CIK an
-        # Entity already holds is a company too, whatever the name looks like.
-        if mapper.has_entity_suffix(name) or ownership_filings._vertex_holding_cik(exec_rec.get("person_cik")) == "Entity":
+        # A company that files Form 4: record its holding as an entity owner;
+        # never mint a Person or a director role for a company. (The role
+        # writers below assume a natural person.)
+        if _is_company(exec_rec):
             shares = exec_rec.get("shares_owned")
             if shares and shares > 0:
                 ent_id = graph_writer._upsert_entity_by_name(name=name, entity_type="company",
@@ -465,53 +489,64 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
                 scraped.append({"type": "owns", "name": name, "role": "insider owner"})
             continue
 
-        if exec_rec.get("former"):
-            # The insider's newest filing says "Former …": close the seat. When
-            # there is none to close — a database built after the departure —
+        if exec_rec.get("former") and not exec_rec.get("until"):
+            continue
+        if exec_rec.get("until"):
+            # The insider's newest filing says "Former …", or ticks the box "no
+            # longer subject to Section 16" (`left`, findings item 472): close the
+            # seat. When there is none to close — a database built after the departure —
             # write it closed: the person's own filing states the seat and its
             # end, their Form 3 its start (findings item 74, the user's option
             # (a) of 2026-11-07). Before, the rule was "never mint someone to
             # close", and Verra Mobility's CFO Craig Conti, whose "Former Chief
             # Financial Officer" Form 4 came a day before the rebuild, was in
             # the old database with a closed seat and absent from the new one.
-            if not exec_rec.get("until"):
-                continue
             person_id = _find_person(name, target_id, source_id, sec_cik=exec_rec.get("person_cik"))
-            closed = sec_writer._close_role_sec(person_id, target_id, exec_rec["until"], role=role,
-                                     source_id=source_id,
+            for seat in seats(exec_rec):
+                closed = sec_writer._close_role_sec(person_id, target_id, exec_rec["until"], role=seat["role"],
+                                         source_id=source_id,
+                                         source_url=exec_rec.get("source_url"),
+                                         source_date=exec_rec.get("source_date"),
+                                         filing_type=sec_writer.form_label(exec_rec.get("document_type")),
+                                         read_from=edge_schema.READ_FIELD) if person_id else 0
+                if not closed:
+                    person_id = person_id or graph_writer._upsert_person_by_name(name, source_id=source_id,
+                                                                    sec_cik=exec_rec.get("person_cik"),
+                                                                    name_basis=exec_rec.get("name_basis"),
+                                                                    company_id=target_id)
+                    sec_writer._upsert_role_sec(person_id, target_id, seat["role"], source_id,
                                      source_url=exec_rec.get("source_url"),
                                      source_date=exec_rec.get("source_date"),
+                                     since=seat.get("since"), until=exec_rec["until"],
                                      filing_type=sec_writer.form_label(exec_rec.get("document_type")),
-                                     read_from=edge_schema.READ_FIELD) if person_id else 0
-            if not closed:
-                person_id = person_id or graph_writer._upsert_person_by_name(name, source_id=source_id,
-                                                                sec_cik=exec_rec.get("person_cik"),
-                                                                name_basis=exec_rec.get("name_basis"),
-                                                                company_id=target_id)
-                sec_writer._upsert_role_sec(person_id, target_id, role, source_id,
+                                     read_from=edge_schema.READ_FIELD)
+                log.info("SEC EDGAR: %s HAS_ROLE %r → %r (%s, until %s)", "closed" if closed else "wrote closed",
+                         name, data["name"], seat["role"], exec_rec["until"])
+            scraped.append({"type": "person", "name": name, "role": f"former {roles}"})
+            if exec_rec.get("former"):
+                continue
+            # The box names no office, it says the person is no insider there at
+            # all: any other seat of theirs ends too. What they held on that day
+            # is written below like any insider's.
+            sec_writer._close_role_sec(person_id, target_id, exec_rec["until"], source_id=source_id,
+                                       source_url=exec_rec.get("source_url"), source_date=exec_rec.get("source_date"),
+                                       filing_type=sec_writer.form_label(exec_rec.get("document_type")),
+                                       read_from=edge_schema.READ_FIELD)
+        else:
+            person_id = graph_writer._upsert_person_by_name(name, source_id=source_id,
+                                               sec_cik=exec_rec.get("person_cik"),
+                                               name_basis=exec_rec.get("name_basis"), company_id=target_id)
+            for seat in seats(exec_rec):
+                sec_writer._upsert_role_sec(person_id, target_id, seat["role"], source_id,
                                  source_url=exec_rec.get("source_url"),
                                  source_date=exec_rec.get("source_date"),
-                                 since=exec_rec.get("since"), until=exec_rec["until"],
+                                 since=seat.get("since"), held_on=exec_rec.get("period_of_report"),
                                  filing_type=sec_writer.form_label(exec_rec.get("document_type")),
                                  read_from=edge_schema.READ_FIELD)
-            scraped.append({"type": "person", "name": name, "role": f"former {role}"})
-            log.info("SEC EDGAR: %s HAS_ROLE %r → %r (%s, until %s)", "closed" if closed else "wrote closed",
-                     name, data["name"], role, exec_rec["until"])
-            continue
-
-        person_id = graph_writer._upsert_person_by_name(name, source_id=source_id,
-                                           sec_cik=exec_rec.get("person_cik"),
-                                           name_basis=exec_rec.get("name_basis"), company_id=target_id)
-        sec_writer._upsert_role_sec(person_id, target_id, role, source_id,
-                         source_url=exec_rec.get("source_url"),
-                         source_date=exec_rec.get("source_date"),
-                         since=exec_rec.get("since"),
-                         filing_type=sec_writer.form_label(exec_rec.get("document_type")),
-                         read_from=edge_schema.READ_FIELD)
+                log.info("SEC EDGAR: wrote HAS_ROLE %r → %r (%s%s)", name, data["name"], seat["role"],
+                         f", since {seat['since']}" if seat.get("since") else "")
+            scraped.append({"type": "person", "name": name, "role": roles})
         role_holders[name] = person_id
-        scraped.append({"type": "person", "name": name, "role": role})
-        log.info("SEC EDGAR: wrote HAS_ROLE %r → %r (%s%s)", name, data["name"], role,
-                 f", since {exec_rec['since']}" if exec_rec.get("since") else "")
 
         # Insider (Form 4) holding → OWNS edge, so a founder/exec who holds
         # shares also shows as an owner. stake_percent is set when the issuer's
@@ -560,9 +595,11 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
                                # dated and per class; the bare total only for a scrape result that predates it
                                data.get("shares_outstanding_detail") or data.get("shares_outstanding"),
                                source_id, scraped, role_holders)
-    # … and once more: a Form 4 is written after the statements, and it is all
-    # there is of a dead person who had filed no 13D/G of their own
+    # … and once more, since a Form 4 is written after the statements: it is all
+    # there is of a dead person who had filed no 13D/G of their own, and it ends
+    # with its class as they do
     ownership_filings._end_what_passed_to_an_estate(target_id, data.get("ownership_filings") or [])
+    sec_writer.close_at_class_end(target_id, ends, of_class)
 
     log.info(
         "SEC EDGAR runner: finished %r — %d nodes written",
@@ -690,7 +727,9 @@ def _seat_holders_pass(target_id: str, cik: str | None, company_name: str, share
                                      source_url=dep.get("source_url"),
                                      source_date=dep.get("source_date"),
                                      filing_type="8-K", newer=dep.get("newer") or (),
-                                     read_from=edge_schema.READ_NARRATIVE)  # Item 5.02's sentences
+                                     later=dep.get("later") or (),
+                                     read_from=edge_schema.READ_NARRATIVE,  # Item 5.02's sentences
+                                     read_by_model=dep.get("read_by_model"))
             if closed:
                 scraped.append({"type": "person", "name": dep["name"],
                                 "role": f"departed {dep.get('role') or ''}".strip()})
@@ -842,6 +881,21 @@ def seat_rerun_target(result) -> str | None:
     return current if seat_holders_without_holdings(current) - set(result["seats_asked"]) else None
 
 
+def _end_with_their_class(entity_id: str, cik: str, company_name: str) -> None:
+    """End what the seat holders just written hold, where the company's shares
+    have ceased since (`sec_writer.close_at_class_end`): the founder of a company
+    taken over years ago is found by their last Form 4 before the takeover."""
+    from app.scraper.sec_class_end import class_ends
+    from app.scraper.sec_client import _submissions
+    of_class: list[dict] = []
+    try:
+        ends = class_ends(cik, _submissions(cik), of_class)
+    except Exception as exc:  # noqa: BLE001 — what was written stands without it
+        log.warning("SEC EDGAR: class ends of %r not read: %s", company_name, exc)
+        return
+    sec_writer.close_at_class_end(entity_id, ends, of_class)
+
+
 @graph_writer._with_autodedup
 def run_sec_seat_holders(entity_id: str, cik: str, company_name: str) -> dict:
     """The seat-holders pass on its own (`_seat_holders_pass`), for a filer the
@@ -854,6 +908,8 @@ def run_sec_seat_holders(entity_id: str, cik: str, company_name: str) -> dict:
     detail = fetch_shares_outstanding_detail(cik)
     scraped: list[dict] = []
     asked = _seat_holders_pass(entity_id, cik, company_name, asdict(detail) if detail else None, source_id, scraped)
+    if scraped:
+        _end_with_their_class(entity_id, cik, company_name)
     log.info("SEC EDGAR: seat holders of %r looked up once more after the other sources — %d written",
              company_name, len(scraped))
     return {"status": "ok", "company": company_name, "entity_id": entity_id, "total": len(scraped),

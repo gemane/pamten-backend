@@ -390,6 +390,95 @@ class TestClassTitleFromCoverPages:
         from app.scraper.sec_13dg_text import _parse_class_title_from_text
         assert _parse_class_title_from_text("no class label anywhere here") is None
 
+    #: Findings item 364: pieces of real covers. One in six gave no title, others a cut one or the issuer's name.
+    @pytest.mark.parametrize("cover, title", [
+        # brackets of the title's own
+        ("(Amendment No. )* Sibanye Stillwater Limited (Name of Issuer) Ordinary shares of no par value each (including ordinary shares "
+         "underlying American Depositary Shares) (Title of Class of Securities) 82575P107** (CUSIP Number)",
+         "Ordinary shares of no par value each (including ordinary shares underlying American Depositary Shares)"),
+        # longer than the 120 characters read before, and the label in another spelling
+        ("Anheuser-Busch InBev SA/NV (Name of Issuer) Ordinary Shares, without par value American Depositary Shares, each of which represents "
+         "1 (one) Ordinary Share, without par value, evidenced by American Depositary Receipts (Title of Class or Securities) 03524A108 "
+         "(CUSIP Number for American Depositary Shares)",
+         "Ordinary Shares, without par value American Depositary Shares, each of which represents 1 (one) Ordinary Share, without par "
+         "value, evidenced by American Depositary Receipts"),
+        ("Arm Holdings plc (Name of Issuer) Ordinary shares, par value £0.001 per share (Titles of Class of Securities) 042068 205** (CUSIP Number)",
+         "Ordinary shares, par value £0.001 per share"),
+        ("Doma Holdings, Inc. (Name of Issuer) Common Stock, $0.0001 par value (Class of Securities) 14064F100 (CUSIP Number)",
+         "Common Stock, $0.0001 par value"),
+        ("Oaktree Acquisition Corp. (Name of Issuer) Class A Ordinary Shares, par value $0.0001 per share (Title of Class Securities) G67145105",
+         "Class A Ordinary Shares, par value $0.0001 per share"),
+        ("RIGEL PHARMACEUTICALS, INC. ----- (Name of Issuer) Common Stock, $0.001 par value per share ------ (Title of Class of Securities "
+         "766559 10 8 ------ (CUSIP Number)", "Common Stock, $0.001 par value per share"),
+        # another line above it
+        ("QUILMES INDUSTRIAL (QUINSA), SOCIETE ANONYME (Name of Issuer) QUILMES INDUSTRIAL S.A. (Translation of Issuer's Name into English) "
+         "------------ CLASS B SHARES, WITHOUT PAR VALUE (Title of Class of Securities) 74838Y207", "CLASS B SHARES, WITHOUT PAR VALUE"),
+        ("HLTH Corporation (Name of Issuer) HLTH Corporation WebMD Health Corp. (Names of Person(s) Filing Statement) Common Stock, par value "
+         "$0.0001 per share (Title of Class of Securities) 40422Y101 (CUSIP Number of Class of Securities)",
+         "Common Stock, par value $0.0001 per share"),
+        ("WEBMD CORPORATION ------ (Name of Issuer) (f/k/a Healtheon/WebMD Corporation) COMMON STOCK, $.0001 PAR VALUE ------ "
+         "(Title of Class of Securities) 422209106", "COMMON STOCK, $.0001 PAR VALUE"),
+        ("SCHEDULE 13D/A (Amendment No. 9) CENTURY ALUMINUM COMPANY Name of Issuer COMMON STOCK, $0.01 Par Value (Title of Class of Securities) "
+         "156431 10 8 (CUSIP Number)", "COMMON STOCK, $0.01 Par Value"),
+        ("TIVO INC. Common Stock, $.001 par value per share ------ (Title and Class of Securities) 888706 10 8 (CUSIP Number)",
+         "TIVO INC. Common Stock, $.001 par value per share"),
+        # rules drawn around it, a footnote's mark
+        ("Alcon, Inc. (Name of Issuer) ------------ Common stock, par value 0.04 per share CHF (Title of Class of Securities) -------- 0001167379",
+         "Common stock, par value 0.04 per share CHF"),
+        ("Kayne Anderson Energy Infrastructure Fund (Name of Issuer) Series R - Mandatory Redeemable Preferred -- (Title of Class of Securities) "
+         "486606 8*0 (Series R)", "Series R - Mandatory Redeemable Preferred"),
+        ("COMPASS DIVERSIFIED HOLDINGS (Name of Issuer) Shares (1) (Title of Class of Securities) 20451Q104 (CUSIP Number)", "Shares"),
+        ("Nortel Inversora S.A. ------ (Name of Issuer) American Depositary Shares ------ each representing 0.05 Class B Preferred Shares "
+         "------ (Title of Class of Securities) 656567401 ------ (CUSIP Number)", "American Depositary Shares each representing 0.05 Class B Preferred Shares"),
+        ("Pactera Technology International Ltd. (Name of Issuer) Common Shares** (Title of Class of Securities) 695255109", "Common Shares"),
+        ("John C. Malone (Name of Persons Filing Statement) \u200b Series A Common Stock, par value $0.01 per share (Title of Class of Securities)",
+         "Series A Common Stock, par value $0.01 per share"),
+        # each label above what it asks for: the issuer's name was the title
+        ("(Amendment No._1)* (Name of Issuer) V2X, INC. (FORMERLY VECTRUS INC.) (Title of Class of Securities) Common stock, par value $0.01 "
+         "per share (CUSIP Number) 92242T101", "Common stock, par value $0.01 per share"),
+        ("(Name of Issuer) Mesa Royalty Trust (Title of Class of Securities) ......Trust Units ........... (CUSIP Number) ....590660106",
+         "Trust Units"),
+        ("(Name of Issuer) Eventbrite, Inc. (Title of Class of Securities) Class A Common Stock, Par Value $0.00001 Per Share (CUSIP Number) "
+         "29975E109", "Class A Common Stock, Par Value $0.00001 Per Share"),
+        ("(Name of Issuer) Mereo BioPharma Group plc (Title of Class of Securities) Ordinary shares, nominal value £0.003 per share¹ (CUSIP Number) "
+         "589492107", "Ordinary shares, nominal value £0.003 per share"),
+        ("(Name of Issuer): Veeco Instruments Inc. (Title of Class of Securities): Common Stock (CUSIP Number): 922417100", "Common Stock"),
+        ("(Name of Issuer) Workiva Inc. (Title of Class of Securities) COMMON (CUSIP Number) 98139A105", "COMMON"),
+        # ... where the number has words beside it, the title stands before its label as always
+        ("Fortress Investment Group LLC (Name of Issuer) Class A Shares Class B Shares (Title of Class of Securities) Class A Shares: 34958B106 "
+         "(CUSIP Number)", "Class A Shares Class B Shares"),
+        ("LIBERTY GLOBAL PLC (Name of Issuer) Liberty Global Class A Ordinary Shares, nominal value $0.01 per share (Title of Class of Securities) "
+         "Liberty Global Class A Ordinary Shares: G5480U 104 (CUSIP Number)", "Liberty Global Class A Ordinary Shares, nominal value $0.01 per share"),
+        ("SCANIA AB (Name of Issuer) CLASS A SHARES CLASS B SHARES (Title of Class of Securities) CLASS A SHARES - XL 74244 CLASS B SHARES - "
+         "XL 74245 (CUSIP Number)", "CLASS A SHARES CLASS B SHARES"),
+        ("Gmarket Inc. (Name of Issuer) Common Shares, par value KRW 100 per share (Title of Class of Securities) The Common Shares, which are not "
+         "traded on U.S. markets, have not been assigned a CUSIP number. (CUSIP Number)", "Common Shares, par value KRW 100 per share"),
+        ("America Movil, S.A.B. de C.V. (Name of Issuer) Series L Shares, without par value (Title of Class of Securities) None (CUSIP Number)",
+         "Series L Shares, without par value"),
+        # no title there: Item 2(d) says it again
+        ("Item 2(c). Citizenship: Not applicable Item 2(d). Title of Class of Securities: COMMON STOCK Item 2(e). CUSIP Number: 880779103 Item 3.",
+         "COMMON STOCK"),
+        ("YUM BRANDS INC (Name of Issuer) (Title of Class of Securities) 988498101 (CUSIP Number) 2(d) Title of Class of Securities: COM "
+         "2(e) CUSIP Number: 988498101", "COM"),
+        ("CBRE HOLDING, INC. (Name of Issuer) (Title of Class of Securities) None (CUSIP Number) (d) Title of Class of Securities: Class A Common Stock "
+         "(e) CUSIP Number: None", "Class A Common Stock"),
+        ("(d) Title of Class of Securities: American Depository Receipts(See Note 1) (e) CUSIP Number: 656567401 Item 3. The persons filing",
+         "American Depository Receipts"),
+        ("Item 2 (d) Title of Class of Securities Class A Common Stock CUSIP Number 1234", "Class A Common Stock"),
+        ("(d) Title of Class of Securities: ------- Common Stock, par value $0.01 per share Page 7 of 11 Item 2(e) CUSIP Number:",
+         "Common Stock, par value $0.01 per share"),
+        ("Title of Class of Securities Common Stock, par value $.0001 per share (the “Common Stock”) Item 2 (e). CUSIP Number",
+         "Common Stock, par value $.0001 per share (the “Common Stock”)"),
+        ("(d) Title of Class of Securities: Ordinary Shares Item 3. If this statement is filed pursuant to", "Ordinary Shares"),
+        # nor there, or a number in its place
+        ("News Corporation (Name of Issuer) (Title of Class of Securities) 65248E104 (CUSIP Number) Item 2(d) Title of Class of Securities: "
+         "Item 2(e) CUSIP Number: 65248E104", None),
+        ("(d) Title of Class of Securities: 118167105 (e) CUSIP Number: 118167105", None),
+    ])
+    def test_the_title_wherever_a_cover_prints_it(self, cover, title):
+        from app.scraper.sec_13dg_text import _parse_class_title_from_text
+        assert _parse_class_title_from_text(cover) == title
+
 
 class TestTheFinalReport:
     """Findings item 35: a 13D/G below 5 % is the filer's last report — Item 5,
@@ -677,6 +766,61 @@ class TestJointFilingCoverPages:
             "X1", "The Putnam Advisory Company, LLC.")
         assert sec_13dg_text._parse_percent_from_text(sec_13dg_text._cover_page_for(swapped, "Putnam LLC")) == 0.6
 
+    #: Real joint statements, condensed to the rows a page is chosen and read by.
+    #: (name as the page writes it, row 9, row 11, row 12)
+    RIDGEMONT = (("Ridgemont Equity Management III, L.P.", "703,466", 2.3, "PN"),           # Forward Air, 0001193125-24-199160
+                 ("Ridgemont Equity Management III, LLC", "5,096,414", 16.5, "OO"))
+    BAIDU = (("Baidu Holdings Limited", "56,479,220", 8.74, "CO"),                          # Trip.com, 0001193125-23-234909
+             ("Baidu, Inc.", "60,782,439", 9.41, "CO"))
+    DEER = (("Deer X & Co. L.P.", "2,860,427", 0.7, "PN"),                                  # Toast, 0001193125-24-036478
+            ("Deer X & Co. Ltd.", "2,860,427", 0.7, "CO"))
+    JURVETSON = (("Draper Fisher Jurvetson Fund VIII, L.P.", "1,000", 1.1, "PN"),
+                 ("Draper Fisher Jurvetson Fund VIII Partners, L.P.", "2,000", 2.2, "PN"))
+    BERTELSMANN = (("Bertelsmann SE & Co. KGaA 1", "2,484,345", 5.97, "CO"),                # Bitauto, 0001062993-13-000520; a footnote's 1
+                   ("Bertelsmann Asia Investments AG", "2,484,344", 5.96, "CO"))
+
+    @staticmethod
+    def _joint(pages):
+        return "".join(
+            f"1. NAME OF REPORTING PERSON {name} 2. CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP (a) (b) 3. SEC USE ONLY "
+            f"9. AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON {shares} 11. PERCENT OF CLASS REPRESENTED BY "
+            f"AMOUNT IN ROW 9 {pct}% 12. TYPE OF REPORTING PERSON {code} " for name, shares, pct, code in pages)
+
+    @pytest.mark.parametrize("pages, filer, percent", [
+        (RIDGEMONT, "Ridgemont Equity Management III, LLC", 16.5), (RIDGEMONT, "Ridgemont Equity Management III, L.P.", 2.3),
+        (BAIDU, "Baidu, Inc.", 9.41), (BAIDU, "Baidu Holdings Ltd", 8.74),
+        # the words come first, and how much of the page's name they are: by the whole
+        # name alone the partners' page is nearer to EDGAR's spelling with "L P"
+        (JURVETSON, "Draper Fisher Jurvetson Fund VIII L P", 1.1),
+        (BERTELSMANN, "BERTELSMANN AG", 5.97),
+    ])
+    def test_sister_companies_are_told_apart_by_the_whole_name(self, pages, filer, percent):
+        """Findings item 379: without the legal form and "Holdings" two sisters
+        are level, and the page listed first was taken for the filer's: 2.3 %
+        of Forward Air for a filer with 16.5 %."""
+        for order in (pages, pages[::-1]):
+            page = sec_13dg_text._cover_page_for(self._joint(order), filer)
+            assert sec_13dg_text._parse_percent_from_text(page) == percent
+
+    def test_a_page_without_a_word_of_the_filers_name_is_not_the_filers(self):
+        # only the legal form in common (0000921895-21-000977): the document is read as a whole, as before
+        text = self._joint((("CUSTODIAN VENTURES LLC", "162,770", 8.2, "OO"), ("DAVID LAZAR", "162,770", 8.2, "IN")))
+        assert sec_13dg_text._cover_page_for(text, "Activist Investing LLC") == sec_13dg_text._plain_text(text)
+
+    def test_of_two_pages_of_one_name_the_first_is_taken(self):
+        text = self._joint((("Jane Doe", "10", 1.5, "IN"), ("Jane Doe", "20", 2.5, "IN")))
+        for page in (sec_13dg_text._cover_page_for(text, "DOE JANE"), sec_13dg_text._own_cover_page(text, "JANE DOE")):
+            assert sec_13dg_text._parse_percent_from_text(page) == 1.5
+
+    def test_a_co_filers_page_is_told_from_its_sisters_too(self):
+        members = [{"name": "DEER X & CO. LTD."}, {"name": "DEER X & CO. L.P."}]
+        for order in (self.DEER, self.DEER[::-1]):
+            got = sec_13dg_text._type_members_from_covers([dict(m) for m in members], self._joint(order))
+            assert [m["type_code"] for m in got] == ["CO", "PN"]
+
+    def test_the_filer_is_not_its_own_co_filer(self):
+        rows = sec_13dg_text._co_filers_from_covers(self._joint(self.BAIDU), "Baidu, Inc.", "SC 13G/A")
+        assert [(r["name"], r["percent"]) for r in rows] == [("Baidu Holdings Limited", 8.74)]
 
     def test_end_to_end_the_holding_company_is_a_company_with_its_own_stake(self):
         from unittest.mock import patch
@@ -803,6 +947,49 @@ class TestTheNameAfterTheIRSLine:
          "CHECK THE APPROPRIATE BOX", "Blackstone CCC Capital Partners L.P"),
         ("S.S. OR I.R.S. IDENTIFICATION NO. OF ABOVE PERSON Viking Global Performance LLC ________ CHECK THE APPROPRIATE BOX",
          "Viking Global Performance LLC"),
+        # the label's other spellings, and what stands where there is no number (findings item 382)
+        ("Allspring Global Investments, LLC (b) Tax ID 36-4863445 2. Check", "Allspring Global Investments, LLC"),
+        ("Ivy Investment Management Company Tax ID No. 03-0481447 2. CHECK", "Ivy Investment Management Company"),
+        ("Dimensional Fund Advisors LP (Tax ID: 30-0447847) 2 CHECK", "Dimensional Fund Advisors LP"),
+        ("Van Den Berg Management TAX # 953017097 2 CHECK", "Van Den Berg Management"),
+        ("Smith Barney Fund Management LLC Tax Identification No.: 13-2616913 2) Check", "Smith Barney Fund Management LLC"),
+        ("Meramec Enterprise Holdings, LLC Fed.Tax ID # 43-1889021 2 Check", "Meramec Enterprise Holdings, LLC"),
+        ("VEPF III FAF, L.P. (Federal Identification Number 26-1111111) 2 Check", "VEPF III FAF, L.P"),
+        ("Atlantic Employers Insurance Company (I.R.S. ID #23-2173820) 2 CHECK", "Atlantic Employers Insurance Company"),
+        ("Catalyst Fund, L.P. IRS ID No. 35-2240946 -----", "Catalyst Fund, L.P"),
+        ("INVESCO Funds Group, Inc. IRS Number 84-0235630 2 Check", "INVESCO Funds Group, Inc"),
+        ("Jane Roe I.R.S. I.D. No. 2 Check the Appropriate Box", "Jane Roe"),
+        ("M&G Investment Funds (1) No I.R.S Identification Number ------", "M&G Investment Funds (1"),
+        ("Caledonia (Private) Investments Pty Limited (no I.R.S. Identification Number) 2 CHECK", "Caledonia (Private) Investments Pty Limited"),
+        ("I.R.S.Identification Nos. of above persons (entities only). FRAZIER HEALTHCARE II, L.P. 2 CHECK", "FRAZIER HEALTHCARE II, L.P"),
+        ("I.R.S. INDENTIFICATION NOS. OF ABOVE PERSONS (ENTITIES ONLY) Huber Capital Management, LLC 2 CHECK", "Huber Capital Management, LLC"),
+        ("Identification Nos. of above persons (entities only). Buckeye GP LLC 2 Check", "Buckeye GP LLC"),
+        ("ALPHA CAPITAL LIMITED - Not Applicable 2 CHECK", "ALPHA CAPITAL LIMITED"), ("Jane Doe N/A 2. Check", "Jane Doe"),
+        ("Madison West Associates Corp. I.R.S.Identification No.of Above Person 2 Check", "Madison West Associates Corp"),
+        ("Example Capital LLC IRS Employer Identification No. 2 Check", "Example Capital LLC"), ("Example Capital LLC IRS # 13-3040307", "Example Capital LLC"),
+        ("GIC Private Limited (None) 2 Check", "GIC Private Limited"), ("John Roe [See Item 2] 2 Check", "John Roe"),
+        ("TCV III (GP) See Item 2 for identification of General Partner 2 Check", "TCV III (GP"),
+        ("Microsoft Corporation (See Item 2) 2 Check", "Microsoft Corporation"),
+        ("UBS Group AG (for the benefit and on behalf of the UBS Asset Management division of UBS Group AG (see Item 7)) 2 Check", "UBS Group AG"),
+        ("BlackRock, Inc. (on behalf of its investment advisory subsidiaries - See Item 7) 2 Check", "BlackRock, Inc"),
+        ("Allard Partners Management Limited This entity does not have a tax identification number 2 Check", "Allard Partners Management Limited"),
+        # … none of which is a name's own word
+        ("Vanguard Tax-Managed Fund (B), L.P. 2 Check", "Vanguard Tax-Managed Fund (B), L.P"), ("Jane Taxin 2 Check", "Jane Taxin"),
+        ("Jane Tin Example 2 Check", "Jane Tin Example"), ("JANE TIN EXAMPLE 2 CHECK", "JANE TIN EXAMPLE"),
+        ("IRSA Inversiones y Representaciones S.A. 2 Check", "IRSA Inversiones y Representaciones S.A"),
+        ("Federal Insurance Company 2 Check", "Federal Insurance Company"), ("Telmex Trust No. F/0008 2 Check", "Telmex Trust No. F/0008"),
+        # a tax number with a slip in it: a digit too many, the dash in the wrong place
+        ("Allard Partners Limited 20/19383152 2. Check", "Allard Partners Limited"), ("Mangrove Capital 98-06252571 2 Check", "Mangrove Capital"),
+        ("J.P. Morgan Partners (SBIC), LLC 13-337-6808 2 Check", "J.P. Morgan Partners (SBIC), LLC"),
+        ("Midstream Fuel Service LLC 63 - 0695291 2 Check", "Midstream Fuel Service LLC"), ("Martin Resource LLC 76 - 0712096 2", "Martin Resource LLC"),
+        ("ARIEL INVESTMENTS, LLC # 02-07124182 2 Check", "ARIEL INVESTMENTS, LLC"), ("Example Family Trust – 77--6200629 2 Check", "Example Family Trust"),
+        ("CAUSEWAY CAPITAL MANAGEMENT LLC, TIN # 95-486180 2 Check", "CAUSEWAY CAPITAL MANAGEMENT LLC,"),
+        ("State Street Research & Management Company #13-31424135 2 Check", "State Street Research & Management Company"),
+        ("Neuberger Berman Group LLC 61-1591182Â 2 Check", "Neuberger Berman Group LLC"),
+        # … and a date or a number that is the name's own
+        ("The Example Living Trust, dated 10/1/03 2 Check", "The Example Living Trust, dated 10/1/03"),
+        ("Example 2012 Irrevocable Trust U/T/A DTD 12/21/2012 2 Check", "Example 2012 Irrevocable Trust U/T/A DTD 12/21/2012"),
+        ("Texas 8-26-22 H Company LP 2 Check", "Texas 8-26-22 H Company LP"), ("4280661 Canada Inc. 2 Check", "4280661 Canada Inc"),
         # the name first, as before
         (": Berkshire Hathaway Inc. S.S. or I.R.S. Identification No. 2 Check", "Berkshire Hathaway Inc"),
         ("Warren E. Buffett 2 Check the appropriate box", "Warren E. Buffett"),
@@ -1507,6 +1694,54 @@ class TestAHeaderMembersOwnCoverPage:
                            ("Mannik S. Dhillon (In his capacity as a member of the Employee Shareholders Committee)", "IN"),
                            ("Ridgegate Proprietary Limited, as Trustee", "OO")))
 
+    def test_a_page_that_says_the_former_name_is_still_the_members(self):
+        # findings item 382: the header's line has lost "(FORMERLY KNOWN AS …)" where it is read, the page says it
+        from app.scraper.sec_13dg_text import _co_filers_from_covers, _type_members_from_covers
+        page = ("Name of Reporting Person {} 2 Check the Appropriate Box if a Member of a Group (a) o (b) o "
+                "11 Aggregate Amount Beneficially Owned by Each Reporting Person 1,000 14 Type of Reporting Person {} ")
+        text = page.format("Anholt Investments Ltd. (formerly known as Compass Group Investments, Ltd.)", "CO") \
+            + page.format("Path Spirit Ltd", "OO")
+        [anholt, path] = _type_members_from_covers(self._members("ANHOLT INVESTMENTS LTD.", "PATH SPIRIT LTD"), text)
+        assert (anholt["name"], anholt["type_code"]) == ("Anholt Investments Ltd.", "CO")
+        assert (path["name"], path["type_code"]) == ("Path Spirit Ltd", "OO")
+        assert [c["name"] for c in _co_filers_from_covers(text, "Path Spirit Ltd", "SC 13G")] == ["Anholt Investments Ltd."]
+
+    @pytest.mark.parametrize("filer, names, own", [
+        # Barclays' 13G of 2010-02-12: EDGAR's index still has the filer's former name
+        ("KAQ Holdings Ltd", ["PCP Gulf Invest 3 Limited", "Future Capital Management Ltd (formerly KAQ Holdings Limited)", "Jane Example"], 1),
+        # it bears the name now: not the page of who bore it before, wherever that stands
+        ("Example Capital plc", ["Example Ireland Limited (formerly known as Example Capital plc)", "Example Capital plc"], 1),
+        ("Example Capital plc", ["Example Capital plc", "Example Ireland Limited (formerly known as Example Capital plc)"], 0),
+        # Zhaopin's 13G of 2017: a number with a slip is no word of the name, nor is the sentence of the sister that has none
+        ("Allard Partners Ltd", ["Allard Partners Limited 20/19383152",
+                                 "Allard Partners Management Limited This entity does not have a tax identification number", "Jane Example"], 0),
+    ])
+    def test_the_filers_page_is_found_whatever_else_stands_at_the_name(self, filer, names, own):
+        # findings item 382
+        from app.scraper.sec_13dg_text import _cover_page_for
+        page = "Name of Reporting Person {} 2 Check the Appropriate Box if a Member of a Group (a) o (b) o 14 Type of Reporting Person CO "
+        assert names[own] in _cover_page_for("".join(map(page.format, names)), filer)
+        assert not any(n in _cover_page_for("".join(map(page.format, names)), filer) for n in names[:own] + names[own + 1:])
+
+    def test_the_filers_page_is_found_behind_a_misspelt_tax_line(self):
+        # ValueAct's covers write "INDENTIFICATION": every name read as "/", and VA Partners I took the fund's page
+        from app.scraper.sec_13dg_text import _cover_page_for, _page_heading
+        page = ("NAME OF REPORTING PERSON/S.S. OR I.R.S. INDENTIFICATION NO. OF ABOVE PERSON (entities only) {} ------------- "
+                "2. CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP* (a)[X] (b)[ ] ")
+        text = page.format("ValueAct Capital Master Fund, L.P.") + page.format("VA Partners I, LLC") + page.format("ValueAct Holdings GP, LLC")
+        assert _page_heading(_cover_page_for(text, "VA Partners I, LLC")) == "VA Partners I, LLC"
+
+    def test_a_page_is_found_by_the_name_without_a_footnotes_mark(self):
+        # findings item 382: the "1" of "Jane Example (1)" counted as a word of the name; and a name ends as in the header
+        from app.scraper.sec_13dg_text import _own_cover_page, _type_members_from_covers
+        page = "Name of Reporting Person {} 2 Check the Appropriate Box if a Member of a Group (a) o (b) o 14 Type of Reporting Person {} "
+        text = page.format("Jane Example (1)", "IN") + page.format("Example Investment Centre (L.P.)", "PN") + page.format("Example Funds (1)", "CO")
+        assert _own_cover_page(text.replace("Example Funds (1)", "Example Funds, L.P. (1)"), "EXAMPLE FUNDS, L.P.") is not None
+        assert "Jane Example" in _own_cover_page(text, "JANE EXAMPLE") and _own_cover_page(text, "EXAMPLE FUNDS") is None
+        got = _type_members_from_covers(self._members("JANE EXAMPLE", "EXAMPLE INVESTMENT CENTRE (L.P.)", "EXAMPLE FUNDS (1)"), text)
+        assert [(m["name"], m["type_code"]) for m in got] == [
+            ("Jane Example", "IN"), ("Example Investment Centre (L.P.)", "PN"), ("Example Funds (1)", "CO")]
+
     def test_a_person_is_found_by_the_name_without_what_they_sign_as(self):
         # findings item 380: on either side, the header has it on one name and not on the next
         from app.scraper.sec_13dg_text import _own_cover_page, _type_members_from_covers
@@ -1977,6 +2212,29 @@ class TestTheStatementsAnAmendmentContinues:
 
     def test_nothing_read(self):
         assert sec_13dg_text.continued_days("SCHEDULE 13D/A", None) == []
+
+    #: the ways a cover gives an amendment's number (findings item 383): Vale's Litel, Mechel's Ksenia I. Zyuzina,
+    #: Liberty Media, Sealy's KKR, a footnote mark behind it, and letters between tags
+    @pytest.mark.parametrize("cover, number", [
+        ("SCHEDULE 13D Under the Securities Exchange Act of 1934 (Amendment No. 4)* VALE S.A. (Name of Issuer)", 4),
+        ("SCHEDULE 13D/A (Amendment No.26)* MECHEL PAO (Name of Issuer)", 26),
+        ("(however, see the Notes). * Note: This statement constitutes Amendment No. 18 of a Report on Schedule 13D", 18),
+        ("SCHEDULE 13D/A* (AMENDMENT NO. 4) Under the Securities Exchange Act of 1934", 4),
+        ("SCHEDULE 13D/A AMENDMENT NUMBER 7", 7), ("SCHEDULE 13D/A AMENDMENT # 23", 23), ("SCHEDULE 13D/A (AMENDMENT NO 4)", 4),
+        ("SCHEDULE 13D (Amendment No. 2)1 (Name of Issuer)", 2),
+        ("<p>(Amendment&nbsp;No.</p> <p>12)*</p>", 12),
+        ("SCHEDULE 13D/A (Amendment No. )* EXAMPLE CORP (Name of Issuer)", None), ("SCHEDULE 13D/A EXAMPLE CORP", None),
+        ("Amendment No. 20245 of a rule", None), ("", None), (None, None)])
+    def test_the_number_on_the_cover(self, cover, number):
+        assert sec_13dg_text.amendment_number("SC 13D/A", cover) == number
+
+    def test_the_number_is_the_covers_not_one_cited_behind_it(self):
+        assert sec_13dg_text.amendment_number("SC 13D/A", "(Amendment No. 5)* " + self.BIO_RAD) == 5
+        assert sec_13dg_text.amendment_number("SC 13D/A", "x" * 6001 + self.BIO_RAD) is None
+
+    @pytest.mark.parametrize("form", ["SC 13D", "SC 13G/A", None])
+    def test_only_a_13d_amendment_has_a_number(self, form):
+        assert sec_13dg_text.amendment_number(form, "(Amendment No. 4)*") is None
 
     def test_the_markup_of_an_old_cover_does_not_hide_a_day(self):
         text = ("<p>This Amendment No.&#160;2 amends the Schedule&nbsp;13D filed on <font>February&#160;23,</font>\n"

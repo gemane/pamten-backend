@@ -96,6 +96,27 @@ a file to point at.
       list. After a rebuild, group the lost requests by HTTP status before reading them as
       network loss: hundreds of 400s on one endpoint are the source changing, not the line.
 
+- [ ] **A statement the source has struck out can still be the one you need: read what is
+      struck out before you leave it out.** Wikidata's short form (`wdt:`) passes over
+      deprecated statements, which is right for a wrong birth date. But an ISO code stands in
+      force on ONE item: "NL" on the Kingdom of the Netherlands, struck out on the Netherlands,
+      which every Dutch town and company states, and "DK" is struck out on the Kingdom of
+      Denmark, whose citizens Carlsberg's directors are. Seven Danes had no nationality, eight
+      birthplaces no country, and nothing said so (findings item 476). For a value that only
+      translates another (a code, a unit, a name of a type) ask for the statement whatever its
+      rank, list the struck-out ones once and decide on each: six codes, of which "CS" stays out,
+      because it stood for two countries.
+
+- [ ] **An amount is a number and a unit: read both from one statement, and keep both.** Wikidata
+      states a company's revenue in the company's own currency. The query took the number alone
+      and the page put a "$" before it, so Samsung's 333,605.9 billion won read as dollars, and
+      with it 25 of dev's 69 companies that have a revenue (findings item 477). Ask for the value
+      itself (`psv:`), keep the currency and the year beside the amount, and write, merge and show
+      the three together or not at all. And ask which statements the long form (`p:`/`ps:`)
+      returns that the short one (`wdt:`) leaves out: a struck-out one (Google's 187,000
+      employees were Alphabet's), and one about a part of the company (`P518`: Unilever's
+      employees in Germany).
+
 - [ ] **Trust measured behaviour over documented behaviour.** EDGAR's full-text search
       documents 10 results per page and returns ~100, relevance-ordered where date order
       is needed; GLEIF's thumbnail sizes 400 anything off-bucket. Probe the real API once
@@ -145,7 +166,8 @@ a file to point at.
       order; "the first 15 subsidiaries" was a different 15 on each run, and Alcon was Nestlé's
       subsidiary on one rebuild and not the next (findings item 24, 2026-10-31). Sort before
       capping, the records that can be written first, and cap the expensive step (the recursion),
-      not the list.
+      not the list. One value of several is a cap too: `SAMPLE` and "the first row" gave a person
+      one birthplace or the other. Name them all, or choose by a rule.
 
 - [ ] **A capped pass that runs again must take turns.** A fixed order makes the cap repeatable,
       and with it the same front of the list is served on every run: the seat-holder pass asked
@@ -323,6 +345,11 @@ a file to point at.
       so "not answered" reaches the caller's existing handler (findings item 320,
       2026-12-21). When a source is asked through one helper per call site, the check
       belongs in the helper: six call sites read this index.
+      Wikidata's action API has such a field too: it cuts an answer at 12.5 MB, says so in
+      `warnings` alone and leaves out the items that did not fit. Of 42 countries asked for with
+      all their statements 33 came back, and the suggestions report knew no code for Mexico,
+      India or South Korea (2026-12-30; `_api_json` raises). Ask for what you need alone: the
+      42 codes are a few kilobytes from the query service.
 
 - [ ] **Which errors get the retry is decided per endpoint, by what was seen to pass on
       a second asking, and a comment that calls an error "deterministic" carries its

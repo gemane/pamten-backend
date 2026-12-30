@@ -27,7 +27,6 @@ APPLE_ROW = _row(
     altLabel="Apple",
     instance="http://www.wikidata.org/entity/Q4830453",
     founded="1976-04-01T00:00:00Z",
-    revenue="394328000000",
     subsidiary="http://www.wikidata.org/entity/Q312",
     subsidiaryLabel="Apple Records",
     subsidiaryInstance="http://www.wikidata.org/entity/Q4830453",
@@ -94,9 +93,17 @@ class TestAggregate:
         assert _aggregate("Q1", [APPLE_ROW])["dissolved_on"] is None          # a living company: absent
         assert _aggregate("Q1", [_row(itemLabel="X", dissolved="http://www.wikidata.org/.well-known/genid/1")])["dissolved_on"] is None
 
-    def test_parses_revenue_as_float(self):
-        result = _aggregate("Q1", [APPLE_ROW])
-        assert result["revenue"] == pytest.approx(394328000000.0)
+    def test_a_revenue_comes_with_its_currency_and_its_year(self):
+        """Samsung's: won, and shown as dollars until findings item 477."""
+        row = _row(revenue="333605900000000", revenueCurrency="KRW", revenueAsOf="2025-01-01T00:00:00Z")
+        result = _aggregate("Q1", [APPLE_ROW, row])
+        assert (result["revenue"], result["revenue_currency"], result["revenue_as_of"]) == (333605900000000.0, "KRW", 2025)
+        nothing = _aggregate("Q1", [APPLE_ROW])
+        assert (nothing["revenue"], nothing["revenue_currency"], nothing["revenue_as_of"]) == (None, None, None)
+
+    def test_what_a_revenues_own_row_does_not_state_is_not_taken_from_another(self):
+        result = _aggregate("Q1", [APPLE_ROW, _row(revenue="5"), _row(revenue="7", revenueCurrency="USD", revenueAsOf="2024")])
+        assert (result["revenue"], result["revenue_currency"], result["revenue_as_of"]) == (5.0, None, None)
 
     def test_parses_employees_and_as_of_year(self):
         # employees come from a separate query row (no itemLabel)
@@ -232,10 +239,20 @@ class TestAggregate:
         result = _aggregate("Q1", [row])
         assert result["founded"] is None
 
+    def test_of_several_founding_years_the_earliest(self):
+        years = [_row(itemLabel="Morgan Stanley", founded=f"{y}-01-01T00:00:00Z") for y in (1935, 1924, 2008)]
+        unknown = _row(founded="http://www.wikidata.org/.well-known/genid/1")
+        assert _aggregate("Q1", [unknown, *years])["founded"] == _aggregate("Q1", [*years[::-1], unknown])["founded"] == 1924
+
     def test_malformed_revenue_leaves_revenue_none(self):
-        row = _row(itemLabel="X", revenue="N/A")
+        row = _row(itemLabel="X", revenue="N/A", revenueCurrency="USD", revenueAsOf="2024-01-01T00:00:00Z")
         result = _aggregate("Q1", [row])
-        assert result["revenue"] is None
+        assert (result["revenue"], result["revenue_currency"], result["revenue_as_of"]) == (None, None, None)
+
+    def test_a_year_wikidata_does_not_know_is_none(self):
+        unknown = "http://www.wikidata.org/.well-known/genid/1"
+        result = _aggregate("Q1", [_row(itemLabel="X"), _row(employees="12", employeesAsOf=unknown)])
+        assert (result["employees"], result["employees_as_of"]) == (12, None)
 
     def test_basic_fields_set_only_on_first_row(self):
         row1 = _row(itemLabel="First Name", itemDescription="first")
@@ -510,10 +527,10 @@ class TestFetchCompanyData:
         query = mock_get.call_args.kwargs["params"]["query"]
         assert "Q380" in query
 
-    def test_flaky_employees_query_does_not_abort_the_scrape(self):
+    def test_a_flaky_figures_query_does_not_abort_the_scrape(self):
         import httpx
-        # core/people/relations succeed; the 4th (employees) request 502s. The
-        # company data must still come back — just without the employees field.
+        # core/people/relations succeed; the 4th (figures) request 502s. The
+        # company data must still come back — just without employees and revenue.
         good = self._sparql_response([{"itemLabel": {"value": "Apple Inc."}}])
         boom = httpx.HTTPError("502 Bad Gateway")
         with patch("httpx.get", side_effect=[good, good, good, boom]), \
@@ -521,16 +538,101 @@ class TestFetchCompanyData:
             result = fetch_company_data("Q1")
         assert result is not None
         assert result["name"] == "Apple Inc."
-        assert result["employees"] is None
+        assert result["employees"] is None and result["revenue"] is None
+
+    def test_the_newest_figure_in_force_is_asked_for_with_its_unit(self):
+        """Findings item 477. Google's 187,000 employees are struck out on Wikidata: they are Alphabet's."""
+        with patch("httpx.get", return_value=self._sparql_response([])) as get, patch("time.sleep"):
+            fetch_company_data("Q95")
+        *others, figures = [" ".join(c.kwargs["params"]["query"].split()) for c in get.call_args_list]
+        assert not any("P2139" in q or ":P1128" in q for q in others)
+        for prop, name in (("P1128", "employees"), ("P2139", "revenue")):
+            assert (f"wd:Q95 p:{prop} ?stated . ?stated wikibase:rank ?rank ; psv:{prop} ?value . "
+                    f"?value wikibase:quantityAmount ?{name} ; wikibase:quantityUnit ?unit .") in figures
+            assert f"FILTER(?rank != wikibase:DeprecatedRank && ?{name} > 0)" in figures
+            assert f'OPTIONAL {{ ?unit wdt:P498 ?{name}Currency . FILTER(REGEX(?{name}Currency, "^[A-Z]{{3}}$")) }}' in figures
+            assert f"OPTIONAL {{ ?stated pq:P585 ?{name}AsOf }} BIND(IF(?rank = wikibase:PreferredRank, 0, 1) AS ?order)" in figures
+            assert f"ORDER BY DESC(?{name}AsOf) ASC(?order) DESC(?{name}) ASC(?{name}Currency) LIMIT 1" in figures
+        assert figures.count("FILTER NOT EXISTS { ?stated pq:P518 ?part }") == 2, "of a part of the company"
+        assert figures.count(" UNION ") == 1
+
+    def test_the_figures_reach_the_company(self):
+        rows = [_row(employees="53600", employeesAsOf="2014-01-01T00:00:00Z"),
+                _row(revenue="89.09", revenueCurrency="DKK", revenueAsOf="2025-01-01T00:00:00Z")]
+        core = self._sparql_response([{"itemLabel": {"value": "X"}}])
+        with patch("httpx.get", side_effect=[core, core, core, self._sparql_response(rows)]), patch("time.sleep"):
+            r = fetch_company_data("Q1")
+        assert (r["employees"], r["employees_as_of"], r["revenue"], r["revenue_currency"], r["revenue_as_of"]) == (
+            53600, 2014, 89.09, "DKK", 2025)
 
     def test_sleeps_before_request(self):
         # One polite sleep before each targeted query (core, people, relations,
-        # employees).
+        # figures).
         with patch("httpx.get", return_value=self._sparql_response([])), \
              patch("time.sleep") as mock_sleep:
             fetch_company_data("Q1")
         assert mock_sleep.call_count == 4
         mock_sleep.assert_called_with(0.4)
+
+
+class TestItemEvidence:
+    def _answer(self, *rows):
+        answer = MagicMock(status_code=200)
+        answer.json.return_value = {"results": {"bindings": [{k: {"value": v}} for k, v in rows]}}
+        return answer
+
+    def test_what_tells_whose_an_item_is(self):
+        """Alibaba's Q1359568 (findings item 429). A statement Wikidata itself
+        calls wrong is left out by the query."""
+        from app.scraper import wikidata
+        answer = self._answer(("country", "CN"), ("country", "SG"), ("isin", "US01609W1027"), ("isin", "KYG017191142"),
+                              ("name", "Alibaba Group"), ("name", "Alibaba"), ("country", "SG"))
+        with patch("httpx.get", return_value=answer) as get, patch("time.sleep"):
+            assert wikidata.item_evidence("Q1359568") == {
+                "countries": {"CN", "SG"}, "isins": {"US01609W1027", "KYG017191142"}, "names": {"Alibaba Group", "Alibaba"}}
+        assert get.call_args.args[0] == wikidata.SPARQL_URL
+        query = get.call_args.kwargs["params"]["query"]
+        assert query.count("wd:Q1359568") == 4 and query.count("FILTER(?rank != wikibase:DeprecatedRank)") == 2
+        assert f"ps:P17 ?place ; wikibase:rank ?rank . FILTER(?rank != wikibase:DeprecatedRank) {wikidata.country_code('?place', '?country')} }}" in query
+        # the query service takes no branch that is nothing but such a pair (HTTP 500)
+        assert "rdfs:label|skos:altLabel" not in query
+
+    def test_an_item_that_states_nothing(self):
+        from app.scraper import wikidata
+        with patch("httpx.get", return_value=self._answer()), patch("time.sleep"):
+            assert wikidata.item_evidence("Q1") == {"countries": set(), "isins": set(), "names": set()}
+
+
+class TestCountryCode:
+    """The code of a country's item, whatever the rank of its statement: "NL" is struck out on the
+    Netherlands and "DK" on the Kingdom of Denmark (findings item 476)."""
+
+    def test_a_code_that_is_struck_out_is_read(self):
+        from app.scraper import wikidata
+        # "CS" stood for Czechoslovakia and for Serbia and Montenegro
+        assert wikidata.country_code("?nat", "?natCode") == '?nat p:P297/ps:P297 ?natCode . FILTER(?natCode != "CS")'
+
+    def test_a_chief_executives_nationality(self):
+        from app.scraper import wikidata
+        answer = MagicMock(status_code=200)
+        answer.json.return_value = {"results": {"bindings": []}}
+        with patch("httpx.get", return_value=answer) as get, patch("time.sleep"):
+            fetch_company_data("Q1")
+        asks = f"?ceo wdt:P27 ?ceoNationality . {wikidata.country_code('?ceoNationality', '?ceoNationalityCode')} }}"
+        assert sum(asks in c.kwargs["params"]["query"] for c in get.call_args_list) == 1
+
+    def test_every_question_reads_it_so(self):
+        import re
+        from pathlib import Path
+
+        import app
+        asked = {}
+        for path in sorted(Path(app.__file__).parent.rglob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            assert "wdt:P297" not in source, f"{path.name}: a code that is struck out is not found this way"
+            if n := len(re.findall(r"\{country_code\(", source)):
+                asked[path.name] = n
+        assert asked == {"wikidata.py": 4, "wikidata_suggestions.py": 1}
 
 
 # ── _fetch_person_details ─────────────────────────────────────────────────────
@@ -552,9 +654,9 @@ class TestFetchPersonDetails:
             "person":     {"value": "http://www.wikidata.org/entity/Q317521"},
             "birth":      {"value": "1971-06-28T00:00:00Z"},
             "death":      {"value": ""},
-            "birthPlace": {"value": "Pretoria"},
+            "birthPlaces": {"value": "Pretoria"},
             "birthCountries": {"value": "ZA"},
-            "image":      {"value": "http://commons.wikimedia.org/wiki/Special:FilePath/Elon%20Musk%202015.jpg"},
+            "images":     {"value": "http://commons.wikimedia.org/wiki/Special:FilePath/Elon%20Musk%202015.jpg"},
             "wikipedia":  {"value": "https://en.wikipedia.org/wiki/Elon_Musk"},
             "nats":       {"value": "US|CA|ZA"},
             "aliases":    {"value": "Elon|Technoking"},
@@ -575,6 +677,36 @@ class TestFetchPersonDetails:
         assert d["nationalities"] == ["US", "CA", "ZA"]
         assert d["aliases"] == ["Elon", "Technoking"]
         assert d["is_human"] is True                  # instance-of Q5
+
+    def _one(self, **values) -> dict:
+        row = {"person": {"value": "http://www.wikidata.org/entity/Q1"}, **{k: {"value": v} for k, v in values.items()}}
+        with patch("httpx.get", return_value=self._resp([row])), patch("time.sleep"):
+            return _fetch_person_details({"Q1"})["Q1"]
+
+    @pytest.mark.parametrize("places, countries, shown", [
+        ("Lucknow|Lafayette", "IN|US", ("Lafayette / Lucknow", None)),        # Neal Mohan: two countries, so none
+        ("London|Hendon", "GB", ("Hendon / London", "GB")),
+        ("", "", (None, None)),
+    ])
+    def test_every_birthplace_an_item_states_is_named(self, places, countries, shown):
+        """One of them, picked at random, was another one after each rebuild."""
+        found = self._one(birthPlaces=places, birthCountries=countries)
+        assert (found["birth_place"], found["birth_country"]) == shown
+
+    @pytest.mark.parametrize("name, aliases, files, chosen", [
+        ("William Lever, 1st Viscount Leverhulme", "",
+         ["The%20mirrors%20of%20Downing%20street%3B%20some%20political%20reflections%20%281921%29.jpg",
+          "William%20Hesketh%20Lever%2C%201st%20Viscount%20Leverhulme.jpg"], "William Hesketh Lever, 1st Viscount Leverhulme.jpg"),
+        ("Henri Nestlé", "", ["A%20factory.jpg", "Henry%20Nestle.jpg"], "Henry Nestle.jpg"),     # with or without the accent
+        ("J. Roe", "Jane Example Roe", ["At%20a%20fair.jpg", "Jane%20Example.jpg"], "Jane Example.jpg"),
+        ("Steve Ballmer", "", ["Steve%20ballmer%202007%20outdoors2.jpg", "Steve%20Ballmer%202014.jpg"], "Steve Ballmer 2014.jpg"),
+        (None, "", ["B.jpg", "A.jpg"], "A.jpg"),
+    ])
+    def test_the_portrait_is_the_picture_named_after_the_person(self, name, aliases, files, chosen):
+        at = "http://commons.wikimedia.org/wiki/Special:FilePath/"
+        for some in (files, files[::-1]):
+            found = self._one(images="|".join(at + f for f in some), aliases=aliases, **({"name": name} if name else {}))
+            assert found["image_url"] == commons_thumb_url(chosen)
 
     @staticmethod
     def _dated(birth=None, birth_p=None, death=None, death_p=None):
@@ -638,11 +770,16 @@ class TestFetchPersonDetails:
              patch("time.sleep"):
             _fetch_person_details({"Q42"})
         query = mock_get.call_args.kwargs["params"]["query"]
-        assert "wdt:P19" in query and "birthPlace" in query
+        assert "wdt:P19" in query and '(GROUP_CONCAT(DISTINCT ?bpLabel; separator="|") AS ?birthPlaces)' in query
         assert "wdt:P17" in query and "birthCountries" in query     # the place's country
-        assert "FILTER NOT EXISTS" in query                        # …not for a place that is one
+        from app.scraper.wikidata import country_code
+        assert f"?bpc wdt:P17 ?bpcc . {country_code('?bpcc', '?bpCountry')}" in query
+        assert f"?person wdt:P27 ?nat . {country_code('?nat', '?natCode')}" in query
+        assert "FILTER NOT EXISTS { ?bpc p:P297 ?own }" in query   # …not for a place that is one, the Netherlands too
         assert "wdt:P31" in query and "instances" in query
-        assert "wdt:P18" in query and "?image" in query     # the portrait
+        # the portraits, and the name to know the right one by
+        assert "wdt:P18" in query and '(GROUP_CONCAT(DISTINCT STR(?img); separator="|") AS ?images)' in query
+        assert '?person rdfs:label ?label . FILTER(LANG(?label) = "en")' in query and "(SAMPLE(?label) AS ?name)" in query
         assert "schema:about" in query and "https://en.wikipedia.org/" in query   # the article
         # the dates with their precision, of the best rank as wdt: has it — a deprecated date is none
         for prop, date in (("P569", "?birth"), ("P570", "?death")):

@@ -173,14 +173,22 @@ def _why_not(key: str, account: str | None) -> str | None:
     return None
 
 
+def _sources_for(decision: ScrapeDecision) -> list:
+    """The enabled **instant** sources the decision is for. On a pure `deepen` pass
+    only the depth-aware ones: the others give the same answer at any depth."""
+    from app.scraper.scraper_registry import registered
+    return [spec for spec in registered()
+            if spec.kind == "instant" and spec.enabled()
+            and not (decision.reason == "deepen" and not spec.depth_aware)]
+
+
 @_with_autodedup
 def _run_instant_sources(query: str, decision: ScrapeDecision, country: str | None = None) -> dict:
     """Run the enabled **instant** sources for `query`; returns
     {status, names_run, target_id}. Kind-driven: iterate the registry, keep only
     `kind=="instant" and enabled()` — this structurally excludes bulk sources (GLEIF) and
-    any admin-disabled instant source, and auto-includes future instant sources. On a pure
-    `deepen` pass, only depth-aware sources re-run (the rest ignore depth). One source
-    failing never sinks the others.
+    any admin-disabled instant source, and auto-includes future instant sources
+    (`_sources_for`). One source failing never sinks the others.
 
     **Wrapped in `@_with_autodedup` so all sources share ONE dedup scope.** The person
     auto-merge only groups duplicates that were touched *together* in one scope (candidate
@@ -189,7 +197,6 @@ def _run_instant_sources(query: str, decision: ScrapeDecision, country: str | No
     ↔ SEC "Page Lawrence". Separate per-source scopes miss them. Mirrors `run_scrape_all`.
     The nested runners (each `@_with_autodedup`) become no-ops for dedup/freshness and feed
     the shared collector; the combined merge + the single freshness stamp run here."""
-    from app.scraper.scraper_registry import registered
     from app.scraper.run_log import mark_partial, record_run
 
     from app.scraper.runner_sec import (rerun_for_new_ids, run_sec_seat_holders, seat_rerun_target,
@@ -200,9 +207,7 @@ def _run_instant_sources(query: str, decision: ScrapeDecision, country: str | No
     # Zero is kept: "Wikidata ran and found nothing" is an answer too.
     source_totals: dict[str, int] = {}
     target_id: str | None = None
-    specs = [spec for spec in registered()
-             if spec.kind == "instant" and spec.enabled()
-             and not (decision.reason == "deepen" and not spec.depth_aware)]
+    specs = _sources_for(decision)
     ids_before = stored_hard_ids(query, country) if any(s.reads_stored_ids for s in specs) else None
 
     def run_one(spec, reason: str):
@@ -369,6 +374,11 @@ def ensure_scrape(query: str, depth: int = 1, force: bool = False,
         return _served_from_db(decision.reason)      # fresh — serve from DB
     if not settings.SCRAPER_ENABLED:
         return _served_from_db("disabled")           # master switch off — graceful
+    if not _sources_for(decision):
+        # Nobody to ask is no scrape. With Wikidata off, the one source that goes deeper,
+        # every opening was answered "scraped: deepen" with no source run, took one of the
+        # visitor's look-ups and loaded the panel twice (findings item 455).
+        return _served_from_db("fresh" if decision.reason == "deepen" else "disabled")
 
     now = datetime.now(timezone.utc)
     miss_key = _miss_key(query, country)

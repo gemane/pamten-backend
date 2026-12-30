@@ -2,6 +2,8 @@
 item 276): the passages are the documents' own, read 2026-12-23. The rule was
 tried on six annual reports and proxies with 73 directors and 103 companies
 their biographies name: 39 posts found, none given to the wrong one."""
+import time
+
 import httpx
 import pytest
 
@@ -90,6 +92,15 @@ def test_a_passage_that_gives_the_person_the_post(raw, name, company, words):
 ])
 def test_a_passage_that_does_not(raw, name, company):
     assert pp.proof_in(raw, [name], [company]) is None
+
+
+def test_a_long_word_is_read_once():
+    """Until 2026-12-30 each letter more doubled the time: 24 took three seconds."""
+    began = time.perf_counter()
+    assert pp._CAPITALS.search("A" + "b" * 24 + " and") is None
+    assert time.perf_counter() - began < 1
+    assert [m.group(0) for m in pp._CAPITALS.finditer("Judith McKenna, Ronald O’Hanley, Jean-Luc Smith-Jones and Wendy’s Example")] \
+        == ["Judith McKenna", "Ronald O’Hanley", "Jean-Luc Smith-Jones", "Wendy’s Example"]
 
 
 def test_an_ordinary_word_counts_with_its_legal_form():

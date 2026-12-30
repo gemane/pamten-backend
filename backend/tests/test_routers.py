@@ -46,6 +46,13 @@ def test_create_entity_succeeds_for_contributor(client, fake_db, make_token):
     assert r.json()["name"] == "Acme"
 
 
+@pytest.mark.parametrize("currency", ["usd", "$", "EURO"])
+def test_a_currency_is_the_three_letters_of_iso_4217(client, make_token, currency):
+    r = client.post("/v1/entities/", json={"name": "Acme", "type": "company", "revenue": 5, "revenue_currency": currency},
+                    headers=auth(make_token, "contributor"))
+    assert r.status_code == 422
+
+
 def test_create_source_succeeds_for_admin(client, fake_db, make_token):
     fake_db.queue([{"s": {"name": "SEC", "credibility_score": 90, "type": "register"}}])
     r = client.post("/v1/sources/", json={"name": "SEC", "credibility_score": 90, "type": "register"},

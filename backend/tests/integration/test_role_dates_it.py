@@ -86,3 +86,42 @@ def test_a_closing_records_the_departure_as_a_claim(it_db, pair):
     rows = it_db.run_command("MATCH (c:Claim) WHERE c.kind = 'role' AND c.until = '2026-09-01' "
                              "RETURN c.role AS role, c.source_url AS url, c.until_source_url AS end_url")
     assert [(r["role"], r["url"], r["end_url"]) for r in rows] == [("CEO", None, "https://www.sec.gov/8k")]
+
+
+def test_an_end_without_a_start_is_one_seat_however_often_it_is_read(it_db, pair):
+    # findings item 472: a form that states an end is filed after that end; dated
+    # by the filing it was a spell of its own, and each scrape wrote one more
+    for _ in range(3):
+        _upsert_role_sec("tc", "ap", "CFO", pair, source_date="2026-11-06", until="2026-11-04")
+    assert _roles(it_db) == [("CFO", None, "2026-11-04")]
+    # the same seat's end as another filing dates it, two days earlier or later
+    _upsert_role_sec("tc", "ap", "CFO", pair, source_date="2026-11-09", until="2026-11-06")
+    assert _roles(it_db) == [("CFO", None, "2026-11-04")]
+
+
+def test_a_last_form_about_the_day_of_the_departure_is_no_return(it_db, pair):
+    # AuthenTec's F. Scott Moody: the last Form 4 is about the day Apple bought the
+    # company, which the 8-K calls the day the board left, and was filed five days on
+    for _ in range(3):
+        _upsert_role_sec("tc", "ap", "Director", pair, source_date="2012-10-09", held_on="2012-10-04")
+        _close_role_sec("tc", "ap", "2012-10-04", source_id=pair)
+        assert _roles(it_db) == [("Director", None, "2012-10-04")]
+    _upsert_role_sec("tc", "ap", "Director", pair, source_date="2012-11-09", held_on="2012-11-07")
+    assert sorted(_roles(it_db), key=str) == [("Director", None, "2012-10-04"), ("Director", None, None)], \
+        "a form about a later day is a return"
+
+
+def test_an_end_before_the_seat_held_today_is_an_earlier_spell(it_db, pair):
+    _upsert_role_sec("tc", "ap", "Director", pair, since="2024-03-01", source_url="now", source_date="2026-03-02")
+    for _ in range(2):
+        _upsert_role_sec("tc", "ap", "Director", pair, source_url="then", source_date="2022-05-03", until="2022-05-01")
+    assert _roles(it_db) == [("Director", "2024-03-01", None), ("Director", None, "2022-05-01")]
+    cited = it_db.run_command("MATCH ()-[r:HAS_ROLE {since: '2024-03-01'}]->() RETURN r.source_url AS url, r.source_date AS filed")
+    assert cited == [{"url": "now", "filed": "2026-03-02"}], "the seat held today keeps its own citation"
+
+
+def test_a_departure_without_a_role_leaves_a_founder_one(it_db, pair):
+    graph_writer._upsert_role("tc", "ap", "Founder", "wikidata")
+    _upsert_role_sec("tc", "ap", "CEO", pair)
+    assert _close_role_sec("tc", "ap", "2026-09-01", source_id=pair) == 1
+    assert _roles(it_db) == [("CEO", None, "2026-09-01"), ("Founder", None, None)]

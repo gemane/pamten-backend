@@ -217,3 +217,20 @@ def test_a_name_another_registrant_now_bears_still_refuses(it_db):
     assert counts.get("conflicts") == 1
     row = dict(it_db.run_sql("SELECT wikidata_id FROM Entity WHERE id = 'sec:0001364742'")[0])
     assert row.get("wikidata_id") is None
+
+
+@pytest.mark.parametrize("related", [False, True], ids=["the searched company", "an owner"])
+def test_an_item_with_another_companys_number_leaves_no_company_behind(it_db, related):
+    """SMART Technologies' item states the CIK of a company in Kingston, New York, that gave
+    up the name in 2002. EDGAR's record of that number was written, the item then refused —
+    and the stranger stood in the search, tied to nobody."""
+    smart = {"sec_cik": "0001172228", "sec_ciks": ["0001172228"]}
+    owner = {"qid": "Q2466838", "label": "SMART Technologies", "instances": ["Q4830453"], **smart}
+    data = {**_company_data([]), "owners": [owner]} if related else {**_company_data([]), "name": "SMART Technologies", **smart}
+    sub = {"name": "SMART TECHNOLOGY INC", "formerNames": [{"name": "SMART TECHNOLOGIES INC", "to": "2002-11-07T00:00:00.000Z"}]}
+    with patch("app.scraper.register_pointer._sec_enabled", return_value=True), \
+         patch("app.scraper.sec_client._submissions", return_value=sub), \
+         patch("app.scraper.sec_lookup.search_company", return_value={"cik": "0001489147", "name": "SMART Technologies Inc."}):
+        _scrape(it_db, data)
+    assert [r["name"] for r in it_db.run_sql("SELECT name FROM Entity")] == (["Parent Corp"] if related else [])
+    assert it_db.run_sql("SELECT count(*) AS n FROM OWNS")[0]["n"] == 0

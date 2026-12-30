@@ -103,7 +103,7 @@ Every number, flag and list a writer sets is **declared** on its type
 | Type | Properties |
 |---|---|
 | DOUBLE | `stake_percent`, `voting_power_pct`, `bloc_percent`, `value_usd`, `revenue`, the coordinates; `shares`, `shares_outstanding` and `voting_shares` |
-| INTEGER | `founded`, `employees`, `credibility_score`, `position` |
+| INTEGER | `founded`, `employees`, `credibility_score`, `position`, the years `employees_as_of` and `revenue_as_of` |
 | BOOLEAN | `is_nominee`, `active`, `stale`, `shortcut`, `also_ultimate`, `enabled` |
 | LIST | `aliases`, `other_names`, `former_names`, `gleif_former_names`, `gleif_trading_names`, `interest_types` and the other lists |
 | STRING | every date (see below) |
@@ -366,8 +366,8 @@ How a rule behaves:
 
 #### Dates, status and the end
 
-- **`founded`** — the **year the business began**: Wikidata's inception. A register
-  never writes it.
+- **`founded`** — the **year the business began**: Wikidata's inception, the earliest where
+  the item states several. A register never writes it.
 - **`incorporated_on`** — the **legal entity's registration date** as the register
   states it: GLEIF `EntityCreationDate`, Companies House `IncorporationDate`,
   OpenCorporates' incorporation date.
@@ -424,12 +424,26 @@ and edges dated after it excepted.
 
 #### Size, shares and classes
 
-- **`revenue`**, **`employees`** (+ **`employees_as_of`** year, from Wikidata P1128).
+- **`revenue`** (Wikidata P2139) in **`revenue_currency`** (ISO 4217), of the year
+  **`revenue_as_of`**; **`employees`** (P1128) of the year **`employees_as_of`**. Each is the
+  item's newest statement that is in force and about the whole company.
+  - The fields of one figure are written, merged and shown together, or none of them. The page
+    leaves out an amount without a currency.
+  - Until 2026-12-30 the currency was not read, and the page put a dollar sign before Samsung's
+    won and Sony's yen: at 25 of dev's 69 companies with a revenue (findings item 477).
 - **`share_classes`** — how many classes of ordinary shares the issuer's cover states,
   when more than one. Written by the finishing step `mark-company-shares` for every
   issuer it asks, unset otherwise. With one class a holder's share of the company is its
   share of the vote, with several it is not: what `app/stake_views.py` reads for the
-  Ownership / Voting power switch; since 2026-12-03.
+  Ownership / Voting power switch; since 2026-12-03. A 20-F filer's classes are counted
+  as well since 2026-12-30 (Baidu: 2), though no holding of it gets a share of the whole
+  company.
+- **`votes_by_class`** — true where the issuer's own ownership table says that a
+  percentage of a class is no share of the votes: it names holders of two classes, or
+  states votes that are other numbers. Mobileye's cover counts the Class A alone, its
+  table has Intel's Class B. Written by the table pass with every table it reads, unset by
+  the next one that says otherwise, or when there is none any more. The same switch reads
+  it (`sec-edgar/13dg.md`, *When a percentage is no share of the votes*); since 2026-12-30.
 - **`ads_ratio`** — how many shares one of a foreign issuer's depositary shares
   represents, as it states it now on its 20-F cover or in a newer F-6
   (`app.scraper.sec_ads`). A Form 4 holding in depositary shares is measured through the
@@ -523,18 +537,30 @@ and edges dated after it excepted.
 - **`nationalities[]`** — **ISO-3166-1 alpha-2** codes, e.g. `GB`. Companies House
   records a demonym like "British", normalised on import; a value that cannot be
   recognised is kept verbatim rather than blanked.
+  - `countries.nationalities` reads the register's field for both imports, the persons with
+    significant control and the officers. It knows the words of the register's own list
+    ("Hong Konger" → `HK`) and takes apart what stands in one text ("British,Irish" → `GB`,
+    `IE`). Of 14 million in the snapshot of 2026-10-16 about 3,200 stay words: slips of the
+    pen, "Stateless", and "Congolese" alone, which is either of two countries.
   - The one field: a scalar `nationality` sat beside it until 2026-10-25. The PSC writer
     filled only the scalar, the SEC writer wrote an empty string into it, the Wikidata
     path filled the list and copied its first entry — so 204 of 371 dev persons had an
     empty list beside the scalar and every reader needed a fallback.
   - **Absent when no source stated one** — never `[]`, as a scalar is never `''`; 196
     dev persons carried an empty list until 2026-10-25.
+  - Wikidata's code of a country is read whatever the rank of its statement
+    (`wikidata.country_code`): `DK` is struck out on the Kingdom of Denmark, whose citizens
+    seven of dev's Danes are, and they had no nationality (findings item 476). A state of the
+    past has its own code where it had one (`SU`), and none otherwise.
 - **`birth_date`** — **month and year only** where the source publishes no more, which
   is the case for UK PSC and the Companies House officers.
-- **`birth_place`**.
+- **`birth_place`** — Wikidata's P19. Where an item states two of one rank, both are named
+  (`Hendon / London`): nobody can say which is right, and one picked at random was another one
+  after each rebuild.
 - **`birth_country`** — the birthplace's country as an **ISO-3166-1 alpha-2** code, e.g.
   `BR` beside "Rio de Janeiro". It is Wikidata's P17 of the P19 place, so **today's**
-  country: Gandhi's Porbandar reads `IN`, not British India. Added 2026-11-10.
+  country: Gandhi's Porbandar reads `IN`, not British India. Added 2026-11-10. For a town in
+  the Netherlands only since 2026-12-30: `NL` is struck out on that item too.
   - Written only beside the place it qualifies and from the same read: a place another
     source wrote first takes no country it was not stated with, and a merge keeps the
     country with its place.
@@ -609,6 +635,9 @@ scan.
   note lists them). How an older statement of the same schedule, filed by another lead,
   is known as this group's (findings item 335); empty for an original schedule and on a
   node written before 2026-12-22.
+- **`amendment_no`** — that statement's number among the amendments of its schedule; none on
+  an original schedule and where a typed cover states none. The other half of telling which
+  schedule a statement is of (findings item 383).
 - **`statement_days[]`** — the filing days of the statements read for the group, the
   newest and every older one met. What a membership's `until` and `since_basis` are worked
   out from (findings item 339, *Voting groups → Membership over time*).
@@ -647,7 +676,8 @@ below.
   claims carried none until 2026-10-25 — 208 on dev; the next scrape of a company
   rewrites its claims with the form.
 - **`until_source_url`** + **`until_read_from`** — a seat claim's departure, when
-  another record than the appointment stated it.
+  another record than the appointment stated it. **`until_read_by_model`** names the
+  language model whose reading of that record counts, where it is not our own.
   - A close **updates** the source's own claim for the position: it keeps the
     appointment's `source_url`, `read_from` and `filing_type` and gains the departure's
     citation and grade.
@@ -864,9 +894,10 @@ the seat as held.
   newer than the holder's own filing; unset otherwise. For a Form 4 holding, the date of
   the issuer's cover whose per-class count the stake is of.
 - **`filed_stake_percent`** — what a 13D/G statement filed, set only beside a recalculated
-  `stake_percent` (`denominator_date` set): the holder's own percent, of the class as it
-  was then. What the holder reported and the issuer knew — the rule that reads the
-  issuer's table judges a holder by it (findings item 250).
+  `stake_percent` or, for a filing group, `bloc_percent` (`denominator_date` set): the
+  holder's own percent, of the class as it was then. What the holder reported and the
+  issuer knew — the rule that reads the issuer's table judges a holder by it (findings
+  item 250). The page shows it as *As filed*.
 - **`share_class`** — the security the count is of. A Form 4 stake is a percent of that
   class's own count, never of another class's.
 - **`company_percent`** / **`company_shares`** / **`company_as_of`** — for an issuer
@@ -970,12 +1001,17 @@ the seat as held.
   | Value | When |
   |---|---|
   | `gleif_inactive`, `gleif_dropped`, `ceased`, `withdrawn` | the source's own end |
-  | `reported_by_parent` | the filer's parent reports the same company in a newer 13D/G of its own (`sec_writer.close_reported_by_parent`, findings item 34 — docs/sec_edgar_scraper.md) |
-  | `class_ended` | the shares the 13D/G statement is about ceased to exist — a merger's Form 25-NSE under Rule 12d2-2(a), a takeover's Form 15 with at most two holders of record — then with `until_source_url` citing that form (`sec_writer.close_at_class_end`, findings item 99). Where the issuer is held on through its other classes, the holdings that name the ended one (findings item 351) |
-  | `not_in_issuer_table` | the issuer's newest proxy table (DEF 14A / 10-K/A) no longer names the holder among its 5 % holders — the date is the table's filing, an upper bound (`table_pass.close_absent_from_table`, findings item 99) |
+  | `reported_by_parent` | the filer's parent reports the same company in a newer 13D/G of its own — or the issuer's ownership table names the parent by the name the filer gave up to it (`sec_writer.close_reported_by_parent`, findings items 34 and 469 — docs/sec_edgar_scraper.md) |
+  | `class_ended` | the shares a 13D/G statement, a row of the issuer's ownership table or an insider's Form 4 is about ceased to exist — a merger's Form 25-NSE under Rule 12d2-2(a), a takeover's Form 15 with at most two holders of record — then with `until_source_url` citing that form (`sec_writer.close_at_class_end`, findings item 99). Where the issuer is held on through its other classes, the holdings that name the ended one (findings item 351) |
+  | `not_in_issuer_table` | the issuer's newest proxy table (DEF 14A / 10-K/A) no longer names the holder among its 5 % holders — the date is the table's filing, an upper bound. Never somebody in office at the issuer, nor a person where neither the table's rows nor their own filings say who the issuer's people are (`table_pass.close_absent_from_table`, findings items 99 and 386) |
+  | `holder_is_subsidiary` | the holder has become the issuer's own subsidiary, by its Exhibit 21 or GLEIF's record — the relation's stated start, else the list's day, an upper bound, with `until_source_url` citing the list (`sec_writer.close_held_by_subsidiary`, findings item 99) |
   | `passed_to_estate` | the holder died and their estate, filing under the number that was theirs, reports the shares since — the date is the one its first statement gives, then with `until_source_url` citing it (`sec_writer.close_passed_to_estate`, findings item 341) |
   | `dissolution` / `merged` / `split` | no source said so and either company's `dissolved_on` ended it (`app.dissolution`; the company's `end_kind` picks the word), then with `until_source_url` citing the record that stated the dissolution when the rule knows it |
 
+- **`until_source_url`** — the record a rule took the end from, where it has one: the
+  Form 25, the table, the estate's statement. It goes with the end, in a merge of two
+  entries too, and both go when a newer reading opens the holding again or ends it on
+  another day (findings item 386).
 - **`source_id`**, **`source_url`**, **`source_date`**.
 
 #### Counted in another holder's row
@@ -1077,8 +1113,10 @@ announced for later among them (`until_reason = death`), except:
 - a seat the source dates after the death (its error, left open and reported).
 
 The person writer applies it when a death date arrives, the seat writers when they open
-a seat for someone already dead. The source's claim is left as stated: it named no end,
-and the claim is what the source said.
+a seat for someone already dead, and a merge of two entries when one brought the date and the
+other the seat (findings item 449; an undo opens the seat again, with the person it belongs to).
+An end the rule gave rests on that date: corrected or cleared on the edit form, the seats follow it.
+The source's claim is left as stated: it named no end, and the claim is what the source said.
 
 Why: two dev directors sat on open boards years after their deaths before the rule
 (2026-10-25).
@@ -1673,9 +1711,13 @@ Rules:
   reason to admit a weaker source.
 
 **`read_by_model`** stands beside the grade where a language model found the value: the
-model's name, on the claim and the OWNS edge. One reader does so far, the second one of an
-issuer's ownership table
+model's name, on the claim and the OWNS edge. That is the second reader of an issuer's
+ownership table
 ([proxy.md](sec-edgar/proxy.md#the-table-read-a-second-time-by-a-model-second_readerpy)).
+**`until_read_by_model`** says the same of a seat's end, on the seat's claim: an 8-K's
+announcement who leaves
+([insiders.md](sec-edgar/insiders.md#item-502-read-a-second-time-by-a-model-departure_readerpy)).
+There the grade stays `narrative`, and the profile puts the name beside the seat's `until`.
 
 - The grade stays `table`. The model points at cells of the filing and code takes the figures
   out of them, so the value is as surely the filing's; only who found it is another.
@@ -1774,11 +1816,11 @@ roster.**
   class by its letter and none in common, it is the family's other schedule, a group of its
   own: Bio-Rad's for Class A and the one for Class B.
 
-**Where no roster matches, a group is found by its schedule** (`_group_of_roster`,
-findings item 335). A group is one Schedule 13D and its amendments, whoever files them,
-and an amendment names the statements it continues by their filing days ("This Amendment
+**Where no roster matches, a group is found by its schedule** (`sec_writer.is_continued_by`,
+findings items 335 and 383). A group is one Schedule 13D and its amendments, whoever files
+them, and an amendment names the statements it continues by their filing days ("This Amendment
 No. 9 … Amendment No. 6 … filed … on July 18, 2025" — `sec_13dg_text.continued_days`, the
-filing's `continues`).
+filing's `continues`) and bears a number (`amendment_no`).
 
 - A statement that names the day the group's holding carries is the group's next
   statement: same node, the roster and the lead replaced as above, the change of the
@@ -1797,6 +1839,17 @@ filing's `continues`).
 - A shared party alone joins nothing either (the rule the user's option A would have
   been): MetHol reports in Irina Zyuzina's 13D of 2014 and in Ksenia Zyuzina's amendment
   of another schedule on Mechel.
+- **Or both go back to the same original schedule, and a party of the older one files the
+  newer** (item 383). Many notes name no amendment, only the schedule they amend: Mid Penn
+  Bancorp's No. 5 was Susan D. Hudson's with Philip A. Norcross, No. 6 is his with two others,
+  both of the schedule of 2024-11-08, and one block stood under two groups. The same original
+  is the same oldest day named. That who files is a party of the older one keeps apart two of
+  a family who opened a schedule each on one day, with a company in both (Ksenia I. and
+  Kirill I. Zyuzin at Mechel).
+- **A number that does not go on is another schedule's**, whatever days are named: at Mechel
+  Igor V. Zyuzin's No. 29 was filed on the day that Ksenia's No. 2 names as her No. 1's. Read
+  over the 4,527 Schedule 13Ds stored, the second proof joins statements at six issuers and the
+  number keeps them apart at one, all rightly.
 - An amendment whose note names no days (3 of dev's 248) is found by its roster only.
 
 ### Membership over time

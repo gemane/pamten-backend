@@ -24,9 +24,15 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 
+from app import addresses
+
 log = logging.getLogger(__name__)
 
-GLEIF_RECORD_URL = "https://api.gleif.org/api/v1/lei-records/{lei}"
+GLEIF_RECORDS_URL = "https://api.gleif.org/api/v1/lei-records"
+GLEIF_RECORD_URL = GLEIF_RECORDS_URL + "/{lei}"
+
+#: where a company is run; where it is registered is its `country`
+_HQ_COUNTRY = addresses.field(addresses.HEADQUARTERS, "country")
 
 
 def _wrap(value) -> dict | None:
@@ -123,6 +129,17 @@ def fetch_gleif_record(lei: str) -> dict | None:
     r.raise_for_status()
     attributes = ((r.json() or {}).get("data") or {}).get("attributes")
     return golden_copy_record(attributes) if attributes else None
+
+
+def leis_of_isin(isin: str) -> set[str]:
+    """Whose security a number is: the LEIs GLEIF gives it to, none when it
+    knows none. A failure to ask raises."""
+    import httpx
+
+    from app.scraper.user_agent import HEADERS
+    r = httpx.get(GLEIF_RECORDS_URL, params={"filter[isin]": isin}, headers=HEADERS, timeout=30, follow_redirects=True)
+    r.raise_for_status()
+    return {row["id"] for row in (r.json() or {}).get("data") or []}
 
 
 def _gleif_enabled() -> bool:
@@ -249,7 +266,8 @@ def _join_filer(lei: str, props: dict, extra: list[str], by_name: bool = True) -
     return None
 
 
-def write_from_edgar(cik: str, candidates: list[str] | None = None, lei: str | None = None) -> str | None:
+def write_from_edgar(cik: str, candidates: list[str] | None = None, lei: str | None = None,
+                     names: list[str] | None = None) -> str | bool | None:
     """The filer EDGAR states for this CIK, written as the SEC writer writes a
     filer it scrapes (EDGAR's name for the CIK, its former names with the day
     each ended, its country and business address); its id, or None when EDGAR
@@ -258,7 +276,14 @@ def write_from_edgar(cik: str, candidates: list[str] | None = None, lei: str | N
     are node ids the writer weighs before the name's; ``lei`` is an LEI the
     filer's own filing states as its own (`sec_lei.confirm_filer_lei`), on
     which the write lands by id — the name's candidates and the registers'
-    comparison are not asked (findings item 63)."""
+    comparison are not asked (findings item 63).
+
+    ``names`` are the names of the item that states this CIK. A filer that gave
+    them up, while another one bears them now, is another company than the item
+    describes (`moved_on`): False, and nothing is written. SMART Technologies'
+    item states the number of SMART TECHNOLOGY INC in Kingston, New York, which
+    had its name until 2002. The caller refused that company only once it was
+    written, and it stood in the search with nothing to it."""
     import httpx
 
     from app.scraper import graph_writer
@@ -275,11 +300,15 @@ def write_from_edgar(cik: str, candidates: list[str] | None = None, lei: str | N
     name = (sub or {}).get("name")
     if not name:
         return None
+    former = former_name_entries(sub)
+    if names and (why := moved_on({"name": name, "sec_cik": cik, "former_names": former}, names)):
+        log.warning("The stated CIK %s is another company's than %s — %s; not written", cik, names[0], why)
+        return False
     source_id = graph_writer._ensure_source(SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL, SEC_EDGAR_CREDIBILITY)
     return graph_writer._upsert_entity_by_name(name=name, entity_type="company", cik=cik, lei=lei, source_id=source_id,
                                   register_name=True, country=sec_country(sub),
                                   headquarters=sec_headquarters(sub), website=sec_website(sub),
-                                  former_names=former_name_entries(sub) or None,
+                                  former_names=former or None,
                                   candidates=candidates)
 
 
@@ -420,10 +449,11 @@ def attach_stated_cik(node: dict, node_id: str, ciks: list[str]) -> str | None:
 
 
 def write_from_pointer(leis: list[str], ciks: list[str], candidates: list[str] | None = None,
-                       names: list[str] | None = None) -> str | None:
+                       names: list[str] | None = None) -> str | bool | None:
     """The node a register writes for the first id it knows — an LEI before a
     CIK (GLEIF states the legal entity; a CIK names a filer) — or None when no
-    register that is switched on knows any of them. ``candidates`` are nodes
+    register that is switched on knows any of them, False when EDGAR knows a
+    stated CIK as another company's (`write_from_edgar`). ``candidates`` are nodes
     the register weighs as that legal entity on its own terms (the GLEIF join,
     the EDGAR filer match): the node a knowledge base's item found by name
     (findings item 50). Several stated LEIs are asked in `ordered_leis`' order
@@ -433,11 +463,14 @@ def write_from_pointer(leis: list[str], ciks: list[str], candidates: list[str] |
         for lei in ordered_leis(leis, names):
             if node_id := (write_from_gleif(lei, candidates=candidates) if candidates else write_from_gleif(lei)):
                 return node_id
+    anothers = False
     if ciks and _sec_enabled():
+        weighed = {k: v for k, v in (("candidates", candidates), ("names", names)) if v}
         for cik in ciks:
-            if node_id := (write_from_edgar(cik, candidates=candidates) if candidates else write_from_edgar(cik)):
+            if node_id := write_from_edgar(cik, **weighed):
                 return node_id
-    return None
+            anothers = anothers or node_id is False
+    return False if anothers else None
 
 
 def contradiction(node: dict, leis: list[str], ciks: list[str]) -> str | None:
@@ -450,6 +483,156 @@ def contradiction(node: dict, leis: list[str], ciks: list[str]) -> str | None:
     if node.get("sec_cik") and ciks and node["sec_cik"] not in ciks:
         return f"CIK {node['sec_cik']} is not the stated {', '.join(ciks)}"
     return None
+
+
+#: how many companies of an item's names are weighed
+_NAMESAKES = 200
+
+
+def described_company(qid: str, leis: list[str], ciks: list[str], names: list[str]) -> str | None:
+    """The company an item describes where the LEIs it states are another
+    company's. None where they stand, which is nearly always (findings item 429).
+
+    Vale's item Q583268 describes the Brazilian miner and states the LEI of
+    VALE in Stains, France. GLEIF wrote the French company for it, and the
+    miner's logo, website and founding year stood there, while Vale S.A. had
+    no item. The country tells the two apart, but not alone: 12 more of dev's
+    244 items state another country than their company's, and rightly, with a
+    holding in the Cayman Islands or the Netherlands. So it takes all of this:
+
+    - a company of the graph bears one of the item's names, its legal form
+      included ("Vale S.A."), holds another LEI, still exists, and files under
+      the CIK the item states, if it states one;
+    - it is in a country the item states, and the stated LEIs' companies are
+      in none of them. A second company like it, and neither is taken;
+    - none of the stated LEIs is its parent's, and no security the item states
+      is one of theirs, both by GLEIF. The item of a group may well state the
+      LEI of its head abroad, as Mercado Libre's (Argentina) and iQIYI's
+      (China) do, and bear the name of a subsidiary at home. No such item is
+      known; it would lose its logo to the subsidiary.
+
+    The graph is asked first, and only a namesake in another country than the
+    stated LEI's company leads to a question outside: at 8 of dev's 200 items
+    that state an LEI. A failure to ask raises, as it does for the LEI itself."""
+    if not leis or not _gleif_enabled():
+        return None
+    from app.scraper.graph_writer import _has_legal_form
+    from app.scraper.legal_identity import gleif_parents
+    from app.scraper.mapper import legal_name_key, normalize_entity_name
+    from app.scraper.wikidata import item_evidence
+    known = _of_item_or_name(qid, sorted({normalize_entity_name(n) for n in names if n} - {None, ""}))
+    if any(c["wikidata_id"] == qid and c["lei_id"] in leis for c in known):
+        return None                                # read before, and the LEI is its company's
+    fits = [c for c in known if c["lei_id"] not in leis and c["active"] is not False
+            and (not ciks or c["sec_cik"] in ciks)]
+    theirs = [_where_lei(lei) for lei in leis] if fits else []
+    fits = [c for c in fits if all(there and not there & _where(c) for there in theirs)]
+    if not fits:
+        return None
+    item = item_evidence(qid)
+    full = {legal_name_key(n) for n in {*names, *item["names"]} if n and _has_legal_form(n)}
+    fits = [c for c in fits if _where(c) & item["countries"]
+            and any(legal_name_key(n) in full for n in [c["name"], *(c["other_names"] or [])] if n)]
+    if (len(fits) != 1 or any(there & item["countries"] for there in theirs)
+            or any(p.get("lei") in leis for p in gleif_parents(fits[0]["lei_id"]))
+            or any(leis_of_isin(isin) & set(leis) for isin in sorted(item["isins"]))):
+        return None
+    log.warning("Wikidata: %s (%s) states the LEI %s of a company elsewhere (%s); the item is about %s (%s) in %s — "
+                "the LEI is set aside", names[0] if names else "", qid, ", ".join(leis),
+                ", ".join(sorted(set().union(*theirs))), fits[0]["id"], fits[0]["name"], ", ".join(sorted(item["countries"])))
+    return fits[0]["id"]
+
+
+def _of_item_or_name(qid: str, name_keys: list[str]) -> list[dict]:
+    """The companies with an LEI that carry the item or bear one of the name
+    keys."""
+    with_lei = "WITH e WHERE e.lei_id IS NOT NULL"
+    return _companies((f"e.wikidata_id = $v {with_lei}", qid), (f"e.name_normalized IN $v {with_lei}", name_keys))
+
+
+def _companies(*asked: tuple[str, object]) -> list[dict]:
+    """The companies each condition finds for its value, each once. A query a
+    condition: an OR over two would read every company (`app.entity_resolution`)."""
+    from app.database import db
+    fields = ("id", "name", "other_names", "country", _HQ_COUNTRY, "active", "wikidata_id",
+              "lei_id", "sec_cik", "companies_house_id", "register_id")
+    found: dict[str, dict] = {}
+    with db.get_session() as session:
+        for where, value in asked:
+            for rec in session.run(f"MATCH (e:Entity) WHERE {where} RETURN {', '.join(f'e.{f} AS {f}' for f in fields)} "
+                                   f"ORDER BY id LIMIT {_NAMESAKES}", v=value):
+                found[rec["id"]] = {f: rec.get(f) for f in fields}
+    return list(found.values())
+
+
+def companies_of_label(qid: str, names: list[str]) -> list[dict]:
+    """The companies an item may be about by its label alone (``names[0]``), the
+    nearest first: for an item whose ids find none (findings items 430 and 475).
+    ``near`` is what puts each in its place; `nearest` takes the first.
+
+    A label seldom states a legal form, and the name key has dropped it, so one
+    key stands for several companies: VIAVI Solutions for the Inc., an LLC and a
+    GmbH. The first the database happened to answer with was taken. Now a
+    company that bears a name of the item in full comes first, then one in a
+    country the item states, then one a register knows.
+
+    One that shares the stem alone, in another country than the item's, is not
+    the item's company. "america movil" is the key of América Móvil B.V., a
+    Dutch subsidiary, and not of AMERICA MOVIL SAB DE CV: the Mexican group's
+    logo, website and founder stood on the subsidiary. A name with its legal
+    form is enough wherever the company is: the item of Heineken International
+    B.V. states France. Nor is one that carries another item.
+
+    Wikidata is asked for the item's countries only where they decide."""
+    from app.scraper.graph_writer import _REGISTER_IDS, _has_legal_form
+    from app.scraper.mapper import legal_name_key, normalize_entity_name
+    from app.scraper.wikidata import item_evidence
+    label = names[0]
+    asked = (("name", label), ("name_normalized", normalize_entity_name(label)))
+    found = [c for c in _companies(*((f"e.{f} = $v", v) for f, v in asked if v)) if c["wikidata_id"] in (None, qid)]
+
+    def keys(some: list) -> set[str]:
+        return {legal_name_key(n) for n in some if n} - {""}          # "" is every name in another script
+    every, in_full = keys(names), keys([n for n in names if n and _has_legal_form(n)])
+    borne = {c["id"]: keys([c["name"], *(c["other_names"] or [])]) for c in found}
+    decides = any(_where(c) and (len(found) > 1 or not borne[c["id"]] & in_full) for c in found)
+    countries = item_evidence(qid)["countries"] if decides else set()
+    out = []
+    for c in found:
+        at_home = bool(_where(c) & countries)
+        if countries and _where(c) and not at_home and not borne[c["id"]] & in_full:
+            log.info("Wikidata: %s (%s) is about a company in %s, not about %s (%s) in %s, which shares the stem of the name",
+                     label, qid, ", ".join(sorted(countries)), c["id"], c["name"], ", ".join(sorted(_where(c))))
+            continue
+        out.append({**c, "near": (not borne[c["id"]] & every, not at_home, not any(c[k] for k in _REGISTER_IDS))})
+    return sorted(out, key=lambda c: (c["near"], c["name"] or "", c["id"]))
+
+
+def nearest(companies: list[dict], anchor: str | None = None) -> str | None:
+    """The one of `companies_of_label` that stands nearer than every other; of
+    several alike the one the query named (``anchor``), else none: which of two
+    British companies called Nexus an item is about, nobody can tell."""
+    alike = [c["id"] for c in companies if c["near"] == companies[0]["near"]]
+    if len(alike) == 1:
+        return alike[0]
+    return anchor if anchor in alike else None
+
+
+def _where(company: dict) -> set[str]:
+    """Where a company is registered and where its head office is."""
+    return {company.get("country"), company.get(_HQ_COUNTRY)} - {None}
+
+
+def _where_lei(lei: str) -> set[str]:
+    """`_where` of the company an LEI is: in the graph, else as GLEIF's record
+    would write it. Empty when GLEIF does not know the LEI."""
+    from app.db.arcadedb import run_sql
+    from app.scraper.gleif_lei_cdf import _entity_props
+    if held := run_sql(f"SELECT country, {_HQ_COUNTRY} FROM Entity WHERE lei_id = :lei", {"lei": lei}):
+        return _where(held[0])
+    rec = fetch_gleif_record(lei)
+    built = _entity_props(rec, "", 0) if rec else None
+    return _where(built[1]) if built else set()
 
 
 def unconfirmed(node: dict, leis: list[str], ciks: list[str]) -> bool:

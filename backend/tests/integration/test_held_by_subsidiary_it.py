@@ -55,3 +55,17 @@ def test_the_pass_scoped_to_another_issuer_leaves_it(it_db):
     _graph(it_db)
     assert close_held_by_subsidiary(issuer_id="pf") == []
     assert len(close_held_by_subsidiary(issuer_id="cvx")) == 1
+
+
+def test_reading_the_old_statement_again_draws_no_second_holding(it_db):
+    # the next scrape of Chevron reads Texaco's 13D of 2000 like any other
+    from app.scraper.sec_writer import HOLDER_IS_SUBSIDIARY, _upsert_owns_sec, close_held_by_subsidiary
+    _graph(it_db)
+    assert len(close_held_by_subsidiary()) == 1
+    _upsert_owns_sec(owner_id="tx", owned_id="cvx", source_id="sec-edgar", ownership_type="minority", file_date="2000-10-25",
+                     stake_percent=16.5, filing_type="13D", since_date="2000-10-15", since_basis="first_reported",
+                     source_url="https://www.sec.gov/Archives/edgar/data/93410/0000899243-00-002253.txt")
+    assert len(close_held_by_subsidiary(issuer_id="cvx")) == 1
+    assert [(r["u"], r["why"]) for r in it_db.run_command(
+        "MATCH (:Entity {id:'tx'})-[r:OWNS]->(:Entity {id:'cvx'}) RETURN r.until AS u, r.until_reason AS why")] == [
+        ("2026-02-24", HOLDER_IS_SUBSIDIARY)]

@@ -183,7 +183,11 @@ def _entity_name_variants(name: str) -> list[str]:
 #: a trust with a number for a name is called at all. (A subsidiary list drops
 #: that one too: `sec_ex21._DEFINED_TERM`.)
 _SHORTHAND = _re.compile(r"\s*\(\s*(?:[“\"][^”\"]{1,90}[”\"]|[‘'][^’']{1,90}[’'])\s*\)")
-_FORMERLY = _re.compile(r",?\s+(?:formerly(?:\s+known\s+as)?|f/k/a|fka)\s+(?P<other>\S.*)$", _re.I)
+_FORMER = r"(?:formerly(?:,|\s+(?:known\s+as|named))?|f/?k/?a)"
+_FORMERLY = _re.compile(rf",?\s+{_FORMER}\s+(?P<other>\S.*)$", _re.I)
+#: the same in brackets: "FIG Blue LLC (f/k/a FIG Corp.)" (findings item 382). A bracket inside
+#: is the former name's own, and a text cover's last one is cut: "(f/k/a Investor (Guernsey) Limited"
+_FORMERLY_NOTE = _re.compile(rf"\s*\(\s*{_FORMER}\s+(?P<other>(?:[^()]|\([^()]*\))+)\)?", _re.I)
 #: the party's tax number: "Pfizer Inc. (IRS Identification No.: 13-5315170)"
 #: (findings item 380). Known by its shape, as the text covers' reader does
 #: (`sec_13dg_text._COVER_NAME_END`)
@@ -196,8 +200,9 @@ def without_shorthand(name: str | None) -> tuple[str, str | None]:
     C.V, formerly known as Inversora Carso, S.A. de C.V. ("Control
     Empresarial")' is one of each and a shorthand. Its tax number goes too."""
     plain = _TAX_NUMBER.sub("", _SHORTHAND.sub("", name or "")).strip(" ,;")
-    if m := _FORMERLY.search(plain):
-        return plain[:m.start()].strip(" ,;"), m.group("other").strip(" ,;")
+    m = _FORMERLY_NOTE.search(plain) or _FORMERLY.search(plain)
+    if m and (left := (plain[:m.start()] + plain[m.end():]).strip(" ,;")):
+        return left, m.group("other").strip(' ,;"“”')
     return plain or (name or "").strip(), None
 
 
@@ -223,6 +228,11 @@ _CAPACITY = _re.compile(
     rf"|\s*[,(]\s*(?:(?:acting\s+)?as|{_PART}))\b.*$", _re.I | _re.S)
 
 
+#: EDGAR's records have no comma: "DOE JANE M TRUSTEE", as 26 people's end (findings
+#: item 368). Two words have to be left
+_TRUSTEE_AT_THE_END = _re.compile(r"(?<=\S)\s+(?:co-?\s?)?trustees?\s*$", _re.I)
+
+
 def without_titles(name: str | None) -> str:
     """A human being's name without the title before it, the degrees behind
     it and the capacity they sign in: "Dr. Maha Katabi", "Athena Countouriotis,
@@ -232,6 +242,8 @@ def without_titles(name: str | None) -> str:
     as Trustee of the Ray Dolby 2002 Trust A dated April 19, 2002" is a trust
     that is named by its trustee, with a number of its own at EDGAR."""
     plain = _CAPACITY.sub("", (name or "").strip())
+    bare = _TRUSTEE_AT_THE_END.sub("", plain)
+    plain = bare if " " in bare else plain
     return _DEGREE.sub("", _CIVIL_TITLE.sub("", plain)).strip()
 
 

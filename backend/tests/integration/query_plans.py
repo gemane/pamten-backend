@@ -68,6 +68,7 @@ WHOLE_TABLE: dict[str, tuple[str, ...]] = {
         "app.same_person:Ties._read_everybody",
         "app.scraper.ch_officers:companies_in_graph",
         "app.scraper.company_share:mark_all",
+        "app.scraper.departure_reader_ask:_companies",
         "app.scraper.geocode_backfill:_run_pass",
         "app.scraper.gleif_isin:_nodes_with_cusips",
         "app.scraper.gleif_isin:_other_covers",

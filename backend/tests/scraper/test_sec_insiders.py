@@ -3,50 +3,66 @@ window, an insider's holding, departures from 8-K Item 5.02.
 
 Part of test_sec_edgar.py until 2026-11-25, when sec_edgar.py was split into modules."""
 import pytest
+import re
 import textwrap
 from pathlib import Path
 from unittest.mock import patch
 from xml.sax.saxutils import escape
 
 
-from app.scraper.sec_insiders import _title_to_role, _parse_form34_xml
+from app.scraper.sec_insiders import _officer_roles, _parse_form34_xml, seats
+from tests.scraper.filer_records import company, person
 
 
-class TestTitleToRole:
-    """_title_to_role maps officer titles to canonical role strings."""
+class TestOfficerRoles:
+    """The seats an officer's title stands for. How a title is read: tests/scraper/test_officer_title.py."""
 
-    def test_ceo(self):
-        assert _title_to_role("Chief Executive Officer") == "CEO"
+    @pytest.mark.parametrize("title, roles", [
+        ("Chief Executive Officer", ["CEO"]),
+        # every office of the company is a seat, not the first one found (findings item 468)
+        ("President & CEO", ["President", "CEO"]),
+        ("Chairman and CEO", ["Chairman", "CEO"]),
+        ("Exec. Chairman, Pres, & CEO", ["Chairman", "President", "CEO"]),
+        ("Vice Chairman & CFO", ["Vice Chairman", "CFO"]),
+        # none of them: the title as filed, a division's president among them
+        ("President, Automotive", ["President, Automotive"]),
+        ("SVP Powertrain and Energy Eng.", ["SVP Powertrain and Energy Eng."]),
+        ("Vice President of Engineering", ["Vice President of Engineering"]),
+        ("Interim CEO", ["Interim CEO"]),
+        ("", ["Officer"]),
+    ])
+    def test_of_the_title_box(self, title, roles):
+        assert _officer_roles(title) == roles
 
-    def test_ceo_abbrev(self):
-        assert _title_to_role("CEO") == "CEO"
+    @pytest.mark.parametrize("remarks, roles", [
+        ("Senior Vice President and Chief Financial Officer", ["CFO"]),
+        ("Board Chair, President and Chief Executive Officer", ["Chairman", "President", "CEO"]),
+        # words around the title: Symbotic, ONEOK, NexPoint, Republic Airways
+        ("Reporting Person is Board Chair, President and Chief Executive Officer", ["Chairman", "President", "CEO"]),
+        ("Reporting Person's title is VP, Controller and Chief Accounting Officer", ["Officer"]),
+        ("Executive Vice President and Chief Operating Officer - Exhibit 24 - Power of Attorney", ["COO"]),
+        ("Executive Vice President, Chief Legal Counsel and Assistant Secretary Exhibit 24 - Power of Attorney", ["General Counsel"]),
+        ("Chief Financial Officer, Executive VP-Finance and Treasurer\n\nExhibit 24 - Power of Attorney", ["CFO"]),
+        ("Remarks: Chief Financial Officer, Executive VP-Finance, Secretary and Treasurer\n\nExhibit List:  Exhibit 24", ["CFO"]),
+        ("Title: President and Chief Commercial Officer. Exhibit List: Exhibit 24- Power of Attorney", ["President"]),
+        # a title without an office of the company says no more than that it is an officer
+        ("Vice Chairman - Non-Insurance Operations", ["Officer"]),
+        ("Executive Vice President, Games", ["Officer"]),
+        # a sentence is no title: it can speak of a post elsewhere
+        ("He serves as Chief Financial Officer of the parent.", ["Officer"]),
+        ("Chief Financial Officer. Also a director of the trust.", ["Officer"]),
+        ("Chief Financial Officer " * 12, ["Officer"]),
+        ("", ["Officer"]),
+    ])
+    def test_of_the_remarks_a_box_points_to(self, remarks, roles):
+        assert _officer_roles("See Remarks", remarks) == roles
+        assert _officer_roles("see remarks below", remarks) == roles
+        # an ordinary title box is read as before, remarks or not
+        assert _officer_roles("Treasurer", remarks) == ["Treasurer"]
 
-    def test_cfo(self):
-        assert _title_to_role("Chief Financial Officer") == "CFO"
-
-    def test_cto(self):
-        assert _title_to_role("Chief Technology Officer") == "CTO"
-
-    def test_general_counsel(self):
-        assert _title_to_role("General Counsel") == "General Counsel"
-
-    def test_chairman(self):
-        assert _title_to_role("Executive Chairman") == "Chairman"
-
-    def test_president(self):
-        assert _title_to_role("President") == "President"
-
-    def test_vp_is_not_president(self):
-        # "vice president" contains "president" but must NOT match
-        role = _title_to_role("Vice President of Engineering")
-        assert role != "President"
-
-    def test_unknown_passthrough(self):
-        # Non-standard titles are returned as-is
-        assert _title_to_role("SVP Powertrain and Energy Eng.") == "SVP Powertrain and Energy Eng."
-
-    def test_empty(self):
-        assert _title_to_role("") == "Officer"
+    def test_the_title_box_is_kept_as_filed_where_it_holds_one(self):
+        xml = TestParseForm34Xml()._make_xml("Doe Jane", is_officer="1", title="Treasurer", remarks="Chief Financial Officer")
+        assert _parse_form34_xml(xml)["title"] == "Treasurer"
 
 
 class TestParseForm34Xml:
@@ -85,8 +101,14 @@ class TestParseForm34Xml:
         xml = self._make_xml("Chang Charles C", is_officer="1", title="See Remarks",
                              remarks="Senior Vice President and Chief Financial Officer")
         result = _parse_form34_xml(xml)
-        assert result["role"] == "CFO"
+        assert result["role"] == "CFO" and result["also"] == []
         assert result["title"] == "Senior Vice President and Chief Financial Officer"
+        # Greg Abel's of 2026-03-04: two offices, and the title without what stands behind it
+        xml = self._make_xml("Abel Gregory E.", is_officer="1", is_director="1", title="See Remarks",
+                             remarks="President and Chief Executive Officer\nExhibit 24 - Power of Attorney")
+        result = _parse_form34_xml(xml)
+        assert [seat["role"] for seat in seats(result)] == ["President", "CEO"]
+        assert result["title"] == "President and Chief Executive Officer"
         xml = self._make_xml("O'Sullivan Michael J.", is_officer="1", title="See remarks below",
                              remarks="Senior Vice President, General Counsel and Secretary")
         assert _parse_form34_xml(xml)["role"] == "General Counsel"
@@ -95,24 +117,19 @@ class TestParseForm34Xml:
     # about a post at a SUBSIDIARY — mining it for "Chief Executive Officer"
     # would have seated him as Televisa's CEO.
     def test_a_remarks_sentence_is_never_mined_for_a_role(self):
-        from app.scraper.sec_insiders import _looks_like_title, _officer_role
+        from app.scraper.sec_insiders import _looks_like_title
         valim = ("Mr. Valim is the Chief Executive Officer of izzi, Grupo Televisa, S.A.B.'s cable "
                  "company, and on that basis he may be considered an officer of Grupo Televisa, S.A.B.")
         xml = self._make_xml("Valim Francisco", is_officer="1", title="See Remarks", remarks=valim)
         result = _parse_form34_xml(xml)
         assert result["role"] == "Officer"
         assert result["title"] == "See Remarks"                 # the sentence is not a title either
-        assert _officer_role("See Remarks", "He serves as Chief Financial Officer of the parent.") == "Officer"
-        assert _officer_role("See Remarks", "Chief Financial Officer. Also a director of the trust.") == "Officer"
-        assert _officer_role("See Remarks", "Chief Financial Officer " * 12) == "Officer"     # too long for a title
         # what a title looks like
         for ok in ("Senior Vice President and Chief Financial Officer", "Vice Chairman - Non-Insurance Operations",
                    "Senior Vice President, General Counsel and Secretary"):
             assert _looks_like_title(ok), ok
-        assert _officer_role("See Remarks", "Senior Vice President and Chief Financial Officer") == "CFO"
 
     def test_see_remarks_never_becomes_a_role_and_a_remarks_paragraph_never_a_title(self):
-        from app.scraper.sec_insiders import _officer_role
         # remarks that name no role we know: a plain officer, not the paragraph
         xml = self._make_xml("DOE JANE", is_officer="1", title="See Remarks",
                              remarks="Senior Vice President - Insurance Operations. The reporting "
@@ -121,11 +138,6 @@ class TestParseForm34Xml:
         assert result["role"] == "Officer"
         # no remarks at all: still never the placeholder
         assert _parse_form34_xml(self._make_xml("DOE JANE", is_officer="1", title="See Remarks"))["role"] == "Officer"
-        assert _officer_role("See Remarks", "") == "Officer"
-        assert _officer_role("see remarks", "Vice Chairman - Non-Insurance Operations") == "Chairman"
-        # an ordinary title box is read as before, remarks or not
-        assert _officer_role("Chief Executive Officer", "unrelated remarks") == "CEO"
-        assert _officer_role("Treasurer", "Chief Financial Officer") == "Treasurer"
 
     # Chubb's Form 4s of 2026 (CIK 896159): the box holds 30 characters, the
     # rest of the title stands behind the same star in the remarks (item 425)
@@ -133,6 +145,7 @@ class TestParseForm34Xml:
         ("Executive Vice President and*", "*Chief Financial Officer", "CFO"),
         ("Executive Vice President and*", "*General Counsel", "General Counsel"),
         ("Executive Vice President and*", "Exhibit 24 - Power of Attorney\n\n*General Counsel", "General Counsel"),
+        ("President and*", "*Chief Executive Officer", "President"),                 # and the CEO beside it
         # no office the graph has a name for, or one of a division: the box alone
         ("Chief Risk Officer and*", "*Chief Actuary", "Chief Risk Officer"),
         ("Executive Vice President*", "*& Chief Investment Officer, Chubb Limited", "Executive Vice President"),
@@ -142,7 +155,7 @@ class TestParseForm34Xml:
         ("Executive Vice President*", "*President of Overseas General Insurance", "Executive Vice President"),
         ("Executive Vice President*", "", "Executive Vice President"),
         # a star in the remarks alone says nothing about the title (Google's Form 4s)
-        ("President, Technology", "**Chief Executive Officer", "President"),
+        ("President, Technology", "**Chief Executive Officer", "President, Technology"),
         # a title that stops in the middle, without a star (Energy Fuels, VeriSign)
         ("Senior VP, Marketing &", "", "Senior VP, Marketing"),
         ("Chief Accounting Officer and", "", "Chief Accounting Officer"),
@@ -152,6 +165,12 @@ class TestParseForm34Xml:
     def test_a_title_the_box_had_no_room_for(self, title, remarks, role):
         xml = self._make_xml("DOE JANE", is_officer="1", title=escape(title), remarks=escape(remarks))
         assert _parse_form34_xml(xml)["role"] == role
+
+    def test_a_title_that_goes_on_behind_the_star_is_one_title(self):
+        assert _officer_roles("President and*", "*Chief Executive Officer") == ["President", "CEO"]
+        assert _officer_roles("Vice Chairman*", "*and Executive Chairman, North America Insurance") == ["Vice Chairman"]
+        # a star that stands in the remarks alone belongs to something else
+        assert _officer_roles("President", "*Chief Executive Officer") == ["President"]
 
     def test_director(self):
         xml = self._make_xml("KIMBAL MUSK", is_director="1")
@@ -473,6 +492,24 @@ class TestForm34IssuerVerification:
                 f'</reportingOwnerRelationship></reportingOwner>'
                 f'</ownershipDocument>')
 
+    @pytest.mark.parametrize("owner, record, name, company, asked", [
+        # findings item 381: a surname that reads as a legal form is EDGAR's record to decide
+        ("BANK JANE M", person("BANK JANE M"), "Jane M Bank", False, 1),
+        ("BANK OF EXAMPLE", company("BANK OF EXAMPLE"), "BANK OF EXAMPLE", True, 1),
+        # … and nothing is asked where the name tells it
+        ("EMBRAER S.A.", company("EMBRAER S.A."), "EMBRAER S.A.", True, 0),
+        ("Example Trust", company("Example Trust"), "Example Trust", True, 0),
+        ("de Sa Paul", person("de Sa Paul"), "Paul de Sa", False, 0),
+        ("DOE JANE M", person("DOE JANE M"), "Jane M Doe", False, 0),
+    ])
+    def test_somebody_called_bank_is_no_company(self, owner, record, name, company, asked):
+        from unittest.mock import patch
+        xml = self._xml(owner, "0001158324").replace("<rptOwnerName>", "<rptOwnerCik>0009990001</rptOwnerCik><rptOwnerName>")
+        with patch("app.scraper.sec_client._submissions", return_value=record) as fetched:
+            out = _parse_form34_xml(xml)
+        assert (out["name"], out["is_company"], fetched.call_count) == (name, company, asked)
+        assert all(c.args == ("0009990001",) for c in fetched.call_args_list)
+
     def test_the_parser_reports_the_issuer(self):
         out = _parse_form34_xml(self._xml("EMBRAER S.A.", "0001823652"))
         assert out["issuer_cik"] == "0001823652"
@@ -539,16 +576,19 @@ class TestRoleDatesFromForm3:
     """
 
     def _xml(self, name, *, form="4", period="2026-04-27", officer="1", director="0",
-             title="", other="", cik="0001234"):
+             title="", other="", cik="0001234", left=None, trades=()):
         other_xml = (f"<isOther>1</isOther><otherText>{other}</otherText>" if other else "")
         return (f'<?xml version="1.0"?><ownershipDocument><documentType>{form}</documentType>'
                 f'<periodOfReport>{period}</periodOfReport>'
+                + (f'<notSubjectToSection16>{left}</notSubjectToSection16>' if left is not None else "") +
                 f'<issuer><issuerCik>0000320193</issuerCik></issuer>'
                 f'<reportingOwner><reportingOwnerId><rptOwnerCik>{cik}</rptOwnerCik>'
                 f'<rptOwnerName>{name}</rptOwnerName></reportingOwnerId>'
                 f'<reportingOwnerRelationship><isDirector>{director}</isDirector>'
                 f'<isOfficer>{officer}</isOfficer><officerTitle>{title}</officerTitle>'
-                f'{other_xml}</reportingOwnerRelationship></reportingOwner></ownershipDocument>')
+                f'{other_xml}</reportingOwnerRelationship></reportingOwner>'
+                + "".join(f"<nonDerivativeTransaction><transactionDate><value>{day}</value></transactionDate>"
+                          "</nonDerivativeTransaction>" for day in trades) + "</ownershipDocument>")
 
     def test_flags_written_as_true_are_read(self):
         # Apple's 2026 Form 3 for its new CEO: <isDirector>true</isDirector>.
@@ -563,6 +603,14 @@ class TestRoleDatesFromForm3:
                                           period="2026-03-31"))
         assert out and out["former"] is True and out["role"] == "CFO"
         assert out["period_of_report"] == "2026-03-31"
+
+    @pytest.mark.parametrize("other, ended", [
+        ("Former President and CEO", ["President", "CEO"]), ("Former SVP, Finance", ["SVP"]), ("Former Officer", ["Officer"]),
+        ("Former", ["Officer"]),
+    ])
+    def test_every_office_a_former_officer_filing_names_has_ended(self, other, ended):
+        out = _parse_form34_xml(self._xml("Doe Jane", officer="0", director="0", other=other, period="2026-03-31"))
+        assert out["former"] is True and [seat["role"] for seat in seats(out)] == ended
 
     @pytest.mark.parametrize("record, signature, shown", [
         # findings item 186: EDGAR's words, moved and not respelt …
@@ -651,6 +699,7 @@ class TestRoleDatesFromForm3:
             "accessionNumber": [f"0000000001-26-{i:06d}" for i in range(n)],
             "primaryDocument": [f"d{i}.xml" for i in range(n)],
             "filingDate": dates or [f"2026-0{9 - i}-01" for i in range(n)],
+            "reportDate": [re.search(r"<periodOfReport>(.*?)<", d).group(1) for d in docs],
         }}}
         served = {f"d{i}.xml": d for i, d in enumerate(docs)}
 
@@ -677,6 +726,33 @@ class TestRoleDatesFromForm3:
              self._xml("Ternus John", form="3", period="2021-02-01", title="Vice President")])
         assert execs[0]["role"] == "CEO" and execs[0]["since"] is None
 
+    def test_each_office_is_dated_by_the_form_3_that_names_it(self):
+        """President since 2020, chief executive as well since 2023: the Form 3
+        names one of the two, and dates that one (findings item 468)."""
+        execs = self._run(
+            ["4", "3"],
+            [self._xml("Doe Jane", form="4", period="2026-09-10", title="President &amp; CEO"),
+             self._xml("Doe Jane", form="3", period="2020-05-04", title="President")])
+        assert [(seat["role"], seat["since"]) for seat in seats(execs[0])] == [("President", "2020-05-04"), ("CEO", None)]
+        assert seats(execs[0])[0]["since_url"] and "since_url" not in seats(execs[0])[1]
+        # a Form 3 that names both dates both, whichever comes first in it
+        execs = self._run(
+            ["4", "3"],
+            [self._xml("Doe Jane", form="4", period="2026-09-10", title="President &amp; CEO"),
+             self._xml("Doe Jane", form="3", period="2020-05-04", title="CEO and President")])
+        assert [seat["since"] for seat in seats(execs[0])] == ["2020-05-04"] * 2
+        # a later Form 3 of the index is the older one: the first date stands
+        execs = self._run(
+            ["4", "3", "3"],
+            [self._xml("Doe Jane", form="4", period="2026-09-10", title="President &amp; CEO"),
+             self._xml("Doe Jane", form="3", period="2023-05-04", title="President"),
+             self._xml("Doe Jane", form="3", period="2020-05-04", title="President and CEO")])
+        assert [seat["since"] for seat in seats(execs[0])] == ["2023-05-04", "2020-05-04"]
+
+    def test_a_form_3_as_the_newest_filing_dates_every_seat_it_names(self):
+        execs = self._run(["3"], [self._xml("Doe Jane", form="3", period="2026-03-01", title="President and CEO")])
+        assert [(seat["role"], seat["since"]) for seat in seats(execs[0])] == [("President", "2026-03-01"), ("CEO", "2026-03-01")]
+
     def test_a_form_3_as_the_newest_filing_dates_itself(self):
         execs = self._run(["3"], [self._xml("Newstead Jennifer", form="3", period="2026-03-01",
                                             title="SVP, GC and Secretary")])
@@ -699,6 +775,14 @@ class TestRoleDatesFromForm3:
             + [self._xml("Lima Felipe", form="3", period="2026-04-13", title="CFO", cik="0000099")])
         assert [e["since"] for e in execs] == [None, None, None, "2026-04-13"], \
             "the shared date is dropped, the individual one kept"
+
+    def test_a_shared_date_is_counted_by_people_and_dropped_from_every_office(self):
+        # one person's three offices on one day are one Form 3 (findings item 468)
+        one = self._xml("Lima Felipe", form="3", period="2026-04-13", title="Chairman, President and CEO", cik="0000099")
+        assert {seat["since"] for seat in seats(self._run(["3"], [one])[0])} == {"2026-04-13"}
+        execs = self._run(["3", "3", "3"], [self._xml(f"Person{i} A", form="3", period="2026-03-18", title="President and CEO",
+                                                      cik=f"{i:07d}") for i in range(3)])
+        assert [seat["since"] for e in execs for seat in seats(e)] == [None] * 6
 
     def _run_paged(self, recent_forms, recent_docs, pages, dated=None):
         """Like _run, with older `filings.files` pages: {name: (forms, docs)}."""
@@ -746,6 +830,15 @@ class TestRoleDatesFromForm3:
                                                      title="CFO", cik="0000001"),
                                            self._xml("Hood Amy", form="4", title="CFO", cik="0000001")])})
         assert execs[0]["since"] == "2013-05-08" and pages == ["13-page.json"]
+
+    def test_the_older_pages_are_read_while_one_office_is_undated(self):
+        """The Form 3 of the inline index dates the president; when the same
+        person became chief executive stands on an older page."""
+        execs, pages = self._run_paged(
+            ["4", "3"], [self._xml("Doe Jane", form="4", title="President &amp; CEO", cik="0000001"),
+                         self._xml("Doe Jane", form="3", period="2020-05-04", title="President", cik="0000001")],
+            {"13-page.json": (["3"], [self._xml("Doe Jane", form="3", period="2013-05-08", title="CEO", cik="0000001")])})
+        assert [seat["since"] for seat in seats(execs[0])] == ["2020-05-04", "2013-05-08"] and pages == ["13-page.json"]
 
     def test_a_former_insider_s_seat_is_dated_too(self):
         # findings item 74: the seat is written closed on a fresh read, so its
@@ -803,6 +896,71 @@ class TestRoleDatesFromForm3:
         execs = self._run(forms, docs)
         assert len(execs) == cap
         assert execs[0]["since"] == "2020-01-15", "the cap stops new insiders, not their Form 3s"
+
+
+class TestTheBoxNoLongerSubjectToSection16:
+    """Form 4's box "no longer subject to Section 16" (findings item 472): Reid
+    Hoffman ticked it for the day Microsoft's annual meeting elected its board
+    without him, and stood as a sitting director."""
+
+    _xml = TestRoleDatesFromForm3._xml
+    _run = TestRoleDatesFromForm3._run
+
+    @pytest.mark.parametrize("box, left", [("1", True), ("true", True), ("0", False), ("false", False), (None, False)])
+    def test_the_box_is_read(self, box, left):
+        out = _parse_form34_xml(self._xml("Hoffman Reid", officer="0", director="1", left=box))
+        assert out["left"] is left and out["former"] is False and out["role"] == "Director"
+
+    def test_a_director_who_ticks_it_has_left_the_board_that_day(self):
+        execs = self._run(["4", "3"], [
+            self._xml("Hoffman Reid", officer="0", director="1", period="2026-12-10", left="1"),
+            self._xml("Hoffman Reid", form="3", officer="0", director="1", period="2017-03-14")])
+        assert [(e["role"], e["since"], e["until"]) for e in execs] == [("Director", "2017-03-14", "2026-12-10")]
+
+    @pytest.mark.parametrize("others_day, until", [("2026-05-02", "2026-04-01"), ("2026-05-01", None), ("2026-04-01", None)])
+    def test_an_officer_has_left_a_company_whose_insiders_report_on(self, others_day, until):
+        # Alphabet's chief accounting officer resigned; LinkedIn's whole management
+        # ticked the box as Microsoft had bought it, and its chief executive stayed
+        # until 2020. 30 days: the late papers of the day the company was sold
+        execs = self._run(["4", "4"], [
+            self._xml("Pichai Sundar", title="Chief Executive Officer", period=others_day, cik="0000001"),
+            self._xml("Oftheirs Officer", title="VP, Chief Accounting Officer", period="2026-04-01", left="1", cik="0000002")])
+        assert [e["until"] for e in execs] == [None, until]
+
+    @pytest.mark.parametrize("trades, until", [
+        (("2016-08-17", "2016-12-08", "2016-10-01"), "2016-12-08"),
+        (("2016-08-17", "2061-12-08"), "2016-08-17"),            # mistyped: after the form was filed
+        ((), "2016-08-17"),
+    ])
+    def test_the_last_trade_reported_is_the_day(self, trades, until):
+        # Reid Hoffman's last form about LinkedIn: a late trade of August, and
+        # the shares Microsoft paid out in December
+        execs = self._run(["4"], [self._xml("Hoffman Reid", officer="0", director="1", period="2016-08-17", left="1",
+                                            trades=trades)], ["2016-12-09"])
+        assert execs[0]["until"] == until
+
+    def test_only_insiders_show_that_a_company_goes_on(self):
+        # LinkedIn's annual report came after the sale; nobody was an insider of it any more
+        execs = self._run(["10-K", "4"], [
+            self._xml("Annual Report", period="2016-12-31"),
+            self._xml("Weiner Jeff", title="Chief Executive Officer", period="2016-11-30", left="1")],
+            ["2017-02-10", "2016-12-02"])
+        assert [(e["role"], e["until"]) for e in execs] == [("CEO", None)]
+
+    def test_a_former_director_s_form_keeps_its_own_day(self):
+        execs = self._run(["4"], [self._xml("Doe Jane", officer="0", director="0", other="Former Director",
+                                            period="2026-03-31", left="1", trades=("2026-04-15",))], ["2026-05-01"])
+        assert execs[0]["former"] is True and execs[0]["until"] == "2026-03-31"
+
+    def test_the_newest_form_decides(self):
+        # ticked by mistake: Shenandoah's chief financial officer, 2026-02-19, and not on the next
+        execs = self._run(["4", "4"], [
+            self._xml("Volk James", title="CFO", period="2026-07-31", left="0"),
+            self._xml("Volk James", title="CFO", period="2026-02-19", left="1")])
+        assert [(e["role"], e["until"]) for e in execs] == [("CFO", None)]
+
+    def test_a_form_without_a_day_ends_nothing(self):
+        assert self._run(["4"], [self._xml("Hoffman Reid", officer="0", director="1", period="", left="1")])[0]["until"] is None
 
 
 class TestTheInsiderWindow:
@@ -915,9 +1073,9 @@ class TestTheInsiderWindow:
 
 class TestDeparturesFromEightK:
     """A departing insider files nothing; the company announces it in an 8-K,
-    Item 5.02. The submissions index says which 8-Ks carry the item; the text
-    is prose, read only for names we already list. Both sentences below are
-    the real filings (Apple 2026-04-20, Microsoft 2026-06-05).
+    Item 5.02. The submissions index says which 8-Ks carry the item; what its
+    prose says is read by `who_leaves.leavers` (tests/scraper/test_who_leaves.py).
+    The sentences below are Apple's of 2026-04-20.
     """
 
     COOK = ("On April 20, 2026, Apple Inc. (“Apple”) announced that Tim Cook will transition "
@@ -926,57 +1084,6 @@ class TestDeparturesFromEightK:
             "On April 17, 2026, the Board appointed John Ternus, Apple’s Senior Vice President "
             "of Hardware Engineering, as Chief Executive Officer and a member of the Board, in "
             "each case effective on the Transition Date. Mr. Ternus, 50, joined Apple in 2001.")
-    HOFFMAN = ("(b) On June 2, 2026, Reid Hoffman, a member of the Board of Directors of "
-               "Microsoft Corporation (the “Company”) since 2017, informed the Company of his "
-               "decision not to stand for re-election at the Company’s 2026 annual shareholder "
-               "meeting (the “Annual Meeting”). Mr. Hoffman will continue to serve as a director "
-               "until the Annual Meeting.")
-
-    def test_an_effective_date_closes_the_named_seat(self):
-        from app.scraper.sec_insiders import _departures_in_text
-        out = _departures_in_text(self.COOK, ["Timothy D Cook", "John Ternus"], "2026-04-20")
-        assert out == [{"name": "Timothy D Cook", "until": "2026-09-01", "role": "CEO",
-                        "sentence": out[0]["sentence"]}]
-
-    def test_a_notice_without_a_date_does_not_close_anything(self):
-        # Hoffman still serves until a meeting whose date the text does not give.
-        from app.scraper.sec_insiders import _departures_in_text
-        assert _departures_in_text(self.HOFFMAN, ["Reid Hoffman"], "2026-06-05") == []
-
-    def test_a_past_departure_is_dated_by_its_sentence(self):
-        from app.scraper.sec_insiders import _departures_in_text
-        text = ("On March 3, 2026, Jane Doe resigned as Chief Financial Officer of the Company. "
-                "Mr. Roe passed away on February 1, 2026.")
-        out = _departures_in_text(text, ["Jane Doe", "Richard Roe"], "2026-03-05")
-        assert {(d["name"], d["until"], d["role"]) for d in out} == {
-            ("Jane Doe", "2026-03-03", None), ("Richard Roe", "2026-02-01", None)}
-
-    def test_a_past_departure_without_any_date_takes_the_filing_date(self):
-        from app.scraper.sec_insiders import _departures_in_text
-        out = _departures_in_text("Ms. Doe resigned as a director.", ["Jane Doe"], "2026-03-05")
-        assert out and out[0]["until"] == "2026-03-05"
-
-    def test_a_succession_closes_only_the_person_after_the_verb(self):
-        # Both real Apple sentences (2026-01-02 and 2025-12-05). Borders and
-        # Newstead are the successors and must stay open.
-        from app.scraper.sec_insiders import _departures_in_text
-        kondo = "Mr. Borders succeeds Chris Kondo in the role of Principal Accounting Officer."
-        out = _departures_in_text(kondo, ["Ben Borders", "Chris Kondo"], "2026-01-02")
-        assert [(d["name"], d["until"], d["role"]) for d in out] == \
-            [("Chris Kondo", "2026-01-02", "Principal Accounting Officer")]
-        adams = ("Apple announced that Jennifer Newstead will become Apple’s general counsel on "
-                 "March 1, 2026, following a transition of duties from Kate Adams, who has served "
-                 "as Apple’s general counsel since 2017.")
-        out = _departures_in_text(adams, ["Jennifer Newstead", "Katherine L Adams"], "2025-12-05")
-        assert [(d["name"], d["until"]) for d in out] == [("Katherine L Adams", "2026-03-01")]
-
-    def test_a_surname_alone_never_matches(self):
-        # One 8-K names several people; "Cook" in a sentence about someone else
-        # must not close Tim Cook's seat.
-        from app.scraper.sec_insiders import _departures_in_text
-        text = "On May 1, 2026, the Company's head of Cook County operations resigned."
-        assert _departures_in_text(text, ["Timothy D Cook"], "2026-05-02") == []
-
     def test_the_item_is_cut_out_of_the_whole_filing_without_its_heading(self):
         from app.scraper.sec_insiders import _item_502_text
         html = ("<p>Item 2.02 Results.</p><p>Item 5.02 Departure of Directors. "
@@ -1002,20 +1109,12 @@ class TestDeparturesFromEightK:
                  "Corporation and the Corporation’s Vice Chairman – Non-Insurance Operations since 2018.")
 
     def test_the_heading_s_departure_closes_nobody(self):
-        from app.scraper.sec_insiders import _ITEM_502_HEADING_RX, _departures_in_text
-        text = _ITEM_502_HEADING_RX.sub("", self.BERKSHIRE)
+        from app.scraper.sec_insiders import _item_502_text
+        from app.scraper.who_leaves import leavers
+        text = _item_502_text(f"<p>Item 5.02 {self.BERKSHIRE}</p><p>SIGNATURES</p>")
         assert text.startswith("b) On May 3, 2025")
         # an appointment is not a departure: nobody in this 8-K leaves
-        assert _departures_in_text(text, ["Gregory E Abel", "Warren E Buffett"], "2025-05-08") == []
-
-    def test_a_lettered_paragraph_starts_its_own_sentence(self):
-        # "2026. b) Ms. Doe …" — a lowercase enumerator after a period used to
-        # glue the appointment onto the resignation before it.
-        from app.scraper.sec_insiders import _departures_in_text
-        text = ("a) Mr. Roe resigned effective March 1, 2026. b) Ms. Doe was appointed Chief "
-                "Financial Officer effective March 1, 2026. (c) Mr. Poe was elected a director.")
-        out = _departures_in_text(text, ["Richard Roe", "Jane Doe", "Edgar Poe"], "2026-03-05")
-        assert [(d["name"], d["until"]) for d in out] == [("Richard Roe", "2026-03-01")]
+        assert leavers(text, ["Gregory E Abel", "Warren E Buffett"], "2025-05-08") == []
 
     def test_end_to_end_only_8ks_with_item_502_are_opened(self):
         from unittest.mock import patch
@@ -1067,6 +1166,106 @@ class TestDeparturesFromEightK:
         assert accessions(cook) == ["0000000001-26-000004", "0000000001-26-000003"]
         assert accessions(doe) == ["0000000001-26-000004", "0000000001-26-000003", "0000000001-26-000001"]
         assert cook["newer"][-1] == cook["source_url"] and doe["newer"][-1] == doe["source_url"]
+
+    @staticmethod
+    def _filed(*filings, name="Example Corp", former=()):
+        """EDGAR's index of a company and the documents behind it, newest first:
+        (form, day of the report, day filed, the text of Item 5.02 or None)."""
+        from unittest.mock import patch
+        from app.scraper import sec_client, sec_insiders
+        n = len(filings)
+        recent = {"form": [f[0] for f in filings], "items": ["5.02" if f[3] else "" for f in filings],
+                  "accessionNumber": [f"0000000001-26-{n - i:06d}" for i in range(n)],
+                  "primaryDocument": [f"{n - i}.htm" for i in range(n)],
+                  "reportDate": [f[1] for f in filings], "filingDate": [f[2] for f in filings]}
+        texts = {f"{n - i}.htm": f[3] for i, f in enumerate(filings)}
+
+        def read(*names):
+            with patch.object(sec_client, "_get", return_value={
+                    "name": name, "formerNames": [{"name": f} for f in former], "filings": {"recent": recent}}), \
+                 patch.object(sec_client, "_get_text", side_effect=lambda url, params=None:
+                              f"<p>Item 5.02 {texts[url.split('/')[-1]]}</p><p>SIGNATURE</p>"):
+                return sec_insiders.fetch_departures("1", list(names))
+        return read
+
+    def test_a_departure_names_the_insider_forms_about_a_later_day(self):
+        """Who left files none; who only changed the post does, and their seat
+        cites it (findings item 471). Only an insider form counts, by the day it
+        is about, not the day it was filed on."""
+        read = self._filed(("4/A", "2026-08-03", "2026-08-04", None), ("DEF 14A", "2026-07-20", "2026-07-20", None),
+                           ("4", "2026-06-30", "2026-07-02", None), ("5", "2026-07-01", "2026-07-03", None),
+                           ("4", "", "2026-07-05", None), ("13F-HR", "2026-09-30", "2026-10-05", None),
+                           ("8-K", "2026-06-15", "2026-06-18", "On June 15, 2026, Jane Roe resigned from the Board, effective June 30, 2026."))
+        [d] = read("Jane Roe")
+        assert d["until"] == "2026-06-30"
+        assert [url.split("/")[-1][:20] for url in d["later"]] == ["0000000001-26-000007", "0000000001-26-000004"]
+
+    def test_a_departure_on_no_stated_day_is_on_the_reported_one(self):
+        """An 8-K reports an event of a day and is filed up to four days later."""
+        text = "Ms. Roe resigned from the Board."
+        assert [d["until"] for d in self._filed(("8-K", "2026-06-15", "2026-06-18", text))("Jane Roe")] == ["2026-06-15"]
+        assert [d["until"] for d in self._filed(("8-K", "", "2026-06-18", text))("Jane Roe")] == ["2026-06-18"]
+
+    def test_the_company_is_known_by_its_former_name_too(self):
+        """Yahoo is called Altaba today; who retired from another company is not ours."""
+        text = "On July 26, 2016, Jane Roe retired from Yahoo Inc."
+        read = self._filed(("8-K", "2016-07-26", "2016-07-26", text), name="Altaba Inc.", former=["YAHOO INC"])
+        assert [(d["role"], d["until"]) for d in read("Jane Roe")] == [(None, "2016-07-26")]
+        assert self._filed(("8-K", "2016-07-26", "2016-07-26", text), name="Altaba Inc.")("Jane Roe") == []
+
+    def test_an_office_left_earlier_ends_before_all_the_rest(self):
+        """Franklin BSP Realty's president became the chief executive in February
+        and left in September: the newest word first would have ended both seats
+        in September. A later end of one office changes nothing in the order."""
+        read = self._filed(
+            ("8-K", "2026-09-15", "2026-09-16", "Ms. Roe resigned from the Company on September 15, 2026."),
+            ("8-K", "2026-02-10", "2026-02-11", "Ms. Roe resigned as President of the Company on February 10, 2026."))
+        president, rest = read("Jane Roe")
+        assert (president["role"], president["until"]) == ("President", "2026-02-10")
+        assert (rest["role"], rest["until"]) == (None, "2026-09-15")
+        assert president["source_url"] in rest["newer"], "September does not move February's end"
+        read = self._filed(
+            ("8-K", "2026-02-10", "2026-02-11", "Ms. Roe resigned from the Company on February 10, 2026."),
+            ("8-K", "2026-01-05", "2026-01-05", "Ms. Roe will step down as President of the Company effective March 31, 2026."))
+        assert [(d["role"], d["until"]) for d in read("Jane Roe")] == [(None, "2026-02-10"), ("President", "2026-03-31")]
+
+    def test_one_office_or_another_person_changes_nothing_in_the_order(self):
+        march = ("8-K", "2026-03-10", "2026-03-11", "Ms. Roe resigned as Treasurer of the Company on March 10, 2026.")
+        read = self._filed(("8-K", "2026-09-15", "2026-09-16", "Ms. Roe resigned as President of the Company on September 15, 2026."), march)
+        assert [d["until"] for d in read("Jane Roe")] == ["2026-09-15", "2026-03-10"]
+        read = self._filed(("8-K", "2026-09-15", "2026-09-16", "Mr. Poe resigned from the Company on September 15, 2026."), march)
+        poe, roe = read("Jane Roe", "Richard Poe")
+        assert (poe["name"], poe["newer"]) == ("Richard Poe", (poe["source_url"],)) and roe["name"] == "Jane Roe"
+
+    def test_the_same_holds_for_who_stays_on_the_board(self):
+        from app.scraper.officer_title import EVERY_OFFICE
+        read = self._filed(
+            ("8-K", "2026-09-15", "2026-09-16", "Ms. Roe retired on September 15, 2026. Ms. Roe will continue to serve as a director."),
+            ("8-K", "2026-02-10", "2026-02-11", "Ms. Roe resigned as President of the Company on February 10, 2026."))
+        assert [(d["role"], d["until"]) for d in read("Jane Roe")] == [("President", "2026-02-10"), (EVERY_OFFICE, "2026-09-15")]
+
+    def test_the_limit_counts_the_documents_that_were_read(self):
+        """One without the item is among them, one the network lost is not."""
+        from unittest.mock import patch
+
+        import httpx
+        from app.scraper import sec_client, sec_insiders
+        docs = {"lost.htm": None, "empty.htm": "<p>Item 9.01 Exhibits</p>",
+                **{f"{who}.htm": f"<p>Item 5.02 Ms. {who} resigned from the Board.</p><p>SIGNATURE</p>" for who in ("Roe", "Poe", "Doe")}}
+        n, opened = len(docs), []
+        recent = {"form": ["8-K"] * n, "items": ["5.02"] * n, "primaryDocument": list(docs), "filingDate": ["2026-06-01"] * n,
+                  "accessionNumber": [f"0000000001-26-{n - i:06d}" for i in range(n)]}
+
+        def fake_get_text(url, params=None):
+            opened.append(url.split("/")[-1])
+            if docs[opened[-1]] is None:
+                raise httpx.ReadTimeout("lost")
+            return docs[opened[-1]]
+        with patch.object(sec_client, "_get", return_value={"filings": {"recent": recent}}), \
+             patch.object(sec_client, "_get_text", side_effect=fake_get_text):
+            found = sec_insiders.fetch_departures("1", ["Jane Roe", "Janet Poe", "Joan Doe"], limit=3)
+        assert opened == ["lost.htm", "empty.htm", "Roe.htm", "Poe.htm"]
+        assert [d["name"] for d in found] == ["Jane Roe", "Janet Poe"]
 
     def test_nobody_to_look_for_costs_no_request(self):
         from unittest.mock import patch

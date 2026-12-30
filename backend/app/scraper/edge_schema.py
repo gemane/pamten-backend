@@ -32,6 +32,11 @@ OWNS_PROPS: tuple = (
     "since",
     "until",
     "until_reason",
+    # The record that states the end, where a rule set it (`until_reason`): the
+    # Form 25, the issuer's table, the estate's first statement. The rules write
+    # it with a bare UPDATE, and until 2026-12-30 it was not in this list: every
+    # merge of two entries kept the end and lost its source.
+    "until_source_url",
     "source_id",
     "credibility_score",
     "source_url",

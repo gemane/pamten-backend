@@ -257,6 +257,14 @@ a file to point at.
 
 ## Fields, codes and captions
 
+- [ ] **Read every box of a form before you take its word for today.** A Form 4 says
+      "Director" of whoever was one on the day of the trade, and a box at the top says that
+      the person is no insider any more. Nobody read the box, and forty people stood as
+      sitting directors and officers who had left. List the form's fields from its schema,
+      not from the filings that looked interesting, and say for each what is done with it.
+      Then ask what else makes a filer tick it: at a takeover the whole management does, and
+      goes on working (findings item 472).
+
 - [ ] **When a guard is keyed on HOW a value was read, check the other ways of reading
       it.** The 13F path refused a foreign issuer's share count only when it came from
       the 20-F cover (`underlying`); the same count served by the XBRL concept API passed
@@ -281,9 +289,17 @@ a file to point at.
       GROUP MEMBERS), look for the part that does (that party's own cover page) before the
       name's shape decides — matched on the same words, never on the nearest.
 
+- [ ] **A field that marks a row may be left out: ask how such rows say it then.** A 13F table
+      marks an option in `putCall`; 15 filers leave that empty and call the security "PUT" or
+      "CALL", and 682,000 puts on TSMC stood as shares. Two signs offered themselves, the title
+      and the number, whose 90 or 95 in place of the class means an option. Try each sign on
+      every table there is before choosing: the number also stands on 91 shareholdings of New
+      Jersey's police pension fund, and "call" on funds that sell them. The title that says it
+      and nothing else holds for all but perhaps three of 2,235 rows (findings item 361).
+
 - [ ] **A placeholder in a field is not a value.** Form 4's title box says "See Remarks"
       when the title is in the remarks box; five dev seats carried the placeholder as
-      their role until 2026-10-25 (`sec_insiders._officer_role` now reads the remarks — only
+      their role until 2026-10-25 (`sec_insiders._officer_roles` now reads the remarks — only
       when they read as a title, since a sentence there can describe a post at another
       company — and falls back to "Officer" rather than ever storing the pointer). Look for the
       source's own "see elsewhere" / "not applicable" / "other" tokens before storing
@@ -292,6 +308,16 @@ a file to point at.
       behind the star in the remarks, "*Chief Financial Officer". Taking the star off, the
       first idea, would have tidied the name and lost the office (findings item 425). Before
       a cleaner drops a character, read in the filing what it stands for.
+
+- [ ] **A field of free text can state several facts: return all of them, and look at the
+      words the rule passes over.** A Form 4's title box was read for one office, in a fixed
+      order, and the first one found was the seat. "President & CEO" was the president, and 29
+      companies on dev had no chief executive although their own filings name one; "President,
+      Automotive" was the president of the company, since nothing looked at the other word
+      (findings item 468). Read such a field word by word, and let a word nobody knows limit
+      what stands beside it. Then list the values of the column: 255 different roles on 1,448
+      seats, and companies with a chief financial officer and no chief executive, had been
+      there to see.
 
 - [ ] **A field one schema names, grep every schema's spelling of it — and keep it on every
       path that reads the document.** The issuer's CUSIP is on every 13D/G cover; the
@@ -314,6 +340,12 @@ a file to point at.
       beside `GB` and `US`. Split on the source's separator, map each part as the other
       sources do, drop a repeat ("British,English" is `GB` once), and write no field —
       never an empty list — for a person without one.
+      **And give the register's other reader the same function.** The import of the persons
+      with significant control reads the same field of the same register and went on storing
+      "British,Irish" as one word. Dev's subset has nobody like that; the full register has
+      62,000, and 125,000 more whose one word ("Afghan", "Hong Konger") the table lacked,
+      because it had been filled from what dev shows. A register with a fixed list of words
+      is counted once in full: the file is on disk, and it takes two minutes.
 
 - [ ] **Read the real spellings of a text field before writing its parser — all of them,
       counted.** The officer-name reader cut a title in FRONT of the forenames ("SMITH, Dr
@@ -377,6 +409,11 @@ a file to point at.
       eleven days after the company's merger (findings item 271). A field that may be
       `None` needs its `None`s counted over the stored documents once — a reader that
       returns nothing for a third of them is not being careful, it is not reading.
+      Then count the other fields of the same form. The class title three lines above the date
+      had the same fault for two weeks more: one typed cover in six gave none (findings
+      item 364). And look at the answers as well as the gaps, sorted by whether they hold a word of
+      their kind: 190 covers gave "NRG Energy Inc" as the class of the shares, since a few
+      filers print each caption above its answer.
 
 - [ ] **Read a free-text field by what people write in it, not by what it asks for.** Item
       5(e) of a Schedule 13D asks for a date, and a date was all the reader took: 15 of the
@@ -439,10 +476,13 @@ a file to point at.
       or CIK. Every query that asks who holds a company by the owner's name or number passes
       its parties by. The table pass did: Nelson Peltz's row in Wendy's table counted as
       open, his 13D/A of 2011 was fetched for it, and 26 % of fifteen years ago stood beside
-      the group's statement of 2026, which names him (findings item 395, 2026-12-25). When a
-      new kind of owner node appears, grep for every query that reads an owner's name, alias
-      or CIK and ask what it answers for that kind. 8,411 tests had passed; the real pass, run
-      on a copy of the database, showed it in one line.
+      the group's statement of 2026, which names him (findings item 395, 2026-12-25). And ask
+      for those of the document's day, not of today: a company that left Mid Penn's group in May
+      was a party when the table of March named it, and its 9.6 % stood beside the group's 10.1 %
+      (findings item 383). When a new kind of owner node appears, grep for every query that
+      reads an owner's name, alias or CIK and ask what it answers for that kind. Both times
+      thousands of tests had passed; the real pass, run on a copy of the database, showed it in
+      one line.
 
 - [ ] **A joint statement is one statement, whichever co-filer's id it is filed under.**
       Deduplicate a holder by the co-filers the newer document names, not only by the
@@ -513,6 +553,27 @@ a file to point at.
       director of a report against every company the report names (73 people, 103 companies, six
       documents) showed at once whom it had given a colleague's post. Keep the passages that
       went wrong as test cases, in the document's own words.
+- [ ] **A word in a sentence is about one person, not about everybody the sentence names.** The
+      reader of the 8-Ks looked for "resign", took every name in the sentence and gave them its
+      day. An announcement names the one who goes, the successor, and a new director who once
+      retired from a bank: 33 of the 58 seats it had ended were still held. Ask the word whom
+      it is about, when, and what of; and no answer to one of the three is no fact (findings
+      item 471).
+- [ ] **Let a form contradict the prose.** Before trusting a sentence look for a structured
+      record that could not exist if it were misread. Who has left a company files no insider
+      form about a later day, so a seat that cites such a form stays open whatever the sentence
+      seemed to say. On dev nine seats are held by that alone.
+- [ ] **A pattern for a word must have one way to read it.** Letters, then "a mark or a capital or
+      neither, then letters", any number of times: a word of n letters can be cut in 2^n ways,
+      and all are tried where the next word does not fit. 24 letters took three seconds, and a
+      filing that lost its spaces has words of forty. Let each part begin with something the
+      part before it cannot hold, and try the pattern on one long word that must not match.
+- [ ] **Build a reader of prose on all the documents there are, not on the two at hand.** The
+      first one was written from two filings. The 713 items read since gave each rule its
+      sentence, showed after every change what it reads otherwise, and showed which rules never
+      changed anything: those came out again. Then try what everybody writes and none of the
+      documents happens to say: "from Chief Executive Officer to Executive Chairman" had ended
+      the chair as well.
 
 ## Reading with a model
 
@@ -571,6 +632,24 @@ a file to point at.
       so they say nothing about what a check catches. Moved to the row below, to the next
       column or to the next name, one holder at a time, 2,336 spoiled answers showed that 42
       get through, and where: mostly in tables that name one holder twice.
+- [ ] **Know when to stop writing rules.** Three signs together say that a text is a model's:
+      each document words the thing its own way, the last rules each read one document more, and
+      code can still check an answer against the text. The announcements who leaves which post
+      (8-K Item 5.02) had all three after some fifty rules, with a dozen real departures unread.
+      A list of subsidiaries has none of them, and a rule reads it for nothing.
+- [ ] **"Not mentioned" is no answer, so ask for the opposite by name.** A reader that may also
+      take something away has to say so about the one it concerns. The model lists who leaves
+      and, separately, who has a post and stays. Only a name on the second list ends what our own
+      reader had found about them; a name on neither, or one whose entry failed a check, leaves
+      it. So a careless answer costs nothing, and "Jane Roe, whom the text calls retired from a
+      bank, stays" can be said.
+- [ ] **Compare a quotation without its spaces.** Filings lose them, double them and set them
+      inside words ("On Ju ly 31 , 2023"), and a model copies what it reads. Marks, dashes,
+      accents and capitals are the filing's typesetting as well. What is left is still the text's
+      own order of letters, which nobody hits by accident.
+- [ ] **Ask about what a rebuild will read, not about what the graph shows today.** A seat that
+      has ended here is open again in a rebuild until its announcement is read, so the companies
+      whose seats have all ended are asked about too.
 - [ ] **What was paid for must be findable after a crash.** A batch of questions is answered
       within hours, and the run that sent it may be gone by then. Its record goes to the bucket
       as soon as it is sent and leaves it only when the answers are kept; the next run fetches
@@ -598,7 +677,10 @@ a file to point at.
       for 16 of the 30 the total fits with and without the unissued shares (427 shares of
       140 million move no percent), so it proves nothing and they stay as filed; 14 are
       admitted. Replay old against new over every stored answer before the change ships —
-      the diff is the guard (14 refused → split, nothing else moved).
+      the diff is the guard (14 refused → split, nothing else moved). And look for the
+      answer that names no number: it passed with a quote alone. "No unissued share" stood
+      for three statements of Millennium's on a clause every one of its statements carries
+      (findings item 260), so it needs the stated total's proof as well.
 
 - [ ] **A percentage each holder computes for itself is shown, not added.** A 13D/G percent
       counts the holder's own warrants, options and notes in its count and in its total
@@ -645,6 +727,14 @@ a file to point at.
       empty cell). A guard over the covers behind stored holdings shows only the misreads;
       the unread ones are found in a sample of statements that were NOT written (findings
       item 272).
+
+- [ ] **A form can ask for a figure twice, and a filer answers once.** CIBC's 13G/A on Infinity Natural
+      Resources leaves the cover's boxes empty and gives shares and percent in Item 4. The reader
+      looked at the cover, found nothing and skipped the statement (findings item 465). Before
+      "nothing stated" is believed, read the form's other place for the same figure, and tell it
+      from a 0: two of the eight such schedules say 0 there, which is an exit and had left the
+      older statement standing. Where several persons file together, that other place holds the
+      family's total, which is nobody's own.
 
 - [ ] **A stored number far outside what the field can hold is a reader's mistake — query
       for the absurd.** 13 holdings carried between 1 and 19 shares beside stakes of 1–100 %:

@@ -201,7 +201,11 @@ a file to point at.
       I. Healy ("Healy")" and a company with its former name behind it (findings item 354).
       The reader of the old text covers cut all of that, because there the name had to be
       found first. When a source moves from text to fields, carry the cleaning over; run the
-      cleaner over every name the graph has and read what it changes.
+      cleaner over every name the graph has and read what it changes. And run it over every
+      name on disk: the rule for a former name knew the one spelling of its day, behind a
+      comma, and left "(f/k/a FIG Corp.)" one filing further on (findings item 382). Read there
+      what a name is used FOR as well: with the former name gone, the page of a filer that
+      EDGAR's index still knew by it was not found any more.
 - [ ] **Clean a name where it is read, not where it is shown — and on both sides of a comparison.**
       Titles and degrees were taken off in the functions that show a name. The rows of a
       schedule were still compared as typed, so "Arie Belldegrun, M.D." was not EDGAR's
@@ -315,7 +319,20 @@ a file to point at.
       2024 parent took that CIK (2026-10-29). Compare on words, not on a similarity score
       (`graph_writer._name_key`), never overwrite an id the node already carries, and
       apply the same check to every fallback match (a name prefix took Tencent Music's CIK
-      onto "Tencent").
+      onto "Tencent"). And a record WRITTEN from a filing is named by the register, not by the
+      filing: the check stood only where a namesake was in the way, and 91 companies nobody
+      had scraped bore a name they had given up, 16 a security's title cut at 28 letters
+      (findings item 371). Whoever reads the register for the name keeps what else it says of
+      names: the former ones, dated.
+
+- [ ] **Two papers that bear one name need not mean one company.** A statement answers a
+      later paper's row only while its filer still bears the name on that later day. The
+      old BlackRock signed its 13Gs of January 2024 "BlackRock Inc."; the proxies of 2026
+      list "BlackRock, Inc.", the parent set above it that autumn. By the name alone the
+      old statement covered the row at 94 companies, and the page showed the figure of
+      2024 on a subsidiary (findings item 469, `former_names.gave_up`). Ask it wherever a
+      name on one paper is matched to a name on another, and in the pass that looks for
+      what is missing as well as in the one that writes.
 
 - [ ] **A former name comes with its date, if the source has one.** Registers record renames
       dated (Companies House `PreviousName_n.CONDATE`, EDGAR `formerNames[].to`); keep the
@@ -390,6 +407,14 @@ a file to point at.
       matcher, ask what a false match costs at the new place, and simulate the candidate
       rules over the whole graph — the whole-name rule looked safest and would have
       written 212 holders twice.
+
+- [ ] **A list of words that say nothing needs an answer for the name made of nothing else.**
+      "Fund", "Partners", "Capital", "International", "Investors" and single letters were left out
+      before two holders' names were compared, and that is right for "Vanguard Group". Of "M Partners
+      Fund LP" nothing remained, so no table ever named it, and the proxy that lists it with 5.47 %
+      ended its holding (findings item 467). An empty set shares nothing with anything and raises
+      nothing: where a filter can leave nothing, say what holds then (here the whole name), and run
+      the filter over every name there is to see whom it empties.
 
 - [ ] **A name the cleaner left dirty fails silently at every exact match after
       it.** The table reader cut a holder's address at the first "number, then a
@@ -474,6 +499,13 @@ a file to point at.
       name first: the trade name behind a "d/b/a", an I.R.S. line, boilerplate (findings
       item 281; the first try added an exact-match pass, which a mutant showed to be
       redundant once the name was cut).
+
+- [ ] **What a comparison leaves out must still settle a tie.** Legal forms and "Holdings" are
+      dropped before two names are compared, since filers write them any way they like. Sister
+      companies differ in nothing else: "Baidu Holdings Limited" and "Baidu, Inc.", the L.P. and
+      the LLC of one fund manager. They came out level, and the first in the document won: 2.3 %
+      of Forward Air read for a filer with 16.5 %. Ask of every "best match" what happens when
+      two are equally good; "the first" is a guess (findings item 379).
 
 - [ ] **A name match over a list of everybody must be tried on the list of everybody.** The 13F
       reader's rule asked for "a majority" of the words and took half; it was written against

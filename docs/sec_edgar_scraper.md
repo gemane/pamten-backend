@@ -34,7 +34,9 @@ change of behaviour. All of it is in `backend/app/scraper/`:
 | `sec_13dg_text.py` | Reading a statement's cover page and text; the stake arithmetic |
 | `sec_13dg_xml.py` | Reading a structured statement (the XML filed since December 2024) |
 | `sec_holdings.py` | A filer's own 13D/G statements (`fetch_filer_holdings`) |
-| `sec_insiders.py` | Form 3/4/5 insiders, 8-K departures, an insider's holding |
+| `sec_insiders.py` | Form 3/4/5 insiders, the 8-Ks with departures, an insider's holding |
+| `who_leaves.py` | Whom an 8-K's Item 5.02 says is leaving, when, and which seats |
+| `departure_reader.py` | The same item as a language model read it, checked against the text, and the two readings made one |
 | `sec_shares.py` | Shares outstanding, the denominator of a stake |
 | `sec_13f.py` | Quarterly 13F holders, a manager's affiliated filers |
 
@@ -64,6 +66,7 @@ no writer (findings item 402; `tests/test_base_modules.py` holds them there):
 | `cusip.py` | Whether nine characters are a CUSIP: the check digit |
 | `group_members.py` | The parties of a joint 13D/G as keys, and when two are one party |
 | `countries.py` | The ISO code of a country or a nationality, however it is written |
+| `officer_title.py` | Which offices of the company an officer's title names |
 | `app/share_class.py` | Which share class a title names |
 
 ---
@@ -75,14 +78,14 @@ Each reader's research and rules are in their own file under [`sec-edgar/`](sec-
 
 | File | What it covers | Words |
 |---|---|---|
-| [Finding the company: CIK and former names](sec-edgar/cik.md) | The filer number a name resolves to, and the names a filer had before | 2,840 |
-| [Large shareholders — Schedule 13D / 13G](sec-edgar/13dg.md) | Holders above 5 %, their statements, groups, exits and endings | 12,941 |
-| [Quarterly holdings — Form 13F](sec-edgar/13f.md) | Institutional managers' quarterly positions | 3,453 |
-| [Executives — Form 3 / Form 4](sec-edgar/insiders.md) | Officers, directors and their holdings of record | 5,729 |
-| [The proxy statement — DEF 14A](sec-edgar/proxy.md) | Voting power, the ownership table's holders, its footnotes, and the table read a second time by a model | 13,688 |
-| [Subsidiaries — Exhibit 21](sec-edgar/ex21.md) | The statutory subsidiary list of a 10-K or 20-F | 7,722 |
-| [Business combinations — XBRL facts](sec-edgar/acquisitions.md) | What an acquirer's financial statements say it bought | 1,258 |
-| [Industry code, Form F-6 and Form D](sec-edgar/other-forms.md) | The filer's SIC code, a foreign issuer's ADS CUSIP, private-company boards | 1,042 |
+| [Finding the company: CIK and former names](sec-edgar/cik.md) | The filer number a name resolves to, and the names a filer had before | 5,075 |
+| [Large shareholders — Schedule 13D / 13G](sec-edgar/13dg.md) | Holders above 5 %, their statements, groups, exits and endings | 37,766 |
+| [Quarterly holdings — Form 13F](sec-edgar/13f.md) | Institutional managers' quarterly positions | 4,914 |
+| [Executives — Form 3 / Form 4](sec-edgar/insiders.md) | Officers, directors and their holdings of record | 9,998 |
+| [The proxy statement — DEF 14A](sec-edgar/proxy.md) | Voting power, the ownership table's holders, its footnotes, and the table read a second time by a model | 14,056 |
+| [Subsidiaries — Exhibit 21](sec-edgar/ex21.md) | The statutory subsidiary list of a 10-K or 20-F | 8,782 |
+| [Business combinations — XBRL facts](sec-edgar/acquisitions.md) | What an acquirer's financial statements say it bought | 1,292 |
+| [Industry code, Form F-6 and Form D](sec-edgar/other-forms.md) | The filer's SIC code, a foreign issuer's ADS CUSIP, private-company boards | 1,097 |
 
 ---
 
@@ -308,9 +311,10 @@ rebuild).
   Form 3/4 per insider, so a person who changed roles (e.g. VP → CEO) will
   show their current title, not their title at a given point in time — and
   their `since` only when their Form 3 was for that same seat.
-- **Departures are closed only where EDGAR states them.** A "Former …" Form 4
-  or an 8-K Item 5.02 naming the person; a director who simply stops filing is
-  not closed, because silence is not a statement. A former insider whose
+- **Departures are closed only where EDGAR states them.** A "Former …" Form 4,
+  one with the box "no longer subject to Section 16", or an 8-K Item 5.02 naming
+  the person; a director who simply stops filing is not closed, because silence
+  is not a statement. A former insider whose
   "Former …" filing has left the 15-month window is not read at all: a fresh
   database keeps a departed officer only while that filing is in the window.
 

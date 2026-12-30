@@ -99,6 +99,8 @@ def _upsert_entity(
     wikidata_id: str,
     employees: int | None = None,
     employees_as_of: int | None = None,
+    revenue_currency: str | None = None,     # ISO 4217; an amount without it says nothing (findings item 477)
+    revenue_as_of: int | None = None,
     aliases: list[str] | None = None,
     source_id: str | None = None,
     credibility_score: int = 80,
@@ -178,8 +180,10 @@ def _upsert_entity(
     # state a SUBSIDIARY's LEI (Chevron U.S.A. Inc. for Chevron Corp,
     # WesBanco Bank for WesBanco Inc), and the filer the CIK names is the
     # organisation the item describes (findings item 66, guard 2026-11-06).
-    leis = register_pointer.ordered_leis([x for x in ([lei] if isinstance(lei, str) else lei or []) if x], item_names)
+    leis = [x for x in ([lei] if isinstance(lei, str) else lei or []) if x]
     ciks = [c for c in (normalize_cik(x) for x in ([sec_cik] if isinstance(sec_cik, str) else sec_cik or [])) if c]
+    described = register_pointer.described_company(wikidata_id, leis, ciks, item_names)
+    leis = [] if described else register_pointer.ordered_leis(leis, item_names)
     with db.get_session() as session:
         # Sequential indexed lookups — an OR across these fields full-scans the
         # Entity type on ArcadeDB (see app.entity_resolution). The item's
@@ -188,47 +192,47 @@ def _upsert_entity(
         # second copy of it — the LEIs in the order above.
         entity_id = (resolve_entity_id(session, wikidata_id=wikidata_id)
                      or next((i for i in (resolve_entity_id(session, sec_cik=c) for c in ciks) if i), None)
+                     or described
                      or next((i for i in (resolve_entity_id(session, lei_id=x) for x in leis) if i), None))
-        other_of_name = None
-        unconfirmed = None
-        if not entity_id:
-            entity_id = resolve_entity_id(session, name=name, name_normalized=name_norm)
-            held_by_name = _held_ids(session, entity_id) if entity_id and (leis or ciks) else None
-            # A node found by the NAME alone whose register id is not the
-            # item's is another legal entity of that name, not a reason to
-            # write nothing: J.P. Morgan Securities LLC and PLC share the key
-            # "jp morgan securities", and whichever item came second was lost
-            # (findings item 30). The item's ids then go to their register.
-            if held_by_name and register_pointer.contradiction(held_by_name, leis, ciks):
-                log.info("Wikidata: %s (%s) shares a name with %s, another legal entity; "
-                         "asking the register", name, wikidata_id, entity_id)
-                other_of_name, entity_id = entity_id, None
-            # A node found by the NAME alone that holds a register id, none of
-            # them the item's, is the item's legal entity only if that register
-            # says so: the item's ids are asked first, with the node as the
-            # candidate the register may join. Taken on the name, the item went
-            # wherever a namesake happened to be written first — Q1516562
-            # (Liberty Media, LEI 549300ZKUTPIBZLWLL89, the Nevada company)
-            # landed on the Delaware filer CIK 0000869614 that a Berkshire 13G
-            # had written an hour earlier; GLEIF refused that join and wrote
-            # its own node without the item (findings item 50).
-            elif held_by_name and register_pointer.unconfirmed(held_by_name, leis, ciks):
-                log.info("Wikidata: %s (%s) found %s by name only; asking the register",
-                         name, wikidata_id, entity_id)
-                unconfirmed, entity_id = entity_id, None
+    # By the NAME alone the item may be about one of several companies, or
+    # about none of them (`register_pointer.companies_of_label`, findings items
+    # 430 and 475).
+    of_name = [] if entity_id else register_pointer.companies_of_label(wikidata_id, item_names)
+    # One whose register id is not the item's is another legal entity of that
+    # name, not a reason to write nothing: J.P. Morgan Securities LLC and PLC
+    # share the key "jp morgan securities", and whichever item came second was
+    # lost (findings item 30). The item's ids then go to their register.
+    may_be = [c for c in of_name if not register_pointer.contradiction(c, leis, ciks)]
+    # One that holds a register id, none of them the item's, is the item's
+    # legal entity only if that register says so: the item's ids are asked
+    # first, with the node as a candidate the register may join. Taken on the
+    # name, the item went wherever a namesake happened to be written first —
+    # Q1516562 (Liberty Media, LEI 549300ZKUTPIBZLWLL89, the Nevada company)
+    # landed on the Delaware filer CIK 0000869614 that a Berkshire 13G had
+    # written an hour earlier; GLEIF refused that join and wrote its own node
+    # without the item (findings item 50).
+    unconfirmed = [c["id"] for c in may_be if register_pointer.unconfirmed(c, leis, ciks)]
+    named = register_pointer.nearest(may_be, anchor)
+    if not unconfirmed:
+        entity_id = entity_id or named
     if not entity_id and (leis or ciks):
+        if of_name:
+            log.info("Wikidata: %s (%s) shares its name with %s; asking the register", name, wikidata_id,
+                     ", ".join(c["id"] for c in of_name))
         # the item names break a tie among several stated LEIs (findings item 61)
-        entity_id = (register_pointer.write_from_pointer(leis, ciks, candidates=[unconfirmed], names=item_names)
+        entity_id = (register_pointer.write_from_pointer(leis, ciks, candidates=unconfirmed, names=item_names)
                      if unconfirmed else register_pointer.write_from_pointer(leis, ciks, names=item_names))
+        if entity_id is False:                    # the stated CIK is another company's
+            return None
     # The item found for the company the query named, stating no register id
     # and found no node of its own names: it enriches the query node when
     # the item bears one of that node names (findings item 60).
-    if not entity_id and anchor and not (leis or ciks) and not other_of_name and not unconfirmed:
+    if not entity_id and anchor and not (leis or ciks):
         entity_id = _anchored(anchor, wikidata_id, [name, *(aliases or [])])
     # No register knows the item's ids: the name's node stands — enriched
-    # when it was only unconfirmed, refused by the contradiction below when it
-    # contradicts them — rather than a twin of that name.
-    entity_id = entity_id or other_of_name or unconfirmed
+    # when it was only unconfirmed, refused by the contradiction below when all
+    # of that name contradict them — rather than a twin of that name.
+    entity_id = entity_id or named or (of_name[0]["id"] if of_name and not may_be else None)
     if not entity_id and register_required:
         log.info("Wikidata: %s (%s) points at no register that knows it — not written", name, wikidata_id)
         return None
@@ -282,6 +286,8 @@ def _upsert_entity(
             aliases = _merge_aliases(rec.get("aliases"), [other, *(aliases or [])], shown)
             # founded only moves EARLIER: time travel hides a company before
             # it, and a later year from Wikidata replaced an earlier one.
+            # A figure comes with its currency and its year, or none of them:
+            # an amount under another statement's currency is a wrong one.
             # No lei_id / sec_cik: a hard id comes from its register only
             # (see the docstring). NB: comments must stay OUT of the query
             # string; ArcadeDB's Cypher parser rejects `--` and fails the
@@ -291,9 +297,11 @@ def _upsert_entity(
                 MATCH (e:Entity {id: $id})
                 SET e.wikidata_id     = $wid,
                     e.founded         = CASE WHEN $founded IS NOT NULL AND (e.founded IS NULL OR $founded < e.founded) THEN $founded ELSE e.founded END,
-                    e.revenue         = COALESCE($revenue, e.revenue),
+                    e.revenue          = COALESCE($revenue, e.revenue),
+                    e.revenue_currency = CASE WHEN $revenue IS NULL THEN e.revenue_currency ELSE $revenue_currency END,
+                    e.revenue_as_of    = CASE WHEN $revenue IS NULL THEN e.revenue_as_of ELSE $revenue_as_of END,
                     e.employees       = COALESCE($employees, e.employees),
-                    e.employees_as_of = COALESCE($employees_as_of, e.employees_as_of),
+                    e.employees_as_of = CASE WHEN $employees IS NULL THEN e.employees_as_of ELSE $employees_as_of END,
                     e.description     = COALESCE($desc, e.description),
                     e.search_text     = $search_text,
                     e.name_normalized = $name_norm,
@@ -311,7 +319,7 @@ def _upsert_entity(
                 wid=wikidata_id,
                 source_id=source_id,
                 founded=founded,
-                revenue=revenue,
+                revenue=revenue, revenue_currency=revenue_currency, revenue_as_of=revenue_as_of,
                 desc=description,
                 name_norm=name_norm,
                 search_text=of_company(rec, name=shown, description=description or rec.get("description"), aliases=aliases),
@@ -336,7 +344,8 @@ def _upsert_entity(
                 search_text: $search_text,
                 name_credibility: $cred,
                 type: 'company', founded: $founded,
-                revenue: $revenue, employees: $employees, employees_as_of: $employees_as_of,
+                revenue: $revenue, revenue_currency: $revenue_currency, revenue_as_of: $revenue_as_of,
+                employees: $employees, employees_as_of: $employees_as_of,
                 description: $desc,
                 wikidata_id: $wid,
                 source_id: $source_id,
@@ -353,7 +362,7 @@ def _upsert_entity(
             search_text=of_company({}, name=name, description=description, aliases=aliases),
             cred=credibility_score,
             founded=founded,
-            revenue=revenue,
+            revenue=revenue, revenue_currency=revenue_currency, revenue_as_of=revenue_as_of,
             employees=employees, employees_as_of=employees_as_of,
             desc=description,
             wid=wikidata_id,
@@ -539,15 +548,18 @@ def _resolve_related_company(rel: dict) -> str | None | bool:
     People are never routed here — Wikidata's coverage of people is a strength
     and person dedup handles them; only company nodes are gated."""
     from app.database import db
-    from app.scraper.register_pointer import contradiction, moved_on, ordered_leis
-    # several stated LEIs in the pointer's order, as `_upsert_entity` asks
-    # them (findings item 61)
-    leis = ordered_leis(rel.get("leis") or [x for x in [rel.get("lei")] if x],
-                        [n for n in [rel.get("name"), rel.get("label"), *(rel.get("aliases") or [])] if n])
+    from app.scraper.register_pointer import contradiction, described_company, moved_on, ordered_leis
+    leis = rel.get("leis") or [x for x in [rel.get("lei")] if x]
     ciks = rel.get("sec_ciks") or [x for x in [rel.get("sec_cik")] if x]
+    names = [n for n in [rel.get("name"), rel.get("label"), *(rel.get("aliases") or [])] if n]
+    # an LEI that is another company's is set aside, and several are asked in
+    # the pointer's order, as `_upsert_entity` does (findings items 429 and 61)
+    described = described_company(rel.get("qid"), leis, ciks, names)
+    leis = [] if described else ordered_leis(leis, names)
     with db.get_session() as session:
         existing = (resolve_entity_id(session, wikidata_id=rel.get("qid"))
                     or next((i for i in (resolve_entity_id(session, sec_cik=c) for c in ciks) if i), None)
+                    or described
                     or next((i for i in (resolve_entity_id(session, lei_id=x) for x in leis) if i), None))
         if existing:
             held = session.run("MATCH (e:Entity {id: $id}) RETURN e.lei_id AS lei_id, e.sec_cik AS sec_cik, "
@@ -556,8 +568,7 @@ def _resolve_related_company(rel: dict) -> str | None | bool:
                                id=existing).single()
             held = {k: held.get(k) for k in ("lei_id", "sec_cik", "name", "other_names", "former_names",
                                              "gleif_former_names", "wikidata_id")} if held else {}
-            why = (contradiction(held, leis, ciks)
-                   or moved_on(held, [rel.get("name"), rel.get("label"), *(rel.get("aliases") or [])]))
+            why = contradiction(held, leis, ciks) or moved_on(held, names)
             if why:
                 log.warning("Wikidata: related %s (%s) is not the legal entity of %s — %s; skipped",
                             rel.get("name") or rel.get("label"), rel.get("qid"), existing, why)
@@ -571,13 +582,6 @@ def _resolve_related_company(rel: dict) -> str | None | bool:
     if existing:
         return existing
     return None if (leis or ciks) else False
-
-
-def _held_ids(session, entity_id: str) -> dict:
-    """The register ids a node holds, as `register_pointer.contradiction` reads them."""
-    rec = session.run("MATCH (e:Entity {id: $id}) RETURN e.lei_id AS lei_id, e.sec_cik AS sec_cik",
-                      id=entity_id).single()
-    return {"lei_id": rec.get("lei_id"), "sec_cik": rec.get("sec_cik")} if rec else {}
 
 
 def _subsidiary_order(sub: dict) -> tuple:
@@ -631,6 +635,8 @@ def _scrape_node(
         name=data["name"],
         founded=data.get("founded"),
         revenue=data.get("revenue"),
+        revenue_currency=data.get("revenue_currency"),
+        revenue_as_of=data.get("revenue_as_of"),
         description=data.get("description"),
         wikidata_id=qid,
         employees=data.get("employees"),

@@ -166,3 +166,58 @@ def test_the_edge_keeps_what_the_statement_filed_beside_the_recalculated_stake(p
     _filer_side(filed_figure_only=False, filed_stake_percent=12.5)
     e = _edge()
     assert (e["stake_percent"], e["filed_stake_percent"], e["denominator_date"]) == (12.5, None, None)
+
+
+# ── A typed cover, from the document to the graph (findings item 473) ──
+
+CLOROX_ROW = {"form_type": "SC 13G/A", "file_date": "2024-01-25", "accession": "0000093751-24-000261",
+              "index_url": "https://www.sec.gov/Archives/edgar/data/21076/000009375124000261/0000093751-24-000261-index.htm"}
+#: a holder that states the class's total of 2026-10-19
+NEWEST = {"investor_name": "Newest Holder", "investor_cik": "0000999999", "form_type": "SCHEDULE 13G", "file_date": "2026-10-19",
+          "event_date": "2026-09-30", "stake_percent": 9.0, "shares": 10903266, "shares_outstanding": 121147396,
+          "share_class": "COMMON STOCK", "total_stated": True, "until": None}
+
+
+def test_a_typed_cover_reads_the_same_from_both_scrapes(it_db, monkeypatch):
+    """State Street's 13G/A on Clorox of January 2024 writes no total. The issuer's scrape works it back and divides the
+    count by today's; the holder's scrape reads the same statement, keeps that figure and adds no turn to the history."""
+    from app.scraper import ownership_filings, sec_13dg, sec_13dg_text, sec_client, sec_filer, sec_holdings, sec_writer
+    from tests.scraper.test_total_on_paper import CLOROX, _Day
+    _entity(it_db, "ssc", "STATE STREET CORP")
+    _entity(it_db, "clx", "CLOROX CO /DE/")
+    it_db.run_command("MATCH (e:Entity) SET e.sec_cik = CASE e.id WHEN 'ssc' THEN '0000093751' ELSE '0000021076' END")
+    it_db.run_command("CREATE (:Source {id: 'sec-edgar', name: 'SEC EDGAR'})")
+    monkeypatch.setattr(sec_13dg, "date", _Day)
+    doc = "https://www.sec.gov/Archives/edgar/data/21076/a.txt"
+    index = ('<span class="companyName">CLOROX CO /DE/ (Subject)</span> <a href="x">CIK=0000021076</a>'
+             '<table><tr><td><a href="/Archives/edgar/data/21076/a.txt">doc</a></td><td>SC 13G/A</td></tr></table>')
+    monkeypatch.setattr(sec_client, "_get_text", lambda url, params=None: CLOROX if url == doc else index)
+    monkeypatch.setattr(sec_13dg_text, "_fetch_filing_index", lambda url: ("STATE STREET CORP", "0000093751", doc))
+    monkeypatch.setattr(sec_13dg_text, "_issuer_matches", lambda *a, **k: True)
+    monkeypatch.setattr(sec_13dg, "_issuer_counts", lambda cik: lambda day: None)
+    monkeypatch.setattr(sec_13dg, "_rights_changes", lambda cik: lambda after, until: None)
+    monkeypatch.setattr(sec_filer, "fetch_former_names", lambda cik: [])
+    monkeypatch.setattr(sec_filer, "names_since", lambda cik, day: ["STATE STREET CORP"])
+    monkeypatch.setattr(ownership_filings, "_person_by_record", lambda *a: False)
+
+    def edge():
+        [r] = run_sql("SELECT stake_percent, filed_stake_percent, shares, shares_outstanding, denominator_date FROM OWNS "
+                      "WHERE @out.id = 'ssc' AND @in.id = 'clx' AND until IS NULL")
+        return (r["stake_percent"], r["filed_stake_percent"], r["shares"], r["shares_outstanding"], r["denominator_date"])
+
+    def history():
+        return sorted((r["as_of"], r["stake_percent"]) for r in run_sql("SELECT as_of, stake_percent FROM StakeHistory"))
+
+    filings = sec_13dg.fetch_ownership_filings("CLOROX CO /DE/", "0000021076", entries=[CLOROX_ROW], beside=[NEWEST])
+    ownership_filings._write_ownership_filings("clx", "CLOROX CO /DE/", filings, "sec-edgar", [])
+    today = (6.9424, 6.78, 8410519, 121147396, "2026-10-19")
+    assert edge() == today
+    told = history()
+    assert [pct for _, pct in told] == [6.78, 6.9424]
+    subs = {"filings": {"recent": {"form": ["SC 13G/A"], "accessionNumber": ["0000093751-24-000261"],
+                                   "filingDate": ["2024-01-25"], "primaryDocument": ["a.txt"]}, "files": []}}
+    monkeypatch.setattr(sec_client, "_submissions", lambda cik: subs)
+    [holding] = sec_holdings.fetch_filer_holdings("0000093751")
+    assert (holding["stake_percent"], holding["shares"], holding["shares_outstanding"]) == (6.78, 8410519, round(8410519 / 0.0678))
+    sec_writer.upsert_filer_holding("ssc", "clx", "sec-edgar", holding)
+    assert edge() == today and history() == told

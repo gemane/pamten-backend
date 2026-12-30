@@ -71,6 +71,25 @@ def test_the_holders_own_pages_read_the_issuers_class_count(it_db):
     assert edge["voting"]["pct"] is None and edge["ownership"]["basis"] == "filed"
 
 
+def test_every_page_asks_what_the_companys_own_table_says_of_its_votes(it_db):
+    """Findings item 398 — Expedia: one count on its cover, 8.7 % of the common stock are 5.9 % of the votes."""
+    from app.subsidiary_tree import subsidiary_tree_of
+    from app.routers.search import get_full_profile, get_person_profile
+    _seed(it_db, classes=None)
+    it_db.run_command("MATCH ()-[r:OWNS]->(:Entity) SET r.company_percent = null, r.voting_power_pct = null")
+
+    def votes():
+        company = get_full_profile(SDH)
+        return (_views(company, "e:conifer")["voting"]["pct"], _views(company, "p:bradbury")["voting"]["pct"],
+                get_full_profile("e:conifer")["subsidiaries"][0]["relationship"]["views"]["voting"]["pct"],
+                get_person_profile("p:bradbury")["holdings"][0]["relationship"]["views"]["voting"]["pct"],
+                subsidiary_tree_of("e:conifer")["edges"][0]["relationship"]["views"]["voting"]["pct"])
+    assert votes() == (15.0, 81.2, 15.0, 81.2, 15.0)
+    it_db.run_command(f"MATCH (e:Entity {{id: '{SDH}'}}) SET e.votes_by_class = true")
+    assert votes() == (None,) * 5
+    assert get_full_profile(SDH)["ownership"]["views"]["voting"]["unknown_owners"] == 2
+
+
 def test_the_finishing_step_writes_the_class_count_on_the_issuer(it_db):
     from unittest.mock import patch
     from app.scraper import company_share
@@ -95,3 +114,27 @@ def test_the_finishing_step_writes_the_class_count_on_the_issuer(it_db):
          patch("app.scraper.sec_shares._shares_outstanding_from_cover", return_value=None):
         company_share.mark_all()
     assert count() is None                              # one class left: the mark goes with the values
+
+
+def test_the_classes_of_a_20f_filer_are_counted_though_no_holding_can_be_divided(it_db):
+    """Findings item 398 — Baidu's cover: 2,197,993,760 Class A and 524,020,320 Class B. Its holders count depositary
+    shares, so none of them gets a share of the whole company — and a percentage of Class A is no share of the votes."""
+    from unittest.mock import patch
+    from app.routers.search import get_full_profile
+    from app.scraper import company_share
+    from app.scraper.sec_shares import SharesOutstanding
+    _seed(it_db, classes=None)
+    it_db.run_command(f"MATCH (e:Entity {{id: '{SDH}'}}) SET e.sec_cik = '0001329099'")
+    it_db.run_command("MATCH ()-[r:OWNS]->(:Entity) SET r.company_percent = null, r.voting_power_pct = null, "
+                      "r.shares = 1349600, r.shares_outstanding = 8997333")
+    cover = SharesOutstanding(2722014080.0, "2025-12-31", {"A": 2197993760.0, "B": 524020320.0}, underlying=True, foreign=True)
+    # the concept API may answer with one number for the whole company: the cover is asked for the classes
+    for first in (cover, SharesOutstanding(2722014080.0, "2025-12-31", {}, foreign=True)):
+        it_db.run_command(f"MATCH (e:Entity {{id: '{SDH}'}}) SET e.share_classes = null")
+        with patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", return_value=first), \
+             patch("app.scraper.sec_shares._shares_outstanding_from_cover", return_value=cover):
+            res = company_share.mark_all()
+        assert (res["issuers"], res["multi_class"], res["set"], res["cleared"]) == (1, 1, 0, 0)
+        row = it_db.run_command(f"MATCH (o)-[r:OWNS]->(e:Entity {{id: '{SDH}'}}) RETURN e.share_classes AS n, r.company_percent AS cp")
+        assert {(r["n"], r["cp"]) for r in row} == {(2, None)}
+        assert _views(get_full_profile(SDH), "e:conifer")["voting"]["pct"] is None

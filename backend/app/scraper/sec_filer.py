@@ -236,6 +236,52 @@ def names_since(cik: str, day: str | None) -> list[str]:
     return list(dict.fromkeys(n for n in names if n))
 
 
+#: what EDGAR's record of a company gives and a human being's leaves empty
+_SIGNS_OF_A_COMPANY = ("ein", "phone", "fiscalYearEnd", "stateOfIncorporation")
+
+
+def _address(subs: dict, kind: str) -> bool:
+    """Does a filer's record give an address of this kind ("business", "mailing")?"""
+    return any(((subs.get("addresses") or {}).get(kind) or {}).values())
+
+
+def is_a_human_being(cik: str | None, name: str | None) -> bool:
+    """Is the filer ``cik`` a human being of this ``name``, by EDGAR's own record?
+
+    A name alone does not tell: "Sa", "Bank" and "Trust" are people's names as
+    well as legal forms, and "Doe Jane" has the shape of "Eversource Energy".
+    The record does (findings items 368, 381). A company registers with a tax
+    number (000000000 counts), a telephone number, the end of its fiscal year, a
+    state of incorporation or a business address; a person gives a mailing
+    address and nothing else. So do 385 of 400 people on dev, and of its 3,216
+    companies with a record only the eight people who stood among them and two
+    trusts.
+
+    A yes is a proof, a no is none: the record can be lost, and eleven of the 400
+    give a state or a fiscal year from an old registration. The name must be the
+    record's, since those two trusts file under their trustee's number ("Jane Doe
+    Living Trust" under DOE JANE). A legal form behind the first word is a
+    company's whatever its record leaves out, and a record without any address is
+    nobody's: BANK OF ALMA /TA, which reported as a transfer agent in 2002."""
+    from app.scraper.mapper import form_is_a_surname, has_entity_suffix, is_estate_name
+    from app.scraper.sec_13dg_text import _person_words, _same_person
+    if not cik or not name or is_estate_name(name):
+        return False                                   # an estate files under the number of the one who died
+    try:
+        subs = sec_client._submissions(cik)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("SEC EDGAR: the record of CIK=%s was not read, so %r stays what the name says: %s", cik, name, exc)
+        return False
+    record = (subs.get("name") or "").strip()
+    if any(str(subs.get(sign) or "").strip() for sign in _SIGNS_OF_A_COMPANY):
+        return False
+    if _address(subs, "business") or not _address(subs, "mailing"):
+        return False
+    if has_entity_suffix(record) and not form_is_a_surname(record):
+        return False
+    return _same_person(_person_words(name), _person_words(record))
+
+
 def person_before_estate(cik: str, estate: str | None) -> tuple[str, str | None] | None:
     """The person whose number an estate files under: (their name in EDGAR's
     record, the last day it applied), or None — for anybody but an estate, and

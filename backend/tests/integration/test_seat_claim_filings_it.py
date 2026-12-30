@@ -22,7 +22,8 @@ def test_the_writers_stamp_the_filing_and_the_close_keeps_one_claim(it_db):
     _upsert_role_sec("p1", "e1", "Director", "sec-edgar", source_url="u4", source_date="2026-07-15",
                      filing_type="Form 4", read_from="field")
     (claim,) = _claims(it_db, "p1")
-    assert claim["filing_type"] == "Form 4" and claim["until"] is None
+    assert claim["filing_type"] == "Form 4"
+    assert (claim["until"], claim["until_source_url"], claim["until_read_from"]) == (None, None, None)
 
     assert _close_role_sec("p1", "e1", "2026-12-31", role="Director", source_id="sec-edgar",
                            source_url="u8k", filing_type="8-K", read_from="narrative") == 1

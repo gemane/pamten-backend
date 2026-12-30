@@ -640,6 +640,11 @@ class TestARecalculatedStake:
         rows = rows_for(claim(7.0, filing_type="Form 4"), form4, had_history=True, now=NOW)
         assert [r["restated"] for r in rows] == [False]
 
+    def test_a_groups_figure_is_no_stake(self):
+        # it says what was filed beside its bloc's percentage (findings item 391) and states no stake: no series
+        assert rows_for(None, restated(None, said=35.9, bloc_percent=27.58), had_history=False, now=NOW) == []
+        assert rows_for(restated(None, said=35.9), restated(None, said=34.0), had_history=False, now=NOW) == []
+
     def test_a_new_claim_asks_for_history_only_when_it_arrives_recalculated(self):
         fake, calls = sql_recorder()
         with patch("app.db.arcadedb.run_sql", fake):

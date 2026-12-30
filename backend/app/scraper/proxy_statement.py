@@ -59,6 +59,7 @@ from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 from app.scraper.countries import _ISO2_COUNTRY
 from app.scraper.names import without_affiliates
 from app.scraper.table_day import paragraphs_before, record_date, table_as_of
+from app.share_class import class_letter
 
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
@@ -1123,12 +1124,24 @@ def _marked_parts(text: str) -> list[str]:
     return parts
 
 
+def _names_in_a_row(name: str) -> list[str]:
+    """A name cut where it starts over behind a legal form, two companies of one
+    house in two lines of a cell: "State Street Corporation State Street Global
+    Advisors Trust Company", 8.3 % of Southwest Airlines, was looked up as one
+    name and is nobody's (findings item 466)."""
+    lead = re.match(r"(?:the\s+)?(\S+)", name, re.IGNORECASE)
+    if not lead:
+        return []
+    return re.sub(r"(" + _FORM_IN_NAME.pattern + r")[\s,;]+(?:(?:and|&)\s+)?(?=(?:[Tt]he\s+)?" + re.escape(lead[1]) + r"(?!\w))",
+                  r"\1\n", name).split("\n")
+
+
 def holder_names(text: str) -> list[str]:
     """A table's owner cell → the names it may stand for, in order: footnotes,
     an appended address, "Entities affiliated with" and "and affiliates" cut,
     and two names joined by "/" split ("Warren E. Buffett/Berkshire Hathaway
-    Inc." on Domino's 2026 proxy) or by the first one's footnote: "First Trust
-    Portfolios L.P. (a) First Trust Advisors L.P. (a)". Behind a mark only a
+    Inc." on Domino's 2026 proxy), by nothing (`_names_in_a_row`) or by the first
+    one's footnote: "First Trust Portfolios L.P. (a) First Trust Advisors L.P. (a)". Behind a mark only a
     company is taken for a second holder — "Independent Franchise Partners (d)
     Level 1, 10 Portman Square" goes on with its address, and a place reads
     like a person.
@@ -1148,7 +1161,8 @@ def holder_names(text: str) -> list[str]:
     names = [min(plain(parts[0]), plain(" ".join(parts)), key=len)]
     names += [n for n in (plain(p) for p in parts[1:] if not _is_address_line(p))
               if has_entity_suffix(n) and not _BUILDING.fullmatch(n)]
-    return list(dict.fromkeys(p.strip(" ,") for n in names for p in re.split(r"[/|]", n) if p.strip(" ,")))
+    return list(dict.fromkeys(p.strip(" ,") for n in names for one in re.split(r"[/|]", n)
+                              for p in _names_in_a_row(one.strip(" ,")) if p.strip(" ,")))
 
 
 def _share_class(header: str | None) -> str | None:
@@ -1178,14 +1192,18 @@ _NON_VOTING = re.compile(r"\bnon-?\s?voting\b", re.IGNORECASE)
 
 
 def _security(header: str | None) -> str | None:
-    """The security a header names — its class ("Class B", "Series A"), else
-    its kind ("Common Stock", "Convertible Preferred Stock") — or None."""
+    """The security a header names — its class ("Class B", "Series A", "Series
+    H Preferred Stock"), else its kind ("Common Stock", "Convertible Preferred
+    Stock") — or None."""
     header = header or ""
     if header.startswith(_OTHER_SECURITY):          # named as its heading names it: "Issued CPS"
         return holder_name(header[len(_OTHER_SECURITY) + 1:].split("|")[0]) or _OTHER_SECURITY
     named = _share_class(header)
     if named:
-        return named
+        # Franklin BSP's "Series H Preferred Stock" cut to "Series H" stood
+        # beside the common as a class of the company's shares, and its one
+        # holder's 100 % as votes (findings item 398)
+        return f"{named} Preferred Stock" if _PREFERRED.search(header) and not _COMMON.search(header) else named
     m = _SECURITY_KIND.search(header)
     return re.sub(r"\s+", " ", m.group(0)).title() if m else None
 
@@ -1277,6 +1295,45 @@ def read_holder_table(html: str, filed: str | None = None) -> dict:
                               "percents": [p for h, p in r["columns"] if not _VOTING.search(h)],
                               **holder_stake(r["columns"], r.get("several_classes", False), r.get("only_vote"))}
     return {"as_of": as_of, "rows": list(out.values()), "voting_class": voting_class}
+
+
+#: a row's percentage that is one of the shares everybody votes with
+_NO_SHARE_OF_THE_VOTES = re.compile(r"\bpreferred\b|\bunits\b|\bcapital\b|\bnon-?\s?voting\b", re.IGNORECASE)
+
+
+def _same_figure(a: float, b: float) -> bool:
+    """Are two percentages one number, each to its own decimals (12.6 and 13)?"""
+    places = min(len(str(float(x)).partition(".")[2].rstrip("0")) for x in (a, b))
+    return round(a, places) == round(b, places)
+
+
+def votes_by_class(table: dict | None) -> bool:
+    """Does the issuer's own ownership table (`read_holder_table`) say that a
+    holder's percentage of a class is NOT its share of the votes (findings
+    item 398)? It does
+
+    * where it names holders of two classes of shares: ADT's common and the
+      Class B that is Google's, Plains GP's Class A and Class C;
+    * where it states the votes, and they are not the percentages: BlackRock's
+      8.7 % of Expedia's common are 5.9 % of the votes.
+
+    The cover of a 10-Q, which counts the classes for `company_share`, does not
+    know all of it: Mobileye's counts the Class A alone, and what votes beside
+    the common of Restaurant Brands (partnership units) or LENSAR (a preferred)
+    is no class of ordinary shares.
+
+    Only the table's two columns are compared. The figure of a holder's own
+    statement is of another day: Ameriprise filed 17.2 % of Lyft, whose table
+    has it with 8.3 % and 8.3 % of the votes. And more rows have to differ than
+    agree: Victory Capital's has seven holders of the common with one figure
+    twice, and one slip."""
+    rows = (table or {}).get("rows") or []
+    if len({class_letter(r.get("share_class")) for r in rows} - {None}) > 1:
+        return True
+    both = [(r["stake_pct"], r["voting_power_pct"]) for r in rows
+            if r.get("stake_pct") is not None and r.get("voting_power_pct") is not None
+            and not _NO_SHARE_OF_THE_VOTES.search(r.get("share_class") or "")]
+    return 2 * sum(_same_figure(*b) for b in both) < len(both)
 
 
 def _shared_blocks(rows: list[dict]) -> set[str]:

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13g" xmlns:com="http://www.sec.gov/edgar/common">
+<headerData><submissionType>SCHEDULE 13G/A</submissionType>
+<filerInfo><filer><filerCredentials><cik>0001298088</cik></filerCredentials></filer></filerInfo></headerData>
+<formData>
+<coverPageHeader><amendmentNo>1</amendmentNo><securitiesClassTitle>Common Class A</securitiesClassTitle>
+<eventDateRequiresFilingThisStatement>11/05/2025</eventDateRequiresFilingThisStatement>
+<issuerInfo><issuerCik>0002029118</issuerCik><issuerName>INFINITY NATURAL RESOURCES, INC.</issuerName><issuerCusip>456941103</issuerCusip></issuerInfo></coverPageHeader>
+<coverPageHeaderReportingPersonDetails><reportingPersonName>CIBC Private Wealth Group LLC</reportingPersonName></coverPageHeaderReportingPersonDetails>
+<items>
+<item4><amountBeneficiallyOwned>715,562</amountBeneficiallyOwned><classPercent>4.58%</classPercent>
+<numberOfSharesPersonHas><solePowerOrDirectToVote>715.562</solePowerOrDirectToVote><sharedPowerOrDirectToVote>0</sharedPowerOrDirectToVote><solePowerOrDirectToDispose>715,562</solePowerOrDirectToDispose><sharedPowerOrDirectToDispose>0</sharedPowerOrDirectToDispose></numberOfSharesPersonHas></item4>
+<item5><classOwnership5PercentOrLess>Y</classOwnership5PercentOrLess></item5>
+</items>
+</formData>
+</edgarSubmission>

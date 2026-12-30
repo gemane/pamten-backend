@@ -12,6 +12,7 @@ one company (`read_table_and_close`) or for every company with open SEC holdings
   footnotes count twice (`mark_counted_in`) on the holders' edges."""
 import logging
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 from app import same_person
 from app.claims import KIND_OWNS, record_claim
@@ -21,7 +22,7 @@ from app.scraper import sec_writer
 from app.scraper.edge_schema import STALE_CLEAR_SQL
 from app.scraper.mapper import normalize_entity_name
 from app.scraper.names import without_affiliates
-from app.scraper.proxy_statement import TABLE_HOLDER_MIN_PCT
+from app.scraper.proxy_statement import TABLE_HOLDER_MIN_PCT, votes_by_class
 
 log = logging.getLogger(__name__)
 
@@ -55,8 +56,11 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
     same finishing run — before the securities bridge, which links through
     their covers (findings item 249) — they are not read again
     (`kept_table_statements`); run on its own, the pass reads them itself.
-    Returns {companies, tables, read, failed, closed, written, statements, older, by_parent, exited, lost,
-    counted_in, voting, lines}."""
+    A row that names a holder's parent by the name the holder's older
+    statement was filed under is the parent's (findings item 469): counted
+    `taken_over`, among the `written` ones.
+    Returns {companies, tables, read, failed, closed, written, taken_over, statements, older, by_parent, exited,
+    lost, counted_in, voting, lines}."""
     from app.scraper.graph_writer import _ensure_source
     from app.scraper.sources import SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL
     source_id = _ensure_source(SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL, SEC_EDGAR_CREDIBILITY)
@@ -64,8 +68,8 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
     # what the statement pass read before the identity steps (item 249)
     kept = kept_table_statements()
     out: dict = {"companies": len(issuers), "tables": 0, "read": 0, "failed": 0, "closed": 0, "written": 0,
-                 "statements": 0, "older": 0, "by_parent": 0, "exited": 0, "lost": 0, "counted_in": 0, "voting": 0,
-                 "lines": []}
+                 "taken_over": 0, "statements": 0, "older": 0, "by_parent": 0, "exited": 0, "lost": 0,
+                 "counted_in": 0, "voting": 0, "lines": []}
     again: list[tuple] = []          # (issuer, its first result): a holder's name search was lost
     # the same holders stand at company after company: their records stay at
     # hand for the run (`filer_records_for_a_pass`, findings item 135)
@@ -116,6 +120,11 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
                 out["written"] += written
                 out["lines"].append(f"{name}: {written} written — named in its {res['filing']['form']} "
                                     f"of {res['filing']['date']}, in no 13D/G")
+            over = (res.get("written") or {}).get("taken_over") or 0
+            if over:
+                out["taken_over"] += over
+                out["lines"].append(f"{name}: {over} of them by the name an older 13D/G was filed under — its "
+                                    "filer is their subsidiary now, and its holding is closed")
             if res["closed"]:
                 out["closed"] += res["closed"]
                 out["lines"].append(f"{name}: {res['closed']} closed — not in its {res['filing']['form']} "
@@ -139,6 +148,8 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
                                      - (first["written"].get("counted_in") or 0))
             out["voting"] += max(0, ((res.get("written") or {}).get("voting") or 0)
                                  - (first["written"].get("voting") or 0))
+            out["taken_over"] += max(0, ((res.get("written") or {}).get("taken_over") or 0)
+                                     - (first["written"].get("taken_over") or 0))
             out["lost"] += still
             # … and the statements it could read now that the index answered (item 157)
             before = (res.get("older") or {}).get("written") or 0
@@ -175,9 +186,28 @@ def named_in_table(aliases: list[str], table_names: list[str]) -> bool:
     Vanguard Group" ~ "VANGUARD GROUP INC"; Lennar's Miller family group —
     MP Alpha, the Miller Charitable Fund — ~ "Stuart Miller"). Generous on
     purpose: a wrong match only keeps a statement open, a missed one would end
-    a true holding."""
+    a true holding.
+
+    A name of common words only — "M Partners Fund LP", "Capital International
+    Investors" — has no such word, and counts as a whole, wherever it stands in
+    the other ("Capital International Investors, a division of Capital Research
+    and Management Company"). Without that no table ever named such a holder:
+    Compass Minerals' proxy lists M Partners Fund with 5.47 %, and ended its
+    holding (findings item 467)."""
+    from app.scraper.mapper import normalize_entity_name
     held = frozenset().union(*map(_name_tokens, table_names)) if table_names else frozenset()
-    return any(_name_tokens(alias) & held for alias in aliases)
+    if any(_name_tokens(alias) & held for alias in aliases):
+        return True
+    rows = [normalize_entity_name(name or "") for name in table_names]
+    return any(_in_the_other(normalize_entity_name(alias or ""), row) for alias in aliases for row in rows)
+
+
+def _in_the_other(a: str, b: str) -> bool:
+    """True when one of two names (`normalize_entity_name`) stands in the other
+    word for word. A single word does only when it is the whole of both: a cell
+    that says no more than "Fund" names nobody."""
+    short, long = sorted((a, b), key=len)
+    return bool(short) and (short == long or " " in short and f" {short} " in f" {long} ")
 
 
 def _name_words(name: str | None) -> list[str]:
@@ -191,11 +221,13 @@ def _same_lead(a: str, b: str) -> bool:
     company's leading word, a person's surname (the last word; EDGAR writes it
     first — "BUFFETT WARREN E" — so either name's may sit anywhere in the
     other). A person and a company meet in the surname or the leading word:
-    "Stuart Miller" ~ "THE MILLER CHARITABLE FUND"."""
+    "Stuart Miller" ~ "THE MILLER CHARITABLE FUND". A name of common words only
+    has no such word: the whole name says it ("Capital International
+    Investors", findings item 467)."""
     from app.scraper.mapper import is_person_name
     wa, wb = _name_words(a), _name_words(b)
     if not wa or not wb:
-        return False
+        return _same_holder(a, b)
     pa, pb = is_person_name(a), is_person_name(b)
     if pa and pb:
         return wa[-1] in wb or wb[-1] in wa
@@ -226,11 +258,12 @@ def covers_row(aliases: list[str], table_names: list[str]) -> bool:
     return any(_same_lead(a, n) for a in aliases for n in table_names)
 
 
-def _role_holders(owned_id: str) -> list[str]:
-    """The names of the people holding a role at the issuer."""
+def _role_holders(owned_id: str) -> list[dict]:
+    """The people who hold or held a role at the issuer: [{"name", "role", "until", "source"}]."""
     from app.db.arcadedb import run_query
-    return [r["n"] for r in run_query("MATCH (p:Person)-[:HAS_ROLE]->(e:Entity {id: $id}) RETURN DISTINCT p.full_name AS n",
-                                      {"id": owned_id}) or [] if r.get("n")]
+    return [r for r in run_query("MATCH (p:Person)-[r:HAS_ROLE]->(e:Entity {id: $id}) "
+                                 "RETURN p.full_name AS name, r.role AS role, r.until AS until, r.source_id AS source", {"id": owned_id}) or []
+            if r.get("name")]
 
 
 def _holder_aliases(owner_id: str, owner_label: str | None = "Entity") -> list[str]:
@@ -274,7 +307,24 @@ def statement_persons(source_url: str | None) -> list[str]:
         return []
 
 
-def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> int:
+def _in_office(seat: dict, day: str) -> bool:
+    """Whether a seat at the issuer puts its holder among the directors and
+    officers its table of ``day`` lists. A founder as such is not one of them,
+    nor is somebody who had left: Pierre Omidyar's 5 % of eBay, reported in
+    2019, is no longer in a proxy he has no office in."""
+    from app.roles import is_founder_role, periods_overlap
+    return not is_founder_role(seat.get("role")) and periods_overlap(None, seat.get("until"), day, None)
+
+
+def _own_people_read(rows: list[dict], big: list[str]) -> bool:
+    """Whether the table's part with the company's own people was read: a row
+    under 5 %, or with no figure ("*"), of somebody it does not also list with
+    5 % (``big``). A holder of 5 % the second reader named (``of_five``) is none."""
+    return any(not named_in_table([r["name"]], big) for r in rows
+               if not r.get("of_five") and not any(p >= 5 for p in r.get("percents") or []))
+
+
+def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insiders: list[dict] | None = None) -> int:
     """End the 13D/G holdings of `owned_id` its own ownership table no longer
     names (findings item 99): every open SEC statement that FILED 5 % or more (or no
     percent) and was filed at least TABLE_LEAD_DAYS before the table's filing,
@@ -291,8 +341,25 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     company's own directors and officers only (Berkshire's), is no evidence. A holder is looked for under its own names, its controlling
     parents' and — read only for a holding about to close — every reporting
     person its statement names; a statement that cannot be read is kept, and
-    so is an insider's (a holder named like a person with a role at the
-    issuer: the officers' rows can sit in a table the reader missed).
+    so is an insider's (a holder named like a person in office at the
+    issuer on the table's day, `_in_office`).
+
+    The people of the company are asked for twice, because the officers' rows
+    can sit in a table the reader missed (findings item 386):
+
+    - by their seats: those in the graph, and ``insiders``, [{"name", "role",
+      "until"}], the ones the issuer's own scrape has just read. It writes
+      them after the table, so on a company's first scrape the graph knows
+      nobody, and Berkshire's own table ended State Street's and BlackRock's
+      statements there, which the second scrape opened again;
+    - by the rows (`_own_people_read`): a table read without a single row under
+      5 % says nothing about a PERSON or a family's group, unless the issuer's
+      people are known from their own filings. Duolingo's proxy lists its
+      founders on the page after the funds; only the funds were read, nobody
+      had scraped the company, and a founder with 47.7 % of the Class B ended
+      there. The New York Times' is read the same way, but its board is known,
+      and Carlos Slim Helú, 9.87 % in 2019, is none of it.
+
     Kept too: a statement filed later, one under 5 % as filed or as its
     count stands against the newest share total (the table cannot
     contradict it) — a filing group's percentage likewise —, a 13F, and a
@@ -308,8 +375,9 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     from app.scraper.maintenance import restatement_family
     from app.scraper.proxy_statement import _share_class
     big = [r["name"] for r in rows if any(p >= 5 for p in r.get("percents") or [])]
-    insiders = _role_holders(owned_id)
-    if not big or all(named_in_table([n], insiders) for n in big):
+    seats = [*_role_holders(owned_id), *({**s, "source": "sec-edgar"} for s in insiders or [])]
+    own_people = [s["name"] for s in seats]
+    if not big or all(named_in_table([n], own_people) for n in big):
         # no 5 % holder, or only the issuer's own directors and officers —
         # Berkshire's proxy lists Buffett and its board, not the funds that
         # hold its Class B stock: no list of 5 % holders, no evidence
@@ -317,6 +385,8 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
     table_day = str(filing["date"])[:10]
     cutoff = (_date.fromisoformat(table_day) - timedelta(days=TABLE_LEAD_DAYS)).isoformat()
     names = [r["name"] for r in rows]
+    in_office = [s["name"] for s in seats if _in_office(s, table_day)]
+    people_known = _own_people_read(rows, big) or any(s["source"] == "sec-edgar" and _in_office(s, table_day) for s in seats)
     # the classes this table owes no list of holders for, and the holding whose
     # class nobody named among them
     unlisted = {c for r in rows for c in r.get("no_vote") or []}
@@ -328,12 +398,14 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
                      {"id": owned_id}) or []:
         if _share_class(e.get("share_class")) in unlisted:
             continue
+        if not people_known and e.get("olabel") != "Entity":
+            continue
         if sec_writer.is_table_filing(e.get("filing_type")):
             # a holding an earlier table stated (findings item 86): a newer
             # table that no longer names it ends it — no statement to read
             if (str(e.get("source_date") or "")[:10] < table_day
                     and not named_in_table(_holder_aliases(e["owner"], e.get("olabel")), names)
-                    and not named_in_table(_holder_aliases(e["owner"], e.get("olabel")), insiders)):
+                    and not named_in_table(_holder_aliases(e["owner"], e.get("olabel")), in_office)):
                 run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
                         + STALE_CLEAR_SQL, {"d": table_day, "why": sec_writer.NOT_IN_TABLE, "u": filing["url"]})
                 log.info("SEC: %s's table holding of %s ends %s — not in the newer table", e["owner"], owned_id, table_day)
@@ -368,12 +440,12 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict]) -> in
         # a table of their own that the reader can miss — Dick's 2026 proxy
         # read as its four funds, and Edward W. Stack (chairman, 19.69 %)
         # would have closed
-        if named_in_table(aliases, names) or named_in_table(aliases, insiders):
+        if named_in_table(aliases, names) or named_in_table(aliases, in_office):
             continue
         # the group the statement reports — read only for a holding that
         # would close, one request each
         persons = statement_persons(e.get("source_url"))
-        if not persons or named_in_table(persons, names) or named_in_table(persons, insiders):
+        if not persons or named_in_table(persons, names) or named_in_table(persons, in_office):
             continue
         run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
                 + STALE_CLEAR_SQL, {"d": table_day, "why": sec_writer.NOT_IN_TABLE, "u": filing["url"]})
@@ -528,7 +600,7 @@ def write_table_statements(limit: int | None = None) -> dict:
 def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = None,
                          write: bool = False, source_id: str | None = None,
                          statements_for: str | None = None, exited: list[str] | None = None,
-                         read: dict | None = None) -> dict:
+                         read: dict | None = None, insiders: list[dict] | None = None) -> dict:
     """The issuer's newest ownership table (DEF 14A / 10-K/A within
     `proxy_statement.TABLE_MAX_AGE_DAYS`) read and applied: {"filing", "rows",
     "closed", "written", "statements"}; no table filing → {"filing": None,
@@ -558,12 +630,17 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     read and wrote those statements before the identity steps (findings item
     249) — {"table", "exited"}. Where it is of this very table the statements
     are not read a second time; the parent rule and everything after it run
-    as they did."""
+    as they did.
+
+    ``insiders``: the people the issuer's own scrape has just read, whose seats
+    it writes after the table (`close_absent_from_table`, findings item 386)."""
     from app.scraper import sec_client, second_reader
     from app.scraper.proxy_statement import latest_table, read_holder_rows, read_holder_table
     subs = submissions if submissions is not None else sec_client._submissions(cik)
     found = latest_table(subs)
     if not found:
+        if subs and write:
+            note_votes_by_class(owned_id, False)      # what it said is over; a lost record says nothing
         return {"filing": None, "rows": 0, "closed": 0, "written": None, "statements": None, "older": None,
                 "by_parent": 0}
     filing, html = found
@@ -595,15 +672,20 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
         written = write_table_holders(owned_id, filing, table, source_id, subs,
                                       exited=list(dict.fromkeys(left)),
                                       unasked=bool((older or {}).get("lost")), holders=holders)
+        if written["taken_over"]:
+            # … and the older statement whose filer's name the row bears ends
+            # with it (findings item 469)
+            sec_writer.close_reported_by_parent(owned_id=owned_id)
         if not written["fund"]:
             # … and what the table's footnotes say about its rows, where a model was asked
             written["counted_in"] = mark_counted_in(owned_id, filing, holders)
             # … and the voting power it states for the holders a statement of
             # their own covers (findings item 176)
             written["voting"] = write_table_voting_power(owned_id, filing, table, holders, source_id)
+            note_votes_by_class(owned_id, votes_by_class(table))
     return {"filing": filing, "rows": len(rows), "written": written, "statements": since, "older": older,
             "by_parent": by_parent,
-            "closed": close_absent_from_table(owned_id, filing, rows + second_reader.named(second))}
+            "closed": close_absent_from_table(owned_id, filing, rows + second_reader.named(second), insiders)}
 
 
 def _keep_footnotes(filing: dict, html: str) -> None:
@@ -704,6 +786,16 @@ def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: 
 #: how much of a class a party's row must state, against what the group's own
 #: statement reports of its class, to speak for the group and not for itself
 SPEAKS_FOR_THE_GROUP = 0.9
+
+
+def note_votes_by_class(owned_id: str, by_class: bool) -> None:
+    """Whether the issuer's newest table says that a percentage of a class is
+    not a share of the votes (`proxy_statement.votes_by_class`), on its node:
+    `votes_by_class`, unset where it does not. The reading of the votes asks
+    for it (`app.stake_views.is_multi_class`)."""
+    from app.db.arcadedb import run_sql
+    run_sql("UPDATE Entity SET votes_by_class = :said WHERE id = :id AND votes_by_class IS "
+            + ("NULL" if by_class else "NOT NULL"), {"said": by_class or None, "id": owned_id})
 
 
 def _group_votes(owned_id: str, table: dict, source_id: str) -> dict[str, dict]:
@@ -810,8 +902,17 @@ def is_registered_fund(submissions: dict | None) -> bool:
     return any(f in FUND_FORMS for f in forms)
 
 
-def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: str) -> tuple[str, str] | None:
-    """The node a table's holder name stands for — strictly, since a proxy
+class _TableHolder(NamedTuple):
+    """Whom a table's row names (`_table_holder_node`): a node of the graph, or,
+    with no ``id``, the EDGAR registrant ``cik`` the graph does not hold yet."""
+    id: str | None
+    label: str
+    name: str = ""
+    cik: str = ""
+
+
+def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: str) -> _TableHolder | None:
+    """Whom a table's holder name stands for — strictly, since a proxy
     names holders loosely ("MUFG" is not "Morgan Stanley MUFG Securities Co.,
     Ltd.", which a fuzzy resolver picked): one Entity of exactly that name or
     name key, else (a name with no legal form) one Person of exactly that
@@ -820,8 +921,11 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: s
     bearer of the name anywhere, findings item 276: in the UK register that is
     a stranger), or who files beside the issuer on another company
     (`same_person.named_beside`, item 367) — else an EDGAR registrant of
-    exactly that name, written by its CIK. None when none, or more than one, is
-    found.
+    exactly that name: the node of its CIK, or, when the graph has none, the
+    registrant itself, to be written with its holding. Written here, before
+    anybody had asked whether the row is drawn at all, it stayed behind when
+    the row was not: 21 companies on dev that nobody is tied to (findings item
+    369). None when none, or more than one, is found.
 
     The one Entity found may be a node somebody wrote by its name alone — a
     13D group's member whose cover gives no CIK, an Exhibit 21 row. It is then
@@ -838,6 +942,7 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: s
     taken for the company's own and passed over (findings item 384). A name
     with no legal form is never the issuer's."""
     from app.db.arcadedb import run_query
+    from app.entity_resolution import resolve_entity_id
     from app.node_ids import is_uuid
     from app.scraper import sec_lookup
     from app.scraper.graph_writer import _upsert_entity_by_name
@@ -856,8 +961,8 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: s
             # a registrant is told by
             known = sec_lookup._exact_name_registrant(node["name"])
             if known:
-                return _upsert_entity_by_name(node["name"], cik=known["cik"], source_id=source_id), "Entity"
-        return node["id"], "Entity"
+                return _TableHolder(_upsert_entity_by_name(node["name"], cik=known["cik"], source_id=source_id), "Entity")
+        return _TableHolder(node["id"], "Entity")
     if found:
         return None
     if not has_entity_suffix(name):
@@ -866,12 +971,13 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: s
         with db.get_session() as session:
             people = (same_person.named_at(session, name, owned_id)
                       or same_person.named_beside(session, name, owned_id))
-        return (people[0]["id"], "Person") if len(people) == 1 else None
+        return _TableHolder(people[0]["id"], "Person") if len(people) == 1 else None
     # the bulk name list when there is one, else the live index (item 135)
     match = sec_lookup._exact_name_registrant(name)
     if not match:
         return None
-    return _upsert_entity_by_name(name, cik=match["cik"], source_id=source_id), "Entity"
+    with db.get_session() as session:
+        return _TableHolder(resolve_entity_id(session, sec_cik=match["cik"]), "Entity", name, match["cik"])
 
 
 def _same_holder(a: str | None, b: str | None) -> bool:
@@ -957,16 +1063,42 @@ def _statements_held(owned_id: str, day: str) -> list[dict]:
         and (not e.get("until") or str(e["until"])[:10] >= day)]
 
 
-def _parties_held(statements: list[dict]) -> list[dict]:
-    """The parties in force of the 13D filing groups among ``statements``
-    (`_statements_held`): [{names, cik, day}], "day" the group's statement's
-    (findings item 395).
+def _passed_on(statements: list[dict], table_day: str) -> dict[str, dict]:
+    """The holders among ``statements`` whose name is their parent's by the day
+    of the table (`sec_writer.names_passed_on`): {holder: the parent}."""
+    filed: dict[str, str] = {}
+    for e in statements:
+        filed[e["owner"]] = max(filed.get(e["owner"], ""), str(e.get("source_date") or "")[:10])
+    return sec_writer.names_passed_on(filed, table_day)
+
+
+def _heir_named(row_names: list[str], heirs: dict[str, dict]) -> tuple[str | None, set[str]]:
+    """(The parent a table's row names by the name a holder passed on to it,
+    the holders that did) — strictly, by the whole name (`_same_holder`);
+    (None, nobody) for every other row. ``heirs``: `_passed_on`."""
+    for parent in heirs.values():
+        if any(_same_holder(parent["name"], n) for n in row_names):
+            return parent["id"], {h for h, p in heirs.items() if p["id"] == parent["id"]}
+    return None, set()
+
+
+def _parties_held(statements: list[dict], day: str) -> list[dict]:
+    """The parties of the 13D filing groups among ``statements``
+    (`_statements_held`), those in force and those that left on ``day`` or
+    later: [{names, cik, day}], "day" the one up to which the group speaks for
+    them, its statement's or that of their leaving (findings item 395).
 
     A joint schedule is each party's own word, and the graph holds it on a node
     of the group's: "Voting group · 12 parties" bears nobody's name and no CIK.
     Asked by those two alone, the table pass took Nelson Peltz's row in Wendy's
     table for uncovered and fetched the 13D/A he had filed in 2011: 26.02 %
-    beside the group's of 2026, which names him."""
+    beside the group's of 2026, which names him.
+
+    ``day`` is the table's, as it is for a statement that ended since: Mid
+    Penn's table of March 2026 names General American Capital, LLC, a party
+    until the group's amendment of May. Asked for the parties of today, the
+    pass wrote its 9.6 % beside the group's 10.1 % of the same shares
+    (findings item 383)."""
     from app.db.arcadedb import run_sql
     days: dict[str, str] = {}
     for e in statements:
@@ -975,10 +1107,11 @@ def _parties_held(statements: list[dict]) -> list[dict]:
     if not days:
         return []
     return [{"names": [n for n in dict.fromkeys([r.get("n"), *(r.get("al") or [])]) if n],
-             "cik": r.get("cik"), "day": days[r["g"]]}
-            for r in run_sql("SELECT @in.id AS g, @out.sec_cik AS cik, COALESCE(@out.name, @out.full_name) AS n, "
-                             f"@out.aliases AS al FROM {edges_sql('MEMBER_OF', 'in', 'VotingGroup', 'id IN :ids')} "
-                             "WHERE until IS NULL", {"ids": sorted(days)}) or []]
+             "cik": r.get("cik"), "day": str(r.get("until") or days[r["g"]])[:10]}
+            for r in run_sql("SELECT @in.id AS g, @out.sec_cik AS cik, COALESCE(@out.name, @out.full_name) AS n, until, "
+                             f"@out.aliases AS al FROM {edges_sql('MEMBER_OF', 'in', 'VotingGroup', 'id IN :ids')}",
+                             {"ids": sorted(days)}) or []
+            if not r.get("until") or str(r["until"])[:10] >= day]
 
 
 #: statements ABOUT one issuer the index is read for, at most (100 hits a page)
@@ -1152,7 +1285,8 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     day = min(table_day, table.get("as_of") or table_day)
     held = _statements_held(owned_id, day)
     aliases = [a for e in {e["owner"]: e for e in held}.values() for a in _holder_aliases(e["owner"], e.get("olabel"))]
-    parties = _parties_held(held)
+    heirs = {sec_client._cik10(h["cik"]) for h in _passed_on(held, table_day).values() if h["cik"]}
+    parties = _parties_held(held, day)
     aliases += [n for p in parties for n in p["names"]]
     # the rows the table writer will find uncovered (`covers_row`, item 214) —
     # the same rule, or a row it writes "in no 13D/G" was never looked up here
@@ -1170,6 +1304,10 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
             spoken_for[cik10] = max(spoken_for.get(cik10, ""), p["day"])
     filers = [f for f in filers if f["file_date"] > spoken_for.get(f["cik"], "")]
     entries, by_cover = _older_entries(filers, known, [n for r in open_rows for n in r["names"]], table_day)
+    # … and the newest of a parent that bears the name a held statement was
+    # filed under, however old: that statement does not answer for its row
+    # (`_passed_on`, findings item 469)
+    entries += [f for f in filers if f["cik"] in heirs - known and f["file_date"] <= table_day and f not in entries]
     if not entries:
         return out
     exits: list[tuple[str, str]] = []
@@ -1272,6 +1410,14 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     count the table wins — beneficial, not of record (user, 2026-11-10); the
     Form 4 reader then yields to it (`stated_by_13dg`).
 
+    A statement does not cover the row of the parent its filer's name passed
+    on to (`_passed_on`, findings item 469): "BlackRock, Inc." in a proxy of
+    2026 is the BlackRock of today, and the old one's 13G of January 2024, filed
+    under that name, stood for it at 91 companies with the figure of then —
+    14.6 % of Bancorp where the table says 18.7. The row is written for the
+    parent, whose node the link names, and the old statement ends with it
+    (`sec_writer.close_reported_by_parent`); counted ``taken_over``.
+
     A holder that left is not written either (``exited``, findings items 116
     and 159): the reporting persons of the statements that report no position
     — filed since the table, as the whole-graph pass reads them for a company
@@ -1297,12 +1443,14 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     whole name — `_same_holder`, not the generous `named_in_table`: this map
     decides whose stake a sum leaves out, `mark_counted_in`).
 
-    Returns {"written", "covered", "unresolved", "lost", "shared", "exited", "fund"}."""
+    Returns {"written", "taken_over", "covered", "unresolved", "lost", "shared", "exited", "fund"}."""
     from app.scraper import sec_client
     from app.scraper.edge_schema import READ_TABLE
+    from app.scraper.graph_writer import _upsert_entity_by_name
     from app.scraper.mapper import derive_ownership_type
     from app.scraper.proxy_statement import _shared_blocks
-    out = {"written": 0, "covered": 0, "unresolved": 0, "lost": 0, "shared": 0, "exited": 0, "fund": False}
+    out = {"written": 0, "taken_over": 0, "covered": 0, "unresolved": 0, "lost": 0, "shared": 0, "exited": 0,
+           "fund": False}
     holders = {} if holders is None else holders
     if is_registered_fund(submissions):
         out["fund"] = True
@@ -1317,15 +1465,28 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     # closed 2026-03-31, after the table's 2026-03-26 filing. One that ended
     # before it says nothing about the table's holders.
     table_day = str(filing["date"])[:10]
-    statements = _statements_held(owned_id, min(table_day, as_of or table_day))
+    day = min(table_day, as_of or table_day)
+    statements = _statements_held(owned_id, day)
     stated_owners = {e["owner"] for e in statements}
     names_of = {e["owner"]: _holder_aliases(e["owner"], e.get("olabel"))
                 for e in {e["owner"]: e for e in statements}.values()}
-    party_names = [n for p in _parties_held(statements) for n in p["names"]]
-    aliases = [a for names in names_of.values() for a in names] + party_names
+    party_names = [n for p in _parties_held(statements, day) for n in p["names"]]
     people = {e["owner"] for e in statements if e.get("olabel") == "Person"}
-    persons: list[str] | None = None              # read once, only when needed
+    heirs = _passed_on(statements, table_day)
+    persons: dict[str, list[str]] | None = None   # by holder; read once, only when needed
+
+    def speaks_for(owner_id: str, row: str) -> bool:
+        """The row is the issuer's own, or its holder's statement stands for it."""
+        if owner_id != owned_id and owner_id in stated_owners:
+            out["covered"] += 1
+            holders[row] = owner_id
+        return owner_id == owned_id or owner_id in stated_owners
+
     for r in rows:
+        # the row of a parent, and the holders whose old statement bears its
+        # name: they do not speak for it
+        heir, left = _heir_named(r["names"], heirs)
+        speak = {o: names for o, names in names_of.items() if o not in left}
         if r["name"] in shared:
             out["shared"] += 1
             # not written — but a row whose holder has a statement of its own is
@@ -1333,15 +1494,15 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             # it reaches the holding (findings item 199: Thomas Bradbury's 88 %
             # of Smith Douglas Homes beside Founder Fund's row, David Duffield's
             # 69 % of Workday beside Aneel Bhusri's)
-            _pin_to_statement(r, names_of, holders, people, party_names)
+            _pin_to_statement(r, speak, holders, people, party_names)
             continue
-        if covers_row(aliases, r["names"]):
+        if covers_row([a for names in speak.values() for a in names] + party_names, r["names"]):
             out["covered"] += 1
-            _pin_to_statement(r, names_of, holders, people, party_names)
+            _pin_to_statement(r, speak, holders, people, party_names)
             continue
         with sec_client.collect_lost_requests() as lost:
-            node = next((n for n in (_table_holder_node(x, source_id, r.get("group"), owned_id)
-                                     for x in r["names"]) if n), None)
+            node = _TableHolder(heir, "Entity") if heir else next(
+                (n for n in (_table_holder_node(x, source_id, r.get("group"), owned_id) for x in r["names"]) if n), None)
         if node is None and lost:
             # Wu-Wallace Family Trust on Figma, SailingStone on Compass Minerals
             # (rebuild 2026-11-24): the name search timed out, the holder was
@@ -1356,18 +1517,16 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             log.info("SEC: %r (%s %% of %s) in %s's table — no node of exactly that name, not written",
                      r["name"], r["stake_pct"], owned_id, filing["form"])
             continue
-        owner_id, owner_label = node
-        if owner_id == owned_id:
-            continue
-        if owner_id in stated_owners:
-            out["covered"] += 1
-            holders[r["name"]] = owner_id
+        if node.id and speaks_for(node.id, r["name"]):
             continue
         if persons is None:
             # the open statements' cover pages only: one request each, and a
             # closed statement's holder is matched by its node and names above
-            persons = [p for e in statements if not e.get("until") for p in statement_persons(e.get("source_url"))]
-        if covers_row(persons, r["names"]):
+            persons = {}
+            for e in statements:
+                if not e.get("until"):
+                    persons.setdefault(e["owner"], []).extend(statement_persons(e.get("source_url")))
+        if covers_row([p for o, named in persons.items() if o not in left for p in named], r["names"]):
             out["covered"] += 1
             continue
         if any(_same_holder(x, n) for x in exited or [] for n in r["names"]):
@@ -1383,8 +1542,13 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             log.warning("SEC: %r (%s %% of %s) in %s's table — not written, the index of the issuer's "
                         "13D/G filers was lost to the network", r["name"], r["stake_pct"], owned_id, filing["form"])
             continue
+        # a registrant the graph does not hold: a company of its own from here on,
+        # or a node that bears its name otherwise
+        owner_id = node.id or _upsert_entity_by_name(node.name, cik=node.cik, source_id=source_id)
+        if not node.id and speaks_for(owner_id, r["name"]):
+            continue
         sec_writer._upsert_owns_sec(
-            owner_id, owned_id, source_id, owner_label=owner_label,
+            owner_id, owned_id, source_id, owner_label=node.label,
             ownership_type=derive_ownership_type(r["stake_pct"]),
             file_date=str(filing["date"])[:10], stake_percent=r["stake_pct"],
             voting_power_pct=r.get("voting_power_pct"), share_class=r.get("share_class"),
@@ -1392,6 +1556,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             read_by_model=r.get("read_by_model"), filing_dates_the_stake=False, event_date=as_of,
             since_date=as_of, since_basis="first_reported" if as_of else None)
         out["written"] += 1
+        out["taken_over"] += bool(heir)
         holders[r["name"]] = owner_id
         log.info("SEC: %r holds %s %% of %s (%s, its %s of %s)", r["name"], r["stake_pct"], owned_id,
                  r.get("share_class") or "the class", filing["form"], filing["date"])

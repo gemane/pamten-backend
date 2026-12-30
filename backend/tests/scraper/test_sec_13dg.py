@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from tests.scraper.filer_records import company, person
 from tests.scraper.sec_statement_fakes import _fixture, _serve
 
 
@@ -1107,6 +1108,26 @@ class TestAPersonIsNamedAsTheNameIsSpoken:
         assert holding["investor_name"] == "Carl C. Icahn"
         assert holding["investor_name_basis"] == "document"              # for the person's writer (item 238)
 
+    @pytest.mark.parametrize("name, cover, stated, record, shown", [
+        # findings item 381: Dave Inc.'s founder types "OO" on a Schedule 13D, and stood as a company, surname first
+        ("Chitrakar Paras", "Paras Chitrakar", False, person("Chitrakar Paras"), ("Paras Chitrakar", "document", True)),
+        ("Chitrakar Paras", "Paras Chitrakar", False, company("Chitrakar Paras"), ("Chitrakar Paras", None, False)),
+        # somebody called Bank, who says they are a human being
+        ("BANK JANE M", "Jane M. Bank", True, person("BANK JANE M"), ("Jane M. Bank", "document", True)),
+        ("BANK JANE M", "Jane M. Bank", True, company("BANK JANE M"), ("Bank Jane M", None, True)),
+        # nobody asks about a name that is no person's
+        ("EXAMPLE CAPITAL LLC", "Example Capital LLC", False, None, ("Example Capital LLC", None, False)),
+        ("EXAMPLE CAPITAL LLC", "Example Capital LLC", None, None, ("Example Capital LLC", None, None)),
+        ("DOE JANE M", "Jane M. Doe", True, None, ("Jane M. Doe", "document", True)),
+    ])
+    def test_who_a_record_shows_to_be_a_person_is_named_as_one(self, monkeypatch, name, cover, stated, record, shown):
+        from app.scraper import sec_13dg, sec_client
+        monkeypatch.setattr(sec_client, "_submissions", lambda cik: record or pytest.fail("the record was asked for"))
+        st = sec_13dg._Statement(is_individual=stated, names=[cover])
+        holding = sec_13dg._holding({"investor_name": name, "investor_cik": "0001903923", "xml": None,
+                                     "form_type": "SC 13D", "file_date": "2022-01-26"}, st, None, None, None)
+        assert (holding["investor_name"], holding["investor_name_basis"], holding["is_individual"]) == shown
+
 
 class TestATaggedRecordIsNotTurned:
     """findings item 189: 'SANDS RICHARD ET AL' is the number Richard Sands
@@ -1282,6 +1303,30 @@ class TestACoFilerIsNamedAsTheNameIsSpoken:
         monkeypatch.setattr(sec_names, "lists_exactly", lambda n: listed)
         monkeypatch.setattr(sec_filer, "fetch_filer_name", lambda c: record)
         assert sec_13dg._member_name_and_basis({"name": name, "cik": cik, "type_code": code}) == graded
+
+    @pytest.mark.parametrize("name, record, shown", [
+        # findings item 381: an entity's code on a human being's block
+        ("JOHN FICHTHORN", person("FICHTHORN JOHN"), ("John Fichthorn", "typed", "IN")),
+        ("JOHN FICHTHORN", company("FICHTHORN JOHN"), ("JOHN FICHTHORN", None, "IA")),
+        ("LINK CO", company("LINK CO"), ("LINK CO", None, "IA")),
+    ])
+    def test_a_block_with_an_entitys_code_is_a_persons_by_its_record(self, monkeypatch, name, record, shown):
+        from app.scraper import sec_13dg, sec_client, sec_names
+        monkeypatch.setattr(sec_names, "lists_exactly", lambda n: False)
+        monkeypatch.setattr(sec_client, "_submissions", lambda cik: record)
+        block = {"name": name, "cik": "0001411509", "type_code": "IA", "aggregate": 5, "percent": 1.0}
+        member = sec_13dg._group_member(block)
+        assert (member["name"], member["name_basis"], member["type_code"]) == shown
+        # beside a joint 13G's filer: the name as shown, the code as stated
+        schedule = {"schedule": "13G", "persons": [{"name": "Example LP", "aggregate": 9}, block]}
+        [row] = sec_13dg.co_filers_of_schedule(schedule, schedule["persons"][0])
+        assert (row["name"], row["type"]) == (shown[0], "IA")
+
+    @pytest.mark.parametrize("cik", [None, "", "N/A", "00001411509123"])
+    def test_a_block_without_a_number_asks_for_no_record(self, monkeypatch, cik):
+        from app.scraper import sec_13dg, sec_client
+        monkeypatch.setattr(sec_client, "_submissions", lambda c: pytest.fail(f"the record of {c!r} was asked for"))
+        assert sec_13dg._type_code({"name": "JOHN FICHTHORN", "cik": cik, "type_code": "IA"}) == "IA"
 
     def test_a_turned_block_without_a_cik_is_the_records_too(self, monkeypatch):
         from app.scraper import sec_13dg, sec_names
@@ -1825,17 +1870,29 @@ class TestTheExplanationAsReadAndChecked:
     BOILERPLATE = "presuming that all warrants, if any, held by the reporting person were exercised, of which it holds none"
 
     def test_words_that_were_not_about_the_count_lift_the_guard(self, monkeypatch):
+        total = "based on 46,982,093 shares outstanding"
         no = self._answer(counts_unissued="no", held=None, unissued=None, quote_held=None, quote_unissued=None,
-                          quote_reason=self.BOILERPLATE)
-        st, _ = self._read(monkeypatch, no, text=self.BOILERPLATE)
+                          quote_reason=self.BOILERPLATE, stated_total=46_982_093, quote_total=total)
+        st, _ = self._read(monkeypatch, no, text=f"{self.BOILERPLATE}; {total}")
         assert (st.unissued, st.unissued_count) == (False, None)
+
+    def test_without_a_total_that_proves_it_they_do_not(self, monkeypatch):
+        """Findings item 260: Millennium's clause stands on every statement of its own."""
+        no = self._answer(counts_unissued="no", held=None, unissued=None, quote_held=None, quote_unissued=None,
+                          quote_reason=self.BOILERPLATE, stated_total=None, quote_total=None)
+        st, _ = self._read(monkeypatch, no, text=self.BOILERPLATE)
+        assert (st.unissued, st.unissued_count, st.held_count) == (True, None, None)
 
     def test_a_percent_that_is_on_the_filers_own_basis_stays_held_back_whatever_is_said(self, monkeypatch):
         # item 169's arithmetic guard is not the words' to lift
+        total = "which makes 46,982,093 shares"
         text = ("dividing 18,745,855 by 45,088,610 shares outstanding as increased by the shares issuable upon conversion "
-                "of the Notes held, if any")
-        no = self._answer(counts_unissued="no", held=None, unissued=None, quote_held=None, quote_unissued=None, quote_reason=text)
-        st, _ = self._read(monkeypatch, no, text=text)
+                f"of the Notes held, if any, {total}")
+        no = self._answer(counts_unissued="no", held=None, unissued=None, quote_held=None, quote_unissued=None, quote_reason=text,
+                          stated_total=46_982_093, quote_total=total)
+        st, store = self._read(monkeypatch, no, text=text)
+        from app.scraper import statement_explanations as se
+        assert se.check(no, json.loads(next(iter(store.values()))))["kind"] == "plain"      # the check lets it stand
         assert st.own_conversion is True and st.unissued is True
 
     def test_a_plain_statement_keeps_no_case(self, monkeypatch):
@@ -2520,6 +2577,7 @@ class TestTheStatementsAnAmendmentContinuesReachTheResult:
     def test_from_a_structured_schedule(self):
         res = self._structured("SCHEDULE 13D/A")
         assert res and all(r["continues"] == ["2022-06-17", "2024-02-23"] for r in res)
+        assert {r["amendment_no"] for r in res} == {8}          # the field's (item 383), not the one the note speaks of
 
     def test_an_original_schedule_continues_nothing(self):
         res = self._structured("SCHEDULE 13D")
@@ -2544,8 +2602,8 @@ class TestTheStatementsAnAmendmentContinuesReachTheResult:
 
     def test_from_an_old_cover(self):
         [filing] = self._cover("SC 13D/A")
-        assert (filing["stake_percent"], filing["continues"]) == (9.9, ["2022-06-17", "2024-02-23"])
+        assert (filing["stake_percent"], filing["continues"], filing["amendment_no"]) == (9.9, ["2022-06-17", "2024-02-23"], 9)
 
     def test_an_old_original_continues_nothing(self):
         [filing] = self._cover("SC 13D")
-        assert filing["continues"] == []
+        assert (filing["continues"], filing["amendment_no"]) == ([], None)

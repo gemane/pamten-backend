@@ -102,3 +102,71 @@ def test_wikidata_cites_its_own_item_for_an_end_it_states(it_db):
                  source_url="https://www.wikidata.org/wiki/Q312")
     seat = _seats(it_db, "sj")["CEO"]
     assert (seat["until"], seat["until_source_url"]) == ("2011-08-24", "https://www.wikidata.org/wiki/Q312")
+
+
+# ── a date of death that comes with a merge (findings item 449) ──────────────
+
+
+def _an_open_seat_and_a_date_of_death(it_db):
+    """The SEC's entry holds the seats, Wikidata's the date of death."""
+    it_db.run_command("CREATE (:Entity {id:'co', name:'Example Corp', name_normalized:'example'})")
+    it_db.run_command("CREATE (:Person {id:'sec:0000000001', full_name:'Jane Example', sec_cik:'0000000001', source_id:'sec-edgar'})")
+    it_db.run_command("CREATE (:Person {id:'wd:Q30', full_name:'Jane Example', wikidata_id:'Q30', death_date:'2024-11-19', "
+                      "source_id:'wikidata'})")
+    for role, since in (("CTO", "2020-03-01"), ("Co-Founder", None), ("Director", "2025-02-01")):   # the last is dated after the death
+        it_db.run_command("MATCH (p:Person {id:'sec:0000000001'}), (e:Entity {id:'co'}) "
+                          "CREATE (p)-[:HAS_ROLE {role:$role, since:$since, source_id:'sec-edgar'}]->(e)", {"role": role, "since": since})
+
+
+@pytest.mark.parametrize("keep, dup", [("wd:Q30", "sec:0000000001"), ("sec:0000000001", "wd:Q30")])
+def test_a_merge_that_brings_the_date_of_death_ends_the_open_seats(it_db, keep, dup):
+    from app.person_merge import merge_person_records
+
+    _an_open_seat_and_a_date_of_death(it_db)
+    kept = merge_person_records(keep, dup)
+    seats = _seats(it_db, kept)
+    assert {role: s["until"] for role, s in seats.items()} == {"CTO": "2024-11-19", "Co-Founder": None, "Director": None}
+    assert (seats["CTO"]["until_reason"], seats["CTO"]["until_source_url"]) == ("death", "https://www.wikidata.org/wiki/Q30")
+
+
+def test_a_merge_of_two_living_people_ends_no_seat(it_db):
+    from app.person_merge import merge_person_records
+
+    _an_open_seat_and_a_date_of_death(it_db)
+    it_db.run_sql("UPDATE Person REMOVE death_date WHERE id = 'wd:Q30'")
+    kept = merge_person_records("wd:Q30", "sec:0000000001")
+    assert [s["until"] for s in _seats(it_db, kept).values()] == [None] * 3
+
+
+def test_a_date_of_death_a_contributor_writes_ends_the_open_seats(it_db):
+    from app.models.person import PersonCreate
+    from app.routers.persons import update_person
+
+    _an_open_seat_and_a_date_of_death(it_db)
+    who = "sec:0000000001"
+    update_person(who, PersonCreate(first_name="Jane", last_name="Example"), _={"role": "contributor"})
+    assert _seats(it_db, who)["CTO"]["until"] is None
+    update_person(who, PersonCreate(first_name="Jane", last_name="Example", death_date="2024-11-19"), _={"role": "contributor"})
+    assert (_seats(it_db, who)["CTO"]["until"], _seats(it_db, who)["CTO"]["until_reason"]) == ("2024-11-19", "death")
+
+
+def test_the_seats_follow_a_date_of_death_that_was_wrong(it_db):
+    """Corrected by hand, and cleared: a false report of somebody who lives."""
+    from app.models.person import PersonCreate
+    from app.routers.persons import update_person
+
+    _an_open_seat_and_a_date_of_death(it_db)
+    who = "sec:0000000001"
+    it_db.run_command("MATCH (p:Person {id:$who}), (e:Entity {id:'co'}) CREATE (p)-[:HAS_ROLE {role:'CFO', since:'2015-01-01', "
+                      "until:'2019-12-31', source_id:'sec-edgar'}]->(e)", {"who": who})       # an end the source stated
+    before = _seats(it_db, who)
+
+    def edited(**date):
+        update_person(who, PersonCreate(first_name="Jane", last_name="Example", **date), _={"role": "contributor"})
+        return {role: s["until"] for role, s in _seats(it_db, who).items()}
+    stated = {"CFO": "2019-12-31", "Co-Founder": None}
+    assert edited(death_date="2024-11-19") == {**stated, "CTO": "2024-11-19", "Director": None}
+    assert edited(death_date="2025-11-19") == {**stated, "CTO": "2025-11-19", "Director": "2025-11-19"}
+    assert edited(death_date="2024-11-19") == {**stated, "CTO": "2024-11-19", "Director": None}
+    edited()
+    assert _seats(it_db, who) == before

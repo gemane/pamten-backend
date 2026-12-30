@@ -248,7 +248,9 @@ converts into.
   Preferred, holds 35.7 %. The 90, stored without a class, summed with Vanguard's 7.8 to
   102.3 %.
 - A row that states a preferred only keeps it (Security Benefit Life, 100 % of Franklin
-  BSP's Series H).
+  BSP's Series H), and its class says what it is: "Series H Preferred Stock". Cut to
+  "Series H" it read as a class of the company's shares, and the 100 % stood among the
+  votes (findings item 398).
 
 #### A total over every class is a security of its own
 
@@ -522,6 +524,9 @@ the reader. Of 14,733 name cells in 915 proxies, 281 gave other names after the 
   that votes. A holder with a 13D/G of its own gets it beside the statement's stake, a 13D
   filing group from the row of the party that speaks for it (`13dg.md`, *What a group
   votes*).
+- What the table says of all its holders goes on the company: `votes_by_class`, where a
+  percentage of a class is no share of the votes (`13dg.md`, *When a percentage is no share
+  of the votes*).
 - The table's **day** (next section) is the start, as a lower bound (`since_basis`
   first_reported) and `event_date`.
 - The edge carries `filing_type` "DEF 14A" or "10-K/A", `read_from` table, the filing as
@@ -574,7 +579,10 @@ and in the last the model is wrong.
 The holder must be named strictly, since proxies name loosely ("MUFG", "Vanguard",
 "GAMCO Investors, Inc. One Corporate Center Rye, NY"). The address, footnote marks and
 "Entities affiliated with" are cut, "A/B" is two names ("Warren E. Buffett/Berkshire
-Hathaway Inc."), and then the row is written on the first match below.
+Hathaway Inc."), and so is one that starts over behind its legal form ("State Street
+Corporation State Street Global Advisors Trust Company", 8.3 % of Southwest Airlines and
+nobody's name as a whole: `_names_in_a_row`, findings item 466). Then the row is written on
+the first match below.
 
 An address is cut from its first digit, and (`_without_address`, findings item 338) where it
 begins with none:
@@ -583,8 +591,8 @@ begins with none:
   Management, LLC One MetLife Way Whippany, NJ 07981", "KLR, LLC Two Alhambra Plaza Suite";
 - a building's name behind the LAST legal form of the text: "State Street Corporation State
   Street Financial Center" (six issuers), "Dimensional Fund Advisors LP Palisades West, Building
-  One". A text that goes on with a second holder stays whole ("State Street Corporation State
-  Street Global Advisors Trust Company"), and so does "Trust Company of the West".
+  One". A text that goes on with a second holder is not cut for a building ("State Street
+  Corporation State Street Global Advisors Trust Company"), and "Trust Company of the West" is one name.
 
 The words in front of a group's name are cut in every wording 944 proxies use (findings item
 347): "Entities associated with RTW Investments, LP" as well as "… affiliated with", "Entities
@@ -609,8 +617,15 @@ The row is written on:
    nobody of the kind, who files beside the issuer on another company: Eric Lefkofsky, 100 %
    of Tempus AI's Class B and 57.9 % of its votes, is a party of the issuer's own 13D on
    Personalis and stood in the graph for nothing else (findings item 367) — else
-3. an EDGAR registrant of exactly that name (`_browse_index` + `_exact_registrant`),
-   written by its CIK.
+3. an EDGAR registrant of exactly that name (`_browse_index` + `_exact_registrant`):
+   the node of its CIK, or a new one.
+
+A new company is written **with its holding, not before** (findings item 369). A row may
+still be left out once its holder is known: a statement names the holder on its cover, the
+holder has reported since that it holds nothing, or EDGAR's index did not answer. Until
+2026-12-30 the company was written first and stayed: "MA 1994 B Shares, L.P.", a row of
+Carnival plc's table that a 13D of its family names, and twenty more stood in the search of
+dev with nothing to them.
 
 A node of step 1 that somebody wrote by its name alone (a nameless id, no CIK, no LEI — a
 13D group's member whose cover gives no CIK, an Exhibit 21 row) and whose name has a legal
@@ -667,7 +682,8 @@ Their holders' names, aliases and controlling parents, and the open statements'
 reporting persons (`covers_row`, findings item 214).
 
 The names agree in the word that says who the holder is — a company's leading word, a
-person's surname.
+person's surname. A name without such a word ("Capital International Investors") agrees as a
+whole or not at all (`_same_holder`, findings item 467).
 
 - Not the one shared word that keeps a statement open, `named_in_table`: by it 26 rows
   on dev were left out for a word like "acquisition", "asset" or "insurance" — "ML
@@ -678,6 +694,11 @@ person's surname.
 
 The pass that looks a row up in EDGAR's index first (`write_older_statements`) judges by
 the same rule.
+
+One statement covers less than its names say: the one its filer made under the name its
+parent bears today. "BlackRock, Inc." in a proxy of 2026 is the new BlackRock, not the
+company that signed so in January 2024 ([the parent's word](13dg.md#where-the-parent-never-filed-the-issuers-table-is-its-word),
+findings item 469). Such a row is counted `taken_over`.
 
 #### A holder that left after the table
 
@@ -873,8 +894,12 @@ own was fetched for it and written as current, beside the newer one of its group
 | Cantor Fitzgerald, L.P., Satellogic | 17.7 %, 2024-11-27 | 4.7 %, its last report, 2026-05-19 |
 | Biglari Capital Corp., Biglari Holdings | 73.2 %, 2024-11-15 | 61.9 %, 2026-12-15 |
 
-- The parties in force (`MEMBER_OF` without `until`) count as holders with their names, so
-  their rows are covered, and as filers with their CIKs.
+- The parties of the table's day count as holders with their names, so their rows are
+  covered, and as filers with their CIKs: those in force (`MEMBER_OF` without `until`) and
+  those that left on that day or later. Mid Penn Bancorp's table of March 2026 names General
+  American Capital, LLC, a party until the group's amendment of May. Asked for the parties
+  of today, the pass wrote its 9.6 % beside the group's 10.1 % of the same shares (findings
+  item 383).
 - A statement of a party's own that is NEWER than the group's is read: at StepStone, Thomas
   Keck's of December 2026 beside his group's of September 2025.
 - A row that bears exactly a party's name is that party's (`_pin_to_statement`): the votes
@@ -1414,7 +1439,10 @@ A class the model does not name is no contradiction, since it says "nothing name
 
 Only `manage.py second-reader` asks (`second_reader_ask.py`), never a scrape and never a
 rebuild. It goes over the companies the table pass reads and asks about each newest table
-this model has not answered yet.
+this model has not answered yet. How the answers are kept and the batches sent stands in two
+modules that know nothing of tables: `model_answers.py` (`Shelf`) and `model_run.py` (`Run`).
+The reader of the announcements who leaves uses them too
+([insiders.md](insiders.md#item-502-read-a-second-time-by-a-model-departure_readerpy)).
 
 - **The answers wait in the shared bucket**, `footnotes/tables/{cik}/{accession}.json`: the
   cells as sent and every answer with its model, its prompt version and its tokens. They reach

@@ -33,6 +33,18 @@ a file to point at.
       shown it, a sum over 100 %, was run for ownership only — run a plausibility check on
       every reading a user can switch to.
 
+- [ ] **"One share, one vote" is an assumption: list everybody who could say that it is
+      false, and ask them all.** Where nobody stated a holder's votes the app showed its
+      percentage as votes, unless the cover of the issuer's 10-Q counted two classes. Three
+      others knew better. A 20-F's cover counts classes too (Baidu, and 42 more). The
+      company's own ownership table names holders of a class its cover leaves out (Mobileye)
+      or states votes that are other numbers (Expedia). And the holding itself says that it
+      is one of a preferred, or counts shares nobody has issued yet. The sum over 100 % had
+      shown five companies; the classes of 58 had not been counted. Compare two figures of
+      ONE document only: a stated vote that differs from the holder's own percentage looked
+      like the same sign, and at Lyft, Grove and Victory Capital, which have one class
+      today, it was two days (findings item 398, 2026-12-30).
+
 - [ ] **A statement of what one may be deemed to own repeats shared holdings.** A Form 3/4
       counts every block the reporter may be deemed to beneficially own, and a family's
       trust is in every member's filing: summed per member, America Movil's Slim family held
@@ -180,6 +192,17 @@ a file to point at.
       of both, and compare statements by the day their numbers are AS OF, not the day
       they were filed — a class can grow 14 % between a March and a May statement
       filed a fortnight apart.
+      **A field one reader works out and its sibling leaves empty switches off, without a
+      word, every rule that asks for it.** The reader of structured 13D/Gs works the class
+      total back from count and percent; the reader of the typed covers took it from the
+      words alone, and the restatement passes over a statement without one. 249 current
+      holdings stood at the percent of 2022 to 2024 beside others that were divided by
+      today's class: Joby's founder at 13.56 % for 9.72 (findings item 473, met only
+      because a table said 8.3 % where the page would say 6.82). When a rule begins with
+      "if the record has X", count the records without X by where they come from. And
+      before you fill X everywhere, ask what the old record still says: worked back for
+      all, FMR's last report of 2012 would have become a share of Verisign's class of
+      today. A count is good for today only as long as somebody still has to correct it.
       **A guard that reads words must read every place the words can stand.** The
       guard against counts that hold unissued shares read the cover comment of a
       structured 13D/G. Three 13Gs on Strive left the comment empty and wrote their
@@ -190,7 +213,10 @@ a file to point at.
       statements the comment held 35 back, the whole explanation 92. Before trusting a
       text guard, take the documents it let through and search ALL their text for its
       own words; choose what to read by what the section is about (Item 5(c) lists
-      trades, not holdings), not by where the first examples had it.
+      trades, not holdings), not by where the first examples had it. The typed covers
+      had the same hole, and its opposite: a schedule with one filer was searched whole,
+      so that State Street's on HP "spoke" of rights to acquire, in a sentence the form
+      prints for everybody (item 473).
       **Ask the party that counts the thing, and ask it about the day the data is
       from.** The class total was taken from other holders' statements — each a copy of
       some report of the issuer's, or a number the holder worked out — while the issuer
@@ -437,7 +463,9 @@ a file to point at.
       "no percent" for "may be over 5 %" — 38 groups under 5 % stood as ended (findings
       item 397). The pass that asks an issuer for its classes looked for holdings with
       `shares` the same way, and a group's count is `voting_shares`: Tradeweb's four classes
-      counted as one (findings item 400). When a value moves to a new property, search for
+      counted as one (findings item 400). The stated value beside the derived one was left
+      out for the group too: QXO's read 27.58 % for the 35.9 it filed, without a word, and
+      the page's *As filed* line named our own number at 183 holders (findings item 391). When a value moves to a new property, search for
       every rule that reads the old one.
 
 - [ ] **Ask what a percentage is a percentage OF before adding it to anything.**

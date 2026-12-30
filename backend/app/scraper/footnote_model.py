@@ -1,5 +1,6 @@
 """The one place that calls a language model (app/scraper/proxy_footnotes.py for
 an ownership table's footnotes, second_reader_ask.py for the table itself,
+departure_reader_ask.py for the announcements who leaves which post,
 statement_overlaps.py and statement_explanations.py for holders' own statements).
 
 Anthropic's Messages API through the official SDK, one request per table and

@@ -33,8 +33,10 @@ def take(q, cy) -> dict:
     snap["owns_until_reason"] = by("SELECT until_reason AS r, count(*) AS n FROM OWNS GROUP BY until_reason", "r")
     snap["owns_read_from"] = by("SELECT read_from AS r, count(*) AS n FROM OWNS GROUP BY read_from", "r")
     # … and what a language model found in an ownership table (`second_reader`): the holdings, and the claims,
-    # which alone say it of the votes of a holder with a 13D/G of its own
+    # which alone say it of the votes of a holder with a 13D/G of its own; and the seats whose end one read in
+    # an 8-K (`departure_reader`)
     snap["read_by_model"] = {what: q(f"SELECT count(*) AS n FROM {what} WHERE read_by_model IS NOT NULL")[0]["n"] for what in ("OWNS", "Claim")}
+    snap["read_by_model"]["seats ended"] = q("SELECT count(*) AS n FROM Claim WHERE until_read_by_model IS NOT NULL")[0]["n"]
     snap["owns_shortcut"] = by("SELECT shortcut AS r, count(*) AS n FROM OWNS GROUP BY shortcut", "r")
     snap["owns_stale"] = by("SELECT stale AS r, count(*) AS n FROM OWNS GROUP BY stale", "r")
     # holdings stored as a share of the whole company (findings item 176)
@@ -178,8 +180,10 @@ def take(q, cy) -> dict:
               # a holder the issuer's table counts in another's row (the footnote reader)
               "o.counted_in AS ci, o.counted_in_extent AS cx, o.counted_in_basis AS cb, "
               # what a filing group reports of its class, who its parties are, and whether the
-              # company has several classes: the voting reading (item 378)
-              "o.bloc_percent AS bp, labels(a)[0] AS al, a.sec_cik AS ac, a.member_keys AS mk, b.share_classes AS sc")
+              # company has several classes, or its own table says that a percentage of one is
+              # no share of the votes: the voting reading (items 378 and 398)
+              "o.bloc_percent AS bp, labels(a)[0] AS al, a.sec_cik AS ac, a.member_keys AS mk, "
+              "b.share_classes AS sc, b.votes_by_class AS vc")
     snap["over_100"] = over_100(live)
     # … and in the reading of the votes, which nobody looked at: Bio-Rad's 115 %, TKO's 133 %
     # and Symbotic's 126 % were found by hand (findings item 378)
@@ -258,7 +262,8 @@ def over_100(rows: list, view: str = "ownership", parties: dict | None = None) -
                                  "security_kind": o.get("sk"), "stake_is_upper_bound": o.get("ub"),
                                  "count_contradicts_percent": o.get("ccp")}}
                for o in listed]
-        classes = {"share_classes": next(iter(owners.values())).get("sc")} if view == stake_views.VOTING else None
+        one = next(iter(owners.values()))
+        classes = {"share_classes": one.get("sc"), "votes_by_class": one.get("vc")} if view == stake_views.VOTING else None
         rel = stake_views.as_read(rel, view, stake_views.is_multi_class(classes, [r["relationship"] for r in rel]), parties)
         listed = [{**o, "p": r["relationship"]["stake_percent"]} for o, r in zip(listed, rel)]
         among = {k: v & set(owners) for k, v in controlled.items() if k in owners}

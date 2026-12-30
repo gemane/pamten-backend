@@ -75,7 +75,7 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
 - `replay_scrapes.py` — A run-all over `scrape-targets.txt`, B the panel refreshes, A2 one
   run-all retry (every source, not Wikidata alone — findings item 54) for the companies whose
   Wikidata part failed ("too busy", a read timeout), A3 one SEC retry for the companies whose
-  SEC part came back `partial` (a section lost to the network, findings item 41), A4 one run-all retry for the companies of A the SEC part did not find — only when A2 or A3 had something to retry: a company can be findable only through the node an earlier company's lost section writes ("Brc S.A R.L." through Anheuser-Busch InBev's 13D group, findings item 263; about 27 companies, 3 min, most of them no registrants and not found again), C Exhibit 21, C2 its
+  SEC part came back `partial` (a section lost to the network, findings item 41), A4 one more run-all for the companies of A the SEC part did not find: a company can be findable only through the node an earlier company's lost section writes ("Brc S.A R.L." through Anheuser-Busch InBev's 13D group, findings item 263), and a claim can need what phase B writes (Heineken N.V. → Heineken International B.V.) — always, since findings item 445; before it only when A2 or A3 had something to retry, so rebuild 2026-12-27 has none (about 26 companies, 8 min, most of them no registrants and not found again), C Exhibit 21, C2 its
   history ("owned since at least" for the companies C read a list for; item 96, since 2026-11-11 —
   rebuilds before it compare without those dates),
   D acquisitions, E 13F (and E2, one more reading of a company whose 13F run came back `partial` — a search EDGAR's index did not answer, findings item 331), F industry fill. Its target lists are frozen so rebuilds compare; change them only on purpose and
@@ -141,6 +141,7 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   "! the 13F run for … is partial" under the edges when the second reading lost searches too — then its
   holders gone are the network, not the sample's churn, and do not compare. On 2026-12-22 Berkshire lost 97
   holders to fifteen HTTP 500s and the line said ok: `grep -c "13F search.*failed" <kit>/rebuild.log`.
+  Since findings item 362 a filing that was found and could not be read counts the same (`'tables_failed': N`).
 - A 13F filer's share classes are ONE holding (findings item 340, since the rebuild after 2026-12-23): phase E's
   `total` counts filers, not positions (Berkshire: about 360 where it was 514), a holder of both classes carries
   `share_class` "CL B NEW, CL A" with both counts and values (Morgan Stanley 27,493,279 shares, $14.3 bn, where 809
@@ -191,6 +192,9 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   the claim says `read_by_model`; the snapshot counts both (`read_by_model`). No model is asked in a rebuild. A table
   newer than the last `manage.py second-reader` is read by our own reader alone, so the count falls with every new
   proxy until the command is run again (manual, spends tokens): say so in the verify, it is no finding.
+  The same for **the announcements who leaves** (`departure_reader.py`, answers in `footnotes/departures/`): a seat
+  whose end the model read otherwise than our own reader says `until_read_by_model` on its claim, counted as "seats
+  ended". An 8-K newer than the last `manage.py departure-reader` is read by our own reader alone.
 - **The members a group had** (findings item 339, since the rebuild after 2026-12-22): a party a newer 13D of its
   group no longer names keeps its line, ended on that statement's day, and an older statement of a group writes its
   parties as members of its day (the log line "is an older statement of its group, which carries the one of … — its
@@ -212,12 +216,43 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   number bears its name: eleven people (Nelson and Matthew Peltz, Peter W. May, Peter Thiel, Ajay Royan, Egon Durban,
   Bryant R. Riley, Caroline Cochran, Damian Beauchamp, David E. and Thomas E. Dolby) and one Trian fund stand under
   `sec:` ids instead of a uuid; Jennifer Stier's stated number is none of EDGAR's, so that entry stays without.
+- **One schedule under two filers** (findings item 383, since the rebuild after 2026-12-29): Mid Penn Bancorp has one
+  group, "Joint filing · Philip A. Norcross and 2 affiliates" with 10.1 % (statement of 2026-11-16), and the one of
+  Susan D. Hudson with 9.69 % beside it is gone. Susan D. Hudson, General American Capital, LLC and Indiana Pacific
+  General Trust are its former members, from 2025-04-03 until 2026-05-01; GAH Capital, LLC and GAH Capital Trust are
+  members since 2026-05-01. One group fewer, and no other group's members change. No row of the company's table of March
+  2026 stands beside the group either (General American Capital, LLC, 9.6 %: a party on the table's day). The
+  contradiction "one Schedule 13D under two groups" has no case (one in the records of 2026-12-29).
 - **One id on a company and a person** (findings item 341, since the rebuild after 2026-12-23): the diff names every
   id an Entity and a Person both carry, with "!" — a filer whose statements give two type codes, or an estate filing
   under the number of the one who died. On the 12-22b graph two: Bruce Schanzer and Warren Buffett / the Estate of
   Warren E. Buffett. Both are fixed: the section should be empty. The estate is a company node of its own without a CIK
   and holds 38.4 % of Berkshire since 2026-12-14; Buffett's own holding ends that day (`passed_to_estate`; the reason
   is in the snapshot's counts), and "Estate of William R. Berkley" is a company, no longer a person.
+- **People who stood as companies** (findings item 381, since the rebuild after 2026-12-29): EDGAR's record of a filer
+  tells a person, who gives a mailing address and nothing a company registers with. Two companies are people under the
+  same `sec:` ids: Paul De Sa (0001901420, 0.0727 % of Cogent and now a seat on its board) and Paras Chitrakar
+  (0001903923, 9.5 % of Dave Inc.'s Class A). "JOHN FICHTHORN" (0001411509) is written "John Fichthorn". The section
+  "one id on a company and a person" stays empty. Another company gone beside a new person of the same id: read its
+  record at EDGAR and name it in the verify.
+- **13F managers who are people** (findings item 368, since the rebuild after 2026-12-29): the six trustees among
+  Berkshire's 13F holders are persons under the same `sec:` ids, no longer companies — Michael J Puzo (0001053914),
+  Kurt F Somerville (0001215208), Laurie J Hall (0001388382), Mark B Elefante (0001661535), Dennis R Delaney
+  (0001661536), Yejiel Titiun (0002118914). Phase E's total does not move by it, and a percentage neither. One missing
+  with its holding is the sample's churn; one that is a company again is a finding.
+- **Names on a cover without what stands behind them** (findings item 382, since the rebuild after 2026-12-29): five
+  co-filers lose a former name or a tax label, no figure moves: "FIG Blue LLC" (New Fortress), "AT&T International,
+  Inc." (América Móvil), "Inversora Carso, S.A. de C.V." (New York Times), "INVESTOR GROWTH CAPITAL LIMITED" (Axcan) and
+  "Atlantic Employers Insurance Company" (Cover-All); all but the first on ended holdings. No co-filer has an open
+  bracket any more: "SHANGHAI ZHEYUAN INVESTMENT CENTRE (L.P.)" (ZTO), "The Jeremy Stoppelman Revocable Trust (the
+  “Trust”)" (Yelp) …, and a footnote's mark is gone from two people and two companies at Barclays ("Abdul Aziz Al
+  Ketbi", "PCP Gulf Invest 1 Limited").
+- **The filer's own cover page** (findings item 379, since the rebuild after 2026-12-29): the pages of sister companies
+  in a typed joint statement are told apart. No percentage moves by it. Five holdings name the sister among their
+  co-filers where they listed the filer itself: Deer X & Co. Ltd. → Toast ("Deer X & Co. L.P."), D. E. Shaw → Eve
+  Holding ("D. E. Shaw & Co., L.L.C."), Baidu → Quhuo ("Baidu Holdings Limited"), and the ended ones of SoftBank →
+  UTStarcom and Capital International → América Móvil. Two group members bear the spelling of their page: "Warburg
+  Pincus LLC" (sec:0001162870) and "GEI Capri VII, LLC" (sec:0001837181), in capitals before.
 - **The persons are joined by one rule** (findings item 276, since the first rebuild with `app/same_person.py`): a
   writer knows a person by number or as its own source's entry at the same company, and the duplicate check joins the
   rest. Expected: about 31 more person merges in the log than before (SEC and Wikidata entries of letter for letter the
@@ -274,6 +309,90 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   family group (Dagmar Dolby and 9 affiliates, lost in 12-17b) is back, First Trust Portfolios' 13G on Dolby is a
   statement again, not a table row of "First Trust Advisors". What the table does not name, the table pass ends
   (`not_in_issuer_table` grows with it). The log lines no longer end in ", which names them".
+- **A table that names a parent by its old filer's name** (findings item 469, since the rebuild after 2026-12-29): a
+  row "BlackRock, Inc." is the holding of the BlackRock of today where only the old one (CIK 0001364742, BlackRock
+  Finance, Inc. since 2024) has a 13D/G; the old statement ends on the day the table speaks as of
+  (`reported_by_parent`). The pass says per issuer "N of them by the name an older 13D/G was filed under — its filer
+  is their subsidiary now, and its holding is closed", and so does its summary. Expected, by a run on a copy of the
+  2026-12-29 graph: BlackRock, Inc. has 93 holdings more (DEF 14A, Ingles Markets' 10-K/A), Bancorp 18.7 % (the old
+  statement said 14.6), Annaly 7.8 (11.4), eBay 9.86 (8.5); of the old filer's 102 open 13D/G holdings seven stay (News
+  Corp, Berkshire, Republic Airways, Barclays, Sony, Baidu, América Móvil: no row names the parent, or there is no table).
+- **No company without a line** (findings item 369, since the rebuild after 2026-12-29): the table pass writes a holder's
+  company with its holding, not before, and Wikidata's CIK is no pointer when the number's record bears another name.
+  Expected: the SEC companies tied to nothing go from 28 to 6 (four of the scrape list, two of Wikidata's), and the
+  contradictions' rule "company tied to nothing" loses 22 cases.
+- **Two companies in one cell** (findings item 466, since the rebuild after 2026-12-29): State Street
+  (lei:549300ZFEEJ2IP5VME73) holds Southwest Airlines, from its 13G/A of 2024-01-30, for the proxy's table names it in one
+  cell with a subsidiary; Harris Associates → First Citizens carries the table's voting power, 3.45 %.
+- **A 13G that states its figures in Item 4 alone** (findings item 465, since the rebuild after 2026-12-29): CIBC Private
+  Wealth Group (sec:0001298088) → Infinity Natural Resources, 3.55 % (4.58 filed), dimmed as a last report.
+- **Whom an ownership table may end** (findings item 386, since the rebuild after 2026-12-29): a company's first scrape
+  hands the table's rule the directors and officers it has just read, and a person's or a group's holding is judged
+  only by a table that shows the company's own people, or where these are known from filings of their own. Expected:
+  Severin Hacker → Duolingo (7.6 %) is open, Pierre Omidyar → eBay ends 2026-04-30 `not_in_issuer_table`, Carlos Slim
+  Helú → New York Times stays ended; State Street's 5.5 % and BlackRock Finance's 8.0 % of Berkshire stay open and
+  carry no `until_reason` any more. No open holding of the snapshot has one.
+- **A parent's report corrects the table's day** (findings item 392, since the rebuild after 2026-12-29): the old
+  BlackRock's holdings of Tesla and of Franklin Templeton end `reported_by_parent`, on 2026-09-30 and 2026-03-31, however
+  often the two were scraped; before, "not in the issuer's table" on the proxy's day when a scrape came before
+  BlackRock's subsidiary list. "N closed — reported by the holder's parent" counts these corrections too.
+- **What an insider held of a company taken over** (no number, since the rebuild after 2026-12-29): a Form 4's holding
+  ends with its class as a 13D/G's does. Expected: three more holdings `class_ended`, James Kevin Scott → LinkedIn
+  (2016-12-08), Jonathan S Halkyard → NV Energy (2013-12-20) and Jean Schmitt → AuthenTec (2012-10-04).
+- **A post that was read twice** (findings items 468 and 472, since the rebuild after 2026-12-29): the replay reads
+  some companies more than once (the panel refreshes, the retries), and a second reading wrote an ended post once more,
+  took the filing of its end off its claim, or put an SEC link under Wikidata's name. Three rules of
+  `contradictions.py` look for it: "one seat ended twice", "seat ended without the record of its end" (Craig C. Conti
+  at Verra Mobility on 2026-12-29) and "one source's name over another's link". Expected: no case of any.
+- **A company under its present name** (findings item 371, since the rebuild after 2026-12-29): a company that only
+  other companies' statements name is asked for at EDGAR before it is written, and bears the name in force with its
+  former ones dated. Expected: 107 companies are called something else than on 2026-12-29 (91 had given that name up, 16
+  stood under a cut name or a security's title): lei:549300BIJKT86CPCKK96 is "Match Group, Inc.", no longer
+  "IAC/INTERACTIVECORP", sec:0001575189 "Match Group Holdings II, LLC", sec:0000093859 "OBH Inc.", sec:0001726173 "Biglari
+  Holdings Inc.". About 700 more carry former names. The calls by step show up to 2,400 more requests for the filer record.
+- **An item that states another company's LEI** (findings item 429, since the rebuild after 2026-12-29): Vale's Wikidata
+  item is on Vale S.A. (lei:254900SMTWBX7RU2SR20: Q583268, the logo, vale.com, founded 1942, the aliases CVRD and Doce
+  River Valley Company), and VALE in France (lei:969500FCQ8OA16R17V29) is gone, one company fewer: nobody else named it.
+  `grep "the LEI is set aside" <kit>/rebuild.log` should name Vale alone; another company there is to be looked at.
+- **Whose a label is** (findings items 430 and 475, since the rebuild after 2026-12-29): América Móvil's Wikidata item
+  (Q482267, no LEI and no CIK) is on a node of its own, wd:Q482267 "América Móvil", with the logo, the website, founded
+  2000 and the two seats Wikidata states; América Móvil B.V. (lei:724500AVF7ZU7L61BL70), which had them, keeps what GLEIF
+  says. One company more, and no other item on another node.
+- **A revenue in its own currency** (findings item 477, since the rebuild after 2026-12-29): all 69 companies with a
+  revenue have `revenue_currency` and `revenue_as_of`, 24 of them another currency than USD (EUR 6, RUB 4, JPY, CHF, KRW
+  and CNY 2 each …). Nine amounts are another statement's: Baidu, Carlsberg, Inditex, Hyundai Motor (was 117.61), Alibaba
+  (137.3 bn USD), Unilever, Leverhulme Trust, Ameriprise, YouTube. Google LLC has 53,600 employees (2014), no longer
+  Alphabet's 187,000. Wikidata changes daily, so a newer year is no finding.
+  `grep "figures query failed" <kit>/rebuild.log` should find nothing: such a company has neither figure.
+- **The nationalities of the UK register** (no number, since the rebuild after 2026-12-29): two people on dev read
+  another one, Nelson Peltz `US` (was "Citizen Of Usa") and Corneth Aiyefemi Bart-Williams `SL` (was "Sierra Leonean").
+  No nationality in the snapshot is an English word any more except a slip of the pen.
+- **Several values of one rank on Wikidata** (no number, since the rebuild after 2026-12-29): nobody is picked at random
+  any more. Four people name both birthplaces (Neal Mohan "Lafayette / Lucknow", Alistair Darling, Paul M. Nakasone, Ma
+  Huateng), and five have another portrait (William Lever, Asaf Rappaport, Steve Wozniak, Robert Bosch, Steve Jurvetson).
+  From then on these fields change only when Wikidata does.
+- **"No unissued share" needs a total that proves it** (findings item 260, since the rebuild after 2026-12-29): the
+  stored answers about what a 13D/G's count is made of are checked by one more rule. Expected: four holdings as filed
+  again, Integrated Core Strategies → Immunic 4.3 (was 4.3815) and → Better Home 4.4 (4.3528), Millennium Management →
+  Whirlpool 5.3 (5.3244), D. E. Shaw & Co, L.P. → Sweetgreen 5.1 (5.0983). And a count with a part of a share is found
+  in its sentence (no number): Jane Street Group → Strive 5.6289 with 5,180,671 shares held (7.5 as filed before), Vivo
+  Opportunity Fund Holdings → Pasithea stays 9.99 with 338,614 held.
+- **What a group filed** (findings item 391, since the rebuild after 2026-12-29): a filing group's holding whose
+  percentage was divided again carries `filed_stake_percent`, `shares_outstanding` and `denominator_date`, as a holder's
+  does. The percentages are the same as before. In the records: `^OWNS ~ GROUP` with those three fields new.
+- **The class on a typed cover** (findings item 364, since the rebuild after 2026-12-29): a statement from before
+  December 2024 gets its class title from every place a cover prints it. Of about 1,680 typed holdings 190 bear another
+  `share_class` ("COMMON STOCK" at FMR's, where there was none; no more "-----" in front at UBS's). Two current ones are
+  divided by today's share total for the first time: FMR in Reinsurance Group (8.46 as filed) and RH (15.0). The
+  statements a later one has ended keep the figure as filed (The Vanguard Group's 31 of February 2024). Bank of New York
+  Mellon in Barclays is `debt`, América Móvil in Nortel Inversora `preferred` (both dimmed).
+- **A typed statement's percentage of today's class** (findings item 473, since the rebuild after 2026-12-29): a 13D/G
+  typed before December 2024 that is still current is divided by the class's newest total, as the later ones are.
+  Expected beside the old BlackRock's, which item 469 ends: 84 holdings with another percentage, 34 of them by more than
+  half a point (JoeBen Bevirt → Joby 9.72, 13.56 filed; Amgen → Neumora 18.74, 23.2; Viola → Teads 6.68, 12.7; State
+  Street → Bancorp 7.67, 6.3; Berkshire → Kraft Heinz 27.47, 26.5), each with `filed_stake_percent`; State Street →
+  Southwest 8.34 (6.82 filed). StakeHistory grows by two rows for each. Super Micro's and Lam's BlackRock, Sweetgreen's
+  founders and Smith Douglas stay as filed. No holding of a structured statement changes by it.
 - **The table's voting power** (findings item 176, since 2026-12-02): step 7's table pass keeps the voting power
   an issuer's table states for a holder with a 13D/G of its own — per issuer "N holder(s) of a 13D/G carry the
   voting power its DEF 14A … states", and in the summary "N holder(s) with a 13D/G of their own carry the voting
@@ -314,10 +433,18 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   carries its percentage of the class in `bloc_percent`, and in `voting_power_pct` only what the issuer's table states;
   the log line of the table pass "N holder(s) of a 13D/G carry the voting power …" counts the groups too (about 25
   more). The snapshot has a second list, "over 100 % of the votes". TKO, Symbotic and Bio-Rad, over 100 until then, must
-  NOT be on it. Rebuild 2026-12-27 had seven: Pagaya (three founders, as its own table states them), and six the
-  reading had wrong before (findings item 398): Mobileye (a second class the app does not know), Franklin BSP Realty (a
-  preferred series), Wolfspeed and Immunic (shares still to be issued), Avere and Fulcrum (statements from before and
-  after a financing). Dick's is off it.
+  NOT be on it. Rebuild 2026-12-27 had seven, that of 2026-12-29 the same and Plains GP: Pagaya (three founders, as its
+  own table states them), Avere and Fulcrum (statements from before and after a financing), and those of the next
+  paragraph. Dick's is off it.
+- **Votes that are none** (findings item 398, since the rebuild after 2026-12-29): a holder's percentage stands as its
+  votes only at a company whose cover (a 20-F's too) and ownership table know one class, and only for the company's own
+  shares. Of the eight companies over 100 % of the votes on 2026-12-29 five must be left: Wolfspeed at about 103.5
+  (117.8 before; both readings now take the shares held), Immunic about 109, Avere, Fulcrum and Pagaya. Franklin BSP
+  Realty, Plains GP and Mobileye must NOT be on the list. In the records `share_classes` is new on 43 foreign companies
+  (Baidu, Sea, KE, ZTO, Nu Holdings …), `votes_by_class` true on about 150 (new to the app at Expedia, Restaurant Brands,
+  ADT, IREN, Mobileye, Forward Air, LENSAR, GitLab, Redwire, RealLoys, Seer, LinkedIn, Liberty Media, Liberty Live, Plains
+  GP), and four holdings more are `preferred`: Security Benefit Life on Franklin BSP's Series H, and KKR, Soros and Hudson
+  Bay on Box's Series A. No percentage changes.
 - **A family's votes once, and its names** (findings item 399, since the rebuild after 2026-12-26b): the check of the
   votes knows a group's parties by their nodes too (`MEMBER_OF` in force), as the app does. América Móvil, at 102.56 % in
   that rebuild, must NOT be on the list "over 100 % of the votes" (100.5, within the tolerance). Whichever entry a merge

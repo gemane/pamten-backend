@@ -37,6 +37,7 @@ from app.scraper.bulk_import import (
     _BatchWriter, _drop_secondary_indexes, _entity, _max_pct, _now_iso,
     _ProgressBar, _rebuild_indexes,
 )
+from app.scraper.countries import nationalities
 from app.scraper.mapper import derive_ownership_type, parse_full_name
 from app.scraper.edge_schema import READ_FIELD
 
@@ -166,20 +167,6 @@ def _person_name(data: dict) -> tuple[str, str, str] | None:
         return None
     first, last = parse_full_name(name)
     return name, first, last
-
-
-def _nationality(raw: str | None) -> str:
-    """PSC nationality as an ISO-2 code where it can be recognised.
-
-    Companies House records a **demonym** typed by the filer — "British", not "GB"
-    — while Wikidata writes an ISO-2 code, so the field used to hold `GB` and
-    `British` side by side, meaning the same thing and grouping as two.
-
-    An unrecognised value is kept **verbatim**: it is free text and the tail is
-    long, and what the register said is worth more than a tidy blank.
-    """
-    from app.scraper.countries import nationality_to_iso2
-    return nationality_to_iso2(raw) or (raw or "").strip()
 
 
 def _birth_date(data: dict) -> str | None:
@@ -536,7 +523,7 @@ def psc_record(rec: dict, source_id: str, credibility_score: int,
             return None
         name, first, last = parts
         owner_id, owner_label = psc_slug_id(self_link), "Person"
-        nationality = _nationality(data.get("nationality"))
+        stated = nationalities(data.get("nationality"))
         from app.config import settings
         keys = person_keys.union([
             person_keys.verification_key(
@@ -549,7 +536,7 @@ def psc_record(rec: dict, source_id: str, credibility_score: int,
             "first_name": first, "last_name": last, "full_name": name,
             "birth_date": _birth_date(data),      # no description: absent, never ''
             # the list only when the record states one: an empty list is a blank
-            "aliases": [], **({"nationalities": [nationality]} if nationality else {}),
+            "aliases": [], **({"nationalities": stated} if stated else {}),
             # what tells this person from a namesake, for the dedupe only
             # (app/person_keys.py); a record that states none adds no field
             **({"match_keys": keys} if keys else {}),

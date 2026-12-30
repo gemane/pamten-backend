@@ -168,6 +168,7 @@ def claim_props(
     validation_documents: str | None = None,
     until_source_url: str | None = None,
     until_read_from: str | None = None,
+    until_read_by_model: str | None = None,
     co_filers: str | None = None,
     stake_is_upper_bound: bool | None = None,
 ) -> dict:
@@ -236,6 +237,8 @@ def claim_props(
         # keeps `source_url`/`read_from`, the departure has its own (2026-10-25).
         "until_source_url": until_source_url,
         "until_read_from": until_read_from,
+        # … and the language model that read it there (`departure_reader`)
+        "until_read_by_model": until_read_by_model,
         "last_seen_at": now_iso(),
     }
 
@@ -259,14 +262,12 @@ _KEEP = ":since IS NULL AND :since_basis IS NULL AND since_basis IS NOT NULL"
 # that re-asserts a holding without an end does mean it is held again.
 _END_KEPT = (":until IS NULL AND :kind = 'role' AND until IS NOT NULL "
              "AND (:since IS NULL OR :since = since)")
-_END_RULES = ("until", "until_source_url", "until_read_from")
+_END_RULES = ("until", "until_source_url", "until_read_from", "until_read_by_model")
 _LISTING_DATE_KEPT = {
     "since": f"since = CASE WHEN {_KEEP} THEN since ELSE :since END",
     "since_source_url": f"since_source_url = CASE WHEN {_KEEP} THEN since_source_url ELSE :since_source_url END",
     "since_basis": f"since_basis = CASE WHEN {_KEEP} THEN since_basis ELSE :since_basis END",
-    "until": f"until = CASE WHEN {_END_KEPT} THEN until ELSE :until END",
-    "until_source_url": f"until_source_url = CASE WHEN {_END_KEPT} THEN until_source_url ELSE :until_source_url END",
-    "until_read_from": f"until_read_from = CASE WHEN {_END_KEPT} THEN until_read_from ELSE :until_read_from END",
+    **{name: f"{name} = CASE WHEN {_END_KEPT} THEN {name} ELSE :{name} END" for name in _END_RULES},
 }
 
 
@@ -318,12 +319,14 @@ def record_claim(filed_stake_percent: float | None = None, **kwargs) -> None:
 
 def close_role_claim(*, from_id: str, to_id: str, source_id: str, role: str, until: str,
                      until_source_url: str | None = None, until_read_from: str | None = None,
+                     until_read_by_model: str | None = None,
                      source_date: str | None = None, filing_type: str | None = None,
                      credibility_score: int = 80) -> None:
     """Record that `source_id` states the end of a seat. The source's own
     claim for the position, when it has one, is UPDATED — it keeps the
     appointment's citation (`source_url`, `read_from`, `filing_type`) and
-    gains the departure's (`until`, `until_source_url`, `until_read_from`).
+    gains the departure's (`until`, `until_source_url`, `until_read_from`, and
+    `until_read_by_model` where a language model read it).
     Until 2026-10-25 the close went through `record_claim` and so overwrote
     the Form 4's citation with the 8-K's. A source that never asserted the
     seat (an 8-K closing a Wikidata-drawn seat) gets a claim stating only the
@@ -333,8 +336,8 @@ def close_role_claim(*, from_id: str, to_id: str, source_id: str, role: str, unt
     try:
         rows = run_sql(
             "UPDATE Claim SET until = :until, until_source_url = :u, until_read_from = :r, "
-            "last_seen_at = :now WHERE claim_key = :key",
-            {"until": until, "u": until_source_url, "r": until_read_from, "now": now_iso(), "key": key})
+            "until_read_by_model = :m, last_seen_at = :now WHERE claim_key = :key",
+            {"until": until, "u": until_source_url, "r": until_read_from, "m": until_read_by_model, "now": now_iso(), "key": key})
     except Exception as exc:  # noqa: BLE001 - as record_claim: losing provenance beats failing the scrape
         logging.getLogger(__name__).warning("could not close role claim %s->%s from %s: %s",
                                             from_id, to_id, source_id, exc)
@@ -343,8 +346,9 @@ def close_role_claim(*, from_id: str, to_id: str, source_id: str, role: str, unt
         return
     record_claim(kind=KIND_ROLE, from_id=from_id, to_id=to_id, source_id=source_id, role=role,
                  until=until, source_url=until_source_url, source_date=source_date,
-                 credibility_score=credibility_score, read_from=until_read_from, filing_type=filing_type,
-                 until_source_url=until_source_url, until_read_from=until_read_from)
+                 credibility_score=credibility_score, read_from=until_read_from, read_by_model=until_read_by_model,
+                 filing_type=filing_type, until_source_url=until_source_url, until_read_from=until_read_from,
+                 until_read_by_model=until_read_by_model)
 
 
 def claims_for(from_id: str | None = None, to_id: str | None = None,

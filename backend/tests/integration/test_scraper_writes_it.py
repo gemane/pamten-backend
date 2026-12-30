@@ -49,6 +49,30 @@ def test_wikidata_upsert_creates_and_updates_for_real(it_db):
     assert node.get("lei_id") is None and node.get("sec_cik") is None, "the update wrote Wikidata's ids"
 
 
+def test_a_figure_is_written_with_its_currency_and_its_year(it_db):
+    """An amount under another statement's currency or year is a wrong one (findings item 477)."""
+    from app.scraper.runner import _upsert_entity
+
+    def held():
+        r = it_db.run_sql("SELECT revenue, revenue_currency, revenue_as_of, employees, employees_as_of FROM Entity")
+        assert len(r) == 1
+        return tuple(r[0].get(k) for k in ("revenue", "revenue_currency", "revenue_as_of", "employees", "employees_as_of"))
+
+    def write(revenue=None, **figures):
+        with patch("app.scraper.register_pointer.companies_of_label", return_value=[]):
+            _upsert_entity("Sample Works", None, revenue, None, "Q1", **figures)
+        return held()
+
+    first = (3.3e14, "KRW", 2025, 12, 2024)
+    assert write(3.3e14, revenue_currency="KRW", revenue_as_of=2025, employees=12, employees_as_of=2024) == first
+    assert write() == first, "an item that states none leaves what was there"
+    assert write(5.0, revenue_currency="USD", revenue_as_of=2026) == (5.0, "USD", 2026, 12, 2024)
+    assert write(7.0, employees=13) == (7.0, None, None, 13, None), "the old currency is not the new amount's"
+    row = it_db.run_sql("SELECT FROM schema:types WHERE name = 'Entity'")[0]
+    types = {p["name"]: p["type"] for p in row["properties"]}
+    assert (types["revenue_as_of"], types["revenue_currency"]) == ("INTEGER", "STRING")
+
+
 def test_a_node_whose_register_id_the_item_contradicts_gets_nothing(it_db):
     """BlackRock (2026-10-28): Q219635 found the listed company by name, and
     its LEI is not the one the item states — another legal entity."""

@@ -11,7 +11,7 @@ This lets us verify that:
 """
 
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import call, patch, MagicMock
 from contextlib import contextmanager
 
 # Import runner at module level (env vars are set in conftest.py before collection)
@@ -25,6 +25,7 @@ from app.scraper.sec_writer import _upsert_role_sec
 from app.scraper.runner_oc import run_scrape_open_corporates
 from app.scraper.runner_sec import run_scrape_sec_edgar
 from app.config import settings
+from tests.scraper import filer_records
 
 
 # ── Provenance URL helpers (pure) ──────────────────────────────────────────────
@@ -33,6 +34,15 @@ from app.config import settings
 # (claims, stake history, seat rules, freshness stamp, stored-entity lookup)
 # answer from a fake instead of localhost:2480 (findings item 52).
 pytestmark = pytest.mark.usefixtures("fake_arcadedb")
+
+
+@pytest.fixture(autouse=True)
+def _the_stated_leis_are_the_items():
+    """Whether an LEI is the item's (findings item 429) is asked before the
+    lookups whose answers the tests here give in their order; it has its own
+    tests in test_register_pointer.py and test_wikidata_anothers_lei_it.py."""
+    with patch("app.scraper.register_pointer.described_company", return_value=None):
+        yield
 
 
 class TestProvenanceUrlHelpers:
@@ -52,6 +62,14 @@ class TestProvenanceUrlHelpers:
 
 
 # ── DB session mock factory ────────────────────────────────────────────────────
+
+def _bearing_the_name(*companies):
+    """The companies the graph answers with for the item's label
+    (`register_pointer.companies_of_label` orders them); a mocked session has none."""
+    fields = ("id", "name", "other_names", "country", "hq_country", "active", "wikidata_id",
+              "lei_id", "sec_cik", "companies_house_id", "register_id")
+    return patch("app.scraper.register_pointer._companies", return_value=[{**dict.fromkeys(fields), **c} for c in companies])
+
 
 def _make_session_mock(single_returns=None):
     """
@@ -254,6 +272,47 @@ class TestRunScrapeSecEdgar:
             run_scrape_sec_edgar("Tesla")
         assert len(role_calls) == 1 and role_calls[0][1]["since"] == "2026-09-01"
 
+    def test_a_title_of_two_offices_is_two_seats_of_one_person(self):
+        """Each with its own start; one line in the run's list, one holding (findings item 468)."""
+        data = {**self.SEC_DATA,
+                "executives": [{"name": "Jane Doe", "role": "President", "since": "2020-05-04", "person_cik": "0002",
+                                "also": [{"role": "CEO", "since": "2023-01-01"}, {"role": "CFO", "since": None}],
+                                "source_url": "https://www.sec.gov/f4", "document_type": "4", "shares_owned": 500.0}]}
+        roles, owned = [], []
+        with patch("app.scraper.sources.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
+             patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
+             patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
+             patch("app.scraper.graph_writer._upsert_person_by_name", return_value="p-jane"), \
+             patch("app.scraper.sec_writer.stated_by_13dg", return_value=False), \
+             patch("app.scraper.sec_writer._upsert_role_sec", side_effect=lambda *a, **kw: roles.append((a, kw))), \
+             patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owned.append(kw["owner_id"])):
+            result = run_scrape_sec_edgar("Tesla")
+        assert [(a[0], a[2], kw["since"]) for a, kw in roles] == [
+            ("p-jane", "President", "2020-05-04"), ("p-jane", "CEO", "2023-01-01"), ("p-jane", "CFO", None)]
+        assert {(kw["source_url"], kw["filing_type"]) for _, kw in roles} == {("https://www.sec.gov/f4", "Form 4")}
+        assert owned.count("p-jane") == 1
+        assert [r["role"] for r in result["scraped"] if r["name"] == "Jane Doe"] == ["President, CEO, CFO", "insider owner"]
+
+    def test_a_former_filing_ends_every_office_it_names(self):
+        """The one on the graph is closed, the other written closed, with its own start (findings item 468)."""
+        data = {**self.SEC_DATA,
+                "executives": [{"name": "Jane Doe", "role": "President", "former": True, "until": "2026-03-31", "person_cik": "0002",
+                                "since": "2020-05-04", "also": [{"role": "CEO", "since": "2023-01-01"}]}]}
+        closed, roles = [], []
+        with patch("app.scraper.sources.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
+             patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
+             patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
+             patch("app.scraper.runner_sec._find_person", return_value="p-jane"), \
+             patch("app.scraper.sec_writer._upsert_role_sec", side_effect=lambda *a, **kw: roles.append((a, kw))), \
+             patch("app.scraper.sec_writer._close_role_sec",
+                   side_effect=lambda *a, **kw: closed.append((a[2], kw["role"])) or int(kw["role"] == "President")):
+            result = run_scrape_sec_edgar("Tesla")
+        assert closed == [("2026-03-31", "President"), ("2026-03-31", "CEO")]
+        assert [(a[2], kw["since"], kw["until"]) for a, kw in roles] == [("CEO", "2023-01-01", "2026-03-31")]
+        assert [r["role"] for r in result["scraped"] if r["name"] == "Jane Doe"] == ["former President, CEO"]
+
     def test_a_former_filing_closes_the_seat_and_creates_nobody(self):
         data = {**self.SEC_DATA,
                 "executives": [{"name": "Jane Doe", "role": "CFO", "former": True,
@@ -321,6 +380,29 @@ class TestRunScrapeSecEdgar:
             run_scrape_sec_edgar("Tesla")
         assert minted == [] and roles[0][0][0] == "p-jane" and roles[0][1]["until"] == "2026-03-31"
 
+    def test_who_ticks_the_box_is_written_as_gone_and_what_they_held_is_kept(self):
+        # findings item 472: no `former` — the form is an insider's like any other,
+        # with "no longer subject to Section 16" ticked and so with an end
+        data = {**self.SEC_DATA,
+                "executives": [{"name": "Jane Doe", "role": "Director", "former": False, "left": True, "person_cik": "0002",
+                                "until": "2026-03-31", "document_type": "4", "shares_owned": 500.0}]}
+        closed, roles, owned = [], [], []
+        with patch("app.scraper.sources.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
+             patch("app.scraper.sec_edgar.scrape_company", return_value=data), \
+             patch("app.scraper.sec_insiders.fetch_departures", return_value=[]), \
+             patch("app.scraper.runner_sec._find_person", return_value="p-jane"), \
+             patch("app.scraper.sec_writer.stated_by_13dg", return_value=False), \
+             patch("app.scraper.sec_writer._upsert_role_sec", side_effect=lambda *a, **kw: roles.append((a, kw))), \
+             patch("app.scraper.sec_writer._upsert_owns_sec", side_effect=lambda **kw: owned.append(kw)), \
+             patch("app.scraper.sec_writer._close_role_sec",
+                   side_effect=lambda *a, **kw: closed.append((a[0], a[2], kw.get("role"), kw["filing_type"])) or 0):
+            result = run_scrape_sec_edgar("Tesla")
+        assert closed == [("p-jane", "2026-03-31", "Director", "Form 4"), ("p-jane", "2026-03-31", None, "Form 4")]
+        assert [(a[0], kw["until"]) for a, kw in roles] == [("p-jane", "2026-03-31")]
+        assert [o["shares"] for o in owned if o["owner_id"] == "p-jane"] == [500.0]
+        assert [r["role"] for r in result["scraped"] if r["name"] == "Jane Doe"] == ["former Director", "insider owner"]
+
     def test_a_former_filing_without_a_date_writes_nothing(self):
         data = {**self.SEC_DATA,
                 "executives": [{"name": "Jane Doe", "role": "CFO", "former": True, "until": None}]}
@@ -341,7 +423,8 @@ class TestRunScrapeSecEdgar:
             asked.append((cik, sorted(names)))
             return [{"name": "Elon Musk", "until": "2026-09-01", "role": "CEO",
                      "source_url": "https://www.sec.gov/8k", "source_date": "2026-09-02",
-                     "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k")}]
+                     "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k"),
+                     "later": ("https://www.sec.gov/form4",), "read_by_model": "claude-opus-5-6"}]
         with patch("app.scraper.sources.get_source_enabled", return_value=True), \
              patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=self.SEC_DATA), \
@@ -360,8 +443,12 @@ class TestRunScrapeSecEdgar:
                             # the record that stated it, and that the departure
                             # was read out of Item 5.02's sentences
                             "filing_type": "8-K", "read_from": "narrative",
+                            # and by whom, where it was not our own reader
+                            "read_by_model": "claude-opus-5-6",
                             # what an end they announced is not moved by
-                            "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k")})]
+                            "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k"),
+                            # a seat that cites one of these is held after it
+                            "later": ("https://www.sec.gov/form4",)})]
         assert any(r["role"] == "departed CEO" for r in result["scraped"])
 
     def test_person_investor_classified_as_person(self):
@@ -745,6 +832,17 @@ class TestRunScrapeWikidata:
             result = run_scrape("Apple", depth=1)
         assert owns_calls == []
         assert result["skipped_unidentified"] == 1
+
+    def test_a_figure_is_handed_on_with_its_currency_and_its_year(self):
+        figures = {"revenue": 3.3e14, "revenue_currency": "KRW", "revenue_as_of": 2025, "employees": 12, "employees_as_of": 2024}
+        with patch.object(settings, "SCRAPER_ENABLED", True), \
+             patch("app.scraper.sources.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner.search_entity", return_value=self.SEARCH_RESULT), \
+             patch("app.scraper.runner.fetch_company_data", return_value={**self.COMPANY_DATA, **figures}), \
+             patch("app.scraper.runner.db.get_session", self._ctx()), \
+             patch("app.scraper.runner._upsert_entity", return_value="wd:Q380") as write:
+            run_scrape("Apple", depth=1)
+        assert {k: write.call_args.kwargs[k] for k in figures} == figures
 
     def test_ceos_are_written_as_has_role_edges(self):
         data_with_ceo = {
@@ -1518,10 +1616,9 @@ class TestFormerNamesAliases:
         assert "Meta Platforms, Inc." in create.kwargs["search_text"]
 
     def test_existing_merges_without_duplicating(self):
-        ctx, session = _make_session_mock(single_returns=[
-            {"name": "Meta Platforms, Inc.", "aliases": ["Facebook Inc"], "descr": None,
-             "former_names": ["Facebook Inc|"]},       # known, but undated so far
-        ])
+        node = {"name": "Meta Platforms, Inc.", "aliases": ["Facebook Inc"], "descr": None, "other": None, "cred": 98,
+                "former_names": ["Facebook Inc|"]}     # known, but undated so far
+        ctx, session = _make_session_mock(single_returns=[node, node])
         with patch("app.scraper.runner.db.get_session", ctx), \
              patch("app.scraper.graph_writer.resolve_entity_id", return_value="eid-1"):
             _upsert_entity_by_name("Meta Platforms, Inc.", cik="1326801", source_id="sec",
@@ -1685,12 +1782,10 @@ class TestIdentifierBridge:
     # the item took it by name
     _LM_LEI, _LM_DE = "549300ZKUTPIBZLWLL89", "sec:0000869614"
 
-    def _liberty(self, register_answer, after_register):
-        ctx, session = _make_session_mock(single_returns=[
-            None, None, {"id": self._LM_DE},                     # QID, LEI, name
-            {"lei_id": None, "sec_cik": "0000869614"},           # _held_ids of the name's node
-            *after_register])
+    def _liberty(self, register_answer, after_register, others=()):
+        ctx, session = _make_session_mock(single_returns=[None, None, *after_register])     # QID, LEI
         with patch("app.scraper.runner.db.get_session", ctx), \
+             _bearing_the_name({"id": self._LM_DE, "name": "LIBERTY MEDIA CORPORATION", "sec_cik": "0000869614"}, *others), \
              patch("app.scraper.runner.key_on_learning", side_effect=lambda s, label, i: i), \
              patch("app.scraper.register_pointer.attach_stated_lei", return_value=None), \
              patch("app.scraper.register_pointer.write_from_pointer", return_value=register_answer) as reg:
@@ -1719,13 +1814,29 @@ class TestIdentifierBridge:
         reg.assert_called_once()
         assert self._stamped(session) == [self._LM_DE]
 
+    def test_the_register_weighs_every_company_of_the_name(self):
+        # findings item 430: the first the database answered with was the one
+        # candidate. A mere entry of the name is none, and keeps no other from
+        # being asked about; it takes the item when no register knows the ids
+        others = [{"id": "lei:X", "name": "Liberty Media LLC", "lei_id": "X"},          # another legal entity
+                  {"id": "sec:0000000002", "name": "Liberty Media Holdings", "sec_cik": "0000000002"},
+                  {"id": "u-liberty", "name": "Liberty Media"}]
+        held = {"lei_id": None, "sec_cik": None, "name": "Liberty Media", "other_names": None,
+                "former_names": None, "gleif_former_names": None}
+        eid, session, reg = self._liberty(None, [
+            held, {"name": "Liberty Media", "cred": 50, "aliases": None, "descr": None}], others)
+        reg.assert_called_once_with([self._LM_LEI], [], candidates=[self._LM_DE, "sec:0000000002"], names=["Liberty Media"])
+        assert eid == "u-liberty"
+        assert self._stamped(session) == ["u-liberty"]
+
     def test_a_name_hit_without_register_ids_is_not_asked_about(self):
         ctx, session = _make_session_mock(single_returns=[
-            None, None, {"id": "u-liberty"}, {"lei_id": None, "sec_cik": None},
+            None, None,
             {"lei_id": None, "sec_cik": None, "name": "Liberty Media", "other_names": None,
              "former_names": None, "gleif_former_names": None},
             {"name": "Liberty Media", "cred": 50, "aliases": None, "descr": None}])
         with patch("app.scraper.runner.db.get_session", ctx), \
+             _bearing_the_name({"id": "u-liberty", "name": "Liberty Media"}), \
              patch("app.scraper.runner.key_on_learning", side_effect=lambda s, label, i: i), \
              patch("app.scraper.register_pointer.write_from_pointer") as reg:
             eid = _upsert_entity("Liberty Media", None, None, None, "Q1516562", lei=[self._LM_LEI])
@@ -1738,9 +1849,9 @@ class TestIdentifierBridge:
         the item's ids are asked of their register first (findings item 30);
         none writes a node, and the name's node is refused."""
         held = {"lei_id": "529900VBK42Y5HHRMD23", "sec_cik": None}
-        ctx, session = _make_session_mock(single_returns=[
-            None, None, None, {"id": "lei:529900VBK42Y5HHRMD23"}, held, held])
+        ctx, session = _make_session_mock(single_returns=[None, None, None, held])
         with patch("app.scraper.runner.db.get_session", ctx), \
+             _bearing_the_name({"id": "lei:529900VBK42Y5HHRMD23", "name": "BlackRock, Inc.", **held}), \
              patch("app.scraper.register_pointer.write_from_pointer", return_value=None) as reg:
             eid = _upsert_entity("BlackRock", None, None, None, "Q219635",
                                  lei=["549300LRIF3NWCU26A80"], sec_cik=["0001364742"])
@@ -1772,12 +1883,13 @@ class TestIdentifierBridge:
     def test_an_item_naming_a_node_only_by_a_gleif_previous_name_gets_nothing(self):
         # findings item 16a: GLEIF's previous legal names are ended names too
         ctx, session = _make_session_mock(single_returns=[
-            None, None, {"id": "lei:529900VBK42Y5HHRMD23"},
-            {"lei_id": "529900VBK42Y5HHRMD23", "sec_cik": None},         # _held_ids: no contradiction
+            None, None,
             {"lei_id": "529900VBK42Y5HHRMD23", "sec_cik": None, "name": "BlackRock, Inc.",
              "other_names": [], "former_names": None,
              "gleif_former_names": ["BLACKROCK FUNDING, INC.|2024-09-30"]}])
         with patch("app.scraper.runner.db.get_session", ctx), \
+             _bearing_the_name({"id": "lei:529900VBK42Y5HHRMD23", "name": "BlackRock, Inc.",
+                                "lei_id": "529900VBK42Y5HHRMD23"}), \
              patch("app.scraper.register_pointer.write_from_pointer"):
             eid = _upsert_entity("BlackRock Funding", None, None, None, "Q_FUNDING",
                                  lei=["529900VBK42Y5HHRMD23"])
@@ -2032,12 +2144,14 @@ class TestClassEndInTheScrape:
     target whose shares ceased, and those its own ownership table no longer
     names — from the target's own EDGAR list."""
 
-    def _scrape(self, data, refused=None):
+    def _scrape(self, data, refused=None, lost=None):
         from app.scraper import graph_writer, ownership_filings, runner_sec
         ends = [{"date": "2020-04-01", "form": "25-NSE", "class": "Common Stock", "url": "u"}]
 
         def class_ends(cik, subs, of_class):
             of_class.extend([refused] if refused else [])
+            if lost:
+                raise lost
             return ends
         with patch("app.scraper.sec_filer.fetch_filer_headquarters", return_value=None), \
              patch("app.scraper.sec_filer.fetch_filer_website", return_value=None), \
@@ -2065,23 +2179,44 @@ class TestClassEndInTheScrape:
         # one submissions read serves both rules
         self.subs.assert_called_once_with("0000101830")
         read.assert_called_once_with("0000101830", {"subs": 1}, [])
-        close.assert_called_once_with("sprint-id", ends, [])
+        # before the table is read, and once more behind the insiders' holdings
+        assert close.call_args_list == [call("sprint-id", ends, [])] * 2
         # the issuer's own scrape also writes its table's holders (findings item 86)
         self.table.assert_called_once_with("sprint-id", "0000101830", {"subs": 1}, write=True, source_id="src",
-                                                  exited=None)
+                                                  exited=None, insiders=[])
 
     def test_the_ends_of_one_class_reach_the_closer_apart(self):
         # findings item 351: the issuer is held on, one of its classes is not
         live = {"date": "2025-12-15", "class": "Series C Liberty Live Common Stock"}
         _, close, ends = self._scrape({"name": "SPRINT Corp", "cik": "0000101830",
                                        "ownership_filings": [], "executives": []}, refused=live)
-        close.assert_called_once_with("sprint-id", ends, [live])
+        assert close.call_args_list == [call("sprint-id", ends, [live])] * 2
+
+    def test_a_list_read_halfway_ends_nothing(self):
+        live = {"date": "2025-12-15", "class": "Series C Liberty Live Common Stock"}
+        _, close, _ = self._scrape({"name": "SPRINT Corp", "cik": "0000101830", "ownership_filings": [],
+                                    "executives": []}, refused=live, lost=RuntimeError("timeout"))
+        close.assert_called_once_with("sprint-id", [], [])
+
+    def test_the_seat_holders_asked_once_more_get_both_kinds_of_end(self):
+        from app.scraper import runner_sec
+        end, live = {"date": "2020-04-01"}, {"date": "2025-12-15", "class": "Series C Liberty Live Common Stock"}
+
+        def class_ends(cik, subs, of_class):
+            assert (cik, subs) == ("0000101830", {"subs": 1})
+            of_class.append(live)
+            return [end]
+        with patch("app.scraper.sec_client._submissions", return_value={"subs": 1}), \
+             patch("app.scraper.sec_class_end.class_ends", side_effect=class_ends), \
+             patch("app.scraper.sec_writer.close_at_class_end") as close:
+            runner_sec._end_with_their_class("sprint-id", "0000101830", "SPRINT Corp")
+        close.assert_called_once_with("sprint-id", [end], [live])
 
     def test_no_cik_no_read(self):
         read, close, _ = self._scrape({"name": "SPRINT Corp", "cik": None,
                                        "ownership_filings": [], "executives": []})
         read.assert_not_called()
-        close.assert_not_called()
+        close.assert_called_once_with("sprint-id", [], [])      # nothing to apply
         self.table.assert_not_called()
 
     def test_a_scrape_that_lost_its_owners_leaves_the_table_alone(self):
@@ -2092,7 +2227,7 @@ class TestClassEndInTheScrape:
         read, close, ends = self._scrape({"name": "SPRINT Corp", "cik": "0000101830", "ownership_filings": [],
                                           "executives": [], "failed_sections": ["13D/G owners"]})
         self.table.assert_not_called()
-        close.assert_called_once_with("sprint-id", ends, [])    # the class ends do not depend on the owners
+        close.assert_called_with("sprint-id", ends, [])         # the class ends do not depend on the owners
 
     @pytest.mark.parametrize("lost", [["insiders"], ["holdings", "F-6 ADS CUSIP"], []])
     def test_another_lost_section_does_not_hold_the_table_back(self, lost):
@@ -2115,11 +2250,30 @@ class TestOneCikOneVertexType:
     def test_a_stated_code_decides_and_a_suffix_vetoes_a_person(self):
         from app.scraper.ownership_filings import _is_individual
         with patch("app.scraper.ownership_filings._vertex_holding_cik", return_value="Person") as held, \
+             patch("app.scraper.sec_filer.is_a_human_being", return_value=False), \
              patch("app.scraper.ownership_filings._person_by_record", return_value=False):
             assert _is_individual("Jane Doe", False, "1") is False
             assert _is_individual("Jane Doe", True, "1") is True
             assert _is_individual("Berkshire Hathaway Inc", True, "1") is False
         held.assert_not_called()                           # a stated code needs no lookup
+
+    def test_the_record_lifts_the_veto_for_somebody_called_trust(self):
+        # findings item 381
+        from app.scraper.ownership_filings import _is_individual
+        with patch("app.scraper.sec_filer.is_a_human_being", side_effect=lambda cik, name: name == "Jane Trust") as asked:
+            assert _is_individual("Jane Trust", True, "0009990001") is True
+            assert _is_individual("Example Family Trust", True, "0009990001") is False
+            assert asked.call_args_list[0].args == ("0009990001", "Jane Trust")
+
+    @pytest.mark.parametrize("rec, held, company", [
+        ({"name": "Jane M Bank", "is_company": False}, None, False),          # the reader asked EDGAR's record
+        ({"name": "Jane M Bank", "is_company": False}, "Entity", True),       # one vertex per number, whatever it is
+        ({"name": "Eversource Energy", "is_company": True}, None, True),
+        ({"name": "Jane M Bank"}, None, True), ({"name": "Jane Doe"}, None, False)])     # nobody told: the name
+    def test_whether_a_form_4_filer_is_a_company(self, rec, held, company):
+        from app.scraper.runner_sec import _is_company
+        with patch("app.scraper.ownership_filings._vertex_holding_cik", return_value=held):
+            assert _is_company({**rec, "person_cik": "0009990001"}) is company
 
     def test_without_a_code_the_vertex_holding_the_cik_decides(self):
         from app.scraper.ownership_filings import _is_individual
@@ -2131,13 +2285,15 @@ class TestOneCikOneVertexType:
             assert _is_individual("Dondero James D", None, "0001228922") is True     # the name
             assert _is_individual("NexPoint Advisors, L.P.", None, None) is False
 
-    def _told(self, name, record, holder=None, stated=False, cik="1522587"):
+    def _told(self, name, record, holder=None, stated=False, cik="1522587", human=False):
         """`_is_individual` for a statement with an entity's code, EDGAR's
-        record of the filer and the person holding the CIK given."""
+        record of the filer and the person holding the CIK given. ``human``:
+        the record gives nothing a company's would."""
         from app.scraper.ownership_filings import _is_individual
         ctx, session = _make_session_mock()
         session.run.return_value = [{"n": holder}] if holder else []
         with patch("app.scraper.runner.db.get_session", ctx), \
+             patch("app.scraper.sec_filer.is_a_human_being", return_value=human), \
              patch("app.scraper.sec_filer.fetch_filer_name", return_value=record) as fetched:
             got = _is_individual(name, stated, cik)
         self.asked = [c.args for c in fetched.call_args_list]
@@ -2152,9 +2308,13 @@ class TestOneCikOneVertexType:
 
     @pytest.mark.parametrize("name, record", [
         ("Morgan Stanley", "MORGAN STANLEY"), ("Link Co", "Link Co"), ("Kenneth M Reed", None), ("Morgan S Stanley", "MORGAN STANLEY"),
-        ("Bruce Schanzer", "Schanzer Robert J"), ("SOMERVILLE KURT F", "SOMERVILLE KURT F")])
+        ("Bruce Schanzer", "Schanzer Robert J"), ("Chitrakar Paras", "Chitrakar Paras")])
     def test_a_name_as_the_record_has_it_leaves_the_code_its_word(self, name, record):
         assert self._told(name, record) is False
+
+    def test_the_rest_of_the_record_tells_a_name_in_its_own_order(self):
+        # findings item 381: "OO" on the one Schedule 13D about Dave Inc.; the record gives a mailing address alone
+        assert self._told("Chitrakar Paras", "Chitrakar Paras", human=True) is True and self.asked == []
 
     def test_the_person_holding_the_cik_under_these_words_stays_one(self):
         assert self._told("Dondero James D", "DONDERO JAMES D", holder="James D. Dondero") is True
@@ -2165,6 +2325,37 @@ class TestOneCikOneVertexType:
         assert self._told("Berkshire Hathaway Inc", "Schanzer Bruce J") is False and self.asked == []
         assert self._told("Bruce Schanzer", "Schanzer Bruce J", stated=True) is True and self.asked == []
         assert self._told("Bruce Schanzer", "Schanzer Bruce J", cik=None) is False and self.asked == []
+
+    @pytest.mark.parametrize("name, signed, record, shown", [
+        # findings item 368: a trustee who files a Form 13F in their own name
+        ("DOE JANE M", "Jane M. Doe", filer_records.person("DOE JANE M"), ("Jane M. Doe", "document")),
+        ("DOE JANE M", "Richard Roe", filer_records.person("DOE JANE M"), ("Jane M Doe", "record")),           # an employee signs
+        ("DOE JANE M", None, filer_records.person("DOE JANE M"), ("Jane M Doe", "record")),
+        ("DOE JANE M TRUSTEE", None, filer_records.person("DOE JANE M TRUSTEE"), ("Jane M Doe", "record")),
+        ("Jane M. Doe", "Richard Roe", filer_records.person("DOE JANE M"), ("Jane M. Doe", "document")),       # the cover spells it
+        ("BANK JANE M", None, filer_records.person("BANK JANE M"), ("Jane M Bank", "record")),
+    ])
+    def test_a_manager_who_is_a_person_is_written_as_one(self, name, signed, record, shown):
+        from app.scraper.ownership_filings import write_manager
+        with patch("app.scraper.sec_client._submissions", return_value=record), \
+             patch("app.scraper.graph_writer._upsert_entity_by_name") as entity, \
+             patch("app.scraper.graph_writer._upsert_person_by_name", return_value="p") as human:
+            assert write_manager(name, "9990001", "sec", signed=signed, company_id="brk", country="US") == ("p", "Person")
+        entity.assert_not_called()
+        human.assert_called_once_with(shown[0], source_id="sec", sec_cik="9990001", name_basis=shown[1], company_id="brk")
+
+    @pytest.mark.parametrize("name, record, asked", [
+        ("Eversource Energy", filer_records.company("EVERSOURCE ENERGY"), True), ("BANK OF EXAMPLE", filer_records.company("BANK OF EXAMPLE"), True),
+        ("Example Family Trust", filer_records.person("DOE JANE M"), False), ("Gigafund Management Company, LLC", None, False)])
+    def test_any_other_manager_is_a_company(self, name, record, asked):
+        from app.scraper.ownership_filings import write_manager
+        with patch("app.scraper.sec_client._submissions", return_value=record) as fetched, \
+             patch("app.scraper.graph_writer._upsert_entity_by_name", return_value="e") as entity, \
+             patch("app.scraper.graph_writer._upsert_person_by_name") as human:
+            assert write_manager(name, "9990001", "sec", signed="Jane Doe", company_id="brk", country="US") == ("e", "Entity")
+        human.assert_not_called()
+        entity.assert_called_once_with(name=name, entity_type="company", cik="9990001", source_id="sec", country="US")
+        assert fetched.called is asked
 
     def test_the_vertex_lookup(self):
         from app.scraper.ownership_filings import _vertex_holding_cik

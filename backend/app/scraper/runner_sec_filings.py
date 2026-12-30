@@ -14,7 +14,8 @@ from datetime import datetime, timezone
 from app import stake_history
 from app.config import settings
 from app.database import db
-from app.db.arcadedb import run_sql
+from app.db.anchors import label_or_entity
+from app.db.arcadedb import run_query, run_sql
 from app.scraper import edge_schema, graph_writer, mapper, ownership_filings, sec_writer, sources
 
 log = logging.getLogger(__name__)
@@ -25,9 +26,10 @@ log = logging.getLogger(__name__)
 
 # ── SEC EDGAR public entry point ──────────────────────────────────────────────
 
-def _upsert_affiliate(filer_id: str, affiliate_id: str, source_id: str,
-                      source_url: str | None = None, source_date: str | None = None):
-    """Record that two entities belong to the same fund group.
+def _upsert_affiliate(filer_id: str, affiliate_id: str, source_id: str, source_url: str | None = None,
+                      source_date: str | None = None, labels: tuple[str, str] = ("Entity", "Entity")):
+    """Record that two managers belong to the same fund group. ``labels``: what
+    the two are, a manager being a person now and then (`ownership_filings.write_manager`).
 
     RELATED_TO carries a free-text `relation`, which is why it fits: the edge says
     exactly what the filing says and nothing more. Deliberately NOT an OWNS edge —
@@ -40,9 +42,9 @@ def _upsert_affiliate(filer_id: str, affiliate_id: str, source_id: str,
     now = datetime.now(timezone.utc).isoformat()
     with db.get_session() as session:
         session.run(
-            """
-            MATCH (a:Entity {id: $aid}), (b:Entity {id: $bid})
-            MERGE (a)-[r:RELATED_TO {relation: 'affiliate'}]->(b)
+            f"""
+            MATCH (a:{label_or_entity(labels[0])} {{id: $aid}}), (b:{label_or_entity(labels[1])} {{id: $bid}})
+            MERGE (a)-[r:RELATED_TO {{relation: 'affiliate'}}]->(b)
             SET r.source_id       = COALESCE(r.source_id, $sid),
                 r.source_url      = COALESCE($surl, r.source_url),
                 r.source_date     = COALESCE($sdate, r.source_date),
@@ -53,18 +55,17 @@ def _upsert_affiliate(filer_id: str, affiliate_id: str, source_id: str,
         )
 
 
-def _write_affiliates(filer_id: str, affiliates: list[dict], source_id: str) -> int:
+def _write_affiliates(filer_id: str, affiliates: list[dict], source_id: str, filer_label: str = "Entity") -> int:
     """Create the entity nodes for a filer's affiliated managers and link them."""
     written = 0
     for aff in affiliates or []:
         name = (aff.get("name") or "").strip()
         if not name:
             continue
-        affiliate_id = graph_writer._upsert_entity_by_name(name=name, entity_type="company",
-                                              cik=aff.get("cik"), source_id=source_id)
+        affiliate_id, label = ownership_filings.write_manager(name, aff.get("cik"), source_id)
         if affiliate_id == filer_id:
             continue                      # a filer listing itself
-        _upsert_affiliate(filer_id, affiliate_id, source_id,
+        _upsert_affiliate(filer_id, affiliate_id, source_id, labels=(filer_label, label),
                           source_url=aff.get("source_url"), source_date=aff.get("source_date"))
         written += 1
     return written
@@ -787,7 +788,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
     from app.scraper.sec_13dg_text import _pct_of
     from app.scraper.sec_13f import (_13F_WINDOW_DAYS, fetch_13f_holders, latest_13f_deadline,
                                      next_13f_deadline)
-    from app.scraper.sec_client import _cik10
+    from app.scraper.sec_client import _cik10, filer_records_for_a_pass
     from app.scraper import sec_shares
     from app.scraper.sec_writer import mark_13f_stale
 
@@ -839,7 +840,10 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
 
     # One statement per claim per run (`app.stake_history`): two filers' numbers
     # can lead to one node, and a flap between them is no change of the holding.
-    with record_run("sec-13f", company) as run, stake_history.one_statement_per_run():
+    # A filer's record is read for what it is and for its name, one after the
+    # other: two at hand are enough, and all of them were a manager's whole list
+    # of filings some hundred times over.
+    with record_run("sec-13f", company) as run, stake_history.one_statement_per_run(), filer_records_for_a_pass(keep=2):
         run["entity_id"] = company_id
         source_id = graph_writer._ensure_source(sources.SEC_EDGAR_SOURCE_NAME, sources.SEC_EDGAR_SOURCE_URL,
                                    sources.SEC_EDGAR_CREDIBILITY)
@@ -852,6 +856,11 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         # with a CIK" read the whole register for each company (findings item 413).
         priority_ciks = {r["c"] for r in run_sql(
             "SELECT sec_cik AS c FROM Entity WHERE sec_cik >= '0' AND sec_cik <= '9999999999'")}
+        # ... and the people who hold this company by a 13F of their own, not
+        # everybody with a CIK: those are its and all other companies' insiders
+        priority_ciks |= {r["c"] for r in run_query(
+            "MATCH (e:Entity {id: $id})<-[r:OWNS]-(p:Person) WHERE r.filing_type = '13F' AND p.sec_cik IS NOT NULL "
+            "RETURN DISTINCT p.sec_cik AS c", {"id": company_id}) or []}
         data = fetch_13f_holders(entity.get("name") or company, known_names=names,
                                  cusips=known_cusips or None, limit=limit,
                                  window_days=window_days,
@@ -884,15 +893,14 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         # One holding per filer, all its share classes together (findings item 340)
         written = 0
         for h in sec_shares.one_holding_per_filer(detail, data["holders"]):
-            filer_id = graph_writer._upsert_entity_by_name(
-                name=h["filer_name"], entity_type="company",
-                cik=h["filer_cik"], source_id=source_id)
+            filer_id, label = ownership_filings.write_manager(
+                h["filer_name"], h["filer_cik"], source_id, signed=h.get("signed"), company_id=company_id)
             if not filer_id:
                 continue
             held_of = sec_shares.total_for_13f(detail, h)
             pct = _pct_of(h["shares"], held_of)
             sec_writer._upsert_owns_sec(
-                owner_id=filer_id, owned_id=company_id, source_id=source_id,
+                owner_id=filer_id, owned_id=company_id, source_id=source_id, owner_label=label,
                 read_from=edge_schema.READ_FIELD,  # the 13F information table's XML
                 ownership_type=(mapper.derive_ownership_type(pct) if pct is not None
                                 else "minority"),
@@ -915,18 +923,20 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         # `partial`, as a company scrape that lost a section is (item 41). The
         # rebuild of 2026-12-22 lost 15 searches for Berkshire's holders to
         # HTTP 500s, wrote 278 holders where two days before it wrote 375, and
-        # said `ok`.
-        lost = data.get("searches_failed", 0)
+        # said `ok`. So is a filing the network did not bring: one holder not seen
+        # (findings item 362).
+        searches_lost, tables_lost = data.get("searches_failed", 0), data.get("tables_failed", 0)
+        lost = searches_lost + tables_lost
 
         # Dim what this quarter did not confirm — only when the run actually
         # ingested a period, so an empty refresh window dims nothing; and not
-        # after a lost search: "not confirmed" would then mean "not asked".
+        # after a loss: "not confirmed" would then mean "not asked".
         stale_marked = 0
         if written and data.get("period") and not lost:
             stale_marked = mark_13f_stale(company_id, data["period"])
 
         # The quarterly gate's date — stamped only on a completed run, so a
-        # crashed run never counts as fresh; nor does one that lost a search,
+        # crashed run never counts as fresh; nor does one that lost a request,
         # which would otherwise stand as the quarter's reading until the next
         # deadline.
         if not lost:
@@ -936,8 +946,8 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         else:
             run["status"] = "partial"
             log.error("SEC 13F: %r is partial — %d search(es) of EDGAR's full-text index "
-                             "were not answered; not marked as read for this quarter",
-                             company, lost)
+                             "were not answered and %d filing(s) not read; not marked as read for this quarter",
+                             company, searches_lost, tables_lost)
 
         run["total"] = written
         # What was selected, in the run log (findings item 40): a rebuild that
@@ -955,7 +965,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                 "priority_known": data.get("priority_known", 0),
                 "priority_found": data.get("priority_found", 0),
                 "priority_failed": data.get("priority_failed", 0),
-                "searches_failed": lost}
+                "searches_failed": searches_lost, "tables_failed": tables_lost}
 
 
 def _13f_selection_note(data: dict) -> str:
@@ -970,10 +980,11 @@ def _13f_selection_note(data: dict) -> str:
             f"{data.get('priority_known', 0)} found by CIK")
     if data.get("priority_failed"):
         note += f", {data['priority_failed']} CIK searches failed"
-    if data.get("searches_failed"):
-        # leads the note: it is why the row is `partial` (findings item 331)
-        note = (f"lost to the network: {data['searches_failed']} search(es) of the full-text index; "
-                + note)
+    lost = [f"{data[k]} {what}" for k, what in (("searches_failed", "search(es) of the full-text index"),
+                                                 ("tables_failed", "filing(s)")) if data.get(k)]
+    if lost:
+        # leads the note: it is why the row is `partial` (findings items 331, 362)
+        note = f"lost to the network: {' and '.join(lost)}; {note}"
     if data.get("extra_filers"):
         note += f"; a learned CUSIP brought {data['extra_filers']} filers"
     return note
@@ -1009,12 +1020,12 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
 
     source_id = graph_writer._ensure_source(sources.SEC_EDGAR_SOURCE_NAME, sources.SEC_EDGAR_SOURCE_URL, sources.SEC_EDGAR_CREDIBILITY)
     # Free: the submissions document was already fetched for the name and is cached.
-    filer_id = graph_writer._upsert_entity_by_name(name=filer_name, entity_type="company",
-                                      cik=cik, source_id=source_id, register_name=True,
-                                      country=fetch_filer_country(cik),
-                                      headquarters=fetch_filer_headquarters(cik),
-                                      website=fetch_filer_website(cik))
-    ownership_filings._record_sec_industry(filer_id, cik, source_id)
+    filer_id, label = ownership_filings.write_manager(filer_name, cik, source_id, register_name=True,
+                                                      country=fetch_filer_country(cik),
+                                                      headquarters=fetch_filer_headquarters(cik),
+                                                      website=fetch_filer_website(cik))
+    if label == "Entity":
+        ownership_filings._record_sec_industry(filer_id, cik, source_id)
 
     holdings = fetch_filer_holdings(cik, limit=limit)
     written = closed = 0
@@ -1030,7 +1041,7 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
             headquarters=fetch_filer_headquarters(h["subject_cik"]) if h.get("subject_cik") else None,
             website=fetch_filer_website(h["subject_cik"]) if h.get("subject_cik") else None)
         ownership_filings._record_sec_industry(subject_id, h.get("subject_cik"), source_id)
-        sec_writer.upsert_filer_holding(filer_id, subject_id, source_id, h)
+        sec_writer.upsert_filer_holding(filer_id, subject_id, source_id, h, owner_label=label)
         # after the edge: the statement's CUSIP is kept on it (findings item 178)
         ownership_filings._keep_cover_cusip(subject_id, h.get("subject_cusip"), owner_id=filer_id,
                                      source_url=h.get("source_url"))
@@ -1046,7 +1057,7 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
     # Group structure from the 13F cover page — one extra request, and a far
     # better signal than name matching.
     from app.scraper.sec_13f import fetch_affiliated_managers
-    affiliates = _write_affiliates(filer_id, fetch_affiliated_managers(cik), source_id)
+    affiliates = _write_affiliates(filer_id, fetch_affiliated_managers(cik), source_id, label)
 
     succession = None
     if succeeds_cik:

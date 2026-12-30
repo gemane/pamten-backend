@@ -246,9 +246,10 @@ def _sgml_group_members(subject_cik: str, accession: str) -> list[dict] | None:
     # a single match swallows the rest of the header as one enormous "name".
     text = html_lib.unescape(re.sub(r"<[^>]+>", "", raw))
     names = re.findall(r"GROUP MEMBERS:[ \t]*([^\r\n]+)", text)
-    # No type code in the header — the writer falls back to a name heuristic here.
-    return [{"name": n.strip(), "cik": None, "source": "sgml", "type_code": None}
-            for n in names if n.strip()]
+    # No type code in the header — the writer falls back to a name heuristic here. What a party
+    # was called before is no part of its name, as in a structured block (findings item 382)
+    return [{"name": name, "cik": None, "source": "sgml", "type_code": None, **({"former_names": [former]} if former else {})}
+            for name, former in map(without_shorthand, filter(None, map(str.strip, names)))]
 
 
 def _is_structured(form_type: str) -> bool:
@@ -384,6 +385,27 @@ def _explanation(root, schedule: str, comments: list[str]) -> str:
     return " ".join(t.strip() for t in parts if t and t.strip())
 
 
+#: the figures of a 13G's cover page that its Item 4 gives once more, as text
+_IN_ITEM_4 = {"aggregate": "amountBeneficiallyOwned", "percent": "classPercent",
+              "sole_voting": "solePowerOrDirectToVote", "shared_voting": "sharedPowerOrDirectToVote",
+              "sole_dispositive": "solePowerOrDirectToDispose", "shared_dispositive": "sharedPowerOrDirectToDispose"}
+
+
+def _fill_from_item_4(root, person: dict) -> None:
+    """The figures a 13G's only reporting person left out on the cover, from its
+    Item 4 (findings item 465): CIBC's 13G/A on Infinity Natural Resources names
+    the holder there and nothing else, and states 715,562 shares and 4.58 %
+    below. A field with words in it ("See Item 11 of the cover page") is none."""
+    item = root.find(".//{*}item4")
+    if item is None or person["percent"] is not None:
+        return
+    for key, tag in _IN_ITEM_4.items():
+        figure = re.fullmatch(r"(\d[\d,]*(?:\.\d+)?)\s*%?", _xml_child(item, tag) or "")
+        if person[key] is None and figure:
+            value = float(figure[1].replace(",", ""))
+            person[key] = value if key == "percent" else int(value)
+
+
 def _parse_13dg_xml(raw: str) -> dict | None:
     """A Schedule 13D or 13G `primary_doc.xml`, normalised.
 
@@ -443,6 +465,8 @@ def _parse_13dg_xml(raw: str) -> dict | None:
         })
     if not persons:
         return None
+    if len(blocks) == 1:
+        _fill_from_item_4(root, persons[0])
 
     # The denominator is not a field, but filers usually state it in the
     # comment; that text is worth carrying so `_shares_outstanding` can read it.
@@ -482,6 +506,8 @@ def _parse_13dg_xml(raw: str) -> dict | None:
         "signatures":   [n for e in root.findall(".//{*}signatureDetails/{*}signature")
                          if (n := sec_13dg_text.without_signature_mark(e.text))],
         "schedule":     schedule,
+        # which amendment of its schedule it is; an original has none (findings item 383)
+        "amendment_no": _xml_num(root, "amendmentNo"),
         # the whole schedule, its Items 4 and 6 included: whether it names
         # an agreement over the votes (`_is_voting_pact`, findings item 103)
         "raw_text": raw,

@@ -18,7 +18,10 @@ since the merge is not thrown away:
   an earlier start into) gets its BEFORE value back — only where it still has
   the value the merge gave it;
 - what was written SINCE (not in AFTER) stays with the survivor and is named in
-  the report: nothing says whose it is.
+  the report: nothing says whose it is;
+- a seat that ended because its holder died is compared without that end, which
+  no source stated (`roles.end_seats_at_death`), and the rule is applied to each
+  of the two again: the date of death goes back to one of them (findings item 449).
 
 Edges are followed by their record id (`@rid`), which a rename of the node and a
 property update both leave alone; claims by what they assert (kind, direction,
@@ -45,6 +48,8 @@ import logging
 import re
 from datetime import datetime, timezone
 
+from app.roles import DEATH, end_seats_at_death
+
 log = logging.getLogger(__name__)
 
 TYPE = "MergeSnapshot"
@@ -55,6 +60,8 @@ _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _RID = re.compile(r"^#\d+:\d+$")
 #: what tells one edge between the same two nodes from another
 _EDGE_KEY = ("role", "since", "until", "source_id", "filing_type", "relation_type")
+#: an edge's end, and why and where it is stated
+_END = ("until", "until_reason", "until_source_url")
 
 
 def _sql(command: str, params: dict | None = None) -> list[dict]:
@@ -301,6 +308,15 @@ def _restore(current: dict, before: dict, after: dict, skip: tuple = ()) -> tupl
     return sets, removes
 
 
+def _take_off_death_ends(pic: dict) -> list[dict]:
+    """The ends the death rule gave, taken off the picture's edges. Returns the
+    edges that had one."""
+    ended = [e for e in pic["edges"] if e["props"].get("until_reason") == DEATH]
+    for e in ended:
+        e["props"] = {k: v for k, v in e["props"].items() if k not in _END}
+    return ended
+
+
 def _write(table: str, where: str, params: dict, sets: dict, removes: list) -> None:
     if sets:
         _sql(f"UPDATE {table} SET " + ", ".join(f"{_safe(k)} = :set_{k}" for k in sets) + f" WHERE {where}",
@@ -424,6 +440,13 @@ def split(snapshot_id: str) -> dict:
     same_record = not any(r.get("undone_at") and str(r.get("at") or "") > str(snap.get("at") or "")
                           for r in _sql(f"SELECT at, undone_at FROM {TYPE} WHERE dup_id = :id",
                                         {"id": snap["survivor_id"]}))
+    for pic in (before, dup, after):
+        _take_off_death_ends(pic)
+    left = {e["rid"]: e["props"] for e in after["edges"]} if same_record else {}
+    for e in _take_off_death_ends(current):            # what stands instead: an end announced for later, if any
+        ends = {k: left[e["rid"]][k] for k in _END if left.get(e["rid"], {}).get(k)}
+        e["props"].update(ends)
+        _write(e["type"], "@rid = :rid", {"rid": e["rid"]}, ends, [k for k in _END if k not in ends])
     was = {e["rid"]: e for e in before["edges"]}
     pool = list(current["edges"])
 
@@ -558,6 +581,10 @@ def split(snapshot_id: str) -> dict:
     if dup["forwards"]:
         _sql("UPDATE MergedId SET new_id = :dup WHERE new_id = :survivor AND old_id IN :ids",
              {"dup": dup_id, "survivor": survivor, "ids": dup["forwards"]})
+
+    # 8b. … and whoever of the two is dead holds no open seat
+    for person_id in (survivor, dup_id):
+        end_seats_at_death(person_id)
 
     # 9. two people, on the record: the scan leaves the pair alone from now on
     at = at_split

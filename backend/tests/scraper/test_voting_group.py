@@ -7,8 +7,10 @@ vote it. Getting the group's *identity* right is the whole difficulty: the filer
 changes between amendments, and the roster changes as parties join and leave, so
 neither can be an exact key.
 """
+import pytest
+
 from app.scraper.group_members import _member_key, _same_member, _split_member_key
-from app.scraper.sec_writer import _is_control_filing, _roster_overlap, _rosters_match
+from app.scraper.sec_writer import GroupStatement, _is_control_filing, _roster_overlap, _rosters_match, is_continued_by
 
 
 def _roster(*parties):
@@ -132,3 +134,70 @@ class TestGroupIdentity:
         other = _roster(("A", None), ("P", None), ("Q", None), ("R", None))
         assert _roster_overlap(dup, other) == 1
         assert not _rosters_match(dup, other)
+
+
+class TestOneScheduleUnderAnotherFiler:
+    """A group is one Schedule 13D and its amendments, whoever files them: by the days an amendment names
+    (findings item 335), and by its number and the original schedule (item 383)."""
+
+    #: Mid Penn Bancorp, 2026: Amendment No. 5 is Susan D. Hudson's, No. 6 Philip A. Norcross's
+    HUDSON = _roster(("Susan D. Hudson", "0002044313"), ("General American Capital, LLC", None),
+                     ("Indiana Pacific General Trust", None), ("Philip A. Norcross", None))
+    NORCROSS = _roster(("Philip A. Norcross", "0001548007"), ("GAH Capital, LLC", None), ("GAH Capital Trust", None))
+    NO_5 = GroupStatement("2026-03-20", HUDSON, ["2024-11-08", "2025-08-05", "2026-03-13"], 5)
+    NO_6 = GroupStatement("2026-05-01", NORCROSS, ["2024-11-08", "2026-04-30"], 6)
+
+    def test_the_next_amendment_of_a_party_of_the_last_one(self):
+        assert not _rosters_match(self.HUDSON, self.NORCROSS)
+        assert is_continued_by(self.NO_5, self.NO_6)
+        assert not is_continued_by(self.NO_6, self.NO_5)
+
+    def test_not_the_next_one_only(self):
+        assert is_continued_by(self.NO_5, self.NO_6._replace(day="2026-11-16", continues=["2024-11-08", "2026-10-31"], amendment_no=8))
+
+    @pytest.mark.parametrize("changed", [
+        {"continues": ["2024-11-09", "2026-04-30"]},                        # another original schedule
+        {"continues": []}, {"amendment_no": 5}, {"amendment_no": 4},       # … none named; the number does not go on
+        {"amendment_no": None}, {"day": "2026-03-19"},                     # … not known; filed before
+        {"roster": NORCROSS[1:]}], ids=str)                                # nobody shared
+    def test_each_sign_is_needed(self, changed):
+        assert not is_continued_by(self.NO_5, self.NO_6._replace(**changed))
+
+    @pytest.mark.parametrize("changed", [{"continues": []}, {"amendment_no": None}], ids=str)
+    def test_of_the_older_one_too(self, changed):
+        assert not is_continued_by(self.NO_5._replace(**changed), self.NO_6)
+
+    def test_the_oldest_day_is_the_original_schedules_in_whatever_order_they_stand(self):
+        assert is_continued_by(self.NO_5._replace(continues=["2026-03-13", "2024-11-08"]),
+                               self.NO_6._replace(continues=["2026-04-30", "2024-11-08"]))
+        assert not is_continued_by(self.NO_5, self.NO_6._replace(continues=["2024-10-01", "2024-11-08"]))
+
+    def test_two_of_a_family_with_a_company_in_both(self):
+        """Mechel: Ksenia I. and Kirill I. Zyuzin each opened a schedule in December 2014, and MetHol is in both."""
+        hers = GroupStatement("2016-05-12", _roster(("Ksenia I. Zyuzina", None), ("Bellasis Holdings Limited", None), ("MetHol OOO", None)),
+                              ["1995-12-26", "2014-12-11"], 1)
+        his = GroupStatement("2019-09-30", _roster(("Kirill I. Zyuzin", None), ("MetHol OOO", None), ("JSC COALMETBANK", None)),
+                             ["1995-12-26", "2014-12-11", "2019-09-27"], 2)
+        assert _roster_overlap(hers.roster, his.roster) == 1 and not is_continued_by(hers, his)
+        assert is_continued_by(hers, his._replace(roster=his.roster[1:]))                      # were it filed by the company
+
+    def test_a_day_named_needs_no_number_and_no_filer(self):
+        """Bio-Rad: Norman D. Schwartz is no party of the amendment his mother filed."""
+        alice = GroupStatement("2025-07-18", _roster(("Alice N. Schwartz", "0001248076"), ("A Family Trust", None)))
+        norman = GroupStatement("2026-12-16", _roster(("Norman D. Schwartz", "0000940805"), ("A Family Trust", None)), ["1982-02-16", "2025-07-18"], 9)
+        for no in (None, 6):
+            assert is_continued_by(alice._replace(amendment_no=no), norman)
+            assert not is_continued_by(alice._replace(amendment_no=no), norman._replace(roster=norman.roster[:1]))
+
+    @pytest.mark.parametrize("no, one_schedule", [(2, False), (29, False), (30, True), (None, True)])
+    def test_a_number_that_does_not_go_on_is_another_schedules(self, no, one_schedule):
+        """Mechel: Igor V. Zyuzin's No. 29 and Ksenia's No. 1 were filed on one day, which her No. 2 names."""
+        his = GroupStatement("2016-05-12", _roster(("Igor V. Zyuzin", None), ("Irina V. Zyuzina", None), ("MetHol OOO", None)), ["2008-07-21"], 29)
+        hers = GroupStatement("2017-10-19", _roster(("Ksenia I. Zyuzina", None), ("MetHol OOO", None), ("Bonoro Limited", None)),
+                              ["2014-12-11", "2016-05-12"], no)
+        assert is_continued_by(his, hers) is one_schedule
+
+    def test_a_statement_without_a_day_is_named_by_none(self):
+        undated = GroupStatement("", self.HUDSON)
+        assert not is_continued_by(undated, GroupStatement("2026-05-01", self.NORCROSS, ["", "2024-11-08"]))
+        assert is_continued_by(self.NO_5._replace(day=""), self.NO_6) and is_continued_by(self.NO_5, self.NO_6._replace(day=""))

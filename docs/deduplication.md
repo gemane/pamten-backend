@@ -962,7 +962,9 @@ Two ways the same company becomes multiple `Entity` nodes, with different fixes.
 Sources name the same position in their own dialect: Form D says "Director", Wikidata's
 P3320 gives "Board Member", proxy statements write "Member of the Board of Directors".
 Before role writers matched canonically, each spelling drew its own HAS_ROLE edge — one
-seat, two rows, and the position could never corroborate itself across sources.
+seat, two rows, and the position could never corroborate itself across sources. Until
+2026-12-30 only the link moved where both sources said "CEO": eBay's chief executive stood
+as Wikidata's, with a Form 4 behind the link.
 
 What the code does:
 
@@ -970,9 +972,12 @@ What the code does:
   existing edges through `app.roles.canonical_role`, a deliberately conservative synonym
   map (Director ≡ Board Member; CEO ≡ Chief Executive Officer; Chairman ≡ Chairperson —
   but "Executive Officer" is broader than CEO and stays distinct).
-- When a more credible source re-asserts a held position, the single edge is
-  **relabelled** with the better word (Wikidata's "Board Member" becomes SEC's
-  "Director"); a community re-assertion never downgrades a statutory label.
+- When a more credible source re-asserts a held position, it **takes the single edge
+  over** (`graph_writer._take_over_if_more_credible`): the better word (Wikidata's "Board
+  Member" becomes SEC's "Director"), the source's name, its document and date, and its
+  credibility move together, also where both use one word. A community re-assertion never
+  downgrades a statutory seat, and an earlier term of the person's stays with the source
+  that stated it.
 - Every asserter still shows in the claims table. Role claims are keyed per canonical
   position, so the sources panel counts "SEC EDGAR + Wikidata" as corroboration of the
   one seat, while a "CEO" claim never corroborates a "Director" row.
@@ -2036,16 +2041,42 @@ LEI and CIK name two different nodes:
   cannot join by their rules — the twin is theirs to settle (findings items 66 and 68),
   not the lookup's.
 
+#### The Wikidata writer, another company's LEI
+
+An item can state the LEI of a company that only shares its name (findings item 429). Vale's
+Q583268 describes the Brazilian miner and states the LEI of VALE in Stains, France: GLEIF
+wrote the French company for it, with the miner's logo, website and founding year, and Vale
+S.A. had no item.
+
+`register_pointer.described_company` sets such an LEI aside and names the company the item is
+about. `_upsert_entity` and `_resolve_related_company` ask it before their lookup. All of this
+has to hold:
+
+| What | Asked of | Why |
+|---|---|---|
+| a company bears one of the item's names with its legal form, holds another LEI, still exists, and is no other filer than the item states | the graph | "Vale" is the French company's name too, "Vale S.A." is not |
+| it is in a country the item states (P17), the stated LEI's company in none | Wikidata, the graph or GLEIF | not enough alone: 13 of dev's 244 items state another country than their company's, 12 of them rightly, with a holding in the Cayman Islands or the Netherlands |
+| no second company fits | the graph | then nothing tells which |
+| the stated LEI is not its parent's, and no security the item states (P946) is the stated LEI's | GLEIF | a group's item may state the LEI of its head abroad (Mercado Libre's, iQIYI's) and bear the name of a subsidiary at home; no such item is known |
+
+- The graph is asked first. Only a namesake in another country than the stated LEI's company
+  leads to a question outside: at 8 of dev's 200 items that state an LEI.
+- The country and the securities are evidence and are not stored: Wikidata writes no address.
+- An item that already sits on the stated LEI's company stays there until the next rebuild.
+
 #### The Wikidata writer, a renamed registrant
 
 An item that names its node only by an ended name is refused only when a register says
 the item has moved on — EDGAR lists another registrant under that name
 (`register_pointer.moved_on`, over `stale`'s name check; the related-company gate and
-the suggestions report judge alike).
+the suggestions report judge alike). A stated CIK whose company the graph does not hold yet
+is judged by EDGAR's record of it, before anything is written (`write_from_edgar`, with the
+item's `names`): a company written first and refused then had nothing to it.
 
 | Item | What the registers say | Outcome |
 |---|---|---|
 | BlackRock's Q219635 | states the pre-2024 parent's CIK and LEI and is labelled "BlackRock", which EDGAR lists as CIK 0002012383, the new parent | refused (findings item 22) |
+| SMART Technologies' Q2466838 | states CIK 0001172228, a company in Kingston, New York, that was SMART TECHNOLOGIES INC until 2002; EDGAR lists SMART Technologies Inc. as CIK 0001489147 | refused, and that company is not written |
 | Franklin's Q744683 | states CIK 0000038777 and LEI RIFQSET379FOGTEFKS80, both renamed FRANKLIN TEMPLETON INC in 2026 with "Franklin Resources" as the previous name, and the alias "Franklin Resources" finds the same CIK on EDGAR | a rename of the same registrant, the item stays |
 | Wellington | nobody bears "Wellington Management Company" | stays |
 | Mesa Air Group | CIK 0000810332, now REPUBLIC AIRWAYS HOLDINGS INC. | stays |
@@ -2077,18 +2108,49 @@ own. But with the registers first (item 60) MUFG's filer sec:0000067088, written
 the LEI the item states; Sprint's and Alcon's filers likewise, and their GLEIF nodes of
 earlier rebuilds were gone.
 
+#### The Wikidata writer, which company a label means
+
+When an item's QID, CIK and LEI find no node, its label is all there is. A label seldom
+states a legal form, and the name key has dropped it, so several companies can bear it.
+`register_pointer.companies_of_label` reads all of them (the exact name and the name key,
+not the item's aliases) and puts the nearest first:
+
+1. one that bears a name of the item in full, the label or an alias, legal form kept;
+2. one in a country the item states, registered or with its head office there;
+3. one a register knows, before a mere name.
+
+- A company that shares the stem alone and is in another country than the item's is left
+  out: it is not the item's company. One that bears the item's name with its legal form stays,
+  wherever it is, and so does one whose country nobody knows.
+- A company that carries another item is left out as well.
+- `nearest` takes the first. Of several that are alike it takes the one the query named
+  (the scrape's own company), else none, and the item gets a node of its own.
+- Wikidata is asked for the item's countries only where they decide.
+
+Why (findings items 430 and 475, rebuild 2026-12-29): the first node the database answered
+with was taken. América Móvil's Q482267 states neither an LEI nor a CIK. "america movil" is
+the name key of América Móvil B.V., a Dutch subsidiary, and not that of AMERICA MOVIL SAB DE
+CV/, whose form the key does not know; so the Mexican group's logo, website, revenue, founder
+and chief executive stood on the subsidiary. VIAVI Solutions is the key of an Inc., an LLC and
+a GmbH, and the item was on the right one by luck. Asked by the name alone, dev's 244 items
+now find the wrong company 6 times where it was 12; with the ids they state, only América
+Móvil's moved. Its own node is not joined to the listed company: a name and a country are no
+proof (findings item 75).
+
+A peer's company without an id we know is found the way a register's is
+(`graph_writer._resolve_by_name`); `resolve_entity_id` no longer looks a name up.
+
 #### The Wikidata writer, a node found by name
 
-When an item's QID, CIK and LEI find no node and its name finds one that holds a
-register id, none of them the item's, the item's ids are asked of their register FIRST,
-with that node as the candidate (`register_pointer.unconfirmed`,
-`write_from_pointer(..., candidates=[node])`).
+When the companies of the label hold register ids, none of them the item's, the item's ids
+are asked of their register FIRST, with these nodes as the candidates
+(`register_pointer.unconfirmed`, `write_from_pointer(..., candidates=[…])`).
 
 - GLEIF's join or EDGAR's filer match takes the node when the registers agree, else the
   register writes its own node, which takes the item.
 - Only when no register knows the ids does the name's node stand.
-- A name hit without any register id is still enriched as before: no register can join
-  it.
+- When none of them holds a register id, the nearest is still enriched as before: no register
+  can join it.
 
 Why (findings item 50, rebuild 2026-11-03): before, the name decided and
 `attach_stated_lei` asked GLEIF afterwards; a REFUSE then left the item on the namesake.

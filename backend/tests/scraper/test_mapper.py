@@ -7,7 +7,7 @@ import pytest
 
 from app.scraper.mapper import (
     legal_name_key, normalize_entity_name, is_person_name, is_nominee_name, has_entity_suffix, derive_ownership_type,
-    strip_dangling_conjunction, strip_edgar_tag, strip_partnership_form, strip_trailing_forms,
+    form_is_a_surname, strip_dangling_conjunction, strip_edgar_tag, strip_partnership_form, strip_trailing_forms,
 )
 
 
@@ -167,6 +167,21 @@ class TestHasEntitySuffix:
     def test_a_name_merely_containing_the_letters_is_untouched(self):
         assert has_entity_suffix("Lucia Garcia") is False
         assert is_person_name("Lucia Garcia") is True
+
+    def test_de_sa_is_a_surname(self):
+        # findings item 381: a director of Cogent stood there as a company, "Sa" being Société Anonyme
+        for name in ("de Sa Paul", "Paul de Sa", "PAUL DE SA", "DE SA PAUL"):
+            assert has_entity_suffix(name) is False
+        for name in ("Nestle SA", "Banco de Chile SA", "Grande SA", "SA JOHN A"):
+            assert has_entity_suffix(name) is True
+
+    @pytest.mark.parametrize("record, surname", [
+        ("BANK JANE M", True), ("Trust John Jr", True), ("SA JOHN A", True), ("SE JANE", True), ("CORP JOHN G", True),
+        ("SAS JANE M", True), ("BANK OF ALMA", True),                      # the shape alone does not tell the last
+        ("BANK OF AMERICA CORP /DE/", False), ("SOFTBANK AMERICA INC", False), ("BANK", False), ("Bank ", False),
+        ("AB VOLVO", False), ("SOCIETE GENERALE", False), ("Jane M Bank", False), ("DOE JANE M", False), (None, False)])
+    def test_a_legal_form_in_a_surnames_place(self, record, surname):
+        assert form_is_a_surname(record) is surname
 
     def test_a_natural_person_has_none(self):
         assert has_entity_suffix("Warren Buffett") is False

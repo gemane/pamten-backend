@@ -410,6 +410,26 @@ class TestTheWholeScrapeWritesTheGroup:
         # the filer is a party of it, and has no 0 % holding of its own
         assert graph.run_command("MATCH (:Entity {name:'BRC S.a R.L.'})-[r:OWNS]->() RETURN count(r) AS n")[0]["n"] == 0
 
+    def test_a_figure_divided_again_says_so_until_a_statement_replaces_it(self, graph):
+        """Findings item 391: the group's holding carries what its statement says beside the figure
+        by a newer total, as a holder's does — and no series of stakes, for it states none."""
+        def seen():
+            [e] = graph.run_command("MATCH (:VotingGroup)-[r:OWNS]->(:Entity {id:'abi'}) RETURN r.bloc_percent AS bloc, "
+                                    "r.filed_stake_percent AS filed, r.shares_outstanding AS total, r.denominator_date AS day, "
+                                    "r.stake_percent AS stake")
+            return e["bloc"], e["filed"], e["total"], e["day"], e["stake"]
+        together = dict(self.FILING, stake_percent=0.0, bloc_percent=None, voting_shares=None, voting_pact=False,
+                        event_date="2026-05-13")
+        self._scrape(graph, dict(together, group_percent=27.58, group_shares=395600215, group_filed_percent=35.9,
+                                 group_total=1434178000, group_total_date="2026-11-04"))
+        assert seen() == (27.58, 35.9, 1434178000, "2026-11-04", None)
+        assert graph.run_command("MATCH (h:StakeHistory) RETURN count(h) AS n")[0]["n"] == 0
+        self._scrape(graph, dict(together, file_date="2026-12-01", event_date="2026-11-28", group_percent=28.1,
+                                 group_shares=403000000, group_total=1434163701,
+                                 source_url="https://www.sec.gov/Archives/edgar/data/1668717/000119312526999999/0001193125-26-999999-index.htm"))
+        assert seen() == (28.1, None, 1434163701, None, None)
+        assert graph.run_command("MATCH (h:StakeHistory) RETURN count(h) AS n")[0]["n"] == 0
+
     def test_a_header_member_is_what_its_cover_page_says(self, graph):
         """Findings item 185. A co-filer from the submission header has a name
         and no CIK; with the type its own cover page states, a foundation of
@@ -659,6 +679,69 @@ class TestTheWholeScrapeWritesTheGroup:
         # … in either order
         self._scrape(graph, self.ALICE)
         assert [g["day"] for g in self._groups(graph)] == ["2025-07-18", "2026-12-16"]
+
+    #: Mid Penn Bancorp (item 383): Amendment No. 5 is Susan D. Hudson's, No. 8 Philip A. Norcross's, a party of hers. Both
+    #: name the day of the original schedule, and neither the other's
+    HUDSON = {**ALICE, "investor_name": "Susan D. Hudson", "investor_cik": "0002044313", "file_date": "2026-03-20",
+              "bloc_percent": 9.69, "source_url": "https://sec.gov/hudson-index.htm",
+              "continues": ["2024-11-08", "2025-08-05"], "amendment_no": 5, "group_members": [
+                  {"name": "General American Capital, LLC", "cik": None, "source": "xml", "type_code": "OO"},
+                  {"name": "Philip A. Norcross", "cik": None, "source": "xml", "type_code": "IN"}]}
+    NORCROSS = {**ALICE, "investor_name": "Philip A. Norcross", "investor_cik": "0001548007", "file_date": "2026-11-16",
+                "bloc_percent": 10.1, "source_url": "https://sec.gov/norcross-index.htm",
+                "continues": ["2024-11-08", "2026-10-31"], "amendment_no": 8, "group_members": [
+                    {"name": "GAH Capital, LLC", "cik": None, "source": "xml", "type_code": "OO"}]}
+
+    @pytest.mark.parametrize("order", [("HUDSON", "NORCROSS"), ("NORCROSS", "HUDSON")], ids="->".join)
+    def test_the_next_number_of_a_party_of_the_last_one_is_the_same_schedule(self, graph, order):
+        for name in order:
+            self._scrape(graph, getattr(self, name))
+        g, members = self._group(graph)
+        assert (g["day"], g["bloc"], g["url"]) == ("2026-11-16", 10.1, "https://sec.gov/norcross-index.htm")
+        assert (g["name"], members) == ("Joint filing · Philip A. Norcross and 1 affiliate", ["GAH Capital, LLC", "Philip A. Norcross"])
+        assert self._lines(graph) == {
+            "Susan D. Hudson": ("2026-03-20", "2026-03-20", "2026-11-16", "oldest_statement"),
+            "General American Capital, LLC": ("2026-03-20", "2026-03-20", "2026-11-16", "oldest_statement"),
+            "Philip A. Norcross": ("2026-03-20", "2026-11-16", None, "oldest_statement"),
+            "GAH Capital, LLC": ("2026-11-16", "2026-11-16", None, "newly_listed")}
+        assert graph.run_command("MATCH (g:VotingGroup) RETURN g.amendment_no AS no") == [{"no": 8}]
+        assert graph.run_command("MATCH (p:Person) RETURN count(p) AS n") == [{"n": 2}]        # he is one person in both
+
+    def test_a_party_the_schedule_knows_under_another_spelling_is_met(self, graph):
+        # the rosters share one party: the schedule alone tells among whose members to look
+        def also(filing, name):
+            return {**filing, "group_members": [*filing["group_members"], {"name": name, "cik": None, "source": "xml", "type_code": "OO"}]}
+        self._scrape(graph, also(self.HUDSON, "The Doe and Roe Descendants Trust"))
+        self._scrape(graph, also(self.NORCROSS, "The Doe & Roe Descendants Trust"))
+        [trust] = [line for name, line in self._lines(graph).items() if "Roe" in name]
+        assert trust == ("2026-03-20", "2026-11-16", None, "oldest_statement")
+
+    @pytest.mark.parametrize("changed", [
+        {"investor_name": "GAH Capital, LLC", "investor_cik": None, "is_individual": False, "group_members": [
+            {"name": "Philip A. Norcross", "cik": "0001548007", "source": "xml", "type_code": "IN"}]},     # filed by nobody of hers
+        {"amendment_no": 5}, {"amendment_no": None}, {"continues": ["2024-11-07"]}], ids=["filer", "same number", "no number", "another day"])
+    def test_else_they_are_two_schedules(self, graph, changed):
+        for filing in (self.HUDSON, {**self.NORCROSS, **changed}, self.HUDSON):
+            self._scrape(graph, filing)
+        assert [g["day"] for g in self._groups(graph)] == ["2026-03-20", "2026-11-16"]
+
+    def test_a_day_named_by_a_lower_number_is_another_schedules(self, graph):
+        # Mechel: Igor V. Zyuzin's No. 29 was filed on the day Ksenia I. Zyuzina's No. 2 names as her No. 1's
+        self._scrape(graph, {**self.ALICE, "amendment_no": 29})
+        self._scrape(graph, {**self.NORMAN, "amendment_no": 2})
+        self._scrape(graph, {**self.ALICE, "amendment_no": 29})
+        assert [g["day"] for g in self._groups(graph)] == ["2025-07-18", "2026-12-16"]
+
+    def test_a_lower_number_filed_later_is_no_older_statement(self, graph):
+        # two schedules opened on one day: the days decide which of two statements could be the older one
+        self._scrape(graph, self.NORCROSS)
+        self._scrape(graph, {**self.HUDSON, "file_date": "2026-12-01", "amendment_no": 2})
+        assert [g["day"] for g in self._groups(graph)] == ["2026-11-16", "2026-12-01"]
+
+    def test_the_number_is_the_newest_statements(self, graph):
+        for day, number in (("2026-11-16", 8), ("2026-12-20", 9), ("2027-01-10", None)):
+            self._scrape(graph, {**self.NORCROSS, "file_date": day, "amendment_no": number})
+            assert graph.run_command("MATCH (g:VotingGroup) RETURN g.amendment_no AS no") == [{"no": number}]
 
     def test_an_amendment_without_days_is_a_group_of_its_own_as_before(self, graph):
         self._scrape(graph, self.ALICE)

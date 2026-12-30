@@ -61,7 +61,7 @@ _BEFORE_THE_ANSWER = re.compile(
     rf"^(?:.*\bas\s+follows:)?\s*(?:(?:if\s+applicable,?\s+)?(?:state\s+)?(?:the\s+)?{_CAPTION}ceased\b.{{0,140}}?{_FIVE}"
     r"(?:\s+owners?)?(?:\s+of\s+the\s+(?:class\s+of\s+)?(?:securities|shares))?\s*[.:]?)?\s*", re.IGNORECASE)
 #: Item 5 of a typed schedule, and its paragraph (e)
-_ITEM_5 = re.compile(r"\bInterest\s+in\s+(?:the\s+)?Securities\s+of\s+(?:the\s+)?Issuer\b(.*?)(?=\bItem\s*6\b|\bSIGNATURES?\b|\bCUSIP\b|$)",
+_ITEM_5 = re.compile(sec_13dg_text.INTEREST_IN_SECURITIES + r"(.*?)(?=\bItem\s*6\b|\bSIGNATURES?\b|\bCUSIP\b|$)",
                      re.IGNORECASE)
 _PARAGRAPH_E = re.compile(r"\(e\)\s*(.{1,700})")
 

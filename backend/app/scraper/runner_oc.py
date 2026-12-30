@@ -127,25 +127,25 @@ def _upsert_role_oc(person_id: str, entity_id: str, role: str,
             # OpenCorporates' resignation date reaches the open seat — it was
             # ignored here, so a resigned officer stayed current. Only a seat
             # that began by then. The start: the earlier of the two.
+            label = graph_writer._take_over_if_more_credible(session, person_id, entity_id, existing, role,
+                                                             credibility_score, source_id, source_url,
+                                                             start_date or now[:10], edge_schema.READ_FIELD)
             session.run(
                 """
                 MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
                 WHERE r.role = $role
                   AND (($stored_until IS NULL AND r.until IS NULL) OR r.until = $stored_until)
                 SET r.last_scraped_at = $now,
-                    r.source_url = COALESCE($surl, r.source_url),
+                    r.source_url = COALESCE(r.source_url, $surl),
                     r.since = $start,
                     r.until = CASE WHEN r.until IS NULL AND $until IS NOT NULL
                                     AND ($start IS NULL OR $start <= $until)
                                THEN $until ELSE r.until END
                 """,
-                pid=person_id, eid=entity_id, role=existing["role"], now=now,
+                pid=person_id, eid=entity_id, role=label, now=now,
                 stored_until=existing.get("until"), surl=source_url, until=end_date,
                 start=roles.combined_start(existing.get("since"), start_date),
             )
-            graph_writer._relabel_if_more_credible(session, person_id, entity_id,
-                                      existing["role"], role, existing["cred"],
-                                      credibility_score, source_id, edge_schema.READ_FIELD)
             return
         session.run(
             """

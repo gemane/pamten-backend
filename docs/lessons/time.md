@@ -76,14 +76,21 @@ a file to point at.
 
 - [ ] **A source that never states an ending still needs one.** Insiders file nothing when
       they leave, so a roles list only grows. Close seats only from an explicit statement
-      (a "Former …" Form 4, an 8-K Item 5.02 naming a person we already list) — never from
-      silence, and never by minting the person the statement names.
+      (a "Former …" Form 4, its box "no longer subject to Section 16", an 8-K Item 5.02
+      naming a person we already list) — never from silence, and never by minting the person
+      the statement names.
 
 - [ ] **A stated ending is history, also on a database built after it.** A writer that only
       closes what it already holds makes the graph depend on WHEN it was built: Verra Mobility's
       CFO filed "Former Chief Financial Officer" the day before a rebuild — the old database kept
       him with a closed seat, the new one never showed him. Where the source states the seat and
       its end (the person's own Form 3/4), write the seat closed (findings item 74, 2026-11-07).
+      **And read it twice**: a statement of an end is filed after that end, so a seat without a
+      known start, dated by the filing, touched no stored seat and was written once more at every
+      scrape. What it states is the time before the end (findings item 472). A form that
+      states none is dated by the day it is about, not by its filing: a director's last
+      Form 4 comes days after the 8-K's end, and stood as a return that ended again at every
+      scrape. One reading shows neither; only a second one over the same database does.
 
 - [ ] **When statements stop, look for the end where the thing stated about ended.** A
       holder's silence proves nothing — after a takeover nobody files again because the
@@ -95,7 +102,10 @@ a file to point at.
       stock) and the guards around it (a successor issuer took the class over; the
       issuer is still filed on). Measure the rule over the whole population before
       writing it: the first draft closed eBay-like acquirers and kept SoftBank because
-      it keyed on "a 13D shortly before" (findings item 99).
+      it keyed on "a 13D shortly before" (findings item 99). **And apply it to everything
+      that rests on what ended, whichever form states it**: the rule knew the 13D/G, later
+      the issuer's table, and three insiders stayed holders of LinkedIn, NV Energy and
+      AuthenTec by a Form 4 of years before.
 
 - [ ] **A guard's answer about the whole is no answer about a part.** "Somebody still
       reports holding this company" rightly keeps an ended class from closing everything —
@@ -268,6 +278,9 @@ a file to point at.
       - **An end**: when the source says a holding or role is over, close the edge
         with `until` (+ `until_reason`), never delete it. A deleted edge is missing
         from every past year too. A 0 % amendment is an exit, not a 0 % holding.
+        What says why it ended goes with the end: a write that opens the holding
+        again, or ends it on another day, takes the reason and its document off
+        (findings item 386).
       - **"As of" vs "said on"**: the day the facts were true (13D/G *date of event*
         → `event_date`, a register's snapshot date) is a different fact from the day
         they were published (`source_date`). Store both; never use one as the other.
@@ -401,3 +414,12 @@ a file to point at.
       class title looked right on the 28 companies with a former member and dropped five
       true statements among all 198; comparing the letters dropped the three false ones only
       (findings item 357).
+
+- [ ] **A rule that needs two facts runs wherever either can arrive.** A seat ends with the
+      death of who holds it: that takes the seat and the date. The writers applied it, but a
+      merge brings one from each entry, and a contributor types the date in; there the seat
+      stayed open. List every place that can bring one of the two: the writers, an edit, a
+      merge. Then list what takes one away. What a rule worked out is no statement of a
+      source, so an undo of the merge leaves it out of what it compares and applies the rule
+      to each entry again, and a date corrected by hand moves the end with it (findings item
+      449).

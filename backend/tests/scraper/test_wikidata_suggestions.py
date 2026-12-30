@@ -218,11 +218,34 @@ class TestReadingWikidata:
             with pytest.raises(WikidataApiError):
                 ws.fetch_items(["Q1"])
 
-    def test_country_codes(self):
-        body = {"entities": {"Q30": {"claims": {"P297": [_stmt("P297", "us")]}},
-                             "Q145": {"claims": {"P297": [_stmt("P297", "XX", "deprecated"), _stmt("P297", "GB")]}}}}
-        with patch("app.scraper.wikidata._wd_get", return_value=_api(body)):
+    def test_country_codes_are_asked_alone(self):
+        # a country with all its statements is a megabyte: of 42 the action API sent 33, and a warning
+        asked = []
+
+        def fake(url, params, timeout):
+            asked.append((url, params["query"]))
+            return _api({"results": {"bindings": [
+                {"place": {"value": f"http://www.wikidata.org/entity/{q}"}, "code": {"value": code}}
+                for q, code in (("Q30", "us"), ("Q145", "GB")) if f"wd:{q} " in params["query"]]}})
+        with patch("app.scraper.wikidata._wd_get", side_effect=fake):
             assert ws.fetch_country_codes({"Q30", "Q145"}) == {"Q30": "US", "Q145": "GB"}
+            assert ws.fetch_country_codes(set()) == {}
+            assert ws.fetch_country_codes({f"Q{i}" for i in range(1000, 1151)} | {"Q30"}) == {"Q30": "US"}
+        from app.scraper.wikidata import SPARQL_URL
+        assert [url for url, _ in asked] == [SPARQL_URL] * 3 and [q.count("wd:Q") for _, q in asked] == [2, 150, 2]
+        # a code that is struck out counts: "NL" on the Netherlands
+        assert "?place p:P297/ps:P297 ?code" in asked[0][1]
+
+    def test_an_answer_the_api_cut_raises(self):
+        from app.scraper.wikidata import WikidataApiError
+        cut = {"warnings": {"result": {"*": "This result was truncated because it would otherwise be larger than the limit of 12,582,912 bytes."}},
+               "entities": {"Q1": {"labels": {}, "claims": {}}}, "success": 1}
+        with patch("app.scraper.wikidata._wd_get", return_value=_api(cut)):
+            with pytest.raises(WikidataApiError, match="truncated"):
+                ws.fetch_items(["Q1", "Q2"])
+        other = {**cut, "warnings": {"main": {"*": "Unrecognized parameter: x."}}}
+        with patch("app.scraper.wikidata._wd_get", return_value=_api(other)):
+            assert set(ws.fetch_items(["Q1"])) == {"Q1"}
 
 
 class TestItemsStatingAnId:

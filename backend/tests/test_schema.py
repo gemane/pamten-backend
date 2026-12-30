@@ -583,7 +583,9 @@ class TestTheLedger:
         assert ("VotingGroup", "search_text") in schema._FULLTEXT_INDEXES
         assert ("VotingGroup", "member_keys", "LIST") in schema._TYPED_PROPERTIES
         assert ("VotingGroup", "continued_days", "LIST") in schema._TYPED_PROPERTIES
+        assert ("VotingGroup", "amendment_no", "INTEGER") in schema._TYPED_PROPERTIES
         assert ("VotingGroup", "statement_days", "LIST") in schema._TYPED_PROPERTIES
+        assert ("Entity", "votes_by_class", "BOOLEAN") in schema._TYPED_PROPERTIES
         bag = claims.claim_props(kind="owns", from_id="a", to_id="b", source_id="s")
         for prop in list(bag) + ["first_seen_at"]:
             assert ("Claim", prop) in ledger, prop
@@ -592,6 +594,20 @@ class TestTheLedger:
         row = industry.statement_props("e", "uk-sic", "62012", None, source_id="s")
         for prop in list(row) + ["first_seen_at"]:
             assert ("IndustryCode", prop) in ledger, prop
+
+    def test_a_merge_carries_every_declared_edge_property(self):
+        """The other direction: a merge recreates an edge from the writers'
+        list, so a declared property that is missing there is lost with it.
+        `OWNS.until_source_url` was: the end-setting rules write it with a bare
+        UPDATE, the ledger had it since 2026-10-28, and a founder's holding ended
+        by the issuer's table lost the table when his two entries became one."""
+        from app.scraper import edge_schema
+        for edge, props in (("OWNS", edge_schema.OWNS_PROPS), ("HAS_ROLE", edge_schema.ROLE_PROPS),
+                            ("RELATED_TO", edge_schema.RELATED_TO_PROPS), ("MEMBER_OF", edge_schema.MEMBER_OF_PROPS),
+                            ("SUCCEEDED_BY", edge_schema.SUCCEEDED_BY_PROPS),
+                            ("DUAL_LISTED_WITH", edge_schema.DUAL_LISTED_PROPS)):
+            declared = {p for t, p in schema.all_properties() if t == edge}
+            assert declared and not declared - set(props), edge
 
     def test_a_membership_is_dated_like_every_edge_with_a_period(self):
         # findings item 339: since / until / source_date of MEMBER_OF, each under the date rule
@@ -613,6 +629,8 @@ class TestTheLedger:
                 return [{"dissolved_on": "2019-10-04", "wikidata_id": "Q1"}]
             if sql.startswith("SELECT death_date"):
                 return [{"death_date": "2020-01-01", "wikidata_id": "Q2"}]
+            if "WHERE until_reason = :why" in sql:              # no end that rests on another date of death
+                return []
             if sql.startswith("SELECT @rid"):
                 edge = re.search(r"expand\(\w+E\('(\w+)'\)\)", sql).group(1)
                 return [{"rid": f"#{edge}", "role": "director", "since": None}]

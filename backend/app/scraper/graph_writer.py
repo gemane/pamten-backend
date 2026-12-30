@@ -27,7 +27,7 @@ from app.node_ids import key_on_learning, mint_node_id
 from app import addresses, same_person
 from app.best_name import keep_best_name
 from app.searchable import COMPANY_COLUMNS, asked_for, of_company, searchable
-from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, legal_name_key, name_key, normalize_cik, normalize_entity_name,
+from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, legal_name_key, name_key, name_words, normalize_cik, normalize_entity_name,
                                 parse_full_name)
 import logging
 import re
@@ -628,27 +628,33 @@ def _matching_role(session, person_id: str, entity_id: str, role: str) -> list[d
     return out
 
 
-def _relabel_if_more_credible(session, person_id: str, entity_id: str,
-                              stored_label: str, new_label: str,
-                              stored_cred: int, new_cred: int,
-                              source_id: str, read_from: str | None = None) -> None:
-    """A more credible source naming the same position takes over the label.
+def _take_over_if_more_credible(session, person_id: str, entity_id: str, seat: dict, role: str,
+                                credibility_score: int, source_id: str, source_url: str | None,
+                                source_date: str | None, read_from: str | None = None) -> str:
+    """A more credible source naming the same position takes the seat over;
+    returns the label the seat has now.
 
-    The edge stays ONE edge; only its display word, source and credibility
-    upgrade (Wikidata's "Board Member" becomes SEC's "Director"). Never
-    downgrades — a later community re-assertion leaves a statutory label
+    The edge stays ONE edge; its display word, its source with the document and
+    the date, and its credibility move together (Wikidata's "Board Member"
+    becomes SEC's "Director") — where both use one word as well: eBay's CEO
+    stood as Wikidata's with the link of a Form 4 (findings item 468). Only the
+    spell ``seat`` is (`_same_seat`): an earlier term keeps whoever stated it.
+    Never downgrades — a later community re-assertion leaves a statutory seat
     alone."""
-    if new_cred <= stored_cred or new_label == stored_label:
-        return
+    if credibility_score <= seat["cred"]:
+        return seat["role"]
     session.run(
         """
         MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
-        WHERE r.role = $old
+        WHERE r.role = $old AND ((r.until IS NULL AND $until IS NULL) OR r.until = $until)
         SET r.role = $new, r.source_id = $sid, r.credibility_score = $cred,
+            r.source_url = COALESCE($surl, r.source_url),
+            r.source_date = COALESCE($sdate, r.source_date),
             r.read_from = $rfrom
         """,
-        pid=person_id, eid=entity_id, old=stored_label, new=new_label,
-        sid=source_id, cred=new_cred, rfrom=read_from)
+        pid=person_id, eid=entity_id, old=seat["role"], until=seat["until"], new=role,
+        sid=source_id, cred=credibility_score, surl=source_url, sdate=source_date, rfrom=read_from)
+    return role
 
 
 def _same_seat(session, person_id: str, entity_id: str, role: str,
@@ -658,12 +664,11 @@ def _same_seat(session, person_id: str, entity_id: str, role: str,
     (`roles.periods_overlap`) — a seat still held first, one whose end is only
     announced among them, then the spell it touches. None when the assertion
     is a new spell (or the first). An assertion without a start cannot found a
-    spell: it is about the seat held, and its end (if any) is the caller's to
-    apply only to a seat that began by then."""
+    spell: it is about the seat held, one that began by the end it states (if
+    any), and that end is the caller's to apply."""
     matches = _matching_role(session, person_id, entity_id, role)
     matches.sort(key=lambda m: (has_ended(m["until"]), m["since"] or ""))
-    return next((m for m in matches
-                 if since is None or periods_overlap(m["since"], m["until"], since, until)), None)
+    return next((m for m in matches if periods_overlap(m["since"], m["until"], since, until)), None)
 
 
 def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
@@ -673,7 +678,7 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
     """Create a HAS_ROLE edge if one doesn't already exist.
 
     ``read_from``: how reliably the seat was read (`edge_schema.READ_GRADES`);
-    on the claim, on a seat this write creates, and on a relabelled one.
+    on the claim, on a seat this write creates, and on one it takes over.
 
     Matched on the position (`canonical_role`) over a touching period
     (`roles.periods_overlap`, `_same_seat`): nobody holds one post at one
@@ -709,6 +714,8 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
             # undated seat learns its date, and the Form 3 three days after
             # Wikidata's appointment day leaves the earlier day in place.
             start = combined_start(exists["since"], since)
+            label = _take_over_if_more_credible(session, person_id, entity_id, exists, role, credibility_score,
+                                                source_id, source_url, since or now[:10], read_from)
             session.run(
                 """
                 MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
@@ -721,7 +728,7 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
                                          THEN $start ELSE r.source_date END,
                     r.source_url = COALESCE(r.source_url, $surl)
                 """,
-                pid=person_id, eid=entity_id, role=exists["role"],
+                pid=person_id, eid=entity_id, role=label,
                 stored=exists["since"], stored_until=exists["until"],
                 start=start, now=now, surl=source_url,
             )
@@ -743,11 +750,8 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
                       AND (r.since IS NULL OR r.since <= $until)
                     SET r.until = $until, r.until_source_url = $surl
                     """,
-                    pid=person_id, eid=entity_id, role=exists["role"], since=start,
+                    pid=person_id, eid=entity_id, role=label, since=start,
                     stored_until=exists["until"], until=until, surl=source_url)
-            _relabel_if_more_credible(session, person_id, entity_id,
-                                      exists["role"], role, exists["cred"],
-                                      credibility_score, source_id, read_from)
             return
 
         session.run(
@@ -1101,10 +1105,9 @@ def _first_filer_match(session, candidates: list[str], name: str, cik: str | Non
     return None, refused
 
 
-def _filer_as_registered(cik: str, filed_name: str) -> tuple[str, list[str]] | None:
+def _filer_as_registered(cik: str) -> tuple[str, list[str]] | None:
     """EDGAR's current name for a CIK and its former names (``app.former_names``
-    entries, the day each ended) — when the current name is not the one a
-    filing spelled; None when it is, or when EDGAR cannot say.
+    entries, the day each ended); None when EDGAR cannot say.
 
     BlackRock's pre-2024 13G filings say "BlackRock Inc." under CIK
     0001364742, which EDGAR has named "BlackRock Finance, Inc." since
@@ -1120,10 +1123,43 @@ def _filer_as_registered(cik: str, filed_name: str) -> tuple[str, list[str]] | N
     except Exception as exc:  # noqa: BLE001 — EDGAR unreachable: the filing's name stands
         log.warning("EDGAR submissions for CIK %s unavailable: %s", cik, exc)
         return None
-    current = ((sub or {}).get("name") or "").strip()
-    if not current or _name_key(current) == _name_key(filed_name):
+    # "COX ENTERPRISES INC ET AL": who files with others, no part of the name
+    current = re.sub(r"[\s,]+et\.?\s+al\.?$", "", ((sub or {}).get("name") or "").strip(), flags=re.IGNORECASE)
+    return (current, former_name_entries(sub)) if current else None
+
+
+#: a security's class behind its issuer's name: "BIGLARI HOLDINGS INC-B", "FIGMA INC-CL A"
+_CLASS_ON_A_NAME = re.compile(r"[\s-]+(?:cl(?:ass)?[\s-]+)?[a-z]$", re.IGNORECASE)
+
+
+def _outdated(name: str, now: tuple[str, list[str]]) -> bool:
+    """Whether EDGAR's record (`_filer_as_registered`) says of ``name`` that its
+    filer gave it up, or that it is the present name cut short: a cover page may
+    name the issuer as a data vendor lists the security, "BIGLARI HOLDINGS
+    INC-B", "OFFICE PROPERTIES INCOME TRU". Any other spelling is the filing's to
+    keep: a trust under its trustee's number, a name the record has not learnt."""
+    if _name_key(name) == _name_key(now[0]):
+        return False
+    if any(_name_key(n) == _name_key(name) for n in former.names(now[1])):
+        return True
+    full, filed, start = ("".join(name_words(n)).replace("&", "and")
+                          for n in (now[0], name, _CLASS_ON_A_NAME.sub("", name)))
+    return bool(start) and filed != full and full.startswith(start)
+
+
+def _renamed(session, entity_id: str, cik: str, name: str, credibility: int) -> tuple[str, list[str]] | None:
+    """EDGAR's present name of a company the graph holds, and its former ones,
+    when a filing calls it by a name the node does not know and the one it
+    bears is `_outdated`. EDGAR is asked for an unknown name alone, and never
+    about a name of a better source."""
+    rec = session.run("MATCH (e:Entity {id: $id}) RETURN e.name AS name, e.aliases AS aliases, "
+                      "e.other_names AS other, e.name_credibility AS cred", id=entity_id).single()
+    if not rec or not rec["name"] or (rec["cred"] or 0) > credibility:
         return None
-    return current, former_name_entries(sub)
+    if _name_key(name) in {_name_key(n) for n in [rec["name"], *(rec["aliases"] or []), *(rec["other"] or [])]}:
+        return None
+    now = _filer_as_registered(cik)
+    return now if now and _outdated(rec["name"], now) else None
 
 
 def _own_number(session, name: str, cik: str) -> bool:
@@ -1224,16 +1260,21 @@ def _upsert_entity_by_name(name: str, entity_type: str = "company",
                                              *(_candidates_by_name(session, name, name_norm, country,
                                                                    jurisdiction_code) if by_name else [])])),
                 name, cik, lei, edgar_name)
-            # The filing spelled a name EDGAR no longer gives the CIK: the
-            # filer is written under the name in force, its former names
-            # dated, not under the old spelling.
-            if refused and not entity_id and cik and not register_name and by_name \
-                    and (now := _filer_as_registered(cik, name)):
-                name, former_names, register_name = now[0], former.merge(former_names, now[1]), True
-                name_norm, edgar_name = normalize_entity_name(name), name
-                entity_id, _ = _first_filer_match(
-                    session, _candidates_by_name(session, name, name_norm, country, jurisdiction_code),
-                    name, cik, lei, edgar_name)
+            # A company about to be written is asked for at EDGAR: a filing
+            # spells the name its filer had then. It is written under the name
+            # in force, its former names dated, not under the old spelling:
+            # dev showed the present Match Group, Inc. as "IAC/INTERACTIVECORP"
+            # and 90 more under a name they had given up (findings item 371).
+            if not entity_id and cik and not register_name and by_name and (now := _filer_as_registered(cik)):
+                same = _name_key(now[0]) == _name_key(name)
+                if not same and (refused or _outdated(name, now)):
+                    name, register_name, same = now[0], True, True
+                    name_norm, edgar_name = normalize_entity_name(name), name
+                    entity_id, _ = _first_filer_match(
+                        session, _candidates_by_name(session, name, name_norm, country, jurisdiction_code),
+                        name, cik, lei, edgar_name)
+                if same:                       # another party under the number has none of its past
+                    former_names = former.merge(former_names, now[1])
         if not entity_id and cik and by_name:
             # The prefix must end on a WORD boundary, and the candidate must not
             # already belong to a different filer.
@@ -1255,6 +1296,8 @@ def _upsert_entity_by_name(name: str, entity_type: str = "company",
             # Stamp the ids onto the existing entity. Its name changes only for
             # the register's own name of at least its credibility (see
             # `register_name`); any other spelling leaves it as it is.
+            if cik and by_name and not register_name and (now := _renamed(session, entity_id, cik, name, credibility_score)):
+                name, former_names, register_name = now[0], former.merge(former_names, now[1]), True
             if register_name and name:
                 _take_register_name(session, entity_id, name, credibility_score)
             if former_names or aliases:

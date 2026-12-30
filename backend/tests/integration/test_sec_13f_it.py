@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from app.scraper import runner, runner_sec_filings
+from tests.scraper import filer_records
 
 pytestmark = pytest.mark.integration
 
@@ -305,6 +306,66 @@ def test_a_filer_missing_from_the_new_quarter_goes_stale_not_closed(it_db):
     assert not giga.get("stale"), "the refiled position stays bright"
 
 
+# ── A manager who is a person (findings item 368) ─────────────────────────────
+
+TRUSTEE = {"filer_cik": "9990001", "filer_name": "DOE JANE M TRUSTEE", "signed": "Richard Roe", "shares": 131000000,
+           "value_usd": 1000, "share_class": "CL A", "period": "2026-06-30",
+           "source_url": "https://www.sec.gov/Archives/edgar/data/9990001/z-index.htm"}
+
+
+def _records(url, params=None):
+    return (filer_records.person("DOE JANE M TRUSTEE") if url.endswith("/CIK0009990001.json")
+            else filer_records.company("BNP PARIBAS FINANCIAL MARKETS"))
+
+
+def _by_person(it_db):
+    return [(r["id"], r["name"], r["pct"], bool(r["stale"])) for r in it_db.run_command(
+        "MATCH (p:Person)-[r:OWNS {filing_type:'13F'}]->(:Entity {id:'sx'}) RETURN p.id AS id, p.full_name AS name, "
+        "r.stake_percent AS pct, r.stale AS stale")]
+
+
+def test_a_manager_who_is_a_person_holds_as_one(it_db):
+    _company(it_db)
+    # an insider of the company is no 13F filer: nobody searches for theirs
+    it_db.run_command("CREATE (:Person {id:'sec:0009990003', full_name:'Richard Roe', sec_cik:'0009990003'})")
+    it_db.run_command("MATCH (p:Person {id:'sec:0009990003'}), (e:Entity {id:'sx'}) CREATE (p)-[:OWNS {filing_type:'Form 4'}]->(e)")
+    with patch("app.scraper.sec_client._get", side_effect=_records) as asked:
+        res, first, _ = _run(it_db, holders={**HOLDERS, "holders": [*HOLDERS["holders"], TRUSTEE]})
+        assert res["total"] == 3 and _by_person(it_db) == [("sec:0009990001", "Jane M Doe", 1.0, False)]
+        # each filer's record once, though it says who they are, what they are called and since when
+        assert sorted(c.args[0][-15:-5] for c in asked.call_args_list) == ["0001166588", "0001713833", "0009990001"]
+        # the next quarter asks EDGAR for that filer too, whatever the sample brings
+        _, again, _ = _run(it_db, holders={**HOLDERS, "holders": [*HOLDERS["holders"], TRUSTEE]}, force=True)
+        assert "0009990001" not in first.call_args.kwargs["priority_ciks"]
+        assert "0009990001" in again.call_args.kwargs["priority_ciks"]
+        assert "0009990003" not in again.call_args.kwargs["priority_ciks"]
+        assert _by_person(it_db) == [("sec:0009990001", "Jane M Doe", 1.0, False)]
+        # and dims the position when it is gone, as a company's
+        res, _, _ = _run(it_db, holders={**HOLDERS, "period": "2026-09-30",
+                                         "holders": [dict(h, period="2026-09-30") for h in HOLDERS["holders"]]}, force=True)
+    assert res["stale_marked"] == 1 and _by_person(it_db) == [("sec:0009990001", "Jane M Doe", 1.0, True)]
+    assert it_db.run_command("MATCH (e:Entity {sec_cik: '0009990001'}) RETURN e.id AS id") == []
+
+
+def test_the_person_is_the_one_known_at_the_company_named_as_they_sign(it_db):
+    _company(it_db)
+    # a party of the company's 13D group, whose statement gives no number for them
+    known = "0b1f0a6e-5d0c-4a52-9a53-0123456789ab"
+    it_db.run_command("CREATE (:Person {id:$id, full_name:'Jane M Doe', source_id:'sec-edgar'})", {"id": known})
+    it_db.run_command("MATCH (p:Person {id:$id}), (e:Entity {id:'sx'}) "
+                      "CREATE (p)-[:HAS_ROLE {role:'Director', source_id:'sec-edgar'}]->(e)", {"id": known})
+    poe = {**TRUSTEE, "filer_cik": "9990002", "filer_name": "POE ANN B", "signed": "Ann B. Poe, Trustee"}
+    records = {"9990001": filer_records.person("DOE JANE M TRUSTEE"), "9990002": filer_records.person("POE ANN B")}
+    with patch("app.scraper.sec_client._get", side_effect=lambda url, params=None: records[url[-12:-5]]):
+        _run(it_db, holders={**HOLDERS, "holders": [TRUSTEE, poe]})
+    assert sorted((r["id"], r["name"]) for r in it_db.run_command(
+        "MATCH (p:Person) RETURN p.id AS id, p.full_name AS name")) == [
+        ("sec:0009990001", "Jane M Doe"), ("sec:0009990002", "Ann B. Poe")]
+    assert {r[:2] for r in _by_person(it_db)} == {("sec:0009990001", "Jane M Doe"), ("sec:0009990002", "Ann B. Poe")}
+    # known at once: there was no second entry for the duplicate check to join
+    assert it_db.run_command("MATCH (m:MergeLog) RETURN m.id AS id") == []
+
+
 def test_a_stale_filer_that_reappears_heals(it_db):
     _company(it_db)
     _run(it_db, holders=OLD_HOLDERS)
@@ -382,6 +443,26 @@ def test_a_run_that_lost_a_search_is_partial_and_not_the_quarter_s_reading(it_db
     node = it_db.run_command("MATCH (e:Entity {id:'sx'}) RETURN e.sec_13f_scraped_at AS at")[0]
     assert node["at"], "a completed run stamps the gate"
     assert _run(it_db)[0]["status"] == "fresh"
+
+
+def test_a_run_that_lost_a_filing_is_no_quarter_s_reading_either(it_db):
+    """Findings item 362: a filing the network did not bring is one holder not
+    seen, and the run said ok and dimmed the holding it had not read."""
+    _company(it_db, cusip="84615Q103")
+    it_db.run_command("CREATE (:Entity {id:'old', name:'Old Holder LP', name_normalized:'old holder', "
+                      "sec_cik:'0000000077', type:'fund'})")
+    it_db.run_command("MATCH (a:Entity {id:'old'}), (b:Entity {id:'sx'}) CREATE (a)-[:OWNS {filing_type:'13F', "
+                      "source_date:'2026-03-31', stale:false, source_id:'sec-edgar'}]->(b)")
+    res, _, _ = _run(it_db, holders={**HOLDERS, "tables_failed": 1})
+    assert (res["status"], res["total"], res["stale_marked"]) == ("partial", 2, 0)
+    assert (res["searches_failed"], res["tables_failed"]) == (0, 1)
+    node = it_db.run_command("MATCH (e:Entity {id:'sx'}) RETURN e.sec_13f_scraped_at AS at")[0]
+    assert node["at"] is None
+    [row] = it_db.run_sql("SELECT status, error FROM ScrapeRun WHERE source = 'sec-13f'")
+    assert row["status"] == "partial" and row["error"].startswith("lost to the network: 1 filing(s); 2/91 filings read")
+
+    res, _, _ = _run(it_db, holders={**HOLDERS, "tables_failed": 0})
+    assert (res["status"], res["stale_marked"]) == ("ok", 1)
 
 
 def test_a_graph_known_filer_outside_the_relevance_sweep_lands(it_db):

@@ -33,7 +33,13 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       ticks is a statement, not a fact:** two filings of one man, six days apart, gave two
       codes, and he was both again (findings item 341). Where the source keeps a record of its
       own — EDGAR writes a person surname first — let it speak before the box does, and have a
-      check look for one id on two vertex types: nothing else shows it. **And an id can change
+      check look for one id on two vertex types: nothing else shows it. **And a register's record
+      often tells the kind by what it leaves empty:** a director called de Sa and six trustees
+      who file in their own names stood as companies, and no word list tells "Doe Jane" from
+      "Eversource Energy". EDGAR's record does: a person gives a mailing address and nothing a
+      company registers with (findings items 368, 381). Count such a sign over both kinds first
+      — 385 of 400 people have it, and of 3,216 companies only those that were people — and
+      take it as proof one way only. **And an id can change
       hands:** Warren Buffett's estate files under his CIK. "One id, one party" then needs a
       day — the register's own record of when the name on the id changed — on every path that
       reads by the id: whose statement this is, whose former name, whose past holdings. Measure
@@ -325,6 +331,21 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       register (and keep the refusal when none knows them — no twin of the name); the name checks on what the register writes (`register_pointer.stale`)
       still refuse an item whose ids are an old parent's (BlackRock).
 
+- [ ] **A stated id can be somebody else's, and one sign alone does not show it.** Vale's
+      item describes the Brazilian miner and states the LEI of VALE in France (findings item
+      429). "The item's country is not the register's" would have doubted 13 of dev's 244
+      items to find that one: the other twelve are groups with a holding abroad. What tells
+      is a company of the item's FULL name at home, beside the LEI's company abroad. And a
+      decision against a source's word is met again at every later reading: the first
+      version put the item right, and the second scrape refused it, because the LEI still
+      contradicted the company. Run a rule about identity twice, and in each order the
+      nodes can arrive in (the company first, the relation first, both there already).
+- [ ] **A query to an outside service is not tested until the service has answered it.** The
+      question for that evidence passed its test on a made-up answer; Wikidata's query
+      service answered HTTP 500 to it (a branch of nothing but "label or alias" is a shape
+      it does not take). Send each new question once, and give it a daily one in
+      `app/source_contracts.py`.
+
 - [ ] **A name hit that holds another register id is unconfirmed, not agreed — ask the
       register before writing onto it.** "No contradiction" is not "the same company": an
       item that states only an LEI cannot contradict a filer that holds only a CIK. Liberty
@@ -333,6 +354,16 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       its own node without the item (findings item 50, 2026-11-04). Ask the item's register
       first, with the name's node as its candidate, and let its answer pick the node — then
       the order of the writes no longer decides.
+
+- [ ] **A lookup by name answers with several companies — `LIMIT 1` without an order is a
+      draw.** The key of a name has dropped the legal form, so "VIAVI Solutions" is an Inc.,
+      an LLC and a GmbH, and "América Móvil" was a Dutch subsidiary alone, because the key
+      does not know "SAB de CV": the Mexican group's logo, website and founder stood there
+      (findings items 430 and 475). Read all of them, say what puts one before the other (the
+      full name, the country, a register's word), and let a name without its form count only
+      at home. When two are left that nothing tells apart, take neither. Then measure on every
+      record you have, by the name alone: the rule that was "right by luck" shows there, and
+      so does what the new one loses (a group registered abroad: iQIYI, Fendi).
 
 - [ ] **A name match cannot tell a group from its member; the graph can.** "America Movil"
       opened América Móvil B.V. (its legal form stripped, the name equalled the query) above
@@ -529,9 +560,10 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
 
 ## Merging and writing
 
-- [ ] **Use the existing writers** — `_upsert_entity_by_name`, `_upsert_person_by_name`,
-      `resolve_entity_id`. They already implement match-by-id-then-name-then-normalised,
-      and the credibility rule that stops a weak source renaming a company.
+- [ ] **Use the existing writers** — `_upsert_entity_by_name`, `_upsert_person_by_name`. They
+      already implement match-by-id-then-name-then-normalised, and the credibility rule that
+      stops a weak source renaming a company. `resolve_entity_id` finds a company by its ids
+      alone.
 
 - [ ] **A thing that is not a legal person is not an Entity — give it its own vertex
       type.** A 13D filing group spent a year as an Entity of type `voting_group`, and
@@ -696,3 +728,12 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       second, independent condition beside a citation read from prose — the days alone
       joined 13 unrelated pairs on dev, days plus one shared party exactly the two
       (findings item 335, on the user's question whether it can be proved).
+- [ ] **A rule that fits the case at hand is measured on every document of its kind before it
+      is believed.** Mid Penn Bancorp's schedule changed its filer, and the new one's notes
+      name the original schedule only. "The same original and a shared party" was right for
+      every group on dev. Read over the 4,527 Schedule 13Ds in the store it was wrong at one
+      issuer: at Mechel two of a family opened a schedule each on one day, with the same company
+      in both. The number of the amendment did not tell them apart either (hers No. 1, his
+      No. 2); who files the later one did. The same reading showed that the older proof, a day
+      that is named, had joined the schedule of a third of the family to hers, which the number
+      tells apart (findings item 383).

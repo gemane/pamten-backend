@@ -150,7 +150,7 @@ _SUBJECT_ROW = re.compile(r'class="companyName">\s*([^<(]+?)\s*\(Subject\).*?CIK
 
 def _parse_holding_filing_text(filer_cik: str, accession: str,
                                filer_name: str | None,
-                               form_type: str | None = None) -> dict | None:
+                               form_type: str | None = None, filed: str | None = None) -> dict | None:
     """Subject company + stake from a pre-2025 "SC 13D"/"SC 13G", or None.
 
     Those filings have no `primary_doc.xml` (findings item 44): asking for it
@@ -214,16 +214,20 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
     bloc = sec_13dg_text._co_filers_form_a_bloc(form_type or "13D", sec_13dg_text._cover_page_count(text))
     if percent and sec_13dg_xml._votes_others_shares(rows):
         stake, voting = sec_13dg_text._own_stake_and_voting(cover, percent, document=text, in_group=bloc)
-    shares, total = _counts(rows, sec_13dg_text._parse_aggregate_from_text(cover), percent,
-                            sec_13dg_text._shares_outstanding(text), bloc,
-                            stated=sec_13dg_text._stated_totals(text))
+    aggregate = sec_13dg_text._parse_aggregate_from_text(cover)
+    # "Less than 5%": a ceiling, as the issuer side reads the same cover (item 291)
+    ceiling = stake == percent and sec_13dg_text.percent_is_upper_bound(cover)
+    final = sec_last_report.of_typed(form_type, text)
+    shares, total = _counts(rows, aggregate, percent,
+                            sec_13dg.total_on_paper(text, aggregate, None if ceiling else percent,
+                                                    form_type or "13D", filed, final)[0],
+                            bloc, stated=sec_13dg_text._stated_totals(text))
     row.update(percent=percent, stake=stake, voting=voting, shares=shares, shares_outstanding=total,
                event_date=sec_13dg_text._parse_event_date_from_text(text),
-               final_report=sec_last_report.of_typed(form_type, text),
+               final_report=final,
                subject_cusip=sec_13dg_text._parse_cusip_from_text(text),
                share_class=sec_13dg_text._parse_class_title_from_text(text),
-               # "Less than 5%": a ceiling, as the issuer side reads the same cover (item 291)
-               upper_bound=stake == percent and sec_13dg_text.percent_is_upper_bound(cover),
+               upper_bound=ceiling,
                # the other reporting persons of a joint 13G (findings item 241)
                co_filers=sec_13dg_text._co_filers_from_covers(text, filer_name, form_type or "13D"))
     return row
@@ -348,7 +352,7 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
             # Triarc Companies, not "Wendy's Co" (findings item 377)
             names = sec_filer.names_since(cik, filing["date"])
             parsed = _parse_holding_filing_text(cik, filing["accession"], names[0] if names else "",
-                                                filing["form"])
+                                                filing["form"], filing["date"])
         fetched += 1
         if not parsed:
             continue

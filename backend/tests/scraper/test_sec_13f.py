@@ -337,6 +337,19 @@ class TestFetch13FHolders:
         assert h["filer_name"] == "Gigafund Management Company, LLC"
         assert h["source_url"].endswith(f"{GIGA_ACC}-index.htm")
 
+    @pytest.mark.parametrize("block, signed", [
+        ("<signatureBlock><name>Jane M. Doe</name><title>Trustee</title><signature>Jane M. Doe</signature></signatureBlock>", "Jane M. Doe"),
+        ("<signatureBlock><title>Trustee</title></signatureBlock>", None), ("", None)])
+    def test_the_name_under_the_filing_comes_with_the_holder(self, block, signed):
+        # findings item 368: how a manager who is a person writes their name
+        docs = _giga_docs()
+        docs[f"{GIGA_DIR}/primary_doc.xml"] = docs[f"{GIGA_DIR}/primary_doc.xml"].replace("</formData>", f"{block}</formData>")
+        g, t = _serve_13f([_fts_hit(GIGA_ACC, "1713833", "Gigafund Management Company, LLC", "2026-08-12")], docs)
+        with g, t:
+            out = fetch_13f_holders("SpaceX", known_names=["Space Exploration Technologies Corp."])
+        [holder] = out["holders"]
+        assert (holder["filer_name"], holder["signed"]) == ("Gigafund Management Company, LLC", signed)
+
     def test_a_failed_later_page_keeps_the_holders_already_read(self):
         # EFTS 500s deterministically on deep pagination for some queries
         # (SpaceX from=30). The tail must not sink the run: page one's holders
@@ -422,6 +435,23 @@ class TestFetch13FHolders:
         assert len(out["holders"]) == 1
         assert out["holders"][0]["shares"] == 707796            # the Equity row only
         assert out["holders"][0]["share_class"] == "Equity"
+
+    @pytest.mark.parametrize("title, cusip, counted", [
+        ("PUT", "874039950", False),                 # 682,000 beside 545,524 shares of TSMC, the filer's own two rows
+        ("CALL", "874039900", False), ("Puts", "874039950", False), (" call ", "874039900", False),
+        ("PUT", "874039100", False),                 # under the receipts' own number, as on State Street's S&P 500 fund
+        ("SPONSORED ADS", "874039100", True),
+        ("KWEB COVERD CALL", "874039100", True),     # a fund that sells calls, held in shares
+        ("CALL LKD 46", "874039100", True),          # a note
+        ("EQUITY", "874039950", True),               # New Jersey's pension fund numbers shares so
+        (None, "874039100", True)])
+    def test_an_option_its_filer_did_not_mark(self, title, cusip, counted):
+        """Findings item 361."""
+        docs = _table(("TAIWAN SEMICONDUCTOR MFG LTD", "SPONSORED ADS", "874039100", 545524),
+                      ("TAIWAN SEMICONDUCTOR MFG LTD", title, cusip, 682000))
+        if title is None:
+            docs = docs.replace("<titleOfClass>None</titleOfClass>", "")
+        assert [r["shares"] for r in sec_13f._13f_rows(docs)] == [545524, *([682000] if counted else [])]
 
     def test_namespaced_tables_parse_like_plain_ones(self):
         # BNP's agent writes ns1:-prefixed XML; Gigafund's writes bare tags.
@@ -624,6 +654,55 @@ class TestASearchNotAnsweredIsCounted:
         g, t, _ = _serve_by_cik(small, [], docs)
         with g, t:
             assert fetch_13f_holders("X", known_names=["X"], limit=5)["searches_failed"] == 0
+
+
+class TestATableNotReadIsCounted:
+    """Findings item 362. A filing the network did not bring was skipped like one
+    without a table: a holder missing, and the run said ok."""
+
+    @staticmethod
+    def _read(**kw):
+        edgar = berkshire(**kw)
+        with edgar.serve():
+            return fetch_13f_holders(BRK, cusips=[A, B], limit=5), edgar
+
+    @pytest.mark.parametrize("document", ["index.json", "infotable.xml"])
+    def test_the_holder_is_missing_and_said_to_be(self, document):
+        whole, _ = self._read()
+        out, _ = self._read(lost={("201", document): 9})
+        assert whole["tables_failed"] == 0 and out["tables_failed"] == 1 and out["searches_failed"] == 0
+        assert [h for h in whole["holders"] if h["filer_cik"] != "201"] == out["holders"], "everybody else is read"
+
+    def test_a_table_without_its_quarter_is_not_used(self):
+        """The first document says the quarter: without it the position would
+        stand on the day of the filing."""
+        whole, _ = self._read()
+        assert {h["period"] for h in whole["holders"]} == {"2026-09-30"}
+        out, _ = self._read(lost={("201", "primary_doc.xml"): 9})
+        assert out["tables_failed"] == 1 and "201" not in {h["filer_cik"] for h in out["holders"]}
+        assert {h["period"] for h in out["holders"]} == {"2026-09-30"}
+
+    @pytest.mark.parametrize("document, period", [("index.json", None), ("infotable.xml", None), ("primary_doc.xml", DAY)])
+    def test_a_filing_without_the_document_is_an_answer(self, document, period):
+        """404: counted as a loss, the company would never be read to the end."""
+        out, _ = self._read(lost={("201", document): 9}, answer=404)
+        assert out["tables_failed"] == 0
+        assert [h["period"] for h in out["holders"] if h["filer_cik"] == "201"] == ([period] if period else [])
+
+    def test_the_next_reading_asks_for_it_again(self):
+        """A first reading that learns an identifier reads a second time."""
+        edgar = berkshire(lost={("301", "infotable.xml"): 1})
+        with edgar.serve():
+            out = fetch_13f_holders(BRK, cusips=[A], limit=5)
+        assert out["passes"] == 2 and out["tables_failed"] == 0 and "301" in {h["filer_cik"] for h in out["holders"]}
+
+    def test_the_note_says_both_losses(self):
+        from app.scraper.runner_sec_filings import _13f_selection_note
+        data = {"filings_fetched": 352, "filings_total": 7196, "priority_found": 64, "priority_known": 1745}
+        read = "352/7196 filings read; known filers: 64 of 1745 found by CIK"
+        assert _13f_selection_note({**data, "tables_failed": 2}) == f"lost to the network: 2 filing(s); {read}"
+        assert _13f_selection_note({**data, "searches_failed": 15, "tables_failed": 2}) == (
+            f"lost to the network: 15 search(es) of the full-text index and 2 filing(s); {read}")
 
 
 class TestAnyStart:

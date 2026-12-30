@@ -88,6 +88,18 @@ def ended_keys(entries: list[str] | None, current_name: str | None = None,
     return keys
 
 
+def gave_up(node: dict | None, name: str | None, after: str, by: str) -> bool:
+    """True when ``name`` stopped being the company's own between the days
+    ``after`` and ``by``: what it signed on the first day may bear the name,
+    and who bears it on the second is another company. The old BlackRock filed
+    as "BlackRock Inc." until 2024-09-26; the BlackRock, Inc. of today is the
+    parent set above it that autumn (findings item 469)."""
+    from app.scraper.mapper import normalize_entity_name
+    key = normalize_entity_name(name or "")
+    entries, current = of_node(node), (node or {}).get("name")
+    return key in ended_keys(entries, current, by) and key not in ended_keys(entries, current, after)
+
+
 def same_name(a: str | None, b: str | None) -> bool:
     """One name in two spellings: the same letters and digits in the same
     order, whatever the case, the accents, the punctuation and the spaces

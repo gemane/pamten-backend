@@ -48,6 +48,7 @@ from app.db.anchors import label_or_entity
 from app.entity_resolution import resolve_entity_id
 from app.models.federation import PeerCreate
 from app.searchable import searchable
+from app.scraper.graph_writer import _resolve_by_name
 from app.scraper.mapper import coherent_ownership_type, normalize_entity_name
 from app.person_dedup import deduplicate_high_confidence
 from app import federation_keys, same_person
@@ -324,8 +325,7 @@ def _upsert_entity(session, ref: dict, source_id: str, credibility: int = 60) ->
         wikidata_id=ref.get("wikidata_id"), sec_cik=ref.get("sec_cik"),
         lei_id=ref.get("lei_id"), companies_house_id=ref.get("companies_house_id"),
         register_id=ref.get("register_id"),
-        name_normalized=nn,
-    )
+    ) or _resolve_by_name(session, name, nn, ref.get("country"))
     if found:
         return found
     eid = str(uuid.uuid4())

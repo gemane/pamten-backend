@@ -80,6 +80,11 @@ a file to point at.
 
 - [ ] **Instant sources stamp the target** with `set_scrape_target`, or the freshness gate
       cannot tell a scraped company from an untouched one and will re-scrape forever.
+      **And ask the gate with the sources that are on.** "Not as deep as asked" was judged by
+      the node's stamp alone. With Wikidata switched off, the one source that goes deeper, no
+      scrape could ever raise it: every opening was answered "scraped: deepen" with no source
+      run, and the page loaded itself again for nothing (findings item 455). A pass for which
+      there is nobody to ask is no scrape, and the answer says so.
 
 - [ ] **Wrap the run in `record_run`** so it appears in `GET /scraper/runs`. That log, not
       the Render logs, is how a failed scrape is noticed. It yields a **dict** — set
@@ -108,7 +113,10 @@ a file to point at.
       the lost searches hid dimmed as "not confirmed". The company scrape had this
       rule since item 41 (`partial`, a retry phase); the 13F run was written before it
       and never got it. A new status is added to every run of a source, not to the one
-      that taught it (findings item 331).
+      that taught it (findings item 331). And count each kind of request the run makes: that
+      fix counted the searches, while a table the network lost was still "no table", one
+      holder missing under an `ok` (findings item 362). "Not there" and "not answered" must
+      come back from the client as two things.
 
 - [ ] **A dry run writes nothing — not a run-log row, not a catalogue node.** The first
       `ch-officers --dry-run` wrote a `ScrapeRun` row to the shared database through
@@ -162,6 +170,14 @@ a file to point at.
       one of them is in `failed_sections`; the retry or the whole-graph pass applies
       it then.
 
+- [ ] **A rule that asks the graph who somebody is runs too early in the scrape that
+      writes it: hand it what was read. Then scrape an empty database twice, and see that
+      the second run changes nothing.** The ownership-table rule judges no director and takes
+      no evidence from a table of the company's own people alone, both by the seats in the
+      graph; the scrape writes the seats after the table. So Berkshire's first scrape ended
+      State Street's and BlackRock's statements, the next one opened them again, and a
+      company read once kept the wrong end (findings item 386).
+
 - [ ] **A pass that selects its work by "what is still open" must run before the pass
       that closes it.** The ownership-table pass reads only companies with an open
       holding; the class-end pass ran first, closed Personalis's last holding the day its
@@ -188,6 +204,13 @@ a file to point at.
       starts writing a kind of edge, grep the rules that close that kind and call
       them there; when a finishing step writes, add the `RULES` pair that puts the
       closing step after it.
+
+- [ ] **Two rules can end the same holding: the one that runs first must not win.** The
+      parent rule knows the day the parent reported, the ownership table only that the
+      holder was gone by then. In a rebuild Tesla's table came hours before the list that
+      ties the two BlackRocks together, and the parent rule looked at open holdings only, so
+      the weaker answer stayed (findings item 392). An end that says "by then" stays open to
+      the rule that knows the day; one a source states does not.
 
 - [ ] **A pass that writes what an identity step reads runs before it — split it
       when its other half needs the joined graph.** The table pass wrote 3,300
@@ -297,6 +320,12 @@ a file to point at.
       would have stayed old the same way. `owns_merge.supersedes` now lets one source's
       newer statement replace its older one; the tie rule between sources is unchanged.
 
+- [ ] **A node is written with its first line, not before.** The checks that may still drop
+      the line come first, or the company stays behind with nothing to it. The ownership
+      table wrote the registrant of a row and then asked whether a statement covers the row:
+      21 companies on dev that nobody is tied to (findings item 369). The Wikidata pointer
+      wrote EDGAR's record of a stated CIK and then saw that the number is another
+      company's (SMART Technologies' item, a firm in Kingston, New York).
 - [ ] **Nothing is written before the record is judged.** Country checks, name checks and
       similarity thresholds all belong *before* the first upsert, so a rejection leaves no
       half-built entity behind.

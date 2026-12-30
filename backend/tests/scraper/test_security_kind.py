@@ -33,9 +33,14 @@ from app.scraper.security_kind import DEBT, FUND_SERIES, PREFERRED, kind
     ("8.0% Series A Cumulative Redeemable Preferred Stock, par value $0.001 per share", None, PREFERRED),
     ("Auction Rate Preferred", None, PREFERRED),
     ("Preferred Stock and American Depositary Shares, each representing one share of Preferred Stock", None, PREFERRED),
+    ("Series R Mandatory Redeemable Preferred Shares Series S Mandatory Redeemable Preferred Shares", None, PREFERRED),
+    ("Municipal Auction Rate Preferred Series M Shares", None, PREFERRED),                     # one title, not a list
     # … and beside the company's own shares
     ("Series A Shares; Series B Shares; Dividend Preferred Shares; Series L Shares", None, None),
     ('Series A Shares ("A Shares"), Series B Shares ("B Shares"), Dividend Preferred Shares ("D Shares")', None, None),
+    ('Series A Shares ("A Shares") Series B Shares ("B Shares") Dividend Preferred Shares ("D Shares") '
+     'Series L Shares ("L Shares")', None, None),                                              # lines of their own on the cover (item 364)
+    ("Dividend Preferred Shares Series L Shares", None, None), ("Preferred Stock Class B Stock", None, None),
     ("Class A Common Stock, par value $0.01 per share, Series A Mandatorily Convertible Preferred Stock", None, None),
     ("Common Stock, par value $0.00001 per share, and Depositary Shares representing 5.50% Series B Mandatory Convertible Preferred Stock", None, None),
     # debt

@@ -19,6 +19,7 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — officers, dir
   - [Primary document path caveat](#primary-document-path-caveat)
   - [Archive URL](#archive-url)
   - [XML parsing](#xml-parsing)
+    - [A title can name several offices](#a-title-can-name-several-offices)
     - [The title box can say "See Remarks"](#the-title-box-can-say-see-remarks)
     - [A title can go on in the remarks](#a-title-can-go-on-in-the-remarks)
     - [The owner's name](#the-owners-name)
@@ -46,7 +47,9 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — officers, dir
     - [A date the whole board shares is the issuer's event](#a-date-the-whole-board-shares-is-the-issuers-event)
   - [When a seat ended — "Former …" Form 4s and 8-K Item 5.02](#when-a-seat-ended--former--form-4s-and-8-k-item-502)
     - [A Form 4 whose relationship is "Other: Former Chief Financial Officer"](#a-form-4-whose-relationship-is-other-former-chief-financial-officer)
+    - [The box "no longer subject to Section 16"](#the-box-no-longer-subject-to-section-16)
     - [Form 8-K, Item 5.02](#form-8-k-item-502)
+    - [Item 5.02 read a second time, by a model (`departure_reader.py`)](#item-502-read-a-second-time-by-a-model-departure_readerpy)
     - [Which record said so](#which-record-said-so)
 
 ---
@@ -101,6 +104,8 @@ What the code does:
 - The OWNS edge carries the filing that states the shares (`holding_url` /
   `holding_date`, `holding_source`), and so does a shared vehicle.
 - A row of 0 — sold out — is a position, and ends it.
+- The end of the shares ends it too, as it ends a 13D/G's: see *When the shares ceased to
+  exist* in [the 13D/G notes](13dg.md#when-the-shares-ceased-to-exist--a-mergers-25-nse-a-takeovers-form-15).
 - The person-centric lookup (`fetch_insider_holding`) passes a grant-only Form 4 the
   same way.
 
@@ -376,17 +381,37 @@ Key fields in Form 3/4 XML:
 The relationship flags are written as `1` by older filings and as `true` by newer ones
 (Apple's 2026 Form 3 for its new CEO) — read both, or the newest insiders vanish.
 
+#### A title can name several offices
+
+"Chairman and CEO" is two seats of one person. `named_offices` (`officer_title.py`) reads
+the title word by word and gives every office of the company it names: chairman, vice
+chairman, president, general counsel, and the chief executive, financial, operating and
+technology officers, in the short forms filers use as well ("Exec. Chairman, Pres, & CEO").
+
+- **Each office is a seat** (`seats`), with its own start and its own claim. The holding
+  is written once.
+- **An office limited to a part of the company is not the company's.** "President,
+  Automotive", "KFC Division CEO" and "Interim CEO" stand as filed.
+- **A title that names none of them stands as filed**: "Chief Accounting Officer".
+
+Why (findings item 468): until 2026-12-29 the reader looked for one office after the other
+and took the first it found. "President & CEO" was the president, "Vice Chairman & CFO"
+the chairman, and the president of a division the president of the company. At 45
+companies on dev the filings named a chief executive the reader had passed over; 29 of
+them, T. Rowe Price and Lennar among them, had none from any other source.
+
 #### The title box can say "See Remarks"
 
 That is EDGAR's own pointer to the filing-level `<remarks>` element, where the filer
 wrote the title (Berkshire's 2026 Form 4s: `<officerTitle>See Remarks</officerTitle>` …
 `<remarks>Senior Vice President and Chief Financial Officer</remarks>`).
 
-- The reader maps the remarks (→ CFO, General Counsel, Chairman, …) **only when they
-  read as a title** — short, no sentence (`_officer_role`, `_looks_like_title`).
-- Otherwise it records a plain "Officer": never the placeholder, never the paragraph,
-  and never a role mined out of a sentence, because the sentence can describe a post at
-  another company.
+- The remarks are read like a title box **only when they read as a title** — short, no
+  sentence (`_title_in_remarks`, `_looks_like_title`). "Reporting Person is …" before it
+  and the list of exhibits behind it are no part of the title.
+- Where they name no office of the company the role is a plain "Officer": never the
+  placeholder, never the paragraph, and never a role mined out of a sentence, because the
+  sentence can describe a post at another company.
 
 The case: Televisa's Form 4 says "Mr. Valim is the Chief Executive Officer of izzi,
 Grupo Televisa, S.A.B.'s cable company, and on that basis he may be considered an
@@ -401,10 +426,9 @@ The title box holds 30 characters. Chubb ends a longer title in a star and goes 
 the same star in the remarks (findings item 425): "Executive Vice President and*" and
 "*Chief Financial Officer".
 
-- The rest gives the role when it is an office the graph has a name for (CFO, General
-  Counsel …) and nothing stands behind it.
-- A comma or "of" makes it another unit's: "*and Executive Chairman, North America
-  Insurance" is a division's. The role is then the box's words alone, without the star.
+- The two halves are read as one title.
+- Where it names no office of the company, the role is the box's words alone, without the
+  star: "*and Executive Chairman, North America Insurance" is a division's office.
 - An "and", "&" or comma a title ends in goes in any filing ("Senior VP, Marketing &").
 
 Why: until 2026-12-29 Chubb's CFO and its General Counsel both stood as "Executive Vice
@@ -518,6 +542,11 @@ A name with a legal-entity suffix is kept as filed.
 - The runner never gives a company a Person node or a seat.
 - A reporting owner whose CIK an Entity already holds is that company, whatever the name
   looks like; its holding is written from that Entity, found by the CIK.
+- Where the one legal form is the first word, it can be a surname: "BANK JANE M". Then EDGAR's
+  record of the owner decides
+  ([A person or a company](cik.md#a-person-or-a-company-what-the-filers-record-says), findings item
+  381), and the reader hands its answer to the runner (`is_company`), since the name shown, "Jane M.
+  Bank", would be asked about again.
 
 Why: Embraer files Form 4s as a director of Eve Holding. Turned around, "EMBRAER S.A."
 became "S.a Embraer", lost the suffix that tells the runner it is a company, and was
@@ -794,15 +823,16 @@ transition date; Jennifer Newstead's 2026-03-01.
 What the code does:
 
 - `fetch_executives` keeps reading **Form 3s past the insider cap** (they are a few a
-  year; `MAX_FORM3_SCAN`) and attaches `since` to the listed person when the Form 3 is
-  for the **same seat** as their current one (`canonical_role`).
+  year; `MAX_FORM3_SCAN`) and attaches `since` to **each seat of the listed person that
+  the Form 3 names as well** (`_date_seats`, by `canonical_role`). A president who became
+  chief executive later has two seats and may have a start for one of them only.
 - A Form 3 for a different seat — VP then, CEO now — dates the wrong thing and is left
   alone.
 
 #### The older index pages
 
 The inline submissions index holds only the newest ~1,000 filings (Microsoft: back to
-August 2020). So while a listed person is still undated the **older index pages**
+August 2020). So while a listed person's seat is still undated the **older index pages**
 (`filings.files`; Microsoft has two, 2008–2020 and 1994–2008, with 58 Form 3s) are read
 too — at most `MAX_OLDER_PAGES` pages and `MAX_OLDER_FORM3` documents, Form 3 entries
 only (`_date_from_older_pages`). Index pages are never cached; the Form 3 documents are.
@@ -825,17 +855,21 @@ seat, and is dropped (`_drop_issuer_event_dates`).
 ### When a seat ended — "Former …" Form 4s and 8-K Item 5.02
 
 A departing insider files nothing, so the roles list only ever grew: every executive who
-had ever filed a Form 4 in the index window stayed "current". Two statements of a
-departure exist on EDGAR, and both now close the seat (`_close_role_sec`, `until` on the
-edge, a claim beside it).
+had ever filed a Form 4 in the index window stayed "current". Three statements of a
+departure exist on EDGAR, and each closes the seat (`_close_role_sec`, `until` on the
+edge, a claim beside it). A founder's role is no seat and stays open.
 
 A closed seat is a new spell if reasserted later: Steve Jobs's two CEO tenures are two
-edges, which is what the timeline exists to show.
+edges, which is what the timeline exists to show. "Later" is the day the form is about
+(`held_on`), not the day it was filed: whoever leaves files their last Form 4 days after
+that day. AuthenTec's F. Scott Moody left with the takeover of 2012-10-04 and filed on the
+9th. Dated by the filing it was a return, which the 8-K ended again, one more ended row at
+every scrape (until 2026-12-30).
 
 #### A Form 4 whose relationship is "Other: Former Chief Financial Officer"
 
 - The insider's newest filing says the seat ended; `periodOfReport` dates it. Rare, but
-  structured and exact.
+  structured and exact. "Former President and CEO" ends both.
 - Where there is no seat to close — a database built after the departure — the seat is
   written CLOSED: the person's own filing states the position and its end, their Form 3
   (inline or on an older page) its start.
@@ -846,6 +880,30 @@ Conti, whose "Former Chief Financial Officer" Form 4 came a day before that nigh
 rebuild, was in the database before with a closed seat and absent from the new one.
 
 An 8-K stays narrative: it still closes only seats it finds.
+
+#### The box "no longer subject to Section 16"
+
+Forms 4 and 5 have a box for whoever is no insider of the company any more, neither a
+director nor an officer. The rest of the form looks like any other and still says
+"Director" (`left`, `_end_seats_left`).
+
+- **A director's seat ends.** Any other seat of the person's at the company ends with it.
+- **An officer's seat ends where the company goes on without them**: one of its insiders
+  reports about a day more than `GOES_ON_DAYS` (30) later. At a takeover the whole
+  management ticks the box, because the shares are gone, and may stay in office: Jeff
+  Weiner led LinkedIn until June 2020, three and a half years after Microsoft bought it.
+- **The day is that of the last trade the form reports.** The form's own day is that of
+  the first, and a form may bring a late one: Reid Hoffman's last about LinkedIn is dated
+  by a trade of August 2016 and reports the shares paid out on 2016-12-08 as well.
+- **The newest form decides**, as it does for the title. Six of the 168 insiders who had
+  ticked the box in the filings read so far filed again without it.
+- What the person held on that day is written like any insider's holding.
+
+Why (findings item 472): the box was not read until 2026-12-29. Forty people on dev were
+listed as sitting who had left, NV Energy's board of 2013 and the three directors
+Microsoft's annual meeting of 2026-12-10 did not elect again among them. Alphabet's
+chief accounting officer, Better Home's chief operating officer and GitLab's chief
+accounting officer had ticked it in the days after the 8-K that announced their leaving.
 
 #### Form 8-K, Item 5.02
 
@@ -858,11 +916,60 @@ business days.
 - The item text is running text — the closing claim is graded `narrative`, the weakest
   reading there is — so it is read **only for names we already list** (this scan plus
   the people already on the graph) and never to mint anyone.
-- A sentence must name the person (surname plus first name or an honorific — a bare
-  surname never matches) and say a seat ends.
-- The date is the sentence's *effective* date when stated, else — for a departure
-  already in the past ("resigned", "passed away") — the sentence's own date or the
-  filing date.
+- An announcement names more people than the one who leaves. So each word that says a seat
+  ends is asked whom it is about, when, and what of (`who_leaves.leavers`).
+
+**Whom.** "Resigned", "will retire" and "Ms. Doe's departure" are about who stands before;
+"the resignation of", "succeeds" and "a transition of duties from" about who stands after.
+"Mr. Gary will succeed Michael Bless, who will step down" ends the seat of Bless alone.
+
+- Names in one breath leave together: "Eve Howard and Deneen Howell resigned". In "the
+  Company terminated Drew Buckley, Chief Executive Officer, … and Kelly Goodman, General
+  Counsel" each loses the office named with them.
+- A person is named by the surname with a first name of theirs or a short form of it (Bob
+  Iger), or with an honorific where the item names nobody else of that surname. A bare
+  surname never matches, and "Thomas S. Murphy" is not the "Jr." on the same list. Capitals
+  inside the surname do not matter: the index of EDGAR's filers has "Demuro" for the "DeMuro"
+  of the filing.
+- It is nobody's departure when the word describes somebody ("the retired chairman of
+  BASF"), names the end of a term ("until her earlier resignation or removal"), a condition
+  ("if Ms. Roe resigns"), an agreement that ends, a seat on a committee, or another company
+  or an earlier year ("retired from Walmart Inc.").
+
+**When.** The day that belongs to the word: the effective one before the one it was said on,
+the nearer one where a sentence has two. "Effective as of the Transition Date" is the day the
+item has given that name. A successor's first day ends the seat of who is succeeded. What
+has happened ("resigned", "passed away") on no day of its own takes the sentence's, else the
+day the 8-K reports.
+
+**What.** The seats the words behind it name, in the graph's terms:
+
+| The item says | What ends (`sec_writer._ends_with`) |
+|---|---|
+| an office: "as Chief Financial Officer" | the seat of that office, "SVP, GC and Secretary" for the general counsel among them; the others stay |
+| the board: "as a director", "not to stand for re-election" | the directorship; the chair only where it is named |
+| a task the graph has no office for: "Head of Global Distribution" | every seat that names no office of the company, not the directorship |
+| the company, the employment, a mere rank, or nothing: "will retire" | every seat |
+| … and "will continue to serve as a director" in another sentence | every seat but those on the board |
+
+What the person becomes or stays is not left: "from Chief Executive Officer to Executive
+Chairman", "and retains the position of Chairman", "but not as a director".
+
+An item says it more than once: a day given as that of the change beats the day of the
+announcement, and the earliest such day a later one.
+
+**A later report holds the seat.** Prose keeps its surprises. Who has left files no more
+insider forms; who changed the post states the new one there. So a seat that cites a Form
+3, 4 or 5 about a day after the end that was read stays open (`later`, from the days in the
+submissions index). A proxy does not count: its table lists last year's officers as well.
+
+**Why** (findings item 471): until 2026-12-29 everybody named in a sentence with a word like
+"resign" was taken to leave, on the sentence's day. Of the 58 SEC seats an 8-K had ended on
+dev 33 were still held: Jesse Gary, appointed chief executive of Century Aluminum, lost the
+seat there on the day the predecessor stepped down, and Vicki Hollub was no longer a director
+of Occidental. The reader was built on the 713 items read until then; the sentences behind
+its rules, most of them word for word from those filings, stand in
+`tests/scraper/test_who_leaves.py`.
 
 **A day that lies ahead is an announcement.** HubSpot's 8-K of December 2026 says that its
 CFO leaves on 2027-02-11. The seat carries that day at once and stays among the company's
@@ -877,9 +984,6 @@ current ones until then ([In force today](../data-model.md#in-force-today)).
 "decided not to stand for re-election at the annual meeting" leaves him serving until a
 meeting whose date the text does not give.
 
-**Where the sentence names the seat** ("from his role as Chief Executive Officer to
-Executive Chair"), only that seat closes; Tim Cook keeps his board seat.
-
 **The statutory heading is stripped.** The item's heading ("Departure of Directors or
 Certain Officers; Election of Directors; …") is stripped before reading and a lettered
 paragraph ("b) On May 4, 2025 …") starts its own sentence. Why: until 2026-10-25 the
@@ -887,10 +991,77 @@ heading stayed glued to paragraph b) of Berkshire's May-2025 8-K, its word "Depa
 made that paragraph a departure, and Greg Abel — named in it as the *appointed* CEO —
 was closed on the day his seat began.
 
-**A succession names two people** — "Mr. Borders succeeds Chris Kondo in the role of
-Principal Accounting Officer", "following a transition of duties from Kate Adams". Only
-the person named *after* the verb is leaving; the successor before it stays open, and
-the sentence's date (the successor's start) ends the seat.
+#### Item 5.02 read a second time, by a model (`departure_reader.py`)
+
+The rules above never end. When they were finished, about a dozen real departures in the 713
+items were still unread, each worded its own way: "the effective date of his retirement will be
+December 31, 2022", "step away as", "removed from the Board without cause each of …". No further
+wording goes into `who_leaves`. An item may be read by a language model as well, and where the
+two readings differ about a person the model's counts.
+
+An item nobody asked about is read as before. So is every item when there is no key, no bucket,
+or an answer that cannot be read.
+
+**The model copies, code decides.** It gets the company's name, the day the report is about and
+the item's text. It answers with an entry for everybody who leaves and each day on which they
+give something up: the name, the posts, the posts they keep, the day, the passage that says it,
+all copied word for word, and whether they leave the company itself. Everybody else with a post
+there it lists separately. Which seats the posts are and which date the day is, code says, by the
+rules it has for its own reading.
+
+**What is checked** (`_refused`). An entry counts only when:
+
+- everything it copied stands in the text, compared without spaces, since some filings have them
+  inside their words ("On Ju ly 31 , 2023, the Board");
+- the passage names the person;
+- something is given up: a post, or the company;
+- the day is one day, between 400 days before the report and 1,100 after it. A day without its
+  year has to lie within 45 days of the report, which then says the year;
+- who leaves the company keeps no office there. A seat on the board they may keep.
+
+**Two readings made one** (`second_reading`), person by person:
+
+| The model | What counts |
+|---|---|
+| does not mention the person | our own reading |
+| has an entry about them that fails a check | our own reading |
+| names a day | the model's seats and days, marked; one our own reading has too stays unmarked |
+| says that they go, and that the text gives no day yet | no seat ends |
+| lists them among those who stay | no seat ends |
+
+What has happened without a day in the text happened on the day of the report, in both readings.
+A month alone is no day.
+
+**What it cannot do.** It adds no person and no seat: an entry about somebody the graph does not
+list is nobody's. It asks for no rule of its own to end a seat: the days go the way of our own
+reading's (`sec_writer._close_role_sec`), and a later insider form holds a seat against both.
+
+**Who read it.** The seat's claim names the model beside the day (`until_read_by_model`), the
+grade stays `narrative`, and the profile hands it on with the seat. So the page can say it.
+
+**Asked by hand, in batches.** Only `manage.py departure-reader` asks (`departure_reader_ask.py`),
+never a scrape and never a rebuild.
+
+- It goes over the companies with a seat in the graph, those ended included: a rebuild has every
+  seat open until it reads the announcement again.
+- It takes the 8-Ks a scrape reads, the `MAX_8K_FETCH` newest, and asks about each that names
+  somebody we list and that this model has not answered yet: 539 of 713 on dev.
+- An item that says how somebody's health is stays here (`tells_of_health`): "his resignation from
+  the Board, effective immediately, due to health reasons", one of the 713. The command names it,
+  and our own reading of it counts.
+- The newest of every company goes first, so a trial run (`--limit 100`) sees many companies.
+- The answers lie in the bucket, `footnotes/departures/{cik}/{accession}.json`, with the text as
+  it was sent. The checks run anew at every reading, so a better check needs no new question.
+- How answers are kept, batches sent and fetched again after a run broke off, and what a run may
+  spend is the same as for the ownership tables ([proxy.md](proxy.md#asked-by-hand-in-batches)).
+
+An answer reaches the graph with the next SEC scrape of the company. A scrape ends seats, and
+moves an end that still lies ahead; it opens none and moves no day that has passed. So where our
+own reading was wrong before the model was asked, the rebuild puts it right.
+
+What is sent is part of a public filing. It names officers and directors, and now and then says
+why somebody goes: an illness, a death. Anthropic is a processor (record of processing,
+pamten-legal).
 
 #### Which record said so
 
@@ -917,10 +1088,11 @@ docs/data-model.md).
 and position).
 
 - The claim keeps the appointment's `filing_type`, `source_url` and `read_from` and
-  gains the departure's `until_source_url` and `until_read_from`
-  (`claims.close_role_claim`).
+  gains the departure's `until_source_url`, `until_read_from` and, where a model read it,
+  `until_read_by_model` (`claims.close_role_claim`).
 - The seat edge likewise keeps its own citation and cites the closing filing in
-  `until_source_url`.
+  `until_source_url`. A form that states the end itself is its own closing filing, also on a
+  seat written closed.
 - A later Form 4 re-read of the closed seat brings no end and the same start, and leaves
   the end alone (`claims._END_KEPT`) — it used to write "open" over the 8-K's departure.
 - A seat of someone since dead is closed on the death date instead, by the graph's own

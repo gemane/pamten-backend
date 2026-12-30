@@ -465,7 +465,8 @@ class TestAMarkOnOneNameAndOneSeat:
 class TestTheOwnershipTable:
     def _node(self, name, company="wen"):
         from app.scraper.table_pass import _table_holder_node
-        return _table_holder_node(name, SEC, False, company)
+        found = _table_holder_node(name, SEC, False, company)
+        return found and (found.id, found.label)
 
     def test_a_row_goes_to_a_person_of_the_company(self, graph):
         chair = _sec("Nelson Peltz", "wen", cik="0000928265")

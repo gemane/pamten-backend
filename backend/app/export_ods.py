@@ -476,7 +476,7 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
                    _pct(c.get("bloc_percent")), c.get("since"), c.get("since_basis"), c.get("until"), _source(c.get("source_id"), sources), c.get("filing_type"),
                    Link(c["source_url"]) if c.get("source_url") else None, c.get("source_date"),
                    c.get("credibility_score"), c.get("first_seen_at"), c.get("last_seen_at"),
-                   c.get("read_from"), c.get("read_by_model")]
+                   c.get("read_from"), c.get("read_by_model"), c.get("until_read_by_model")]
                   for c in claims]
 
     # Every kept stake statement about the company's holders and holdings —
@@ -501,7 +501,9 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
         ["Name", name], ["Type", entity.get("type")], ["Country", entity.get("country")],
         ["Legal form", entity.get("legal_form")], ["Founded", entity.get("founded")],
         ["Incorporated", entity.get("incorporated_on")],
-        ["Revenue", entity.get("revenue")], ["Employees", entity.get("employees")],
+        ["Revenue", entity.get("revenue")], ["Revenue currency", entity.get("revenue_currency")],
+        ["Revenue year", entity.get("revenue_as_of")],
+        ["Employees", entity.get("employees")], ["Employees year", entity.get("employees_as_of")],
         ["Headquarters", ", ".join(p for p in (addresses.read(entity, addresses.HEADQUARTERS)[k]
                                                for k in ("city", "country")) if p) or None],
         ["Address", entity.get("address")],
@@ -535,7 +537,7 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
                           "Read from", "Read by the model"], source_rows),
         Sheet("Claims", ["Kind", "From", "To", "Role", "Ownership type", "Stake", "Voting power",
                          "Group's share of the class", "Since", "Since basis", "Until", "Source", "Filing", "Source URL", "Source date", "Credibility",
-                         "First seen", "Last seen", "Read from", "Read by the model"], claim_rows),
+                         "First seen", "Last seen", "Read from", "Read by the model", "End read by the model"], claim_rows),
         Sheet("Stake history", ["Kind", "Owner", "Company", "As of", "Stake", "Previous", "Source", "Filing",
                                 "Source URL", "Recorded", "Basis", "Share total"], stake_rows),
     ]

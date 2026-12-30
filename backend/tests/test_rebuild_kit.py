@@ -89,12 +89,12 @@ class TestSnapshot:
         the verify is waiting for."""
         def sql(q):
             if "read_by_model" in q:
-                return [{"n": 14 if "FROM OWNS" in q else 31}]
+                return [{"n": 14 if "FROM OWNS" in q else 9 if "until_read_by_model" in q else 31}]
             return _fake_sql(q)
         snap = snapshot.take(sql, _fake_cypher)
-        assert snap["read_by_model"] == {"OWNS": 14, "Claim": 31}
+        assert snap["read_by_model"] == {"OWNS": 14, "Claim": 31, "seats ended": 9}
         diff._print_counts({"owns_active": 7, "gone": 1}, {"owns_active": 7, "gone": 0, "read_by_model": snap["read_by_model"], "runs": []})
-        assert capsys.readouterr().out.splitlines() == ["gone: 1 -> 0", "read_by_model: {'Claim': (None, 31), 'OWNS': (None, 14)}"]
+        assert capsys.readouterr().out.splitlines() == ["gone: 1 -> 0", "read_by_model: {'Claim': (None, 31), 'OWNS': (None, 14), 'seats ended': (None, 9)}"]
 
     def test_the_cypher_asks_for_the_filing_type(self):
         asked = []
@@ -528,6 +528,33 @@ class TestOver100:
         # … or by the node it is, whatever name it stands under (findings item 399)
         assert snapshot.over_100([{**one[0], "mk": []}, {**one[1], "v": 59.0}], "voting", {"g": {"altria"}}) == []
 
+    def test_a_percentage_that_is_no_vote_is_not_added_among_the_votes(self):
+        """Findings item 398: Mobileye, Franklin BSP Realty and Wolfspeed as the rebuild of 2026-12-29 had them."""
+        mbly = [{**_o("intel", "mbly", 79.8, "Class A", "13G/A"), "v": 96.9}, _o("shashua", "mbly", 7.3, "Class A", "13D")]
+        assert snapshot.over_100(mbly, "voting")[0][2] == 104.2
+        assert snapshot.over_100([{**r, "vc": True} for r in mbly], "voting") == []         # what its own table says
+        fbrt = [{**_o("sbl", "fbrt", 100.0, "Series H Preferred Stock", "DEF 14A"), "sk": "preferred"},
+                _o("blackrock", "fbrt", 10.8, "Common Stock", "13G/A")]
+        assert snapshot.over_100(fbrt, "voting") == []
+        wolf = [{**_o("renesas", "wolf", 39.9, None, "13G/A"), "hs": 16852372, "hp": 31.4516, "sh": 18745855},
+                _o("rest", "wolf", 67.0, None, "13G/A")]
+        assert snapshot.over_100(wolf) == snapshot.over_100(wolf, "voting") == []           # 98.45, not 106.9
+        assert snapshot.over_100([*wolf, _o("more", "wolf", 5.0)], "voting")[0][2] == 103.45
+
+    def test_the_snapshot_reads_what_the_companys_table_says_of_its_votes(self):
+        asked = []
+
+        def cy(q):
+            asked.append(q)
+            if "[o:OWNS]" in q and "o.until IS NULL" in q:
+                return [{**_o("intel", "mbly", 79.8, "Class A", "13G/A"), "v": 96.9, "vc": said}, _o("shashua", "mbly", 7.3, "Class A", "13D")]
+            return _fake_cypher(q)
+        said = None
+        assert snapshot.take(_fake_sql, cy)["over_100_votes"] == [["mbly", "MBLY", 104.2, ANY]]
+        said = True
+        assert snapshot.take(_fake_sql, cy)["over_100_votes"] == []
+        assert any("b.votes_by_class AS vc" in q for q in asked)
+
     def test_the_snapshot_hands_the_check_the_parties_in_force(self):
         """América Móvil stood on the list with 102.56 %: the family's block, and once more on one of its members."""
         def cy(q):
@@ -880,9 +907,14 @@ class TestTheReplayRetriesWhatALossLeftUnfound:
         assert [v for v in visits if v[0] == "A4"] == [("A4", "Heineken"), ("A4", "Brc")]
         assert visits.index(("A3", "AB InBev")) < visits.index(("A4", "Brc"))
 
-    def test_no_loss_no_second_visit(self):
+    def test_the_second_visit_does_not_depend_on_a_loss(self):
+        """Findings item 445: a claim that needs what a later company wrote was there
+        in the rebuilds the network had disturbed, and missing in the one it had not."""
         visits = self._replay(lambda name, phase: "no_results" if name != "AB InBev" else "ok")
-        assert {v[0] for v in visits} == {"A"}
+        assert [v for v in visits if v[0] != "A"] == [("A4", "Heineken"), ("A4", "Brc")]
+
+    def test_nobody_left_to_find_is_no_phase(self):
+        assert {v[0] for v in self._replay(lambda name, phase: "ok")} == {"A"}
 
 
 class TestAPartial13fRun:
@@ -913,6 +945,11 @@ class TestAPartial13fRun:
         assert visits == [("E", "BERKSHIRE"), ("E", "YouTube"), ("E2", "BERKSHIRE")]
         assert rows[0] == {"status": "partial", "total": 278, "searches_failed": 15}, "the line shows what was lost"
         assert rows[2] == {"status": "ok", "total": 375}
+
+    def test_a_filing_not_read_is_told_too(self):
+        _, rows = self._replay({"BERKSHIRE": [{"status": "partial", "total": 374, "searches_failed": 0, "tables_failed": 1},
+                                              {"status": "ok", "total": 375, "tables_failed": 0}]})
+        assert rows == [{"status": "partial", "total": 374, "tables_failed": 1}, {"status": "ok", "total": 375}]
 
     def test_once_only(self):
         visits, _ = self._replay({"BERKSHIRE": [{"status": "partial", "searches_failed": 2}] * 2})

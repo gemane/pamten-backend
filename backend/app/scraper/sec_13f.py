@@ -328,7 +328,10 @@ def _13f_selection(searches: list[dict], known: set[str], limit: int) -> tuple[l
 
 
 def _13f_documents(filer_cik: str, accession: str) -> tuple[str | None, str | None]:
-    """(info table XML, primary_doc XML) for one 13F accession, either None on miss.
+    """(info table XML, primary_doc XML) for one 13F accession, either None where
+    the filing has none. A request the network lost raises: a table nobody could
+    read is not a filing without one (findings item 362), and without the primary
+    document its positions would stand on the day of the filing, not the quarter's.
 
     The info table's file NAME varies by filing agent (informationtable.xml,
     infotable.xml, form13fInfoTable.xml…), so it is found by shape — an XML that
@@ -336,22 +339,21 @@ def _13f_documents(filer_cik: str, accession: str) -> tuple[str | None, str | No
     """
     nodash = accession.replace("-", "")
     base = f"{sec_client.ARCHIVES_URL}/{sec_client._cik_int(filer_cik)}/{nodash}"
-    try:
-        index = sec_client._get(f"{base}/index.json")
-    except httpx.HTTPError:
-        return None, None
+
+    def ask(get, name):
+        try:
+            return get(f"{base}/{name}")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:      # "not there" is an answer
+                return None
+            raise
+
+    index = ask(sec_client._get, "index.json") or {}
     names = [i.get("name", "") for i in index.get("directory", {}).get("item", [])]
     info_name = next((n for n in names
                       if n.lower().endswith(".xml") and "primary" not in n.lower()), None)
-    info = primary = None
-    try:
-        if info_name:
-            info = sec_client._get_text(f"{base}/{info_name}")
-        if "primary_doc.xml" in names:
-            primary = sec_client._get_text(f"{base}/primary_doc.xml")
-    except httpx.HTTPError:
-        pass
-    return info, primary
+    return (ask(sec_client._get_text, info_name) if info_name else None,
+            ask(sec_client._get_text, "primary_doc.xml") if "primary_doc.xml" in names else None)
 
 
 def _valid_cusip(raw: str | None) -> str | None:
@@ -392,6 +394,16 @@ def names_other_security(title: str | None) -> bool:
     return bool(_OTHER_SECURITY.search(t) or (_CONVERTIBLE.search(t) and not _SHARE_TITLE.search(t)))
 
 
+#: A `titleOfClass` that says of a row without the `putCall` mark that it is an
+#: option (findings item 361): "PUT" or "CALL" and nothing else. In 17 of 1,380
+#: tables (15 filers, 2,235 rows) the title is the only sign — one states 682,000
+#: puts on TSMC beside the 545,524 shares it holds. With another word it is a
+#: security of its own, a fund ("KWEB COVERD CALL") or a note ("CALL LKD 46"),
+#: and an option's number, a CUSIP with 90 or 95 for the class, decides nothing:
+#: New Jersey's police pension fund writes 91 of its shareholdings so.
+_OPTION_TITLE = re.compile(r"(?:put|call)s?", re.I)
+
+
 def _13f_rows(info_xml: str) -> list[dict]:
     """The information table as dicts; share rows only (PRN = debt principal)."""
     try:
@@ -405,12 +417,13 @@ def _13f_rows(info_xml: str) -> list[dict]:
             continue
         # An option row reports the shares UNDERLYING the contract, not shares
         # held — BNP's SpaceX table carries "Option"/"Equity Option" rows worth
-        # hundreds of millions that own nothing. putCall marks them.
-        if sec_13dg_xml._xml_child(t, "putCall"):
+        # hundreds of millions that own nothing. putCall marks them, or the title.
+        title = sec_13dg_xml._xml_child(t, "titleOfClass")
+        if sec_13dg_xml._xml_child(t, "putCall") or _OPTION_TITLE.fullmatch(title or ""):
             continue
         rows.append({
             "issuer":  sec_13dg_xml._xml_child(t, "nameOfIssuer"),
-            "class":   sec_13dg_xml._xml_child(t, "titleOfClass"),
+            "class":   title,
             "cusip":   _valid_cusip(sec_13dg_xml._xml_child(t, "cusip")),
             "value":   sec_13dg_xml._xml_num(t, "value"),
             "shares":  sec_13dg_xml._xml_num(t, "sshPrnamt"),
@@ -495,22 +508,26 @@ def _issuer_code(cusip: str | None) -> str | None:
 def _13f_table(filing: dict) -> dict | None:
     """One filing as {rows: its information table's (`_13f_rows`), packed — a big
     manager's has ten thousand, and a run keeps some hundreds of tables until it
-    knows every identifier —, period, manager}; None when the table was not there."""
+    knows every identifier —, period, manager, signed: the name under it}; None
+    when it has no table. Raises when a request was lost (`_13f_documents`)."""
     info, primary = _13f_documents(filing["filer_cik"], filing["accession"])
     if not info:
         return None
-    period = manager = None
+    period = manager = signed = None
     if primary:
         try:
             proot = ET.fromstring(primary)
             period = sec_client._iso_date(sec_13dg_xml._xml_child(proot, "periodOfReport"))
             manager = sec_13dg_xml._xml_child(proot, "name")
+            block = proot.find(".//{*}signatureBlock")
+            signed = sec_13dg_xml._xml_child(block, "name") if block is not None else None
         except ET.ParseError:
             pass
     if not manager:
         # "Gigafund Management Company, LLC  (CIK 0001713833)" → the name
         manager = re.sub(r"\s*\(CIK[^)]*\)\s*$", "", filing["display_name"]).strip()
-    return {"rows": zlib.compress(json.dumps(_13f_rows(info)).encode()), "period": period, "manager": manager}
+    return {"rows": zlib.compress(json.dumps(_13f_rows(info)).encode()), "period": period,
+            "manager": manager, "signed": signed}
 
 
 def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str], cusips: list[str]) -> dict:
@@ -558,6 +575,7 @@ def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str
             holders.append({
                 "filer_cik":   f["filer_cik"],
                 "filer_name":  read["manager"],
+                "signed":      read["signed"],
                 "shares":      agg["shares"],
                 "value_usd":   agg["value"] or None,
                 "share_class": share_class or None,
@@ -619,7 +637,7 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
     class-A CUSIP came from a 13D knows nothing of class B's. Until 2026-12-24
     the caller searched a second time, with one sample for all identifiers that
     the first of them spent. No search is made twice — but one the index did not
-    answer is — and no table fetched twice.
+    answer is — and no table fetched twice, except one that was lost.
 
     A filer may hold the issuer in several rows (share classes, lending
     programs): rows aggregate per (filer, share class), shares and value
@@ -650,8 +668,18 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
                 searches[query] = _13f_search(query, limit, window_days, known, alone=len(queries) == 1)
         asked = [searches[q] for q in queries]
         filings, of_known = _13f_selection(asked, set(known), limit)
+        unread = 0
         for f in filings:
-            if f["accession"] not in tables and (read := _13f_table(f)):
+            if f["accession"] in tables:
+                continue
+            try:
+                read = _13f_table(f)
+            except httpx.HTTPError as exc:       # logged and counted by the client
+                log.warning("SEC EDGAR 13F: the filing %s of %s could not be read (%s)",
+                            f["accession"], f["display_name"], type(exc).__name__)
+                unread += 1
+                continue
+            if read:
                 tables[f["accession"]] = read
         got = _13f_positions(filings, tables, names, ids)
         filers = {h["filer_cik"] for h in got["holders"]}
@@ -678,4 +706,7 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
             # pages and the by-CIK batches: what makes the run `partial`
             # (findings item 331)
             "searches_failed": sum(s["lost"] for s in asked),
+            # ... and every filing a search found whose table did not come: a
+            # holder missing for the same reason (findings item 362)
+            "tables_failed": unread,
             "holders": got["holders"]}

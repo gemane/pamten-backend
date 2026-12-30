@@ -6,8 +6,10 @@ import json
 
 import pytest
 
-from app.scraper import footnote_model, proxy_footnotes, second_reader as sr, second_reader_ask as ask
+from app import objectstore
+from app.scraper import footnote_model, model_run, proxy_footnotes, second_reader as sr, second_reader_ask as ask
 from app.scraper.proxy_statement import read_holder_table
+from tests.scraper.model_fakes import BatchDoor
 from tests.scraper.second_reader_cases import A, B, BEFORE, ECHOSTAR, MODEL, STRIVE, URL, cell_of, echostar, holder, page, strive
 
 
@@ -118,6 +120,17 @@ class TestWhatAnAnswerMayPointAt:
         answer["holders"][0]["percents"][0]["security"] = "Class A"
         assert [r["rejected"] for r in sr.rows_of(tables, answer)[1]] == ["another security than its heading names"]
 
+    def test_a_series_is_named_by_its_letter_with_or_without_its_kind(self):
+        """Our own reading of a heading says "Series H Preferred Stock", an answer may say "Series H" (findings item 398)."""
+        rows = [["Name of beneficial owner", "Shares", "Percent of Series H Preferred Stock", "Percent of Series F Preferred Stock"],
+                ["A Life Insurer Example Co", "17,950", "100%", ""]]
+        tables = sr.case_of(page(rows))
+        answer = {"holders": [holder(tables, "A Life Insurer Example Co", ("100%", "17,950", "class", "Series H"))], "others": []}
+        [row], refused = sr.rows_of(tables, answer)
+        assert (row["stake_pct"], refused) == (100.0, [])
+        answer["holders"][0]["percents"][0]["security"] = "Series F Preferred Stock"
+        assert [r["rejected"] for r in sr.rows_of(tables, answer)[1]] == ["another security than its heading names"]
+
     def test_the_percent_of_voting_stock_beside_one_of_the_class_is_the_votes(self):
         """United States Antimony; alone in its table it is what the shares are called (NovaGold)."""
         rows = [["Name of beneficial owner", "Shares", "Percent of Class", "Percent of Voting Stock"], ["Creative Planning, LLC", "7,435,101", "5.2%", "5.1%"]]
@@ -221,15 +234,18 @@ class TestTwoReadings:
         ours = read_holder_table(page(STRIVE))
         assert sr.second_reading(ours, tables, answer, MODEL) == ours
 
-    def test_two_holders_in_one_cell_take_the_place_of_the_one_our_reader_made_of_them(self):
-        """First Citizens 2026: "Harris Associates LP Harris Associates, Inc." is an adviser and its general partner."""
-        cell = "Harris Associates LP Harris Associates, Inc. 111 S. Wacker Drive, Chicago, IL 60606"
+    @pytest.mark.parametrize("cell, names, read_by", [
+        ("Morgan Stanley Morgan Stanley Smith Barney LLC 1585 Broadway New York, NY 10036",
+         ["Morgan Stanley", "Morgan Stanley Smith Barney LLC"], MODEL),
+        # First Citizens 2026, an adviser and its general partner: our reader cuts it itself (findings item 466)
+        ("Harris Associates LP Harris Associates, Inc. 111 S. Wacker Drive, Chicago, IL 60606",
+         ["Harris Associates LP", "Harris Associates, Inc."], None)])
+    def test_two_holders_in_one_cell_take_the_place_of_the_one_our_reader_made_of_them(self, cell, names, read_by):
         html = page([["Name and address of beneficial owner", "Shares", "Percentage of class"], [cell, "917,000", "8.58%"]])
         tables = sr.case_of(html)
-        names = ["Harris Associates LP", "Harris Associates, Inc."]
         answer = {"holders": [holder(tables, cell, ("8.58%", "917,000", "class", None), names=names)], "others": []}
         [row] = self._read(html, answer, tables)
-        assert (row["names"], row["stake_pct"], row["read_by_model"]) == (names, 8.58, MODEL)
+        assert (row["names"], row["stake_pct"], row.get("read_by_model")) == (names, 8.58, read_by)
 
     def test_the_tables_day_and_the_rest_stay(self):
         tables, answer = echostar()
@@ -248,50 +264,40 @@ def _answer(model=MODEL, at="2026-12-29T12:00:00+00:00", prompt=None, **over):
             "input_tokens": 900, "output_tokens": 100, **{k: v for k, v in echostar()[1].items()}, **over}
 
 
-@pytest.fixture
-def bucket(monkeypatch):
-    """An object store in memory."""
-    held = {}
-    monkeypatch.setattr(sr.objectstore, "enabled", lambda: True)
-    monkeypatch.setattr(sr.objectstore, "get", held.get)
-    monkeypatch.setattr(sr.objectstore, "put", lambda key, data, content_type=None: held.__setitem__(key, data) or True)
-    return held
-
-
 class TestTheAnswerInForce:
     def test_the_record_lies_beside_the_footnotes_by_filing(self, bucket):
-        assert sr.key_for(URL) == "footnotes/tables/0001415404/000110465926012345.json"
-        assert sr.key_for("https://www.sec.gov/cgi-bin/browse-edgar") is None
+        assert sr.SHELF.key_for(URL) == "footnotes/tables/0001415404/000110465926012345.json"
+        assert sr.SHELF.key_for("https://www.sec.gov/cgi-bin/browse-edgar") is None
         record = _record([_answer()])
-        assert sr.save(record) and list(bucket) == [sr.key_for(URL)]
+        assert sr.SHELF.save(record) and list(bucket) == [sr.SHELF.key_for(URL)]
         assert sr.in_force({"url": URL})["answer"] == record["answers"][0]
 
     def test_a_stored_answer_reads_like_a_fresh_one(self, bucket):
         """JSON knows no tuples: the cells come back as lists."""
         record = _record([_answer()])
         ours = read_holder_table(page(ECHOSTAR))
-        sr.save(record)
+        sr.SHELF.save(record)
         assert sr.read(ours, sr.in_force({"url": URL})) == sr.second_reading(ours, record["tables"], record["answers"][0], MODEL)
 
     @pytest.mark.parametrize("answers", [
         [], [_answer(model="claude-opus-5-5")], [_answer(model="claude-sonnet-5-6")], [_answer(prompt=sr.PROMPT_VERSION + 1)],
         [{"model": MODEL, "prompt": sr.PROMPT_VERSION, "asked_at": "2026-12-29", "no_answer": "no answer (stop_reason max_tokens)"}]])
     def test_nobody_qualified_has_answered(self, bucket, answers):
-        sr.save(_record(answers))
+        sr.SHELF.save(_record(answers))
         assert sr.in_force({"url": URL}) is None
 
     def test_the_most_capable_model_then_the_newest(self):
         answers = [_answer(at="2026-12-29"), _answer(at="2026-12-30"), _answer(model="claude-fable-5-2", at="2026-12-28")]
-        assert sr.answer_for(_record(answers)) is answers[2]
-        assert sr.answer_for(_record(answers[:2])) is answers[1]
+        assert sr.SHELF.answer_for(_record(answers)) is answers[2]
+        assert sr.SHELF.answer_for(_record(answers[:2])) is answers[1]
 
     def test_a_record_of_another_shape_is_not_read(self):
-        assert sr.answer_for({**_record([_answer()]), "v": sr.RECORD_VERSION + 1}) is None
+        assert sr.SHELF.answer_for({**_record([_answer()]), "v": sr.RECORD_VERSION + 1}) is None
 
     def test_a_bucket_that_fails_leaves_our_own_reading(self, monkeypatch):
         def fails(key):
             raise OSError("no route")
-        monkeypatch.setattr(sr.objectstore, "get", fails)
+        monkeypatch.setattr(objectstore, "get", fails)
         ours = read_holder_table(page(ECHOSTAR))
         assert sr.in_force({"url": URL}) is None
         assert sr.read(ours, None) is ours
@@ -308,6 +314,7 @@ class TestTheNamesForTheRuleThatEndsAHolding:
         assert [r["name"] for r in rows] == ["Charles W. Ergen", "State Street Corporation", "BlackRock, Inc.",
                                              "Vanguard Capital Management LLC", "A Director Example"]
         assert all(r["percents"] == [] for r in rows)
+        assert [r["name"] for r in rows if not r.get("of_five")] == ["A Director Example"]
 
     def test_a_name_that_is_not_in_its_cell_saves_nobody(self):
         answer = copy.deepcopy(_answer())
@@ -318,33 +325,8 @@ class TestTheNamesForTheRuleThatEndsAHolding:
         assert sr.named(None) == []
 
 
-class Model:
-    """The batch door of `footnote_model`, with the answers written here."""
-
-    def __init__(self, monkeypatch, room=99):
-        self.batches, self.closed, self.replies, self.looks, self.room = [], [], {}, 0, room
-        for name in ("send", "collect", "waiting", "close"):
-            monkeypatch.setattr(footnote_model, name, getattr(self, name))
-
-    def send(self, reader, cases, model, prompt, *, schema, effort, about):
-        assert (reader, prompt, schema, effort) == ("tables", sr.PROMPT, sr.TableAnswer, "medium")
-        batch = {"id": f"msgbatch_{len(self.batches) + 1}", "reader": reader, "about": about, "model": model, "sent_at": "2026-12-29T12:00:00+00:00",
-                 "cases": {str(i): c["key"] for i, c in enumerate(cases[:self.room], 1)}}
-        self.batches.append(batch)
-        return batch
-
-    def collect(self, batch, *, schema):
-        if self.looks:
-            self.looks -= 1
-            return None
-        return {url: self.replies.get(url, {**echostar()[1], "model": MODEL, "input_tokens": 900, "output_tokens": 100})
-                for url in batch["cases"].values()}
-
-    def waiting(self, reader):
-        return [b for b in self.batches if b["id"] not in self.closed]
-
-    def close(self, batch):
-        self.closed.append(batch["id"])
+class Model(BatchDoor):
+    reader, prompt, schema, reply = "tables", sr.PROMPT, sr.TableAnswer, echostar()[1]
 
 
 def _url(cik):
@@ -359,12 +341,12 @@ def graph(monkeypatch, bucket):
     monkeypatch.setattr(table_pass, "is_registered_fund", lambda subs: subs == "33")
     monkeypatch.setattr(sec_client, "_submissions", lambda cik: cik)
     monkeypatch.setattr(proxy_statement, "latest_table", lambda subs: ({"url": _url(subs), "form": "DEF 14A", "date": "2026-03-20"}, page(ECHOSTAR)))
-    monkeypatch.setattr(ask.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(model_run.time, "sleep", lambda seconds: None)
     return bucket
 
 
 def _stored(bucket, cik):
-    return json.loads(bucket[sr.key_for(_url(cik))])
+    return json.loads(bucket[sr.SHELF.key_for(_url(cik))])
 
 
 class TestAsking:
@@ -448,21 +430,21 @@ class TestAsking:
 
     def test_answers_that_could_not_be_kept_are_fetched_again_and_kept_once(self, graph, monkeypatch):
         model = Model(monkeypatch)
-        save, left = sr.save, [3]              # the two records before asking, and one answer
+        save, left = sr.SHELF.save, [3]              # the two records before asking, and one answer
 
         def some(record):
             left[0] -= 1
             return left[0] >= 0 and save(record)
-        monkeypatch.setattr(sr, "save", some)
+        monkeypatch.setattr(sr.SHELF, "save", some)
         out = ask.read_tables()
         assert "could not be kept" in out["stopped"] and not model.closed
-        monkeypatch.setattr(sr, "save", save)
+        monkeypatch.setattr(sr.SHELF, "save", save)
         assert ask.read_tables()["answered"] == 1
         assert [len(_stored(graph, c)["answers"]) for c in (11, 22)] == [1, 1] and model.closed == ["msgbatch_1"]
 
     def test_a_record_that_cannot_be_kept_sends_nothing(self, graph, monkeypatch):
         model = Model(monkeypatch)
-        monkeypatch.setattr(sr, "save", lambda record: False)
+        monkeypatch.setattr(sr.SHELF, "save", lambda record: False)
         assert "could not be kept" in ask.read_tables()["stopped"] and not model.batches
 
     @pytest.mark.parametrize("which", ["second", "e2"])

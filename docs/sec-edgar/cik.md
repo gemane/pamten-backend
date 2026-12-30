@@ -1,8 +1,9 @@
 # SEC EDGAR: Finding the company: CIK and former names
 
-Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — the filer number a name resolves to, and the names a filer had before.
+Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — the filer number a name resolves to, whether the filer is a person or a company, and the names a filer had before.
 
 - [Finding a Company's CIK](#finding-a-companys-cik)
+- [A person or a company: what the filer's record says](#a-person-or-a-company-what-the-filers-record-says)
 - [Former names → aliases](#former-names--aliases)
 
 ---
@@ -322,6 +323,55 @@ filings. A query that names the vehicle ("Vanguard Funds") still finds it;
 
 ---
 
+## A person or a company: what the filer's record says
+
+A CIK is one filer, a human being or a company, and the name alone does not always tell which
+(findings items 368 and 381):
+
+- "Bank", "Corp", "Sa", "Sas", "Se" and "Trust" are legal forms, and surnames: some twenty people
+  of EDGAR's list of 1,064,697 names bear one. Paul de Sa, a director of Cogent, stood on dev as a
+  company, "Sa" being Société Anonyme.
+- "Doe Jane" and "Eversource Energy" are both two capitalised words.
+
+EDGAR's record of the filer, its `submissions` document, does tell. What it gives, for 400 people of
+dev and for the 3,216 companies there that have one (December 2026):
+
+| In the record | People | Companies |
+|---|---|---|
+| a tax number ("000000000" counts), a telephone number, the end of a fiscal year, a state of incorporation or a business address | 11 | 3,206 |
+| a mailing address and none of these | 385 | 10 |
+| no address at all, and none of these | 4 | 0 |
+
+The ten are the eight people who stood among the companies, and two trusts that file under the number
+of their trustee. So `sec_filer.is_a_human_being(cik, name)` says yes where
+
+- the record gives a mailing address and none of the rest,
+- the record's name has no legal form, or one that is a surname in a surname's place: the first word
+  (`mapper.form_is_a_surname`),
+- the name asked about is the record's, the same words in any order. That leaves out the two trusts;
+  an estate is left out by its name.
+
+A yes is a proof, a no is none: a record can be lost, and fifteen of the 400 people give more than an
+address, or not even that. Then the name and the type code a filer states decide, as before. Of the
+140 names of EDGAR's list that begin with one of the six words and have no other legal form, the rule
+finds fourteen people and no company; six more people are registered with more than an address. BANK OF
+ALMA /TA, a transfer agent of 2002, gives nothing at all, hence the address.
+
+The record is asked for only where the name does not settle it:
+
+- a reporting owner of a Form 3/4 whose surname reads as a legal form
+  ([Insiders](insiders.md#a-persons-only--a-company-is-kept-as-filed));
+- a filer or co-filer of a 13D/G who states an entity's code under a name of a person's shape, or "IN"
+  under a name with a legal form ([13D/G](13dg.md));
+- a manager who files a Form 13F under a name without a legal form, or with one that can be a
+  surname ([Form 13F](13f.md)).
+
+"Paul de Sa" as a proxy or a signature page writes it has no number to ask about.
+`mapper.has_entity_suffix` therefore does not take "Sa" after "de" for a legal form: the three such
+names of the list are people.
+
+---
+
 ## Former names → aliases
 
 The submissions JSON carries `formerNames` (prior registered names under the **same
@@ -341,6 +391,27 @@ that asks "is this the filer's own name?" reads `former_names` through
 `former_names.of_node`, never `aliases` (the Exhibit 21 own-row rule, findings
 item 58).
 
+**A company nobody scraped has EDGAR's present name too** (findings item 371). It is
+written from a statement of its holder or of what it holds, which spells the name of that
+day. On 2026-12-29 dev showed 91 companies under a name they had given up: the present
+Match Group, Inc. (CIK 0000891103) stood there as "IAC/INTERACTIVECORP", and the subsidiary
+that had given that name up on the same day, now Match Group Holdings II, LLC, as "Match
+Group, Inc.". So a company about to be written with a CIK is asked for at EDGAR
+(`graph_writer._filer_as_registered`, one request, none inside a scrape or a pass that has
+the record at hand). What the record says of the filing's name decides (`_outdated`):
+
+| The filing's name is … | The node gets |
+|---|---|
+| the present one, in any spelling | the filing's spelling, and the former names with their dates |
+| one the filer gave up | EDGAR's present name, and the former names with their dates |
+| the present one cut short, or a security's title ("BIGLARI HOLDINGS INC-B", "OFFICE PROPERTIES INCOME TRU": Barclays, T. Rowe Price and Wells Fargo name the issuer so on their covers) | the same |
+| anything else (a trust under its trustee's number, "Peak XV Partners" where the record still says "Sequoia Capital India") | the filing's name, and no former names |
+
+The company is then looked for under its present name, so that it joins the record GLEIF
+has of it. A company renamed while it stands in the graph takes the new name from the first
+statement that uses it: a name the node does not know is asked about (`_renamed`), a known
+one never. Without an answer from EDGAR the filing's name stands.
+
 **A former name has a time span, and lookups respect it** (2026-10-30). A name
 counts as the company's on a day only while it was in force (`former_names.ended`
 / `ended_keys`): `name_search.resolve_best_entity` and `/search` rank a node whose
@@ -353,11 +424,9 @@ among its aliases and carried Wikidata's Q219635; with two exact matches the ite
 id won, and the Exhibit 21 run for "BlackRock" read the old filer's 2024 list and
 never the new parent's (~80 subsidiaries, 2026-10-29b rebuild). `on` (an ISO day)
 asks for another day — before the rename the old filer is "BlackRock Inc." again.
-For the dates to exist, a filer a filing spells under a name EDGAR no longer gives
-its CIK is written **under EDGAR's current name with its dated former names**
-(`graph_writer._filer_as_registered`, when the name match is refused by
-`_not_this_filer`), and a filer the Wikidata pointer writes carries them too
-(`register_pointer.write_from_edgar`). The Wikidata writer refuses an item whose
+For the dates to exist, a company other companies' statements name is written **under
+EDGAR's current name with its dated former names** (next paragraph), and a filer the
+Wikidata pointer writes carries them too (`register_pointer.write_from_edgar`). The Wikidata writer refuses an item whose
 ids name a node only under an ended name (`register_pointer.stale`, below the
 contradiction rule), and the suggestions report lists such a pair as refused.
 GLEIF's previous legal names count too (findings item 16a, 2026-10-30). GLEIF types

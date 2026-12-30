@@ -92,6 +92,17 @@ class TestMergeEntityProps:
         assert out["employees"] == 228000
         assert out["revenue"] == self.DEAD["revenue"]
 
+    def test_a_figure_is_carried_with_its_currency_and_its_year_or_not_at_all(self):
+        """The loser's won beside the survivor's dollars would be a wrong number (findings item 477)."""
+        won = {**self.DEAD, "revenue": 3.3e14, "revenue_currency": "KRW", "revenue_as_of": 2025, "employees_as_of": 2024}
+        out = _merge_entity_props(self.KEEP, won)
+        assert [out[k] for k in ("revenue", "revenue_currency", "revenue_as_of", "employees", "employees_as_of")] == [
+            3.3e14, "KRW", 2025, 228000, 2024]
+        out = _merge_entity_props({**self.KEEP, "revenue": 5.0, "employees": 7}, won)
+        assert not {"revenue", "revenue_currency", "revenue_as_of", "employees", "employees_as_of"} & set(out)
+        out = _merge_entity_props({**self.KEEP, "revenue": 5.0}, won)
+        assert out["employees_as_of"] == 2024 and "revenue_as_of" not in out
+
     def test_dated_former_names_are_unioned_by_name_and_date(self):
         # the GLEIF survivor (named by Companies House) and a SEC twin: the
         # register's dated list and SEC's undated knowledge of the same name

@@ -34,9 +34,12 @@ stands on and the ownership type that percentage makes:
     voting     the stated voting power; for an issuer with ONE   basis stated | bloc |
                class a filing group's percentage of it, else           ownership
                the ownership percentage (one share, one vote);
-               for an issuer with several classes and nothing
-               stated: no number — the votes per share of each
-               class are not read, and nothing is estimated
+               for an issuer with several classes
+               (`is_multi_class`), or a percentage of another
+               security (`security_kind`: a preferred, one
+               fund, a debt), and nothing stated: no number —
+               the votes per share of each class are not read,
+               and nothing is estimated
 
 `summaries(owners, …)` adds up each reading with the rules the filed sum has
 always had (`ownership_summary._ownership_summary`: stale holdings, an owner
@@ -64,7 +67,9 @@ reading of the statement tells the two apart (`held_shares`, `held_percent`,
 findings item 253), the ownership reading carries them beside the filed
 figure (`"held": {"pct", "shares"}`) and the SUM takes the held shares:
 Renesas is shown with its filed 39.9 % and added with 31.5 %. The summary
-says how many holders it counted so (`held_owners`).
+says how many holders it counted so (`held_owners`). The voting reading does
+the same where that figure is what it shows as the votes (basis "ownership"):
+a share nobody has issued casts none (findings item 398).
 
 Across a share merger the recalculated percentage of a holder of both
 companies is too low — it received shares for its target shares — and the
@@ -73,7 +78,8 @@ filed number (median 1.03 points against 1.96). So the ownership reading
 shows and adds the estimate, marked `"basis": "merger"`, with what it stands
 on beside it (`"merger": {"recalculated", "target_pct", "target_name", "day",
 "source_url"}`); the summary says how many holders it counted so
-(`merger_owners`). `stake_percent` stays the recalculated number.
+(`merger_owners`). `stake_percent` stays the recalculated number. Where the
+estimate is shown as the votes too, it says so there as well.
 
 On a past date (`stake_as_of`, time travel) the edge's filed percentage is the
 one that source stated that day, and `company_percent` — today's count over
@@ -109,7 +115,8 @@ def _type_for(rel: dict, pct: float | None) -> str | None:
 
 def views(rel: dict, multi_class: bool) -> dict:
     """{"ownership": {"pct", "basis", "type"}, "voting": {…}} for one holding.
-    ``multi_class``: does the ISSUER have several classes of shares?"""
+    ``multi_class``: is a percentage of one class of the ISSUER no share of its
+    votes (`is_multi_class`)?"""
     filed = _num(rel.get("stake_percent"))
     company = None if rel.get("stake_as_of") else _num(rel.get("company_percent"))
     merger = None if rel.get("stake_as_of") or company is not None or filed is None else _num(rel.get("merger_percent"))
@@ -117,25 +124,29 @@ def views(rel: dict, multi_class: bool) -> dict:
     own_basis = ("company" if company is not None else "merger" if merger is not None
                  else "filed" if filed is not None else None)
     stated, bloc = _num(rel.get("voting_power_pct")), _num(rel.get("bloc_percent"))
+    # one share, one vote: of the company's only class, and of no other security —
+    # 100 % of Franklin BSP Realty's Series H preferred stood as 100 % of its votes
+    one_vote_each = not multi_class and not rel.get("security_kind")
     if stated is not None:
         vote, vote_basis = stated, "stated"
-    elif bloc is not None and not multi_class:
+    elif bloc is not None and one_vote_each:
         vote, vote_basis = bloc, "bloc"
-    elif own is not None and not multi_class:
+    elif own is not None and one_vote_each:
         vote, vote_basis = own, "ownership"
     else:
         vote, vote_basis = None, None
-    ownership = {"pct": own, "basis": own_basis, "type": _type_for(rel, own)}
+    beside: dict = {}                         # what the ownership percentage counts or stands on
     held = _held(rel)
     if held is not None and own is not None:
-        ownership["held"] = held
+        beside["held"] = held
     if merger is not None:
         # what the estimate stands on, for the row that shows it
-        ownership["merger"] = {"recalculated": filed, "target_pct": _num(rel.get("merger_target_percent")),
-                               "target_name": rel.get("merger_target_name"), "day": rel.get("merger_day"),
-                               "source_url": rel.get("merger_source_url")}
-    return {OWNERSHIP: ownership,
-            VOTING: {"pct": vote, "basis": vote_basis, "type": _type_for(rel, vote)}}
+        beside["merger"] = {"recalculated": filed, "target_pct": _num(rel.get("merger_target_percent")),
+                            "target_name": rel.get("merger_target_name"), "day": rel.get("merger_day"),
+                            "source_url": rel.get("merger_source_url")}
+    return {OWNERSHIP: {"pct": own, "basis": own_basis, "type": _type_for(rel, own), **beside},
+            VOTING: {"pct": vote, "basis": vote_basis, "type": _type_for(rel, vote),
+                     **(beside if vote_basis == "ownership" else {})}}
 
 
 def _held(rel: dict) -> dict | None:
@@ -150,7 +161,7 @@ def _held(rel: dict) -> dict | None:
 
 
 def _held_for_sum(rel: dict, v: dict) -> float | None:
-    """What a holding with known held shares adds to the ownership sum: the
+    """What a holding with known held shares adds to a reading's sum: the
     held shares over the class, or — where the reading is the share of the
     whole company — that share for the held part of the count. 0 for a part
     too small for a percent: it is known, and next to nothing."""
@@ -164,10 +175,14 @@ def _held_for_sum(rel: dict, v: dict) -> float | None:
 
 
 def is_multi_class(entity: dict | None, relationships: list[dict] = ()) -> bool:
-    """Does this issuer have several classes of shares? The finishing step
-    says so on the node (`share_classes`, `company_share.mark_all`); a holding
-    with a company-wide share says it too, for a node the step has not marked."""
-    return ((_num((entity or {}).get("share_classes")) or 0) >= 2
+    """Is a percentage of one class of this issuer NOT a share of its votes?
+    The node says so: its cover states several classes (`share_classes`, the
+    finishing step `company_share.mark_all`), or its own ownership table names
+    holders of two or gives votes that are not the percentages
+    (`votes_by_class`, `table_pass`; findings item 398). A holding with a
+    company-wide share says it too, for a node the step has not marked."""
+    node = entity or {}
+    return ((_num(node.get("share_classes")) or 0) >= 2 or bool(node.get("votes_by_class"))
             or any(_num(r.get("company_percent")) is not None for r in relationships))
 
 
@@ -183,10 +198,10 @@ def _for_sum(owner: dict, view: str, multi_class: bool, mixed: bool) -> dict:
     rel = owner["relationship"]
     v = (rel.get("views") or views(rel, multi_class))[view]
     pct, title = v["pct"], rel.get("share_class")
+    held = _held_for_sum(rel, v)
+    if held is not None:
+        pct = held                        # shares still to be issued are in nobody's total
     if view == OWNERSHIP:
-        held = _held_for_sum(rel, v)
-        if held is not None:
-            pct = held                    # shares still to be issued are in nobody's total
         if v["basis"] == "company":
             title = WHOLE_COMPANY
         elif mixed and pct is not None:
@@ -287,15 +302,11 @@ def summaries(owners: list[dict], controlled: dict | None, multi_class: bool, su
         if s.get("exceeds_class") in (WHOLE_COMPANY, ALL_VOTES):
             s["exceeds_class"] = None     # the reading's own total, not one security's
         s.pop("by_class", None)
-        if view == OWNERSHIP:
-            # how many holders the sum counts with an estimate across a share merger (item 309)
-            s["merger_owners"] = sum(
-                1 for o in owners
-                if (o["relationship"].get("views") or views(o["relationship"], multi_class))[OWNERSHIP]["basis"] == "merger")
-            # how many holders the sum counts with their held shares, not the filed percentage
-            s["held_owners"] = sum(
-                1 for o in owners
-                if _held_for_sum(o["relationship"], (o["relationship"].get("views") or views(o["relationship"], multi_class))[OWNERSHIP]) is not None)
+        read = [(o["relationship"].get("views") or views(o["relationship"], multi_class))[view] for o in owners]
+        # how many holders the sum counts with an estimate across a share merger (item 309)
+        s["merger_owners"] = sum("merger" in v for v in read)
+        # how many holders the sum counts with their held shares, not the filed percentage
+        s["held_owners"] = sum(_held_for_sum(o["relationship"], v) is not None for o, v in zip(owners, read))
         out[view] = s
     return out
 

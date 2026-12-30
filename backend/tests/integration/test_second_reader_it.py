@@ -17,19 +17,9 @@ FILING = {"form": "DEF 14A", "date": "2026-03-20", "url": URL}
 OVER_THE_PAGE = [["Name", "Ownership", "of Class (2)", "Power (3)"], ["Dodge &amp; Cox (10)", "4,100,000", "2.6%", "*"]]
 
 
-@pytest.fixture
-def bucket(monkeypatch):
-    from app import objectstore
-    held: dict[str, bytes] = {}
-    monkeypatch.setattr(objectstore, "enabled", lambda: True)
-    monkeypatch.setattr(objectstore, "get", held.get)
-    monkeypatch.setattr(objectstore, "put", lambda key, data, content_type="": held.__setitem__(key, data) or True)
-    return held
-
-
 def _answered(bucket, tables, answer):
     from app.scraper import second_reader as sr
-    bucket[sr.key_for(URL)] = json.dumps({
+    bucket[sr.SHELF.key_for(URL)] = json.dumps({
         "v": sr.RECORD_VERSION, "url": URL, "form": "DEF 14A", "filed": "2026-03-20", "cik": CIK, "company": "Example Corp",
         "tables": tables, "answers": [{"model": MODEL, "prompt": sr.PROMPT_VERSION, "asked_at": "2026-12-29T12:00:00+00:00",
                                        "input_tokens": 900, "output_tokens": 100, **answer}]}).encode()

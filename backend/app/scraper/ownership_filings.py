@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from app import entity_resolution, industry
 from app.database import db
 from app.scraper import graph_writer, group_members, mapper, sec_13dg_text, sec_writer
+from app.scraper.names import without_titles
 
 log = logging.getLogger(__name__)
 
@@ -94,13 +95,15 @@ def _is_individual(name: str, stated: bool | None, cik: str | None) -> bool:
     An entity's code is not believed over the filer's own record: Bruce
     Schanzer's 13D on UMH Properties types him "IA, OO" and the one of six days
     later on Empire State Realty "IN, HC", so he stood as a company and as a person under one id
-    (`_person_by_record`, findings item 341)."""
+    (`_person_by_record`, findings item 341). Nor is the veto: somebody called
+    Bank or Trust is a person where EDGAR's record is one's (item 381)."""
+    from app.scraper.sec_filer import is_a_human_being
     if stated is False and mapper.is_person_name(name) and _person_by_record(name, cik):
         stated = True
     if stated is None:
         held = _vertex_holding_cik(cik)
         stated = held == "Person" if held else mapper.is_person_name(name)
-    return bool(stated) and not mapper.has_entity_suffix(name)
+    return bool(stated) and (not mapper.has_entity_suffix(name) or is_a_human_being(cik, name))
 
 
 def _person_by_record(name: str, cik: str | None) -> bool:
@@ -110,20 +113,48 @@ def _person_by_record(name: str, cik: str | None) -> bool:
     name typed with the record's words in ANOTHER order is a person's. Of the
     99 companies on dev with a CIK and a name of a person's shape ("Morgan
     Stanley", "Link Co") three are told so, all three persons: Bruce Schanzer,
-    John Fichthorn, Kenneth M Reed. Else the person already holding the CIK
-    under these very words. A name in the record's own order with nobody
-    holding the CIK stays what the code says, and so does another name than
-    the holder's: an estate files under the number of the one who died."""
+    John Fichthorn, Kenneth M Reed. Or the record gives nothing a company's
+    would (`sec_filer.is_a_human_being`, findings item 381). Else the person
+    already holding the CIK under these very words. Another name than the
+    holder's stays what the code says: an estate files under the number of the
+    one who died."""
     cik = mapper.normalize_cik(cik)
     if not cik:
         return False
-    from app.scraper.sec_filer import fetch_filer_name
+    from app.scraper.sec_filer import fetch_filer_name, is_a_human_being
+    if is_a_human_being(cik, name):
+        return True
     typed, record = (sec_13dg_text._person_words(n) for n in (name, fetch_filer_name(cik) or ""))
     if sec_13dg_text._same_person(typed, record) and _full(typed) != _full(record):
         return True
     with db.get_session() as session:
         rows = list(session.run("MATCH (p:Person {sec_cik: $cik}) RETURN p.full_name AS n LIMIT 1", cik=cik))
     return bool(rows) and sec_13dg_text._same_person(typed, sec_13dg_text._person_words(rows[0]["n"]))
+
+
+def write_manager(name: str, cik: str | None, source_id: str, *, signed: str | None = None,
+                  company_id: str | None = None, **of_a_company) -> tuple[str | None, str]:
+    """Who files a Form 13F, or stands on its cover as another manager, as what
+    EDGAR's record shows: → (the node's id, its label).
+
+    Mostly a company. But a trustee who decides over clients' money files in
+    their own name: six of the 304 such holders of Berkshire on dev, each written
+    as a company named surname first (findings item 368). Asked are the names
+    without a legal form alone, and those of somebody called Bank or Trust.
+    ``signed``: the name under the filing, which may spell the person's as it is
+    spoken; ``company_id``: the company held; ``of_a_company``: what the caller
+    knows besides, for the company's writer."""
+    from app.scraper.sec_filer import fetch_filer_name, is_a_human_being
+    if (mapper.has_entity_suffix(name) and not mapper.form_is_a_surname(name)) or not is_a_human_being(cik, name):
+        return graph_writer._upsert_entity_by_name(name=name, entity_type="company", cik=cik, source_id=source_id,
+                                                   **of_a_company), "Entity"
+    record = without_titles(fetch_filer_name(cik) or name)
+    written = [n for n in (without_titles(name), *sec_13dg_text.signed_names(signed))
+               # the record's own words tell nothing of their order
+               if sec_13dg_text._person_words(n) != sec_13dg_text._person_words(record)]
+    full_name, basis = sec_13dg_text.name_from_record(record, written)
+    return graph_writer._upsert_person_by_name(full_name, source_id=source_id, sec_cik=cik, name_basis=basis,
+                                               company_id=company_id), "Person"
 
 
 def _full(words: list[str]) -> list[str]:
@@ -245,6 +276,11 @@ def _record_sec_industry(entity_id: str, cik: str | None, source_id: str) -> Non
                         source_date=datetime.now(timezone.utc).date().isoformat())
 
 
+def _of_its_schedule(filing: dict) -> dict:
+    """What a statement says of itself that its group is found by, beside its parties (`sec_writer._group_of_roster`)."""
+    return {key: filing.get(key) for key in ("file_date", "continues", "share_class", "amendment_no")}
+
+
 def _group_carrying_newer(target_id: str, investor_name: str, filing: dict) -> tuple[str, str] | None:
     """(id, day) of the group the filing belongs to when that group already
     carries a NEWER statement over the issuer (`sec_writer.newer_group_of`),
@@ -257,7 +293,7 @@ def _group_carrying_newer(target_id: str, investor_name: str, filing: dict) -> t
         return None
     roster = [group_members._member_key(investor_name, filing.get("investor_cik"))]
     roster += [group_members._member_key(m["name"], m.get("cik")) for m in members]
-    return sec_writer.newer_group_of(target_id, roster, filing.get("file_date"), filing.get("share_class"))
+    return sec_writer.newer_group_of(target_id, roster, **_of_its_schedule(filing))
 
 
 def _parties_the_group_knows(target_id: str, filing: dict) -> list[dict | None]:
@@ -277,7 +313,7 @@ def _parties_the_group_knows(target_id: str, filing: dict) -> list[dict | None]:
     if members and sec_writer._is_control_filing(filing.get("form_type")):
         with db.get_session() as session:
             group_id, _ = sec_writer._group_of_roster(session, target_id, [group_members._member_key(*p) for p in parties],
-                                                      continues=filing.get("continues"), share_class=filing.get("share_class"))
+                                                      **_of_its_schedule(filing))
         if group_id:
             return sec_writer.parties_the_group_has(group_id, parties)
     return [None] * len(parties)
@@ -340,6 +376,27 @@ def write_older_group_statement(group_id: str, owned_id: str, filing: dict, sour
         if scraped is not None:
             scraped.append({"type": label.lower(), "name": name, "role": party["role"]})
     sec_writer._settle_group_membership(group_id, day)
+
+
+def _group_figure(filing: dict) -> dict:
+    """The percentage of its class a filing group holds, as its holding carries
+    it: with the total it is of and, where the statement's count was divided
+    again by a newer one, what was filed. The group around QXO's chairman read
+    27.5 % beside a statement that says 35.7, and nothing told why (findings
+    item 391).
+
+    What the parties hold together, where the statement tells
+    (`sec_13d_group`, findings item 376): the filer's row is one party's. A
+    voting agreement's figure stands as every party states it, never divided
+    again. Else the filer's own."""
+    if filing.get("group_percent"):
+        said = "group_percent", "group_filed_percent", "group_total", "group_total_date"
+    elif filing.get("bloc_percent"):
+        return {"bloc_percent": filing["bloc_percent"]}
+    else:
+        said = "stake_percent", "filed_stake_percent", "shares_outstanding", "denominator_date"
+    return dict(zip(("bloc_percent", "filed_stake_percent", "shares_outstanding", "denominator_date"),
+                    map(filing.get, said)))
 
 
 def _write_ownership_filings(target_id: str, target_name: str, filings: list[dict], source_id: str,
@@ -420,7 +477,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             group_id = sec_writer._upsert_voting_group(
                 subject_id=target_id, subject_name=target_name, roster=roster,
                 source_id=source_id, kind=sec_writer.VOTING_PACT if pact else sec_writer.JOINT_FILING, filer=investor_name,
-                continues=filing.get("continues"), share_class=filing.get("share_class"))
+                **_of_its_schedule(filing))
             day = filing.get("file_date")
 
             # The filer joins as a member like everybody else; it gets no edge
@@ -454,14 +511,12 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             # the roster is this filing's now: who it no longer names has left, on its day
             sec_writer._settle_group_membership(group_id, day, joined)
 
-            # the group's figure is what its parties hold together; the filer's
-            # row is one party's (`sec_13d_group`, findings item 376)
-            bloc = filing.get("group_percent") or filing.get("bloc_percent") or filing.get("stake_percent")
+            figure = _group_figure(filing)
             sec_writer._upsert_owns_sec(
                 owner_id=group_id, owned_id=target_id, source_id=source_id,
                 owner_label="VotingGroup",
                 read_from=filing.get("read_from"),
-                ownership_type=group_ownership_type(bloc, filing.get("ownership_type")),
+                ownership_type=group_ownership_type(figure["bloc_percent"], filing.get("ownership_type")),
                 file_date=filing.get("file_date"),
                 # No stake: the group's members hold the shares individually, and
                 # a bloc percentage summed with theirs would exceed the company.
@@ -473,7 +528,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 # … and it is a percentage of ONE share class: what the group
                 # votes at a company with several is the issuer's to state
                 # (`table_pass.write_table_voting_power`, findings item 378)
-                bloc_percent=bloc,
+                **figure,
                 # The bloc's count belongs on the group's edge above all: this
                 # is the one place it is not a number repeated by nine parties.
                 voting_shares=filing.get("group_shares") or filing.get("voting_shares"),

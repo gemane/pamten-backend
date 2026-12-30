@@ -42,8 +42,15 @@ class TestTheOrdinaryClasses:
         # its holders count depositary shares, the cover counts shares
         assert cs.ordinary_classes(_detail({"": 90448984.0, "B": 5295690.0}, **kw)) == {}
 
+    @pytest.mark.parametrize("kw", [{}, {"foreign": True}, {"underlying": True}])
+    def test_that_there_are_several_is_known_of_every_filer(self, kw):
+        # Baidu's 20-F: 2,197,993,760 Class A and 524,020,320 Class B
+        by = {"A": 2197993760.0, "B": 524020320.0}
+        assert cs.stated_classes(_detail(by, **kw)) == by
+        assert cs.stated_classes(_detail({"": 1550907927.0, "PreferenceShares": 50000.0}, **kw)) == {}    # AstraZeneca
+
     def test_nothing_stated_is_nothing(self):
-        assert cs.ordinary_classes(None) == {}
+        assert cs.ordinary_classes(None) == {} and cs.stated_classes(None) == {}
 
 
 @pytest.mark.parametrize("title, letter", [
@@ -191,21 +198,28 @@ class TestWhereTheCountsComeFrom:
         def cover(cik):
             asked.append(cik)
             return _detail({"A": 129873381.0, "V": 475126244.0})
-        classes, as_of = cs._classes_of("0001837240", True, detail, cover)
-        assert asked == ["0001837240"] and set(classes) == {"A", "V"} and as_of == "2026-10-30"
+        classes, as_of, stated = cs._classes_of("0001837240", True, detail, cover)
+        assert asked == ["0001837240"] and set(classes) == {"A", "V"} and as_of == "2026-10-30" and stated == 2
+
+    def test_a_20f_filers_cover_is_read_too_and_its_classes_are_only_counted(self):
+        # the concept API states one number for some of them as well; nothing can be divided by the cover's
+        counts = {"A": 2197993760.0, "B": 524020320.0}
+        assert cs._classes_of("1", True, lambda c: SharesOutstanding(2.7e9, "2025-12-31", {}, foreign=True),
+                              lambda c: _detail(counts, foreign=True, underlying=True)) == ({}, "2026-10-30", 2)
+        assert cs._classes_of("1", True, lambda c: _detail(counts, foreign=True, underlying=True), None) == ({}, "2026-10-30", 2)
 
     def test_no_cover_is_read_for_an_issuer_whose_holders_name_none(self):
         def cover(cik):
             raise AssertionError("not asked")
-        assert cs._classes_of("1", False, lambda c: SharesOutstanding(1e6, "2026-09-26", {}), cover) == ({}, "2026-09-26")
+        assert cs._classes_of("1", False, lambda c: SharesOutstanding(1e6, "2026-09-26", {}), cover) == ({}, "2026-09-26", None)
 
     def test_a_cover_that_cannot_be_read_leaves_the_first_answer(self):
-        assert cs._classes_of("1", True, lambda c: SharesOutstanding(1e6, "2026-09-26", {}), lambda c: None) == ({}, "2026-09-26")
+        assert cs._classes_of("1", True, lambda c: SharesOutstanding(1e6, "2026-09-26", {}), lambda c: None) == ({}, "2026-09-26", None)
 
     def test_a_per_class_first_answer_needs_no_second_read(self):
         def cover(cik):
             raise AssertionError("not asked")
-        assert cs._classes_of("1", True, lambda c: _detail(SDH), cover) == (SDH, "2026-10-30")
+        assert cs._classes_of("1", True, lambda c: _detail(SDH), cover) == (SDH, "2026-10-30", 2)
 
     def test_an_issuer_nothing_is_stated_for(self):
-        assert cs._classes_of("1", False, lambda c: None, lambda c: None) == ({}, None)
+        assert cs._classes_of("1", False, lambda c: None, lambda c: None) == ({}, None, None)

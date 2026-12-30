@@ -7,7 +7,7 @@ its LEI disagreed, and nothing was written. A name-only hit whose register id
 is not the item's is another company of that name: the item's LEI goes to
 GLEIF. BlackRock's item, whose LEI is the old parent's (now BlackRock
 Finance, Inc.), is still refused — by GLEIF's own former name. Only GLEIF's
-API is mocked."""
+API is mocked, and the country Wikidata states."""
 from unittest.mock import patch
 
 import pytest
@@ -38,6 +38,8 @@ RECORDS = {
         {"type": "CHANGE_LEGAL_NAME", "status": "COMPLETED", "effectiveDate": "2024-09-30T22:00:00Z"}])},
 }
 RECORDS[BLK_OLD]["entity"]["otherNames"] = [{"name": "BLACKROCK, INC.", "type": "PREVIOUS_LEGAL_NAME"}]
+#: where each item says its company is
+COUNTRY = {"Q113466019": "GB", "Q113466790": "US", "Q219635": "US"}
 
 
 @pytest.fixture(autouse=True)
@@ -45,7 +47,9 @@ def _gleif():
     with patch("app.scraper.register_pointer._gleif_enabled", return_value=True), \
          patch("app.scraper.register_pointer.fetch_gleif_record",
                side_effect=lambda lei: golden_copy_record(RECORDS[lei]) if lei in RECORDS else None), \
-         patch("app.scraper.maintenance._sec_lei_check_enabled", return_value=False):
+         patch("app.scraper.maintenance._sec_lei_check_enabled", return_value=False), \
+         patch("app.scraper.wikidata.item_evidence",
+               side_effect=lambda qid: {"countries": {COUNTRY[qid]}, "isins": set(), "names": set()}):
         yield
 
 

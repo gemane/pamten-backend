@@ -166,9 +166,11 @@ def _accession(claim: dict | None) -> str | None:
 
 def _as_filed(claim: dict) -> dict | None:
     """The statement a recalculated write stands for, as its holder filed it —
-    None when the write is not recalculated or does not say what was filed."""
+    None when the write is not recalculated or does not say what was filed, and
+    for a filing group: it states no stake, its figure is a bloc's
+    (`bloc_percent`), and the series is of stakes."""
     filed = _pct(claim.get("filed_stake_percent"))
-    if filed is None or not is_restated(claim):
+    if filed is None or _pct(claim.get("stake_percent")) is None or not is_restated(claim):
         return None
     return {**claim, "stake_percent": filed, "denominator_date": None, "shares_outstanding": None,
             "filed_stake_percent": None}

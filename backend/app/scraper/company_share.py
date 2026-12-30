@@ -26,7 +26,8 @@ Written only where it can be trusted (`company_percent`):
   the denominator (Pagaya's Series A preferred; Inter & Co's preference
   shares leave it with one ordinary class, so nothing is written);
 * a 20-F filer is left out — its holders count depositary shares, and the
-  ratio is another reading (`SharesOutstanding.ads_ratio`);
+  ratio is another reading (`SharesOutstanding.ads_ratio`). That it has
+  several classes is noted all the same (`share_classes`, `_note_classes`);
 * the holding's own base — the total its percentage was a percentage of —
   lies between the count of its class and the count of all classes, give or
   take `DRIFT`. A statement older than a split does not: Pagaya's founders
@@ -75,16 +76,21 @@ DRIFT = 2.0
 PRICE_GAP = 1.5
 
 
-def ordinary_classes(detail: "sec_shares.SharesOutstanding | None") -> dict[str, float]:
-    """The issuer's classes of ordinary shares with their counts — the lettered
-    ones and the unlettered common share (`sec_shares._class_key`: a letter or
-    ""). A class keyed by its XBRL member name is something else: preferred or
-    preference shares, golden shares. Empty unless there are at least two, and
-    for a 20-F filer."""
-    if detail is None or detail.foreign or detail.underlying:
-        return {}
-    kept = {k: v for k, v in (detail.by_class or {}).items() if v and (k == "" or (len(k) == 1 and k.isalpha()))}
+def stated_classes(detail: "sec_shares.SharesOutstanding | None") -> dict[str, float]:
+    """The issuer's classes of ordinary shares with their counts, as its cover
+    states them — the lettered ones and the unlettered common share
+    (`sec_shares._class_key`: a letter or ""). A class keyed by its XBRL member
+    name is something else: preferred or preference shares, golden shares.
+    Empty unless there are at least two."""
+    by_class = (detail.by_class if detail is not None else None) or {}
+    kept = {k: v for k, v in by_class.items() if v and (k == "" or (len(k) == 1 and k.isalpha()))}
     return kept if len(kept) >= 2 else {}
+
+
+def ordinary_classes(detail: "sec_shares.SharesOutstanding | None") -> dict[str, float]:
+    """The classes a holding's count can be divided by (`stated_classes`): none
+    for a 20-F filer, whose holders count depositary shares."""
+    return {} if detail is None or detail.foreign or detail.underlying else stated_classes(detail)
 
 
 def company_percent(shares: float | None, filed_percent: float | None, filed_total: float | None,
@@ -126,16 +132,18 @@ def unequal_classes(holdings: list[dict]) -> bool:
     return len(mid) >= 2 and max(mid) / min(mid) > PRICE_GAP
 
 
-def _classes_of(cik: str, lettered: bool, fetch_detail=None, fetch_cover=None) -> tuple[dict[str, float], str | None]:
-    """The issuer's ordinary classes and the day they were counted. The concept
-    API answers first and names no class: where a holding does, the cover is
-    read for the count per class (`sec_shares._shares_outstanding_from_cover`)."""
+def _classes_of(cik: str, lettered: bool, fetch_detail=None,
+                fetch_cover=None) -> tuple[dict[str, float], str | None, int | None]:
+    """The issuer's ordinary classes a count can be divided by, the day they
+    were counted, and how many the cover states, divisible or not (None: one).
+    The concept API answers first and names no class: where a holding does, the
+    cover is read for the count per class (`sec_shares._shares_outstanding_from_cover`)."""
     fetch_detail = fetch_detail or sec_shares.fetch_shares_outstanding_detail
     fetch_cover = fetch_cover or sec_shares._shares_outstanding_from_cover
     detail = fetch_detail(cik)
-    if detail is not None and not detail.by_class and lettered and not detail.foreign:
+    if detail is not None and not detail.by_class and lettered:
         detail = fetch_cover(cik) or detail
-    return ordinary_classes(detail), (detail.as_of if detail else None)
+    return ordinary_classes(detail), (detail.as_of if detail else None), len(stated_classes(detail)) or None
 
 
 def mark_issuer(owned_id: str, classes: dict[str, float], as_of: str | None, dry_run: bool = False) -> dict:
@@ -171,8 +179,11 @@ def _note_classes(owned_id: str, known, count: int | None, dry_run: bool) -> Non
     (`share_classes`; unset for one class or none stated). The switch between
     ownership and voting power reads it (`app.stake_views`): with one class a
     holder's share of the company is its share of the vote, with several it is
-    not — whether or not this holder's count could be divided (Berkshire's
-    two classes are counted here although no holding of it gets a value)."""
+    not — whether or not this holder's count could be divided. Berkshire's
+    two classes are counted here although no holding of it gets a value, and
+    a 20-F filer's too: until findings item 398 they were not, and at Baidu,
+    Nu Holdings and some forty more a holder's percentage of Class A stood as
+    its votes."""
     if known == count or dry_run:
         return
     from app.db.arcadedb import run_sql
@@ -184,7 +195,7 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
     holdings names a lettered class — and every issuer that carries a value
     from an earlier run, so it is cleared when the class is gone. Reads EDGAR
     (the issuer's share counts); writes nothing else than the three
-    properties. ``only``: one issuer id.
+    properties and the issuer's number of classes. ``only``: one issuer id.
 
     Every open holding's title counts, whether or not its own count can be
     divided: at Tradeweb and Biglari Holdings the only one to name a class is a
@@ -207,14 +218,14 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
             continue
         res["issuers"] += 1
         try:
-            classes, as_of = _classes_of(str(row["cik"]).zfill(10), lettered) if lettered else ({}, None)
+            classes, as_of, stated = _classes_of(str(row["cik"]).zfill(10), lettered) if lettered else ({}, None, None)
         except Exception as exc:  # noqa: BLE001 - one issuer's lost request must not end the pass
             log.warning("company share: %s (%s) not read: %s", row.get("name"), row["id"], exc)
             res["failed"] += 1
             continue
-        _note_classes(row["id"], row.get("known"), len(classes) or None, dry_run)
+        _note_classes(row["id"], row.get("known"), stated, dry_run)
         done = mark_issuer(row["id"], classes, as_of, dry_run=dry_run)
-        res["multi_class"] += bool(classes)
+        res["multi_class"] += bool(stated)
         res["unequal"] += done["unequal"]
         for k in ("set", "cleared", "kept"):
             res[k] += done[k]
