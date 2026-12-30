@@ -63,6 +63,14 @@ class TestProvenanceUrlHelpers:
 
 # ── DB session mock factory ────────────────────────────────────────────────────
 
+def _bearing_the_name(*companies):
+    """The companies the graph answers with for the item's label
+    (`register_pointer.companies_of_label` orders them); a mocked session has none."""
+    fields = ("id", "name", "other_names", "country", "hq_country", "active", "wikidata_id",
+              "lei_id", "sec_cik", "companies_house_id", "register_id")
+    return patch("app.scraper.register_pointer._companies", return_value=[{**dict.fromkeys(fields), **c} for c in companies])
+
+
 def _make_session_mock(single_returns=None):
     """
     Returns (context_manager, session_mock) for patching db.get_session.
@@ -1763,12 +1771,10 @@ class TestIdentifierBridge:
     # the item took it by name
     _LM_LEI, _LM_DE = "549300ZKUTPIBZLWLL89", "sec:0000869614"
 
-    def _liberty(self, register_answer, after_register):
-        ctx, session = _make_session_mock(single_returns=[
-            None, None, {"id": self._LM_DE},                     # QID, LEI, name
-            {"lei_id": None, "sec_cik": "0000869614"},           # _held_ids of the name's node
-            *after_register])
+    def _liberty(self, register_answer, after_register, others=()):
+        ctx, session = _make_session_mock(single_returns=[None, None, *after_register])     # QID, LEI
         with patch("app.scraper.runner.db.get_session", ctx), \
+             _bearing_the_name({"id": self._LM_DE, "name": "LIBERTY MEDIA CORPORATION", "sec_cik": "0000869614"}, *others), \
              patch("app.scraper.runner.key_on_learning", side_effect=lambda s, label, i: i), \
              patch("app.scraper.register_pointer.attach_stated_lei", return_value=None), \
              patch("app.scraper.register_pointer.write_from_pointer", return_value=register_answer) as reg:
@@ -1797,13 +1803,29 @@ class TestIdentifierBridge:
         reg.assert_called_once()
         assert self._stamped(session) == [self._LM_DE]
 
+    def test_the_register_weighs_every_company_of_the_name(self):
+        # findings item 430: the first the database answered with was the one
+        # candidate. A mere entry of the name is none, and keeps no other from
+        # being asked about; it takes the item when no register knows the ids
+        others = [{"id": "lei:X", "name": "Liberty Media LLC", "lei_id": "X"},          # another legal entity
+                  {"id": "sec:0000000002", "name": "Liberty Media Holdings", "sec_cik": "0000000002"},
+                  {"id": "u-liberty", "name": "Liberty Media"}]
+        held = {"lei_id": None, "sec_cik": None, "name": "Liberty Media", "other_names": None,
+                "former_names": None, "gleif_former_names": None}
+        eid, session, reg = self._liberty(None, [
+            held, {"name": "Liberty Media", "cred": 50, "aliases": None, "descr": None}], others)
+        reg.assert_called_once_with([self._LM_LEI], [], candidates=[self._LM_DE, "sec:0000000002"], names=["Liberty Media"])
+        assert eid == "u-liberty"
+        assert self._stamped(session) == ["u-liberty"]
+
     def test_a_name_hit_without_register_ids_is_not_asked_about(self):
         ctx, session = _make_session_mock(single_returns=[
-            None, None, {"id": "u-liberty"}, {"lei_id": None, "sec_cik": None},
+            None, None,
             {"lei_id": None, "sec_cik": None, "name": "Liberty Media", "other_names": None,
              "former_names": None, "gleif_former_names": None},
             {"name": "Liberty Media", "cred": 50, "aliases": None, "descr": None}])
         with patch("app.scraper.runner.db.get_session", ctx), \
+             _bearing_the_name({"id": "u-liberty", "name": "Liberty Media"}), \
              patch("app.scraper.runner.key_on_learning", side_effect=lambda s, label, i: i), \
              patch("app.scraper.register_pointer.write_from_pointer") as reg:
             eid = _upsert_entity("Liberty Media", None, None, None, "Q1516562", lei=[self._LM_LEI])
@@ -1816,9 +1838,9 @@ class TestIdentifierBridge:
         the item's ids are asked of their register first (findings item 30);
         none writes a node, and the name's node is refused."""
         held = {"lei_id": "529900VBK42Y5HHRMD23", "sec_cik": None}
-        ctx, session = _make_session_mock(single_returns=[
-            None, None, None, {"id": "lei:529900VBK42Y5HHRMD23"}, held, held])
+        ctx, session = _make_session_mock(single_returns=[None, None, None, held])
         with patch("app.scraper.runner.db.get_session", ctx), \
+             _bearing_the_name({"id": "lei:529900VBK42Y5HHRMD23", "name": "BlackRock, Inc.", **held}), \
              patch("app.scraper.register_pointer.write_from_pointer", return_value=None) as reg:
             eid = _upsert_entity("BlackRock", None, None, None, "Q219635",
                                  lei=["549300LRIF3NWCU26A80"], sec_cik=["0001364742"])
@@ -1850,12 +1872,13 @@ class TestIdentifierBridge:
     def test_an_item_naming_a_node_only_by_a_gleif_previous_name_gets_nothing(self):
         # findings item 16a: GLEIF's previous legal names are ended names too
         ctx, session = _make_session_mock(single_returns=[
-            None, None, {"id": "lei:529900VBK42Y5HHRMD23"},
-            {"lei_id": "529900VBK42Y5HHRMD23", "sec_cik": None},         # _held_ids: no contradiction
+            None, None,
             {"lei_id": "529900VBK42Y5HHRMD23", "sec_cik": None, "name": "BlackRock, Inc.",
              "other_names": [], "former_names": None,
              "gleif_former_names": ["BLACKROCK FUNDING, INC.|2024-09-30"]}])
         with patch("app.scraper.runner.db.get_session", ctx), \
+             _bearing_the_name({"id": "lei:529900VBK42Y5HHRMD23", "name": "BlackRock, Inc.",
+                                "lei_id": "529900VBK42Y5HHRMD23"}), \
              patch("app.scraper.register_pointer.write_from_pointer"):
             eid = _upsert_entity("BlackRock Funding", None, None, None, "Q_FUNDING",
                                  lei=["529900VBK42Y5HHRMD23"])

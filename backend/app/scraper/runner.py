@@ -192,48 +192,45 @@ def _upsert_entity(
                      or next((i for i in (resolve_entity_id(session, sec_cik=c) for c in ciks) if i), None)
                      or described
                      or next((i for i in (resolve_entity_id(session, lei_id=x) for x in leis) if i), None))
-        other_of_name = None
-        unconfirmed = None
-        if not entity_id:
-            entity_id = resolve_entity_id(session, name=name, name_normalized=name_norm)
-            held_by_name = _held_ids(session, entity_id) if entity_id and (leis or ciks) else None
-            # A node found by the NAME alone whose register id is not the
-            # item's is another legal entity of that name, not a reason to
-            # write nothing: J.P. Morgan Securities LLC and PLC share the key
-            # "jp morgan securities", and whichever item came second was lost
-            # (findings item 30). The item's ids then go to their register.
-            if held_by_name and register_pointer.contradiction(held_by_name, leis, ciks):
-                log.info("Wikidata: %s (%s) shares a name with %s, another legal entity; "
-                         "asking the register", name, wikidata_id, entity_id)
-                other_of_name, entity_id = entity_id, None
-            # A node found by the NAME alone that holds a register id, none of
-            # them the item's, is the item's legal entity only if that register
-            # says so: the item's ids are asked first, with the node as the
-            # candidate the register may join. Taken on the name, the item went
-            # wherever a namesake happened to be written first — Q1516562
-            # (Liberty Media, LEI 549300ZKUTPIBZLWLL89, the Nevada company)
-            # landed on the Delaware filer CIK 0000869614 that a Berkshire 13G
-            # had written an hour earlier; GLEIF refused that join and wrote
-            # its own node without the item (findings item 50).
-            elif held_by_name and register_pointer.unconfirmed(held_by_name, leis, ciks):
-                log.info("Wikidata: %s (%s) found %s by name only; asking the register",
-                         name, wikidata_id, entity_id)
-                unconfirmed, entity_id = entity_id, None
+    # By the NAME alone the item may be about one of several companies, or
+    # about none of them (`register_pointer.companies_of_label`, findings items
+    # 430 and 475).
+    of_name = [] if entity_id else register_pointer.companies_of_label(wikidata_id, item_names)
+    # One whose register id is not the item's is another legal entity of that
+    # name, not a reason to write nothing: J.P. Morgan Securities LLC and PLC
+    # share the key "jp morgan securities", and whichever item came second was
+    # lost (findings item 30). The item's ids then go to their register.
+    may_be = [c for c in of_name if not register_pointer.contradiction(c, leis, ciks)]
+    # One that holds a register id, none of them the item's, is the item's
+    # legal entity only if that register says so: the item's ids are asked
+    # first, with the node as a candidate the register may join. Taken on the
+    # name, the item went wherever a namesake happened to be written first —
+    # Q1516562 (Liberty Media, LEI 549300ZKUTPIBZLWLL89, the Nevada company)
+    # landed on the Delaware filer CIK 0000869614 that a Berkshire 13G had
+    # written an hour earlier; GLEIF refused that join and wrote its own node
+    # without the item (findings item 50).
+    unconfirmed = [c["id"] for c in may_be if register_pointer.unconfirmed(c, leis, ciks)]
+    named = register_pointer.nearest(may_be, anchor)
+    if not unconfirmed:
+        entity_id = entity_id or named
     if not entity_id and (leis or ciks):
+        if of_name:
+            log.info("Wikidata: %s (%s) shares its name with %s; asking the register", name, wikidata_id,
+                     ", ".join(c["id"] for c in of_name))
         # the item names break a tie among several stated LEIs (findings item 61)
-        entity_id = (register_pointer.write_from_pointer(leis, ciks, candidates=[unconfirmed], names=item_names)
+        entity_id = (register_pointer.write_from_pointer(leis, ciks, candidates=unconfirmed, names=item_names)
                      if unconfirmed else register_pointer.write_from_pointer(leis, ciks, names=item_names))
         if entity_id is False:                    # the stated CIK is another company's
             return None
     # The item found for the company the query named, stating no register id
     # and found no node of its own names: it enriches the query node when
     # the item bears one of that node names (findings item 60).
-    if not entity_id and anchor and not (leis or ciks) and not other_of_name and not unconfirmed:
+    if not entity_id and anchor and not (leis or ciks):
         entity_id = _anchored(anchor, wikidata_id, [name, *(aliases or [])])
     # No register knows the item's ids: the name's node stands — enriched
-    # when it was only unconfirmed, refused by the contradiction below when it
-    # contradicts them — rather than a twin of that name.
-    entity_id = entity_id or other_of_name or unconfirmed
+    # when it was only unconfirmed, refused by the contradiction below when all
+    # of that name contradict them — rather than a twin of that name.
+    entity_id = entity_id or named or (of_name[0]["id"] if of_name and not may_be else None)
     if not entity_id and register_required:
         log.info("Wikidata: %s (%s) points at no register that knows it — not written", name, wikidata_id)
         return None
@@ -578,13 +575,6 @@ def _resolve_related_company(rel: dict) -> str | None | bool:
     if existing:
         return existing
     return None if (leis or ciks) else False
-
-
-def _held_ids(session, entity_id: str) -> dict:
-    """The register ids a node holds, as `register_pointer.contradiction` reads them."""
-    rec = session.run("MATCH (e:Entity {id: $id}) RETURN e.lei_id AS lei_id, e.sec_cik AS sec_cik",
-                      id=entity_id).single()
-    return {"lei_id": rec.get("lei_id"), "sec_cik": rec.get("sec_cik")} if rec else {}
 
 
 def _subsidiary_order(sub: dict) -> tuple:

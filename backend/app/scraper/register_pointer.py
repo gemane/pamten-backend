@@ -24,10 +24,15 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 
+from app import addresses
+
 log = logging.getLogger(__name__)
 
 GLEIF_RECORDS_URL = "https://api.gleif.org/api/v1/lei-records"
 GLEIF_RECORD_URL = GLEIF_RECORDS_URL + "/{lei}"
+
+#: where a company is run; where it is registered is its `country`
+_HQ_COUNTRY = addresses.field(addresses.HEADQUARTERS, "country")
 
 
 def _wrap(value) -> dict | None:
@@ -540,22 +545,82 @@ def described_company(qid: str, leis: list[str], ciks: list[str], names: list[st
 
 def _of_item_or_name(qid: str, name_keys: list[str]) -> list[dict]:
     """The companies with an LEI that carry the item or bear one of the name
-    keys, each once. Two queries: an OR over both would read every company
-    (`app.entity_resolution`)."""
+    keys."""
+    with_lei = "WITH e WHERE e.lei_id IS NOT NULL"
+    return _companies((f"e.wikidata_id = $v {with_lei}", qid), (f"e.name_normalized IN $v {with_lei}", name_keys))
+
+
+def _companies(*asked: tuple[str, object]) -> list[dict]:
+    """The companies each condition finds for its value, each once. A query a
+    condition: an OR over two would read every company (`app.entity_resolution`)."""
     from app.database import db
-    fields = ("id", "name", "other_names", "country", "hq_country", "active", "lei_id", "sec_cik", "wikidata_id")
+    fields = ("id", "name", "other_names", "country", _HQ_COUNTRY, "active", "wikidata_id",
+              "lei_id", "sec_cik", "companies_house_id", "register_id")
     found: dict[str, dict] = {}
     with db.get_session() as session:
-        for where, value in (("e.wikidata_id = $v", qid), ("e.name_normalized IN $v", name_keys)):
-            for rec in session.run(f"MATCH (e:Entity) WHERE {where} WITH e WHERE e.lei_id IS NOT NULL "
-                                   f"RETURN {', '.join(f'e.{f} AS {f}' for f in fields)} ORDER BY id LIMIT {_NAMESAKES}", v=value):
+        for where, value in asked:
+            for rec in session.run(f"MATCH (e:Entity) WHERE {where} RETURN {', '.join(f'e.{f} AS {f}' for f in fields)} "
+                                   f"ORDER BY id LIMIT {_NAMESAKES}", v=value):
                 found[rec["id"]] = {f: rec.get(f) for f in fields}
     return list(found.values())
 
 
+def companies_of_label(qid: str, names: list[str]) -> list[dict]:
+    """The companies an item may be about by its label alone (``names[0]``), the
+    nearest first: for an item whose ids find none (findings items 430 and 475).
+    ``near`` is what puts each in its place; `nearest` takes the first.
+
+    A label seldom states a legal form, and the name key has dropped it, so one
+    key stands for several companies: VIAVI Solutions for the Inc., an LLC and a
+    GmbH. The first the database happened to answer with was taken. Now a
+    company that bears a name of the item in full comes first, then one in a
+    country the item states, then one a register knows.
+
+    One that shares the stem alone, in another country than the item's, is not
+    the item's company. "america movil" is the key of América Móvil B.V., a
+    Dutch subsidiary, and not of AMERICA MOVIL SAB DE CV: the Mexican group's
+    logo, website and founder stood on the subsidiary. A name with its legal
+    form is enough wherever the company is: the item of Heineken International
+    B.V. states France. Nor is one that carries another item.
+
+    Wikidata is asked for the item's countries only where they decide."""
+    from app.scraper.graph_writer import _REGISTER_IDS, _has_legal_form
+    from app.scraper.mapper import legal_name_key, normalize_entity_name
+    from app.scraper.wikidata import item_evidence
+    label = names[0]
+    asked = (("name", label), ("name_normalized", normalize_entity_name(label)))
+    found = [c for c in _companies(*((f"e.{f} = $v", v) for f, v in asked if v)) if c["wikidata_id"] in (None, qid)]
+
+    def keys(some: list) -> set[str]:
+        return {legal_name_key(n) for n in some if n} - {""}          # "" is every name in another script
+    every, in_full = keys(names), keys([n for n in names if n and _has_legal_form(n)])
+    borne = {c["id"]: keys([c["name"], *(c["other_names"] or [])]) for c in found}
+    decides = any(_where(c) and (len(found) > 1 or not borne[c["id"]] & in_full) for c in found)
+    countries = item_evidence(qid)["countries"] if decides else set()
+    out = []
+    for c in found:
+        at_home = bool(_where(c) & countries)
+        if countries and _where(c) and not at_home and not borne[c["id"]] & in_full:
+            log.info("Wikidata: %s (%s) is about a company in %s, not about %s (%s) in %s, which shares the stem of the name",
+                     label, qid, ", ".join(sorted(countries)), c["id"], c["name"], ", ".join(sorted(_where(c))))
+            continue
+        out.append({**c, "near": (not borne[c["id"]] & every, not at_home, not any(c[k] for k in _REGISTER_IDS))})
+    return sorted(out, key=lambda c: (c["near"], c["name"] or "", c["id"]))
+
+
+def nearest(companies: list[dict], anchor: str | None = None) -> str | None:
+    """The one of `companies_of_label` that stands nearer than every other; of
+    several alike the one the query named (``anchor``), else none: which of two
+    British companies called Nexus an item is about, nobody can tell."""
+    alike = [c["id"] for c in companies if c["near"] == companies[0]["near"]]
+    if len(alike) == 1:
+        return alike[0]
+    return anchor if anchor in alike else None
+
+
 def _where(company: dict) -> set[str]:
     """Where a company is registered and where its head office is."""
-    return {company.get("country"), company.get("hq_country")} - {None}
+    return {company.get("country"), company.get(_HQ_COUNTRY)} - {None}
 
 
 def _where_lei(lei: str) -> set[str]:
@@ -563,7 +628,7 @@ def _where_lei(lei: str) -> set[str]:
     would write it. Empty when GLEIF does not know the LEI."""
     from app.db.arcadedb import run_sql
     from app.scraper.gleif_lei_cdf import _entity_props
-    if held := run_sql("SELECT country, hq_country FROM Entity WHERE lei_id = :lei", {"lei": lei}):
+    if held := run_sql(f"SELECT country, {_HQ_COUNTRY} FROM Entity WHERE lei_id = :lei", {"lei": lei}):
         return _where(held[0])
     rec = fetch_gleif_record(lei)
     built = _entity_props(rec, "", 0) if rec else None

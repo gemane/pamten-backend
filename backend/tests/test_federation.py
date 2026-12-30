@@ -1,4 +1,6 @@
 """Unit tests for federation that don't need a database."""
+from unittest.mock import patch
+
 import pytest
 from fastapi import HTTPException
 
@@ -234,8 +236,10 @@ def test_import_resolves_and_creates_with_register_id(fake_db):
     # create: a peer-imported node must CARRY the id, or the next snapshot
     # re-creates it beside the first
     fake_db.calls.clear()
-    got = _upsert_entity(fake_db, {"name": "Gamma", "register_id": "RA000123:55"}, "src", 70)
+    with patch("app.routers.federation._resolve_by_name", return_value=None) as by_name:
+        got = _upsert_entity(fake_db, {"name": "Gamma", "register_id": "RA000123:55", "country": "PA"}, "src", 70)
     assert got and got != "found"
+    by_name.assert_called_once_with(fake_db, "Gamma", "gamma", "PA")       # the company of its country (findings item 430)
     create = next(c for c, _ in fake_db.calls if c.startswith("CREATE"))
     assert "register_id:$rid" in create
     _, params = next((c, p) for c, p in fake_db.calls if c.startswith("CREATE"))

@@ -536,6 +536,95 @@ class TestUnconfirmed:
         assert rp.unconfirmed({"lei_id": None, "sec_cik": self.CIK}, [], []) is False
 
 
+class TestTheCompaniesOfALabel:
+    """findings items 430 and 475: an item whose ids find no company goes to
+    the one its label means, of all that share the key of the name."""
+    MOVIL = ("Q482267", ["América Móvil", "America Movil"])
+
+    def _of(self, *companies, names=MOVIL[1], countries=("MX",)):
+        """The ids `companies_of_label` answers with, in its order."""
+        blank = dict.fromkeys(("other_names", "country", "hq_country", "active", "wikidata_id",
+                               "lei_id", "sec_cik", "companies_house_id", "register_id"))
+        with patch.object(rp, "_companies", return_value=[{**blank, **c} for c in companies]) as self.graph, \
+             patch("app.scraper.wikidata.item_evidence", return_value={"countries": set(countries)}) as self.evidence:
+            self.found = rp.companies_of_label("Q482267", list(names))
+        return [c["id"] for c in self.found]
+
+    DUTCH = {"id": "lei:NL", "name": "América Móvil B.V.", "country": "NL", "hq_country": "NL", "lei_id": "NL"}
+
+    def test_a_company_abroad_that_shares_the_stem_is_not_the_items(self):
+        assert self._of(self.DUTCH) == []
+        self.evidence.assert_called_once_with("Q482267")
+        # asked for by the label, exactly and by its key, not by an alias
+        assert self.graph.call_args.args == (("e.name = $v", "América Móvil"), ("e.name_normalized = $v", "america movil"))
+
+    def test_the_label_alone_is_no_full_name(self):
+        """VALE in France bears the Brazilian miner's label to the letter."""
+        assert self._of({**self.DUTCH, "name": "América Móvil"}) == []
+
+    def test_a_company_with_an_item_of_its_own_is_not_this_ones(self):
+        at_home = {**self.DUTCH, "country": "MX"}
+        assert self._of({**at_home, "wikidata_id": "Q1"}) == []
+        assert self._of({**at_home, "wikidata_id": "Q482267"}) == ["lei:NL"]
+
+    @pytest.mark.parametrize("company", [
+        {"country": "MX"}, {"hq_country": "MX"},                               # one of the two is at home
+        {"country": None, "hq_country": None},                                 # nobody knows where it is
+        {"name": "América Móvil BV"},                                          # the item names the B.V. itself
+        {"name": "AMX Holding", "other_names": ["America Movil B.V."]},
+    ])
+    def test_it_is_where_nothing_speaks_against_it(self, company):
+        names = [*self.MOVIL[1], "América Móvil B.V.", "America Movil B.V."] if "name" in company else self.MOVIL[1]
+        assert self._of({**self.DUTCH, **company}, names=names) == ["lei:NL"]
+
+    def test_an_item_without_a_country_keeps_out_nobody(self):
+        assert self._of(self.DUTCH, countries=()) == ["lei:NL"]
+
+    def test_wikidata_is_asked_only_where_the_country_decides(self):
+        self._of({**self.DUTCH, "country": None, "hq_country": None})
+        self.evidence.assert_not_called()
+        self._of(self.DUTCH, names=["América Móvil", "América Móvil B.V."])
+        self.evidence.assert_not_called()
+        self._of()
+        self.evidence.assert_not_called()
+        # two that bear the name in full: Bertelsmann, for EDGAR in China
+        at_home = {**self.DUTCH, "id": "lei:MX", "country": "MX", "hq_country": "MX"}
+        assert self._of(self.DUTCH, at_home, names=["América Móvil", "América Móvil B.V."]) == ["lei:MX", "lei:NL"]
+        assert [c["near"][1] for c in self.found] == [False, True]
+        self.evidence.assert_called_once()
+
+    def test_the_order(self):
+        """In full before the stem, at home before unknown, a register's
+        before a mere name, then by name and id — whatever the database's order."""
+        inc = {"id": "lei:INC", "name": "VIAVI SOLUTIONS INC.", "country": "US", "lei_id": "INC"}
+        llc = {"id": "u-llc", "name": "Viavi Solutions LLC", "country": "US"}
+        somewhere = {"id": "sec:3", "name": "Viavi Solutions Ltd", "sec_cik": "3"}
+        german = {"id": "u-gmbh", "name": "Viavi Solutions GmbH", "country": "DE"}
+        in_full = {"id": "u-full", "name": "Viavi Solutions", "country": "US"}
+        want = ["u-full", "lei:INC", "u-llc", "sec:3"]
+        for companies in ((inc, llc, somewhere, german, in_full), (in_full, german, somewhere, llc, inc)):
+            assert self._of(*companies, names=["VIAVI Solutions"], countries=("US",)) == want
+        for key in ("companies_house_id", "register_id", "sec_cik"):           # any register's
+            assert self._of(llc, {**inc, "lei_id": None, key: "1"}, names=["VIAVI Solutions"], countries=("US",)) == ["lei:INC", "u-llc"]
+        assert self._of({**llc, "name": "Viavi Solutions PLC"}, llc, names=["VIAVI Solutions"], countries=("US",)) == ["u-llc", "u-llc"]
+        assert [c["name"] for c in self.found] == ["Viavi Solutions LLC", "Viavi Solutions PLC"]
+        assert self._of({**llc, "id": "b"}, {**llc, "id": "a"}, names=["VIAVI Solutions"], countries=("US",)) == ["a", "b"]
+        # two names in another script are not one name: neither has a key
+        korean = {**llc, "id": "a", "name": "비아비솔루션스 유한회사", "other_names": ["Viavi Solutions YH"]}
+        assert self._of(korean, inc, names=["VIAVI Solutions", "현대자동차"], countries=("US",)) == ["lei:INC", "a"]
+
+    def test_the_nearest(self):
+        at_home, register, stem = (False, False, False), (True, False, False), (True, True, True)
+        def near(*places, anchor=None):
+            return rp.nearest([{"id": str(i), "near": p} for i, p in enumerate(places)], anchor)
+        assert near() is None and near(stem) == "0"
+        assert near(at_home, register, stem) == "0"
+        assert near(register, register, stem) is None                          # nobody can tell which
+        assert near(register, register, stem, anchor="1") == "1"               # but the query named one
+        assert near(register, register, stem, anchor="2") is None              # it stands further off
+        assert near(at_home, register, anchor="1") == "0"
+
+
 class TestSeveralStatedLeis:
     """findings item 61: an item stating several LEIs describes a group, and the
     group's node is its top legal entity. Barclays' Q245343 states the Bank's

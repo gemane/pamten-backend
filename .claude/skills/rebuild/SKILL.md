@@ -339,6 +339,10 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   item is on Vale S.A. (lei:254900SMTWBX7RU2SR20: Q583268, the logo, vale.com, founded 1942, the aliases CVRD and Doce
   River Valley Company), and VALE in France (lei:969500FCQ8OA16R17V29) is gone, one company fewer: nobody else named it.
   `grep "the LEI is set aside" <kit>/rebuild.log` should name Vale alone; another company there is to be looked at.
+- **Whose a label is** (findings items 430 and 475, since the rebuild after 2026-12-29): América Móvil's Wikidata item
+  (Q482267, no LEI and no CIK) is on a node of its own, wd:Q482267 "América Móvil", with the logo, the website, founded
+  2000 and the two seats Wikidata states; América Móvil B.V. (lei:724500AVF7ZU7L61BL70), which had them, keeps what GLEIF
+  says. One company more, and no other item on another node.
 - **What a group filed** (findings item 391, since the rebuild after 2026-12-29): a filing group's holding whose
   percentage was divided again carries `filed_stake_percent`, `shares_outstanding` and `denominator_date`, as a holder's
   does. The percentages are the same as before. In the records: `^OWNS ~ GROUP` with those three fields new.

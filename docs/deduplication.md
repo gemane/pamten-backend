@@ -2103,18 +2103,49 @@ own. But with the registers first (item 60) MUFG's filer sec:0000067088, written
 the LEI the item states; Sprint's and Alcon's filers likewise, and their GLEIF nodes of
 earlier rebuilds were gone.
 
+#### The Wikidata writer, which company a label means
+
+When an item's QID, CIK and LEI find no node, its label is all there is. A label seldom
+states a legal form, and the name key has dropped it, so several companies can bear it.
+`register_pointer.companies_of_label` reads all of them (the exact name and the name key,
+not the item's aliases) and puts the nearest first:
+
+1. one that bears a name of the item in full, the label or an alias, legal form kept;
+2. one in a country the item states, registered or with its head office there;
+3. one a register knows, before a mere name.
+
+- A company that shares the stem alone and is in another country than the item's is left
+  out: it is not the item's company. One that bears the item's name with its legal form stays,
+  wherever it is, and so does one whose country nobody knows.
+- A company that carries another item is left out as well.
+- `nearest` takes the first. Of several that are alike it takes the one the query named
+  (the scrape's own company), else none, and the item gets a node of its own.
+- Wikidata is asked for the item's countries only where they decide.
+
+Why (findings items 430 and 475, rebuild 2026-12-29): the first node the database answered
+with was taken. América Móvil's Q482267 states neither an LEI nor a CIK. "america movil" is
+the name key of América Móvil B.V., a Dutch subsidiary, and not that of AMERICA MOVIL SAB DE
+CV/, whose form the key does not know; so the Mexican group's logo, website, revenue, founder
+and chief executive stood on the subsidiary. VIAVI Solutions is the key of an Inc., an LLC and
+a GmbH, and the item was on the right one by luck. Asked by the name alone, dev's 244 items
+now find the wrong company 6 times where it was 12; with the ids they state, only América
+Móvil's moved. Its own node is not joined to the listed company: a name and a country are no
+proof (findings item 75).
+
+A peer's company without an id we know is found the way a register's is
+(`graph_writer._resolve_by_name`); `resolve_entity_id` no longer looks a name up.
+
 #### The Wikidata writer, a node found by name
 
-When an item's QID, CIK and LEI find no node and its name finds one that holds a
-register id, none of them the item's, the item's ids are asked of their register FIRST,
-with that node as the candidate (`register_pointer.unconfirmed`,
-`write_from_pointer(..., candidates=[node])`).
+When the companies of the label hold register ids, none of them the item's, the item's ids
+are asked of their register FIRST, with these nodes as the candidates
+(`register_pointer.unconfirmed`, `write_from_pointer(..., candidates=[…])`).
 
 - GLEIF's join or EDGAR's filer match takes the node when the registers agree, else the
   register writes its own node, which takes the item.
 - Only when no register knows the ids does the name's node stand.
-- A name hit without any register id is still enriched as before: no register can join
-  it.
+- When none of them holds a register id, the nearest is still enriched as before: no register
+  can join it.
 
 Why (findings item 50, rebuild 2026-11-03): before, the name decided and
 `attach_stated_lei` asked GLEIF afterwards; a REFUSE then left the item on the namesake.

@@ -355,6 +355,16 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       first, with the name's node as its candidate, and let its answer pick the node — then
       the order of the writes no longer decides.
 
+- [ ] **A lookup by name answers with several companies — `LIMIT 1` without an order is a
+      draw.** The key of a name has dropped the legal form, so "VIAVI Solutions" is an Inc.,
+      an LLC and a GmbH, and "América Móvil" was a Dutch subsidiary alone, because the key
+      does not know "SAB de CV": the Mexican group's logo, website and founder stood there
+      (findings items 430 and 475). Read all of them, say what puts one before the other (the
+      full name, the country, a register's word), and let a name without its form count only
+      at home. When two are left that nothing tells apart, take neither. Then measure on every
+      record you have, by the name alone: the rule that was "right by luck" shows there, and
+      so does what the new one loses (a group registered abroad: iQIYI, Fendi).
+
 - [ ] **A name match cannot tell a group from its member; the graph can.** "America Movil"
       opened América Móvil B.V. (its legal form stripped, the name equalled the query) above
       AMERICA MOVIL SAB DE CV, which owns it; "Gazprom" opened Gazprom Neft above PJSC Gazprom,
@@ -550,9 +560,10 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
 
 ## Merging and writing
 
-- [ ] **Use the existing writers** — `_upsert_entity_by_name`, `_upsert_person_by_name`,
-      `resolve_entity_id`. They already implement match-by-id-then-name-then-normalised,
-      and the credibility rule that stops a weak source renaming a company.
+- [ ] **Use the existing writers** — `_upsert_entity_by_name`, `_upsert_person_by_name`. They
+      already implement match-by-id-then-name-then-normalised, and the credibility rule that
+      stops a weak source renaming a company. `resolve_entity_id` finds a company by its ids
+      alone.
 
 - [ ] **A thing that is not a legal person is not an Entity — give it its own vertex
       type.** A 13D filing group spent a year as an Entity of type `voting_group`, and
