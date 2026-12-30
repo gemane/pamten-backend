@@ -406,7 +406,7 @@ class TestRunScrapeSecEdgar:
             return [{"name": "Elon Musk", "until": "2026-09-01", "role": "CEO",
                      "source_url": "https://www.sec.gov/8k", "source_date": "2026-09-02",
                      "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k"),
-                     "later": ("https://www.sec.gov/form4",)}]
+                     "later": ("https://www.sec.gov/form4",), "read_by_model": "claude-opus-5-6"}]
         with patch("app.scraper.sources.get_source_enabled", return_value=True), \
              patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=self.SEC_DATA), \
@@ -425,6 +425,8 @@ class TestRunScrapeSecEdgar:
                             # the record that stated it, and that the departure
                             # was read out of Item 5.02's sentences
                             "filing_type": "8-K", "read_from": "narrative",
+                            # and by whom, where it was not our own reader
+                            "read_by_model": "claude-opus-5-6",
                             # what an end they announced is not moved by
                             "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k"),
                             # a seat that cites one of these is held after it

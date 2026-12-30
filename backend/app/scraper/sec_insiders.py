@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 import httpx
 from app.roles import canonical_role
 from app.scraper.mapper import (has_entity_suffix)
-from app.scraper import sec_13dg_text, sec_client, sec_lookup, sec_shares
+from app.scraper import departure_reader, sec_13dg_text, sec_client, sec_lookup, sec_shares
 from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
 from app.scraper.who_leaves import leavers
 from app.share_class import series_letter
@@ -621,13 +621,53 @@ def _item_502_text(html_text: str) -> str | None:
     return _ITEM_502_HEADING_RX.sub("", m.group("text")).strip() if m else None
 
 
+def company_names(submissions: dict) -> str:
+    """The company's name and its former ones, in one string: what an announcement may call it."""
+    return " ".join(filter(None, [submissions.get("name"), *[f.get("name") for f in submissions.get("formerNames") or []]]))
+
+
+def item_502_filings(cik: str, submissions: dict) -> list[dict]:
+    """The company's 8-Ks with Item 5.02, newest first, as EDGAR's index lists
+    them; none is opened for it. {"link": the filing's page, "url": its document,
+    "form", "filed", "reported": the day of the event, else of the filing}."""
+    recent       = submissions.get("filings", {}).get("recent", {})
+    items        = recent.get("items",           [])
+    accessions   = recent.get("accessionNumber", [])
+    primary_docs = recent.get("primaryDocument", [])
+    filing_dates = recent.get("filingDate",      [])
+    report_dates = recent.get("reportDate",      [])
+    out = []
+    for i, form in enumerate(recent.get("form", [])):
+        if form not in ("8-K", "8-K/A") or "5.02" not in (items[i] if i < len(items) else ""):
+            continue
+        doc = (primary_docs[i] if i < len(primary_docs) else "").split("/")[-1]
+        acc = (accessions[i] if i < len(accessions) else "").replace("-", "")
+        if not doc or not acc:
+            continue
+        filed = filing_dates[i] if i < len(filing_dates) else None
+        out.append({"link": sec_client._filing_index_url(cik, accessions[i]) or None,
+                    "url": f"{sec_client.ARCHIVES_URL}/{sec_client._cik_int(cik)}/{acc}/{doc}", "form": form,
+                    "filed": filed, "reported": (report_dates[i] if i < len(report_dates) else None) or filed})
+    return out
+
+
+def read_item_502(filing: dict) -> str | None:
+    """The item's prose in one of them, "" where the document has no such item, None
+    where it could not be read. An Archives file, so cached forever."""
+    try:
+        return _item_502_text(sec_client._get_text(filing["url"])) or ""
+    except httpx.HTTPError as exc:
+        log.debug("SEC EDGAR: 8-K fetch failed: %s", exc)
+        return None
+
+
 def fetch_departures(cik: str, names: list[str], limit: int = MAX_8K_FETCH) -> list[dict]:
-    """Departures of the named people from the company's newest 8-Ks with
-    Item 5.02, newest first. One submissions read (the index says which 8-Ks
-    qualify), then at most `limit` primary documents — Archives files, so
-    cached forever. ``newer`` of each: the links of the 8-Ks filed after the one
-    that says it, one that could not be read among them, and its own — what an
-    end they announced is not replaced by (`sec_writer._close_role_sec`).
+    """Departures of the named people from the company's ``limit`` newest 8-Ks
+    with Item 5.02, newest first: as `who_leaves.leavers` reads them, and where a
+    model has read the text as well (`departure_reader`), the two readings made
+    one. ``newer`` of each: the links of the 8-Ks filed after the one that says
+    it, one that could not be read among them, and its own — what an end they
+    announced is not replaced by (`sec_writer._close_role_sec`).
 
     ``later`` of each: the links of the insiders' Forms 3, 4 and 5 about a day
     after that end. Who really left files none; who changed the post states the
@@ -641,46 +681,29 @@ def fetch_departures(cik: str, names: list[str], limit: int = MAX_8K_FETCH) -> l
     except Exception as exc:  # noqa: BLE001 - a lookup that fails must not fail the scrape
         log.warning("SEC EDGAR: departures lookup failed for CIK=%s: %s", cik, exc)
         return []
-    recent       = submissions.get("filings", {}).get("recent", {})
-    forms        = recent.get("form",            [])
-    items        = recent.get("items",           [])
-    accessions   = recent.get("accessionNumber", [])
-    primary_docs = recent.get("primaryDocument", [])
-    filing_dates = recent.get("filingDate",      [])
-    report_dates = recent.get("reportDate",      [])
-    cik_int = sec_client._cik_int(cik)
-    company = " ".join(filter(None, [submissions.get("name"), *[f.get("name") for f in submissions.get("formerNames") or []]]))
+    recent, company = submissions.get("filings", {}).get("recent", {}), company_names(submissions)
     cited = [(day, sec_client._filing_index_url(cik, acc))
-             for form, day, acc in zip(forms, report_dates, accessions) if form in INSIDER_FORMS and day]
+             for form, day, acc in zip(recent.get("form", []), recent.get("reportDate", []), recent.get("accessionNumber", []))
+             if form in INSIDER_FORMS and day]
 
     found: dict[tuple, dict] = {}
     passed: list[str] = []
     read = 0
-    for i, form in enumerate(forms):
-        if form not in ("8-K", "8-K/A") or "5.02" not in (items[i] if i < len(items) else ""):
-            continue
+    answers = departure_reader.SHELF.of_company(cik)
+    for filing in item_502_filings(cik, submissions):
         if read >= limit:
             break
-        doc = (primary_docs[i] if i < len(primary_docs) else "").split("/")[-1]
-        acc = (accessions[i] if i < len(accessions) else "").replace("-", "")
-        if not doc or not acc:
-            continue
-        link = sec_client._filing_index_url(cik, accessions[i]) or None
-        passed += [link] if link else []
-        try:
-            html_text = sec_client._get_text(f"{sec_client.ARCHIVES_URL}/{cik_int}/{acc}/{doc}")
-        except httpx.HTTPError as exc:
-            log.debug("SEC EDGAR: 8-K fetch failed: %s", exc)
+        passed += [filing["link"]] if filing["link"] else []
+        text = read_item_502(filing)
+        if text is None:
             continue
         read += 1
-        text = _item_502_text(html_text)
         if not text:
             continue
-        filed = filing_dates[i] if i < len(filing_dates) else None
-        reported = report_dates[i] if i < len(report_dates) else None
-        for d in leavers(text, names, reported or filed, company):
-            d["source_url"]  = link
-            d["source_date"] = filed
+        ours = leavers(text, names, filing["reported"], company)
+        for d in departure_reader.second_reading(ours, answers(filing["url"]), names, company):
+            d["source_url"]  = filing["link"]
+            d["source_date"] = filing["filed"]
             d["newer"]       = tuple(passed)
             d["later"]       = tuple(url for day, url in cited if day > d["until"])
             found.setdefault((d["name"], d["role"]), d)     # newest 8-K wins

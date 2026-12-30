@@ -1743,7 +1743,7 @@ def _ends_with(role: str | None, seat: str | None) -> bool:
 def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None = None,
                     source_id: str | None = None, source_url: str | None = None,
                     source_date: str | None = None, credibility_score: int = 98,
-                    read_from: str | None = None, filing_type: str | None = None,
+                    read_from: str | None = None, read_by_model: str | None = None, filing_type: str | None = None,
                     newer: Collection[str] = (), later: Collection[str] = ()) -> int:
     """End the person's open seat(s) at the company on `until`.
 
@@ -1751,7 +1751,9 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
     field, an 8-K Item 5.02 is narrative (a name, a verb and a date out of
     an announcement's sentence). Recorded on the closing claim only; the seat
     keeps the grade of whoever drew it. ``filing_type``: the record that
-    stated the departure ("Form 4", "8-K"), on that claim likewise.
+    stated the departure ("Form 4", "8-K"), on that claim likewise, as
+    ``read_by_model``, the language model whose reading of it counts
+    (`departure_reader`).
 
     The one statutory statement of a departure: a "Former …" Form 4 or an 8-K
     Item 5.02 naming the person. With `role`, only that seat is closed (Tim
@@ -1812,6 +1814,7 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
         for seat, _ in seats:
             close_role_claim(from_id=person_id, to_id=entity_id, source_id=source_id, role=seat,
                              until=until, until_source_url=source_url, until_read_from=read_from,
+                             until_read_by_model=read_by_model,
                              source_date=source_date, filing_type=filing_type,
                              credibility_score=credibility_score)
     return len(seats)

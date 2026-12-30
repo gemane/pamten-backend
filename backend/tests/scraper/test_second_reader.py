@@ -9,6 +9,7 @@ import pytest
 from app import objectstore
 from app.scraper import footnote_model, model_run, proxy_footnotes, second_reader as sr, second_reader_ask as ask
 from app.scraper.proxy_statement import read_holder_table
+from tests.scraper.model_fakes import BatchDoor
 from tests.scraper.second_reader_cases import A, B, BEFORE, ECHOSTAR, MODEL, STRIVE, URL, cell_of, echostar, holder, page, strive
 
 
@@ -249,16 +250,6 @@ def _answer(model=MODEL, at="2026-12-29T12:00:00+00:00", prompt=None, **over):
             "input_tokens": 900, "output_tokens": 100, **{k: v for k, v in echostar()[1].items()}, **over}
 
 
-@pytest.fixture
-def bucket(monkeypatch):
-    """An object store in memory."""
-    held = {}
-    monkeypatch.setattr(objectstore, "enabled", lambda: True)
-    monkeypatch.setattr(objectstore, "get", held.get)
-    monkeypatch.setattr(objectstore, "put", lambda key, data, content_type=None: held.__setitem__(key, data) or True)
-    return held
-
-
 class TestTheAnswerInForce:
     def test_the_record_lies_beside_the_footnotes_by_filing(self, bucket):
         assert sr.SHELF.key_for(URL) == "footnotes/tables/0001415404/000110465926012345.json"
@@ -319,33 +310,8 @@ class TestTheNamesForTheRuleThatEndsAHolding:
         assert sr.named(None) == []
 
 
-class Model:
-    """The batch door of `footnote_model`, with the answers written here."""
-
-    def __init__(self, monkeypatch, room=99):
-        self.batches, self.closed, self.replies, self.looks, self.room = [], [], {}, 0, room
-        for name in ("send", "collect", "waiting", "close"):
-            monkeypatch.setattr(footnote_model, name, getattr(self, name))
-
-    def send(self, reader, cases, model, prompt, *, schema, effort, about):
-        assert (reader, prompt, schema, effort) == ("tables", sr.PROMPT, sr.TableAnswer, "medium")
-        batch = {"id": f"msgbatch_{len(self.batches) + 1}", "reader": reader, "about": about, "model": model, "sent_at": "2026-12-29T12:00:00+00:00",
-                 "cases": {str(i): c["key"] for i, c in enumerate(cases[:self.room], 1)}}
-        self.batches.append(batch)
-        return batch
-
-    def collect(self, batch, *, schema):
-        if self.looks:
-            self.looks -= 1
-            return None
-        return {url: self.replies.get(url, {**echostar()[1], "model": MODEL, "input_tokens": 900, "output_tokens": 100})
-                for url in batch["cases"].values()}
-
-    def waiting(self, reader):
-        return [b for b in self.batches if b["id"] not in self.closed]
-
-    def close(self, batch):
-        self.closed.append(batch["id"])
+class Model(BatchDoor):
+    reader, prompt, schema, reply = "tables", sr.PROMPT, sr.TableAnswer, echostar()[1]
 
 
 def _url(cik):

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 
 from app import objectstore
 from app.scraper import proxy_footnotes
@@ -81,3 +82,9 @@ class Shelf:
             log.warning("model answers: the one about %s not read, our own reading counts: %s", url, exc)
             return None
         return {**record, "answer": answer} if answer else None
+
+    def of_company(self, cik: str) -> Callable[[str], dict | None]:
+        """`in_force` for the filings of one company, of which a scrape reads a
+        dozen: one listing says which of them have a record at all."""
+        kept = set(objectstore.keys(f"{self.prefix}{int(cik):010d}/") or ())
+        return lambda url: self.in_force(url) if self.key_for(url) in kept else None

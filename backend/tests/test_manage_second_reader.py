@@ -1,4 +1,4 @@
-"""`manage.py second-reader`: when it refuses to run, what it passes on and what it says of its run."""
+"""`manage.py second-reader` and `departure-reader`: when they refuse to run, what they pass on and what they say of their run."""
 import argparse
 
 import pytest
@@ -79,3 +79,31 @@ def test_a_run_that_was_stopped_says_why_and_fails(asked, capsys):
     with pytest.raises(SystemExit) as stop:
         manage.cmd_second_reader(_args())
     assert stop.value.code == 1 and "! stopped: the token limit of this run is reached" in capsys.readouterr().out
+
+
+def test_the_reader_of_the_departures_runs_the_same_way(asked, capsys, monkeypatch):
+    from app.scraper import departure_reader, departure_reader_ask
+    runs = []
+    done = {**DONE, "tables": None, "texts": 713, "lines": ["Toast, Inc. (2026-10-28): Elena Gomez, CFO until 2027-01-01  →  Elena Gomez, CFO until 2026-12-31"]}
+    monkeypatch.setattr(departure_reader_ask, "read_departures", lambda **kw: runs.append(kw) or done)
+    manage.cmd_departure_reader(_args(limit=100))
+    out = capsys.readouterr().out
+    assert runs == [{"company": None, "limit": 100, "dry_run": False, "model": departure_reader.MIN_MODEL, "again": False, "wait": 90}]
+    assert "→  Elena Gomez, CFO until 2026-12-31" in out and "2 of 713 texts read by claude-opus-5-6, 1 without a usable answer" in out
+    assert "the answers reach the graph with the next SEC scrape of the company, or a rebuild" in out
+    manage.cmd_departure_reader(_args(dry_run=True))
+    assert "3 of 713 texts claude-opus-5-6 has not read yet: at most 21,300 tokens" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        manage.cmd_departure_reader(_args(model="claude-opus-5-5"))
+    assert "claude-opus-5-5 is below the minimum model (claude-opus-5-6)" in capsys.readouterr().out and len(runs) == 2 and len(asked) == 1
+
+
+@pytest.mark.parametrize("command, func", [("second-reader", "cmd_second_reader"), ("departure-reader", "cmd_departure_reader")])
+def test_the_commands_take_the_same_arguments(command, func):
+    parser = argparse.ArgumentParser()
+    subparsers = parser.add_subparsers()
+    manage._args_second_reader(subparsers)
+    manage._args_departure_reader(subparsers)
+    args = parser.parse_args([command, "--limit", "100", "--wait", "5", "--token-limit", "9", "--again", "--company", "Toast", "--model", "m"])
+    assert args.func is getattr(manage, func) and not args.dry_run
+    assert (args.limit, args.wait, args.token_limit, args.again, args.company, args.model) == (100, 5, 9, True, "Toast", "m")

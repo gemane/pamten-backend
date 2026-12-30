@@ -49,6 +49,7 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — officers, dir
     - [A Form 4 whose relationship is "Other: Former Chief Financial Officer"](#a-form-4-whose-relationship-is-other-former-chief-financial-officer)
     - [The box "no longer subject to Section 16"](#the-box-no-longer-subject-to-section-16)
     - [Form 8-K, Item 5.02](#form-8-k-item-502)
+    - [Item 5.02 read a second time, by a model (`departure_reader.py`)](#item-502-read-a-second-time-by-a-model-departure_readerpy)
     - [Which record said so](#which-record-said-so)
 
 ---
@@ -979,6 +980,78 @@ heading stayed glued to paragraph b) of Berkshire's May-2025 8-K, its word "Depa
 made that paragraph a departure, and Greg Abel — named in it as the *appointed* CEO —
 was closed on the day his seat began.
 
+#### Item 5.02 read a second time, by a model (`departure_reader.py`)
+
+The rules above never end. When they were finished, about a dozen real departures in the 713
+items were still unread, each worded its own way: "the effective date of his retirement will be
+December 31, 2022", "step away as", "removed from the Board without cause each of …". No further
+wording goes into `who_leaves`. An item may be read by a language model as well, and where the
+two readings differ about a person the model's counts.
+
+An item nobody asked about is read as before. So is every item when there is no key, no bucket,
+or an answer that cannot be read.
+
+**The model copies, code decides.** It gets the company's name, the day the report is about and
+the item's text. It answers with an entry for everybody who leaves and each day on which they
+give something up: the name, the posts, the posts they keep, the day, the passage that says it,
+all copied word for word, and whether they leave the company itself. Everybody else with a post
+there it lists separately. Which seats the posts are and which date the day is, code says, by the
+rules it has for its own reading.
+
+**What is checked** (`_refused`). An entry counts only when:
+
+- everything it copied stands in the text, compared without spaces, since some filings have them
+  inside their words ("On Ju ly 31 , 2023, the Board");
+- the passage names the person;
+- something is given up: a post, or the company;
+- the day is one day, between 400 days before the report and 1,100 after it. A day without its
+  year has to lie within 45 days of the report, which then says the year;
+- who leaves the company keeps no office there. A seat on the board they may keep.
+
+**Two readings made one** (`second_reading`), person by person:
+
+| The model | What counts |
+|---|---|
+| does not mention the person | our own reading |
+| has an entry about them that fails a check | our own reading |
+| names a day | the model's seats and days, marked; one our own reading has too stays unmarked |
+| says that they go, and that the text gives no day yet | no seat ends |
+| lists them among those who stay | no seat ends |
+
+What has happened without a day in the text happened on the day of the report, in both readings.
+A month alone is no day.
+
+**What it cannot do.** It adds no person and no seat: an entry about somebody the graph does not
+list is nobody's. It asks for no rule of its own to end a seat: the days go the way of our own
+reading's (`sec_writer._close_role_sec`), and a later insider form holds a seat against both.
+
+**Who read it.** The seat's claim names the model beside the day (`until_read_by_model`), the
+grade stays `narrative`, and the profile hands it on with the seat. So the page can say it.
+
+**Asked by hand, in batches.** Only `manage.py departure-reader` asks (`departure_reader_ask.py`),
+never a scrape and never a rebuild.
+
+- It goes over the companies with a seat in the graph, those ended included: a rebuild has every
+  seat open until it reads the announcement again.
+- It takes the 8-Ks a scrape reads, the `MAX_8K_FETCH` newest, and asks about each that names
+  somebody we list and that this model has not answered yet: 539 of 713 on dev.
+- An item that says how somebody's health is stays here (`tells_of_health`): "his resignation from
+  the Board, effective immediately, due to health reasons", one of the 713. The command names it,
+  and our own reading of it counts.
+- The newest of every company goes first, so a trial run (`--limit 100`) sees many companies.
+- The answers lie in the bucket, `footnotes/departures/{cik}/{accession}.json`, with the text as
+  it was sent. The checks run anew at every reading, so a better check needs no new question.
+- How answers are kept, batches sent and fetched again after a run broke off, and what a run may
+  spend is the same as for the ownership tables ([proxy.md](proxy.md#asked-by-hand-in-batches)).
+
+An answer reaches the graph with the next SEC scrape of the company. A scrape ends seats, and
+moves an end that still lies ahead; it opens none and moves no day that has passed. So where our
+own reading was wrong before the model was asked, the rebuild puts it right.
+
+What is sent is part of a public filing. It names officers and directors, and now and then says
+why somebody goes: an illness, a death. Anthropic is a processor (record of processing,
+pamten-legal).
+
 #### Which record said so
 
 Every seat claim names its filing in `filing_type`, as the ownership claims always did:
@@ -1004,8 +1077,8 @@ docs/data-model.md).
 and position).
 
 - The claim keeps the appointment's `filing_type`, `source_url` and `read_from` and
-  gains the departure's `until_source_url` and `until_read_from`
-  (`claims.close_role_claim`).
+  gains the departure's `until_source_url`, `until_read_from` and, where a model read it,
+  `until_read_by_model` (`claims.close_role_claim`).
 - The seat edge likewise keeps its own citation and cites the closing filing in
   `until_source_url`.
 - A later Form 4 re-read of the closed seat brings no end and the same start, and leaves

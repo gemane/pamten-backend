@@ -1169,6 +1169,25 @@ def _args_second_reader(subparsers):
         "spends tokens. Answers are kept in the bucket (footnotes/tables/)", 'tables', 'second_reader.MIN_MODEL')
 
 
+def cmd_departure_reader(args):
+    """Have a model read the 8-Ks that announce who leaves beside our own reader
+    (app/scraper/departure_reader_ask.py) — the only place it is asked; the answers are kept in the bucket."""
+    _apply_direct_db_url(args)
+    from app.scraper import departure_reader, departure_reader_ask
+    _run_model_reader(args, "departure-reader", departure_reader.MIN_MODEL, "texts", departure_reader_ask.read_departures,
+                      "the next SEC scrape of the company, or a rebuild")
+
+
+def _args_departure_reader(subparsers):
+    """The arguments of `manage.py departure-reader`."""
+    _model_reader_args(
+        subparsers, 'departure-reader', cmd_departure_reader,
+        "Have a model read the 8-Ks (Item 5.02) that announce which directors and officers leave beside our own "
+        "reader, where one names somebody we list and no answer is stored yet. Sent as a batch, at half the price. "
+        "Needs the scraper flags and ANTHROPIC_API_KEY; spends tokens. Answers are kept in the bucket "
+        "(footnotes/departures/)", 'texts', 'departure_reader.MIN_MODEL')
+
+
 def _say_tokens():
     """What the token budget of the footnote model still allows (the model commands end with it)."""
     from app.config import settings
@@ -2585,6 +2604,7 @@ COMMANDS = (
     _args_close_absent_from_table,
     _args_proxy_footnotes,
     _args_second_reader,
+    _args_departure_reader,
     _args_statement_overlaps,
     _args_statement_explanations,
     _args_mark_statement_overlaps,

@@ -51,6 +51,13 @@ class TestTheWritersPassIt:
         kw = cc.call_args.kwargs
         assert kw["filing_type"] == "8-K" and kw["until"] == "2026-01-01"
         assert kw["until_source_url"] == "u" and kw["until_read_from"] == "narrative"
+        assert kw["until_read_by_model"] is None
+
+    def test_a_departure_a_model_read_says_which(self):
+        _, ctx = _session(rows=[{"role": "CEO"}, {"role": "Director"}])
+        with patch.object(sec_writer, "close_role_claim") as cc, patch.object(sec_writer.db, "get_session", ctx):
+            sec_writer._close_role_sec("p1", "e1", "2026-01-01", source_id="sec-edgar", source_url="u", read_by_model="claude-opus-5-6")
+        assert {c.kwargs["until_read_by_model"] for c in cc.call_args_list} == {"claude-opus-5-6"}
 
     def test_a_departure_without_a_role_ends_the_claim_of_every_seat(self):
         """Each seat has a claim of its own, and only the first got the end (findings item 423)."""

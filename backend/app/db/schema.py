@@ -419,7 +419,7 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         "until", "source_url", "source_date", "share_class", "denominator_date", "event_date",
         "filing_type", "since_basis", "since_source_url", "structure_basis", "read_from", "read_by_model",
         "validation_sources", "validation_documents", "first_seen_at", "last_seen_at",
-        "until_source_url", "co_filers",
+        "until_source_url", "until_read_by_model", "co_filers",
     ),
     "OWNS": (
         "ownership_type", "since", "until", "until_reason", "source_id", "source_url",

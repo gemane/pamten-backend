@@ -647,7 +647,8 @@ below.
   claims carried none until 2026-10-25 — 208 on dev; the next scrape of a company
   rewrites its claims with the form.
 - **`until_source_url`** + **`until_read_from`** — a seat claim's departure, when
-  another record than the appointment stated it.
+  another record than the appointment stated it. **`until_read_by_model`** names the
+  language model whose reading of that record counts, where it is not our own.
   - A close **updates** the source's own claim for the position: it keeps the
     appointment's `source_url`, `read_from` and `filing_type` and gains the departure's
     citation and grade.
@@ -1673,9 +1674,13 @@ Rules:
   reason to admit a weaker source.
 
 **`read_by_model`** stands beside the grade where a language model found the value: the
-model's name, on the claim and the OWNS edge. One reader does so far, the second one of an
-issuer's ownership table
+model's name, on the claim and the OWNS edge. That is the second reader of an issuer's
+ownership table
 ([proxy.md](sec-edgar/proxy.md#the-table-read-a-second-time-by-a-model-second_readerpy)).
+**`until_read_by_model`** says the same of a seat's end, on the seat's claim: an 8-K's
+announcement who leaves
+([insiders.md](sec-edgar/insiders.md#item-502-read-a-second-time-by-a-model-departure_readerpy)).
+There the grade stays `narrative`, and the profile puts the name beside the seat's `until`.
 
 - The grade stays `table`. The model points at cells of the filing and code takes the figures
   out of them, so the value is as surely the filing's; only who found it is another.

@@ -610,6 +610,24 @@ a file to point at.
       so they say nothing about what a check catches. Moved to the row below, to the next
       column or to the next name, one holder at a time, 2,336 spoiled answers showed that 42
       get through, and where: mostly in tables that name one holder twice.
+- [ ] **Know when to stop writing rules.** Three signs together say that a text is a model's:
+      each document words the thing its own way, the last rules each read one document more, and
+      code can still check an answer against the text. The announcements who leaves which post
+      (8-K Item 5.02) had all three after some fifty rules, with a dozen real departures unread.
+      A list of subsidiaries has none of them, and a rule reads it for nothing.
+- [ ] **"Not mentioned" is no answer, so ask for the opposite by name.** A reader that may also
+      take something away has to say so about the one it concerns. The model lists who leaves
+      and, separately, who has a post and stays. Only a name on the second list ends what our own
+      reader had found about them; a name on neither, or one whose entry failed a check, leaves
+      it. So a careless answer costs nothing, and "Jane Roe, whom the text calls retired from a
+      bank, stays" can be said.
+- [ ] **Compare a quotation without its spaces.** Filings lose them, double them and set them
+      inside words ("On Ju ly 31 , 2023"), and a model copies what it reads. Marks, dashes,
+      accents and capitals are the filing's typesetting as well. What is left is still the text's
+      own order of letters, which nobody hits by accident.
+- [ ] **Ask about what a rebuild will read, not about what the graph shows today.** A seat that
+      has ended here is open again in a rebuild until its announcement is read, so the companies
+      whose seats have all ended are asked about too.
 - [ ] **What was paid for must be findable after a crash.** A batch of questions is answered
       within hours, and the run that sent it may be gone by then. Its record goes to the bucket
       as soon as it is sent and leaves it only when the answers are kept; the next run fetches

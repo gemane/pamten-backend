@@ -36,6 +36,7 @@ change of behaviour. All of it is in `backend/app/scraper/`:
 | `sec_holdings.py` | A filer's own 13D/G statements (`fetch_filer_holdings`) |
 | `sec_insiders.py` | Form 3/4/5 insiders, the 8-Ks with departures, an insider's holding |
 | `who_leaves.py` | Whom an 8-K's Item 5.02 says is leaving, when, and which seats |
+| `departure_reader.py` | The same item as a language model read it, checked against the text, and the two readings made one |
 | `sec_shares.py` | Shares outstanding, the denominator of a stake |
 | `sec_13f.py` | Quarterly 13F holders, a manager's affiliated filers |
 

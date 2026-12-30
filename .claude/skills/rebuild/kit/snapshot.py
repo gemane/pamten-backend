@@ -33,8 +33,10 @@ def take(q, cy) -> dict:
     snap["owns_until_reason"] = by("SELECT until_reason AS r, count(*) AS n FROM OWNS GROUP BY until_reason", "r")
     snap["owns_read_from"] = by("SELECT read_from AS r, count(*) AS n FROM OWNS GROUP BY read_from", "r")
     # … and what a language model found in an ownership table (`second_reader`): the holdings, and the claims,
-    # which alone say it of the votes of a holder with a 13D/G of its own
+    # which alone say it of the votes of a holder with a 13D/G of its own; and the seats whose end one read in
+    # an 8-K (`departure_reader`)
     snap["read_by_model"] = {what: q(f"SELECT count(*) AS n FROM {what} WHERE read_by_model IS NOT NULL")[0]["n"] for what in ("OWNS", "Claim")}
+    snap["read_by_model"]["seats ended"] = q("SELECT count(*) AS n FROM Claim WHERE until_read_by_model IS NOT NULL")[0]["n"]
     snap["owns_shortcut"] = by("SELECT shortcut AS r, count(*) AS n FROM OWNS GROUP BY shortcut", "r")
     snap["owns_stale"] = by("SELECT stale AS r, count(*) AS n FROM OWNS GROUP BY stale", "r")
     # holdings stored as a share of the whole company (findings item 176)

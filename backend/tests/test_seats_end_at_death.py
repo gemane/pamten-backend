@@ -135,12 +135,15 @@ class TestTheDepartureIsCitedBesideTheAppointment:
         bag = claims.claim_props(kind="role", from_id="p", to_id="e", source_id="s", role="CEO",
                                  until="2026-01-01", until_source_url="u8k", until_read_from="narrative")
         assert (bag["until_source_url"], bag["until_read_from"]) == ("u8k", "narrative")
+        assert bag["until_read_by_model"] is None
+        assert claims.claim_props(kind="role", from_id="p", to_id="e", source_id="s", role="CEO", until="2026-01-01",
+                                  until_read_by_model="claude-opus-5-6")["until_read_by_model"] == "claude-opus-5-6"
 
     def test_a_re_read_without_an_end_keeps_it_for_roles_only(self):
         rule = claims._LISTING_DATE_KEPT["until"]
         assert ":until IS NULL AND :kind = 'role' AND until IS NOT NULL" in rule
         assert "(:since IS NULL OR :since = since)" in rule            # a new spell replaces it
-        for name in ("until_source_url", "until_read_from"):
+        for name in ("until_source_url", "until_read_from", "until_read_by_model"):
             assert claims._END_KEPT in claims._LISTING_DATE_KEPT[name]
 
     def test_the_end_rules_are_assigned_before_the_start(self):
@@ -164,14 +167,16 @@ class TestTheDepartureIsCitedBesideTheAppointment:
             claims.close_role_claim(from_id="p", to_id="e", source_id="sec-edgar", role="Director",
                                     until="2026-01-01", until_source_url="u8k", until_read_from="narrative")
         (sql, params), = calls
-        assert sql.startswith("UPDATE Claim SET until = :until, until_source_url = :u, until_read_from = :r")
+        assert sql.startswith("UPDATE Claim SET until = :until, until_source_url = :u, until_read_from = :r, until_read_by_model = :m")
+        assert params["m"] is None                                      # our own reading, whoever read an earlier end
         assert params["key"] == claims.claim_key("role", "p", "e", "sec-edgar", role_key="director")
         assert not rc.called
         with patch("app.db.arcadedb.run_sql", lambda sql, params=None: [{"count": 0}]), \
              patch.object(claims, "record_claim") as rc:
             claims.close_role_claim(from_id="p", to_id="e", source_id="sec-edgar", role="Director",
                                     until="2026-01-01", until_source_url="u8k", until_read_from="narrative",
-                                    filing_type="8-K")
+                                    until_read_by_model="claude-opus-5-6", filing_type="8-K")
         kw = rc.call_args.kwargs
         assert kw["until"] == "2026-01-01" and kw["source_url"] == "u8k" and kw["filing_type"] == "8-K"
         assert kw["until_source_url"] == "u8k" and kw["read_from"] == "narrative"
+        assert kw["until_read_by_model"] == kw["read_by_model"] == "claude-opus-5-6"     # all this source says is that end

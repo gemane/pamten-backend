@@ -38,25 +38,31 @@ def _succession_rows(rows: list, hidden: set) -> list[dict]:
     return out
 
 
-def _corroborations_for(entity_id: str) -> dict[tuple, list[str]]:
+def _claims_about(node_id: str) -> list[dict]:
+    """What the sources assert about the relationships of a company or a person.
+
+    One query for the whole profile rather than one per row: a profile shows up
+    to ~200 relationships and this is on the panel-open path."""
+    return run_sql(
+        "SELECT from_id, to_id, kind, source_id, role, until, until_read_by_model FROM Claim "
+        "WHERE from_id = :id OR to_id = :id", {"id": node_id})
+
+
+def _corroborations_for(entity_id: str, rows: list[dict] | None = None) -> dict[tuple, list[str]]:
     """Which sources assert each relationship touching this entity.
 
     Read from `Claim`, which has recorded every source's assertion since claims
     shipped — the writers emit one per edge write — but which nothing ever read
     back. Keyed (from, to, kind), the claim's own identity minus the source, so
-    the caller can look up any row it is rendering.
-
-    One query for the whole profile rather than one per row: a profile shows up
-    to ~200 relationships and this is on the panel-open path.
+    the caller can look up any row it is rendering. ``rows``: `_claims_about`,
+    where the caller has them.
 
     Returns source NAMES, resolved here, because the id is meaningless to the
     client and the edge's own source may not be in the node's source list at all
     (an edge is attributed to whoever created it — the #261 lesson).
     """
 
-    rows = run_sql(
-        "SELECT from_id, to_id, kind, source_id, role FROM Claim "
-        "WHERE from_id = :id OR to_id = :id", {"id": entity_id})
+    rows = _claims_about(entity_id) if rows is None else rows
     if not rows:
         return {}
     names = {r["id"]: r["name"] for r in run_sql("SELECT id, name FROM Source")}
@@ -94,6 +100,19 @@ def _attach_corroboration(rel: dict, claims: dict[tuple, list[str]],
     rel["corroborations"] = len(sources)
     rel["asserted_by"] = sources
     return rel
+
+
+def _ends_a_model_read(rows: list[dict]) -> dict[tuple, str]:
+    """(person, company, seat, day) → the language model that read this end of the
+    seat out of a filing. The seat itself cites who drew it, its end stands in the
+    claim (`claims.close_role_claim`)."""
+    return {(r["from_id"], r["to_id"], canonical_role(r.get("role") or ""), r.get("until")): r["until_read_by_model"]
+            for r in rows if r.get("until_read_by_model")}
+
+
+def _say_who_read_the_end(role: dict, ends: dict[tuple, str], person_id: str, entity_id: str) -> None:
+    """Stamp that model onto a seat, in place — while the seat ends on that very day."""
+    role["until_read_by_model"] = ends.get((person_id, entity_id, canonical_role(role.get("role") or ""), role.get("until")))
 
 
 # Per-section caps for the profile. Each section is its own query, so these bound
@@ -316,7 +335,8 @@ def of_company(entity_id: str, limit: int = PROFILE_SECTION_LIMIT, as_of: str | 
             if cur is None or (rel.get("stake_percent") or -1) > (cur["relationship"].get("stake_percent") or -1):
                 owners_by[oid] = {"owner": owner, "relationship": rel}
         owners = list(owners_by.values())
-        claims = _corroborations_for(entity_id)
+        asserted = _claims_about(entity_id)
+        claims, ends = _corroborations_for(entity_id, asserted), _ends_a_model_read(asserted)
         for o in owners:
             _attach_corroboration(o["relationship"], claims,
                                   o["owner"].get("id"), entity_id, "owns")
@@ -367,6 +387,7 @@ def of_company(entity_id: str, limit: int = PROFILE_SECTION_LIMIT, as_of: str | 
         for ex in executives:
             _attach_corroboration(ex["role"], claims,
                                   ex["person"].get("id"), entity_id, "role")
+            _say_who_read_the_end(ex["role"], ends, ex["person"].get("id"), entity_id)
 
         # Circular ownership: an entity that is BOTH an owner and a subsidiary of
         # this one (A↔B reciprocal holding). Surface it as a data-quality signal.
@@ -559,11 +580,13 @@ def of_person(person_id: str) -> dict:
         for h in holdings_out:
             h["relationship"] = apply_pin(pins, person_id, h["entity"].get("id"), h["relationship"])
 
-        claims = _corroborations_for(person_id)
+        asserted = _claims_about(person_id)
+        claims, ends = _corroborations_for(person_id, asserted), _ends_a_model_read(asserted)
         positions_out = _dedupe_positions(positions)
         for pos in positions_out:
             _attach_corroboration(pos["role"], claims,
                                   person_id, pos["entity"].get("id"), "role")
+            _say_who_read_the_end(pos["role"], ends, person_id, pos["entity"].get("id"))
         for h in holdings_out:
             _attach_corroboration(h["relationship"], claims,
                                   person_id, h["entity"].get("id"), "owns")

@@ -364,13 +364,14 @@ class TestTheWorkbook:
     def test_a_record_a_model_read_says_which(self, readers, monkeypatch):
         import app.routers.sources as sources
         from app import claims
-        by_model = {"read_from": "table", "read_by_model": "claude-opus-5-6"}
+        by_model = {"read_from": "table", "read_by_model": "claude-opus-5-6", "until_read_by_model": "claude-fable-5-2"}
         monkeypatch.setattr(sources, "get_sources_for_entity", lambda eid: [SOURCES[0], {**SOURCES[0], **by_model}])
         monkeypatch.setattr(claims, "claims_for", lambda from_id=None, to_id=None, kind=None:
                             [{**CLAIMS_TO[0], **by_model}] if to_id else CLAIMS_FROM)
         s = sheets_of(build_workbook("ms", ExportOptions())[1])
         assert column(s["Sources"], "Read by the model") == [(None, ""), ("string", "claude-opus-5-6")]
         assert column(s["Claims"], "Read by the model") == [("string", "claude-opus-5-6"), (None, "")]
+        assert column(s["Claims"], "End read by the model") == [("string", "claude-fable-5-2"), (None, "")]
 
     def test_the_stake_history_sheet_lists_every_kept_statement_oldest_first(self, readers):
         _, data = build_workbook("ms", ExportOptions())

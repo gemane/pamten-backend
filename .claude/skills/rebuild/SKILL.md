@@ -191,6 +191,9 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   the claim says `read_by_model`; the snapshot counts both (`read_by_model`). No model is asked in a rebuild. A table
   newer than the last `manage.py second-reader` is read by our own reader alone, so the count falls with every new
   proxy until the command is run again (manual, spends tokens): say so in the verify, it is no finding.
+  The same for **the announcements who leaves** (`departure_reader.py`, answers in `footnotes/departures/`): a seat
+  whose end the model read otherwise than our own reader says `until_read_by_model` on its claim, counted as "seats
+  ended". An 8-K newer than the last `manage.py departure-reader` is read by our own reader alone.
 - **The members a group had** (findings item 339, since the rebuild after 2026-12-22): a party a newer 13D of its
   group no longer names keeps its line, ended on that statement's day, and an older statement of a group writes its
   parties as members of its day (the log line "is an older statement of its group, which carries the one of … — its

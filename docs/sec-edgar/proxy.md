@@ -1417,6 +1417,8 @@ Only `manage.py second-reader` asks (`second_reader_ask.py`), never a scrape and
 rebuild. It goes over the companies the table pass reads and asks about each newest table
 this model has not answered yet. How the answers are kept and the batches sent stands in two
 modules that know nothing of tables: `model_answers.py` (`Shelf`) and `model_run.py` (`Run`).
+The reader of the announcements who leaves uses them too
+([insiders.md](insiders.md#item-502-read-a-second-time-by-a-model-departure_readerpy)).
 
 - **The answers wait in the shared bucket**, `footnotes/tables/{cik}/{accession}.json`: the
   cells as sent and every answer with its model, its prompt version and its tokens. They reach

@@ -702,7 +702,8 @@ def _seat_holders_pass(target_id: str, cik: str | None, company_name: str, share
                                      source_date=dep.get("source_date"),
                                      filing_type="8-K", newer=dep.get("newer") or (),
                                      later=dep.get("later") or (),
-                                     read_from=edge_schema.READ_NARRATIVE)  # Item 5.02's sentences
+                                     read_from=edge_schema.READ_NARRATIVE,  # Item 5.02's sentences
+                                     read_by_model=dep.get("read_by_model"))
             if closed:
                 scraped.append({"type": "person", "name": dep["name"],
                                 "role": f"departed {dep.get('role') or ''}".strip()})

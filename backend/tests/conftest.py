@@ -103,6 +103,18 @@ def scraper_env(monkeypatch):
     monkeypatch.setattr(settings, "SEC_NAME_LIST_DIR", "")     # the developer's .env may keep a name list
 
 
+@pytest.fixture
+def bucket(monkeypatch) -> dict[str, bytes]:
+    """The object store in memory, {key: what lies there}, for a test that wants one."""
+    from app import objectstore
+    held: dict[str, bytes] = {}
+    monkeypatch.setattr(objectstore, "enabled", lambda: True)
+    monkeypatch.setattr(objectstore, "get", held.get)
+    monkeypatch.setattr(objectstore, "put", lambda key, data, content_type=None: held.__setitem__(key, data) or True)
+    monkeypatch.setattr(objectstore, "keys", lambda prefix: [key for key in held if key.startswith(prefix)])
+    return held
+
+
 # ── No test reaches the internet ──────────────────────────────────────────────
 #
 # The same reasoning as the forced console email backend above: a test that can

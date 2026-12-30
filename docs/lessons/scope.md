@@ -51,6 +51,14 @@ a file to point at.
       line (`_moved_to` in `app/routers/flags.py`). A retention written in a design note
       deletes nothing. Name the code that does, and the test that closes a report each way.
 
+- [ ] **Before a text goes to somebody else, look at what it says of people beyond what you
+      ask.** A company's announcement that a director leaves sometimes gives the reason. Of 713
+      read on 2026-12-30 one names the person's health, which the GDPR protects apart (Art. 9),
+      six name a death on the board. The question to the model is who leaves which post on which
+      day, so the one is not sent (`departure_reader.tells_of_health`). Search the real texts for
+      such words, count, and read where else they stand: "health" is in 80 of them, as a rule in
+      an insurance benefit or a company's name.
+
 ## Public reads and deletion
 
 - [ ] **A new public read goes through the suppression guard and into the walk.** The

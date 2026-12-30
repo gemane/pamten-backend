@@ -89,12 +89,12 @@ class TestSnapshot:
         the verify is waiting for."""
         def sql(q):
             if "read_by_model" in q:
-                return [{"n": 14 if "FROM OWNS" in q else 31}]
+                return [{"n": 14 if "FROM OWNS" in q else 9 if "until_read_by_model" in q else 31}]
             return _fake_sql(q)
         snap = snapshot.take(sql, _fake_cypher)
-        assert snap["read_by_model"] == {"OWNS": 14, "Claim": 31}
+        assert snap["read_by_model"] == {"OWNS": 14, "Claim": 31, "seats ended": 9}
         diff._print_counts({"owns_active": 7, "gone": 1}, {"owns_active": 7, "gone": 0, "read_by_model": snap["read_by_model"], "runs": []})
-        assert capsys.readouterr().out.splitlines() == ["gone: 1 -> 0", "read_by_model: {'Claim': (None, 31), 'OWNS': (None, 14)}"]
+        assert capsys.readouterr().out.splitlines() == ["gone: 1 -> 0", "read_by_model: {'Claim': (None, 31), 'OWNS': (None, 14), 'seats ended': (None, 9)}"]
 
     def test_the_cypher_asks_for_the_filing_type(self):
         asked = []

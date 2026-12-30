@@ -1225,6 +1225,29 @@ class TestDeparturesFromEightK:
             ("8-K", "2026-02-10", "2026-02-11", "Ms. Roe resigned as President of the Company on February 10, 2026."))
         assert [(d["role"], d["until"]) for d in read("Jane Roe")] == [("President", "2026-02-10"), (EVERY_OFFICE, "2026-09-15")]
 
+    def test_the_limit_counts_the_documents_that_were_read(self):
+        """One without the item is among them, one the network lost is not."""
+        from unittest.mock import patch
+
+        import httpx
+        from app.scraper import sec_client, sec_insiders
+        docs = {"lost.htm": None, "empty.htm": "<p>Item 9.01 Exhibits</p>",
+                **{f"{who}.htm": f"<p>Item 5.02 Ms. {who} resigned from the Board.</p><p>SIGNATURE</p>" for who in ("Roe", "Poe", "Doe")}}
+        n, opened = len(docs), []
+        recent = {"form": ["8-K"] * n, "items": ["5.02"] * n, "primaryDocument": list(docs), "filingDate": ["2026-06-01"] * n,
+                  "accessionNumber": [f"0000000001-26-{n - i:06d}" for i in range(n)]}
+
+        def fake_get_text(url, params=None):
+            opened.append(url.split("/")[-1])
+            if docs[opened[-1]] is None:
+                raise httpx.ReadTimeout("lost")
+            return docs[opened[-1]]
+        with patch.object(sec_client, "_get", return_value={"filings": {"recent": recent}}), \
+             patch.object(sec_client, "_get_text", side_effect=fake_get_text):
+            found = sec_insiders.fetch_departures("1", ["Jane Roe", "Janet Poe", "Joan Doe"], limit=3)
+        assert opened == ["lost.htm", "empty.htm", "Roe.htm", "Poe.htm"]
+        assert [d["name"] for d in found] == ["Jane Roe", "Janet Poe"]
+
     def test_nobody_to_look_for_costs_no_request(self):
         from unittest.mock import patch
         from app.scraper import sec_client, sec_insiders
