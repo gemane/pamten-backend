@@ -9,6 +9,7 @@ from app.claims import record_claim
 from app.routers.persons import merge_log, undo_merge
 from app.person_dedup import deduplicate_high_confidence
 from app.person_merge import merge_person_records
+from app.roles import end_seats_at_death
 
 pytestmark = pytest.mark.integration
 
@@ -191,8 +192,14 @@ def test_what_was_written_since_the_merge_is_kept(it_db):
     assert not any(e[2] == "co-b" for e in kept["edges"])
 
 
-def test_a_later_merge_is_undone_first(it_db):
+@pytest.mark.parametrize("dead", [None, "p-keep", "choff:dup"])
+def test_a_later_merge_is_undone_first(it_db, dead):
+    """The undo writes the person again, with new record ids: a link is known by what
+    it says from then on, and that its holder died is not among it (findings item 449)."""
     _two_people(it_db)
+    if dead:
+        it_db.run_sql(f"UPDATE Person SET death_date = '2024-11-19' WHERE id = '{dead}'")
+        end_seats_at_death(dead)
     keep, dup = _state("p-keep"), _state("choff:dup")
     it_db.run_command("CREATE (:Person {id: 'p-third', full_name: 'Jane M. Smith'})")
     merge_person_records("p-keep", "choff:dup")
@@ -453,3 +460,41 @@ def test_a_split_gives_each_person_its_own_match_keys_back(it_db):
     undo_merge(_snapshot_id(), _=_USER)
     assert _state("p-keep") == keep and _state("choff:dup") == dup
     assert keep["node"]["match_keys"] == ["v:2026-01-05"] and dup["node"]["match_keys"] == ["v:2026-07-19"]
+
+
+# ── the seats of a dead person (findings item 449) ───────────────────────────
+
+
+@pytest.mark.parametrize("dead", ["p-keep", "choff:dup"])
+@pytest.mark.parametrize("announced", [None, "2099-01-31"])
+def test_an_undo_opens_the_seats_of_the_one_who_lives(it_db, dead, announced):
+    """The merge ended them on the other entry's date of death. Both are what they
+    were, an end that was announced for later included; and one seat stays one."""
+    _two_people(it_db)
+    it_db.run_sql(f"UPDATE Person SET death_date = '2024-11-19' WHERE id = '{dead}'")
+    end_seats_at_death(dead)
+    lives = "choff:dup" if dead == "p-keep" else "p-keep"
+    if announced:
+        it_db.run_sql(f"UPDATE HAS_ROLE SET until = '{announced}', until_source_url = 'an 8-K' WHERE @out.id = '{lives}'")
+    keep, dup = _state("p-keep"), _state("choff:dup")
+
+    kept = merge_person_records("p-keep", "choff:dup")
+    seats = it_db.run_sql(f"SELECT role, until, until_reason FROM HAS_ROLE WHERE @out.id = '{kept}'")
+    assert len(seats) == 3 and {(s["until"], s["until_reason"]) for s in seats} == {("2024-11-19", "death")}
+
+    report = undo_merge(_snapshot_id(), _=_USER)
+    assert report["written_since"] == [] and report["not_restored"] == []
+    assert _state("p-keep") == keep and _state("choff:dup") == dup
+
+
+def test_a_seat_written_since_the_merge_stays_with_the_survivor_and_opens_too(it_db):
+    _two_people(it_db)
+    it_db.run_sql("UPDATE Person SET death_date = '2024-11-19' WHERE id = 'choff:dup'")
+    merge_person_records("p-keep", "choff:dup")
+    it_db.run_command("CREATE (:Entity {id: 'co-new', name: 'co-new', type: 'company'})")
+    _seat(it_db, "p-keep", "co-new", since="2021-01-01")
+    end_seats_at_death("p-keep")
+    undo_merge(_snapshot_id(), _=_USER)
+    open_seats = it_db.run_sql("SELECT @in.id AS at, until, until_reason FROM HAS_ROLE WHERE @out.id = 'p-keep' AND until IS NULL")
+    assert sorted((s["at"], s["until_reason"]) for s in open_seats) == [("co-a", None), ("co-both", None), ("co-new", None)]
+    assert {s["until"] for s in it_db.run_sql("SELECT until FROM HAS_ROLE WHERE @out.id = 'choff:dup'")} == {"2024-11-19"}

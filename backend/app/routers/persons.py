@@ -7,6 +7,7 @@ from app import suppressions
 from app.merged_ids import resolve_current_id
 from app.person_dedup import ScanTooLarge, deduplicate_high_confidence, scan_duplicate_groups
 from app.person_merge import merge_person_records
+from app.roles import end_seats_at_death
 from app.searchable import searchable
 from datetime import datetime, timezone
 from itertools import combinations
@@ -282,6 +283,8 @@ def update_person(person_id: str, person: PersonCreate, merge_confirmed: bool = 
             raise HTTPException(status_code=404, detail="Person not found")
         if asked:
             merge_undo.confirm(person_id, "edit", touched)
+        if person.death_date or "death_date" in touched:
+            end_seats_at_death(person_id)
         return dict(record["p"])
 @router.delete("/{person_id:path}")
 def delete_person(person_id: str, _: dict = Depends(require_contributor)):

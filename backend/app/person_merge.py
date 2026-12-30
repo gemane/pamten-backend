@@ -15,6 +15,7 @@ from app.db.anchors import label_or_entity
 from app.db.arcadedb import run_sql
 from app.merged_ids import record_merge
 from app.person_names import _birth_parts, births_compare
+from app.roles import end_seats_at_death
 from app.scraper.edge_schema import OWNS_PROPS, RELATED_TO_PROPS, ROLE_PROPS
 from app.scraper.sources import KNOWN_SOURCES
 from app.searchable import searchable
@@ -235,4 +236,7 @@ def merge_person_records(keep: str, dup: str, reason: str | None = None, evidenc
         survivor = key_on_learning(session, "Person", keep)
         if before_keep and before_dup:
             merge_undo.record(snapshot_id, before_keep, before_dup, survivor, reason or "manual")
+        # one entry may have brought the date of death and the other an open seat
+        # (findings item 449). After the picture: this end is worked out, not merged
+        end_seats_at_death(survivor)
         return survivor

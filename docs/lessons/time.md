@@ -408,3 +408,12 @@ a file to point at.
       class title looked right on the 28 companies with a former member and dropped five
       true statements among all 198; comparing the letters dropped the three false ones only
       (findings item 357).
+
+- [ ] **A rule that needs two facts runs wherever either can arrive.** A seat ends with the
+      death of who holds it: that takes the seat and the date. The writers applied it, but a
+      merge brings one from each entry, and a contributor types the date in; there the seat
+      stayed open. List every place that can bring one of the two: the writers, an edit, a
+      merge. Then list what takes one away. What a rule worked out is no statement of a
+      source, so an undo of the merge leaves it out of what it compares and applies the rule
+      to each entry again, and a date corrected by hand moves the end with it (findings item
+      449).

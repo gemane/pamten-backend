@@ -1105,8 +1105,10 @@ announced for later among them (`until_reason = death`), except:
 - a seat the source dates after the death (its error, left open and reported).
 
 The person writer applies it when a death date arrives, the seat writers when they open
-a seat for someone already dead. The source's claim is left as stated: it named no end,
-and the claim is what the source said.
+a seat for someone already dead, and a merge of two entries when one brought the date and the
+other the seat (findings item 449; an undo opens the seat again, with the person it belongs to).
+An end the rule gave rests on that date: corrected or cleared on the edit form, the seats follow it.
+The source's claim is left as stated: it named no end, and the claim is what the source said.
 
 Why: two dev directors sat on open boards years after their deaths before the rule
 (2026-10-25).

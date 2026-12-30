@@ -628,6 +628,8 @@ class TestTheLedger:
                 return [{"dissolved_on": "2019-10-04", "wikidata_id": "Q1"}]
             if sql.startswith("SELECT death_date"):
                 return [{"death_date": "2020-01-01", "wikidata_id": "Q2"}]
+            if "WHERE until_reason = :why" in sql:              # no end that rests on another date of death
+                return []
             if sql.startswith("SELECT @rid"):
                 edge = re.search(r"expand\(\w+E\('(\w+)'\)\)", sql).group(1)
                 return [{"rid": f"#{edge}", "role": "director", "since": None}]

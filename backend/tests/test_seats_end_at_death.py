@@ -21,8 +21,8 @@ class TestFounderIsNotASeat:
 
 
 class _Db:
-    def __init__(self, person, seats):
-        self.person, self.seats, self.updates = person, seats, []
+    def __init__(self, person, seats, given=()):
+        self.person, self.seats, self.given, self.updates = person, seats, given, []
 
     def run_sql(self, sql, params=None, timeout=None):
         if sql.startswith("UPDATE"):
@@ -30,14 +30,16 @@ class _Db:
             return [{"count": 1}]
         if f"FROM (SELECT expand(outE('HAS_ROLE')) FROM Person WHERE id = :id) WHERE {not_ended()}" in sql:
             return self.seats
+        if "FROM (SELECT expand(outE('HAS_ROLE')) FROM Person WHERE id = :id) WHERE until_reason = :why" in sql:
+            return self.given if params["why"] == "death" else []
         if "FROM Person" in sql:
             return [self.person] if self.person else []
         return []
 
 
-def _patch(monkeypatch, person, seats):
+def _patch(monkeypatch, person, seats, given=()):
     import app.db.arcadedb as arcadedb
-    db = _Db(person, seats)
+    db = _Db(person, seats, given)
     monkeypatch.setattr(arcadedb, "run_sql", db.run_sql)
     return db
 
@@ -67,6 +69,19 @@ class TestEndSeatsAtDeath:
         db2 = _patch(monkeypatch, None, self.SEATS)
         assert roles.end_seats_at_death("missing")["closed"] == 0
         assert db.updates == [] and db2.updates == []
+
+    @pytest.mark.parametrize("death", ["2022-01-02", None])
+    def test_an_end_that_rests_on_another_date_goes_first(self, monkeypatch, death):
+        """The date of death was corrected, or cleared: the person lives."""
+        db = _patch(monkeypatch, {"death_date": death, "wikidata_id": None}, self.SEATS[:1],
+                    given=[{"rid": "#74:1", "until": "2022-01-01"}, {"rid": "#74:9", "until": "2022-01-02"}])
+        roles.end_seats_at_death("p1")
+        gone = [u[0] for u in db.updates if "REMOVE" in u[0]]
+        assert gone[:3] == ["UPDATE #74:1 REMOVE until", "UPDATE #74:1 REMOVE until_reason",
+                            "UPDATE #74:1 REMOVE until_source_url"]
+        assert len(gone) == (3 if death else 6)                       # #74:9 ended on the right day
+        assert [u for u in db.updates if "SET" in u[0]] == \
+            ([("UPDATE #74:1 SET until = :d, until_reason = :why", {"d": death, "why": "death"})] if death else [])
 
     def test_a_database_failure_does_not_fail_the_scrape(self, monkeypatch):
         import app.db.arcadedb as arcadedb
