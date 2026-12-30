@@ -703,6 +703,14 @@ a file to point at.
       the unread ones are found in a sample of statements that were NOT written (findings
       item 272).
 
+- [ ] **A form can ask for a figure twice, and a filer answers once.** CIBC's 13G/A on Infinity Natural
+      Resources leaves the cover's boxes empty and gives shares and percent in Item 4. The reader
+      looked at the cover, found nothing and skipped the statement (findings item 465). Before
+      "nothing stated" is believed, read the form's other place for the same figure, and tell it
+      from a 0: two of the eight such schedules say 0 there, which is an exit and had left the
+      older statement standing. Where several persons file together, that other place holds the
+      family's total, which is nobody's own.
+
 - [ ] **A stored number far outside what the field can hold is a reader's mistake — query
       for the absurd.** 13 holdings carried between 1 and 19 shares beside stakes of 1–100 %:
       the row's own number ("SOLE DISPOSITIVE POWER 7 REPORTING 1,010,800"), an item

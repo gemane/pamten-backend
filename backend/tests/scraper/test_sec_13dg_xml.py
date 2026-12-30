@@ -86,6 +86,69 @@ class TestStructuredFilings:
         assert _parse_13dg_xml("not xml at all <<<") is None
 
 
+class TestAnEmptyCoverIsReadFromItem4:
+    """CIBC's 13G/A on Infinity Natural Resources names the holder on its cover
+    and nothing else; the figures stand in Item 4 (findings item 465)."""
+
+    COVER = "<reportingPersonName>CIBC Private Wealth Group LLC</reportingPersonName>"
+    ROWS = ("percent", "aggregate", "sole_voting", "shared_voting", "sole_dispositive", "shared_dispositive")
+
+    def test_the_only_persons_figures(self):
+        from app.scraper.sec_13dg_xml import _parse_13dg_xml, _shares_held, _stake_from_person
+        d = _parse_13dg_xml(_fixture("13ga_cibc_infinity_2026.xml"))
+        [p] = d["persons"]
+        assert (p["percent"], p["aggregate"], p["sole_dispositive"], p["shared_dispositive"]) == (4.58, 715562, 715562, 0)
+        assert (p["sole_voting"], p["shared_voting"]) == (715, 0)       # the filer typed "715.562"; the stake does not hang on it
+        assert _stake_from_person(d, p) == (4.58, None)
+        assert _shares_held({"sole_dispositive": 715562, "shared_dispositive": 0}, p["aggregate"], in_group=False) == 715562
+
+    @pytest.mark.parametrize("old, new, percent, aggregate, disposes", [
+        # what the cover states is the statement's, a zero too …
+        (COVER, COVER + "<classPercent>0.0</classPercent>", 0.0, None, None),
+        # … and Item 4 fills the rest: Wasatch on Valvoline gave its power rows there
+        (COVER, COVER + "<soleDispositivePower>9.00</soleDispositivePower>", 4.58, 715562, 9),
+        # words are no figure: "1,0505,123. This includes (a) …", Akin on U.S. Gold
+        ("715,562</amount", "715,562. This includes (a) 910,123 shares</amount", 4.58, None, 715562),
+        ("4.58%", "See Item 11 of the cover page", None, 715562, 715562),
+        ("715,562</amount", "-38716</amount", 4.58, None, 715562),
+    ])
+    def test_what_is_taken_and_what_is_not(self, old, new, percent, aggregate, disposes):
+        from app.scraper.sec_13dg_xml import _parse_13dg_xml
+        raw = _fixture("13ga_cibc_infinity_2026.xml")
+        assert raw.count(old) == 1
+        [p] = _parse_13dg_xml(raw.replace(old, new))["persons"]
+        assert (p["percent"], p["aggregate"], p["sole_dispositive"]) == (percent, aggregate, disposes)
+
+    def test_the_figures_of_several_are_nobodys_own(self):
+        from app.scraper.sec_13dg_xml import _parse_13dg_xml
+        block = f"<coverPageHeaderReportingPersonDetails>{self.COVER}</coverPageHeaderReportingPersonDetails>"
+        raw = _fixture("13ga_cibc_infinity_2026.xml")
+        for second in (block, block.replace(self.COVER, "")):           # … also where the second has no name
+            persons = _parse_13dg_xml(raw.replace(block, block + second))["persons"]
+            assert [p[k] for p in persons for k in self.ROWS] == [None] * 6 * len(persons)
+
+    def test_a_zero_in_item_4_is_an_exit(self):
+        """Reinhart Partners' last report on Marcus & Millichap: an empty cover, 0 shares and 0 % below. Read as
+        "nothing read", the older statement stayed the holder's newest and the holding open."""
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client, sec_filer
+        entry = """<entry><category term="{form}"/><content type="text/xml"><filing-href>https://x.test/i.htm</filing-href>
+            <filing-date>{day}</filing-date><accession-number>{acc}</accession-number></content></entry>"""
+        feed = ('<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">'
+                + entry.format(form="SCHEDULE 13G/A", day="2026-02-02", acc="0001298088-26-000001")
+                + entry.format(form="SCHEDULE 13G", day="2025-12-01", acc="0001298088-25-000023") + "</feed>")
+        raw = _fixture("13ga_cibc_infinity_2026.xml")
+        left = raw.replace("715,562<", "0<").replace("715.562<", "0<").replace("4.58%", "0").replace("11/05/2025", "12/31/2025")
+        first = raw.replace(self.COVER, self.COVER + "<reportingPersonBeneficiallyOwnedAggregateNumberOfShares>965562.00"
+                                        "</reportingPersonBeneficiallyOwnedAggregateNumberOfShares><classPercent>6.3</classPercent>")
+        url = "https://www.sec.gov/Archives/edgar/data/2029118/{}/primary_doc.xml"
+        with patch.object(sec_client, "_get_text", side_effect=_serve(feed, {
+                url.format("000129808826000001"): left, url.format("000129808825000023"): first})), \
+             patch.object(sec_filer, "fetch_former_names", return_value=[]):
+            res = sec_13dg.fetch_ownership_filings("INFINITY NATURAL RESOURCES, INC.", "0002029118")
+        assert [(r["stake_percent"], r["shares"], r["until"]) for r in res] == [(6.3, 965562, "2025-12-31")]
+
+
 class TestEraDetection:
     def test_modern_form_names_have_xml(self):
         from app.scraper.sec_13dg_xml import _is_structured
