@@ -1870,17 +1870,29 @@ class TestTheExplanationAsReadAndChecked:
     BOILERPLATE = "presuming that all warrants, if any, held by the reporting person were exercised, of which it holds none"
 
     def test_words_that_were_not_about_the_count_lift_the_guard(self, monkeypatch):
+        total = "based on 46,982,093 shares outstanding"
         no = self._answer(counts_unissued="no", held=None, unissued=None, quote_held=None, quote_unissued=None,
-                          quote_reason=self.BOILERPLATE)
-        st, _ = self._read(monkeypatch, no, text=self.BOILERPLATE)
+                          quote_reason=self.BOILERPLATE, stated_total=46_982_093, quote_total=total)
+        st, _ = self._read(monkeypatch, no, text=f"{self.BOILERPLATE}; {total}")
         assert (st.unissued, st.unissued_count) == (False, None)
+
+    def test_without_a_total_that_proves_it_they_do_not(self, monkeypatch):
+        """Findings item 260: Millennium's clause stands on every statement of its own."""
+        no = self._answer(counts_unissued="no", held=None, unissued=None, quote_held=None, quote_unissued=None,
+                          quote_reason=self.BOILERPLATE, stated_total=None, quote_total=None)
+        st, _ = self._read(monkeypatch, no, text=self.BOILERPLATE)
+        assert (st.unissued, st.unissued_count, st.held_count) == (True, None, None)
 
     def test_a_percent_that_is_on_the_filers_own_basis_stays_held_back_whatever_is_said(self, monkeypatch):
         # item 169's arithmetic guard is not the words' to lift
+        total = "which makes 46,982,093 shares"
         text = ("dividing 18,745,855 by 45,088,610 shares outstanding as increased by the shares issuable upon conversion "
-                "of the Notes held, if any")
-        no = self._answer(counts_unissued="no", held=None, unissued=None, quote_held=None, quote_unissued=None, quote_reason=text)
-        st, _ = self._read(monkeypatch, no, text=text)
+                f"of the Notes held, if any, {total}")
+        no = self._answer(counts_unissued="no", held=None, unissued=None, quote_held=None, quote_unissued=None, quote_reason=text,
+                          stated_total=46_982_093, quote_total=total)
+        st, store = self._read(monkeypatch, no, text=text)
+        from app.scraper import statement_explanations as se
+        assert se.check(no, json.loads(next(iter(store.values()))))["kind"] == "plain"      # the check lets it stand
         assert st.own_conversion is True and st.unissued is True
 
     def test_a_plain_statement_keeps_no_case(self, monkeypatch):

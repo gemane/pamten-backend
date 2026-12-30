@@ -18,7 +18,8 @@ issued. The explanation says both, in prose.
 - `check` — nothing the model says is used unchecked: every number it names
   must stand in a sentence it quotes verbatim from the explanation, held +
   unissued must BE the cover's count, and a total it names must give the
-  filed percent.
+  filed percent. Without such a total "no unissued share" is no answer
+  (findings item 260).
 - `verdict_for` — what the reader may do (`sec_13dg._read_structured`):
   ``plain`` (the count holds no unissued share: restated like any other),
   ``split`` (held + unissued, no cap: recalculated on its own basis, the
@@ -237,8 +238,9 @@ def _gives(count: int, total: int, percent: float) -> bool:
 
 def check(answer: dict, record: dict) -> dict | None:
     """What a model's answer lets the reader do, or None (as filed):
-    {"kind": PLAIN} | {"kind": SPLIT | CAPPED, "held", "unissued"}, with
-    "stated_total" where the text states one that gives the filed percent."""
+    {"kind": PLAIN, "stated_total"} | {"kind": SPLIT | CAPPED, "held", "unissued"},
+    the split with "stated_total" where the text states one that gives the
+    filed percent."""
     text, count, percent = _squash(record.get("text")), record["aggregate"], record["percent"]
     if answer.get("other_class") or answer.get("counts_unissued") not in ("yes", "no"):
         return None
@@ -248,9 +250,14 @@ def check(answer: dict, record: dict) -> dict | None:
             return None
         if not _says(answer.get("quote_reason"), text):
             return None
-        if total and not (_says(answer.get("quote_total"), text, total) and _gives(count, total, percent)):
-            return None                     # it names a total the count is not the filed percent of
-        return {"kind": PLAIN, **({"stated_total": total} if total else {})}
+        # The stated total is the proof: of a count with unissued shares in it the filed percent is not
+        # the count over the class. Without one the "no" is the model's word alone, and the words it read
+        # may say nothing either way: every statement of Millennium's has the percent "give effect to
+        # shares deemed to be outstanding …, if any, presuming that all those warrants … are exercisable",
+        # whether or not there are warrants in the count (findings item 260)
+        if not total or not (_says(answer.get("quote_total"), text, total) and _gives(count, total, percent)):
+            return None
+        return {"kind": PLAIN, "stated_total": total}
     held, unissued = answer.get("held"), answer.get("unissued")
     if held is None or not unissued or held < 0 or unissued < 0 or held + unissued != count:
         return None
