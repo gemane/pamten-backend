@@ -277,6 +277,14 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   family group (Dagmar Dolby and 9 affiliates, lost in 12-17b) is back, First Trust Portfolios' 13G on Dolby is a
   statement again, not a table row of "First Trust Advisors". What the table does not name, the table pass ends
   (`not_in_issuer_table` grows with it). The log lines no longer end in ", which names them".
+- **A table that names a parent by its old filer's name** (findings item 469, since the rebuild after 2026-12-29): a
+  row "BlackRock, Inc." is the holding of the BlackRock of today where only the old one (CIK 0001364742, BlackRock
+  Finance, Inc. since 2024) has a 13D/G; the old statement ends on the day the table speaks as of
+  (`reported_by_parent`). The pass says per issuer "N of them by the name an older 13D/G was filed under — its filer
+  is their subsidiary now, and its holding is closed", and so does its summary. Expected, by a run on a copy of the
+  2026-12-29 graph: BlackRock, Inc. has 93 holdings more (DEF 14A, Ingles Markets' 10-K/A), Bancorp 18.7 % (the old
+  statement said 14.6), Annaly 7.8 (11.4), eBay 9.86 (8.5); of the old filer's 102 open 13D/G holdings seven stay (News
+  Corp, Berkshire, Republic Airways, Barclays, Sony, Baidu, América Móvil: no row names the parent, or there is no table).
 - **The table's voting power** (findings item 176, since 2026-12-02): step 7's table pass keeps the voting power
   an issuer's table states for a holder with a 13D/G of its own — per issuer "N holder(s) of a 13D/G carry the
   voting power its DEF 14A … states", and in the summary "N holder(s) with a 13D/G of their own carry the voting

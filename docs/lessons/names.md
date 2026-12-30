@@ -317,6 +317,15 @@ a file to point at.
       apply the same check to every fallback match (a name prefix took Tencent Music's CIK
       onto "Tencent").
 
+- [ ] **Two papers that bear one name need not mean one company.** A statement answers a
+      later paper's row only while its filer still bears the name on that later day. The
+      old BlackRock signed its 13Gs of January 2024 "BlackRock Inc."; the proxies of 2026
+      list "BlackRock, Inc.", the parent set above it that autumn. By the name alone the
+      old statement covered the row at 94 companies, and the page showed the figure of
+      2024 on a subsidiary (findings item 469, `former_names.gave_up`). Ask it wherever a
+      name on one paper is matched to a name on another, and in the pass that looks for
+      what is missing as well as in the one that writes.
+
 - [ ] **A former name comes with its date, if the source has one.** Registers record renames
       dated (Companies House `PreviousName_n.CONDATE`, EDGAR `formerNames[].to`); keep the
       date as an `app.former_names` entry (`"NAME|YYYY-MM-DD"`, the last day the old name

@@ -241,3 +241,27 @@ def test_covers_row_is_narrower_than_the_rule_that_keeps_a_statement_open():
     assert covers_row(["Crestview Partners II GP, L.P.", "CVRV Acquisition LLC"],
                       ["Somebody Else", "Crestview Advisors, L.L.C."])   # any alias, any name of the cell
     assert not covers_row([], ["BlackRock, Inc."]) and not covers_row(["BlackRock, Inc."], [])
+
+
+# ── A row that bears the name a filer passed on to its parent (findings item 469) ──
+
+def test_a_holder_filed_on_the_day_of_its_newest_statement():
+    from app.scraper.table_pass import _passed_on
+    statements = [{"owner": "old", "source_date": "2025-02-05"}, {"owner": "old", "source_date": "2024-01-31"},
+                  {"owner": "fmr", "source_date": "2026-02-10"}, {"owner": "nobody knows", "source_date": None}]
+    with patch("app.scraper.sec_writer.names_passed_on", return_value={}) as asked:
+        _passed_on(statements, "2026-04-20")
+    asked.assert_called_once_with({"old": "2025-02-05", "fmr": "2026-02-10", "nobody knows": ""}, "2026-04-20")
+
+
+@pytest.mark.parametrize("row, found", [
+    (["BlackRock, Inc."], ("new", {"old", "older"})),
+    (["BLACKROCK INC and affiliates"], ("new", {"old", "older"})),
+    (["Warren E. Buffett", "Example Holdings Inc."], ("top", {"example"})),     # a cell with two names
+    (["BlackRock Fund Advisors"], (None, set())),                               # another company of the group
+    (["The Vanguard Group"], (None, set()))])
+def test_the_parent_a_row_names_and_who_passed_the_name_on(row, found):
+    from app.scraper.table_pass import _heir_named
+    blackrock = {"id": "new", "name": "BlackRock, Inc.", "cik": None}
+    heirs = {"old": blackrock, "example": {"id": "top", "name": "Example Holdings, Inc.", "cik": None}, "older": dict(blackrock)}
+    assert _heir_named(row, heirs) == found

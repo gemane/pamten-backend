@@ -1126,6 +1126,35 @@ def _statement_day(edge: dict) -> str:
     return str(edge.get("source_date") or "")[:10]
 
 
+def names_passed_on(filed: dict[str, str], by: str) -> dict[str, dict]:
+    """The holders that filed under a name which is their parent's by the day
+    ``by``: {holder: {"id", "name", "cik"} of that parent}. ``filed``: each
+    holder's id with the day of its statement.
+
+    A group that sets a new company above itself hands its name up: the old
+    BlackRock (CIK 0001364742) filed as "BlackRock Inc." until 2024-09-26 and is
+    BlackRock Finance, Inc. since, a subsidiary of the new BlackRock, Inc. (CIK
+    0002012383). A later paper that names "BlackRock, Inc." means the new one,
+    though the old one's statement bears the name on its cover (findings item
+    469). Only where the graph holds the open controlling edge between the two,
+    and only while the holder has not filed under its new name: then it speaks
+    for itself."""
+    from app.db.arcadedb import run_sql
+    from app.former_names import NODE_PROPERTIES, gave_up
+    out: dict[str, dict] = {}
+    if not filed:
+        return out
+    for r in sorted(run_sql(
+            "SELECT @in.id AS holder, @in.name AS name, @in.former_names AS former_names, "
+            "@in.gleif_former_names AS gleif_former_names, @out.id AS parent, @out.name AS heir, @out.sec_cik AS cik "
+            f"FROM {edges_sql('OWNS', 'in', where='id IN :ids')} WHERE until IS NULL AND ownership_type = 'controlling'",
+            {"ids": sorted(filed)}) or [], key=lambda r: str(r.get("parent"))):
+        node = {k: r.get(k) for k in ("name", *NODE_PROPERTIES)}
+        if gave_up(node, r.get("heir"), after=filed[r["holder"]], by=by):
+            out.setdefault(r["holder"], {"id": r["parent"], "name": r["heir"], "cik": r.get("cik")})
+    return out
+
+
 def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None = None) -> int:
     """Close a subsidiary's 13D/G holding once its parent reports the same
     company in a newer 13D/G of its own (findings item 34).
@@ -1149,6 +1178,13 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
     Berkshire and National Indemnity). A 13F is another rulebook and is not
     compared. S's claim stays: S did say it.
 
+    The issuer's own ownership table is P's word in one case: when the name it
+    lists P by is the one S filed under (`names_passed_on`, findings item 469).
+    BlackRock, Inc. has filed nothing about 91 companies on dev, whose tables
+    list it with 5 % and more; the statement of January 2024 that stood there
+    is the same group's older word. A table that names a parent by its own old
+    name says nothing about what its subsidiary filed (T. Rowe Price).
+
     Scope: the owners of ``owned_id``, the companies ``parent_id``'s
     subsidiaries report, or the whole graph (neither). Returns how many
     holdings it closed. Dates are compared in Python (Cypher coerces ISO
@@ -1171,20 +1207,25 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
                    RETURN x.id AS x, count(b) AS n""", sid=sid) if r["n"] > 1})
         closed = 0
         for x in targets:
-            held = {r["s"]: dict(r["r"]) for r in session.run(
+            stated = [(r["s"], dict(r["r"])) for r in session.run(
                 """MATCH (s:Entity)-[r:OWNS]->(x:Entity {id: $x})
                    WHERE r.until IS NULL AND r.source_id = $sid AND r.filing_type IS NOT NULL
-                   RETURN s.id AS s, r""", x=x, sid=sid)
-                if restatement_family(r["r"].get("filing_type"))}
-            if len(held) < 2:
+                   RETURN s.id AS s, r""", x=x, sid=sid)]
+            held = {s: r for s, r in stated if restatement_family(r.get("filing_type"))}
+            listed = {s: r for s, r in stated if is_table_filing(r.get("filing_type"))}
+            if not held or len(held) + len(listed) < 2:
                 continue
+            heirs = names_passed_on({s: _statement_day(r) for s, r in held.items()},
+                                    max(map(_statement_day, listed.values()))) if listed else {}
             for s_id, mine in held.items():
                 parents = [r["p"] for r in session.run(
                     """MATCH (p:Entity)-[c:OWNS]->(s:Entity {id: $s})
                        WHERE c.until IS NULL AND c.ownership_type = 'controlling'
                        RETURN DISTINCT p.id AS p""", s=s_id)]
-                newer = [held[p] for p in parents
-                         if p in held and p != s_id and _statement_day(held[p]) > _statement_day(mine)]
+                said = [held[p] for p in parents if p in held and p != s_id]
+                if s_id in heirs and heirs[s_id]["id"] in listed:
+                    said.append(listed[heirs[s_id]["id"]])
+                newer = [r for r in said if _statement_day(r) > _statement_day(mine)]
                 if not newer:
                     continue
                 theirs = min(newer, key=_statement_day)

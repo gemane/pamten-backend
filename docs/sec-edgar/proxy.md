@@ -680,6 +680,11 @@ whole or not at all (`_same_holder`, findings item 467).
 The pass that looks a row up in EDGAR's index first (`write_older_statements`) judges by
 the same rule.
 
+One statement covers less than its names say: the one its filer made under the name its
+parent bears today. "BlackRock, Inc." in a proxy of 2026 is the new BlackRock, not the
+company that signed so in January 2024 ([the parent's word](13dg.md#where-the-parent-never-filed-the-issuers-table-is-its-word),
+findings item 469). Such a row is counted `taken_over`.
+
 #### A holder that left after the table
 
 Findings item 116.
