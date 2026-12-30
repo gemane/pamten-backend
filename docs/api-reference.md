@@ -8,6 +8,8 @@ Full REST surface. Auth is JWT bearer (see [`authentication.md`](authentication.
 >
 > **How much a request may carry.** A body has at most 256 KB (`413` beyond), a text that is searched for 500 characters, an id in a report 200 (`422`).
 >
+> **Large answers take turns.** A company's page (`/search/entity/{id}/full-profile`), the tree below it (`/relationships/subsidiary-tree/{id}`) and its spreadsheet (`/export/entity/{id}`) are put together four at a time, two of them for one address. A further one waits up to 20 seconds; who is not served by then, or finds the line full, gets a `503` with a `Retry-After`. The numbers stand in `app/turns.py`.
+>
 > **Merged ids keep working.** When a duplicate is merged away its id is not dropped: a by-id read that misses falls back to a `MergedId` forwarding row and returns the surviving node, whose own `id` is the canonical one. Applies to `/entities/{id}`, `/persons/{id}` and both `full-profile` endpoints. A live id is never redirected, and an id that was never merged still 404s.
 
 ## Contents

@@ -49,10 +49,11 @@ load_env() {
 }
 
 dc() { (cd "$DEPLOY" && docker compose "$@"); }
-# A one-off manage.py run in a fresh api container (imports: long, own process).
+# A one-off manage.py run in a fresh api container (imports: long, own process, and
+# more memory than the API may have: 0 is no limit).
 # ORCHESTRATED is set once cmd_import holds the import lock: the importers then
 # know the lock is the chain's, not someone else's (app/db/import_lock.py).
-run_manage()  { dc run --rm -T -e SCRAPER_TMP_DIR=/data/tmp \
+run_manage()  { API_MEMORY=0 dc run --rm -T -e SCRAPER_TMP_DIR=/data/tmp \
                   ${ORCHESTRATED:+-e IMPORT_ORCHESTRATED=1} api python manage.py "$@"; }
 # A manage.py call in the running api container (short jobs).
 exec_manage() { dc exec -T api python manage.py "$@"; }

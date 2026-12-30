@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, HTTPException
 from app.database import db
@@ -10,6 +10,7 @@ from app import registered_address
 from app.name_search import (_clean, _entity_candidate_rows, _parent_before_subsidiary, _rank,
                              _register_before_twin)
 from app.profile import PROFILE_SECTION_LIMIT, PROFILE_SECTION_MAX, of_company, of_person
+from app.turns import LARGE_ANSWER
 
 router = APIRouter(prefix="/search", tags=["Search"])
 
@@ -106,7 +107,7 @@ def search(
     return out
 
 
-@router.get("/entity/{entity_id:path}/full-profile")
+@router.get("/entity/{entity_id:path}/full-profile", dependencies=[LARGE_ANSWER])
 def get_full_profile(
     entity_id: str,
     limit: Annotated[int, Query(ge=1, le=PROFILE_SECTION_MAX,
@@ -115,7 +116,7 @@ def get_full_profile(
         pattern=r"^\d{4}-\d{2}-\d{2}$", max_length=10,
         description="Show owners, subsidiaries and executives as they stood on this date "
                     "(ISO, inclusive) — the time-travel view. Omitted: the present.")] = None,
-):
+) -> dict[str, Any]:
     return of_company(entity_id, limit, as_of)
 
 

@@ -7,11 +7,12 @@ from urllib.parse import quote
 from fastapi import APIRouter, Query, Response
 
 from app.export_ods import MIME, ExportOptions, build_workbook
+from app.turns import LARGE_ANSWER
 
 router = APIRouter(prefix="/export", tags=["Export"])
 
 
-@router.get("/entity/{entity_id:path}", response_class=Response,
+@router.get("/entity/{entity_id:path}", response_class=Response, dependencies=[LARGE_ANSWER],
             responses={200: {"content": {MIME: {}}, "description": "The .ods file"},
                        404: {"description": "Entity not found"}})
 def export_entity(

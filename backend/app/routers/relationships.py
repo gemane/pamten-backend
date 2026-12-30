@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Depends, Query, Response
 from app.auth.dependencies import require_contributor
@@ -19,6 +19,7 @@ from app.db.edge_filters import _NOT_A_SHORTCUT, not_ended
 from app.source_names import _source_names
 from app.subsidiary_tree import SUBTREE_DEFAULT_NODES, SUBTREE_MAX_NODES, subsidiary_tree_of
 from app.timeline import HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT, ownership_history_of
+from app.turns import LARGE_ANSWER
 
 router = APIRouter(prefix="/relationships", tags=["Relationships"])
 
@@ -201,7 +202,7 @@ def create_dual_listed(data: DualListedCreate, _: dict = Depends(require_contrib
         return {"message": "Dual-listed relationship created"}
 
 
-@router.get("/subsidiary-tree/{entity_id:path}")
+@router.get("/subsidiary-tree/{entity_id:path}", dependencies=[LARGE_ANSWER])
 def get_subsidiary_tree(
     entity_id: str,
     response: Response,
@@ -211,7 +212,7 @@ def get_subsidiary_tree(
     as_of: Annotated[str | None, Query(
         pattern=r"^\d{4}-\d{2}-\d{2}$", max_length=10,
         description="The tree as it stood on this date (ISO, inclusive). Omitted: the present.")] = None,
-):
+) -> dict[str, Any]:
     """Every company below this one, all levels: distinct nodes (each with one
     parent and its depth) and every holding between them."""
     tree = subsidiary_tree_of(entity_id, max_nodes, as_of)

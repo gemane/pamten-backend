@@ -3,6 +3,7 @@ structure (what LibreOffice and Excel sniff and parse), the typing of cells,
 and the sheets built from the profile, the tree, the history and the claims —
 those readers replaced by stand-ins."""
 import io
+import tracemalloc
 import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date
@@ -95,6 +96,16 @@ class TestColumnWidths:
         assert w[1] == round(len("Ownership type") * 0.19 + 0.5, 2)   # the header is the longest
         assert w[2] == 12.0                                            # capped
         assert column_widths(Sheet("S", ["x"], []))[0] == 1.6        # the floor
+
+    def test_a_large_sheet_is_never_held_as_one_text(self):
+        """It goes into the file row by row."""
+        sheet = Sheet("Subsidiaries", ["Company"] * 10, [["Some company with a long name"] * 10] * 5_000)
+        tracemalloc.start()
+        data = ods_bytes([sheet])
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        document = zipfile.ZipFile(io.BytesIO(data)).getinfo("content.xml").file_size
+        assert document > 5_000_000 and peak < document / 5
 
     def test_the_widths_are_written_as_column_styles(self):
         data = ods_bytes([Sheet("A", ["Owner"], [["Some company"]]), Sheet("B", ["x", "yy"], [])])
