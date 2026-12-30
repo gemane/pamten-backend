@@ -22,7 +22,7 @@ from app.scraper import sec_writer
 from app.scraper.edge_schema import STALE_CLEAR_SQL
 from app.scraper.mapper import normalize_entity_name
 from app.scraper.names import without_affiliates
-from app.scraper.proxy_statement import TABLE_HOLDER_MIN_PCT
+from app.scraper.proxy_statement import TABLE_HOLDER_MIN_PCT, votes_by_class
 
 log = logging.getLogger(__name__)
 
@@ -639,6 +639,8 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     subs = submissions if submissions is not None else sec_client._submissions(cik)
     found = latest_table(subs)
     if not found:
+        if subs and write:
+            note_votes_by_class(owned_id, False)      # what it said is over; a lost record says nothing
         return {"filing": None, "rows": 0, "closed": 0, "written": None, "statements": None, "older": None,
                 "by_parent": 0}
     filing, html = found
@@ -680,6 +682,7 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
             # … and the voting power it states for the holders a statement of
             # their own covers (findings item 176)
             written["voting"] = write_table_voting_power(owned_id, filing, table, holders, source_id)
+            note_votes_by_class(owned_id, votes_by_class(table))
     return {"filing": filing, "rows": len(rows), "written": written, "statements": since, "older": older,
             "by_parent": by_parent,
             "closed": close_absent_from_table(owned_id, filing, rows + second_reader.named(second), insiders)}
@@ -783,6 +786,16 @@ def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: 
 #: how much of a class a party's row must state, against what the group's own
 #: statement reports of its class, to speak for the group and not for itself
 SPEAKS_FOR_THE_GROUP = 0.9
+
+
+def note_votes_by_class(owned_id: str, by_class: bool) -> None:
+    """Whether the issuer's newest table says that a percentage of a class is
+    not a share of the votes (`proxy_statement.votes_by_class`), on its node:
+    `votes_by_class`, unset where it does not. The reading of the votes asks
+    for it (`app.stake_views.is_multi_class`)."""
+    from app.db.arcadedb import run_sql
+    run_sql("UPDATE Entity SET votes_by_class = :said WHERE id = :id AND votes_by_class IS "
+            + ("NULL" if by_class else "NOT NULL"), {"said": by_class or None, "id": owned_id})
 
 
 def _group_votes(owned_id: str, table: dict, source_id: str) -> dict[str, dict]:

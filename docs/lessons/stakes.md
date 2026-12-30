@@ -33,6 +33,18 @@ a file to point at.
       shown it, a sum over 100 %, was run for ownership only — run a plausibility check on
       every reading a user can switch to.
 
+- [ ] **"One share, one vote" is an assumption: list everybody who could say that it is
+      false, and ask them all.** Where nobody stated a holder's votes the app showed its
+      percentage as votes, unless the cover of the issuer's 10-Q counted two classes. Three
+      others knew better. A 20-F's cover counts classes too (Baidu, and 42 more). The
+      company's own ownership table names holders of a class its cover leaves out (Mobileye)
+      or states votes that are other numbers (Expedia). And the holding itself says that it
+      is one of a preferred, or counts shares nobody has issued yet. The sum over 100 % had
+      shown five companies; the classes of 58 had not been counted. Compare two figures of
+      ONE document only: a stated vote that differs from the holder's own percentage looked
+      like the same sign, and at Lyft, Grove and Victory Capital, which have one class
+      today, it was two days (findings item 398, 2026-12-30).
+
 - [ ] **A statement of what one may be deemed to own repeats shared holdings.** A Form 3/4
       counts every block the reporter may be deemed to beneficially own, and a family's
       trust is in every member's filing: summed per member, America Movil's Slim family held

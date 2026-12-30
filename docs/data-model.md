@@ -429,7 +429,15 @@ and edges dated after it excepted.
   when more than one. Written by the finishing step `mark-company-shares` for every
   issuer it asks, unset otherwise. With one class a holder's share of the company is its
   share of the vote, with several it is not: what `app/stake_views.py` reads for the
-  Ownership / Voting power switch; since 2026-12-03.
+  Ownership / Voting power switch; since 2026-12-03. A 20-F filer's classes are counted
+  as well since 2026-12-30 (Baidu: 2), though no holding of it gets a share of the whole
+  company.
+- **`votes_by_class`** — true where the issuer's own ownership table says that a
+  percentage of a class is no share of the votes: it names holders of two classes, or
+  states votes that are other numbers. Mobileye's cover counts the Class A alone, its
+  table has Intel's Class B. Written by the table pass with every table it reads, unset by
+  the next one that says otherwise, or when there is none any more. The same switch reads
+  it (`sec-edgar/13dg.md`, *When a percentage is no share of the votes*); since 2026-12-30.
 - **`ads_ratio`** — how many shares one of a foreign issuer's depositary shares
   represents, as it states it now on its 20-F cover or in a newer F-6
   (`app.scraper.sec_ads`). A Form 4 holding in depositary shares is measured through the

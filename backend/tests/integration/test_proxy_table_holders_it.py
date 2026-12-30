@@ -357,7 +357,7 @@ def test_the_whole_graph_pass_writes_a_holder_whose_node_came_later(it_db):
     from app.scraper.sec_writer import _upsert_owns_sec
     _seed(it_db)
     table = {"as_of": "2026-02-20", "rows": [_row("BlackRock, Inc.", 17.0),
-                                             _row("Security Benefit Life Insurance Company", 100.0, "Series H")]}
+                                             _row("Security Benefit Life Insurance Company", 100.0, "Series H Preferred Stock")]}
     # the issuer's own scrape: BlackRock's 13G/A covers its row, the insurer has no node
     _upsert_owns_sec(BLK, ISSUER, SID, ownership_type="minority", file_date="2026-02-01", stake_percent=17.0,
                      filing_type="13G/A", source_url="https://www.sec.gov/blk-index.htm")
@@ -368,8 +368,11 @@ def test_the_whole_graph_pass_writes_a_holder_whose_node_came_later(it_db):
     res = _pass(table)
     edges = _edges(it_db)
     assert (edges["sec:0000869772"]["pct"], edges["sec:0000869772"]["cls"], edges["sec:0000869772"]["ft"]) == \
-        (100.0, "Series H", "10-K/A")
+        (100.0, "Series H Preferred Stock", "10-K/A")
     assert edges[BLK]["ft"] == "13G/A" and edges[BLK]["until"] is None
+    # … and of another security than the company's shares: in no sum, and no vote (findings item 398)
+    kinds = it_db.run_command(f"MATCH (a)-[r:OWNS]->(:Entity {{id: '{ISSUER}'}}) RETURN a.id AS a, r.security_kind AS kind")
+    assert {r["a"]: r["kind"] for r in kinds} == {BLK: None, "sec:0000869772": "preferred"}
     assert (res["companies"], res["written"], res["closed"]) == (1, 1, 0)
     assert res["lines"] == ["Skydance Corp: 1 written — named in its 10-K/A of 2026-04-24, in no 13D/G"]
     # a second pass writes nothing new

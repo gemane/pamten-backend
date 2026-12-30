@@ -281,6 +281,8 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("OWNS", "value_usd",          "DOUBLE"),
     # the holding over every ordinary share of a multi-class issuer (item 176)
     ("Entity", "share_classes",      "INTEGER"),
+    # … and what the issuer's own ownership table says of the votes (item 398)
+    ("Entity", "votes_by_class",     "BOOLEAN"),
     ("OWNS", "company_percent",    "DOUBLE"),
     ("OWNS", "company_shares",     "DOUBLE"),
     # an estimate of a holding across a share merger, for a holder of both companies (item 309)

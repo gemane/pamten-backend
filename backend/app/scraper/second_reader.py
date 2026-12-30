@@ -213,6 +213,12 @@ def _plain(text: str | None) -> str:
     return re.sub(r"\s+", " ", (text or "").replace("’", "'").replace("‘", "'")).strip().casefold()
 
 
+def _which(text: str | None) -> str | None:
+    """The security a heading or an answer names, by its letter alone where it
+    has one: an answer's "Series H" is the heading's "Series H Preferred Stock"."""
+    return ps._share_class(text) or ps._security(text)
+
+
 def _percent_in(text: str | None) -> float | None:
     """The percentage of a cell the model points at: as our reader has it, else
     the one number in front of a "%" ("75%*", "VRDP: 100%")."""
@@ -272,8 +278,8 @@ def _refused(holder: dict, case: _Case, next_name: int | None) -> str | None:
         # is what the shares are called (NovaGold)
         if p["of"] == "votes" and not votes and not (_VOTES.search(" ".join(over)) and len(holder["percents"]) > 1):
             return "votes under a heading that does not speak of them"
-        named = {ps._security(x) for x in over} - {None}
-        if p["security"] and named and ps._security(p["security"]) not in named | {None}:
+        named = {_which(x) for x in over} - {None}
+        if p["security"] and named and _which(p["security"]) not in named | {None}:
             return "another security than its heading names"
         if p["shares"]:
             shares = _ref(p["shares"])

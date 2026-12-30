@@ -248,7 +248,9 @@ converts into.
   Preferred, holds 35.7 %. The 90, stored without a class, summed with Vanguard's 7.8 to
   102.3 %.
 - A row that states a preferred only keeps it (Security Benefit Life, 100 % of Franklin
-  BSP's Series H).
+  BSP's Series H), and its class says what it is: "Series H Preferred Stock". Cut to
+  "Series H" it read as a class of the company's shares, and the 100 % stood among the
+  votes (findings item 398).
 
 #### A total over every class is a security of its own
 
@@ -522,6 +524,9 @@ the reader. Of 14,733 name cells in 915 proxies, 281 gave other names after the 
   that votes. A holder with a 13D/G of its own gets it beside the statement's stake, a 13D
   filing group from the row of the party that speaks for it (`13dg.md`, *What a group
   votes*).
+- What the table says of all its holders goes on the company: `votes_by_class`, where a
+  percentage of a class is no share of the votes (`13dg.md`, *When a percentage is no share
+  of the votes*).
 - The table's **day** (next section) is the start, as a lower bound (`since_basis`
   first_reported) and `event_date`.
 - The edge carries `filing_type` "DEF 14A" or "10-K/A", `read_from` table, the filing as

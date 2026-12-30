@@ -218,10 +218,12 @@ def test_lensar_north_run_holds_its_common_percent_not_all_of_the_series_a():
 
 def test_a_row_that_states_a_preferred_only_keeps_it_with_its_class():
     """Security Benefit Life holds 100 % of Franklin BSP's Series H and no
-    common: the preferred is all the row states."""
+    common: the preferred is all the row states. The class says that it is one:
+    as "Series H" alone it stood as a class of the company's shares, and its
+    100 % as votes (findings item 398)."""
     preferred = "Series H Convertible Preferred Stock Percent of Class"
     assert holder_stake([(preferred, 100.0)], several_classes=True) == \
-        {"stake_pct": 100.0, "share_class": "Series H", "voting_power_pct": None}
+        {"stake_pct": 100.0, "share_class": "Series H Preferred Stock", "voting_power_pct": None}
     assert holder_stake([("Shares of Convertible Preferred Stock Percentage of Class", 90.0)],
                         several_classes=True)["share_class"] == "Convertible Preferred Stock"
 
@@ -230,6 +232,8 @@ def test_a_common_column_that_mentions_the_preferred_is_still_common():
     columns = [("Common Stock, with the shares the Series A Preferred Stock converts into %", 30.0),
                ("Series A Preferred Stock %", 100.0)]
     assert holder_stake(columns, several_classes=True)["stake_pct"] == 30.0
+    lettered = [("Class A Common Stock, with the Series A Preferred Stock as converted %", 30.0)]
+    assert holder_stake(lettered, several_classes=True)["share_class"] == "Class A"
 
 
 def test_two_classes_of_common_stock_still_take_the_larger():
@@ -363,7 +367,10 @@ def test_the_writer_knows_every_form_the_reader_reads():
 
 @pytest.mark.parametrize("header, cls", [
     # "class of" is the column's title, not a class (LENSAR, Forward Air read "Class OF")
-    ("Title or Class of Securities Series A Convertible Preferred Stock (2) Percentage of", "Series A"),
+    ("Title or Class of Securities Series A Convertible Preferred Stock (2) Percentage of", "Series A Preferred Stock"),
+    ("Percent of Series A Preferred Shares Beneficially Owned", "Series A Preferred Stock"),       # BOX
+    ("Class A Common Stock, with the Series A Preferred Stock as converted %", "Class A"),
+    ("Series A Common Stock Percent of Class", "Series A"),                                        # Liberty Live
     ("Class of Shares or Units Percent of Class", None),
     # a number after "class" is a footnote mark (Baxter, Equifax, Quantum read "Class 1")
     ("PERCENT OF CLASS 1 (%)", None),
@@ -501,7 +508,7 @@ def test_universal_display_the_class_stands_on_a_row_above_its_holders():
     """"Title of Class" is a column whose cell — "Common Stock", later "Series
     A Nonconvertible Preferred Stock" — stands alone above a group of rows."""
     named = _named(_table("universal_display_def14a_2026.html"))
-    assert named["American Biomimetics Corporation"] == (100.0, "Series A")
+    assert named["American Biomimetics Corporation"] == (100.0, "Series A Preferred Stock")
     assert named["BlackRock, Inc."] == (8.6, "Common Stock")
 
 
@@ -713,7 +720,7 @@ def test_a_section_heading_in_the_class_column_is_no_class_and_ends_no_holder():
             "<tr><td>Directors and Executive Officers</td></tr>"
             "<tr><td>Common Stock</td><td>Dr. Blaise Aguirre</td><td>8,879,854</td><td>6.0%</td></tr>"
             "</table></body></html>")
-    assert _named(read_holder_table(html)) == {"Edward Robinson": (18.1, "Series C"),
+    assert _named(read_holder_table(html)) == {"Edward Robinson": (18.1, "Series C Preferred Stock"),
                                                "Dr. Blaise Aguirre": (6.0, "Common Stock")}
 
 
@@ -1177,7 +1184,7 @@ def test_a_names_column_that_says_common_stock_names_no_class():
 def test_a_column_of_its_own_security_is_not_overruled_by_the_names_column():
     table = read_holder_table(_html(
         ["Name of Owner of Preferred Stock", "Shares of Series B Preferred Stock", "Percent of Class"], *_HOLDERS))
-    assert {r["share_class"] for r in table["rows"]} == {"Series B"}
+    assert {r["share_class"] for r in table["rows"]} == {"Series B Preferred Stock"}
 
 
 def test_a_heading_the_reader_has_no_word_for_names_no_class_in_a_one_class_table():
@@ -1206,3 +1213,54 @@ def test_what_a_funds_trustee_holds_of_other_companies_is_no_ownership_table():
                                     ["Thomas J. Kenny", "Alpha Private Fund LP", "$250,000", "6.01%"],
                                     ["Thomas J. Kenny", "Beta Private Fund LP", "$10,000", "0.17%"]))
     assert table["rows"] == []
+
+
+# ── does a percentage of a class say what a holder votes (findings item 398) ──
+
+@pytest.mark.parametrize("fixture, by_class", [
+    ("expedia_def14a_2026.html", True),                 # BlackRock's 8.7 % of the common are 5.9 % of the votes
+    ("restaurant_brands_def14a_2026.html", True),       # partnership units vote beside the one class of shares
+    ("lensar_def14a_2026.html", True),                  # … as a preferred does
+    ("graham_holdings_def14a_2026.html", True),         # no column of votes: holders of Class A and of Class B
+    ("novagold_def14a_2026.html", False),               # one class, no votes stated
+    ("prelude_def14a_2026.html", False),                # the one class that votes: its percentages are the votes
+    ("universal_display_def14a_2026.html", False),      # a preferred is no class of the company's shares
+])
+def test_the_companys_own_table_says_whether_a_percentage_is_a_share_of_the_votes(fixture, by_class):
+    from app.scraper.proxy_statement import votes_by_class
+    assert votes_by_class(_table(fixture)) is by_class
+
+
+def _rows(*rows) -> dict:
+    return {"rows": [{"name": f"h{i}", "stake_pct": pct, "voting_power_pct": votes, "share_class": cls}
+                     for i, (pct, votes, cls) in enumerate(rows)]}
+
+
+@pytest.mark.parametrize("rows, by_class", [
+    # Lyft: Ameriprise's own statement says 17.2 %, but the table's two columns agree
+    ([(8.3, 8.3, None), (6.4, 6.4, None)], False),
+    # each figure to its own decimals
+    ([(12.6, 13.0, None), (8.25, 8.3, None)], False),
+    # Victory Capital: seven rows alike and one slip
+    ([(5.2, 6.0, None)] + [(p, p, None) for p in (12.3, 9.8, 7.0, 6.1, 5.4, 5.3, 5.1)], False),
+    ([(9.0, 9.0, None), (8.0, 6.1, None)], False),            # as many agree as differ
+    ([(9.0, 9.0, None), (8.0, 6.1, None), (7.0, 5.2, None)], True),
+    ([(31.2, 23.1, None)], True),                             # Redwire: one row, a preferred votes beside the common
+    ([(8.8, None, None), (None, 23.1, None)], False),         # nothing to compare
+    # what is no share of the votes for everybody says nothing: a preferred, units, the capital, a class without votes
+    ([(100.0, 18.3, "Series A Preferred Stock")], False),
+    ([(72.0, 24.7, "Partnership Exchangeable Units")], False),
+    ([(27.8, 4.9, "Capital Stock")], False),
+    ([(8.1, 0.0, "Non-Voting Common Stock")], False),
+    # two classes of shares have holders: ADT's Class B is Google's
+    ([(17.9, None, "Common Stock"), (100.0, None, "Class B")], True),
+    ([(17.9, None, "Class A"), (100.0, None, "Series A Preferred Stock"), (98.6, None, "Llc Units")], False),
+])
+def test_what_a_table_has_to_show(rows, by_class):
+    from app.scraper.proxy_statement import votes_by_class
+    assert votes_by_class(_rows(*rows)) is by_class
+
+
+def test_no_table_says_nothing():
+    from app.scraper.proxy_statement import votes_by_class
+    assert votes_by_class(None) is False and votes_by_class({"rows": []}) is False

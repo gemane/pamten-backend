@@ -120,6 +120,17 @@ class TestWhatAnAnswerMayPointAt:
         answer["holders"][0]["percents"][0]["security"] = "Class A"
         assert [r["rejected"] for r in sr.rows_of(tables, answer)[1]] == ["another security than its heading names"]
 
+    def test_a_series_is_named_by_its_letter_with_or_without_its_kind(self):
+        """Our own reading of a heading says "Series H Preferred Stock", an answer may say "Series H" (findings item 398)."""
+        rows = [["Name of beneficial owner", "Shares", "Percent of Series H Preferred Stock", "Percent of Series F Preferred Stock"],
+                ["A Life Insurer Example Co", "17,950", "100%", ""]]
+        tables = sr.case_of(page(rows))
+        answer = {"holders": [holder(tables, "A Life Insurer Example Co", ("100%", "17,950", "class", "Series H"))], "others": []}
+        [row], refused = sr.rows_of(tables, answer)
+        assert (row["stake_pct"], refused) == (100.0, [])
+        answer["holders"][0]["percents"][0]["security"] = "Series F Preferred Stock"
+        assert [r["rejected"] for r in sr.rows_of(tables, answer)[1]] == ["another security than its heading names"]
+
     def test_the_percent_of_voting_stock_beside_one_of_the_class_is_the_votes(self):
         """United States Antimony; alone in its table it is what the shares are called (NovaGold)."""
         rows = [["Name of beneficial owner", "Shares", "Percent of Class", "Percent of Voting Stock"], ["Creative Planning, LLC", "7,435,101", "5.2%", "5.1%"]]

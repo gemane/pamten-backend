@@ -360,10 +360,18 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   carries its percentage of the class in `bloc_percent`, and in `voting_power_pct` only what the issuer's table states;
   the log line of the table pass "N holder(s) of a 13D/G carry the voting power …" counts the groups too (about 25
   more). The snapshot has a second list, "over 100 % of the votes". TKO, Symbotic and Bio-Rad, over 100 until then, must
-  NOT be on it. Rebuild 2026-12-27 had seven: Pagaya (three founders, as its own table states them), and six the
-  reading had wrong before (findings item 398): Mobileye (a second class the app does not know), Franklin BSP Realty (a
-  preferred series), Wolfspeed and Immunic (shares still to be issued), Avere and Fulcrum (statements from before and
-  after a financing). Dick's is off it.
+  NOT be on it. Rebuild 2026-12-27 had seven, that of 2026-12-29 the same and Plains GP: Pagaya (three founders, as its
+  own table states them), Avere and Fulcrum (statements from before and after a financing), and those of the next
+  paragraph. Dick's is off it.
+- **Votes that are none** (findings item 398, since the rebuild after 2026-12-29): a holder's percentage stands as its
+  votes only at a company whose cover (a 20-F's too) and ownership table know one class, and only for the company's own
+  shares. Of the eight companies over 100 % of the votes on 2026-12-29 five must be left: Wolfspeed at about 103.5
+  (117.8 before; both readings now take the shares held), Immunic about 109, Avere, Fulcrum and Pagaya. Franklin BSP
+  Realty, Plains GP and Mobileye must NOT be on the list. In the records `share_classes` is new on 43 foreign companies
+  (Baidu, Sea, KE, ZTO, Nu Holdings …), `votes_by_class` true on about 150 (new to the app at Expedia, Restaurant Brands,
+  ADT, IREN, Mobileye, Forward Air, LENSAR, GitLab, Redwire, RealLoys, Seer, LinkedIn, Liberty Media, Liberty Live, Plains
+  GP), and four holdings more are `preferred`: Security Benefit Life on Franklin BSP's Series H, and KKR, Soros and Hudson
+  Bay on Box's Series A. No percentage changes.
 - **A family's votes once, and its names** (findings item 399, since the rebuild after 2026-12-26b): the check of the
   votes knows a group's parties by their nodes too (`MEMBER_OF` in force), as the app does. América Móvil, at 102.56 % in
   that rebuild, must NOT be on the list "over 100 % of the votes" (100.5, within the tolerance). Whichever entry a merge

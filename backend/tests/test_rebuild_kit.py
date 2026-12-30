@@ -528,6 +528,33 @@ class TestOver100:
         # … or by the node it is, whatever name it stands under (findings item 399)
         assert snapshot.over_100([{**one[0], "mk": []}, {**one[1], "v": 59.0}], "voting", {"g": {"altria"}}) == []
 
+    def test_a_percentage_that_is_no_vote_is_not_added_among_the_votes(self):
+        """Findings item 398: Mobileye, Franklin BSP Realty and Wolfspeed as the rebuild of 2026-12-29 had them."""
+        mbly = [{**_o("intel", "mbly", 79.8, "Class A", "13G/A"), "v": 96.9}, _o("shashua", "mbly", 7.3, "Class A", "13D")]
+        assert snapshot.over_100(mbly, "voting")[0][2] == 104.2
+        assert snapshot.over_100([{**r, "vc": True} for r in mbly], "voting") == []         # what its own table says
+        fbrt = [{**_o("sbl", "fbrt", 100.0, "Series H Preferred Stock", "DEF 14A"), "sk": "preferred"},
+                _o("blackrock", "fbrt", 10.8, "Common Stock", "13G/A")]
+        assert snapshot.over_100(fbrt, "voting") == []
+        wolf = [{**_o("renesas", "wolf", 39.9, None, "13G/A"), "hs": 16852372, "hp": 31.4516, "sh": 18745855},
+                _o("rest", "wolf", 67.0, None, "13G/A")]
+        assert snapshot.over_100(wolf) == snapshot.over_100(wolf, "voting") == []           # 98.45, not 106.9
+        assert snapshot.over_100([*wolf, _o("more", "wolf", 5.0)], "voting")[0][2] == 103.45
+
+    def test_the_snapshot_reads_what_the_companys_table_says_of_its_votes(self):
+        asked = []
+
+        def cy(q):
+            asked.append(q)
+            if "[o:OWNS]" in q and "o.until IS NULL" in q:
+                return [{**_o("intel", "mbly", 79.8, "Class A", "13G/A"), "v": 96.9, "vc": said}, _o("shashua", "mbly", 7.3, "Class A", "13D")]
+            return _fake_cypher(q)
+        said = None
+        assert snapshot.take(_fake_sql, cy)["over_100_votes"] == [["mbly", "MBLY", 104.2, ANY]]
+        said = True
+        assert snapshot.take(_fake_sql, cy)["over_100_votes"] == []
+        assert any("b.votes_by_class AS vc" in q for q in asked)
+
     def test_the_snapshot_hands_the_check_the_parties_in_force(self):
         """América Móvil stood on the list with 102.56 %: the family's block, and once more on one of its members."""
         def cy(q):

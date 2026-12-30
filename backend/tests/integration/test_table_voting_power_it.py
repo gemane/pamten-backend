@@ -234,6 +234,70 @@ def test_the_whole_graph_pass_keeps_it_and_says_so(it_db):
     assert (e[BRADBURY], e[BENNETT], e[CONIFER]) == ((81.2, 88.0, "13G"), (32.4, 10.0, "13G"), (15.0, None, "13G"))
 
 
+# ── whether a percentage of a class is a share of the votes (findings item 398) ──
+
+def _read(table, subs=None, write=True):
+    """`read_table_and_close` over ``table``; None: the company has no table (any more)."""
+    from app.scraper.table_pass import read_table_and_close
+    subs = {"cik": "1982518", "filings": {"recent": {"form": ["10-K", "DEF 14A"]}}} if subs is None else subs
+    with patch("app.scraper.proxy_statement.latest_table_filing", return_value=FILING if table else None), \
+         patch("app.scraper.sec_client._get_text", return_value="<html></html>"), \
+         patch("app.scraper.sec_lookup._browse_index", return_value=[]), \
+         patch("app.scraper.table_pass._statement_filers", return_value=[]), \
+         patch("app.scraper.proxy_statement.read_holder_rows", return_value=[]), \
+         patch("app.scraper.proxy_statement.read_holder_table", return_value=table), \
+         patch("app.scraper.table_pass.statement_persons", return_value=[]):
+        return read_table_and_close(SDH, "0001982518", subs, write=write, source_id=SID)
+
+
+def _said(it_db):
+    return it_db.run_command(f"MATCH (e:Entity {{id: '{SDH}'}}) RETURN e.votes_by_class AS said")[0]["said"]
+
+
+APART = {"as_of": "2026-02-28", "rows": [_row("Conifer Management, L.L.C.", 16.1, 2.7, None)]}
+ALIKE = {"as_of": "2026-02-28", "rows": [_row("Conifer Management, L.L.C.", 16.1, 16.1, None)]}
+
+
+def test_the_company_says_that_a_percentage_is_no_share_of_its_votes(it_db):
+    from app.routers.search import get_full_profile
+    _seed(it_db)
+
+    def votes():
+        owners = {o["owner"]["id"]: o["relationship"]["views"]["voting"] for o in get_full_profile(SDH)["owners"]}
+        return owners[CONIFER]["pct"], owners[BRADBURY]["pct"]
+    assert (_said(it_db), votes()) == (None, (15.0, 81.2))         # nobody has read a table: one share, one vote
+    _read(APART)
+    assert (_said(it_db), votes()) == (True, (2.7, None))          # stated for the one, for the other not known
+    _read(APART)
+    assert _said(it_db) is True
+    _read(ALIKE)
+    assert (_said(it_db), votes()) == (None, (16.1, 81.2))         # its next table says otherwise
+
+
+def test_what_the_table_said_ends_with_the_table(it_db):
+    _seed(it_db)
+    _read(APART)
+    _read(None, write=False)                                       # a pass that only closes holdings writes nothing
+    assert _said(it_db) is True
+    _read(None, subs={})                                           # EDGAR did not give the company's record
+    assert _said(it_db) is True
+    _read(None)                                                    # … and here it has no table young enough
+    assert _said(it_db) is None
+
+
+def test_a_table_read_only_to_close_holdings_says_nothing(it_db):
+    _seed(it_db)
+    _read(APART, write=False)
+    assert _said(it_db) is None
+
+
+def test_a_registered_funds_table_says_nothing(it_db):
+    """Its holders are the customers' brokers (`write_table_holders` leaves it whole)."""
+    _seed(it_db)
+    _read(APART, subs={"cik": "1982518", "filings": {"recent": {"form": ["N-CSR", "DEF 14A"]}}})
+    assert _said(it_db) is None
+
+
 # ── a row that shares its block with another row (findings item 199) ─────────
 #
 # The real table of 2026-04-22 lists Founder Fund AND Thomas L. Bradbury at

@@ -73,6 +73,16 @@ class TestOneHolding:
         assert sv.views(_rel(8.1, bloc=51.9), False)[sv.VOTING] == {"pct": 51.9, "basis": "bloc", "type": "majority"}
         assert sv.views(_rel(8.1, bloc=51.9), False)[sv.OWNERSHIP]["pct"] == 8.1
 
+    def test_a_percentage_of_another_security_is_no_vote(self):
+        # Security Benefit Life: every share of Franklin BSP Realty's Series H preferred, none of its common
+        series_h = _rel(100.0, cls="Series H Preferred Stock", otype="full", security_kind="preferred")
+        v = sv.views(series_h, False)
+        assert v[sv.OWNERSHIP]["pct"] == 100.0 and v[sv.VOTING] == {"pct": None, "basis": None, "type": "full"}
+        assert sv.views(_rel(None, bloc=30.0, security_kind="debt"), False)[sv.VOTING]["pct"] is None
+        # … the votes the company states for it are votes
+        assert sv.views({**series_h, "voting_power_pct": 18.3}, False)[sv.VOTING] == \
+            {"pct": 18.3, "basis": "stated", "type": "minority"}
+
     def test_nothing_stated_at_all(self):
         v = sv.views(_rel(None, otype="unknown"), False)
         assert v[sv.OWNERSHIP]["pct"] is None and v[sv.VOTING]["pct"] is None
@@ -99,6 +109,11 @@ class TestSeveralClasses:
         assert sv.is_multi_class({"share_classes": 2}) is True
         assert sv.is_multi_class({"share_classes": 1}) is False
         assert sv.is_multi_class({}) is False and sv.is_multi_class(None) is False
+
+    def test_the_companys_own_table_says_so(self):
+        # Expedia: one count on its cover for its holders' common stock, and BlackRock's 8.7 % are 5.9 % of the votes
+        assert sv.is_multi_class({"votes_by_class": True}) is True
+        assert sv.is_multi_class({"votes_by_class": None, "share_classes": None}) is False
 
     def test_a_holding_with_a_company_wide_share_says_so_for_an_unmarked_node(self):
         assert sv.is_multi_class({}, [_rel(7.3), CONIFER]) is True
@@ -298,24 +313,39 @@ class TestTheHeldSharesOfABeneficialCount:
         assert (v["pct"], v["basis"], v["held"]) == (39.9, "filed", {"pct": 31.4516, "shares": 16_852_372})
         assert sv.views(self.CSS, False)[sv.OWNERSHIP]["held"] == {"pct": None, "shares": 50}
         assert "held" not in sv.views(self.T_ROWE, False)[sv.OWNERSHIP]
-        assert "held" not in sv.views(self.RENESAS, False)[sv.VOTING]
+
+    def test_so_it_is_where_the_percentage_stands_for_the_votes(self):
+        # one class, nothing stated: 39.9 % of the votes as filed, and what is not issued casts none
+        v = sv.views(self.RENESAS, False)[sv.VOTING]
+        assert (v["pct"], v["basis"], v["held"]) == (39.9, "ownership", {"pct": 31.4516, "shares": 16_852_372})
+        assert "held" not in sv.views(self.T_ROWE, False)[sv.VOTING]
+
+    @pytest.mark.parametrize("rel, multi_class, pct", [
+        ({"voting_power_pct": 33.0}, False, 33.0),       # the votes the company states are the votes
+        ({"voting_power_pct": 33.0}, True, 33.0),
+        ({}, True, None),                                # … and with several classes there are none to say it of
+    ])
+    def test_beside_other_votes_they_say_nothing(self, rel, multi_class, pct):
+        v = sv.views({**self.RENESAS, **rel}, multi_class)[sv.VOTING]
+        assert v["pct"] == pct and "held" not in v
 
     def test_the_sum_takes_the_held_shares(self):
         s = _summary_with_views(self._owners(), None, False)
         assert s["disclosed_pct"] == pytest.approx(39.9 + 5.91 + 11.38)                 # what the filings add up to
-        own = s["views"][sv.OWNERSHIP]
-        assert own["disclosed_pct"] == pytest.approx(31.4516 + 0 + 11.38) and own["held_owners"] == 2
-        assert "held_owners" not in s["views"][sv.VOTING]
+        for view in sv.VIEWS:
+            read = s["views"][view]
+            assert read["disclosed_pct"] == pytest.approx(31.4516 + 0 + 11.38) and read["held_owners"] == 2, view
 
     def test_over_100_as_filed_and_under_it_as_held(self):
         owners = self._owners() + [_owner("x", _rel(45.0, cls="Common Stock"))]
         s = _summary_with_views(owners, None, False)
-        assert s["exceeds_100"] and not s["views"][sv.OWNERSHIP]["exceeds_100"]
+        assert s["exceeds_100"] and not any(s["views"][view]["exceeds_100"] for view in sv.VIEWS)
 
-    def test_the_voting_reading_is_not_touched(self):
-        # one class, nothing stated: the vote is the ownership percentage — the filed one
-        [renesas, *_] = sv.as_read(self._owners(), sv.VOTING, False)
-        assert renesas["relationship"]["stake_percent"] == 39.9
+    def test_a_stated_vote_is_added_as_it_is_stated(self):
+        [renesas, *_] = sv.as_read([_owner("renesas", {**self.RENESAS, "voting_power_pct": 33.0})], sv.VOTING, False)
+        assert renesas["relationship"]["stake_percent"] == 33.0
+        s = _summary_with_views([_owner("renesas", {**self.RENESAS, "voting_power_pct": 33.0})], None, False)
+        assert s["views"][sv.VOTING]["held_owners"] == 0 and s["views"][sv.OWNERSHIP]["held_owners"] == 1
 
     def test_a_share_of_the_whole_company_counts_for_its_held_part(self):
         rel = _rel(40.0, company=20.0, shares=1_000_000, held_shares=750_000, held_percent=31.0)
@@ -355,16 +385,18 @@ class TestTheEstimateAcrossAShareMerger:
                                "day": "2026-05-28", "source_url": "https://www.sec.gov/amwd-index.htm"}
         assert "merger" not in sv.views(self.COLISEUM, False)[sv.OWNERSHIP]
 
-    def test_with_one_class_the_vote_follows_the_estimate(self):
+    def test_with_one_class_the_vote_follows_the_estimate_and_says_it_is_one(self):
         v = sv.views(self.BLACKROCK, False)[sv.VOTING]
-        assert (v["pct"], v["basis"]) == (15.08, "ownership") and "merger" not in v
+        assert (v["pct"], v["basis"]) == (15.08, "ownership")
+        assert v["merger"] == sv.views(self.BLACKROCK, False)[sv.OWNERSHIP]["merger"]
+        assert "merger" not in sv.views(dict(self.BLACKROCK, voting_power_pct=15.0), False)[sv.VOTING]
 
     def test_the_sum_takes_the_estimate_and_says_how_many(self):
         s = _summary_with_views(self._owners(), None, False)
         assert s["disclosed_pct"] == pytest.approx(9.5105 + 6.485 + 8.4986, abs=0.01)   # the stored numbers
-        own = s["views"][sv.OWNERSHIP]
-        assert own["disclosed_pct"] == pytest.approx(15.08 + 6.485 + 8.4986, abs=0.01) and own["merger_owners"] == 1
-        assert "merger_owners" not in s["views"][sv.VOTING]
+        for view in sv.VIEWS:
+            read = s["views"][view]
+            assert read["disclosed_pct"] == pytest.approx(15.08 + 6.485 + 8.4986, abs=0.01) and read["merger_owners"] == 1
 
     def test_a_share_of_the_whole_company_stands_before_it(self):
         v = sv.views(dict(self.BLACKROCK, company_percent=4.2), True)[sv.OWNERSHIP]
