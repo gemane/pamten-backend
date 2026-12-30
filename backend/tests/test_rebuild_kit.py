@@ -907,9 +907,14 @@ class TestTheReplayRetriesWhatALossLeftUnfound:
         assert [v for v in visits if v[0] == "A4"] == [("A4", "Heineken"), ("A4", "Brc")]
         assert visits.index(("A3", "AB InBev")) < visits.index(("A4", "Brc"))
 
-    def test_no_loss_no_second_visit(self):
+    def test_the_second_visit_does_not_depend_on_a_loss(self):
+        """Findings item 445: a claim that needs what a later company wrote was there
+        in the rebuilds the network had disturbed, and missing in the one it had not."""
         visits = self._replay(lambda name, phase: "no_results" if name != "AB InBev" else "ok")
-        assert {v[0] for v in visits} == {"A"}
+        assert [v for v in visits if v[0] != "A"] == [("A4", "Heineken"), ("A4", "Brc")]
+
+    def test_nobody_left_to_find_is_no_phase(self):
+        assert {v[0] for v in self._replay(lambda name, phase: "ok")} == {"A"}
 
 
 class TestAPartial13fRun:
