@@ -144,7 +144,9 @@ def test_a_company_written_by_hand_is_found_and_keeps_its_other_names(it_db):
     made = create_entity(EntityCreate(name="Łódź Sample Works", type="company", description="a maker"), _=who)
     assert _node(made["id"])["name_normalized"] and _found_by("lodz", "maker") == {"lodz": [made["id"]], "maker": [made["id"]]}
     it_db.run_command("MATCH (e:Entity {id: $id}) SET e.aliases = ['Widzew'], e.registration_number = '77'", {"id": made["id"]})
-    update_entity(made["id"], EntityCreate(name="Sample Works", type="company"), _=who)
+    update_entity(made["id"], EntityCreate(name="Sample Works", type="company", revenue=5, revenue_currency="EUR",
+                                           revenue_as_of=2025), _=who)
+    assert [_node(made["id"])[k] for k in ("revenue", "revenue_currency", "revenue_as_of")] == [5.0, "EUR", 2025]
     node = _node(made["id"])
     assert (node["aliases"], node["name_normalized"]) == (["Widzew"], "sample works")
     assert _found_by("lodz", "Widzew", "77", "sample") == {"lodz": [], **{w: [made["id"]] for w in ("Widzew", "77", "sample")}}

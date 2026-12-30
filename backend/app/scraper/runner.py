@@ -99,6 +99,8 @@ def _upsert_entity(
     wikidata_id: str,
     employees: int | None = None,
     employees_as_of: int | None = None,
+    revenue_currency: str | None = None,     # ISO 4217; an amount without it says nothing (findings item 477)
+    revenue_as_of: int | None = None,
     aliases: list[str] | None = None,
     source_id: str | None = None,
     credibility_score: int = 80,
@@ -284,6 +286,8 @@ def _upsert_entity(
             aliases = _merge_aliases(rec.get("aliases"), [other, *(aliases or [])], shown)
             # founded only moves EARLIER: time travel hides a company before
             # it, and a later year from Wikidata replaced an earlier one.
+            # A figure comes with its currency and its year, or none of them:
+            # an amount under another statement's currency is a wrong one.
             # No lei_id / sec_cik: a hard id comes from its register only
             # (see the docstring). NB: comments must stay OUT of the query
             # string; ArcadeDB's Cypher parser rejects `--` and fails the
@@ -293,9 +297,11 @@ def _upsert_entity(
                 MATCH (e:Entity {id: $id})
                 SET e.wikidata_id     = $wid,
                     e.founded         = CASE WHEN $founded IS NOT NULL AND (e.founded IS NULL OR $founded < e.founded) THEN $founded ELSE e.founded END,
-                    e.revenue         = COALESCE($revenue, e.revenue),
+                    e.revenue          = COALESCE($revenue, e.revenue),
+                    e.revenue_currency = CASE WHEN $revenue IS NULL THEN e.revenue_currency ELSE $revenue_currency END,
+                    e.revenue_as_of    = CASE WHEN $revenue IS NULL THEN e.revenue_as_of ELSE $revenue_as_of END,
                     e.employees       = COALESCE($employees, e.employees),
-                    e.employees_as_of = COALESCE($employees_as_of, e.employees_as_of),
+                    e.employees_as_of = CASE WHEN $employees IS NULL THEN e.employees_as_of ELSE $employees_as_of END,
                     e.description     = COALESCE($desc, e.description),
                     e.search_text     = $search_text,
                     e.name_normalized = $name_norm,
@@ -313,7 +319,7 @@ def _upsert_entity(
                 wid=wikidata_id,
                 source_id=source_id,
                 founded=founded,
-                revenue=revenue,
+                revenue=revenue, revenue_currency=revenue_currency, revenue_as_of=revenue_as_of,
                 desc=description,
                 name_norm=name_norm,
                 search_text=of_company(rec, name=shown, description=description or rec.get("description"), aliases=aliases),
@@ -338,7 +344,8 @@ def _upsert_entity(
                 search_text: $search_text,
                 name_credibility: $cred,
                 type: 'company', founded: $founded,
-                revenue: $revenue, employees: $employees, employees_as_of: $employees_as_of,
+                revenue: $revenue, revenue_currency: $revenue_currency, revenue_as_of: $revenue_as_of,
+                employees: $employees, employees_as_of: $employees_as_of,
                 description: $desc,
                 wikidata_id: $wid,
                 source_id: $source_id,
@@ -355,7 +362,7 @@ def _upsert_entity(
             search_text=of_company({}, name=name, description=description, aliases=aliases),
             cred=credibility_score,
             founded=founded,
-            revenue=revenue,
+            revenue=revenue, revenue_currency=revenue_currency, revenue_as_of=revenue_as_of,
             employees=employees, employees_as_of=employees_as_of,
             desc=description,
             wid=wikidata_id,
@@ -628,6 +635,8 @@ def _scrape_node(
         name=data["name"],
         founded=data.get("founded"),
         revenue=data.get("revenue"),
+        revenue_currency=data.get("revenue_currency"),
+        revenue_as_of=data.get("revenue_as_of"),
         description=data.get("description"),
         wikidata_id=qid,
         employees=data.get("employees"),

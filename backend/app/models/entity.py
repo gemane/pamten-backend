@@ -24,6 +24,8 @@ class EntityCreate(BaseModel):
     country: Optional[str] = None
     founded: Optional[int] = None
     revenue: Optional[float] = None
+    revenue_currency: Optional[str] = Field(default=None, pattern=r"^[A-Z]{3}$")   # ISO 4217
+    revenue_as_of: Optional[int] = None                                            # the year
     description: Optional[str] = None
 
 

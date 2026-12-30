@@ -833,6 +833,17 @@ class TestRunScrapeWikidata:
         assert owns_calls == []
         assert result["skipped_unidentified"] == 1
 
+    def test_a_figure_is_handed_on_with_its_currency_and_its_year(self):
+        figures = {"revenue": 3.3e14, "revenue_currency": "KRW", "revenue_as_of": 2025, "employees": 12, "employees_as_of": 2024}
+        with patch.object(settings, "SCRAPER_ENABLED", True), \
+             patch("app.scraper.sources.get_source_enabled", return_value=True), \
+             patch("app.scraper.runner.search_entity", return_value=self.SEARCH_RESULT), \
+             patch("app.scraper.runner.fetch_company_data", return_value={**self.COMPANY_DATA, **figures}), \
+             patch("app.scraper.runner.db.get_session", self._ctx()), \
+             patch("app.scraper.runner._upsert_entity", return_value="wd:Q380") as write:
+            run_scrape("Apple", depth=1)
+        assert {k: write.call_args.kwargs[k] for k in figures} == figures
+
     def test_ceos_are_written_as_has_role_edges(self):
         data_with_ceo = {
             **self.COMPANY_DATA,

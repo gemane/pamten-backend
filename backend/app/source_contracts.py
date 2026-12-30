@@ -215,6 +215,14 @@ def _wikidata_evidence() -> None:
             f"the query service states of {APPLE_QID}: {({k: sorted(v)[:3] for k, v in item.items()})}")
 
 
+def _wikidata_figures() -> None:
+    """A scrape goes on without them and says so in its log alone."""
+    from app.scraper import wikidata
+    stated = {k: v["value"] for row in wikidata.figures_of(APPLE_QID) for k, v in row.items()}
+    _expect(stated.get("employees") and stated.get("revenue") and stated.get("revenueCurrency") == "USD",
+            f"the query service states of {APPLE_QID}: {stated}")
+
+
 # ── Companies House ──────────────────────────────────────────────────────────
 
 def _companies_house_officers() -> None:
@@ -260,6 +268,7 @@ def probes() -> list[Probe]:
         Probe("wikidata", "item by name", _wikidata_by_name),
         Probe("wikidata", "an item's labels", _wikidata_entity),
         Probe("wikidata", "what an item states", _wikidata_evidence),
+        Probe("wikidata", "a company's figures", _wikidata_figures),
     ]
     if settings.SEC_NAME_LIST_DIR:
         out.insert(3, Probe("sec-edgar", "bulk name list", _sec(_sec_name_list), "name-list"))

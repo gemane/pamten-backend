@@ -501,7 +501,9 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
         ["Name", name], ["Type", entity.get("type")], ["Country", entity.get("country")],
         ["Legal form", entity.get("legal_form")], ["Founded", entity.get("founded")],
         ["Incorporated", entity.get("incorporated_on")],
-        ["Revenue", entity.get("revenue")], ["Employees", entity.get("employees")],
+        ["Revenue", entity.get("revenue")], ["Revenue currency", entity.get("revenue_currency")],
+        ["Revenue year", entity.get("revenue_as_of")],
+        ["Employees", entity.get("employees")], ["Employees year", entity.get("employees_as_of")],
         ["Headquarters", ", ".join(p for p in (addresses.read(entity, addresses.HEADQUARTERS)[k]
                                                for k in ("city", "country")) if p) or None],
         ["Address", entity.get("address")],

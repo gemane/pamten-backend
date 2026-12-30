@@ -176,7 +176,8 @@ class TestKeepsStake:
 
 PROFILE = {
     "entity": {"id": "ms", "name": "MICROSOFT CORPORATION", "type": "company", "country": "US",
-               "founded": 1975, "revenue": 331800000000, "employees": 228000, "hq_city": "Redmond",
+               "founded": 1975, "revenue": 331800000000, "revenue_currency": "USD", "revenue_as_of": 2026,
+               "employees": 228000, "employees_as_of": 2025, "hq_city": "Redmond",
                "hq_country": "US", "website": "https://example.com", "lei_id": "LEI1"},
     "counts": {"owners": 2, "subsidiaries": 2, "executives": 1},
     "owners": [
@@ -285,7 +286,9 @@ class TestTheWorkbook:
         rows = {r[0][1]: r[1] for r in sheets_of(data)["Overview"][1:] if r[0][1]}
         assert rows["Name"] == ("string", "MICROSOFT CORPORATION")
         assert rows["Founded"] == ("float", "1975")
-        assert rows["Employees"] == ("float", "228000")
+        assert rows["Employees"] == ("float", "228000") and rows["Employees year"] == ("float", "2025")
+        assert rows["Revenue"] == ("float", "331800000000")
+        assert rows["Revenue currency"] == ("string", "USD") and rows["Revenue year"] == ("float", "2026")
         assert rows["Headquarters"] == ("string", "Redmond, US")
         assert rows["Website"] == ("string", "https://example.com")
         assert rows["Owners"] == ("float", "2")

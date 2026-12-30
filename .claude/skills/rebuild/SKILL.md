@@ -343,6 +343,12 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   (Q482267, no LEI and no CIK) is on a node of its own, wd:Q482267 "América Móvil", with the logo, the website, founded
   2000 and the two seats Wikidata states; América Móvil B.V. (lei:724500AVF7ZU7L61BL70), which had them, keeps what GLEIF
   says. One company more, and no other item on another node.
+- **A revenue in its own currency** (findings item 477, since the rebuild after 2026-12-29): all 69 companies with a
+  revenue have `revenue_currency` and `revenue_as_of`, 24 of them another currency than USD (EUR 6, RUB 4, JPY, CHF, KRW
+  and CNY 2 each …). Nine amounts are another statement's: Baidu, Carlsberg, Inditex, Hyundai Motor (was 0), Alibaba
+  (137.3 bn USD), Unilever, Leverhulme Trust, Ameriprise, YouTube. Google LLC has 53,600 employees (2014), no longer
+  Alphabet's 187,000. Wikidata changes daily, so a newer year is no finding.
+  `grep "figures query failed" <kit>/rebuild.log` should find nothing: such a company has neither figure.
 - **What a group filed** (findings item 391, since the rebuild after 2026-12-29): a filing group's holding whose
   percentage was divided again carries `filed_stake_percent`, `shares_outstanding` and `denominator_date`, as a holder's
   does. The percentages are the same as before. In the records: `^OWNS ~ GROUP` with those three fields new.

@@ -103,7 +103,7 @@ Every number, flag and list a writer sets is **declared** on its type
 | Type | Properties |
 |---|---|
 | DOUBLE | `stake_percent`, `voting_power_pct`, `bloc_percent`, `value_usd`, `revenue`, the coordinates; `shares`, `shares_outstanding` and `voting_shares` |
-| INTEGER | `founded`, `employees`, `credibility_score`, `position` |
+| INTEGER | `founded`, `employees`, `credibility_score`, `position`, the years `employees_as_of` and `revenue_as_of` |
 | BOOLEAN | `is_nominee`, `active`, `stale`, `shortcut`, `also_ultimate`, `enabled` |
 | LIST | `aliases`, `other_names`, `former_names`, `gleif_former_names`, `gleif_trading_names`, `interest_types` and the other lists |
 | STRING | every date (see below) |
@@ -424,7 +424,13 @@ and edges dated after it excepted.
 
 #### Size, shares and classes
 
-- **`revenue`**, **`employees`** (+ **`employees_as_of`** year, from Wikidata P1128).
+- **`revenue`** (Wikidata P2139) in **`revenue_currency`** (ISO 4217), of the year
+  **`revenue_as_of`**; **`employees`** (P1128) of the year **`employees_as_of`**. Each is the
+  item's newest statement that is in force and about the whole company.
+  - The fields of one figure are written, merged and shown together, or none of them. The page
+    leaves out an amount without a currency.
+  - Until 2026-12-30 the currency was not read, and the page put a dollar sign before Samsung's
+    won and Sony's yen: at 25 of dev's 69 companies with a revenue (findings item 477).
 - **`share_classes`** — how many classes of ordinary shares the issuer's cover states,
   when more than one. Written by the finishing step `mark-company-shares` for every
   issuer it asks, unset otherwise. With one class a holder's share of the company is its

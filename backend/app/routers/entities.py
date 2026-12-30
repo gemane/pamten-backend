@@ -30,6 +30,8 @@ def create_entity(entity: EntityCreate, _: dict = Depends(require_contributor)):
             country: $country,
             founded: $founded,
             revenue: $revenue,
+            revenue_currency: $revenue_currency,
+            revenue_as_of: $revenue_as_of,
             description: $description,
             name_normalized: $name_normalized,
             search_text: $search_text,
@@ -292,6 +294,8 @@ def update_entity(entity_id: str, entity: EntityCreate, _: dict = Depends(requir
             country: $country,
             founded: $founded,
             revenue: $revenue,
+            revenue_currency: $revenue_currency,
+            revenue_as_of: $revenue_as_of,
             description: $description,
             name_normalized: $name_normalized,
             search_text: $search_text

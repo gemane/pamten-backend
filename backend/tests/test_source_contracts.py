@@ -115,6 +115,11 @@ CASES = [
      [{"countries": set(), "isins": {sc.APPLE_ISIN}, "names": {"Apple Inc."}},
       {"countries": {"US"}, "isins": set(), "names": {"Apple Inc."}},
       {"countries": {"US"}, "isins": {sc.APPLE_ISIN}, "names": set()}]),
+    (sc._wikidata_figures, (wikidata, "figures_of"),
+     [{"employees": {"value": "164000"}}, {"revenue": {"value": "416161000000"}, "revenueCurrency": {"value": "USD"}}],
+     [[], [{"employees": {"value": "164000"}}],
+      [{"employees": {"value": "164000"}}, {"revenue": {"value": "416161000000"}}],
+      [{"revenue": {"value": "416161000000"}, "revenueCurrency": {"value": "USD"}}]]),
     (sc._companies_house_officers, (ch_officers, "fetch_officers"),
      [_OFFICER], [None, [], [{"name": "SMITH, John"}], [{"links": _OFFICER["links"]}]]),
 ]
@@ -156,7 +161,7 @@ class TestWhatEachProbeReads:
 class TestTheProbeList:
     def test_every_question_to_a_register_and_to_wikidata_is_on_it(self):
         written = {f for name, f in vars(sc).items() if name.startswith(("_gleif_", "_wikidata_"))}
-        assert len(written) == 7 and written <= {p.run for p in sc.probes()}
+        assert len(written) == 8 and written <= {p.run for p in sc.probes()}
 
     def test_every_probe_belongs_to_a_counted_source(self):
         # the refused alert and the probes name a source the same way

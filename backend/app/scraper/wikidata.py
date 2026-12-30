@@ -17,7 +17,8 @@ Fields returned and Owlgraph mapping:
   instance (P31)   → tells a person (Q5) from a company; never written as entity.type
   founded (P571)   → entity.founded_year
   dissolved (P576) → entity.dissolved_on (at the statement's precision; app.dissolution)
-  revenue (P2139)  → entity.revenue_usd
+  revenue (P2139)  → entity.revenue, revenue_currency, revenue_as_of (the newest statement in force)
+  employees (P1128) → entity.employees, employees_as_of (likewise)
   subsidiary (P355)→ OWNS edge (target entity)
   parent (P749)    → OWNS edge (source entity)
   ceo (P169)       → person node + HAS_ROLE edge (role="CEO")
@@ -423,9 +424,46 @@ _LABEL_SERVICE = (
     f'SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABEL_LANGUAGES}" }}')
 
 
+def _newest_figure(qid: str, prop: str, figure: str) -> str:
+    """SPARQL for a figure an item states once a year (its employees, its
+    revenue), as at most one row: ``?{figure}``, the year it is of as
+    ``?{figure}AsOf``, and ``?{figure}Currency`` for an amount of money.
+
+    The newest statement, of several of one day the preferred one, then the
+    larger. One that Wikidata has struck out is left out: Google's 187,000
+    employees of 2022 are Alphabet's. So is one about a part of the company,
+    as Unilever's employees in Germany. The unit is read with the amount:
+    Samsung's 333,605.9 billion are won, and stood in the panel as dollars
+    (findings item 477)."""
+    return f"""
+      {{ SELECT ?{figure} ?{figure}Currency ?{figure}AsOf WHERE {{
+          wd:{qid} p:{prop} ?stated .
+          ?stated wikibase:rank ?rank ; psv:{prop} ?value .
+          ?value wikibase:quantityAmount ?{figure} ; wikibase:quantityUnit ?unit .
+          FILTER(?rank != wikibase:DeprecatedRank && ?{figure} > 0)
+          FILTER NOT EXISTS {{ ?stated pq:P518 ?part }}
+          # ISO 4217 has a number for each currency beside its letters (203 for CZK)
+          OPTIONAL {{ ?unit wdt:P498 ?{figure}Currency . FILTER(REGEX(?{figure}Currency, "^[A-Z]{{3}}$")) }}
+          OPTIONAL {{ ?stated pq:P585 ?{figure}AsOf }}
+          BIND(IF(?rank = wikibase:PreferredRank, 0, 1) AS ?order)
+        }} ORDER BY DESC(?{figure}AsOf) ASC(?order) DESC(?{figure}) ASC(?{figure}Currency) LIMIT 1 }}"""
+
+
+def figures_of(qid: str) -> list:
+    """The figures an item states year by year, each its newest: a row for its
+    employees (P1128), one for its revenue (P2139)."""
+    query = f"""
+    SELECT ?employees ?employeesAsOf ?revenue ?revenueCurrency ?revenueAsOf
+    WHERE {{{_newest_figure(qid, "P1128", "employees")}
+      UNION{_newest_figure(qid, "P2139", "revenue")}
+    }}
+    """
+    return _wd_get(SPARQL_URL, {"query": query, "format": "json"}, timeout=30).json()["results"]["bindings"]
+
+
 def _sparql(qid: str) -> list:
     """
-    Run the three targeted SPARQL queries for a QID and return their combined
+    Run the targeted SPARQL queries for a QID and return their combined
     result rows.
 
     A single query joining every multi-valued property (aliases × instances ×
@@ -437,7 +475,7 @@ def _sparql(qid: str) -> list:
     # 1. Core: identity, aliases, instances, hard ids.
     core = f"""
     SELECT ?itemLabel ?itemDescription ?altLabel ?instance
-           ?founded ?dissolved ?dissolvedP ?revenue
+           ?founded ?dissolved ?dissolvedP
            ?lei ?cik ?website ?logo ?depiction
     WHERE {{
       BIND(wd:{qid} AS ?item)
@@ -489,7 +527,6 @@ def _sparql(qid: str) -> list:
       OPTIONAL {{ ?item p:P576/psv:P576 ?dissolvedV .
                   ?dissolvedV wikibase:timeValue ?dissolved .
                   OPTIONAL {{ ?dissolvedV wikibase:timePrecision ?dissolvedP }} }}
-      OPTIONAL {{ ?item wdt:P2139 ?revenue . FILTER(?revenue > 0) }}
       {_LABEL_SERVICE}
     }}
     """
@@ -579,32 +616,18 @@ def _sparql(qid: str) -> list:
       {_LABEL_SERVICE}
     }}
     """
-    # 4. Employees (P1128) — the latest statement by point-in-time (P585).
-    # P1128 usually has one statement per year; take the most recent value and
-    # keep its as-of year for provenance. Its own query so the yearly statements
-    # don't multiply the core query's rows.
-    employees = f"""
-    SELECT ?employees ?employeesAsOf
-    WHERE {{
-      wd:{qid} p:P1128 ?empStmt .
-      ?empStmt ps:P1128 ?employees .
-      OPTIONAL {{ ?empStmt pq:P585 ?employeesAsOf }}
-    }}
-    ORDER BY DESC(?employeesAsOf)
-    LIMIT 1
-    """
     rows: list = []
     # core/people/relations are essential — a failure there fails the scrape.
     for query in (core, people, relations):
         r = _wd_get(SPARQL_URL, {"query": query, "format": "json"}, timeout=30)
         rows.extend(r.json()["results"]["bindings"])
-    # Employees is supplementary: a flaky 4th request must NOT abort the whole
-    # company scrape — just skip the field on error.
+    # 4. The figures have a query of their own, so that the yearly statements
+    # don't multiply the core query's rows. They are supplementary: a flaky 4th
+    # request must NOT abort the whole company scrape — just skip them on error.
     try:
-        r = _wd_get(SPARQL_URL, {"query": employees, "format": "json"}, timeout=30)
-        rows.extend(r.json()["results"]["bindings"])
+        rows.extend(figures_of(qid))
     except (httpx.HTTPError, ValueError, KeyError) as exc:
-        log.warning("Wikidata employees query failed for %s (skipping field): %s", qid, exc)
+        log.warning("Wikidata's figures query failed for %s (skipping employees and revenue): %s", qid, exc)
     return rows
 
 
@@ -1077,6 +1100,20 @@ def _add_ids(entry: dict, lei_raw: str | None, cik_raw: str | None) -> None:
                 entry[single] = value
 
 
+def _add_figure(result: dict, row: dict, figure: str, number: type) -> bool:
+    """The figure a row of `_newest_figure` states, and the year it is of.
+    Whether the row gave it: its currency is then the figure's too."""
+    if result[figure] is not None or not (raw := _v(row, figure)):
+        return False
+    try:
+        result[figure] = number(float(raw))
+    except (ValueError, TypeError):
+        return False
+    year = (_v(row, f"{figure}AsOf") or "")[:4]
+    result[f"{figure}_as_of"] = int(year) if year.isdigit() else None
+    return True
+
+
 def _aggregate(qid: str, rows: list) -> dict | None:
     if not rows:
         return None
@@ -1089,7 +1126,6 @@ def _aggregate(qid: str, rows: list) -> dict | None:
         "instances":   set(),
         "founded":     None,
         "dissolved_on": None,  # P576 — the day the entity ceased, at the statement's precision
-        "revenue":     None,
         "lei":         None,   # P1278 — a pointer to the GLEIF record (register_pointer)
         "sec_cik":     None,   # P5531 — a pointer to the EDGAR filer
         "leis":        [],     # every P1278 the item states
@@ -1097,8 +1133,11 @@ def _aggregate(qid: str, rows: list) -> dict | None:
         "website":     None,   # P856 — the company's official site
         "logo_url":    None,   # P154 (P18 fallback) → direct upload.wikimedia.org thumb
         "_depiction":  None,   # P18, promoted only when no P154 exists
-        "employees":   None,   # latest P1128 value
+        "employees":   None,   # the newest P1128 value
         "employees_as_of": None,  # year of that value (P585 qualifier)
+        "revenue":     None,   # the newest P2139 value …
+        "revenue_currency": None,  # … in this currency (ISO 4217) …
+        "revenue_as_of": None,     # … of this year
         "subsidiaries": {},
         "parents":     set(),
         "successors":   {},  # replaced by (P1366): this entity → successor (SUCCEEDED_BY)
@@ -1122,12 +1161,6 @@ def _aggregate(qid: str, rows: list) -> dict | None:
             if result["dissolved_on"] is None:
                 result["dissolved_on"] = _date(row, "dissolved")
 
-            if raw_rev := _v(row, "revenue"):
-                try:
-                    result["revenue"] = float(raw_rev)
-                except (ValueError, TypeError):
-                    pass
-
         # Identifiers can arrive on any row (they are OPTIONAL joins in the core
         # query, so an early row may have them null while a later one carries the
         # value) — read them outside the set-once block above, first non-null wins.
@@ -1145,18 +1178,11 @@ def _aggregate(qid: str, rows: list) -> dict | None:
         if result["_depiction"] is None:
             result["_depiction"] = commons_thumb_url(_v(row, "depiction"))
 
-        # Employees — from the dedicated employees query (its own rows, so read
-        # independently of the name block above). Latest value + its as-of year.
-        if result["employees"] is None and (raw_emp := _v(row, "employees")):
-            try:
-                result["employees"] = int(float(raw_emp))
-            except (ValueError, TypeError):
-                pass
-            if raw_asof := _v(row, "employeesAsOf"):
-                try:
-                    result["employees_as_of"] = int(raw_asof[:4])
-                except (ValueError, TypeError):
-                    pass
+        # The figures stated year by year — from their own query (its own rows,
+        # so read independently of the name block above).
+        _add_figure(result, row, "employees", int)
+        if _add_figure(result, row, "revenue", float):
+            result["revenue_currency"] = _v(row, "revenueCurrency")
 
         # Aliases (skos:altLabel, English)
         if alias := _v(row, "altLabel"):

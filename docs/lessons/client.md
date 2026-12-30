@@ -107,6 +107,16 @@ a file to point at.
       rank, list the struck-out ones once and decide on each: six codes, of which "CS" stays out,
       because it stood for two countries.
 
+- [ ] **An amount is a number and a unit: read both from one statement, and keep both.** Wikidata
+      states a company's revenue in the company's own currency. The query took the number alone
+      and the page put a "$" before it, so Samsung's 333,605.9 billion won read as dollars, and
+      with it 25 of dev's 69 companies that have a revenue (findings item 477). Ask for the value
+      itself (`psv:`), keep the currency and the year beside the amount, and write, merge and show
+      the three together or not at all. And ask which statements the long form (`p:`/`ps:`)
+      returns that the short one (`wdt:`) leaves out: a struck-out one (Google's 187,000
+      employees were Alphabet's), and one about a part of the company (`P518`: Unilever's
+      employees in Germany).
+
 - [ ] **Trust measured behaviour over documented behaviour.** EDGAR's full-text search
       documents 10 results per page and returns ~100, relevance-ordered where date order
       is needed; GLEIF's thumbnail sizes 400 anything off-bucket. Probe the real API once

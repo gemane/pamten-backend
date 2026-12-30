@@ -27,7 +27,6 @@ APPLE_ROW = _row(
     altLabel="Apple",
     instance="http://www.wikidata.org/entity/Q4830453",
     founded="1976-04-01T00:00:00Z",
-    revenue="394328000000",
     subsidiary="http://www.wikidata.org/entity/Q312",
     subsidiaryLabel="Apple Records",
     subsidiaryInstance="http://www.wikidata.org/entity/Q4830453",
@@ -94,9 +93,17 @@ class TestAggregate:
         assert _aggregate("Q1", [APPLE_ROW])["dissolved_on"] is None          # a living company: absent
         assert _aggregate("Q1", [_row(itemLabel="X", dissolved="http://www.wikidata.org/.well-known/genid/1")])["dissolved_on"] is None
 
-    def test_parses_revenue_as_float(self):
-        result = _aggregate("Q1", [APPLE_ROW])
-        assert result["revenue"] == pytest.approx(394328000000.0)
+    def test_a_revenue_comes_with_its_currency_and_its_year(self):
+        """Samsung's: won, and shown as dollars until findings item 477."""
+        row = _row(revenue="333605900000000", revenueCurrency="KRW", revenueAsOf="2025-01-01T00:00:00Z")
+        result = _aggregate("Q1", [APPLE_ROW, row])
+        assert (result["revenue"], result["revenue_currency"], result["revenue_as_of"]) == (333605900000000.0, "KRW", 2025)
+        nothing = _aggregate("Q1", [APPLE_ROW])
+        assert (nothing["revenue"], nothing["revenue_currency"], nothing["revenue_as_of"]) == (None, None, None)
+
+    def test_what_a_revenues_own_row_does_not_state_is_not_taken_from_another(self):
+        result = _aggregate("Q1", [APPLE_ROW, _row(revenue="5"), _row(revenue="7", revenueCurrency="USD", revenueAsOf="2024")])
+        assert (result["revenue"], result["revenue_currency"], result["revenue_as_of"]) == (5.0, None, None)
 
     def test_parses_employees_and_as_of_year(self):
         # employees come from a separate query row (no itemLabel)
@@ -233,9 +240,14 @@ class TestAggregate:
         assert result["founded"] is None
 
     def test_malformed_revenue_leaves_revenue_none(self):
-        row = _row(itemLabel="X", revenue="N/A")
+        row = _row(itemLabel="X", revenue="N/A", revenueCurrency="USD", revenueAsOf="2024-01-01T00:00:00Z")
         result = _aggregate("Q1", [row])
-        assert result["revenue"] is None
+        assert (result["revenue"], result["revenue_currency"], result["revenue_as_of"]) == (None, None, None)
+
+    def test_a_year_wikidata_does_not_know_is_none(self):
+        unknown = "http://www.wikidata.org/.well-known/genid/1"
+        result = _aggregate("Q1", [_row(itemLabel="X"), _row(employees="12", employeesAsOf=unknown)])
+        assert (result["employees"], result["employees_as_of"]) == (12, None)
 
     def test_basic_fields_set_only_on_first_row(self):
         row1 = _row(itemLabel="First Name", itemDescription="first")
@@ -510,10 +522,10 @@ class TestFetchCompanyData:
         query = mock_get.call_args.kwargs["params"]["query"]
         assert "Q380" in query
 
-    def test_flaky_employees_query_does_not_abort_the_scrape(self):
+    def test_a_flaky_figures_query_does_not_abort_the_scrape(self):
         import httpx
-        # core/people/relations succeed; the 4th (employees) request 502s. The
-        # company data must still come back — just without the employees field.
+        # core/people/relations succeed; the 4th (figures) request 502s. The
+        # company data must still come back — just without employees and revenue.
         good = self._sparql_response([{"itemLabel": {"value": "Apple Inc."}}])
         boom = httpx.HTTPError("502 Bad Gateway")
         with patch("httpx.get", side_effect=[good, good, good, boom]), \
@@ -521,11 +533,36 @@ class TestFetchCompanyData:
             result = fetch_company_data("Q1")
         assert result is not None
         assert result["name"] == "Apple Inc."
-        assert result["employees"] is None
+        assert result["employees"] is None and result["revenue"] is None
+
+    def test_the_newest_figure_in_force_is_asked_for_with_its_unit(self):
+        """Findings item 477. Google's 187,000 employees are struck out on Wikidata: they are Alphabet's."""
+        with patch("httpx.get", return_value=self._sparql_response([])) as get, patch("time.sleep"):
+            fetch_company_data("Q95")
+        *others, figures = [" ".join(c.kwargs["params"]["query"].split()) for c in get.call_args_list]
+        assert not any("P2139" in q or ":P1128" in q for q in others)
+        for prop, name in (("P1128", "employees"), ("P2139", "revenue")):
+            assert (f"wd:Q95 p:{prop} ?stated . ?stated wikibase:rank ?rank ; psv:{prop} ?value . "
+                    f"?value wikibase:quantityAmount ?{name} ; wikibase:quantityUnit ?unit .") in figures
+            assert f"FILTER(?rank != wikibase:DeprecatedRank && ?{name} > 0)" in figures
+            assert f'OPTIONAL {{ ?unit wdt:P498 ?{name}Currency . FILTER(REGEX(?{name}Currency, "^[A-Z]{{3}}$")) }}' in figures
+            assert f"OPTIONAL {{ ?stated pq:P585 ?{name}AsOf }} BIND(IF(?rank = wikibase:PreferredRank, 0, 1) AS ?order)" in figures
+            assert f"ORDER BY DESC(?{name}AsOf) ASC(?order) DESC(?{name}) ASC(?{name}Currency) LIMIT 1" in figures
+        assert figures.count("FILTER NOT EXISTS { ?stated pq:P518 ?part }") == 2, "of a part of the company"
+        assert figures.count(" UNION ") == 1
+
+    def test_the_figures_reach_the_company(self):
+        rows = [_row(employees="53600", employeesAsOf="2014-01-01T00:00:00Z"),
+                _row(revenue="89.09", revenueCurrency="DKK", revenueAsOf="2025-01-01T00:00:00Z")]
+        core = self._sparql_response([{"itemLabel": {"value": "X"}}])
+        with patch("httpx.get", side_effect=[core, core, core, self._sparql_response(rows)]), patch("time.sleep"):
+            r = fetch_company_data("Q1")
+        assert (r["employees"], r["employees_as_of"], r["revenue"], r["revenue_currency"], r["revenue_as_of"]) == (
+            53600, 2014, 89.09, "DKK", 2025)
 
     def test_sleeps_before_request(self):
         # One polite sleep before each targeted query (core, people, relations,
-        # employees).
+        # figures).
         with patch("httpx.get", return_value=self._sparql_response([])), \
              patch("time.sleep") as mock_sleep:
             fetch_company_data("Q1")

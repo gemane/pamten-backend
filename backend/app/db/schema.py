@@ -241,7 +241,8 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("Entity", "employees_as_of",  "INTEGER"),
     ("Entity", "name_credibility", "INTEGER"),
     ("Entity", "scrape_depth",     "INTEGER"),
-    ("Entity", "revenue",          "DOUBLE"),
+    ("Entity", "revenue",          "DOUBLE"),    # in `revenue_currency`
+    ("Entity", "revenue_as_of",    "INTEGER"),
     ("Entity", "ads_ratio",        "DOUBLE"),    # shares one depositary share represents (sec_ads)
     # the pins of both places (app.addresses)
     *[("Entity", f, "DOUBLE") for f in addresses.coordinate_fields()],
@@ -392,7 +393,7 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         # the LEI to an EDGAR CIK (app.scraper.sec_lei); or what joined it
         # without one (app.scraper.legal_identity: "name+place", ...)
         "lei_source_url", "lei_source",
-        "website", "logo_url", "search_text", "source_id", "source_url",
+        "website", "logo_url", "revenue_currency", "search_text", "source_id", "source_url",
         "validation_sources", "gleif_registration_status", "lei_registration_date",
         "gleif_last_update",
         "incorporated_on", "dissolved_on", "end_kind", "company_status",
