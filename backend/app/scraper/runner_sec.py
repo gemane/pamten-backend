@@ -540,7 +540,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
                 sec_writer._upsert_role_sec(person_id, target_id, seat["role"], source_id,
                                  source_url=exec_rec.get("source_url"),
                                  source_date=exec_rec.get("source_date"),
-                                 since=seat.get("since"),
+                                 since=seat.get("since"), held_on=exec_rec.get("period_of_report"),
                                  filing_type=sec_writer.form_label(exec_rec.get("document_type")),
                                  read_from=edge_schema.READ_FIELD)
                 log.info("SEC EDGAR: wrote HAS_ROLE %r → %r (%s%s)", name, data["name"], seat["role"],

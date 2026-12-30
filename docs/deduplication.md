@@ -962,7 +962,9 @@ Two ways the same company becomes multiple `Entity` nodes, with different fixes.
 Sources name the same position in their own dialect: Form D says "Director", Wikidata's
 P3320 gives "Board Member", proxy statements write "Member of the Board of Directors".
 Before role writers matched canonically, each spelling drew its own HAS_ROLE edge — one
-seat, two rows, and the position could never corroborate itself across sources.
+seat, two rows, and the position could never corroborate itself across sources. Until
+2026-12-30 only the link moved where both sources said "CEO": eBay's chief executive stood
+as Wikidata's, with a Form 4 behind the link.
 
 What the code does:
 
@@ -970,9 +972,12 @@ What the code does:
   existing edges through `app.roles.canonical_role`, a deliberately conservative synonym
   map (Director ≡ Board Member; CEO ≡ Chief Executive Officer; Chairman ≡ Chairperson —
   but "Executive Officer" is broader than CEO and stays distinct).
-- When a more credible source re-asserts a held position, the single edge is
-  **relabelled** with the better word (Wikidata's "Board Member" becomes SEC's
-  "Director"); a community re-assertion never downgrades a statutory label.
+- When a more credible source re-asserts a held position, it **takes the single edge
+  over** (`graph_writer._take_over_if_more_credible`): the better word (Wikidata's "Board
+  Member" becomes SEC's "Director"), the source's name, its document and date, and its
+  credibility move together, also where both use one word. A community re-assertion never
+  downgrades a statutory seat, and an earlier term of the person's stays with the source
+  that stated it.
 - Every asserter still shows in the claims table. Role claims are keyed per canonical
   position, so the sources panel counts "SEC EDGAR + Wikidata" as corroboration of the
   one seat, while a "CEO" claim never corroborates a "Director" row.

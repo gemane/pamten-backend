@@ -41,6 +41,43 @@ def test_a_community_reassertion_leaves_the_statutory_label_alone(it_db, pair):
     _upsert_role("pm", "sx", "Board Member", pair["wd"], credibility_score=80)
     rows = _roles(it_db)
     assert [(r["role"], r["cred"]) for r in rows] == [("Director", 98)]
+    _upsert_role_sec("pm", "sx", "Board Member", pair["sec"], credibility_score=98)
+    assert _roles(it_db) == rows, "nor does the same source in other words change it"
+
+
+def _cited(it_db):
+    return [tuple(r[k] for k in ("role", "since", "until", "sid", "cred", "url", "filed")) for r in it_db.run_command(
+        "MATCH (:Person {id:'pm'})-[r:HAS_ROLE]->(:Entity {id:'sx'}) RETURN r.role AS role, r.since AS since, r.until AS until, "
+        "r.source_id AS sid, r.credibility_score AS cred, r.source_url AS url, r.source_date AS filed ORDER BY r.since")]
+
+
+def test_the_source_moves_with_its_link_where_both_use_one_word(it_db, pair):
+    """eBay's CEO stood as Wikidata's with the link of a Form 4 (findings item 468)."""
+    _upsert_role("pm", "sx", "CEO", pair["wd"], since="1998-09-01", until="2001-08-01", source_url="item")
+    _upsert_role("pm", "sx", "CEO", pair["wd"], since="2020-04-27", source_url="item")
+    for _ in range(2):
+        _upsert_role_sec("pm", "sx", "CEO", pair["sec"], source_url="form 4", source_date="2026-12-23")
+        _upsert_role("pm", "sx", "CEO", pair["wd"], since="2020-04-27", source_url="item")
+        assert _cited(it_db) == [("CEO", "1998-09-01", "2001-08-01", pair["wd"], 80, "item", "1998-09-01"),
+                                 ("CEO", "2020-04-27", None, pair["sec"], 98, "form 4", "2026-12-23")], "the earlier term stays Wikidata's"
+
+
+def test_a_register_takes_a_seat_over_with_its_own_link_and_ends_it(it_db, pair):
+    _upsert_role("pm", "sx", "Board Member", pair["wd"], since="2023-06-15", source_url="item")
+    _upsert_role("pm", "sx", "Director", "ch-officers", since="2023-06-14", until="2026-03-31", source_url="officers",
+                 credibility_score=97)
+    assert _cited(it_db) == [("Director", "2023-06-14", "2026-03-31", "ch-officers", 97, "officers", "2023-06-14")]
+
+
+def test_the_link_stays_the_more_credible_sources(it_db, pair):
+    """OpenCorporates' page stood under the SEC's name."""
+    from app.scraper.runner_oc import _upsert_role_oc
+    _upsert_role_sec("pm", "sx", "Director", pair["sec"], since="2019-05-01", source_url="form 3", source_date="2019-05-03")
+    _upsert_role("pm", "sx", "President", pair["wd"], since="2021-01-01", source_url="item")
+    _upsert_role_oc("pm", "sx", "director", "2019-05-01", "2026-03-31", "open-corporates", "page")
+    _upsert_role_oc("pm", "sx", "president", "2020-12-30", "2026-03-31", "open-corporates", "page")
+    assert _cited(it_db) == [("Director", "2019-05-01", "2026-03-31", pair["sec"], 98, "form 3", "2019-05-03"),
+                             ("president", "2020-12-30", "2026-03-31", "open-corporates", 85, "page", "2020-12-30")]
 
 
 def test_a_filing_dated_a_day_from_the_community_seat_is_that_seat(it_db, pair):

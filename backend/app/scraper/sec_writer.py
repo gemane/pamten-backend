@@ -22,7 +22,7 @@ from app.db.anchors import edges_sql, label_or_entity
 from app.db.edge_filters import has_ended, not_ended
 from app.searchable import searchable
 from app.scraper.edge_schema import OWNS_PROPS, PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause, owns_props
-from app.scraper.graph_writer import _now_iso, _record_edge_parties, _relabel_if_more_credible, _same_seat
+from app.scraper.graph_writer import _now_iso, _record_edge_parties, _same_seat, _take_over_if_more_credible
 from app.scraper.group_members import _member_key, _same_member, _split_member_key
 from app.scraper.mapper import coherent_ownership_type, normalize_cik, normalize_entity_name
 from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
@@ -1737,12 +1737,12 @@ def form_label(document_type: str | None) -> str:
 def _upsert_role_sec(person_id: str, entity_id: str, role: str,
                      source_id: str, source_url: str | None = None,
                      source_date: str | None = None, credibility_score: int = 98,
-                     since: str | None = None, until: str | None = None,
+                     since: str | None = None, until: str | None = None, held_on: str | None = None,
                      read_from: str | None = None, filing_type: str | None = None):
     """Create a HAS_ROLE edge attributed to SEC EDGAR if not already present.
 
     ``read_from``: how the seat was read (`edge_schema.READ_GRADES`) — a Form
-    3/4 or Form D field. On the claim, a created seat, a relabelled one.
+    3/4 or Form D field. On the claim, a created seat, one it takes over.
     ``filing_type``: which KIND of record stated the seat ("Form 4", "Form 3",
     "Form D") — on the claim, where the Sources panel shows it beside the
     source; the ownership claims carried it from the start, the seat claims
@@ -1754,12 +1754,16 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
     when this scrape didn't yield them). `since` is the person's Form 3 date —
     the day they became an insider in this seat — and backfills an undated
     edge the same way; it never overwrites a date another source stated.
+    ``until`` is an end the filing itself states, and so its own document.
+    ``held_on``: the day the filing is about, where that is not the day it was
+    filed.
     """
     _record_edge_parties(entity_id)
+    end_url, end_read_from = (source_url, read_from) if until else (None, None)
     record_claim(kind=KIND_ROLE, from_id=person_id, to_id=entity_id, source_id=source_id,
                  role=role, source_url=source_url, source_date=source_date,
-                 since=since, until=until, credibility_score=credibility_score,
-                 read_from=read_from, filing_type=filing_type)
+                 since=since, until=until, until_source_url=end_url, until_read_from=end_read_from,
+                 credibility_score=credibility_score, read_from=read_from, filing_type=filing_type)
     # HAS_ROLE is not gated by claims-only — the mode suppresses ownership
     # structure, not people (see graph_writer._upsert_role).
     now = datetime.now(timezone.utc).isoformat()
@@ -1769,11 +1773,13 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
         # spell is a return, not that spell: Tim Cook's older Form 4 says CEO;
         # re-asserted after the 8-K closed the seat on 2026-09-01, it opened a
         # second CEO spell that the next 8-K read closed again, once per
-        # scrape. An undated filing is dated by its filing date for this — not
-        # one that states the seat's end: it is filed after that end, and wrote
-        # the ended seat once more at every scrape (findings item 472).
+        # scrape. An undated filing is dated by the day it is about, else its
+        # filing date: a director's last Form 4 is about the day they left and
+        # filed days later. Not one that states the seat's end: it is filed
+        # after that end. Both wrote the ended seat once more at every scrape
+        # (findings item 472).
         existing = _same_seat(session, person_id, entity_id, role,
-                              since or (None if until else source_date), until)
+                              since or (None if until else held_on or source_date), until)
         if existing and has_ended(existing.get("until")):
             session.run(
                 """
@@ -1789,6 +1795,8 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
             # two precisions) — a Form 3 three days after Wikidata's
             # appointment day used to open a second "Director" seat. An end
             # that was announced for a day ahead stays on it.
+            label = _take_over_if_more_credible(session, person_id, entity_id, existing, role, credibility_score,
+                                                source_id, source_url, source_date, read_from)
             session.run(
                 f"""
                 MATCH (p:Person {{id: $pid}})-[r:HAS_ROLE]->(e:Entity {{id: $eid}})
@@ -1798,25 +1806,22 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
                     r.source_date = COALESCE($sdate, r.source_date),
                     r.since       = $start
                 """,
-                pid=person_id, eid=entity_id, role=existing["role"], now=now,
+                pid=person_id, eid=entity_id, role=label, now=now,
                 surl=source_url, sdate=source_date,
                 start=combined_start(existing.get("since"), since),
             )
-            _relabel_if_more_credible(session, person_id, entity_id,
-                                      existing["role"], role, existing["cred"],
-                                      credibility_score, source_id, read_from)
             return
         session.run(
             """
             MATCH (p:Person {id: $pid}), (e:Entity {id: $eid})
             CREATE (p)-[:HAS_ROLE {
-                role: $role, since: $since, until: $until,
+                role: $role, since: $since, until: $until, until_source_url: $until_surl,
                 source_id: $sid, credibility_score: $score,
                 source_url: $surl, source_date: $sdate, last_scraped_at: $now,
                 read_from: $rfrom
             }]->(e)
             """,
-            pid=person_id, eid=entity_id, role=role, since=since, until=until,
+            pid=person_id, eid=entity_id, role=role, since=since, until=until, until_surl=end_url,
             sid=source_id, score=credibility_score, rfrom=read_from,
             surl=source_url, sdate=source_date, now=now,
         )

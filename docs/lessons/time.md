@@ -87,7 +87,10 @@ a file to point at.
       its end (the person's own Form 3/4), write the seat closed (findings item 74, 2026-11-07).
       **And read it twice**: a statement of an end is filed after that end, so a seat without a
       known start, dated by the filing, touched no stored seat and was written once more at every
-      scrape. What it states is the time before the end (findings item 472).
+      scrape. What it states is the time before the end (findings item 472). A form that
+      states none is dated by the day it is about, not by its filing: a director's last
+      Form 4 comes days after the 8-K's end, and stood as a return that ended again at every
+      scrape. One reading shows neither; only a second one over the same database does.
 
 - [ ] **When statements stop, look for the end where the thing stated about ended.** A
       holder's silence proves nothing — after a takeover nobody files again because the

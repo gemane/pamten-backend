@@ -628,27 +628,33 @@ def _matching_role(session, person_id: str, entity_id: str, role: str) -> list[d
     return out
 
 
-def _relabel_if_more_credible(session, person_id: str, entity_id: str,
-                              stored_label: str, new_label: str,
-                              stored_cred: int, new_cred: int,
-                              source_id: str, read_from: str | None = None) -> None:
-    """A more credible source naming the same position takes over the label.
+def _take_over_if_more_credible(session, person_id: str, entity_id: str, seat: dict, role: str,
+                                credibility_score: int, source_id: str, source_url: str | None,
+                                source_date: str | None, read_from: str | None = None) -> str:
+    """A more credible source naming the same position takes the seat over;
+    returns the label the seat has now.
 
-    The edge stays ONE edge; only its display word, source and credibility
-    upgrade (Wikidata's "Board Member" becomes SEC's "Director"). Never
-    downgrades — a later community re-assertion leaves a statutory label
+    The edge stays ONE edge; its display word, its source with the document and
+    the date, and its credibility move together (Wikidata's "Board Member"
+    becomes SEC's "Director") — where both use one word as well: eBay's CEO
+    stood as Wikidata's with the link of a Form 4 (findings item 468). Only the
+    spell ``seat`` is (`_same_seat`): an earlier term keeps whoever stated it.
+    Never downgrades — a later community re-assertion leaves a statutory seat
     alone."""
-    if new_cred <= stored_cred or new_label == stored_label:
-        return
+    if credibility_score <= seat["cred"]:
+        return seat["role"]
     session.run(
         """
         MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
-        WHERE r.role = $old
+        WHERE r.role = $old AND ((r.until IS NULL AND $until IS NULL) OR r.until = $until)
         SET r.role = $new, r.source_id = $sid, r.credibility_score = $cred,
+            r.source_url = COALESCE($surl, r.source_url),
+            r.source_date = COALESCE($sdate, r.source_date),
             r.read_from = $rfrom
         """,
-        pid=person_id, eid=entity_id, old=stored_label, new=new_label,
-        sid=source_id, cred=new_cred, rfrom=read_from)
+        pid=person_id, eid=entity_id, old=seat["role"], until=seat["until"], new=role,
+        sid=source_id, cred=credibility_score, surl=source_url, sdate=source_date, rfrom=read_from)
+    return role
 
 
 def _same_seat(session, person_id: str, entity_id: str, role: str,
@@ -672,7 +678,7 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
     """Create a HAS_ROLE edge if one doesn't already exist.
 
     ``read_from``: how reliably the seat was read (`edge_schema.READ_GRADES`);
-    on the claim, on a seat this write creates, and on a relabelled one.
+    on the claim, on a seat this write creates, and on one it takes over.
 
     Matched on the position (`canonical_role`) over a touching period
     (`roles.periods_overlap`, `_same_seat`): nobody holds one post at one
@@ -708,6 +714,8 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
             # undated seat learns its date, and the Form 3 three days after
             # Wikidata's appointment day leaves the earlier day in place.
             start = combined_start(exists["since"], since)
+            label = _take_over_if_more_credible(session, person_id, entity_id, exists, role, credibility_score,
+                                                source_id, source_url, since or now[:10], read_from)
             session.run(
                 """
                 MATCH (p:Person {id: $pid})-[r:HAS_ROLE]->(e:Entity {id: $eid})
@@ -720,7 +728,7 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
                                          THEN $start ELSE r.source_date END,
                     r.source_url = COALESCE(r.source_url, $surl)
                 """,
-                pid=person_id, eid=entity_id, role=exists["role"],
+                pid=person_id, eid=entity_id, role=label,
                 stored=exists["since"], stored_until=exists["until"],
                 start=start, now=now, surl=source_url,
             )
@@ -742,11 +750,8 @@ def _upsert_role(person_id: str, entity_id: str, role: str, source_id: str,
                       AND (r.since IS NULL OR r.since <= $until)
                     SET r.until = $until, r.until_source_url = $surl
                     """,
-                    pid=person_id, eid=entity_id, role=exists["role"], since=start,
+                    pid=person_id, eid=entity_id, role=label, since=start,
                     stored_until=exists["until"], until=until, surl=source_url)
-            _relabel_if_more_credible(session, person_id, entity_id,
-                                      exists["role"], role, exists["cred"],
-                                      credibility_score, source_id, read_from)
             return
 
         session.run(

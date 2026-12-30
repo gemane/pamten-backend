@@ -860,7 +860,11 @@ departure exist on EDGAR, and each closes the seat (`_close_role_sec`, `until` o
 edge, a claim beside it). A founder's role is no seat and stays open.
 
 A closed seat is a new spell if reasserted later: Steve Jobs's two CEO tenures are two
-edges, which is what the timeline exists to show.
+edges, which is what the timeline exists to show. "Later" is the day the form is about
+(`held_on`), not the day it was filed: whoever leaves files their last Form 4 days after
+that day. AuthenTec's F. Scott Moody left with the takeover of 2012-10-04 and filed on the
+9th. Dated by the filing it was a return, which the 8-K ended again, one more ended row at
+every scrape (until 2026-12-30).
 
 #### A Form 4 whose relationship is "Other: Former Chief Financial Officer"
 
@@ -1087,7 +1091,8 @@ and position).
   gains the departure's `until_source_url`, `until_read_from` and, where a model read it,
   `until_read_by_model` (`claims.close_role_claim`).
 - The seat edge likewise keeps its own citation and cites the closing filing in
-  `until_source_url`.
+  `until_source_url`. A form that states the end itself is its own closing filing, also on a
+  seat written closed.
 - A later Form 4 re-read of the closed seat brings no end and the same start, and leaves
   the end alone (`claims._END_KEPT`) — it used to write "open" over the 8-K's departure.
 - A seat of someone since dead is closed on the death date instead, by the graph's own

@@ -60,7 +60,9 @@ def _graph(change=(), more=()):
 
 HOLDING, SEAT = SOUND["OWNS"][0], SOUND["HAS_ROLE"][0]
 OWNS, ROLE, E0, E1, P0 = ("OWNS", 0), ("HAS_ROLE", 0), ("Entity", 0), ("Entity", 1), ("Person", 0)
-ENDED = {"until": "2021-01-01"}
+FORM = "https://www.sec.gov/Archives/edgar/data/2/000000000221000001/0000000002-21-000001-index.htm"
+ENDED = {"until": "2021-01-01", "until_source_url": FORM}
+OFFICERS = "https://find-and-update.company-information.service.gov.uk/company/00000001/officers"
 JANES = (("OWNS", {**HOLDING, "@rid": "#3:1", "@out": "#2:0"}), ("Claim", {"kind": "owns", "from_id": JANE, "to_id": ISSUER}))
 
 
@@ -96,12 +98,17 @@ CASES = [
     ("ended and marked as outdated", {OWNS: {**ENDED, "stale": True, "stale_reason": "final_report"}}, ()),
     ("outdated without a reason", {OWNS: {"stale": True}}, ()),
     ("holding without a source", {OWNS: {"source_id": None}}, ()),
-    ("seat ends before it begins", {ROLE: {"until": "2009-01-01"}}, ()),
+    ("seat ends before it begins", {ROLE: {**ENDED, "until": "2009-01-01"}}, ()),
     ("seat begins in the future", {ROLE: {"since": "2027-01-01"}}, ()),
     ("open seat of a dead person", {P0: {"death_date": "2024-06-30"}}, ()),
     ("open seat at a dissolved company", {E1: {"dissolved_on": "2024-06-30"}, OWNS: ENDED}, ()),
     ("open seat at over 95", {P0: {"birth_date": "1930"}}, ()),
     ("one seat open twice", {}, [("HAS_ROLE", {**SEAT, "@rid": "#4:1", "role": "director"})]),
+    ("one seat ended twice", {ROLE: ENDED}, [("HAS_ROLE", {**SEAT, **ENDED, "@rid": "#4:1", "role": "director"})]),
+    ("seat ended without the record of its end", {ROLE: {"until": "2021-01-01"}}, ()),
+    *(("one source's name over another's link", change, ()) for change in (
+        {ROLE: {"source_id": "wikidata", "source_url": FORM}}, {OWNS: {"source_id": "gleif", "source_url": FORM}},
+        {OWNS: {"source_url": "https://www.wikidata.org/wiki/Q42"}})),
     ("seat held under 18", {P0: {"birth_date": "1995-04-02"}}, ()),
     ("seat older than the company", {ROLE: {"since": "1999-00-00"}}, ()),
     *((f"two companies with one {key}", {E0: {key: "5493006MHB84DD0ZWV18"}, E1: {key: "5493006MHB84DD0ZWV18"}}, ())
@@ -170,7 +177,12 @@ class TestTheRules:
         ({OWNS: {"stake_percent": 2.3, "count_contradicts_percent": True}}, ()),    # said already
         ({OWNS: {"held_percent": 10.0}}, ()),
         ({OWNS: {"stale": True, "stale_reason": "final_report"}}, ()),
-        ({ROLE: {"until": "2027-03-31"}}, ()),                      # a departure that is announced (item 415)
+        ({ROLE: {**ENDED, "until": "2027-03-31"}}, ()),             # a departure that is announced (item 415)
+        ({ROLE: ENDED}, [("HAS_ROLE", {**SEAT, **ENDED, "@rid": "#4:1", "since": "2001", "until": "2005-05-01"})]),
+        ({ROLE: {"source_id": "wikidata", "until": "2021-01-01"}}, ()),     # an item states an end, no record of it
+        ({ROLE: {"source_url": FORM}, OWNS: {"source_url": FORM}}, ()),
+        ({ROLE: {"source_id": "ch-officers", "source_url": OFFICERS}}, ()),
+        ({ROLE: {"source_id": "wikidata", "source_url": "https://example.com/board"}}, ()),
         ({ROLE: {"role": "Founder"}, P0: {"death_date": "2024-06-30"}}, ()),
         ({ROLE: ENDED, P0: {"birth_date": "1920"}}, ()),
         ({}, [("HAS_ROLE", {**SEAT, "@rid": "#4:1", "role": "Chair"})]),

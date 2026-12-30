@@ -99,6 +99,18 @@ def test_an_end_without_a_start_is_one_seat_however_often_it_is_read(it_db, pair
     assert _roles(it_db) == [("CFO", None, "2026-11-04")]
 
 
+def test_a_last_form_about_the_day_of_the_departure_is_no_return(it_db, pair):
+    # AuthenTec's F. Scott Moody: the last Form 4 is about the day Apple bought the
+    # company, which the 8-K calls the day the board left, and was filed five days on
+    for _ in range(3):
+        _upsert_role_sec("tc", "ap", "Director", pair, source_date="2012-10-09", held_on="2012-10-04")
+        _close_role_sec("tc", "ap", "2012-10-04", source_id=pair)
+        assert _roles(it_db) == [("Director", None, "2012-10-04")]
+    _upsert_role_sec("tc", "ap", "Director", pair, source_date="2012-11-09", held_on="2012-11-07")
+    assert sorted(_roles(it_db), key=str) == [("Director", None, "2012-10-04"), ("Director", None, None)], \
+        "a form about a later day is a return"
+
+
 def test_an_end_before_the_seat_held_today_is_an_earlier_spell(it_db, pair):
     _upsert_role_sec("tc", "ap", "Director", pair, since="2024-03-01", source_url="now", source_date="2026-03-02")
     for _ in range(2):

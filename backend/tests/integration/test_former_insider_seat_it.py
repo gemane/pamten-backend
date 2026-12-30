@@ -16,7 +16,7 @@ CONTI = {"name": "Craig C Conti", "role": "CFO", "former": True, "person_cik": "
          "source_date": "2026-11-06"}
 
 
-def _scrape(executives):
+def _scrape(executives, departures=()):
     from app.scraper import ownership_filings, runner, runner_sec, sec_edgar, sec_filer, sec_insiders, sources
     payload = {"name": "VERRA MOBILITY Corp", "cik": "0001682745", "ownership_filings": [],
                "executives": executives, "holdings": [], "former_names": [], "lei": None}
@@ -24,7 +24,7 @@ def _scrape(executives):
          patch.object(sec_filer, "fetch_filer_country", return_value=None), \
          patch.object(sec_filer, "fetch_filer_headquarters", return_value=None), \
          patch.object(sec_filer, "fetch_filer_website", return_value=None), \
-         patch.object(sec_insiders, "fetch_departures", return_value=[]), \
+         patch.object(sec_insiders, "fetch_departures", return_value=list(departures)), \
          patch.object(sec_insiders, "fetch_insider_holding", return_value=None), \
          patch.object(ownership_filings, "_record_sec_industry", return_value=None), \
          patch.object(sources, "get_source_enabled", return_value=True), \
@@ -80,6 +80,11 @@ def test_who_ticks_the_box_has_left(it_db, since):
     assert _all_seats(it_db) == [("Director", since, "2026-12-10")]
     _scrape([who])                                            # a second read
     assert _all_seats(it_db) == [("Director", since, "2026-12-10")], "no second seat, never reopened"
+    # the form is the record of the end as well, on the seat and on the claim, however often it is read
+    for what in ("MATCH ()-[r:HAS_ROLE]->()", "MATCH (r:Claim {kind: 'role'})"):
+        assert it_db.run_command(what + " RETURN r.until AS until, r.until_source_url AS said_by") == [
+            {"until": "2026-12-10", "said_by": HOFFMAN["source_url"]}]
+    assert it_db.run_command("MATCH (c:Claim {kind: 'role'}) RETURN c.until_read_from AS read")[0]["read"] == "field"
     held = it_db.run_command("MATCH (:Person)-[o:OWNS]->(:Entity) RETURN o.shares AS shares, o.until AS until")
     assert held == [{"shares": 15905.0, "until": None}], "what the form says they held that day is written like any insider's"
 
@@ -91,6 +96,15 @@ def test_the_box_ends_the_seat_the_database_had_open(it_db):
     assert _all_seats(it_db) == [("Director", "2017-03-14", "2026-12-10")]
     claims = it_db.run_command("MATCH (c:Claim {kind: 'role'}) RETURN c.until AS until, c.until_source_url AS said_by")
     assert claims == [{"until": "2026-12-10", "said_by": HOFFMAN["source_url"]}]
+
+
+def test_a_last_form_filed_after_the_departure_draws_no_second_seat(it_db):
+    """The box is not ticked, an 8-K ends the seat, and the form is about that very day."""
+    who = {**HOFFMAN, "left": False, "until": None, "period_of_report": "2026-12-10"}
+    left = {"name": who["name"], "role": None, "until": "2026-12-10", "source_url": "8-K", "source_date": "2026-12-10"}
+    for _ in range(3):
+        _scrape([who], [left])
+        assert _all_seats(it_db) == [("Director", None, "2026-12-10")]
 
 
 def test_any_other_seat_ends_too_but_a_founder_stays_one(it_db):

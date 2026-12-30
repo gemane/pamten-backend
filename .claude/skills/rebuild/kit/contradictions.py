@@ -21,6 +21,9 @@ PERSON_IDS = ("sec_cik", "wikidata_id")
 SEARCHED = {"Entity": ("name", "description", "aliases", "other_names", "gleif_trading_names", "former_names",
                        "gleif_former_names", "registration_number"),
             "Person": ("full_name", "aliases"), "VotingGroup": ("name",)}
+#: whose records are at an address: a link there belongs under no other source's name
+RECORDS_AT = {"www.sec.gov": ("sec-edgar",), "www.wikidata.org": ("wikidata",), "search.gleif.org": ("gleif",),
+              "find-and-update.company-information.service.gov.uk": ("uk-psc", "ch-officers")}
 _COMPANY_WORD = re.compile(r"\b(LLC|LP|L\.P\.|Inc|Corp|Ltd|Fund|Trust|Partners|Capital|Holdings|Foundation"
                            r"|Company|GmbH|S\.A\.)\b", re.I)
 
@@ -60,6 +63,13 @@ def _year(day) -> int:
     return int(str(day)[:4])
 
 
+def _cites_another(e: dict) -> bool:
+    """Whether a holding or a seat links to the records of another source than the one it names (eBay's chief
+    executive was Wikidata's, by the link of a Form 4: findings item 468)."""
+    whose = RECORDS_AT.get((str(e.get("source_url") or "").split("/") + ["", ""])[2])
+    return bool(whose) and e.get("source_id") not in whose
+
+
 def _holdings(g: _Graph):
     standing = collections.Counter()
     for e in g.rows("OWNS"):
@@ -96,6 +106,8 @@ def _holdings(g: _Graph):
             yield "outdated without a reason", who, what
         if not e.get("source_id"):
             yield "holding without a source", who, what
+        if _cites_another(e):
+            yield "one source's name over another's link", who, f"{e.get('source_id')}, {e['source_url']}; {what}"
     for (*_, source, _how, who), n in standing.items():
         if n > 1:
             yield "one holding open twice", who, f"{n} times from {source}"
@@ -121,7 +133,7 @@ def _groups(g: _Graph):
 
 
 def _seats(g: _Graph):
-    standing = collections.Counter()
+    standing, ended = collections.Counter(), collections.Counter()
     for e in g.rows("HAS_ROLE"):
         p, c, who = g.ends(e)
         role, since, until = e.get("role") or "", e.get("since"), e.get("until")
@@ -140,6 +152,13 @@ def _seats(g: _Graph):
             if p.get("birth_date") and not p.get("death_date") and _year(g.today) - _year(p["birth_date"]) > 95:
                 yield "open seat at over 95", who, f"born {p['birth_date']}; {what}"
             standing[e["@out"], e["@in"], role.lower(), who] += 1
+        else:
+            # a company read again wrote the seat once more, or the end without its filing (findings item 472)
+            ended[e["@out"], e["@in"], role.lower(), until, who] += 1
+            if e.get("source_id") == "sec-edgar" and not e.get("until_source_url"):
+                yield "seat ended without the record of its end", who, what
+        if _cites_another(e):
+            yield "one source's name over another's link", who, f"{e.get('source_id')}, {e['source_url']}; {what}"
         if p.get("birth_date") and since and _year(since) - _year(p["birth_date"]) < 18:
             yield "seat held under 18", who, f"born {p['birth_date']}; {what}"
         if _before(since, c.get("founded")):
@@ -147,6 +166,9 @@ def _seats(g: _Graph):
     for (*_, role, who), n in standing.items():
         if n > 1:
             yield "one seat open twice", who, f"{role}, {n} times"
+    for (*_, role, until, who), n in ended.items():
+        if n > 1:
+            yield "one seat ended twice", who, f"{role}, until {until}, {n} times"
 
 
 def _ids(g: _Graph):

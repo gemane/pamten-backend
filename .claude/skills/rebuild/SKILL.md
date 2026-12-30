@@ -339,6 +339,11 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
 - **What an insider held of a company taken over** (no number, since the rebuild after 2026-12-29): a Form 4's holding
   ends with its class as a 13D/G's does. Expected: three more holdings `class_ended`, James Kevin Scott → LinkedIn
   (2016-12-08), Jonathan S Halkyard → NV Energy (2013-12-20) and Jean Schmitt → AuthenTec (2012-10-04).
+- **A post that was read twice** (findings items 468 and 472, since the rebuild after 2026-12-29): the replay reads
+  some companies more than once (the panel refreshes, the retries), and a second reading wrote an ended post once more,
+  took the filing of its end off its claim, or put an SEC link under Wikidata's name. Three rules of
+  `contradictions.py` look for it: "one seat ended twice", "seat ended without the record of its end" (Craig C. Conti
+  at Verra Mobility on 2026-12-29) and "one source's name over another's link". Expected: no case of any.
 - **A company under its present name** (findings item 371, since the rebuild after 2026-12-29): a company that only
   other companies' statements name is asked for at EDGAR before it is written, and bears the name in force with its
   former ones dated. Expected: 107 companies are called something else than on 2026-12-29 (91 had given that name up, 16
