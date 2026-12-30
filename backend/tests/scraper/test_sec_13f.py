@@ -436,6 +436,23 @@ class TestFetch13FHolders:
         assert out["holders"][0]["shares"] == 707796            # the Equity row only
         assert out["holders"][0]["share_class"] == "Equity"
 
+    @pytest.mark.parametrize("title, cusip, counted", [
+        ("PUT", "874039950", False),                 # 682,000 beside 545,524 shares of TSMC, the filer's own two rows
+        ("CALL", "874039900", False), ("Puts", "874039950", False), (" call ", "874039900", False),
+        ("PUT", "874039100", False),                 # under the receipts' own number, as on State Street's S&P 500 fund
+        ("SPONSORED ADS", "874039100", True),
+        ("KWEB COVERD CALL", "874039100", True),     # a fund that sells calls, held in shares
+        ("CALL LKD 46", "874039100", True),          # a note
+        ("EQUITY", "874039950", True),               # New Jersey's pension fund numbers shares so
+        (None, "874039100", True)])
+    def test_an_option_its_filer_did_not_mark(self, title, cusip, counted):
+        """Findings item 361."""
+        docs = _table(("TAIWAN SEMICONDUCTOR MFG LTD", "SPONSORED ADS", "874039100", 545524),
+                      ("TAIWAN SEMICONDUCTOR MFG LTD", title, cusip, 682000))
+        if title is None:
+            docs = docs.replace("<titleOfClass>None</titleOfClass>", "")
+        assert [r["shares"] for r in sec_13f._13f_rows(docs)] == [545524, *([682000] if counted else [])]
+
     def test_namespaced_tables_parse_like_plain_ones(self):
         # BNP's agent writes ns1:-prefixed XML; Gigafund's writes bare tags.
         # The {*} wildcard must serve both or half the filings silently vanish.

@@ -392,6 +392,16 @@ def names_other_security(title: str | None) -> bool:
     return bool(_OTHER_SECURITY.search(t) or (_CONVERTIBLE.search(t) and not _SHARE_TITLE.search(t)))
 
 
+#: A `titleOfClass` that says of a row without the `putCall` mark that it is an
+#: option (findings item 361): "PUT" or "CALL" and nothing else. In 17 of 1,380
+#: tables (15 filers, 2,235 rows) the title is the only sign — one states 682,000
+#: puts on TSMC beside the 545,524 shares it holds. With another word it is a
+#: security of its own, a fund ("KWEB COVERD CALL") or a note ("CALL LKD 46"),
+#: and an option's number, a CUSIP with 90 or 95 for the class, decides nothing:
+#: New Jersey's police pension fund writes 91 of its shareholdings so.
+_OPTION_TITLE = re.compile(r"(?:put|call)s?", re.I)
+
+
 def _13f_rows(info_xml: str) -> list[dict]:
     """The information table as dicts; share rows only (PRN = debt principal)."""
     try:
@@ -405,12 +415,13 @@ def _13f_rows(info_xml: str) -> list[dict]:
             continue
         # An option row reports the shares UNDERLYING the contract, not shares
         # held — BNP's SpaceX table carries "Option"/"Equity Option" rows worth
-        # hundreds of millions that own nothing. putCall marks them.
-        if sec_13dg_xml._xml_child(t, "putCall"):
+        # hundreds of millions that own nothing. putCall marks them, or the title.
+        title = sec_13dg_xml._xml_child(t, "titleOfClass")
+        if sec_13dg_xml._xml_child(t, "putCall") or _OPTION_TITLE.fullmatch(title or ""):
             continue
         rows.append({
             "issuer":  sec_13dg_xml._xml_child(t, "nameOfIssuer"),
-            "class":   sec_13dg_xml._xml_child(t, "titleOfClass"),
+            "class":   title,
             "cusip":   _valid_cusip(sec_13dg_xml._xml_child(t, "cusip")),
             "value":   sec_13dg_xml._xml_num(t, "value"),
             "shares":  sec_13dg_xml._xml_num(t, "sshPrnamt"),

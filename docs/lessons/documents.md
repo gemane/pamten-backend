@@ -289,6 +289,14 @@ a file to point at.
       GROUP MEMBERS), look for the part that does (that party's own cover page) before the
       name's shape decides — matched on the same words, never on the nearest.
 
+- [ ] **A field that marks a row may be left out: ask how such rows say it then.** A 13F table
+      marks an option in `putCall`; 15 filers leave that empty and call the security "PUT" or
+      "CALL", and 682,000 puts on TSMC stood as shares. Two signs offered themselves, the title
+      and the number, whose 90 or 95 in place of the class means an option. Try each sign on
+      every table there is before choosing: the number also stands on 91 shareholdings of New
+      Jersey's police pension fund, and "call" on funds that sell them. The title that says it
+      and nothing else holds for all but perhaps three of 2,235 rows (findings item 361).
+
 - [ ] **A placeholder in a field is not a value.** Form 4's title box says "See Remarks"
       when the title is in the remarks box; five dev seats carried the placeholder as
       their role until 2026-10-25 (`sec_insiders._officer_roles` now reads the remarks — only
