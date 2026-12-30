@@ -617,7 +617,9 @@ scan.
 
 - **`id`**.
 - **`name`** — "Voting group · N parties" (what it is and how big; the panel says whose
-  shares) or "Joint filing · {filer} and N affiliates".
+  shares) or "Joint filing · {filer} and N affiliates"; "Joint filing · N parties" where the
+  filer was deleted, or is suppressed. The texts are written in one place
+  (`app/voting_groups.py`).
 - **`kind`** — `voting_pact`: the 13D names an agreement over the votes; `joint_filing`:
   one holder with its affiliates filing together (findings item 103,
   `sec_13dg_text._is_voting_pact`). Absent on a node written before 2026-11-11.
@@ -627,7 +629,9 @@ scan.
 - **`description`**.
 - **`type`** — always `voting_group`: the API's node kind, which the client draws and
   labels by; the vertex type says the same thing to the database.
-- **`member_keys[]`** — the roster, `cik\|name` per party. It is the group's identity: a
+- **`member_keys[]`** — the roster, `cik\|name` per party. It names parties without a
+  record of their own, so no answer carries it (`database.PRIVATE_PROPERTIES`); whoever
+  counts with it asks for it by name (`voting_groups.rosters`). It is the group's identity: a
   filing with ≥ 2 shared members and ≥ 50 % of the smaller roster is the same group, see
   *Voting groups* below.
 - **`continued_days[]`** — the filing days of the statements the group's own statement
@@ -829,11 +833,32 @@ then every row that names the node **by id** — rows no edge holds, which a
 - The ids the node had before (the losers of merges it survived, the id it carried
   before it learned a register's) are cleaned with it: the merge log names a merge by
   them.
-- A `ScrapeRun` line stays as the record of what was scraped and loses only its
-  `entity_id`.
+- A `ScrapeRun` line stays as the record of what was scraped and loses its
+  `entity_id`, and a person's name (below).
 - `GeoCache` is keyed by address text, not by node, and is not touched.
 - The route answers with `removed`: the count per type. Every column read is indexed, so
   the cleanup is a handful of lookups at any size.
+
+**A person's name** also stands in texts of other records, without the id. Those are read
+before the node goes, so that a delete which broke off can be repeated:
+
+| Where | What happens |
+|---|---|
+| `co_filers` of an SEC claim and of its holding | the entry goes, the other co-filers stay |
+| `VotingGroup.member_keys`, `name`, `description`, `search_text` | the party goes from the roster; a group called after the person becomes "Joint filing · N parties"; a group with no other party is deleted |
+| `counted_in…` of a holding beside the person's | the mark goes; of a mark about another holder only a quote that names the person |
+| `ScrapeRun.target` | "(deleted)" |
+| `SearchDemand`, `SearchWeek`, `ScrapeMiss` | a row for the name is deleted |
+
+- Whose name it is, is the rule of the suppression guard (`app/mentions.py`): the SEC number
+  where there is one, else the name. A name that is word for word another record's at the
+  same company or in the same group (a namesake, a family trust) stays with that record,
+  unless the deleted person was tied to the place under that very name too.
+- **What stays**: a company's name where another record's filing states it; a record of its
+  own that is only called after the person; a flag's note about another record, which
+  moderators read.
+- Deleting a company deletes the 13D filing groups that report a holding of it: they say
+  nothing else.
 
 **A `Suppression` is kept.** A delete does not last: the next import writes a record
 with a register id again, and the suppression is what keeps it from showing. Deleting it

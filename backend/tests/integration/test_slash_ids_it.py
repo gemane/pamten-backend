@@ -58,8 +58,7 @@ def test_the_entity_read_and_its_sources_and_owners_load(slashed):
 def test_the_greedy_catchall_does_not_shadow_the_static_routes(slashed):
     """Order is the guard: these would all parse as ids if the catch-alls were
     registered first, and 'kept-separate' would 404 as an unknown entity."""
-    assert slashed.get("/v1/entities/").status_code == 200
-    assert slashed.get("/v1/persons/").status_code == 200
+    assert slashed.get("/v1/entities/by-country").status_code == 200
     # These are auth-gated: 401 proves the STATIC route matched (the entity
     # catch-all is public and would answer 404 for an unknown "id").
     for path in ("/v1/entities/kept-separate", "/v1/entities/merge-log",

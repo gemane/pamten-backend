@@ -28,29 +28,32 @@ class TestVotingGroupsThroughALabelledAnchor:
     def test_a_person_still_sees_the_bloc_it_votes_in(self, it_db):
         from app.database import db
         from app.ownership_summary import _voting_groups_of
+        from app.suppressions import Guard
 
         _seed_group(it_db)
         with db.get_session() as session:
-            groups = _voting_groups_of(session, "lemann", set(), "Person")
+            groups = _voting_groups_of(session, "lemann", Guard(set(), set()), "Person")
         assert [g["group"]["id"] for g in groups] == ["grp"]
 
     def test_and_so_does_a_company(self, it_db):
         from app.database import db
         from app.ownership_summary import _voting_groups_of
+        from app.suppressions import Guard
 
         _seed_group(it_db)
         with db.get_session() as session:
-            groups = _voting_groups_of(session, "issuer", set(), "Entity")
+            groups = _voting_groups_of(session, "issuer", Guard(set(), set()), "Entity")
         assert [g["group"]["id"] for g in groups] == ["grp"]
 
     def test_the_wrong_label_finds_nothing_rather_than_scanning(self, it_db):
         """Which is why the caller must pass the right one — the profile knows."""
         from app.database import db
         from app.ownership_summary import _voting_groups_of
+        from app.suppressions import Guard
 
         _seed_group(it_db)
         with db.get_session() as session:
-            assert _voting_groups_of(session, "lemann", set(), "Entity") == []
+            assert _voting_groups_of(session, "lemann", Guard(set(), set()), "Entity") == []
 
 
 class TestNodeLabelAgainstTheRealCatalog:

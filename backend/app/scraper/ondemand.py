@@ -257,6 +257,17 @@ def _run_instant_sources(query: str, decision: ScrapeDecision, country: str | No
             "source_totals": source_totals}
 
 
+def _hidden(node_id: str | None) -> bool:
+    """Did a moderator suppress this record? No look-up in the graph finds it,
+    but a source still writes it, and the scrape hands its id back."""
+    from app import suppressions
+    from app.database import db
+    if not node_id:
+        return False
+    with db.get_session() as session:
+        return node_id in suppressions.load_suppressed_nodes(session)
+
+
 def _person_result(person_id: str | None, reason: str, scraped: bool,
                    sources_run: list | None = None) -> dict:
     """An ensure result describing a PERSON rather than a company.
@@ -302,6 +313,8 @@ def _scrape_person(query: str, country: str | None, person: dict | None,
     if out.get("status") != "ok":
         return None
     person_id = out.get("person_id") or ((resolve_best_person(query) or {}).get("id"))
+    if _hidden(person_id):
+        return None
     return _person_result(person_id, decision.reason, True, ["wikidata"])
 
 
@@ -400,6 +413,8 @@ def ensure_scrape(query: str, depth: int = 1, force: bool = False,
         ran = _run_instant_sources(query, decision, country)
         names_run, target_id = ran["names_run"], ran["target_id"]
         source_totals = ran.get("source_totals", {})
+        if _hidden(target_id):                       # shown to nobody: answered, and remembered, as a miss
+            target_id, source_totals = None, {}
 
         if not target_id:                            # re-resolve (node may be new/merged)
             again = resolve_best_entity(query, country)

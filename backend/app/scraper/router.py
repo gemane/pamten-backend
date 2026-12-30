@@ -2,7 +2,9 @@ import logging
 import threading
 from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel, Field
+from app import suppressions
 from app.config import settings
+from app.database import db
 from app.scraper.runner import run_scrape, run_scrape_all  # importing runner also registers the built-in scrapers in the registry
 from app.scraper.runner_oc import run_scrape_open_corporates
 from app.scraper.runner_sec import run_scrape_sec_edgar
@@ -89,10 +91,14 @@ def scraper_runs(
     URL — so it is stripped for anyone outside _RUN_DETAIL_ROLES. They still get
     ``status: "failed"``; they just don't get the stack's opinion about why.
 
+    A run about a company or a person a moderator suppressed is not listed.
+
     Redaction lives here rather than in ``list_runs()`` so the run log stays a
     plain data accessor with no notion of who is asking.
     """
-    runs = list_runs(limit)
+    with db.get_session() as session:
+        shown = suppressions.guard(session)
+    runs = list_runs(limit, leave_out=shown.run)
     if (user or {}).get("role") not in _RUN_DETAIL_ROLES:
         runs = [{k: v for k, v in run.items() if k != "error"} for run in runs]
     return {"count": len(runs), "runs": runs}

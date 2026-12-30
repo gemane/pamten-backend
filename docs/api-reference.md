@@ -59,12 +59,11 @@ Where a password, a code or a mail is asked for, too many tries are answered wit
 ## Entities
 | Method | Path | Description |
 |---|---|---|
-| GET | `/entities/` | List entities |
 | GET | `/entities/by-country` | Entities grouped by ISO country code |
 | GET | `/entities/{id}` | Single entity |
 | POST | `/entities/` | Create entity |
 | PUT | `/entities/{id}` | Update entity |
-| DELETE | `/entities/{id}` | Delete the entity and every row that names it by id; returns `removed` (counts per type). Suppressions are kept — see docs/data-model.md "What a delete removes" |
+| DELETE | `/entities/{id}` | Delete the entity, every row that names it by id and the 13D filing groups over it; returns `removed` (counts per type). Suppressions are kept — see docs/data-model.md "What a delete removes" |
 | POST | `/entities/keep-separate` | **contributor** — mark entities as confirmed DIFFERENT companies `{ids}`; excluded from auto-merge, checked per pair |
 | DELETE | `/entities/keep-separate` | **contributor** — undo a keep-separate `{ids}` |
 | GET | `/entities/kept-separate` | **contributor** — pairs confirmed to be different companies |
@@ -81,7 +80,7 @@ Where a password, a code or a mail is asked for, too many tries are answered wit
 | POST | `/persons/merge` | contributor | Fold a duplicate person into the one to keep |
 | POST | `/persons/keep-separate` | contributor | Mark a group as confirmed-different (stops being suggested) |
 | DELETE | `/persons/keep-separate` | contributor | Undo a keep-separate |
-| DELETE | `/persons/{id}` | contributor | Delete the person and every row that names them by id; returns `removed` (counts per type). Suppressions are kept — see docs/data-model.md "What a delete removes" |
+| DELETE | `/persons/{id}` | contributor | Delete the person, every row that names them by id, and their name in the texts of other records; returns `removed` (counts per type). Suppressions are kept — see docs/data-model.md "What a delete removes" |
 | GET | `/persons/kept-separate` | contributor | List confirmed-distinct pairs |
 | GET | `/persons/merge-log` | contributor | History of merges (the "already merged" list); each entry with `reason`, `evidence_url` (the filing that proves it, where one does), `snapshot_id` and `undone_at` |
 | POST | `/persons/merge-log/{snapshot_id}/undo` | contributor | Split a merged person back into the two it was made of; answers with what went back, what was `written_since`, and what was `held_back` because it was removed from the merged person since (plus `suppressions_copied`). 404 unknown, 409 already undone or not possible as things stand |
@@ -162,7 +161,7 @@ Off unless `ANALYTICS_ENABLED` is set.
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/scraper/status` | — | Master + per-source flag states (incl. `autodedup_enabled`) |
-| GET | `/scraper/runs` | — | Recent scrape run log — source, target, timings, counts, status, `reason` and the resolved `entity_id` (null when a run has none; see [Scrape run log](operations.md#scrape-run-log)). Public, but the `error` field is **omitted** unless the caller is a contributor or admin, since exception text can carry internal URLs or credentials |
+| GET | `/scraper/runs` | — | Recent scrape run log — source, target, timings, counts, status, `reason` and the resolved `entity_id` (null when a run has none; see [Scrape run log](operations.md#scrape-run-log)). Public, but the `error` field is **omitted** unless the caller is a contributor or admin, since exception text can carry internal URLs or credentials. A run about a suppressed record is left out |
 | PATCH | `/scraper/sources/{name}/mode` | admin | Set a source's data mode: `full` draws edges, `claims_only` records claims and enriches entities but never draws structure. Does not touch existing edges |
 | POST | `/scraper/sources/{name}/sweep-edges` | admin | Delete every edge a source drew (nodes and claims stay) — the retro half of claims-only. Destructive: `?confirm=` must equal the source name |
 | GET | `/scraper/health` | public | Per-source health: last run/success, failure streaks, runs in 24h, bulk-dataset freshness (GLEIF publish date, PSC snapshot age) and the import lock. `last_error` and the lock `holder` are stripped outside contributor/admin — key absent, not null, same as `/scraper/runs` |

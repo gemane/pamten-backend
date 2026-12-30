@@ -508,6 +508,12 @@ activity can be reconstructed even by us. `EndpointStat` keys on the **route
 template**, never the raw path, so `/entities/{id}` does not mint a row per
 company.
 
+**The app's log keeps to the same rule**, whether the counting is on or not: one line per
+request with the method, the route template, the status and the milliseconds (`app.requests`),
+no address, no id, no query. uvicorn's own access line is switched off for it (`app/main.py`);
+the browser's network tab shows a call in full while you develop. A request that failed inside
+the app is counted and logged as a 500.
+
 `POST /v1/analytics/event` is public and anonymous, rate-limited like `/flags`,
 and strictly allow-listed: an unknown event name is rejected, `query` is capped at
 120 characters and `rank` at 0–49. An open-ended key column on a public endpoint

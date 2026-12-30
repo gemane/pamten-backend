@@ -91,6 +91,7 @@ class TestWhatAReaderSees:
     def test_in_a_filing_group(self, graph):
         """Who announced to leave the group is a party of it still, and what it holds until then is held."""
         from app.ownership_summary import _group_holdings, _group_parties, _voting_groups_of
+        from app.suppressions import Guard
         from app.database import db
         _node(graph, "g", "VotingGroup")
         for state, until in STATES.items():
@@ -98,8 +99,8 @@ class TestWhatAReaderSees:
             _edge(graph, "g", f"sub-{state}", kinds=("VotingGroup", "Entity"), until=until)
         with db.get_session() as session:
             members, former = _group_parties(session, "g", set(), None)
-            held = _group_holdings(session, "g", set())
-            groups = {state: len(_voting_groups_of(session, f"p-{state}", set(), "Person")) for state in STATES}
+            held = _group_holdings(session, "g", Guard(set(), set()))
+            groups = {state: len(_voting_groups_of(session, f"p-{state}", Guard(set(), set()), "Person")) for state in STATES}
         assert ([m["party"]["id"] for m in members], [m["party"]["id"] for m in former]) == (["p-ahead", "p-open"], ["p-over"])
         assert len(held) == 2 and groups == {"open": 1, "ahead": 1, "over": 0}
 

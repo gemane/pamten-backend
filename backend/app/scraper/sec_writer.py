@@ -14,6 +14,7 @@ from collections.abc import Collection
 from datetime import datetime, timezone
 from typing import NamedTuple
 
+from app import voting_groups
 from app.roles import canonical_role, combined_start, end_seats_at_death, is_founder_role
 from app.co_filers import encode as co_filers_text
 from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, filing_family, record_claim
@@ -24,7 +25,7 @@ from app.searchable import searchable
 from app.scraper.edge_schema import OWNS_PROPS, PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause, owns_props
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _same_seat, _take_over_if_more_credible
 from app.scraper.group_members import _member_key, _same_member, _split_member_key
-from app.scraper.mapper import coherent_ownership_type, normalize_cik, normalize_entity_name
+from app.scraper.mapper import coherent_ownership_type, normalize_cik
 from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
 from app.share_class import of_another_class
@@ -125,22 +126,6 @@ def is_continued_by(statement: GroupStatement, later: GroupStatement) -> bool:
             and bool(_roster_overlap(later.roster[:1], statement.roster)))
 
 
-#: what a 13D filing group is (findings item 103, the user's choice of
-#: 2026-11-11): a voting pact names an agreement over the votes; every other
-#: joint statement is one holder with its affiliates filing together
-VOTING_PACT, JOINT_FILING = "voting_pact", "joint_filing"
-
-
-def _voting_group_name(size: int, kind: str = VOTING_PACT, filer: str | None = None) -> str:
-    """What a filing group is called: what it is, and how many are in it — a
-    joint filing by its filer ("Joint filing · Berkshire Hathaway Inc. and 7
-    affiliates")."""
-    if kind == JOINT_FILING and filer:
-        others = size - 1
-        return f"Joint filing · {filer}" + (f" and {others} affiliate{'s' if others != 1 else ''}" if others else "")
-    return f"Voting group · {size} parties" if size != 1 else "Voting group · 1 party"
-
-
 def _group_of_roster(session, subject_id: str, roster: list, file_date: str | None = None,
                      continues: list | None = None, share_class: str | None = None,
                      amendment_no: int | None = None) -> tuple[str | None, str | None]:
@@ -207,7 +192,7 @@ def newer_group_of(subject_id: str, roster: list, file_date: str | None, share_c
 
 
 def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
-                         source_id: str, kind: str = VOTING_PACT, filer: str | None = None,
+                         source_id: str, kind: str = voting_groups.VOTING_PACT, filer: str | None = None,
                          continues: list | None = None, share_class: str | None = None,
                          file_date: str | None = None, amendment_no: int | None = None) -> str:
     """The node standing for a 13D filing group, found by its roster — or by
@@ -230,28 +215,12 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
         # known by (items 335, 383)
         chain = sorted({str(d)[:10] for d in continues or []})
 
-        # Named for what it is and how big, not for the company it holds: the
-        # panel already shows whose shares these are, and "Voting group —
-        # Anheuser-Busch InBev SA/NV" reads as though the group were a
-        # subsidiary of it. Uniqueness is not needed — groups are found by their
-        # roster (above) and excluded from name-based dedup — so the count can
-        # sit in the name, where it is the most useful thing to say.
-        name = _voting_group_name(len(roster), kind, filer)
-        # The DISPLAY name says what the thing is and how big it is, and that is
-        # all a reader wants on a row; the matching key carries the subject, so
-        # two nine-party groups over different companies never share one
-        # (search's exact-name path reads it). Deliberately not
-        # `normalize_entity_name(name)`: display and identity answer different
-        # questions here.
-        norm = f"voting group {normalize_entity_name(subject_name) or subject_name.lower()}"
+        # what the group is called and described as (`app.voting_groups`)
+        said = voting_groups.texts(len(roster), kind, filer, subject_name)
         # Searchable by the company too — "anheuser voting" should find it, and
         # a bare "Voting group · 9 parties" in a result list says nothing about
         # whose shares are involved.
-        search_text = searchable(name, subject_name)
-        desc = (f"Parties acting together under a shareholders' or voting agreement "
-                f"reported to the SEC on Schedule 13D concerning {subject_name.removesuffix('.')}." if kind == VOTING_PACT else
-                f"{filer or 'A holder'} and its affiliates, reporting one holding of {subject_name} "
-                f"together on Schedule 13D — no agreement over the votes is stated.")
+        search_text = searchable(said["name"], subject_name)
 
         if best:
             # Same agreement, new roster: parties join and leave, and the node
@@ -262,8 +231,8 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
                                g.name_normalized = $norm, g.search_text = $stext,
                                g.kind = $kind, g.description = $desc,
                                g.continued_days = $chain, g.amendment_no = $number, g.last_scraped_at = $now""",
-                        id=best, roster=roster, name=name, norm=norm,
-                        stext=search_text, kind=kind, desc=desc, chain=chain, number=amendment_no, now=now)
+                        id=best, roster=roster, name=said["name"], norm=said["name_normalized"],
+                        stext=search_text, kind=kind, desc=said["description"], chain=chain, number=amendment_no, now=now)
             return best
         gid = str(uuid.uuid4())
         session.run(
@@ -273,8 +242,8 @@ def _upsert_voting_group(subject_id: str, subject_name: str, roster: list,
                     continued_days: $chain, amendment_no: $number, source_id: $src, last_scraped_at: $now,
                     created_at: $now, description: $desc
                 }})""",
-            id=gid, name=name, norm=norm, stext=search_text, kind=kind,
-            roster=roster, chain=chain, number=amendment_no, src=source_id, now=now, desc=desc)
+            id=gid, name=said["name"], norm=said["name_normalized"], stext=search_text, kind=kind,
+            roster=roster, chain=chain, number=amendment_no, src=source_id, now=now, desc=said["description"])
         return gid
 
 

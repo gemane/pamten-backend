@@ -50,6 +50,7 @@ def sources(monkeypatch):
     monkeypatch.setattr(name_search, "resolve_best_person", lambda q: fake.person)
     monkeypatch.setattr(profile, "of_company", lambda eid: {"entity": {"id": eid, "scrape_depth": 1}})
     monkeypatch.setattr(profile, "of_person", lambda pid: {"person": {"id": pid}})
+    monkeypatch.setattr("app.suppressions.load_suppressed_nodes", lambda session: set())
     register(ScraperSpec("wikidata", fake.run, lambda: True, kind="instant", depth_aware=True))
     return fake
 

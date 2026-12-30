@@ -4,9 +4,8 @@ from fastapi import APIRouter, Query, HTTPException
 from app.database import db
 from app.db.arcadedb import run_sql
 from app.scraper.mapper import normalize_entity_name
-from app.suppressions import load_suppressed_nodes
 from app.searchable import LONGEST_QUERY, asked_for
-from app import registered_address
+from app import registered_address, suppressions
 from app.name_search import (_clean, _entity_candidate_rows, _parent_before_subsidiary, _rank,
                              _register_before_twin)
 from app.profile import PROFILE_SECTION_LIMIT, PROFILE_SECTION_MAX, of_company, of_person
@@ -78,11 +77,12 @@ def search(
         for row in run_sql(group_sql, {"q": asked_for(q_lower)}):
             results.append({"node": _clean(row), "score": 1.0, "type": "Entity"})
 
-    # Hide moderator-suppressed nodes from search.
+    # Hide moderator-suppressed nodes from search — and a filing group called by
+    # one, since the name that found it is the one not to be shown.
     with db.get_session() as session:
-        hidden = load_suppressed_nodes(session)
+        shown = suppressions.guard(session)
 
-    results = [r for r in results if r["node"].get("id") not in hidden]
+    results = [r for r in results if not shown.node(r["node"].get("id")) and not shown.titled(r["node"])]
     # Rank: entities whose NAME contains more of the query words first (so
     # "carlsberg group" beats a bare "* GROUP"), then exact/starts-with, then the
     # DB's own relevance order (index position) — never name length, which used
@@ -104,7 +104,7 @@ def search(
         out.append({k: v for k, v in r.items() if k != "_i"})
         if len(out) >= limit:
             break
-    return out
+    return shown.clean(out)
 
 
 @router.get("/entity/{entity_id:path}/full-profile", dependencies=[LARGE_ANSWER])
@@ -131,11 +131,11 @@ def companies_at_address(
     """Every company registered at one address, by name, paged — the
     address node of the letterbox view. 404 when none is registered there."""
     with db.get_session() as session:
-        found = registered_address.companies_at(session, key, load_suppressed_nodes(session),
-                                                limit, offset)
+        shown = suppressions.guard(session)
+        found = registered_address.companies_at(session, key, shown.nodes, limit, offset)
     if not found:
         raise HTTPException(status_code=404, detail="No company is registered at this address")
-    return found
+    return shown.clean(found)
 
 
 @router.get("/person/{person_id:path}/full-profile")

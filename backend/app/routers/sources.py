@@ -56,13 +56,11 @@ def get_source(source_id: str):
 
 
 def _fact_hidden(shown, rec) -> bool:
-    """Is the fact this provenance row cites a suppressed holding or seat (or
-    one whose other end is suppressed)? A row about the node itself has no
-    fact columns and stays."""
+    """Is the fact this provenance row cites a suppressed holding or seat, or
+    one whose other end is suppressed (a succession has two ends as well)? A row
+    about the node itself has no fact columns and stays."""
     kind = rec.get("fact_kind")
-    if kind not in ("owns", "role"):
-        return False
-    return shown.edge(kind, rec.get("fact_from"), rec.get("fact_to"), rec.get("fact_role") or "")
+    return bool(kind) and shown.edge(kind, rec.get("fact_from"), rec.get("fact_to"), rec.get("fact_role") or "")
 
 
 # Per-entry provenance for an entity is where *its own* information came from:

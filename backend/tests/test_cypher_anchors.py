@@ -178,15 +178,16 @@ class TestTheSitesThatScanned:
 
     def test_voting_groups_anchor_on_the_profiles_own_label(self, fake_db):
         from app.ownership_summary import _voting_groups_of
-        _voting_groups_of(fake_db, "e1", set(), "Entity")
-        _voting_groups_of(fake_db, "p1", set(), "Person")
+        from app.suppressions import Guard
+        _voting_groups_of(fake_db, "e1", Guard(set(), set()), "Entity")
+        _voting_groups_of(fake_db, "p1", Guard(set(), set()), "Person")
         assert "MATCH (m:Entity {id: $id})" in fake_db.calls[0][0]
         assert "MATCH (m:Person {id: $id})" in fake_db.calls[1][0]
 
     def test_the_entity_profile_passes_entity_and_the_person_profile_person(self):
         src = (APP / "profile.py").read_text(encoding="utf-8")
-        assert '_voting_groups_of(session, entity_id, hidden, label, as_of)' in src     # Entity or VotingGroup, on the date asked for (item 339)
-        assert '_voting_groups_of(session, person_id, hidden, "Person")' in src
+        assert '_voting_groups_of(session, entity_id, shown, label, as_of)' in src     # Entity or VotingGroup, on the date asked for (item 339)
+        assert '_voting_groups_of(session, person_id, shown, "Person")' in src
 
     def test_mark_stale_ownership_writes_with_the_owners_label(self, fake_db, monkeypatch):
         from app.scraper import maintenance

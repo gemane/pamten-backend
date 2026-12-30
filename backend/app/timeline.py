@@ -348,4 +348,4 @@ def ownership_history_of(
     def sort_key(e):
         return e["since"] or ""
 
-    return sorted(events, key=sort_key, reverse=True), truncated
+    return shown.clean(sorted(events, key=sort_key, reverse=True)), truncated

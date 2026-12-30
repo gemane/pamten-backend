@@ -12,11 +12,12 @@ from app.database import db
 from app.db.arcadedb import run_sql
 from app.db.edge_filters import _NOT_A_SHORTCUT, _active_clause, _as_of_params
 from app.merged_ids import resolve_current_id
-from app.ownership_summary import _controls_among, _group_parties, _summary_with_views, _voting_groups_of, parties_of
+from app.ownership_summary import (_controls_among, _group_parties, _summary_with_views, _voting_groups_of,
+                                   parties_of, with_rosters)
 from app.pins import apply_pin, load_pins
 from app.roles import canonical_role
 from app.source_names import _source_names
-from app.suppressions import is_suppressed, load_keys, load_suppressed_nodes
+from app.suppressions import Guard, is_suppressed, load_keys, load_suppressed_nodes
 
 logger = logging.getLogger(__name__)
 
@@ -405,9 +406,10 @@ def of_company(entity_id: str, limit: int = PROFILE_SECTION_LIMIT, as_of: str | 
         # without it a member's profile has no idea it belongs to a bloc, so
         # centring Altria could never draw the agreement it votes in — the
         # payload simply lacked the fact.
-        voting_groups = _voting_groups_of(session, entity_id, hidden, label, as_of)
+        shown = Guard(hidden, sup)
+        voting_groups = _voting_groups_of(session, entity_id, shown, label, as_of)
 
-        return {
+        return shown.clean({
             "entity": dict(record["e"]),
             # The sector tree and the statements behind it (app.industry)
             "industry": industry.profile_for(entity_id, dict(record["e"]).get("nace_code"),
@@ -419,7 +421,7 @@ def of_company(entity_id: str, limit: int = PROFILE_SECTION_LIMIT, as_of: str | 
             "counts": counts,
             "owners": owners,
             "ownership": _summary_with_views(
-                owners, _controls_among([(o.get("owner") or {}).get("id") for o in owners]), multi_class,
+                with_rosters(owners), _controls_among([(o.get("owner") or {}).get("id") for o in owners]), multi_class,
                 parties_of(session, stake_views.filing_groups(owners), as_of)),
             "cross_holdings": cross_holdings,
             "subsidiaries": subsidiaries,
@@ -435,7 +437,7 @@ def of_company(entity_id: str, limit: int = PROFILE_SECTION_LIMIT, as_of: str | 
             # Present-day only: an address carries no dates to travel by.
             "registered_address": (registered_address.co_registered(
                 session, dict(record["e"]), hidden, limit) if label == "Entity" else None),
-        }
+        })
 
 
 def _attach_stake_history(entity_id: str, owners: list[dict], subsidiaries: list[dict],
@@ -594,13 +596,14 @@ def of_person(person_id: str) -> dict:
             stake_views.attach(h["relationship"], stake_views.is_multi_class(h["entity"], [h["relationship"]]))
             co_filers.attach(h["relationship"])     # a joint 13G's other reporting persons (item 241)
 
-        from app import person_identity, suppressions
-        return {
+        from app import person_identity
+        shown = Guard(hidden, sup)
+        return shown.clean({
             "person": dict(record["p"]),
             "positions": positions_out,
             "holdings": holdings_out,
-            "voting_groups": _voting_groups_of(session, person_id, hidden, "Person"),
+            "voting_groups": _voting_groups_of(session, person_id, shown, "Person"),
             # which entries this person was made of and how sure each merge is,
             # and who else carries the name and birth month (findings item 124)
-            "identity": person_identity.identity(session, dict(record["p"]), suppressions.Guard(hidden, sup)),
-        }
+            "identity": person_identity.identity(session, dict(record["p"]), shown),
+        })

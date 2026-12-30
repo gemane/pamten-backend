@@ -12,7 +12,7 @@ from app.models.relationship import (
 from app.database import db
 from app.db.anchors import node_label
 from app import suppressions
-from app.suppressions import load_keys, is_suppressed, load_suppressed_nodes
+from app.suppressions import Guard, load_keys, is_suppressed, load_suppressed_nodes
 from app.pins import load_pins, apply_pin
 from app.claims import KIND_OWNS, record_claim
 from app.db.edge_filters import _NOT_A_SHORTCUT, not_ended
@@ -258,7 +258,7 @@ def owners_of(entity_id: str, limit: int = OWNERS_DEFAULT_LIMIT) -> tuple[list[d
                 continue
             rel = apply_pin(pins, owner.get("id"), entity_id, dict(record["r"]))
             out.append({"owner": owner, "relationship": rel})
-        return out, truncated
+        return Guard(hidden, sup).clean(out), truncated
 
 
 @router.get("/owners/{entity_id:path}")

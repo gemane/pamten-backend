@@ -71,6 +71,27 @@ a file to point at.
       declares; a route it does not know fails it. A reader that takes rows straight from
       `Claim` or `StakeHistory` (they outlive a deleted edge) filters them the same way.
 
+- [ ] **A property that holds a name in words goes into three places: the guard, the walk and
+      the delete.** An id leads to the record it means; a name in a text does not. The SEC's
+      statements name co-filers who are nobody's node, a filing group is called after who
+      files, a footnote is quoted, a run is logged under what was typed. So every reader hands
+      its finished answer to `Guard.clean`, which leaves out what names a suppressed record;
+      `node_forget.delete_node` takes a deleted person's name out of the same texts; and the
+      walk plants the name in each of them. Whether a text means somebody is one rule for both
+      (`app/mentions.py`). Its two mistakes are not alike: a wrong yes leaves one entry out, a
+      wrong no shows a name that should be gone, so it is wide. Tried with the 2,962 persons of
+      a rebuild on the 4,641 names its filings and its run log state: 465 are the person's name
+      word for word, 86 more are taken for theirs, most of them trusts called after them, and
+      fewer than twenty are somebody else, a father or a son where one of the two texts states
+      no "Jr.", or "William Richard Anderson" for Richard H. Anderson. A delete changes what is
+      stored, so it also asks who else at the same company bears the name.
+
+- [ ] **To find where a name is stored, read every row of every type, not the list of columns
+      you have in mind.** The test of the complete deletion plants a person, deletes them and
+      then searches each type of the schema for the name (`_saying` in
+      `tests/integration/test_node_forget_it.py`). A property somebody adds next year is in it
+      without being named.
+
 - [ ] **A property kept for one internal use is made unreadable where nodes become
       responses, not at each route.** `Person.match_keys` holds what the dedupe tells
       namesakes apart by. Two dozen reads hand a whole node to the client
@@ -99,6 +120,13 @@ a file to point at.
       endpoints, kept without edges on purpose, with 60 claims — and with a full GLEIF import
       most companies have no edge at all. Nobody called it; it was removed (findings item
       127). "Has no edge" is not "is rubbish": a node can be held by its claims alone.
+
+- [ ] **A log line is a copy with a life of its own.** What the app prints is kept by whoever
+      runs it, under their rules. So the app writes its own line for a request, `GET
+      /entities/{entity_id} 200 12 ms`: the route's template, the status and the time, nothing
+      of who asked for what (`_note_request` in `app/main.py`), and the server's standard line
+      is off. A test starts a real server and reads what it prints
+      (`tests/test_request_log.py`); asking the app in-process would not show the server's own.
 
 - [ ] **A new row type that names a node by id is added to the delete's list.** `DETACH
       DELETE` takes a node and its edges; claims, stake history, industry codes, the merge

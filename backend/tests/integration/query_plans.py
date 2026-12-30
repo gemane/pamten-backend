@@ -115,9 +115,9 @@ WHOLE_TABLE: dict[str, tuple[str, ...]] = {
         "app.routers.federation:build_export",
         "app.routers.federation:federation_status",
     ),
-    "one page of a list, which stops at the page's end": (
-        "app.routers.entities:list_entities",
-        "app.routers.persons:list_persons",
+    "the texts a deleted person's name can stand in; a contributor deletes one now and then": (
+        "app.node_forget:_forget_co_filer",
+        "app.node_forget:_forget_party",
     ),
     "one row per merge, for a contributor's page": (
         "app.merge_undo:snapshots",

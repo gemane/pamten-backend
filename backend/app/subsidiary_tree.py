@@ -4,7 +4,7 @@ from app.database import db, public_props
 from app.db.edge_filters import not_ended
 from app.pins import apply_pin, load_pins
 from app.scraper.owns_merge import started_by_clause
-from app.suppressions import is_suppressed, load_keys, load_suppressed_nodes
+from app.suppressions import Guard, is_suppressed, load_keys, load_suppressed_nodes
 
 
 def _strip_meta(doc) -> dict:
@@ -117,7 +117,8 @@ def subsidiary_tree_of(entity_id: str, max_nodes: int = SUBTREE_DEFAULT_NODES,
     # says "2,000" over a tree of 2,734 is the cap, not the count.
     total = (_count_subtree(root[0]["rid"], entity_id, as_of, sup, hidden)
              if truncated else len(nodes))
-    return {"root_id": entity_id, "nodes": nodes, "edges": edges, "truncated": truncated, "total": total}
+    return Guard(hidden, sup).clean(
+        {"root_id": entity_id, "nodes": nodes, "edges": edges, "truncated": truncated, "total": total})
 
 
 #: How far the count-only walk goes past the node cap before giving up.
