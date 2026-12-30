@@ -233,6 +233,13 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   Kurt F Somerville (0001215208), Laurie J Hall (0001388382), Mark B Elefante (0001661535), Dennis R Delaney
   (0001661536), Yejiel Titiun (0002118914). Phase E's total does not move by it, and a percentage neither. One missing
   with its holding is the sample's churn; one that is a company again is a finding.
+- **Names on a cover without what stands behind them** (findings item 382, since the rebuild after 2026-12-29): five
+  co-filers lose a former name or a tax label, no figure moves: "FIG Blue LLC" (New Fortress), "AT&T International,
+  Inc." (América Móvil), "Inversora Carso, S.A. de C.V." (New York Times), "INVESTOR GROWTH CAPITAL LIMITED" (Axcan) and
+  "Atlantic Employers Insurance Company" (Cover-All); all but the first on ended holdings. No co-filer has an open
+  bracket any more: "SHANGHAI ZHEYUAN INVESTMENT CENTRE (L.P.)" (ZTO), "The Jeremy Stoppelman Revocable Trust (the
+  “Trust”)" (Yelp) …, and a footnote's mark is gone from two people and two companies at Barclays ("Abdul Aziz Al
+  Ketbi", "PCP Gulf Invest 1 Limited").
 - **The filer's own cover page** (findings item 379, since the rebuild after 2026-12-29): the pages of sister companies
   in a typed joint statement are told apart. No percentage moves by it. Five holdings name the sister among their
   co-filers where they listed the filer itself: Deer X & Co. Ltd. → Toast ("Deer X & Co. L.P."), D. E. Shaw → Eve

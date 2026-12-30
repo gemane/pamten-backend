@@ -140,6 +140,21 @@ def test_there_is_one_table_only():
     ('Trust No. F/0008 (the "Telmex Trust")', 'Trust No. F/0008 (the "Telmex Trust")', None),      # what it is called at all
     ("Alibaba Information Port (Wulanchabu) Co., Ltd.", "Alibaba Information Port (Wulanchabu) Co., Ltd.", None),
     ("Formerly Known As Holdings LLC", "Formerly Known As Holdings LLC", None),                    # nothing before it
+    # in brackets (findings item 382); a text cover's reader has cut the last one
+    ("FIG Blue LLC (f/k/a FIG Corp.)", "FIG Blue LLC", "FIG Corp."),
+    ("AT&T International, Inc. (formerly known as SBC International, Inc.", "AT&T International, Inc.", "SBC International, Inc."),
+    ("INVESTOR GROWTH CAPITAL LIMITED (f/k/a Investor ( Guernsey ) Ltd.", "INVESTOR GROWTH CAPITAL LIMITED", "Investor ( Guernsey ) Ltd."),
+    ("INVESTOR GROWTH CAPITAL LIMITED (f/k/a Investor (Guernsey) Limited)", "INVESTOR GROWTH CAPITAL LIMITED", "Investor (Guernsey) Limited"),
+    ("Point72 Capital Advisors, Inc. (formerly S.A.C. Capital Advisors, Inc.)", "Point72 Capital Advisors, Inc.", "S.A.C. Capital Advisors, Inc."),
+    ("Ault Lending, LLC (formerly, Digital Power Lending, LLC)", "Ault Lending, LLC", "Digital Power Lending, LLC"),
+    ("John Hancock Life Insurance Company (formerly named John Hancock Mutual Life Insurance Company)",
+     "John Hancock Life Insurance Company", "John Hancock Mutual Life Insurance Company"),
+    ("Beta (fka Alpha) Holdings LLC", "Beta Holdings LLC", "Alpha"),                               # the name goes on behind it
+    ('Citigroup Global Markets Holdings Inc. f/k/a "Salomon Smith Barney Holdings Inc."',
+     "Citigroup Global Markets Holdings Inc.", "Salomon Smith Barney Holdings Inc."),
+    ("(formerly Alpha LLC)", "(formerly Alpha LLC)", None),                                        # all there is
+    ("Swank Energy Income Advisors, LP (n/k/a Cushing MLP Asset Management, LP)",                  # the later name: left as typed
+     "Swank Energy Income Advisors, LP (n/k/a Cushing MLP Asset Management, LP)", None),
     ('("RB")', '("RB")', None), ("", "", None), (None, "", None),
     # a tax number (findings item 380), as two of Pfizer's 13Gs have it, and brackets that hold another number
     ("Pfizer Inc. (IRS Identification No.: 13-5315170)", "Pfizer Inc.", None),

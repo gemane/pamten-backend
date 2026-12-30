@@ -17,10 +17,10 @@ import logging
 
 import httpx
 from app.scraper.mapper import (_form_plain, fold_apostrophes, join_dotted_letters, normalize_entity_name,
-                                strip_partnership_form)
+                                states_legal_form, strip_partnership_form)
 from app import co_filers
 from app.scraper import sec_client, sec_lookup
-from app.scraper.names import without_footnote_marks, without_titles
+from app.scraper.names import without_footnote_marks, without_shorthand, without_titles
 
 log = logging.getLogger(__name__)
 
@@ -1092,8 +1092,9 @@ def _page_heading(page: str) -> str:
     """The name a cover page is headed with — what follows the row label up to
     the next row, the trade name behind a "d/b/a" aside: it is how the filer is
     known, not what it is called — nor is what a human being signs as ("Franco
-    Ravanetti, in his capacity as a guardian", item 380)."""
-    name = _page_name(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1))
+    Ravanetti, in his capacity as a guardian", item 380), nor the name it had
+    before ("(formerly known as …)", item 382)."""
+    name = _shown_on(page)
     if _is_a_persons_page(page):
         name = without_titles(name)
     return _TRADING_AS.sub("", name)
@@ -1138,9 +1139,12 @@ def _cover_page_for(text: str, filer_name: str | None) -> str:
     # "Putnam, LLC. d/b/a/ Putnam Investments" (one of five), and the filer was
     # stored with the subsidiary's 0.6 % for its own 4.3 %
     # (0000766524-05-000143, findings item 281).
+    # A page is found by the name its party had before too, which EDGAR's index
+    # can still have: KAQ Holdings Ltd's reads "Future Capital Management Ltd
+    # (formerly KAQ Holdings Limited)". Behind all the present ones: where both
+    # fit alike, the party that bears the name now is meant (findings item 382).
     best, best_score = None, (0, 0.0, 0.0)
-    for page in pages:
-        heading = _page_heading(page)
+    for page, heading in [(p, _page_heading(p)) for p in pages] + [(p, _names_on(p)[1] or "") for p in pages]:
         header = _significant_tokens(heading)
         overlap = len(wanted & header)
         if not overlap:
@@ -1192,17 +1196,44 @@ def _own_cover_page(text: str, name: str | None) -> str | None:
 _ABBREVIATED_END = re.compile(r"(?:(?<![^\W\d_])[^\W\d_]{1,4}|\.[^\W\d_]{1,2})$")
 
 
-def _page_name_as_written(after_label: str) -> str:
+def _page_name_as_written(after_label: str) -> tuple[str, str | None]:
     """A cover page's name for showing: `_page_name`, on one line, with the
-    period of a closing abbreviation it cut ("Altaba Inc.", "First Trust
-    Portfolios L.P.") — `_page_name` ends a name before every dot, which is
-    right for comparing names and wrong for writing one. A period after a
-    whole word ("John Smith.") ends the row, not the name."""
+    period of a closing abbreviation and the closing bracket it cut ("Altaba
+    Inc.", "First Trust Portfolios L.P.", "Baillie Gifford & Co (Scottish
+    partnership)") — `_page_name` ends a name before every dot and bracket,
+    which is right for comparing names and wrong for writing one. A period
+    after a whole word ("John Smith.") ends the row, not the name. The name it
+    had before is no part of it either, so it comes second: "AT&T
+    International, Inc. (formerly known as SBC International, Inc.)"
+    (`names.without_shorthand`, findings item 382)."""
     name = _page_name(after_label)
-    at = after_label.find(name) if name else -1
-    if at >= 0 and after_label[at + len(name):at + len(name) + 1] == "." and _ABBREVIATED_END.search(name):
-        name += "."
-    return re.sub(r"\s+", " ", name)
+    rest = after_label[after_label.find(name) + len(name):] if name else ""
+    if rest.startswith(".") and _ABBREVIATED_END.search(name):
+        name, rest = name + ".", rest[1:]
+    if name.count("(") > name.count(")") and rest.lstrip().startswith(")"):
+        name += ")"
+    return without_shorthand(re.sub(r"\s+", " ", name))
+
+
+def _names_on(page: str) -> tuple[str, str | None]:
+    """The party of a cover page: its name and, where the page says it, the one it had before."""
+    return _page_name_as_written(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1))
+
+
+#: footnotes' marks behind a name: "El Vedado, LLC (1) (2)"
+_MARKS_AT_THE_END = re.compile(r"(?:\s*\(\s*\d{1,2}\s*\))+$")
+
+
+def _shown_on(page: str) -> str:
+    """The name a cover page shows (`_page_name_as_written`), without the mark
+    of a footnote: "Alice N. Schwartz (1)", "WLR Recovery Fund IV, L.P. (1)".
+    A company's only behind its legal form: "M&G Investment Funds (1)" is
+    called so, and "Accel Investors (2019) L.L.C." (findings item 382)."""
+    name, _ = _names_on(page)
+    if _is_a_persons_page(page):
+        return without_footnote_marks(name)
+    bare = _MARKS_AT_THE_END.sub("", name)
+    return bare if states_legal_form(bare) else name
 
 
 def _co_filers_from_covers(text: str, filer_name: str | None, form_type: str | None) -> list[dict]:
@@ -1227,7 +1258,7 @@ def _co_filers_from_covers(text: str, filer_name: str | None, form_type: str | N
     own_aggregate = _parse_aggregate_from_text(own)
     rows, seen = [], set()
     for page in pages:
-        name = _page_name_as_written(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1))
+        name = _shown_on(page)
         key = " ".join(_all_words(name))
         if page == own or not key or key in seen:
             continue
@@ -1267,13 +1298,11 @@ def _type_members_from_covers(members: list[dict], text: str) -> list[dict]:
         if page:
             if not member.get("type_code"):
                 member["type_code"] = _reporter_type_code(page)
-            written = re.sub(r"\s+", " ", _page_name(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1)))
-            typed = member["name"]
+            written, typed = _shown_on(page), member["name"]
             if _is_a_persons_page(page):       # "Henri de Castries, as AXA Voting Trustee"
                 written, typed = without_titles(written), without_titles(typed)
             if _is_capitals(typed) and _all_words(written) == _all_words(typed):
-                # the page's name is cut at its last period ("Beckton Corp", "… L.P")
-                member["name"] = written + ("." if typed.endswith(".") and not written.endswith(".") else "")
+                member["name"] = written
         member["name"] = shown_member_name(member["name"], member.get("type_code"))
         member["name_basis"] = None if _individual_by_code(member.get("type_code")) is False else NAME_TYPED
     return members
@@ -1313,14 +1342,23 @@ def shown_member_name(name: str, type_code: str | None) -> str:
 #: I.R.S. line, what the filer writes behind it: a rule of dashes or
 #: underscores, its tax number ("EIN #84-0765359", "I.D. No. 13-4044523",
 #: "(13-3669571)", "161241537", "IRS No", "I.R.S. #") or a defined short name ("(“PIP V”)").
+#: Its label in all the spellings of the 41,000 pages saved here, and what stands where there is no
+#: number (findings item 382): "(b) Tax ID 36-4863445", "Fed.Tax ID #", "(I.R.S. ID #23-2173820)",
+#: "No I.R.S. Identification Number", "N/A", "Not applicable", "(None)", "[See Item 2]". A number with
+#: a slip is one too, no word of the name: "20/19383152", "13-337-6808", "63 - 0695291"; a date is not.
 #: A table in the body that heads a column "Name of Reporting Person" ("Date
 #: of Transaction …", "Sole Voting Power …") is no cover page: its "name"
 #: ends before it starts.
 _COVER_NAME_END = re.compile(
     r'\(?\s*see\s+instructions|s\.?\s*s\.?\s+or\s+i\.?\s*r\.?\s*s'
-    r'|i\.?\s*r\.?\s*s\.?\s+(?:employer\s+)?identificat|\bi\.?\s*r\.?\s*s\.?\s+no\b|\bi\.?\s*r\.?\s*s\.?\s*#'
+    r'|(?:\(?\bno\.?\s+)?\(?i\.?\s*r\.?\s*s\.?\s+(?:employer\s+)?identificat'
+    r'|\(?\bi\.?\s*r\.?\s*s\.?\s*(?:no\b|number\b|i\.?\s*d\b|#)|(?-i:\bI\.R\.S\.)'
+    r'|(?:\(?\bb\)\s*)?\(?\b(?:fed(?:eral|\.)?\s*)?tax\s*(?:i\.?\s*d\b|identificat|#)'
+    r'|\(?\bfederal\s+identificat|\bn/a(?!\w)|\bnot\s+applicable\b|\(\s*none\b|[(\[]?\s*\*?\bsee\s+item\s+\d'
+    r'|\((?:for\s+the\s+benefit\s+and\s+)?on\s+behalf\s+of\b|\bthis\s+entity\s+does\s+not\b'
     r'|\b\d{1,2}\s*[.)]?\s*\(?\s*(?:check\b|the\s+appropriate\s+box)'
-    r'|-{3,}|_{3,}|(?-i:\bEIN\b)|\bI\.?\s*D\.?\s*No\b|\(?\b\d{2}-\d{7}\b|\b\d{9}\b|\(\s*[“"]'
+    r'|-{3,}|_{3,}|(?-i:\bEIN\b)|(?-i:\bTIN\b)\s*(?:[#:]|\d)|\bI\.?\s*D\.?\s*No\b'
+    r'|\(?(?:[#–]\s*)?\b\d{2}\s?[-–/]{1,2}\s?(?:\d{7,8}|\d{3}-\d{4})(?!\d)|\b\d{9}\b|\(\s*[“"]'
     r'|\bdate\s+of\s+transaction|\bsole\s+voting\s+power',
     re.IGNORECASE)
 
@@ -1330,7 +1368,7 @@ _COVER_NAME_END = re.compile(
 #: about 2015. Cut at the line, the name read empty, no page was recognised and
 #: every filer was read with page one's type and numbers (findings item 190).
 _ID_LINE_FIRST = re.compile(
-    r'^[\s\W]*(?:s\.?\s*s\.?\s*)?(?:or\s+)?i\.?\s*r\.?\s*s\.?\s+identification'
+    r'^[\s\W]*(?:s\.?\s*s\.?\s*)?(?:or\s+)?(?:i\.?\s*r\.?\s*s\.?\s*)?in?dentification'
     r'(?:\s+nos?\.?(?:\(s\))?)?(?:\s*\.)?\s+of\s+(?:the\s+)?above\s+persons?(?:\(s\))?\.?'
     r'(?:\s*\(\s*entities\s+only\s*\)\.?)?',
     re.IGNORECASE)

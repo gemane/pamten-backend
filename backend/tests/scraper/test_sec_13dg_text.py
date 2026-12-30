@@ -947,6 +947,49 @@ class TestTheNameAfterTheIRSLine:
          "CHECK THE APPROPRIATE BOX", "Blackstone CCC Capital Partners L.P"),
         ("S.S. OR I.R.S. IDENTIFICATION NO. OF ABOVE PERSON Viking Global Performance LLC ________ CHECK THE APPROPRIATE BOX",
          "Viking Global Performance LLC"),
+        # the label's other spellings, and what stands where there is no number (findings item 382)
+        ("Allspring Global Investments, LLC (b) Tax ID 36-4863445 2. Check", "Allspring Global Investments, LLC"),
+        ("Ivy Investment Management Company Tax ID No. 03-0481447 2. CHECK", "Ivy Investment Management Company"),
+        ("Dimensional Fund Advisors LP (Tax ID: 30-0447847) 2 CHECK", "Dimensional Fund Advisors LP"),
+        ("Van Den Berg Management TAX # 953017097 2 CHECK", "Van Den Berg Management"),
+        ("Smith Barney Fund Management LLC Tax Identification No.: 13-2616913 2) Check", "Smith Barney Fund Management LLC"),
+        ("Meramec Enterprise Holdings, LLC Fed.Tax ID # 43-1889021 2 Check", "Meramec Enterprise Holdings, LLC"),
+        ("VEPF III FAF, L.P. (Federal Identification Number 26-1111111) 2 Check", "VEPF III FAF, L.P"),
+        ("Atlantic Employers Insurance Company (I.R.S. ID #23-2173820) 2 CHECK", "Atlantic Employers Insurance Company"),
+        ("Catalyst Fund, L.P. IRS ID No. 35-2240946 -----", "Catalyst Fund, L.P"),
+        ("INVESCO Funds Group, Inc. IRS Number 84-0235630 2 Check", "INVESCO Funds Group, Inc"),
+        ("Jane Roe I.R.S. I.D. No. 2 Check the Appropriate Box", "Jane Roe"),
+        ("M&G Investment Funds (1) No I.R.S Identification Number ------", "M&G Investment Funds (1"),
+        ("Caledonia (Private) Investments Pty Limited (no I.R.S. Identification Number) 2 CHECK", "Caledonia (Private) Investments Pty Limited"),
+        ("I.R.S.Identification Nos. of above persons (entities only). FRAZIER HEALTHCARE II, L.P. 2 CHECK", "FRAZIER HEALTHCARE II, L.P"),
+        ("I.R.S. INDENTIFICATION NOS. OF ABOVE PERSONS (ENTITIES ONLY) Huber Capital Management, LLC 2 CHECK", "Huber Capital Management, LLC"),
+        ("Identification Nos. of above persons (entities only). Buckeye GP LLC 2 Check", "Buckeye GP LLC"),
+        ("ALPHA CAPITAL LIMITED - Not Applicable 2 CHECK", "ALPHA CAPITAL LIMITED"), ("Jane Doe N/A 2. Check", "Jane Doe"),
+        ("Madison West Associates Corp. I.R.S.Identification No.of Above Person 2 Check", "Madison West Associates Corp"),
+        ("Example Capital LLC IRS Employer Identification No. 2 Check", "Example Capital LLC"), ("Example Capital LLC IRS # 13-3040307", "Example Capital LLC"),
+        ("GIC Private Limited (None) 2 Check", "GIC Private Limited"), ("John Roe [See Item 2] 2 Check", "John Roe"),
+        ("TCV III (GP) See Item 2 for identification of General Partner 2 Check", "TCV III (GP"),
+        ("Microsoft Corporation (See Item 2) 2 Check", "Microsoft Corporation"),
+        ("UBS Group AG (for the benefit and on behalf of the UBS Asset Management division of UBS Group AG (see Item 7)) 2 Check", "UBS Group AG"),
+        ("BlackRock, Inc. (on behalf of its investment advisory subsidiaries - See Item 7) 2 Check", "BlackRock, Inc"),
+        ("Allard Partners Management Limited This entity does not have a tax identification number 2 Check", "Allard Partners Management Limited"),
+        # … none of which is a name's own word
+        ("Vanguard Tax-Managed Fund (B), L.P. 2 Check", "Vanguard Tax-Managed Fund (B), L.P"), ("Jane Taxin 2 Check", "Jane Taxin"),
+        ("Jane Tin Example 2 Check", "Jane Tin Example"), ("JANE TIN EXAMPLE 2 CHECK", "JANE TIN EXAMPLE"),
+        ("IRSA Inversiones y Representaciones S.A. 2 Check", "IRSA Inversiones y Representaciones S.A"),
+        ("Federal Insurance Company 2 Check", "Federal Insurance Company"), ("Telmex Trust No. F/0008 2 Check", "Telmex Trust No. F/0008"),
+        # a tax number with a slip in it: a digit too many, the dash in the wrong place
+        ("Allard Partners Limited 20/19383152 2. Check", "Allard Partners Limited"), ("Mangrove Capital 98-06252571 2 Check", "Mangrove Capital"),
+        ("J.P. Morgan Partners (SBIC), LLC 13-337-6808 2 Check", "J.P. Morgan Partners (SBIC), LLC"),
+        ("Midstream Fuel Service LLC 63 - 0695291 2 Check", "Midstream Fuel Service LLC"), ("Martin Resource LLC 76 - 0712096 2", "Martin Resource LLC"),
+        ("ARIEL INVESTMENTS, LLC # 02-07124182 2 Check", "ARIEL INVESTMENTS, LLC"), ("Example Family Trust – 77--6200629 2 Check", "Example Family Trust"),
+        ("CAUSEWAY CAPITAL MANAGEMENT LLC, TIN # 95-486180 2 Check", "CAUSEWAY CAPITAL MANAGEMENT LLC,"),
+        ("State Street Research & Management Company #13-31424135 2 Check", "State Street Research & Management Company"),
+        ("Neuberger Berman Group LLC 61-1591182Â 2 Check", "Neuberger Berman Group LLC"),
+        # … and a date or a number that is the name's own
+        ("The Example Living Trust, dated 10/1/03 2 Check", "The Example Living Trust, dated 10/1/03"),
+        ("Example 2012 Irrevocable Trust U/T/A DTD 12/21/2012 2 Check", "Example 2012 Irrevocable Trust U/T/A DTD 12/21/2012"),
+        ("Texas 8-26-22 H Company LP 2 Check", "Texas 8-26-22 H Company LP"), ("4280661 Canada Inc. 2 Check", "4280661 Canada Inc"),
         # the name first, as before
         (": Berkshire Hathaway Inc. S.S. or I.R.S. Identification No. 2 Check", "Berkshire Hathaway Inc"),
         ("Warren E. Buffett 2 Check the appropriate box", "Warren E. Buffett"),
@@ -1650,6 +1693,54 @@ class TestAHeaderMembersOwnCoverPage:
         for name, code in (("Henri de Castries, as AXA Voting Trustee", "IN"), ("Noubar B. Afeyan, Ph.D", "IN"),
                            ("Mannik S. Dhillon (In his capacity as a member of the Employee Shareholders Committee)", "IN"),
                            ("Ridgegate Proprietary Limited, as Trustee", "OO")))
+
+    def test_a_page_that_says_the_former_name_is_still_the_members(self):
+        # findings item 382: the header's line has lost "(FORMERLY KNOWN AS …)" where it is read, the page says it
+        from app.scraper.sec_13dg_text import _co_filers_from_covers, _type_members_from_covers
+        page = ("Name of Reporting Person {} 2 Check the Appropriate Box if a Member of a Group (a) o (b) o "
+                "11 Aggregate Amount Beneficially Owned by Each Reporting Person 1,000 14 Type of Reporting Person {} ")
+        text = page.format("Anholt Investments Ltd. (formerly known as Compass Group Investments, Ltd.)", "CO") \
+            + page.format("Path Spirit Ltd", "OO")
+        [anholt, path] = _type_members_from_covers(self._members("ANHOLT INVESTMENTS LTD.", "PATH SPIRIT LTD"), text)
+        assert (anholt["name"], anholt["type_code"]) == ("Anholt Investments Ltd.", "CO")
+        assert (path["name"], path["type_code"]) == ("Path Spirit Ltd", "OO")
+        assert [c["name"] for c in _co_filers_from_covers(text, "Path Spirit Ltd", "SC 13G")] == ["Anholt Investments Ltd."]
+
+    @pytest.mark.parametrize("filer, names, own", [
+        # Barclays' 13G of 2010-02-12: EDGAR's index still has the filer's former name
+        ("KAQ Holdings Ltd", ["PCP Gulf Invest 3 Limited", "Future Capital Management Ltd (formerly KAQ Holdings Limited)", "Jane Example"], 1),
+        # it bears the name now: not the page of who bore it before, wherever that stands
+        ("Example Capital plc", ["Example Ireland Limited (formerly known as Example Capital plc)", "Example Capital plc"], 1),
+        ("Example Capital plc", ["Example Capital plc", "Example Ireland Limited (formerly known as Example Capital plc)"], 0),
+        # Zhaopin's 13G of 2017: a number with a slip is no word of the name, nor is the sentence of the sister that has none
+        ("Allard Partners Ltd", ["Allard Partners Limited 20/19383152",
+                                 "Allard Partners Management Limited This entity does not have a tax identification number", "Jane Example"], 0),
+    ])
+    def test_the_filers_page_is_found_whatever_else_stands_at_the_name(self, filer, names, own):
+        # findings item 382
+        from app.scraper.sec_13dg_text import _cover_page_for
+        page = "Name of Reporting Person {} 2 Check the Appropriate Box if a Member of a Group (a) o (b) o 14 Type of Reporting Person CO "
+        assert names[own] in _cover_page_for("".join(map(page.format, names)), filer)
+        assert not any(n in _cover_page_for("".join(map(page.format, names)), filer) for n in names[:own] + names[own + 1:])
+
+    def test_the_filers_page_is_found_behind_a_misspelt_tax_line(self):
+        # ValueAct's covers write "INDENTIFICATION": every name read as "/", and VA Partners I took the fund's page
+        from app.scraper.sec_13dg_text import _cover_page_for, _page_heading
+        page = ("NAME OF REPORTING PERSON/S.S. OR I.R.S. INDENTIFICATION NO. OF ABOVE PERSON (entities only) {} ------------- "
+                "2. CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP* (a)[X] (b)[ ] ")
+        text = page.format("ValueAct Capital Master Fund, L.P.") + page.format("VA Partners I, LLC") + page.format("ValueAct Holdings GP, LLC")
+        assert _page_heading(_cover_page_for(text, "VA Partners I, LLC")) == "VA Partners I, LLC"
+
+    def test_a_page_is_found_by_the_name_without_a_footnotes_mark(self):
+        # findings item 382: the "1" of "Jane Example (1)" counted as a word of the name; and a name ends as in the header
+        from app.scraper.sec_13dg_text import _own_cover_page, _type_members_from_covers
+        page = "Name of Reporting Person {} 2 Check the Appropriate Box if a Member of a Group (a) o (b) o 14 Type of Reporting Person {} "
+        text = page.format("Jane Example (1)", "IN") + page.format("Example Investment Centre (L.P.)", "PN") + page.format("Example Funds (1)", "CO")
+        assert _own_cover_page(text.replace("Example Funds (1)", "Example Funds, L.P. (1)"), "EXAMPLE FUNDS, L.P.") is not None
+        assert "Jane Example" in _own_cover_page(text, "JANE EXAMPLE") and _own_cover_page(text, "EXAMPLE FUNDS") is None
+        got = _type_members_from_covers(self._members("JANE EXAMPLE", "EXAMPLE INVESTMENT CENTRE (L.P.)", "EXAMPLE FUNDS (1)"), text)
+        assert [(m["name"], m["type_code"]) for m in got] == [
+            ("Jane Example", "IN"), ("Example Investment Centre (L.P.)", "PN"), ("Example Funds (1)", "CO")]
 
     def test_a_person_is_found_by_the_name_without_what_they_sign_as(self):
         # findings item 380: on either side, the header has it on one name and not on the next

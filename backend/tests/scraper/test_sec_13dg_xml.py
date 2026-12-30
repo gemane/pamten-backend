@@ -441,6 +441,18 @@ class TestGroupMembersFromSgml:
             got = sec_13dg_xml._sgml_group_members("1", "0000000000-00-000000")
         assert [g["name"] for g in got] == ["A CORP"]
 
+    def test_what_a_party_was_called_before_is_no_part_of_its_name(self):
+        # Compass Diversified's schedule of 2022-05-20 (findings item 382), as a structured block's
+        from unittest.mock import patch
+        from app.scraper import sec_13dg_xml, sec_client
+        header = ("GROUP MEMBERS:\tANHOLT INVESTMENTS LTD. (FORMERLY KNOWN AS COMPASS GROUP INVESTMENTS, LTD.)\n"
+                  "GROUP MEMBERS:\t\nGROUP MEMBERS:\tPATH SPIRIT LTD\n")
+        with patch.object(sec_client, "_get_text", return_value=header):
+            got = sec_13dg_xml._sgml_group_members("1", "0000000000-00-000000")
+        assert [(g["name"], g.get("former_names")) for g in got] == [
+            ("ANHOLT INVESTMENTS LTD.", ["COMPASS GROUP INVESTMENTS, LTD."]), ("PATH SPIRIT LTD", None)]
+        assert "former_names" not in got[1]
+
     @pytest.mark.parametrize("answer, members", [(404, []), (503, None), (None, None)])
     def test_a_missing_header_lists_nobody_and_a_lost_one_says_nothing(self, answer, members):
         # findings item 401: taken for a header without members, a lost request ended the holding of a group

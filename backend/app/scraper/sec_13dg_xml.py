@@ -246,9 +246,10 @@ def _sgml_group_members(subject_cik: str, accession: str) -> list[dict] | None:
     # a single match swallows the rest of the header as one enormous "name".
     text = html_lib.unescape(re.sub(r"<[^>]+>", "", raw))
     names = re.findall(r"GROUP MEMBERS:[ \t]*([^\r\n]+)", text)
-    # No type code in the header — the writer falls back to a name heuristic here.
-    return [{"name": n.strip(), "cik": None, "source": "sgml", "type_code": None}
-            for n in names if n.strip()]
+    # No type code in the header — the writer falls back to a name heuristic here. What a party
+    # was called before is no part of its name, as in a structured block (findings item 382)
+    return [{"name": name, "cik": None, "source": "sgml", "type_code": None, **({"former_names": [former]} if former else {})}
+            for name, former in map(without_shorthand, filter(None, map(str.strip, names)))]
 
 
 def _is_structured(form_type: str) -> bool:

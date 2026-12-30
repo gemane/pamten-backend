@@ -201,7 +201,11 @@ a file to point at.
       I. Healy ("Healy")" and a company with its former name behind it (findings item 354).
       The reader of the old text covers cut all of that, because there the name had to be
       found first. When a source moves from text to fields, carry the cleaning over; run the
-      cleaner over every name the graph has and read what it changes.
+      cleaner over every name the graph has and read what it changes. And run it over every
+      name on disk: the rule for a former name knew the one spelling of its day, behind a
+      comma, and left "(f/k/a FIG Corp.)" one filing further on (findings item 382). Read there
+      what a name is used FOR as well: with the former name gone, the page of a filer that
+      EDGAR's index still knew by it was not found any more.
 - [ ] **Clean a name where it is read, not where it is shown — and on both sides of a comparison.**
       Titles and degrees were taken off in the functions that show a name. The rows of a
       schedule were still compared as typed, so "Arie Belldegrun, M.D." was not EDGAR's

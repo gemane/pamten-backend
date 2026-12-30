@@ -158,6 +158,20 @@ class TestAnOlderCoverPage:
         [row] = sec_13dg_text._co_filers_from_covers(named, "ALTABA INC.", "SC 13G/A")
         assert (row["name"], row["type"]) == ("Abigail P. Johnson", "IN")
 
+    @pytest.mark.parametrize("name, code, shown", [
+        ("Abdul Example (3)", "IN", "Abdul Example"), ("Jane Example*", "IN", "Jane Example"),        # Nexus Capital's 13G on Barclays, "(3)"
+        # a company's behind its legal form, WL Ross's covers on Assured Guaranty; without one the number is its own
+        ("WLR Recovery Fund IV, L.P. (1)", "PN", "WLR Recovery Fund IV, L.P."), ("El Vedado, LLC (1) ( 2 )", "OO", "El Vedado, LLC"),
+        ("M&G Investment Funds (1)", "IV", "M&G Investment Funds (1)"), ("Accel Example (2019) L.L.C.", "OO", "Accel Example (2019) L.L.C."),
+        ("Example Investors (2019)", "PN", "Example Investors (2019)"),
+    ])
+    def test_a_footnotes_mark_is_no_part_of_a_name(self, name, code, shown):
+        # findings item 382
+        named = ALTABA.replace("Altaba Holdings Hong Kong Limited 2 CHECK", f"{name} 2 CHECK") \
+                      .replace("9.7% (2) 12 TYPE OF REPORTING PERSON CO", f"9.7% (2) 12 TYPE OF REPORTING PERSON {code}")
+        [row] = sec_13dg_text._co_filers_from_covers(named, "ALTABA INC.", "SC 13G/A")
+        assert (row["name"], row["type"]) == (shown, code)
+
 
 class TestEveryReaderOfAStatement:
     """Four readers read a 13G — the issuer's scrape and the filer's, each from
@@ -208,7 +222,20 @@ class TestEveryReaderOfAStatement:
     (" BlackRock, Inc. (see instructions)", "BlackRock, Inc."),
     # Morgan Stanley's covers: the tax number's label follows the name
     (" Morgan Stanley Investment Management Inc. I.R.S. # 13-3040307 2 Check", "Morgan Stanley Investment Management Inc."),
+    # the name it had before is none of it (findings item 382)
+    (" AT&T International, Inc. (formerly known as SBC International, Inc.) I.R.S. IDENTIFICATION NO. OF ABOVE PERSON 43-1380735",
+     "AT&T International, Inc."),
+    (" Inversora Carso, S.A. de C.V., formerly known as Inmobiliaria Carso, S.A. de C.V. 2 CHECK", "Inversora Carso, S.A. de C.V."),
+    (" INVESTOR GROWTH CAPITAL LIMITED (f/k/a Investor (Guernsey) Limited) 2 Check", "INVESTOR GROWTH CAPITAL LIMITED"),
+    # a bracket of its own is closed again: the cut at the end took "(L.P" for the end
+    (" SHANGHAI ZHEYUAN INVESTMENT CENTRE (L.P.) 2 Check", "SHANGHAI ZHEYUAN INVESTMENT CENTRE (L.P.)"),
+    (" Baillie Gifford & Co (Scottish partnership) 2 Check", "Baillie Gifford & Co (Scottish partnership)"),
+    (" M&G Investment Funds (1 ) No I.R.S Identification Number", "M&G Investment Funds (1)"),
+    (" TCV III (GP) See Item 2 for identification of General Partner 2 Check", "TCV III (GP)"),
+    # … only one that the page closes, and none more than it opened
+    (" Yucca (Jersey SLP 2 Check", "Yucca (Jersey SLP"), (" Yucca (Jersey) SLP) 2 Check", "Yucca (Jersey) SLP"),
+    (" Yucca (Jersey) L.P.) 2 Check", "Yucca (Jersey) L.P."),
     ("", ""),
 ])
 def test_a_cover_name_is_written_with_its_closing_abbreviation(after, want):
-    assert sec_13dg_text._page_name_as_written(after) == want
+    assert sec_13dg_text._page_name_as_written(after)[0] == want
