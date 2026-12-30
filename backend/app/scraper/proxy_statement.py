@@ -1123,12 +1123,24 @@ def _marked_parts(text: str) -> list[str]:
     return parts
 
 
+def _names_in_a_row(name: str) -> list[str]:
+    """A name cut where it starts over behind a legal form, two companies of one
+    house in two lines of a cell: "State Street Corporation State Street Global
+    Advisors Trust Company", 8.3 % of Southwest Airlines, was looked up as one
+    name and is nobody's (findings item 466)."""
+    lead = re.match(r"(?:the\s+)?(\S+)", name, re.IGNORECASE)
+    if not lead:
+        return []
+    return re.sub(r"(" + _FORM_IN_NAME.pattern + r")[\s,;]+(?:(?:and|&)\s+)?(?=(?:[Tt]he\s+)?" + re.escape(lead[1]) + r"(?!\w))",
+                  r"\1\n", name).split("\n")
+
+
 def holder_names(text: str) -> list[str]:
     """A table's owner cell → the names it may stand for, in order: footnotes,
     an appended address, "Entities affiliated with" and "and affiliates" cut,
     and two names joined by "/" split ("Warren E. Buffett/Berkshire Hathaway
-    Inc." on Domino's 2026 proxy) or by the first one's footnote: "First Trust
-    Portfolios L.P. (a) First Trust Advisors L.P. (a)". Behind a mark only a
+    Inc." on Domino's 2026 proxy), by nothing (`_names_in_a_row`) or by the first
+    one's footnote: "First Trust Portfolios L.P. (a) First Trust Advisors L.P. (a)". Behind a mark only a
     company is taken for a second holder — "Independent Franchise Partners (d)
     Level 1, 10 Portman Square" goes on with its address, and a place reads
     like a person.
@@ -1148,7 +1160,8 @@ def holder_names(text: str) -> list[str]:
     names = [min(plain(parts[0]), plain(" ".join(parts)), key=len)]
     names += [n for n in (plain(p) for p in parts[1:] if not _is_address_line(p))
               if has_entity_suffix(n) and not _BUILDING.fullmatch(n)]
-    return list(dict.fromkeys(p.strip(" ,") for n in names for p in re.split(r"[/|]", n) if p.strip(" ,")))
+    return list(dict.fromkeys(p.strip(" ,") for n in names for one in re.split(r"[/|]", n)
+                              for p in _names_in_a_row(one.strip(" ,")) if p.strip(" ,")))
 
 
 def _share_class(header: str | None) -> str | None:

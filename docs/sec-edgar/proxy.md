@@ -574,7 +574,10 @@ and in the last the model is wrong.
 The holder must be named strictly, since proxies name loosely ("MUFG", "Vanguard",
 "GAMCO Investors, Inc. One Corporate Center Rye, NY"). The address, footnote marks and
 "Entities affiliated with" are cut, "A/B" is two names ("Warren E. Buffett/Berkshire
-Hathaway Inc."), and then the row is written on the first match below.
+Hathaway Inc."), and so is one that starts over behind its legal form ("State Street
+Corporation State Street Global Advisors Trust Company", 8.3 % of Southwest Airlines and
+nobody's name as a whole: `_names_in_a_row`, findings item 466). Then the row is written on
+the first match below.
 
 An address is cut from its first digit, and (`_without_address`, findings item 338) where it
 begins with none:
@@ -583,8 +586,8 @@ begins with none:
   Management, LLC One MetLife Way Whippany, NJ 07981", "KLR, LLC Two Alhambra Plaza Suite";
 - a building's name behind the LAST legal form of the text: "State Street Corporation State
   Street Financial Center" (six issuers), "Dimensional Fund Advisors LP Palisades West, Building
-  One". A text that goes on with a second holder stays whole ("State Street Corporation State
-  Street Global Advisors Trust Company"), and so does "Trust Company of the West".
+  One". A text that goes on with a second holder is not cut for a building ("State Street
+  Corporation State Street Global Advisors Trust Company"), and "Trust Company of the West" is one name.
 
 The words in front of a group's name are cut in every wording 944 proxies use (findings item
 347): "Entities associated with RTW Investments, LP" as well as "… affiliated with", "Entities

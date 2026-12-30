@@ -223,15 +223,18 @@ class TestTwoReadings:
         ours = read_holder_table(page(STRIVE))
         assert sr.second_reading(ours, tables, answer, MODEL) == ours
 
-    def test_two_holders_in_one_cell_take_the_place_of_the_one_our_reader_made_of_them(self):
-        """First Citizens 2026: "Harris Associates LP Harris Associates, Inc." is an adviser and its general partner."""
-        cell = "Harris Associates LP Harris Associates, Inc. 111 S. Wacker Drive, Chicago, IL 60606"
+    @pytest.mark.parametrize("cell, names, read_by", [
+        ("Morgan Stanley Morgan Stanley Smith Barney LLC 1585 Broadway New York, NY 10036",
+         ["Morgan Stanley", "Morgan Stanley Smith Barney LLC"], MODEL),
+        # First Citizens 2026, an adviser and its general partner: our reader cuts it itself (findings item 466)
+        ("Harris Associates LP Harris Associates, Inc. 111 S. Wacker Drive, Chicago, IL 60606",
+         ["Harris Associates LP", "Harris Associates, Inc."], None)])
+    def test_two_holders_in_one_cell_take_the_place_of_the_one_our_reader_made_of_them(self, cell, names, read_by):
         html = page([["Name and address of beneficial owner", "Shares", "Percentage of class"], [cell, "917,000", "8.58%"]])
         tables = sr.case_of(html)
-        names = ["Harris Associates LP", "Harris Associates, Inc."]
         answer = {"holders": [holder(tables, cell, ("8.58%", "917,000", "class", None), names=names)], "others": []}
         [row] = self._read(html, answer, tables)
-        assert (row["names"], row["stake_pct"], row["read_by_model"]) == (names, 8.58, MODEL)
+        assert (row["names"], row["stake_pct"], row.get("read_by_model")) == (names, 8.58, read_by)
 
     def test_the_tables_day_and_the_rest_stay(self):
         tables, answer = echostar()

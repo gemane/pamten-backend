@@ -289,6 +289,9 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   company with its holding, not before, and Wikidata's CIK is no pointer when the number's record bears another name.
   Expected: the SEC companies tied to nothing go from 28 to 6 (four of the scrape list, two of Wikidata's), and the
   contradictions' rule "company tied to nothing" loses 22 cases.
+- **Two companies in one cell** (findings item 466, since the rebuild after 2026-12-29): State Street
+  (lei:549300ZFEEJ2IP5VME73) holds Southwest Airlines, from its 13G/A of 2024-01-30, for the proxy's table names it in one
+  cell with a subsidiary; Harris Associates → First Citizens carries the table's voting power, 3.45 %.
 - **Whom an ownership table may end** (findings item 386, since the rebuild after 2026-12-29): a company's first scrape
   hands the table's rule the directors and officers it has just read, and a person's or a group's holding is judged
   only by a table that shows the company's own people, or where these are known from filings of their own. Expected:

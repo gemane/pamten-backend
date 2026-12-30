@@ -95,12 +95,8 @@ def test_better_home_takes_the_largest_class_and_marks_the_group_rows():
     ("3M Company 3M Center St. Paul, MN 55144", ["3M Company"]),
     ("Bank of America, N.A. Bank of America Corporate Center", ["Bank of America, N.A."]),
     # a name that goes on behind its legal form, or holds such words, is a name
-    ("State Street Corporation State Street Global Advisors Trust Company",
-     ["State Street Corporation State Street Global Advisors Trust Company"]),
     ("Trust Company of the West", ["Trust Company of the West"]),
     ("Savings Bank and Trust Company of Park Avenue", ["Savings Bank and Trust Company of Park Avenue"]),
-    ("First Trust Portfolios L.P. First Trust Advisors L.P. The Charger Corporation",
-     ["First Trust Portfolios L.P. First Trust Advisors L.P. The Charger Corporation"]),
     ("State Street Bank and Trust Company, as Trustee of the General Dynamics Trust",
      ["State Street Bank and Trust Company, as Trustee of the General Dynamics Trust"]),
     ("Mitsubishi UFJ Trust Company East", ["Mitsubishi UFJ Trust Company East"]),
@@ -149,6 +145,19 @@ def test_better_home_takes_the_largest_class_and_marks_the_group_rows():
     ("GAMCO Investors, Inc. and affiliates One Corporate Center Rye, NY 10580", ["GAMCO Investors, Inc."]),
     ("Carlos Slim Helú, et al. Paseo de las Palmas 736", ["Carlos Slim Helú"]),
     ("Qatar Investment Authority | Seismic Holding LLC", ["Qatar Investment Authority", "Seismic Holding LLC"]),
+    # a name that starts over behind its legal form is a second one (findings item 466) …
+    ("State Street Corporation State Street Global Advisors Trust Company",
+     ["State Street Corporation", "State Street Global Advisors Trust Company"]),
+    ("First Trust Portfolios L.P. First Trust Advisors L.P. The Charger Corporation",
+     ["First Trust Portfolios L.P.", "First Trust Advisors L.P. The Charger Corporation"]),
+    ("Nomura Holdings Inc., and Nomura Global Financial Products Inc.", ["Nomura Holdings Inc.", "Nomura Global Financial Products Inc."]),
+    ("The Example Group, L.L.C. The Example Fund, L.P.", ["The Example Group, L.L.C.", "The Example Fund, L.P."]),
+    ("The Example Group, L.L.C. Example Fund, L.P.", ["The Example Group, L.L.C.", "Example Fund, L.P."]),
+    # … with the whole word it began with, and not without the form
+    ("Rothschild and Co Wealth Management UK Limited", ["Rothschild and Co Wealth Management UK Limited"]),
+    ("Oak Corporation Oakmark Fund", ["Oak Corporation Oakmark Fund"]),
+    ("Johnson & Johnson Innovation – JJDC, Inc.", ["Johnson & Johnson Innovation – JJDC, Inc."]),
+    ("Vanguard Specialized Funds - Vanguard Health Care Fund", ["Vanguard Specialized Funds - Vanguard Health Care Fund"]),
     # a number inside a name is no street's (findings item 387) …
     ("Fund 1 Investments, LLC (7) 100 Carr 115, Unit 1900 Rincon, Puerto Rico 00677", ["Fund 1 Investments, LLC"]),
     ("MA 1994 B Shares, L.P. (3) 1201 North Market Street Wilmington, DE", ["MA 1994 B Shares, L.P."]),
