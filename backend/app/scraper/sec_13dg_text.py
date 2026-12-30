@@ -364,9 +364,49 @@ def states_total_of(text: str | None, count: int | None, percent: float | None) 
     it filed. Then the total is the class's as the filer read it — not a
     number worked back from count and percent, which agrees with itself
     whatever the two mean (findings item 248)."""
+    return stated_total_of(text, count, percent) is not None
+
+
+def stated_total_of(text: str | None, count: int | None, percent: float | None) -> int | None:
+    """That total (`states_total_of`), or None."""
     if not text or not count or not percent:
-        return False
-    return any(abs(count / t * 100 - percent) <= 0.1 for t in _stated_totals(text))
+        return None
+    return next((t for t in _stated_totals(text) if abs(count / t * 100 - percent) <= 0.1), None)
+
+
+#: where a typed schedule's cover pages end and its items begin
+_FIRST_ITEM = re.compile(
+    r"\bItem\s*1\s*(?:\(\s*a\s*\)|[.:\-–—]|(?=\s(?:Security|Name)\b))"
+    r"|\bItem\s*[2-7]\b[\s.:\-–—]*(?:Identity\s+and|Source\s+(?:and|or)|Purpose\s+of|Interest\s+in|Contracts,|Material\s+to)\b",
+    re.IGNORECASE)
+#: "See Item 4 herein" on a cover is no heading: behind it stand the other persons' pages
+_NO_REFERENCE = r"(?<!\bsee )(?<!\bto )(?<!\bin )(?<!\band )(?<!\bunder )"
+_ITEM_4_13G = re.compile(_NO_REFERENCE + r"\bItem\s*4\b(.*?)(?=" + _NO_REFERENCE + r"\bItem\s*5\b|$)",
+                         re.IGNORECASE | re.DOTALL)
+#: the heading of a 13D's Item 5
+INTEREST_IN_SECURITIES = r"\bInterest\s+in\s+(?:the\s+)?Securities\s+of\s+(?:the\s+)?Issuer\b"
+#: up to its paragraph (c), the trades of the last sixty days: "… 21.64 % (c) Not
+#: applicable", not "Items 5(a), (b) and (c) are hereby amended"; an amendment of
+#: this item alone ends with the signature, before its exhibits
+_ITEM_5_13D = re.compile(INTEREST_IN_SECURITIES + r"(.*?)(?=(?<=[.;:”\"])\s*\(\s*c\s*\)|(?<=\s)\(\s*c\s*\)\s*(?-i:[A-Z])"
+                         r"|\bItem\s*6\b|\bSIGNATURES?\b|$)", re.IGNORECASE | re.DOTALL)
+#: the 13G's printed instruction under Item 4, whoever files it
+_FORM_ON_RIGHTS = re.compile(r"\bsecurities\s+which\s+represent\s+a\s+right\s+to\s+acquire\s+an\s+underlying\s+security\b",
+                             re.IGNORECASE)
+
+
+def explained_on_paper(text: str, cover: str, form_type: str | None) -> str:
+    """What a typed schedule says its filer's count and percent are made of,
+    from the places a structured one says it in (`sec_13dg_xml._explanation`):
+    the filer's own cover page with its notes, Item 4 of a 13G, Item 5(a) and
+    (b) of a 13D (findings item 473). The cover page alone was read. Nathaniel
+    Ru's on Sweetgreen refers to Item 4, which counts "2,555,843 shares …
+    issuable pursuant to stock options" — while a schedule with one filer was
+    read whole, so that State Street's on HP "spoke" of rights to acquire in
+    the sentence the form itself prints there, and a 13D in its plans."""
+    items = _FIRST_ITEM.search(cover)
+    said = (_ITEM_5_13D if "13D" in (form_type or "").upper() else _ITEM_4_13G).findall(_plain_text(text))
+    return _FORM_ON_RIGHTS.sub(" ", " ".join([cover[:items.start()] if items else cover, *said]))
 
 
 def _pct_of(part: float | None, whole: int | float | None) -> float | None:
@@ -1371,10 +1411,11 @@ def _parse_event_date_from_text(text: str) -> str | None:
 
 def _parse_aggregate_from_text(text: str) -> int | None:
     """Row 11, "Aggregate Amount Beneficially Owned" — the count the cover's
-    percent-of-class is a percentage of."""
+    percent-of-class is a percentage of. State Street's covers of January 2024
+    write "Aggregated Amount" (findings item 473)."""
     # the row's own number may stand before the count ("… REPORTING PERSON 9
     # 1,010,800"): one or two digits, then the count (findings item 288)
-    m = re.search(r'Aggregate Amount Beneficially Owned[^0-9]{0,60}(?:\d{1,2}\.?\s+(?=\d))?'
+    m = re.search(r'Aggregated? Amount Beneficially Owned[^0-9]{0,60}(?:\d{1,2}\.?\s+(?=\d))?'
                   r'(\d{1,3}(?:\s?,\s?\d{3})+(?!\d)|[\d,]{4,})',
                   _plain_text(text), re.IGNORECASE)
     return _count(m.group(1)) if m else None

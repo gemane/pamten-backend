@@ -384,6 +384,41 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
     return st
 
 
+def total_on_paper(text: str, aggregate: int | None, percent: float | None, form_type: str | None,
+                   filed: str | None, final=None) -> tuple[int | None, bool]:
+    """The class total a typed schedule's percent is of, and whether the
+    schedule writes it (`total_stated`) — one reading for the issuer's scrape
+    and the holder's.
+
+    Where it writes none, the total is worked back from count and percent, as
+    a structured schedule's is, and judged like one (`_is_class_total`,
+    `_another_measure`; findings item 473). Without it the statement was never
+    divided again: JoeBen Bevirt's 95,277,964 shares stood at the 13.56 % of
+    Joby they were in March 2024, beside holders divided by the 980 M shares
+    there are now.
+
+    Only while the count still stands. The filer owes an amendment when it
+    changes as long as it holds 5 % and has not made its last report, and the
+    statement speaks for the holding for its form's time
+    (`maintenance.restated`). FMR's 4.1 % of Verisign, its last word in 2012,
+    is no share of today's class.
+
+    ``percent``: None where the cover states a ceiling, "Less than 5%"."""
+    stated = sec_13dg_text._shares_outstanding(text)
+    if stated:
+        return stated, True
+    from app.scraper.maintenance import restated
+    today = date.today().isoformat()
+    if (not percent or percent < sec_13dg_text.LAST_REPORT_CEILING
+            or sec_13dg_text._final_since(final, None, filed, percent)
+            or not restated(sec_client._short_form(form_type), filed, today)):
+        return None, False
+    in_other_words = sec_13dg_text.stated_total_of(text, aggregate, percent)
+    if in_other_words:
+        return in_other_words, True
+    return sec_13dg_xml._derive_total(aggregate, percent), False
+
+
 def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: list[str]) -> "_Statement | None":
     """An older schedule read from its cover page (`form`: the labels are the
     SEC's, only the figure is read); None when it is about another issuer. A
@@ -425,11 +460,11 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         aggregate = sec_13dg_text._parse_aggregate_from_text(cover)
         st.shares = sec_13dg_xml._shares_held(sec_13dg_text._parse_power_rows(cover), aggregate, in_group=bloc,
                                               percent=st.reported, stated_totals=sec_13dg_text._stated_totals(text))
-        st.shares_total = sec_13dg_text._shares_outstanding(text)
-        st.own_conversion = sec_13dg_text.assumes_own_conversion(cover, aggregate, st.reported)
-        st.unissued = sec_13dg_text.counts_unissued_shares(cover)
-        # a cover's total is always read from its words (`_shares_outstanding`)
-        st.total_stated = bool(st.shares_total)
+        st.shares_total, st.total_stated = total_on_paper(
+            text, aggregate, None if st.upper_bound else st.reported, inv["form_type"], inv.get("file_date"), st.final)
+        explained = sec_13dg_text.explained_on_paper(text, cover, inv["form_type"])
+        st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, aggregate, st.reported)
+        st.unissued = sec_13dg_text.counts_unissued_shares(explained)
         st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)
         st.co_filers = sec_13dg_text._co_filers_from_covers(text, inv["investor_name"], inv["form_type"])
         st.together = sec_13d_group.together_on_covers(text) if bloc else None

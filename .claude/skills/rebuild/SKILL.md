@@ -313,6 +313,13 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
 - **What a group filed** (findings item 391, since the rebuild after 2026-12-29): a filing group's holding whose
   percentage was divided again carries `filed_stake_percent`, `shares_outstanding` and `denominator_date`, as a holder's
   does. The percentages are the same as before. In the records: `^OWNS ~ GROUP` with those three fields new.
+- **A typed statement's percentage of today's class** (findings item 473, since the rebuild after 2026-12-29): a 13D/G
+  typed before December 2024 that is still current is divided by the class's newest total, as the later ones are.
+  Expected beside the old BlackRock's, which item 469 ends: 84 holdings with another percentage, 34 of them by more than
+  half a point (JoeBen Bevirt → Joby 9.72, 13.56 filed; Amgen → Neumora 18.74, 23.2; Viola → Teads 6.68, 12.7; State
+  Street → Bancorp 7.67, 6.3; Berkshire → Kraft Heinz 27.47, 26.5), each with `filed_stake_percent`; State Street →
+  Southwest 8.34 (6.82 filed). StakeHistory grows by two rows for each. Super Micro's and Lam's BlackRock, Sweetgreen's
+  founders and Smith Douglas stay as filed. No holding of a structured statement changes by it.
 - **The table's voting power** (findings item 176, since 2026-12-02): step 7's table pass keeps the voting power
   an issuer's table states for a holder with a 13D/G of its own — per issuer "N holder(s) of a 13D/G carry the
   voting power its DEF 14A … states", and in the summary "N holder(s) with a 13D/G of their own carry the voting

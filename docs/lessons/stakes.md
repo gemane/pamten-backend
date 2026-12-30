@@ -180,6 +180,17 @@ a file to point at.
       of both, and compare statements by the day their numbers are AS OF, not the day
       they were filed — a class can grow 14 % between a March and a May statement
       filed a fortnight apart.
+      **A field one reader works out and its sibling leaves empty switches off, without a
+      word, every rule that asks for it.** The reader of structured 13D/Gs works the class
+      total back from count and percent; the reader of the typed covers took it from the
+      words alone, and the restatement passes over a statement without one. 249 current
+      holdings stood at the percent of 2022 to 2024 beside others that were divided by
+      today's class: Joby's founder at 13.56 % for 9.72 (findings item 473, met only
+      because a table said 8.3 % where the page would say 6.82). When a rule begins with
+      "if the record has X", count the records without X by where they come from. And
+      before you fill X everywhere, ask what the old record still says: worked back for
+      all, FMR's last report of 2012 would have become a share of Verisign's class of
+      today. A count is good for today only as long as somebody still has to correct it.
       **A guard that reads words must read every place the words can stand.** The
       guard against counts that hold unissued shares read the cover comment of a
       structured 13D/G. Three 13Gs on Strive left the comment empty and wrote their
@@ -190,7 +201,10 @@ a file to point at.
       statements the comment held 35 back, the whole explanation 92. Before trusting a
       text guard, take the documents it let through and search ALL their text for its
       own words; choose what to read by what the section is about (Item 5(c) lists
-      trades, not holdings), not by where the first examples had it.
+      trades, not holdings), not by where the first examples had it. The typed covers
+      had the same hole, and its opposite: a schedule with one filer was searched whole,
+      so that State Street's on HP "spoke" of rights to acquire, in a sentence the form
+      prints for everybody (item 473).
       **Ask the party that counts the thing, and ask it about the day the data is
       from.** The class total was taken from other holders' statements — each a copy of
       some report of the issuer's, or a number the holder worked out — while the issuer
