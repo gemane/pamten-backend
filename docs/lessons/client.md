@@ -323,6 +323,11 @@ a file to point at.
       so "not answered" reaches the caller's existing handler (findings item 320,
       2026-12-21). When a source is asked through one helper per call site, the check
       belongs in the helper: six call sites read this index.
+      Wikidata's action API has such a field too: it cuts an answer at 12.5 MB, says so in
+      `warnings` alone and leaves out the items that did not fit. Of 42 countries asked for with
+      all their statements 33 came back, and the suggestions report knew no code for Mexico,
+      India or South Korea (2026-12-30; `_api_json` raises). Ask for what you need alone: the
+      42 codes are a few kilobytes from the query service.
 
 - [ ] **Which errors get the retry is decided per endpoint, by what was seen to pass on
       a second asking, and a comment that calls an error "deterministic" carries its

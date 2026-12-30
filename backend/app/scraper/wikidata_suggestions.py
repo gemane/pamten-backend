@@ -172,20 +172,20 @@ def fetch_items(qids: list[str]) -> dict[str, dict]:
 
 
 def fetch_country_codes(country_qids: set[str]) -> dict[str, str]:
-    """Country item → ISO 3166-1 alpha-2 (P297)."""
-    from app.scraper.wikidata import WIKIDATA_API, _api_json, _wd_get
+    """Country item → ISO 3166-1 alpha-2 (P297), read from WDQS: the codes
+    alone. The action API sends a country with all its statements, up to a
+    megabyte each, and cut the answer: of 42 countries nine did not come,
+    Mexico, India and South Korea among them, and a company there was never
+    suggested as sure."""
+    from app.scraper.wikidata import SPARQL_URL, _wd_get
     codes: dict[str, str] = {}
     qids = sorted(country_qids)
-    for i in range(0, len(qids), _BATCH):
-        body = _api_json(_wd_get(WIKIDATA_API, {
-            "action": "wbgetentities", "ids": "|".join(qids[i:i + _BATCH]),
-            "props": "claims", "format": "json"}, timeout=60))
-        for qid, entity in (body.get("entities") or {}).items():
-            for st in (entity.get("claims") or {}).get("P297") or []:
-                value = ((st.get("mainsnak") or {}).get("datavalue") or {}).get("value")
-                if value and st.get("rank") != "deprecated":
-                    codes[qid] = value.upper()
-                    break
+    for i in range(0, len(qids), _SPARQL_BATCH):
+        places = " ".join(f"wd:{q}" for q in qids[i:i + _SPARQL_BATCH])
+        body = _wd_get(SPARQL_URL, {"format": "json", "query": (
+            f"SELECT ?place ?code WHERE {{ VALUES ?place {{ {places} }} ?place wdt:P297 ?code }}")}, timeout=120).json()
+        for b in (body.get("results") or {}).get("bindings") or []:
+            codes[b["place"]["value"].rsplit("/", 1)[-1]] = b["code"]["value"].upper()
     return codes
 
 

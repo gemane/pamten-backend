@@ -173,13 +173,16 @@ def _api_json(r: httpx.Response) -> dict:
     2026-10-28 rebuild the searches for Alibaba Group, Naspers and VeriSign
     came back empty and answered normally a day later; the run log said ok and
     the scrape wrote nothing. Raised, it is the source's error: run-all logs
-    the row `failed` (#475)."""
+    the row `failed` (#475). So is an answer cut at the API's 12.5 MB, which
+    says so in a warning only and leaves out the items that did not fit."""
     body = r.json()
     err = body.get("error") if isinstance(body, dict) else None
     if err:
         if not isinstance(err, dict):
             err = {"info": err}
         raise WikidataApiError(f"Wikidata API error ({err.get('code') or 'unknown'}): {err.get('info') or ''}")
+    if isinstance(body, dict) and "truncated" in str((body.get("warnings") or {}).get("result") or ""):
+        raise WikidataApiError("Wikidata API error (truncated): the answer was cut at the API's size limit")
     return body
 
 
