@@ -894,8 +894,12 @@ own was fetched for it and written as current, beside the newer one of its group
 | Cantor Fitzgerald, L.P., Satellogic | 17.7 %, 2024-11-27 | 4.7 %, its last report, 2026-05-19 |
 | Biglari Capital Corp., Biglari Holdings | 73.2 %, 2024-11-15 | 61.9 %, 2026-12-15 |
 
-- The parties in force (`MEMBER_OF` without `until`) count as holders with their names, so
-  their rows are covered, and as filers with their CIKs.
+- The parties of the table's day count as holders with their names, so their rows are
+  covered, and as filers with their CIKs: those in force (`MEMBER_OF` without `until`) and
+  those that left on that day or later. Mid Penn Bancorp's table of March 2026 names General
+  American Capital, LLC, a party until the group's amendment of May. Asked for the parties
+  of today, the pass wrote its 9.6 % beside the group's 10.1 % of the same shares (findings
+  item 383).
 - A statement of a party's own that is NEWER than the group's is read: at StepStone, Thomas
   Keck's of December 2026 beside his group's of September 2025.
 - A row that bears exactly a party's name is that party's (`_pin_to_statement`): the votes

@@ -635,6 +635,9 @@ scan.
   note lists them). How an older statement of the same schedule, filed by another lead,
   is known as this group's (findings item 335); empty for an original schedule and on a
   node written before 2026-12-22.
+- **`amendment_no`** — that statement's number among the amendments of its schedule; none on
+  an original schedule and where a typed cover states none. The other half of telling which
+  schedule a statement is of (findings item 383).
 - **`statement_days[]`** — the filing days of the statements read for the group, the
   newest and every older one met. What a membership's `until` and `since_basis` are worked
   out from (findings item 339, *Voting groups → Membership over time*).
@@ -1813,11 +1816,11 @@ roster.**
   class by its letter and none in common, it is the family's other schedule, a group of its
   own: Bio-Rad's for Class A and the one for Class B.
 
-**Where no roster matches, a group is found by its schedule** (`_group_of_roster`,
-findings item 335). A group is one Schedule 13D and its amendments, whoever files them,
-and an amendment names the statements it continues by their filing days ("This Amendment
+**Where no roster matches, a group is found by its schedule** (`sec_writer.is_continued_by`,
+findings items 335 and 383). A group is one Schedule 13D and its amendments, whoever files
+them, and an amendment names the statements it continues by their filing days ("This Amendment
 No. 9 … Amendment No. 6 … filed … on July 18, 2025" — `sec_13dg_text.continued_days`, the
-filing's `continues`).
+filing's `continues`) and bears a number (`amendment_no`).
 
 - A statement that names the day the group's holding carries is the group's next
   statement: same node, the roster and the lead replaced as above, the change of the
@@ -1836,6 +1839,17 @@ filing's `continues`).
 - A shared party alone joins nothing either (the rule the user's option A would have
   been): MetHol reports in Irina Zyuzina's 13D of 2014 and in Ksenia Zyuzina's amendment
   of another schedule on Mechel.
+- **Or both go back to the same original schedule, and a party of the older one files the
+  newer** (item 383). Many notes name no amendment, only the schedule they amend: Mid Penn
+  Bancorp's No. 5 was Susan D. Hudson's with Philip A. Norcross, No. 6 is his with two others,
+  both of the schedule of 2024-11-08, and one block stood under two groups. The same original
+  is the same oldest day named. That who files is a party of the older one keeps apart two of
+  a family who opened a schedule each on one day, with a company in both (Ksenia I. and
+  Kirill I. Zyuzin at Mechel).
+- **A number that does not go on is another schedule's**, whatever days are named: at Mechel
+  Igor V. Zyuzin's No. 29 was filed on the day that Ksenia's No. 2 names as her No. 1's. Read
+  over the 4,527 Schedule 13Ds stored, the second proof joins statements at six issuers and the
+  number keeps them apart at one, all rightly.
 - An amendment whose note names no days (3 of dev's 248) is found by its roster only.
 
 ### Membership over time

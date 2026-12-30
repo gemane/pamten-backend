@@ -227,6 +227,8 @@ class _Statement:
     voting_pact: bool = False  # co-filers who vote each other's shares (item 103)
     #: the filing days of the statements a 13D amendment says it continues (item 335)
     continues: list[str] = field(default_factory=list)
+    #: … and its number among the schedule's amendments (item 383)
+    amendment_no: int | None = None
 
     def parties_hold(self) -> bool:
         """Whether some party of a joint 13D reports a position, whoever files."""
@@ -381,6 +383,7 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
     st.voting_pact = sec_13dg_text._is_voting_pact(xml.get("schedule") or "13D", len(xml.get("persons") or []),
                                     xml.get("raw_text"))
     st.continues = sec_13dg_text.continued_days(inv.get("form_type"), xml.get("raw_text"))
+    st.amendment_no = xml.get("amendment_no")
     return st
 
 
@@ -448,6 +451,7 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         st.passive = not bloc
         st.voting_pact = sec_13dg_text._is_voting_pact(inv["form_type"], sec_13dg_text._cover_page_count(text), text)
         st.continues = sec_13dg_text.continued_days(inv["form_type"], text)
+        st.amendment_no = sec_13dg_text.amendment_number(inv["form_type"], text)
         st.pct, st.voting = sec_13dg_text._own_stake_and_voting(cover, st.pct, document=text, in_group=bloc)
         # a ceiling only where the stake IS the row's figure (a stake split off
         # the power rows is a division of counts, no bound)
@@ -860,8 +864,10 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         # issuer side draws as a group (findings item 103)
         "voting_pact":      st.voting_pact,
         # the statements this amendment says it continues, by their filing
-        # days: how the writer knows a group whose lead filer changed (item 335)
+        # days, and its own number: how the writer knows a group whose lead
+        # filer changed (items 335, 383)
         "continues":        st.continues,
+        "amendment_no":     st.amendment_no,
         # The other reporting persons of a joint 13G — a family, not a group:
         # written on the filer's holding as the statement's own words
         # (findings item 241)

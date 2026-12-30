@@ -2577,6 +2577,7 @@ class TestTheStatementsAnAmendmentContinuesReachTheResult:
     def test_from_a_structured_schedule(self):
         res = self._structured("SCHEDULE 13D/A")
         assert res and all(r["continues"] == ["2022-06-17", "2024-02-23"] for r in res)
+        assert {r["amendment_no"] for r in res} == {8}          # the field's (item 383), not the one the note speaks of
 
     def test_an_original_schedule_continues_nothing(self):
         res = self._structured("SCHEDULE 13D")
@@ -2601,8 +2602,8 @@ class TestTheStatementsAnAmendmentContinuesReachTheResult:
 
     def test_from_an_old_cover(self):
         [filing] = self._cover("SC 13D/A")
-        assert (filing["stake_percent"], filing["continues"]) == (9.9, ["2022-06-17", "2024-02-23"])
+        assert (filing["stake_percent"], filing["continues"], filing["amendment_no"]) == (9.9, ["2022-06-17", "2024-02-23"], 9)
 
     def test_an_old_original_continues_nothing(self):
         [filing] = self._cover("SC 13D")
-        assert filing["continues"] == []
+        assert (filing["continues"], filing["amendment_no"]) == ([], None)

@@ -92,6 +92,24 @@ def test_a_party_that_left_speaks_for_itself_again(it_db):
     assert _read([PELTZ_2011]) == ["0000928265"]
 
 
+@pytest.mark.parametrize("left, theirs", [("2026-05-01", False), ("2026-02-20", False), ("2026-02-19", True)])
+def test_a_party_of_the_tables_day_is_the_groups_whenever_it_left(it_db, left, theirs):
+    """Mid Penn's table of March 2026 names General American Capital, LLC, a party to the group's 13D until its
+    amendment of May: written from the table, one block stood twice (findings item 383). The table is as of 2026-02-20."""
+    _seed(it_db)
+    it_db.run_command(f"MATCH (:Person {{id: '{PELTZ}'}})-[m:MEMBER_OF]->(:VotingGroup) SET m.until = '{left}'")
+    assert _read([PELTZ_2011]) == (["0000928265"] if theirs else [])
+    out, holders = _table()
+    assert (out["covered"], out["written"], holders) == ((1, 1, {"Nelson Peltz": PELTZ}) if theirs else (2, 0, {}))
+
+
+def test_what_a_party_filed_for_itself_after_it_left_is_read(it_db):
+    # it left between the table's day of record and the day the table was filed; the group has filed again since
+    _seed(it_db)
+    it_db.run_command(f"MATCH (:Person {{id: '{PELTZ}'}})-[m:MEMBER_OF]->(:VotingGroup) SET m.until = '2026-03-01'")
+    assert _read([_filer("0000928265", "PELTZ NELSON", "2026-03-20", "SCHEDULE 13D/A")]) == ["0000928265"]
+
+
 def test_a_company_without_a_group_reads_as_before(it_db):
     _seed(it_db)
     it_db.run_command("MATCH (:VotingGroup)-[r:OWNS]->(:Entity) DELETE r")

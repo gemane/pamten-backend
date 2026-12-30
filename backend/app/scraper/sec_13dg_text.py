@@ -534,6 +534,24 @@ _CONTINUES_SPAN = 4000
 _DAY_IN_WORDS = re.compile(r"\b([A-Z][a-z]+)\.?\s+(\d{1,2}),\s+(\d{4})\b")
 
 
+def _amends_a_13d(form_type: str | None) -> bool:
+    return "13D" in (form_type or "").upper() and "/A" in (form_type or "").upper()
+
+
+#: the number an amendment bears on its cover: "SCHEDULE 13D/A … (Amendment
+#: No. 8)*"; behind the cover others are cited
+_AMENDMENT_NO = re.compile(r"Amendment\s+(?:No\.?|Number|#)\s*(\d{1,3})(?!\d)", re.IGNORECASE)
+_COVER_HEAD = 6000
+
+
+def amendment_number(form_type: str | None, text: str | None) -> int | None:
+    """Which amendment of its schedule a typed Schedule 13D/A is, by its cover
+    (findings item 383); None where the cover gives no number, for an original
+    schedule and for a 13G. A structured schedule has a field for it."""
+    m = _AMENDMENT_NO.search(_plain_text(text or "")[:_COVER_HEAD]) if _amends_a_13d(form_type) else None
+    return int(m.group(1)) if m else None
+
+
 def continued_days(form_type: str | None, text: str | None) -> list[str]:
     """The filing days of the statements a Schedule 13D amendment says it
     continues — the original schedule and its earlier amendments, as its
@@ -545,7 +563,7 @@ def continued_days(form_type: str | None, text: str | None) -> list[str]:
     same issuer, of a group that shares a party with this one
     (`sec_writer._group_of_roster`) — a date of another kind in the passage
     finds no such statement."""
-    if "13D" not in (form_type or "").upper() or "/A" not in (form_type or "").upper():
+    if not _amends_a_13d(form_type):
         return []
     plain = _plain_text(text or "")
     days: set[str] = set()

@@ -46,32 +46,34 @@ def has_groups(owned_id: str) -> bool:
 def _groups_over(owned_id: str) -> list[dict]:
     """The 13D groups that hold ``owned_id``: {id, day — the filing day of the
     statement they carry —, share_class — the title on its cover —, entry — that
-    statement as a row of the 13D/G feed —, rosters — the parties of every
-    statement known to be theirs, so far their own —, chain — the filing days
-    their statements say they continue}."""
+    statement as a row of the 13D/G feed —, statements — every one known to be
+    theirs (`sec_writer.GroupStatement`), so far their own}."""
     groups: dict[str, dict] = {}
     with db.get_session() as session:
         rows = sorted(session.run(
             """MATCH (g:VotingGroup)-[r:OWNS]->(e:Entity {id: $id})
-               RETURN g.id AS id, g.member_keys AS roster, g.continued_days AS chain,
+               RETURN g.id AS id, g.member_keys AS roster, g.continued_days AS chain, g.amendment_no AS number,
                       r.source_date AS day, r.source_url AS url, r.share_class AS share_class, r.filing_type AS form""",
             id=owned_id), key=lambda r: str(r.get("day") or ""))
     for r in rows:                                    # a group with an ended holding beside the open one: the newer
         day = str(r.get("day") or "")[:10]
         entry = {"index_url": r.get("url"), "form_type": f"SCHEDULE {r.get('form') or '13D/A'}", "file_date": day,
                  "accession": (_ACCESSION.findall(r.get("url") or "") or [None])[0]}
-        groups[r["id"]] = {"id": r["id"], "day": day, "share_class": r.get("share_class"), "entry": entry,
-                           "rosters": [list(r.get("roster") or [])], "chain": set(r.get("chain") or [])}
+        own = sec_writer.GroupStatement(day, list(r.get("roster") or []), r.get("chain") or [], r.get("number"))
+        groups[r["id"]] = {"id": r["id"], "day": day, "share_class": r.get("share_class"), "entry": entry, "statements": [own]}
     return list(groups.values())
 
 
+def _rosters(group: dict) -> list[list[str]]:
+    return [s.roster for s in group["statements"]]
+
+
 def _with_the_new(groups: list[dict], owned_id: str) -> list[dict]:
-    """The groups as the graph has them now, with the rosters and the days this pass has learnt."""
-    known = {g["id"]: g for g in groups}
+    """The groups as the graph has them now, with the statements this pass has learnt."""
+    known = {g["id"]: g["statements"] for g in groups}
     now = _groups_over(owned_id)
     for g in now:
-        g["rosters"] += known.get(g["id"], {}).get("rosters", [])
-        g["chain"] |= known.get(g["id"], {}).get("chain", set())
+        g["statements"] += known.get(g["id"], [])
     return now
 
 
@@ -80,8 +82,8 @@ def _group_of(statement: dict, groups: list[dict]) -> dict | None:
     are of one that has left the company since), or no older one.
 
     The two proofs a scrape goes by (`sec_writer._group_of_roster`): the rosters
-    match, or a later statement of the group names this one's filing day among
-    those it continues and they share a party. Each is asked of every statement
+    match, or a statement of the group is a later one of the same schedule by
+    what it says of it (`sec_writer.is_continued_by`). Each is asked of every statement
     known to be the group's, not of its newest alone, which is why the statements
     are taken newest first: EchoStar's of May 2025 shares two parties of eight
     with the newest one and most of its own with the one after it. One shared
@@ -93,16 +95,17 @@ def _group_of(statement: dict, groups: list[dict]) -> dict | None:
     older statement of the Class A group, the Class B one of October 2025 had
     Blue Raven Partners and Steven D. Schwartz, parties of it alone, leave a
     group they never were in."""
-    day, roster = statement["file_date"], _roster(statement)
+    mine = _told(statement)
+    day, roster = mine.day, mine.roster
     found = []
     for g in groups:
         if not day or day >= g["day"] or of_another_class(statement.get("share_class"), g["share_class"]):
             continue
-        shared = [sec_writer._roster_overlap(roster, r) for r in g["rosters"]]
-        by_roster = [n for n, r in zip(shared, g["rosters"]) if sec_writer._rosters_match(roster, r)]
+        shared = [sec_writer._roster_overlap(roster, r) for r in _rosters(g)]
+        by_roster = [n for n, r in zip(shared, _rosters(g)) if sec_writer._rosters_match(roster, r)]
         if by_roster:
             found.append((1, max(by_roster), g["day"], g))
-        elif day in g["chain"] and any(shared):
+        elif any(sec_writer.is_continued_by(mine, s) for s in g["statements"]):
             found.append((0, max(shared), g["day"], g))
     return max(found, key=lambda f: f[:3])[3] if found else None
 
@@ -119,7 +122,7 @@ def _not_taken_yet(statement: dict, groups: list[dict]) -> bool:
     """A statement NEWER than every one its parties have here, about whichever
     class: no scrape has read it yet, and the next one takes it, as its filer's
     newest."""
-    days = [g["day"] for g in groups if _same_family(statement, g["rosters"])]
+    days = [g["day"] for g in groups if _same_family(statement, _rosters(g))]
     return bool(days) and statement["file_date"] > max(days)
 
 
@@ -135,7 +138,7 @@ def _passed_over(statement: dict, groups: list[dict], read: list[dict]) -> bool:
     about the new class is as old as those about the old. So one has to be, among
     the groups here or those ``read``, unless the graph has the group already."""
     day, title = statement["file_date"], statement.get("share_class")
-    family = [g for g in groups if _same_family(statement, g["rosters"])]
+    family = [g for g in groups if _same_family(statement, _rosters(g))]
     others = [g for g in family if of_another_class(title, g["share_class"])]
     own = [g for g in family if g not in others]
     if any(g["day"] >= day for g in own) or not any(g["day"] >= day for g in others):
@@ -153,7 +156,7 @@ def _its_schedule(statement: dict, groups: list[dict], read: list[dict]) -> list
                 and _same_family(statement, [_roster(s)]):
             rows[s["entry"]["accession"]] = s["entry"]
     for g in groups:
-        if g["entry"]["accession"] and not of_another_class(title, g["share_class"]) and _same_family(statement, g["rosters"]):
+        if g["entry"]["accession"] and not of_another_class(title, g["share_class"]) and _same_family(statement, _rosters(g)):
             rows[g["entry"]["accession"]] = g["entry"]
     return sorted(rows.values(), key=_newest, reverse=True)
 
@@ -166,6 +169,12 @@ def _newest(row: dict) -> tuple[str, str]:
 def _roster(statement: dict) -> list[str]:
     return [group_members._member_key(statement["investor_name"], statement.get("investor_cik")),
             *(group_members._member_key(m["name"], m.get("cik")) for m in statement["group_members"])]
+
+
+def _told(statement: dict) -> sec_writer.GroupStatement:
+    """A statement read, as the writer tells which schedule it is of."""
+    return sec_writer.GroupStatement(statement["file_date"], _roster(statement), statement.get("continues") or [],
+                                     statement.get("amendment_no"))
 
 
 def write_group_history(owned_id: str, name: str, cik: str, source_id: str,
@@ -207,9 +216,8 @@ def write_group_history(owned_id: str, name: str, cik: str, source_id: str,
             group = _group_of(statement, groups)
             exit_ = not (statement["stake_percent"] or statement["bloc_percent"] or statement.get("group_percent"))
             if group and not exit_:
-                write_older_group_statement(group["id"], owned_id, statement, source_id, rosters=group["rosters"])
-                group["rosters"].append(_roster(statement))
-                group["chain"].update(statement.get("continues") or [])
+                write_older_group_statement(group["id"], owned_id, statement, source_id, rosters=_rosters(group))
+                group["statements"].append(_told(statement))
                 out["written"] += 1
             elif not group and _passed_over(statement, groups, read):
                 filings = sec_13dg.fetch_ownership_filings(name, cik, limit=1, entries=_its_schedule(statement, groups, read))

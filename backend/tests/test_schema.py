@@ -583,6 +583,7 @@ class TestTheLedger:
         assert ("VotingGroup", "search_text") in schema._FULLTEXT_INDEXES
         assert ("VotingGroup", "member_keys", "LIST") in schema._TYPED_PROPERTIES
         assert ("VotingGroup", "continued_days", "LIST") in schema._TYPED_PROPERTIES
+        assert ("VotingGroup", "amendment_no", "INTEGER") in schema._TYPED_PROPERTIES
         assert ("VotingGroup", "statement_days", "LIST") in schema._TYPED_PROPERTIES
         assert ("Entity", "votes_by_class", "BOOLEAN") in schema._TYPED_PROPERTIES
         bag = claims.claim_props(kind="owns", from_id="a", to_id="b", source_id="s")

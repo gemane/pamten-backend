@@ -216,6 +216,13 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   number bears its name: eleven people (Nelson and Matthew Peltz, Peter W. May, Peter Thiel, Ajay Royan, Egon Durban,
   Bryant R. Riley, Caroline Cochran, Damian Beauchamp, David E. and Thomas E. Dolby) and one Trian fund stand under
   `sec:` ids instead of a uuid; Jennifer Stier's stated number is none of EDGAR's, so that entry stays without.
+- **One schedule under two filers** (findings item 383, since the rebuild after 2026-12-29): Mid Penn Bancorp has one
+  group, "Joint filing · Philip A. Norcross and 2 affiliates" with 10.1 % (statement of 2026-11-16), and the one of
+  Susan D. Hudson with 9.69 % beside it is gone. Susan D. Hudson, General American Capital, LLC and Indiana Pacific
+  General Trust are its former members, from 2025-04-03 until 2026-05-01; GAH Capital, LLC and GAH Capital Trust are
+  members since 2026-05-01. One group fewer, and no other group's members change. No row of the company's table of March
+  2026 stands beside the group either (General American Capital, LLC, 9.6 %: a party on the table's day). The
+  contradiction "one Schedule 13D under two groups" has no case (one in the records of 2026-12-29).
 - **One id on a company and a person** (findings item 341, since the rebuild after 2026-12-23): the diff names every
   id an Entity and a Person both carry, with "!" — a filer whose statements give two type codes, or an estate filing
   under the number of the one who died. On the 12-22b graph two: Bruce Schanzer and Warren Buffett / the Estate of

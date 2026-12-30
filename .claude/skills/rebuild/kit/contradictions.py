@@ -12,6 +12,7 @@ No rule on purpose: a holding older than the day its company was incorporated on
 moves to another state or changes its form is incorporated anew (73 holdings on 2026-12-28)."""
 import collections
 import html
+import itertools
 import re
 
 COMPANY_IDS = ("lei_id", "sec_cik", "companies_house_id", "register_id", "wikidata_id")
@@ -98,6 +99,25 @@ def _holdings(g: _Graph):
     for (*_, source, _how, who), n in standing.items():
         if n > 1:
             yield "one holding open twice", who, f"{n} times from {source}"
+
+
+def _parties(group: dict) -> set:
+    """The parties of a filing group, each by its number and by its name."""
+    return {part for key in group.get("member_keys") or [] for part in key.split("|", 1) if part}
+
+
+def _groups(g: _Graph):
+    """Two open groups over one company that share a party and go back to one original schedule, the oldest of
+    the days their statements continue: a Schedule 13D that changed its filer (Mid Penn Bancorp, item 383)."""
+    groups, over = {r["@rid"] for r in g.rows("VotingGroup")}, collections.defaultdict(set)
+    for e in g.rows("OWNS"):
+        if e["@out"] in groups and not e.get("until"):
+            over[e["@in"]].add(e["@out"])
+    for company, held in over.items():
+        for a, b in itertools.combinations(sorted((g.at[rid] for rid in held), key=lambda r: str(r.get("name"))), 2):
+            first = min(a.get("continued_days") or [""])
+            if first and first == min(b.get("continued_days") or [""]) and _parties(a) & _parties(b):
+                yield "one Schedule 13D under two groups", f"{_say(a)} and {_say(b)} -> {_say(g.at[company])}", f"filed on {first}"
 
 
 def _seats(g: _Graph):
@@ -259,7 +279,7 @@ def find(records: dict, today: str) -> dict:
     """{rule: [[who, what], ...]} for the records of `records.read`, read on the day `today`; a rule
     without a case is left out."""
     g, found = _Graph(records, today), collections.defaultdict(list)
-    for part in (_holdings, _seats, _ids, _names, _searched, _companies, _persons, _references, _loose):
+    for part in (_holdings, _groups, _seats, _ids, _names, _searched, _companies, _persons, _references, _loose):
         for rule, who, what in part(g):
             found[rule].append([who, what])
     return {rule: sorted(rows) for rule, rows in sorted(found.items())}

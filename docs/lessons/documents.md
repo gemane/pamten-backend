@@ -476,10 +476,13 @@ a file to point at.
       or CIK. Every query that asks who holds a company by the owner's name or number passes
       its parties by. The table pass did: Nelson Peltz's row in Wendy's table counted as
       open, his 13D/A of 2011 was fetched for it, and 26 % of fifteen years ago stood beside
-      the group's statement of 2026, which names him (findings item 395, 2026-12-25). When a
-      new kind of owner node appears, grep for every query that reads an owner's name, alias
-      or CIK and ask what it answers for that kind. 8,411 tests had passed; the real pass, run
-      on a copy of the database, showed it in one line.
+      the group's statement of 2026, which names him (findings item 395, 2026-12-25). And ask
+      for those of the document's day, not of today: a company that left Mid Penn's group in May
+      was a party when the table of March named it, and its 9.6 % stood beside the group's 10.1 %
+      (findings item 383). When a new kind of owner node appears, grep for every query that
+      reads an owner's name, alias or CIK and ask what it answers for that kind. Both times
+      thousands of tests had passed; the real pass, run on a copy of the database, showed it in
+      one line.
 
 - [ ] **A joint statement is one statement, whichever co-filer's id it is filed under.**
       Deduplicate a holder by the co-filers the newer document names, not only by the

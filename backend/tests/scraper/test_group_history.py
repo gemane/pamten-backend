@@ -7,20 +7,21 @@ import httpx
 import pytest
 
 from app.scraper import group_history, sec_13dg, sec_client, sec_filer
+from app.scraper.sec_writer import GroupStatement
 from tests.scraper.group_history_docs import ISSUER, ISSUER_NAME, party, schedule
 
 A, B, C, D, E = ("0000000001|a", "0000000002|b", "|c", "|d", "|e")
 
 
-def _statement(day, *keys, continues=(), share_class="Common Stock"):
+def _statement(day, *keys, continues=(), share_class="Common Stock", no=None):
     parties = [k.split("|") for k in keys]
     return {"file_date": day, "investor_name": parties[0][1], "investor_cik": parties[0][0] or None,
-            "group_members": [{"name": n, "cik": c or None} for c, n in parties[1:]], "continues": list(continues),
+            "group_members": [{"name": n, "cik": c or None} for c, n in parties[1:]], "continues": list(continues), "amendment_no": no,
             "share_class": share_class, "entry": {"file_date": day, "accession": f"{day}|{'|'.join(keys)}"}}
 
 
-def _group(gid="g", day="2026-12-22", roster=(A, B, C), chain=(), share_class="Common Stock"):
-    return {"id": gid, "day": day, "share_class": share_class, "rosters": [list(roster)], "chain": set(chain),
+def _group(gid="g", day="2026-12-22", roster=(A, B, C), chain=(), share_class="Common Stock", no=None):
+    return {"id": gid, "day": day, "share_class": share_class, "statements": [GroupStatement(day, list(roster), list(chain), no)],
             "entry": {"file_date": day, "accession": f"{day}|{gid}"}}
 
 
@@ -43,6 +44,26 @@ def test_one_shared_party_is_no_proof_unless_the_group_names_the_day():
     assert _whose(alone, _group()) is None
     assert _whose(alone, _group(chain=["2026-07-18"])) == "g"
     assert _whose(_statement("2026-07-18", D, E), _group(chain=["2026-07-18"])) is None      # the day alone neither
+
+
+def test_an_older_statement_of_the_schedule_under_another_filer():
+    """Findings item 383: the group's statement is No. 8, filed by a party of No. 5, and both name the first of them alone."""
+    chain, group = ["2024-11-08", "2026-10-31"], ["2024-11-08", "2025-12-31"]
+    older = _statement("2026-03-20", D, E, "|a", continues=group, no=5)                       # A without its number
+    assert _whose(older, _group(chain=chain, no=8)) == "g"
+    assert _whose(older, _group(chain=chain, no=5)) is None and _whose(older, _group(chain=chain)) is None
+    assert _whose(older, _group(roster=(B, C, A), chain=chain, no=8)) is None                  # who files the later one is not in it
+
+
+def test_a_statement_is_asked_of_every_one_known_to_be_the_groups():
+    """No. 4 has nothing in common with No. 8, and is known by No. 5, which this pass has read before it."""
+    group = _group(roster=(A, B, C), chain=["2024-11-08"], no=8)
+    first = _statement("2025-08-01", D, E, continues=["2024-11-08"], no=4)
+    assert _whose(first, group) is None
+    group["statements"].append(group_history._told(_statement("2026-03-20", E, D, A, continues=["2024-11-08", "2025-08-01"], no=5)))
+    assert _whose(first, group) == "g"
+    alone = _group(roster=(A, B, C), chain=["2025-08-01"], no=8)                               # the day named by a statement that shares nobody
+    assert _whose(first, alone) is None
 
 
 def test_a_roster_match_goes_before_a_named_day_and_the_closest_roster_wins():

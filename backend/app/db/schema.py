@@ -335,6 +335,7 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     # happened to carry; a declaration pins them)
     ("VotingGroup",  "member_keys",       "LIST"),      # the group's roster (cik|name per party)
     ("VotingGroup",  "continued_days",    "LIST"),      # the statements its own continues, by filing day (item 335)
+    ("VotingGroup",  "amendment_no",      "INTEGER"),   # … and its own number among the schedule's amendments (item 383)
     ("VotingGroup",  "statement_days",    "LIST"),      # the filing days of the statements read for it (item 339)
     ("Person",       "scrape_depth",      "INTEGER"),
     ("Person",       "on_demand_scraped", "BOOLEAN"),

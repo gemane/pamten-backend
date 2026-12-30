@@ -276,6 +276,11 @@ def _record_sec_industry(entity_id: str, cik: str | None, source_id: str) -> Non
                         source_date=datetime.now(timezone.utc).date().isoformat())
 
 
+def _of_its_schedule(filing: dict) -> dict:
+    """What a statement says of itself that its group is found by, beside its parties (`sec_writer._group_of_roster`)."""
+    return {key: filing.get(key) for key in ("file_date", "continues", "share_class", "amendment_no")}
+
+
 def _group_carrying_newer(target_id: str, investor_name: str, filing: dict) -> tuple[str, str] | None:
     """(id, day) of the group the filing belongs to when that group already
     carries a NEWER statement over the issuer (`sec_writer.newer_group_of`),
@@ -288,7 +293,7 @@ def _group_carrying_newer(target_id: str, investor_name: str, filing: dict) -> t
         return None
     roster = [group_members._member_key(investor_name, filing.get("investor_cik"))]
     roster += [group_members._member_key(m["name"], m.get("cik")) for m in members]
-    return sec_writer.newer_group_of(target_id, roster, filing.get("file_date"), filing.get("share_class"))
+    return sec_writer.newer_group_of(target_id, roster, **_of_its_schedule(filing))
 
 
 def _parties_the_group_knows(target_id: str, filing: dict) -> list[dict | None]:
@@ -308,7 +313,7 @@ def _parties_the_group_knows(target_id: str, filing: dict) -> list[dict | None]:
     if members and sec_writer._is_control_filing(filing.get("form_type")):
         with db.get_session() as session:
             group_id, _ = sec_writer._group_of_roster(session, target_id, [group_members._member_key(*p) for p in parties],
-                                                      continues=filing.get("continues"), share_class=filing.get("share_class"))
+                                                      **_of_its_schedule(filing))
         if group_id:
             return sec_writer.parties_the_group_has(group_id, parties)
     return [None] * len(parties)
@@ -472,7 +477,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             group_id = sec_writer._upsert_voting_group(
                 subject_id=target_id, subject_name=target_name, roster=roster,
                 source_id=source_id, kind=sec_writer.VOTING_PACT if pact else sec_writer.JOINT_FILING, filer=investor_name,
-                continues=filing.get("continues"), share_class=filing.get("share_class"))
+                **_of_its_schedule(filing))
             day = filing.get("file_date")
 
             # The filer joins as a member like everybody else; it gets no edge

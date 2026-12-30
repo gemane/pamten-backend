@@ -33,6 +33,12 @@ class TestStructuredFilings:
         assert [p["name"] for p in d["persons"]] == [
             "Blue Bird Capital Enterprises LLC", "Justus Parmar"]
 
+    @pytest.mark.parametrize("name, number", [("13da_brc_abinbev_2026.xml", 8), ("13da_buffett_estate_berkshire_2026.xml", 83),
+                                              ("13d_tactical.xml", None)])
+    def test_which_amendment_of_its_schedule_it_is(self, name, number):
+        from app.scraper.sec_13dg_xml import _parse_13dg_xml
+        assert _parse_13dg_xml(_fixture(name))["amendment_no"] == number        # an original has none (findings item 383)
+
     def test_every_group_member_gets_its_own_numbers(self):
         # Wellington's four blocks are NOT identical: the fourth reports 5.1 and
         # 28,489,718 where the others report 5.4 and 28,990,296. A lookup that

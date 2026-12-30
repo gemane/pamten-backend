@@ -1082,16 +1082,23 @@ def _heir_named(row_names: list[str], heirs: dict[str, dict]) -> tuple[str | Non
     return None, set()
 
 
-def _parties_held(statements: list[dict]) -> list[dict]:
-    """The parties in force of the 13D filing groups among ``statements``
-    (`_statements_held`): [{names, cik, day}], "day" the group's statement's
-    (findings item 395).
+def _parties_held(statements: list[dict], day: str) -> list[dict]:
+    """The parties of the 13D filing groups among ``statements``
+    (`_statements_held`), those in force and those that left on ``day`` or
+    later: [{names, cik, day}], "day" the one up to which the group speaks for
+    them, its statement's or that of their leaving (findings item 395).
 
     A joint schedule is each party's own word, and the graph holds it on a node
     of the group's: "Voting group · 12 parties" bears nobody's name and no CIK.
     Asked by those two alone, the table pass took Nelson Peltz's row in Wendy's
     table for uncovered and fetched the 13D/A he had filed in 2011: 26.02 %
-    beside the group's of 2026, which names him."""
+    beside the group's of 2026, which names him.
+
+    ``day`` is the table's, as it is for a statement that ended since: Mid
+    Penn's table of March 2026 names General American Capital, LLC, a party
+    until the group's amendment of May. Asked for the parties of today, the
+    pass wrote its 9.6 % beside the group's 10.1 % of the same shares
+    (findings item 383)."""
     from app.db.arcadedb import run_sql
     days: dict[str, str] = {}
     for e in statements:
@@ -1100,10 +1107,11 @@ def _parties_held(statements: list[dict]) -> list[dict]:
     if not days:
         return []
     return [{"names": [n for n in dict.fromkeys([r.get("n"), *(r.get("al") or [])]) if n],
-             "cik": r.get("cik"), "day": days[r["g"]]}
-            for r in run_sql("SELECT @in.id AS g, @out.sec_cik AS cik, COALESCE(@out.name, @out.full_name) AS n, "
-                             f"@out.aliases AS al FROM {edges_sql('MEMBER_OF', 'in', 'VotingGroup', 'id IN :ids')} "
-                             "WHERE until IS NULL", {"ids": sorted(days)}) or []]
+             "cik": r.get("cik"), "day": str(r.get("until") or days[r["g"]])[:10]}
+            for r in run_sql("SELECT @in.id AS g, @out.sec_cik AS cik, COALESCE(@out.name, @out.full_name) AS n, until, "
+                             f"@out.aliases AS al FROM {edges_sql('MEMBER_OF', 'in', 'VotingGroup', 'id IN :ids')}",
+                             {"ids": sorted(days)}) or []
+            if not r.get("until") or str(r["until"])[:10] >= day]
 
 
 #: statements ABOUT one issuer the index is read for, at most (100 hits a page)
@@ -1278,7 +1286,7 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     held = _statements_held(owned_id, day)
     aliases = [a for e in {e["owner"]: e for e in held}.values() for a in _holder_aliases(e["owner"], e.get("olabel"))]
     heirs = {sec_client._cik10(h["cik"]) for h in _passed_on(held, table_day).values() if h["cik"]}
-    parties = _parties_held(held)
+    parties = _parties_held(held, day)
     aliases += [n for p in parties for n in p["names"]]
     # the rows the table writer will find uncovered (`covers_row`, item 214) —
     # the same rule, or a row it writes "in no 13D/G" was never looked up here
@@ -1457,11 +1465,12 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     # closed 2026-03-31, after the table's 2026-03-26 filing. One that ended
     # before it says nothing about the table's holders.
     table_day = str(filing["date"])[:10]
-    statements = _statements_held(owned_id, min(table_day, as_of or table_day))
+    day = min(table_day, as_of or table_day)
+    statements = _statements_held(owned_id, day)
     stated_owners = {e["owner"] for e in statements}
     names_of = {e["owner"]: _holder_aliases(e["owner"], e.get("olabel"))
                 for e in {e["owner"]: e for e in statements}.values()}
-    party_names = [n for p in _parties_held(statements) for n in p["names"]]
+    party_names = [n for p in _parties_held(statements, day) for n in p["names"]]
     people = {e["owner"] for e in statements if e.get("olabel") == "Person"}
     heirs = _passed_on(statements, table_day)
     persons: dict[str, list[str]] | None = None   # by holder; read once, only when needed

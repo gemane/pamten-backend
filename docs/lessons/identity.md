@@ -728,3 +728,12 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       second, independent condition beside a citation read from prose — the days alone
       joined 13 unrelated pairs on dev, days plus one shared party exactly the two
       (findings item 335, on the user's question whether it can be proved).
+- [ ] **A rule that fits the case at hand is measured on every document of its kind before it
+      is believed.** Mid Penn Bancorp's schedule changed its filer, and the new one's notes
+      name the original schedule only. "The same original and a shared party" was right for
+      every group on dev. Read over the 4,527 Schedule 13Ds in the store it was wrong at one
+      issuer: at Mechel two of a family opened a schedule each on one day, with the same company
+      in both. The number of the amendment did not tell them apart either (hers No. 1, his
+      No. 2); who files the later one did. The same reading showed that the older proof, a day
+      that is named, had joined the schedule of a third of the family to hers, which the number
+      tells apart (findings item 383).

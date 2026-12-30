@@ -506,6 +506,8 @@ def _parse_13dg_xml(raw: str) -> dict | None:
         "signatures":   [n for e in root.findall(".//{*}signatureDetails/{*}signature")
                          if (n := sec_13dg_text.without_signature_mark(e.text))],
         "schedule":     schedule,
+        # which amendment of its schedule it is; an original has none (findings item 383)
+        "amendment_no": _xml_num(root, "amendmentNo"),
         # the whole schedule, its Items 4 and 6 included: whether it names
         # an agreement over the votes (`_is_voting_pact`, findings item 103)
         "raw_text": raw,

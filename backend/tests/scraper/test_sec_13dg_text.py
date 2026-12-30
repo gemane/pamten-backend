@@ -2213,6 +2213,29 @@ class TestTheStatementsAnAmendmentContinues:
     def test_nothing_read(self):
         assert sec_13dg_text.continued_days("SCHEDULE 13D/A", None) == []
 
+    #: the ways a cover gives an amendment's number (findings item 383): Vale's Litel, Mechel's Ksenia I. Zyuzina,
+    #: Liberty Media, Sealy's KKR, a footnote mark behind it, and letters between tags
+    @pytest.mark.parametrize("cover, number", [
+        ("SCHEDULE 13D Under the Securities Exchange Act of 1934 (Amendment No. 4)* VALE S.A. (Name of Issuer)", 4),
+        ("SCHEDULE 13D/A (Amendment No.26)* MECHEL PAO (Name of Issuer)", 26),
+        ("(however, see the Notes). * Note: This statement constitutes Amendment No. 18 of a Report on Schedule 13D", 18),
+        ("SCHEDULE 13D/A* (AMENDMENT NO. 4) Under the Securities Exchange Act of 1934", 4),
+        ("SCHEDULE 13D/A AMENDMENT NUMBER 7", 7), ("SCHEDULE 13D/A AMENDMENT # 23", 23), ("SCHEDULE 13D/A (AMENDMENT NO 4)", 4),
+        ("SCHEDULE 13D (Amendment No. 2)1 (Name of Issuer)", 2),
+        ("<p>(Amendment&nbsp;No.</p> <p>12)*</p>", 12),
+        ("SCHEDULE 13D/A (Amendment No. )* EXAMPLE CORP (Name of Issuer)", None), ("SCHEDULE 13D/A EXAMPLE CORP", None),
+        ("Amendment No. 20245 of a rule", None), ("", None), (None, None)])
+    def test_the_number_on_the_cover(self, cover, number):
+        assert sec_13dg_text.amendment_number("SC 13D/A", cover) == number
+
+    def test_the_number_is_the_covers_not_one_cited_behind_it(self):
+        assert sec_13dg_text.amendment_number("SC 13D/A", "(Amendment No. 5)* " + self.BIO_RAD) == 5
+        assert sec_13dg_text.amendment_number("SC 13D/A", "x" * 6001 + self.BIO_RAD) is None
+
+    @pytest.mark.parametrize("form", ["SC 13D", "SC 13G/A", None])
+    def test_only_a_13d_amendment_has_a_number(self, form):
+        assert sec_13dg_text.amendment_number(form, "(Amendment No. 4)*") is None
+
     def test_the_markup_of_an_old_cover_does_not_hide_a_day(self):
         text = ("<p>This Amendment No.&#160;2 amends the Schedule&nbsp;13D filed on <font>February&#160;23,</font>\n"
                 "2024.</p>")

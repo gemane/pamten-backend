@@ -191,6 +191,43 @@ def test_a_statement_the_groups_own_says_it_continues_is_its_older_one(it_db, ed
     assert _lines(it_db)["Alice N. Schwartz"] == ("2026-09-29", "2026-12-22", "oldest_statement")
 
 
+SIX = "0001104659-26-000010"
+
+
+def _mid_penn(it_db, edgar, *left_out):
+    """Mid Penn Bancorp: Susan D. Hudson filed No. 1 to No. 5 with Philip A. Norcross, he No. 6 to No. 8 with a company
+    of his own. Each names the original schedule's day and none of the others' (findings item 383)."""
+    hudson, he, his = party("Susan D. Hudson", "0002044313"), party("Philip A. Norcross"), party("GAH Capital, LLC", None, "OO")
+    capital, trust = party("General American Capital, LLC", None, "OO"), party("Indiana Pacific General Trust", None, "OO")
+    note = "This Amendment No. {} amends the statement on Schedule 13D filed on November 8, 2024."
+    edgar.docs = {DEC: schedule("0001548007", party("Philip A. Norcross", "0001548007"), his, note=note.format(8), number=8),
+                  SIX: schedule("0001548007", party("Philip A. Norcross", "0001548007"), his, note=note.format(6), number=6),
+                  NOV: schedule("0002044313", hudson, capital, trust, he, note=note.format(5), number=5),
+                  SEP: schedule("0002044313", hudson, capital, party("Nora Before"), note=note.format(1), number=1)}
+    edgar.filed = [row for row in (FILED[0], ("SCHEDULE 13D/A", "2026-12-01", SIX), FILED[1], ("SCHEDULE 13D/A", "2026-09-29", SEP))
+                   if row[2] not in left_out]
+    _newest(it_db, edgar)
+
+
+def test_the_number_the_group_carries_tells_the_one_before_it_changed_hands(it_db, edgar):
+    _mid_penn(it_db, edgar, SIX, SEP)                     # his first statement here is the one the group has
+    assert _history(edgar) == {"groups": 1, "read": 1, "written": 1, "schedules": 0, "lost": 0}
+    assert _lines(it_db)["Susan D. Hudson"] == ("2026-11-03", "2026-12-22", "oldest_statement")
+
+
+def test_the_statements_before_the_schedule_changed_hands_are_its_older_ones(it_db, edgar):
+    _mid_penn(it_db, edgar)
+    before = _group(it_db)
+    assert _history(edgar) == {"groups": 1, "read": 3, "written": 3, "schedules": 0, "lost": 0}
+    first = "2026-09-29"
+    assert _lines(it_db) == {
+        "Philip A. Norcross": ("2026-11-03", None, "newly_listed"), "GAH Capital, LLC": ("2026-12-01", None, "newly_listed"),
+        "Susan D. Hudson": (first, "2026-12-01", "oldest_statement"), "General American Capital, LLC": (first, "2026-12-01", "oldest_statement"),
+        "Indiana Pacific General Trust": ("2026-11-03", "2026-12-01", "newly_listed"),
+        "Nora Before": (first, "2026-11-03", "oldest_statement")}                    # No. 1 is known by No. 5 alone
+    assert _group(it_db) == before
+
+
 def test_another_groups_statement_is_not_this_ones(it_db, edgar):
     """Redwire's Bain Capital group left the company: nothing here carries it, so
     its old statements write no party, no second group and no holding."""

@@ -63,8 +63,25 @@ OWNS, ROLE, E0, E1, P0 = ("OWNS", 0), ("HAS_ROLE", 0), ("Entity", 0), ("Entity",
 ENDED = {"until": "2021-01-01"}
 JANES = (("OWNS", {**HOLDING, "@rid": "#3:1", "@out": "#2:0"}), ("Claim", {"kind": "owns", "from_id": JANE, "to_id": ISSUER}))
 
+
+
+def _two_groups(held=(), **second):
+    """Two filing groups that hold ISSUER: Example's with one affiliate, and Sample's with Example, who files for it no
+    more — ``second``: what of Sample's is different, ``held``: what of its holding."""
+    rows = []
+    for n, (name, keys, days) in enumerate((("Example", ["1|example", "|affiliate"], ["2025-03-01", "2024-11-08"]),
+                                            ("Sample", ["|sample", "|example"], ["2024-11-08", "2026-04-30"]))):
+        group = {"@rid": f"#6:{n}", "id": f"{n}3333333-3333-3333-3333-333333333333", "name": f"Joint filing · {name}",
+                 "member_keys": keys, "continued_days": days, **(second if n else {})}
+        rows += [("VotingGroup", group), ("OWNS", {**HOLDING, "@rid": f"#3:{n + 1}", "@out": f"#6:{n}", **(dict(held) if n else {})}),
+                 ("Claim", {"kind": "owns", "from_id": group["id"], "to_id": ISSUER})]
+    return rows
+
+
 #: (rule, what of the sound graph is changed, records added)
 CASES = [
+    ("one Schedule 13D under two groups", {}, _two_groups()),
+    ("one Schedule 13D under two groups", {}, _two_groups(member_keys=["|sample", "1|e. example"])),     # one number, two spellings
     ("holding ends before it begins", {OWNS: {"until": "2018-06-30"}}, ()),
     ("holding ends in the future", {OWNS: {"until": "2027-06-30"}}, ()),
     ("holding begins in the future", {OWNS: {"since": "2027-06-30"}}, ()),
@@ -161,6 +178,10 @@ class TestTheRules:
         ({}, [("OWNS", {**HOLDING, "@rid": "#3:1", "source_id": "gleif"})]),
         ({}, [("MergedId", {"old_id": "sec:1", "new_id": "sec:2"}), ("MergedId", {"old_id": "sec:2", "new_id": OWNER})]),
         ({E0: {"country": "PR", "jurisdiction_code": "PR"}}, ()),
+        *(({}, _two_groups(**other)) for other in (                 # two groups, two schedules (item 383)
+            {"continued_days": ["2024-11-09", "2025-03-01"]}, {"continued_days": []}, {"member_keys": ["|sample", "2|other"]},
+            {"held": ENDED})),
+        ({}, [(t, {**r, "continued_days": None} if t == "VotingGroup" else r) for t, r in _two_groups()]),
         # the day a former name ended is no word of it; how it is written in the text does not matter
         ({E1: {"aliases": ["EXAMPLE, Corp!"], "former_names": ["Corp|2020-01-01", "Example"], "search_text": "Example CORP"}}, ()),
     ])
@@ -199,6 +220,10 @@ class TestTheRules:
         lost = {"aliases": ["Example Works", "Example"], "registration_number": "0815", "search_text": "Example Corp"}
         assert contradictions.find(_graph({E1: lost}), TODAY) == {"company not found by a name of its own": [
             ["Example Corp (sec:0000000002)", "aliases: Example Works; registration_number: 0815"]]}
+
+    def test_two_groups_of_one_schedule_are_named_with_their_company(self):
+        assert contradictions.find(_graph((), _two_groups()), TODAY) == {"one Schedule 13D under two groups": [
+            ["Joint filing · Example and Joint filing · Sample -> Example Corp (sec:0000000002)", "filed on 2024-11-08"]]}
 
     def test_a_case_is_named_by_name_and_id_and_a_random_id_is_left_out(self):
         group = {"@rid": "#6:0", "id": "33333333-3333-3333-3333-333333333333", "name": "Two parties"}
