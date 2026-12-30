@@ -390,6 +390,95 @@ class TestClassTitleFromCoverPages:
         from app.scraper.sec_13dg_text import _parse_class_title_from_text
         assert _parse_class_title_from_text("no class label anywhere here") is None
 
+    #: Findings item 364: pieces of real covers. One in six gave no title, others a cut one or the issuer's name.
+    @pytest.mark.parametrize("cover, title", [
+        # brackets of the title's own
+        ("(Amendment No. )* Sibanye Stillwater Limited (Name of Issuer) Ordinary shares of no par value each (including ordinary shares "
+         "underlying American Depositary Shares) (Title of Class of Securities) 82575P107** (CUSIP Number)",
+         "Ordinary shares of no par value each (including ordinary shares underlying American Depositary Shares)"),
+        # longer than the 120 characters read before, and the label in another spelling
+        ("Anheuser-Busch InBev SA/NV (Name of Issuer) Ordinary Shares, without par value American Depositary Shares, each of which represents "
+         "1 (one) Ordinary Share, without par value, evidenced by American Depositary Receipts (Title of Class or Securities) 03524A108 "
+         "(CUSIP Number for American Depositary Shares)",
+         "Ordinary Shares, without par value American Depositary Shares, each of which represents 1 (one) Ordinary Share, without par "
+         "value, evidenced by American Depositary Receipts"),
+        ("Arm Holdings plc (Name of Issuer) Ordinary shares, par value £0.001 per share (Titles of Class of Securities) 042068 205** (CUSIP Number)",
+         "Ordinary shares, par value £0.001 per share"),
+        ("Doma Holdings, Inc. (Name of Issuer) Common Stock, $0.0001 par value (Class of Securities) 14064F100 (CUSIP Number)",
+         "Common Stock, $0.0001 par value"),
+        ("Oaktree Acquisition Corp. (Name of Issuer) Class A Ordinary Shares, par value $0.0001 per share (Title of Class Securities) G67145105",
+         "Class A Ordinary Shares, par value $0.0001 per share"),
+        ("RIGEL PHARMACEUTICALS, INC. ----- (Name of Issuer) Common Stock, $0.001 par value per share ------ (Title of Class of Securities "
+         "766559 10 8 ------ (CUSIP Number)", "Common Stock, $0.001 par value per share"),
+        # another line above it
+        ("QUILMES INDUSTRIAL (QUINSA), SOCIETE ANONYME (Name of Issuer) QUILMES INDUSTRIAL S.A. (Translation of Issuer's Name into English) "
+         "------------ CLASS B SHARES, WITHOUT PAR VALUE (Title of Class of Securities) 74838Y207", "CLASS B SHARES, WITHOUT PAR VALUE"),
+        ("HLTH Corporation (Name of Issuer) HLTH Corporation WebMD Health Corp. (Names of Person(s) Filing Statement) Common Stock, par value "
+         "$0.0001 per share (Title of Class of Securities) 40422Y101 (CUSIP Number of Class of Securities)",
+         "Common Stock, par value $0.0001 per share"),
+        ("WEBMD CORPORATION ------ (Name of Issuer) (f/k/a Healtheon/WebMD Corporation) COMMON STOCK, $.0001 PAR VALUE ------ "
+         "(Title of Class of Securities) 422209106", "COMMON STOCK, $.0001 PAR VALUE"),
+        ("SCHEDULE 13D/A (Amendment No. 9) CENTURY ALUMINUM COMPANY Name of Issuer COMMON STOCK, $0.01 Par Value (Title of Class of Securities) "
+         "156431 10 8 (CUSIP Number)", "COMMON STOCK, $0.01 Par Value"),
+        ("TIVO INC. Common Stock, $.001 par value per share ------ (Title and Class of Securities) 888706 10 8 (CUSIP Number)",
+         "TIVO INC. Common Stock, $.001 par value per share"),
+        # rules drawn around it, a footnote's mark
+        ("Alcon, Inc. (Name of Issuer) ------------ Common stock, par value 0.04 per share CHF (Title of Class of Securities) -------- 0001167379",
+         "Common stock, par value 0.04 per share CHF"),
+        ("Kayne Anderson Energy Infrastructure Fund (Name of Issuer) Series R - Mandatory Redeemable Preferred -- (Title of Class of Securities) "
+         "486606 8*0 (Series R)", "Series R - Mandatory Redeemable Preferred"),
+        ("COMPASS DIVERSIFIED HOLDINGS (Name of Issuer) Shares (1) (Title of Class of Securities) 20451Q104 (CUSIP Number)", "Shares"),
+        ("Nortel Inversora S.A. ------ (Name of Issuer) American Depositary Shares ------ each representing 0.05 Class B Preferred Shares "
+         "------ (Title of Class of Securities) 656567401 ------ (CUSIP Number)", "American Depositary Shares each representing 0.05 Class B Preferred Shares"),
+        ("Pactera Technology International Ltd. (Name of Issuer) Common Shares** (Title of Class of Securities) 695255109", "Common Shares"),
+        ("John C. Malone (Name of Persons Filing Statement) \u200b Series A Common Stock, par value $0.01 per share (Title of Class of Securities)",
+         "Series A Common Stock, par value $0.01 per share"),
+        # each label above what it asks for: the issuer's name was the title
+        ("(Amendment No._1)* (Name of Issuer) V2X, INC. (FORMERLY VECTRUS INC.) (Title of Class of Securities) Common stock, par value $0.01 "
+         "per share (CUSIP Number) 92242T101", "Common stock, par value $0.01 per share"),
+        ("(Name of Issuer) Mesa Royalty Trust (Title of Class of Securities) ......Trust Units ........... (CUSIP Number) ....590660106",
+         "Trust Units"),
+        ("(Name of Issuer) Eventbrite, Inc. (Title of Class of Securities) Class A Common Stock, Par Value $0.00001 Per Share (CUSIP Number) "
+         "29975E109", "Class A Common Stock, Par Value $0.00001 Per Share"),
+        ("(Name of Issuer) Mereo BioPharma Group plc (Title of Class of Securities) Ordinary shares, nominal value £0.003 per share¹ (CUSIP Number) "
+         "589492107", "Ordinary shares, nominal value £0.003 per share"),
+        ("(Name of Issuer): Veeco Instruments Inc. (Title of Class of Securities): Common Stock (CUSIP Number): 922417100", "Common Stock"),
+        ("(Name of Issuer) Workiva Inc. (Title of Class of Securities) COMMON (CUSIP Number) 98139A105", "COMMON"),
+        # ... where the number has words beside it, the title stands before its label as always
+        ("Fortress Investment Group LLC (Name of Issuer) Class A Shares Class B Shares (Title of Class of Securities) Class A Shares: 34958B106 "
+         "(CUSIP Number)", "Class A Shares Class B Shares"),
+        ("LIBERTY GLOBAL PLC (Name of Issuer) Liberty Global Class A Ordinary Shares, nominal value $0.01 per share (Title of Class of Securities) "
+         "Liberty Global Class A Ordinary Shares: G5480U 104 (CUSIP Number)", "Liberty Global Class A Ordinary Shares, nominal value $0.01 per share"),
+        ("SCANIA AB (Name of Issuer) CLASS A SHARES CLASS B SHARES (Title of Class of Securities) CLASS A SHARES - XL 74244 CLASS B SHARES - "
+         "XL 74245 (CUSIP Number)", "CLASS A SHARES CLASS B SHARES"),
+        ("Gmarket Inc. (Name of Issuer) Common Shares, par value KRW 100 per share (Title of Class of Securities) The Common Shares, which are not "
+         "traded on U.S. markets, have not been assigned a CUSIP number. (CUSIP Number)", "Common Shares, par value KRW 100 per share"),
+        ("America Movil, S.A.B. de C.V. (Name of Issuer) Series L Shares, without par value (Title of Class of Securities) None (CUSIP Number)",
+         "Series L Shares, without par value"),
+        # no title there: Item 2(d) says it again
+        ("Item 2(c). Citizenship: Not applicable Item 2(d). Title of Class of Securities: COMMON STOCK Item 2(e). CUSIP Number: 880779103 Item 3.",
+         "COMMON STOCK"),
+        ("YUM BRANDS INC (Name of Issuer) (Title of Class of Securities) 988498101 (CUSIP Number) 2(d) Title of Class of Securities: COM "
+         "2(e) CUSIP Number: 988498101", "COM"),
+        ("CBRE HOLDING, INC. (Name of Issuer) (Title of Class of Securities) None (CUSIP Number) (d) Title of Class of Securities: Class A Common Stock "
+         "(e) CUSIP Number: None", "Class A Common Stock"),
+        ("(d) Title of Class of Securities: American Depository Receipts(See Note 1) (e) CUSIP Number: 656567401 Item 3. The persons filing",
+         "American Depository Receipts"),
+        ("Item 2 (d) Title of Class of Securities Class A Common Stock CUSIP Number 1234", "Class A Common Stock"),
+        ("(d) Title of Class of Securities: ------- Common Stock, par value $0.01 per share Page 7 of 11 Item 2(e) CUSIP Number:",
+         "Common Stock, par value $0.01 per share"),
+        ("Title of Class of Securities Common Stock, par value $.0001 per share (the “Common Stock”) Item 2 (e). CUSIP Number",
+         "Common Stock, par value $.0001 per share (the “Common Stock”)"),
+        ("(d) Title of Class of Securities: Ordinary Shares Item 3. If this statement is filed pursuant to", "Ordinary Shares"),
+        # nor there, or a number in its place
+        ("News Corporation (Name of Issuer) (Title of Class of Securities) 65248E104 (CUSIP Number) Item 2(d) Title of Class of Securities: "
+         "Item 2(e) CUSIP Number: 65248E104", None),
+        ("(d) Title of Class of Securities: 118167105 (e) CUSIP Number: 118167105", None),
+    ])
+    def test_the_title_wherever_a_cover_prints_it(self, cover, title):
+        from app.scraper.sec_13dg_text import _parse_class_title_from_text
+        assert _parse_class_title_from_text(cover) == title
+
 
 class TestTheFinalReport:
     """Findings item 35: a 13D/G below 5 % is the filer's last report — Item 5,

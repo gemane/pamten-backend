@@ -331,6 +331,12 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
 - **What a group filed** (findings item 391, since the rebuild after 2026-12-29): a filing group's holding whose
   percentage was divided again carries `filed_stake_percent`, `shares_outstanding` and `denominator_date`, as a holder's
   does. The percentages are the same as before. In the records: `^OWNS ~ GROUP` with those three fields new.
+- **The class on a typed cover** (findings item 364, since the rebuild after 2026-12-29): a statement from before
+  December 2024 gets its class title from every place a cover prints it. Of about 1,680 typed holdings 190 bear another
+  `share_class` ("COMMON STOCK" at FMR's, where there was none; no more "-----" in front at UBS's). Two current ones are
+  divided by today's share total for the first time: FMR in Reinsurance Group (8.46 as filed) and RH (15.0). The
+  statements a later one has ended keep the figure as filed (The Vanguard Group's 31 of February 2024). Bank of New York
+  Mellon in Barclays is `debt`, América Móvil in Nortel Inversora `preferred` (both dimmed).
 - **A typed statement's percentage of today's class** (findings item 473, since the rebuild after 2026-12-29): a 13D/G
   typed before December 2024 that is still current is divided by the class's newest total, as the later ones are.
   Expected beside the old BlackRock's, which item 469 ends: 84 holdings with another percentage, 34 of them by more than

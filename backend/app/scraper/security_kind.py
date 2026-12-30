@@ -67,9 +67,11 @@ def _same_name(title: str, issuer_name: str | None) -> bool:
 
 def _only_preferred(title: str) -> bool:
     """Does the title name preferred shares and nothing beside them? "Series A
-    Shares; Series B Shares; Dividend Preferred Shares" names three classes;
+    Shares; Series B Shares; Dividend Preferred Shares" names three classes,
+    also where the cover prints them on lines of their own and nothing stands
+    between them (findings item 364);
     the depositary shares that represent a preferred share are that share."""
-    for part in re.split(r";|,\s*(?=series\b|class\b)|\band\b", title):
+    for part in re.split(r";|,\s*(?=series\b|class\b)|\band\b|(?:(?<=shares)|(?<=stock)|(?<=\))) (?=(?:series|class) [a-z]\b)", title):
         if re.search(r"\b(?:shares?|stock)\b", part) and "prefer" not in part and "deposit" not in part:
             return False
     return True

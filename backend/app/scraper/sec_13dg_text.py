@@ -899,6 +899,36 @@ def _issuer_matches(company_names, issuer_name: str | None) -> bool:
     return not seen_any
 
 
+#: The form's words for the title in the spellings filers give them: "Title and Class of
+#: Securities", "Title of Class or Securities", "Titles of Class of Securities".
+_TITLE_WORDS = r"titles?\s+(?:(?:and|of)\s+)?class(?:es)?\s+(?:(?:of|and|or)\s+)?securit(?:y|ies)\b"
+_COVER_TITLE = re.compile(rf"\(\s*(?:{_TITLE_WORDS}|class\s+of\s+securities)\s*\)?", re.IGNORECASE)
+#: What the cover prints under the lines above the title: "(Name of Issuer)", on a few
+#: also "(Translation of Issuer's Name into English)", "(Name(s) of Person(s) Filing Statement)".
+_ABOVE_THE_TITLE = re.compile(r"\(\s*(?:names?|translation)\b(?:[^()]|\([^()]*\))*\)|\bname\s+of\s+(?:the\s+)?issuer\b",
+                              re.IGNORECASE)
+_FORMER_NAME = re.compile(r"\s*\(\s*(?:f/?k/?a|formerly)\b[^()]*\)", re.IGNORECASE)
+#: Some filers print a label above its answer, "(Name of Issuer) V2X, INC. (Title of Class of Securities)
+#: Common stock, par value $0.01 per share (CUSIP Number) 92242T101": there the title stands behind its
+#: label, words for shares and no number. Elsewhere that is the place of the number, some with a word
+#: beside it ("Class A Shares: 34958B106").
+_TITLE_UNDER_ITS_LABEL = re.compile(r"((?:(?!cusip)[^()]){3,160}?)\(\s*cusip", re.IGNORECASE)
+_SHARES_NAMED = re.compile(r"\b(?:common|ordinary|stock|shares?|units?)\b", re.IGNORECASE)
+_NUMBER_OF_A_SECURITY = re.compile(r"(?<![.\w])(?:\d{5}|(?=\w*\d)\w{6})")
+#: Item 2(d) of a 13G says the title again: "(d) Title of Class of Securities: Common Stock (e) CUSIP Number".
+_ITEM_TITLE = re.compile(rf"(?<!\()(?<!\(\s){_TITLE_WORDS}\s*[:.\-–—]*(?!\s*item\b)\s*(.{{1,300}}?)\s*"
+                         r"(?:\(?\b(?:item\s*)?2?\s*\(?\s*e\s*\)|\bitem\s*[23]|\bcusip\b)", re.IGNORECASE)
+#: Behind a title: a footnote's mark, "(1)" or a star, a word about one, the page's number.
+_BEHIND_THE_TITLE = re.compile(r"(?:\s*\(\s*(?:\d{1,2}|see\b[^()]*)\s*\)|\s*[*†‡§¹²³]+"
+                               r"|\s*\bpage\s+\d+(?:\s+of\s+\d+)?(?:\s+pages?)?)+$", re.IGNORECASE)
+
+
+def _tidy_title(written: str) -> str | None:
+    """A class title without the rules drawn around it, a footnote's mark and a page number."""
+    title = re.sub(r"\s*[-_=~–—*]{3,}\s*", " ", written.replace("\u200b", "")).strip()
+    return _BEHIND_THE_TITLE.sub("", title).strip(" .,*:-–—_=") or None
+
+
 def _parse_class_title_from_text(text: str) -> str | None:
     """The security a cover page's percentages refer to.
 
@@ -906,18 +936,30 @@ def _parse_class_title_from_text(text: str) -> str | None:
     without nominal value (Title of Class of Securities)". Pre-2024 filings
     have no XML, so this is the only way to know whether two percentages share
     a denominator.
+
+    It begins behind the "(Name of Issuer)" and may hold brackets of its own:
+    "Class A Ordinary Shares (including Class A Ordinary Shares represented by
+    ADSs)". A cover without a title in this place says it in Item 2(d). Until
+    findings item 364 one in six of the 15,370 typed covers on disk gave no
+    title at all, 230 a cut one and 190 the issuer's own name.
     """
     plain = _plain_text(text)
-    m = re.search(r'([^()]{2,120}?)\s*\(\s*Title\s+of\s+Class\s+of\s+Securities\s*\)',
-                  plain, re.IGNORECASE)
-    if not m:
-        return None
-    title = m.group(1).strip()
-    # The capture reaches back through the issuer line; keep only what follows
-    # the "(Name of Issuer)" marker when it is there.
-    title = re.split(r'\(\s*Name\s+of\s+Issuer\s*\)', title, flags=re.IGNORECASE)[-1]
-    title = re.sub(r'[\s\-_=~.]{3,}$', '', title).strip(' .,*')
-    return title or None
+    if label := _COVER_TITLE.search(plain):
+        under = _TITLE_UNDER_ITS_LABEL.match(plain, label.end())
+        if under and _SHARES_NAMED.search(under[1]) and not _NUMBER_OF_A_SECURITY.search(under[1]):
+            return _tidy_title(under[1])
+        above = plain[max(0, label.start() - 700):label.start()]
+        lines = list(_ABOVE_THE_TITLE.finditer(above))
+        # without the line above: the words that stand before the label
+        written = (_FORMER_NAME.sub("", above[lines[-1].end():], count=1) if lines
+                   else re.search(r"[^()]{0,120}$", above)[0])
+        if title := _tidy_title(written):
+            return title
+    for item in _ITEM_TITLE.finditer(plain):
+        title = _tidy_title(item[1])
+        if title and re.search(r"[a-z]{3}", title, re.IGNORECASE):
+            return title
+    return None
 
 
 #: Every code the instructions of Schedule 13D/13G give for "Type of Reporting

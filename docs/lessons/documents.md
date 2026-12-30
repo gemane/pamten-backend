@@ -403,6 +403,11 @@ a file to point at.
       eleven days after the company's merger (findings item 271). A field that may be
       `None` needs its `None`s counted over the stored documents once — a reader that
       returns nothing for a third of them is not being careful, it is not reading.
+      Then count the other fields of the same form. The class title three lines above the date
+      had the same fault for two weeks more: one typed cover in six gave none (findings
+      item 364). And look at the answers as well as the gaps, sorted by whether they hold a word of
+      their kind: 190 covers gave "NRG Energy Inc" as the class of the shares, since a few
+      filers print each caption above its answer.
 
 - [ ] **Read a free-text field by what people write in it, not by what it asks for.** Item
       5(e) of a Schedule 13D asks for a date, and a date was all the reader took: 15 of the
