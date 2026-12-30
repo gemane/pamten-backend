@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.scraper.graph_writer import (_filer_as_registered, _form_disagrees, _has_legal_form, _name_key,
+from app.scraper.graph_writer import (_filer_as_registered, _form_disagrees, _has_legal_form, _name_key, _outdated,
                                       _not_this_filer)
 
 
@@ -121,16 +121,44 @@ class TestFilerAsRegistered:
 
     def test_an_old_spelling_gives_edgars_name_and_the_former_names(self):
         with patch("app.scraper.sec_client._submissions", return_value=self.SUB):
-            assert _filer_as_registered("0001364742", "BlackRock Inc.") == (
+            assert _filer_as_registered("0001364742") == (
                 "BlackRock Finance, Inc.", ["BlackRock Inc.|2024-09-26", "BlackRock, Inc.|2006-10-05"])
-
-    def test_the_current_name_in_another_spelling_changes_nothing(self):
-        with patch("app.scraper.sec_client._submissions", return_value=self.SUB):
-            assert _filer_as_registered("0001364742", "BLACKROCK FINANCE INC") is None
 
     def test_edgar_unreachable_leaves_the_filings_name(self):
         with patch("app.scraper.sec_client._submissions", side_effect=RuntimeError("down")):
-            assert _filer_as_registered("0001364742", "BlackRock Inc.") is None
+            assert _filer_as_registered("0001364742") is None
+
+    def test_who_files_with_others_is_no_part_of_the_name(self):
+        cox = {"name": "COX ENTERPRISES INC ET AL", "formerNames": [{"name": "COX ENTERPRISES INC", "to": "1994-05-02T00:00:00.000Z"}]}
+        with patch("app.scraper.sec_client._submissions", return_value=cox):
+            now = _filer_as_registered("0000025232")
+        assert now[0] == "COX ENTERPRISES INC"
+        assert not _outdated("Cox Enterprises, Inc.", now)      # the name it has, though EDGAR lists it as a former one too
+
+    @pytest.mark.parametrize("filed, now, gave_up, outdated", [
+        # dev's names of 2026-12-29 beside EDGAR's record (findings item 371)
+        ("IAC/INTERACTIVECORP", "Match Group, Inc.", ["IAC/INTERACTIVECORP|2020-07-01"], True),
+        ("Expedia, Inc.", "Expedia Group, Inc.", ["EXPEDIA INC|2018-03-20"], True),
+        # a security's title on a cover page, its class behind it, cut at 28 letters
+        ("BIGLARI HOLDINGS INC-B", "Biglari Holdings Inc.", ["NBHSA Inc.|2018-04-02"], True),
+        ("FIGMA INC-CL A", "Figma, Inc.", [], True),
+        ("BOX INC - CLASS A", "BOX INC", [], True),
+        ("HMH HOLDING INC CL-A", "HMH Holding Inc", [], True),
+        ("SHOALS TECHNOLOGIES GROUP -A", "Shoals Technologies Group, Inc.", [], True),
+        ("CROWN RESERVE ACQUISITI-CL A", "Crown Reserve Acquisition Corp. I", [], True),
+        ("OFFICE PROPERTIES INCOME TRU", "OFFICE PROPERTIES INCOME TRUST", [], True),
+        ("Ellsworth Growth and Income", "ELLSWORTH GROWTH & INCOME FUND LTD", [], True),
+        # another spelling, another party under the number, a name the record has not learnt
+        ("BLACKROCK FINANCE INC", "BlackRock Finance, Inc.", ["BlackRock Inc.|2024-09-26"], False),
+        ("WYNDHAM HOTELS AND RESORTS INC", "WYNDHAM HOTELS & RESORTS, INC.", [], False),
+        ("Avantor Inc", "Avantor Performance Materials Holdings S.A.", [], False),
+        ("The Jane Roe Living Trust", "ROE JANE", [], False),
+        ("Peak XV Partners Investments V", "SCI Investments V", [], False),
+        ("Partners Group Series Access II, LLC, Series 61", "Partners Group Series Access II, LLC", [], False),
+        ("-A", "Alphabet Inc.", [], False),
+    ])
+    def test_a_name_given_up_or_cut_short(self, filed, now, gave_up, outdated):
+        assert _outdated(filed, (now, gave_up)) is outdated
 
 
 @pytest.mark.parametrize("name,key", [

@@ -89,3 +89,110 @@ def test_the_lookup_answers_with_the_company_that_bears_the_name_now(it_db):
     for q in ("BlackRock", "BlackRock, Inc.", "BlackRock Inc."):
         assert resolve_best_entity(q)["id"] == f"lei:{NEW_LEI}", q
     assert resolve_best_entity("BlackRock Finance")["id"] == f"sec:{OLD_CIK}"
+
+
+#: EDGAR's records of companies nobody scrapes: other companies' statements name them (findings item 371)
+IAC, MATCH, BIGLARI, TRUSTEE = "0000891103", "0001575189", "0001726173", "0009990001"
+NAMED_BY_OTHERS = {
+    IAC: {"name": "Match Group, Inc.", "formerNames": [{"name": "IAC/INTERACTIVECORP", "to": "2020-07-01T00:00:00.000Z"},
+                                                       {"name": "USA INTERACTIVE", "to": "2003-06-20T00:00:00.000Z"}]},
+    MATCH: {"name": "Match Group Holdings II, LLC", "formerNames": [{"name": "Match Group, Inc.", "to": "2020-07-01T00:00:00.000Z"}]},
+    BIGLARI: {"name": "Biglari Holdings Inc.", "formerNames": [{"name": "NBHSA Inc.", "to": "2018-04-02T00:00:00.000Z"}]},
+    TRUSTEE: {"name": "ROE JANE", "formerNames": [{"name": "POE JANE", "to": "2011-01-01T00:00:00.000Z"}]},
+}
+
+
+def _named(name, cik, records=NAMED_BY_OTHERS):
+    """A statement of another company names it: (its node's id, the records asked for)."""
+    from app.scraper.graph_writer import _upsert_entity_by_name
+    asked = []
+    def record(c):
+        asked.append(c)
+        return records[c]
+    with patch("app.scraper.sec_client._submissions", side_effect=record), \
+         patch("app.scraper.sec_lei.confirm_filer_lei", return_value=None):
+        return _upsert_entity_by_name(name=name, cik=cik, source_id="sec-edgar"), asked
+
+
+@pytest.mark.parametrize("statements", [
+    [("IAC/InterActiveCorp", IAC), ("Match Group, Inc.", MATCH)], [("Match Group, Inc.", MATCH), ("IAC/InterActiveCorp", IAC)]])
+def test_a_company_nobody_scraped_bears_the_name_in_force(it_db, statements):
+    """The subsidiary of 2015 gave its name up on the day its parent took it: dev showed the parent as
+    "IAC/INTERACTIVECORP" and the former subsidiary as "Match Group, Inc."."""
+    for name, cik in statements:
+        assert _named(name, cik)[0] == f"sec:{cik}"
+    iac, match = _node(f"sec:{IAC}"), _node(f"sec:{MATCH}")
+    assert (iac["name"], match["name"]) == ("Match Group, Inc.", "Match Group Holdings II, LLC")
+    assert iac["former_names"] == ["IAC/INTERACTIVECORP|2020-07-01", "USA INTERACTIVE|2003-06-20"]
+    assert match["former_names"] == ["Match Group, Inc.|2020-07-01"]
+    from app.name_search import resolve_best_entity
+    assert resolve_best_entity("Match Group")["id"] == f"sec:{IAC}"
+    assert resolve_best_entity("InterActiveCorp IAC")["id"] == f"sec:{IAC}"           # still found by the old one
+
+
+def test_a_securitys_title_is_not_the_companys_name(it_db):
+    nid, _ = _named("BIGLARI HOLDINGS INC-B", BIGLARI)
+    assert (nid, _node(nid)["name"]) == (f"sec:{BIGLARI}", "Biglari Holdings Inc.")
+
+
+def test_a_party_under_anothers_number_keeps_the_name_it_was_filed_with(it_db):
+    nid, asked = _named("The Jane Roe Living Trust", TRUSTEE)
+    trust = _node(nid)
+    assert (trust["name"], trust["former_names"] or [], asked) == ("The Jane Roe Living Trust", [], [TRUSTEE])
+
+
+def test_two_filers_one_statement_calls_alike_are_told_apart_by_edgars_name(it_db):
+    first, second = "0009990011", "0009990012"
+    records = {first: {"name": "Example Growth Fund", "formerNames": []},
+               second: {"name": "Growth Fund of Sample Partners, L.P.", "formerNames": []}}
+    a, _ = _named("Example Growth Fund", first, records)
+    b, _ = _named("Example Growth Fund", second, records)
+    assert (_node(a)["name"], _node(b)["name"]) == ("Example Growth Fund", "Growth Fund of Sample Partners, L.P.")
+
+
+def test_the_name_in_force_finds_the_company_the_register_has(it_db):
+    """BlackRock's parent filed as "BlackRock Funding, Inc." until 2024-10-01: one company with GLEIF's record."""
+    _seed_new_parent(it_db)
+    nid, _ = _named("BlackRock Funding, Inc.", NEW_CIK, SUBMISSIONS)
+    assert (nid, _node(nid)["sec_cik"]) == (f"lei:{NEW_LEI}", NEW_CIK)
+    assert _node(nid)["former_names"] == ["BlackRock Funding, Inc. /DE|2024-10-01"]
+    assert run_sql("SELECT count(*) AS n FROM Entity")[0]["n"] == 1
+
+
+def test_a_company_written_under_its_present_name_has_its_former_ones(it_db):
+    # EDGAR's record is read for its name anyway: 714 companies on dev could not be found by the one they had before
+    nid, _ = _named("Match Group, Inc.", IAC)
+    assert _node(nid)["former_names"] == ["IAC/INTERACTIVECORP|2020-07-01", "USA INTERACTIVE|2003-06-20"]
+    from app.name_search import resolve_best_entity
+    assert resolve_best_entity("USA Interactive")["id"] == nid
+
+
+def test_a_company_renamed_since_takes_the_new_name_from_the_next_statement(it_db):
+    cik = "0000730464"
+    then = {cik: {"name": "Adtalem Global Education Inc.", "formerNames": [{"name": "DEVRY EDUCATION GROUP INC.", "to": "2017-05-23T00:00:00.000Z"}]}}
+    now = {cik: {"name": "Covista Inc.", "formerNames": [{"name": "Adtalem Global Education Inc.", "to": "2026-01-28T00:00:00.000Z"},
+                                                         *then[cik]["formerNames"]]}}
+    nid, _ = _named("Adtalem Global Education Inc.", cik, then)
+    # the names it has ask EDGAR nothing …
+    for known in ("ADTALEM GLOBAL EDUCATION INC", "DeVry Education Group Inc."):
+        assert _named(known, cik, now) == (nid, [])
+    assert _node(nid)["name"] == "Adtalem Global Education Inc."
+    # … one it does not know does, once
+    assert _named("Covista Inc.", cik, now) == (nid, [cik])
+    assert _node(nid)["name"] == "Covista Inc." and _node(nid)["name_normalized"] == "covista"
+    assert sorted(_node(nid)["former_names"]) == ["Adtalem Global Education Inc.|2026-01-28", "DEVRY EDUCATION GROUP INC.|2017-05-23"]
+    assert "Adtalem Global Education Inc." in _node(nid)["aliases"]
+    assert _named("Covista Inc.", cik, now) == (nid, [])
+
+
+def test_another_spelling_or_a_better_sources_name_changes_nothing(it_db):
+    nid, _ = _named("BIGLARI HOLDINGS INC", BIGLARI)
+    assert _named("Biglari Holdings Incorporated of Indiana", BIGLARI) == (nid, [BIGLARI])
+    assert _node(nid)["name"] == "BIGLARI HOLDINGS INC"
+    # nor is a name the register gives the company beside its own
+    run_sql("UPDATE Entity SET name = 'NBHSA Inc.', other_names = ['Biglari Holdings Incorporated of Indiana'] WHERE id = :id", {"id": nid})
+    assert _named("Biglari Holdings Incorporated of Indiana", BIGLARI) == (nid, [])
+    # a register's name of a higher credibility is not asked about
+    run_sql("UPDATE Entity SET name = 'IAC/InterActiveCorp', other_names = null, name_credibility = 99 WHERE id = :id", {"id": nid})
+    assert _named("Biglari Holdings Incorporated of Indiana", BIGLARI) == (nid, [])
+    assert _node(nid)["name"] == "IAC/InterActiveCorp"

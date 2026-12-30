@@ -315,7 +315,11 @@ a file to point at.
       2024 parent took that CIK (2026-10-29). Compare on words, not on a similarity score
       (`graph_writer._name_key`), never overwrite an id the node already carries, and
       apply the same check to every fallback match (a name prefix took Tencent Music's CIK
-      onto "Tencent").
+      onto "Tencent"). And a record WRITTEN from a filing is named by the register, not by the
+      filing: the check stood only where a namesake was in the way, and 91 companies nobody
+      had scraped bore a name they had given up, 16 a security's title cut at 28 letters
+      (findings item 371). Whoever reads the register for the name keeps what else it says of
+      names: the former ones, dated.
 
 - [ ] **Two papers that bear one name need not mean one company.** A statement answers a
       later paper's row only while its filer still bears the name on that later day. The

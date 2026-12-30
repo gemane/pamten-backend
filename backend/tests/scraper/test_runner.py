@@ -1587,10 +1587,9 @@ class TestFormerNamesAliases:
         assert "Meta Platforms, Inc." in create.kwargs["search_text"]
 
     def test_existing_merges_without_duplicating(self):
-        ctx, session = _make_session_mock(single_returns=[
-            {"name": "Meta Platforms, Inc.", "aliases": ["Facebook Inc"], "descr": None,
-             "former_names": ["Facebook Inc|"]},       # known, but undated so far
-        ])
+        node = {"name": "Meta Platforms, Inc.", "aliases": ["Facebook Inc"], "descr": None, "other": None, "cred": 98,
+                "former_names": ["Facebook Inc|"]}     # known, but undated so far
+        ctx, session = _make_session_mock(single_returns=[node, node])
         with patch("app.scraper.runner.db.get_session", ctx), \
              patch("app.scraper.graph_writer.resolve_entity_id", return_value="eid-1"):
             _upsert_entity_by_name("Meta Platforms, Inc.", cik="1326801", source_id="sec",

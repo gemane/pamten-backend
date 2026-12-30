@@ -304,6 +304,12 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   BlackRock's holdings of Tesla and of Franklin Templeton end `reported_by_parent`, on 2026-09-30 and 2026-03-31, however
   often the two were scraped; before, "not in the issuer's table" on the proxy's day when a scrape came before
   BlackRock's subsidiary list. "N closed — reported by the holder's parent" counts these corrections too.
+- **A company under its present name** (findings item 371, since the rebuild after 2026-12-29): a company that only
+  other companies' statements name is asked for at EDGAR before it is written, and bears the name in force with its
+  former ones dated. Expected: 107 companies are called something else than on 2026-12-29 (91 had given that name up, 16
+  stood under a cut name or a security's title): lei:549300BIJKT86CPCKK96 is "Match Group, Inc.", no longer
+  "IAC/INTERACTIVECORP", sec:0001575189 "Match Group Holdings II, LLC", sec:0000093859 "OBH Inc.", sec:0001726173 "Biglari
+  Holdings Inc.". About 700 more carry former names. The calls by step show up to 2,400 more requests for the filer record.
 - **The table's voting power** (findings item 176, since 2026-12-02): step 7's table pass keeps the voting power
   an issuer's table states for a holder with a 13D/G of its own — per issuer "N holder(s) of a 13D/G carry the
   voting power its DEF 14A … states", and in the summary "N holder(s) with a 13D/G of their own carry the voting

@@ -27,7 +27,7 @@ from app.node_ids import key_on_learning, mint_node_id
 from app import addresses, same_person
 from app.best_name import keep_best_name
 from app.searchable import COMPANY_COLUMNS, asked_for, of_company, searchable
-from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, legal_name_key, name_key, normalize_cik, normalize_entity_name,
+from app.scraper.mapper import (NAME_FORMS, is_estate_name, is_nominee_name, legal_name_key, name_key, name_words, normalize_cik, normalize_entity_name,
                                 parse_full_name)
 import logging
 import re
@@ -1100,10 +1100,9 @@ def _first_filer_match(session, candidates: list[str], name: str, cik: str | Non
     return None, refused
 
 
-def _filer_as_registered(cik: str, filed_name: str) -> tuple[str, list[str]] | None:
+def _filer_as_registered(cik: str) -> tuple[str, list[str]] | None:
     """EDGAR's current name for a CIK and its former names (``app.former_names``
-    entries, the day each ended) — when the current name is not the one a
-    filing spelled; None when it is, or when EDGAR cannot say.
+    entries, the day each ended); None when EDGAR cannot say.
 
     BlackRock's pre-2024 13G filings say "BlackRock Inc." under CIK
     0001364742, which EDGAR has named "BlackRock Finance, Inc." since
@@ -1119,10 +1118,43 @@ def _filer_as_registered(cik: str, filed_name: str) -> tuple[str, list[str]] | N
     except Exception as exc:  # noqa: BLE001 — EDGAR unreachable: the filing's name stands
         log.warning("EDGAR submissions for CIK %s unavailable: %s", cik, exc)
         return None
-    current = ((sub or {}).get("name") or "").strip()
-    if not current or _name_key(current) == _name_key(filed_name):
+    # "COX ENTERPRISES INC ET AL": who files with others, no part of the name
+    current = re.sub(r"[\s,]+et\.?\s+al\.?$", "", ((sub or {}).get("name") or "").strip(), flags=re.IGNORECASE)
+    return (current, former_name_entries(sub)) if current else None
+
+
+#: a security's class behind its issuer's name: "BIGLARI HOLDINGS INC-B", "FIGMA INC-CL A"
+_CLASS_ON_A_NAME = re.compile(r"[\s-]+(?:cl(?:ass)?[\s-]+)?[a-z]$", re.IGNORECASE)
+
+
+def _outdated(name: str, now: tuple[str, list[str]]) -> bool:
+    """Whether EDGAR's record (`_filer_as_registered`) says of ``name`` that its
+    filer gave it up, or that it is the present name cut short: a cover page may
+    name the issuer as a data vendor lists the security, "BIGLARI HOLDINGS
+    INC-B", "OFFICE PROPERTIES INCOME TRU". Any other spelling is the filing's to
+    keep: a trust under its trustee's number, a name the record has not learnt."""
+    if _name_key(name) == _name_key(now[0]):
+        return False
+    if any(_name_key(n) == _name_key(name) for n in former.names(now[1])):
+        return True
+    full, filed, start = ("".join(name_words(n)).replace("&", "and")
+                          for n in (now[0], name, _CLASS_ON_A_NAME.sub("", name)))
+    return bool(start) and filed != full and full.startswith(start)
+
+
+def _renamed(session, entity_id: str, cik: str, name: str, credibility: int) -> tuple[str, list[str]] | None:
+    """EDGAR's present name of a company the graph holds, and its former ones,
+    when a filing calls it by a name the node does not know and the one it
+    bears is `_outdated`. EDGAR is asked for an unknown name alone, and never
+    about a name of a better source."""
+    rec = session.run("MATCH (e:Entity {id: $id}) RETURN e.name AS name, e.aliases AS aliases, "
+                      "e.other_names AS other, e.name_credibility AS cred", id=entity_id).single()
+    if not rec or not rec["name"] or (rec["cred"] or 0) > credibility:
         return None
-    return current, former_name_entries(sub)
+    if _name_key(name) in {_name_key(n) for n in [rec["name"], *(rec["aliases"] or []), *(rec["other"] or [])]}:
+        return None
+    now = _filer_as_registered(cik)
+    return now if now and _outdated(rec["name"], now) else None
 
 
 def _own_number(session, name: str, cik: str) -> bool:
@@ -1223,16 +1255,21 @@ def _upsert_entity_by_name(name: str, entity_type: str = "company",
                                              *(_candidates_by_name(session, name, name_norm, country,
                                                                    jurisdiction_code) if by_name else [])])),
                 name, cik, lei, edgar_name)
-            # The filing spelled a name EDGAR no longer gives the CIK: the
-            # filer is written under the name in force, its former names
-            # dated, not under the old spelling.
-            if refused and not entity_id and cik and not register_name and by_name \
-                    and (now := _filer_as_registered(cik, name)):
-                name, former_names, register_name = now[0], former.merge(former_names, now[1]), True
-                name_norm, edgar_name = normalize_entity_name(name), name
-                entity_id, _ = _first_filer_match(
-                    session, _candidates_by_name(session, name, name_norm, country, jurisdiction_code),
-                    name, cik, lei, edgar_name)
+            # A company about to be written is asked for at EDGAR: a filing
+            # spells the name its filer had then. It is written under the name
+            # in force, its former names dated, not under the old spelling:
+            # dev showed the present Match Group, Inc. as "IAC/INTERACTIVECORP"
+            # and 90 more under a name they had given up (findings item 371).
+            if not entity_id and cik and not register_name and by_name and (now := _filer_as_registered(cik)):
+                same = _name_key(now[0]) == _name_key(name)
+                if not same and (refused or _outdated(name, now)):
+                    name, register_name, same = now[0], True, True
+                    name_norm, edgar_name = normalize_entity_name(name), name
+                    entity_id, _ = _first_filer_match(
+                        session, _candidates_by_name(session, name, name_norm, country, jurisdiction_code),
+                        name, cik, lei, edgar_name)
+                if same:                       # another party under the number has none of its past
+                    former_names = former.merge(former_names, now[1])
         if not entity_id and cik and by_name:
             # The prefix must end on a WORD boundary, and the candidate must not
             # already belong to a different filer.
@@ -1254,6 +1291,8 @@ def _upsert_entity_by_name(name: str, entity_type: str = "company",
             # Stamp the ids onto the existing entity. Its name changes only for
             # the register's own name of at least its credibility (see
             # `register_name`); any other spelling leaves it as it is.
+            if cik and by_name and not register_name and (now := _renamed(session, entity_id, cik, name, credibility_score)):
+                name, former_names, register_name = now[0], former.merge(former_names, now[1]), True
             if register_name and name:
                 _take_register_name(session, entity_id, name, credibility_score)
             if former_names or aliases:
