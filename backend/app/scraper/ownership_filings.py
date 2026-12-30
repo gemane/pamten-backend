@@ -342,6 +342,27 @@ def write_older_group_statement(group_id: str, owned_id: str, filing: dict, sour
     sec_writer._settle_group_membership(group_id, day)
 
 
+def _group_figure(filing: dict) -> dict:
+    """The percentage of its class a filing group holds, as its holding carries
+    it: with the total it is of and, where the statement's count was divided
+    again by a newer one, what was filed. The group around QXO's chairman read
+    27.5 % beside a statement that says 35.7, and nothing told why (findings
+    item 391).
+
+    What the parties hold together, where the statement tells
+    (`sec_13d_group`, findings item 376): the filer's row is one party's. A
+    voting agreement's figure stands as every party states it, never divided
+    again. Else the filer's own."""
+    if filing.get("group_percent"):
+        said = "group_percent", "group_filed_percent", "group_total", "group_total_date"
+    elif filing.get("bloc_percent"):
+        return {"bloc_percent": filing["bloc_percent"]}
+    else:
+        said = "stake_percent", "filed_stake_percent", "shares_outstanding", "denominator_date"
+    return dict(zip(("bloc_percent", "filed_stake_percent", "shares_outstanding", "denominator_date"),
+                    map(filing.get, said)))
+
+
 def _write_ownership_filings(target_id: str, target_name: str, filings: list[dict], source_id: str,
                               scraped: list[dict]) -> None:
     """Write an issuer's 13D/G statements (`sec_13dg.fetch_ownership_filings`):
@@ -454,14 +475,12 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             # the roster is this filing's now: who it no longer names has left, on its day
             sec_writer._settle_group_membership(group_id, day, joined)
 
-            # the group's figure is what its parties hold together; the filer's
-            # row is one party's (`sec_13d_group`, findings item 376)
-            bloc = filing.get("group_percent") or filing.get("bloc_percent") or filing.get("stake_percent")
+            figure = _group_figure(filing)
             sec_writer._upsert_owns_sec(
                 owner_id=group_id, owned_id=target_id, source_id=source_id,
                 owner_label="VotingGroup",
                 read_from=filing.get("read_from"),
-                ownership_type=group_ownership_type(bloc, filing.get("ownership_type")),
+                ownership_type=group_ownership_type(figure["bloc_percent"], filing.get("ownership_type")),
                 file_date=filing.get("file_date"),
                 # No stake: the group's members hold the shares individually, and
                 # a bloc percentage summed with theirs would exceed the company.
@@ -473,7 +492,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 # … and it is a percentage of ONE share class: what the group
                 # votes at a company with several is the issuer's to state
                 # (`table_pass.write_table_voting_power`, findings item 378)
-                bloc_percent=bloc,
+                **figure,
                 # The bloc's count belongs on the group's edge above all: this
                 # is the one place it is not a number repeated by nine parties.
                 voting_shares=filing.get("group_shares") or filing.get("voting_shares"),

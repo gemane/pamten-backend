@@ -1786,3 +1786,7 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
         f["ownership_type"] = derive_ownership_type(pct, f.get("form_type") or "")
     for f, g in groups:
         f["group_percent"] = g["stake_percent"]
+        # … and says what was filed and what it is of now, as a holder's does
+        # (`ownership_filings._group_figure`, findings item 391)
+        f["group_filed_percent"] = g.get("filed_stake_percent")
+        f["group_total"], f["group_total_date"] = g["shares_outstanding"], g["denominator_date"]

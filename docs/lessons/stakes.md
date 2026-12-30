@@ -437,7 +437,9 @@ a file to point at.
       "no percent" for "may be over 5 %" — 38 groups under 5 % stood as ended (findings
       item 397). The pass that asks an issuer for its classes looked for holdings with
       `shares` the same way, and a group's count is `voting_shares`: Tradeweb's four classes
-      counted as one (findings item 400). When a value moves to a new property, search for
+      counted as one (findings item 400). The stated value beside the derived one was left
+      out for the group too: QXO's read 27.58 % for the 35.9 it filed, without a word, and
+      the page's *As filed* line named our own number at 183 holders (findings item 391). When a value moves to a new property, search for
       every rule that reads the old one.
 
 - [ ] **Ask what a percentage is a percentage OF before adding it to anything.**

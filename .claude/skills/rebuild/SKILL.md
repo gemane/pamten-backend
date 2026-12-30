@@ -310,6 +310,9 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   stood under a cut name or a security's title): lei:549300BIJKT86CPCKK96 is "Match Group, Inc.", no longer
   "IAC/INTERACTIVECORP", sec:0001575189 "Match Group Holdings II, LLC", sec:0000093859 "OBH Inc.", sec:0001726173 "Biglari
   Holdings Inc.". About 700 more carry former names. The calls by step show up to 2,400 more requests for the filer record.
+- **What a group filed** (findings item 391, since the rebuild after 2026-12-29): a filing group's holding whose
+  percentage was divided again carries `filed_stake_percent`, `shares_outstanding` and `denominator_date`, as a holder's
+  does. The percentages are the same as before. In the records: `^OWNS ~ GROUP` with those three fields new.
 - **The table's voting power** (findings item 176, since 2026-12-02): step 7's table pass keeps the voting power
   an issuer's table states for a holder with a 13D/G of its own — per issuer "N holder(s) of a 13D/G carry the
   voting power its DEF 14A … states", and in the summary "N holder(s) with a 13D/G of their own carry the voting

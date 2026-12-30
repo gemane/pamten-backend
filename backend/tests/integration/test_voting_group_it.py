@@ -410,6 +410,26 @@ class TestTheWholeScrapeWritesTheGroup:
         # the filer is a party of it, and has no 0 % holding of its own
         assert graph.run_command("MATCH (:Entity {name:'BRC S.a R.L.'})-[r:OWNS]->() RETURN count(r) AS n")[0]["n"] == 0
 
+    def test_a_figure_divided_again_says_so_until_a_statement_replaces_it(self, graph):
+        """Findings item 391: the group's holding carries what its statement says beside the figure
+        by a newer total, as a holder's does — and no series of stakes, for it states none."""
+        def seen():
+            [e] = graph.run_command("MATCH (:VotingGroup)-[r:OWNS]->(:Entity {id:'abi'}) RETURN r.bloc_percent AS bloc, "
+                                    "r.filed_stake_percent AS filed, r.shares_outstanding AS total, r.denominator_date AS day, "
+                                    "r.stake_percent AS stake")
+            return e["bloc"], e["filed"], e["total"], e["day"], e["stake"]
+        together = dict(self.FILING, stake_percent=0.0, bloc_percent=None, voting_shares=None, voting_pact=False,
+                        event_date="2026-05-13")
+        self._scrape(graph, dict(together, group_percent=27.58, group_shares=395600215, group_filed_percent=35.9,
+                                 group_total=1434178000, group_total_date="2026-11-04"))
+        assert seen() == (27.58, 35.9, 1434178000, "2026-11-04", None)
+        assert graph.run_command("MATCH (h:StakeHistory) RETURN count(h) AS n")[0]["n"] == 0
+        self._scrape(graph, dict(together, file_date="2026-12-01", event_date="2026-11-28", group_percent=28.1,
+                                 group_shares=403000000, group_total=1434163701,
+                                 source_url="https://www.sec.gov/Archives/edgar/data/1668717/000119312526999999/0001193125-26-999999-index.htm"))
+        assert seen() == (28.1, None, 1434163701, None, None)
+        assert graph.run_command("MATCH (h:StakeHistory) RETURN count(h) AS n")[0]["n"] == 0
+
     def test_a_header_member_is_what_its_cover_page_says(self, graph):
         """Findings item 185. A co-filer from the submission header has a name
         and no CIK; with the type its own cover page states, a foundation of

@@ -178,17 +178,20 @@ def test_a_filing_group_under_5_percent_is_not_ended_by_the_table(it_db):
     """Findings item 397: a 13D group states no stake of its own, only the
     percentage of its bloc. JAB's last report on Keurig Dr Pepper says 4.4 %:
     the table, which lists who holds more than 5 %, need not name it — and
-    ended it all the same, with 37 groups more on dev."""
+    ended it all the same, with 37 groups more on dev. Nor one that filed 4.9 %
+    and is over 5 % by a newer total alone (findings item 391)."""
     from app.scraper.sec_writer import _upsert_owns_sec, _upsert_voting_group
     _seed(it_db)
     groups = {}
-    for name, bloc, last in (("Four Example Partners", 4.4, "2025-11-14"), ("Six Example Partners", 6.2, None)):
+    newer = {"filed_stake_percent": 4.9, "shares_outstanding": 19_230_769, "denominator_date": "2026-05-01"}
+    for name, bloc, last, more in (("Four Example Partners", 4.4, "2025-11-14", {}), ("Six Example Partners", 6.2, None, {}),
+                                   ("Five Example Partners", 5.2, None, newer)):
         gid = groups[name] = _upsert_voting_group(subject_id=SIRIUS, subject_name="SIRIUS XM HOLDINGS INC.",
                                                   roster=[name, f"{name} GP"], source_id=SID, filer=name)
         _upsert_owns_sec(owner_id=gid, owned_id=SIRIUS, source_id=SID, owner_label="VotingGroup",
                          ownership_type="minority", file_date="2025-11-14", stake_percent=None, bloc_percent=bloc,
                          voting_shares=1_000_000, filing_type="13D/A", since_date="2025-11-14",
-                         since_basis="first_reported", source_url=_url(gid), final_report=last)
+                         since_basis="first_reported", source_url=_url(gid), final_report=last, **more)
         PERSONS[gid] = [name]
     try:
         _close()
@@ -196,8 +199,9 @@ def test_a_filing_group_under_5_percent_is_not_ended_by_the_table(it_db):
     finally:
         for gid in groups.values():
             PERSONS.pop(gid)
-    four, six = (owners[groups[n]] for n in groups)
+    four, six, five = (owners[groups[n]] for n in groups)
     assert four["until"] is None and four["stale"]              # open, and dimmed as its last report
+    assert five["until"] is None
     assert (six["until"], six["why"]) == ("2026-04-10", "not_in_issuer_table")
 
 
