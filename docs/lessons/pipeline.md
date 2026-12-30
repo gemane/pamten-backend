@@ -108,7 +108,10 @@ a file to point at.
       the lost searches hid dimmed as "not confirmed". The company scrape had this
       rule since item 41 (`partial`, a retry phase); the 13F run was written before it
       and never got it. A new status is added to every run of a source, not to the one
-      that taught it (findings item 331).
+      that taught it (findings item 331). And count each kind of request the run makes: that
+      fix counted the searches, while a table the network lost was still "no table", one
+      holder missing under an `ok` (findings item 362). "Not there" and "not answered" must
+      come back from the client as two things.
 
 - [ ] **A dry run writes nothing — not a run-log row, not a catalogue node.** The first
       `ch-officers --dry-run` wrote a `ScrapeRun` row to the shared database through

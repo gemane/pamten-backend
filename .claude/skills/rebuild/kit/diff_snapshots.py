@@ -225,15 +225,15 @@ def _print_edges(P: dict, N: dict) -> None:
 
 
 def partial_13f(snap: dict) -> list[str]:
-    """A "!" line per issuer whose LAST 13F run lost searches of EDGAR's index
-    (findings item 331): its holders that went with their filer nodes are then
+    """A "!" line per issuer whose LAST 13F run lost searches of EDGAR's index or
+    filings (findings items 331, 362): its holders that went with their filer nodes are then
     the network, not the relevance sample moving — on 2026-12-22 Berkshire's 88
     stood under "sample churn (expected)"."""
     last: dict[str, dict] = {}
     for r in snap.get("runs") or []:
         if r.get("source") == "sec-13f":
             last[r.get("target")] = r           # the runs are in starting order
-    return [f"  ! the 13F run for {target} is partial — searches lost to the network: "
+    return [f"  ! the 13F run for {target} is partial — searches or filings lost to the network: "
             "its churn is not the sample's and its holders do not compare"
             for target, r in sorted(last.items(), key=str) if r.get("status") == "partial"]
 

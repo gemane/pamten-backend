@@ -7,7 +7,8 @@ import pytest
 import manage
 
 READ = {"company": "Berkshire Hathaway", "total": 358, "period": "2026-09-30", "cusip": "084670702",
-        "filings_fetched": 361, "filings_total": 7369, "shares_outstanding": 1_404_286_070, "searches_failed": 0}
+        "filings_fetched": 361, "filings_total": 7369, "shares_outstanding": 1_404_286_070, "searches_failed": 0,
+        "tables_failed": 0}
 
 
 def _run(capsys, **result):
@@ -40,6 +41,12 @@ def test_a_partial_run_says_what_it_wrote_and_what_it_lost(capsys):
     code, out = _run(capsys, status="partial", **{**READ, "searches_failed": 4})
     assert code == 1, "a script must not take it for the quarter's reading"
     assert "358 holder edges" in out and "PARTIAL: 4 search(es)" in out and "No entity" not in out
+
+
+def test_a_filing_not_read_is_a_loss_too(capsys):
+    """Findings item 362."""
+    code, out = _run(capsys, status="partial", **{**READ, "tables_failed": 2})
+    assert code == 1 and "PARTIAL: 0 search(es)" in out and "2 filing(s) not read" in out
 
 
 def test_an_unknown_company_is_still_said_to_be_one(capsys):

@@ -656,6 +656,55 @@ class TestASearchNotAnsweredIsCounted:
             assert fetch_13f_holders("X", known_names=["X"], limit=5)["searches_failed"] == 0
 
 
+class TestATableNotReadIsCounted:
+    """Findings item 362. A filing the network did not bring was skipped like one
+    without a table: a holder missing, and the run said ok."""
+
+    @staticmethod
+    def _read(**kw):
+        edgar = berkshire(**kw)
+        with edgar.serve():
+            return fetch_13f_holders(BRK, cusips=[A, B], limit=5), edgar
+
+    @pytest.mark.parametrize("document", ["index.json", "infotable.xml"])
+    def test_the_holder_is_missing_and_said_to_be(self, document):
+        whole, _ = self._read()
+        out, _ = self._read(lost={("201", document): 9})
+        assert whole["tables_failed"] == 0 and out["tables_failed"] == 1 and out["searches_failed"] == 0
+        assert [h for h in whole["holders"] if h["filer_cik"] != "201"] == out["holders"], "everybody else is read"
+
+    def test_a_table_without_its_quarter_is_not_used(self):
+        """The first document says the quarter: without it the position would
+        stand on the day of the filing."""
+        whole, _ = self._read()
+        assert {h["period"] for h in whole["holders"]} == {"2026-09-30"}
+        out, _ = self._read(lost={("201", "primary_doc.xml"): 9})
+        assert out["tables_failed"] == 1 and "201" not in {h["filer_cik"] for h in out["holders"]}
+        assert {h["period"] for h in out["holders"]} == {"2026-09-30"}
+
+    @pytest.mark.parametrize("document, period", [("index.json", None), ("infotable.xml", None), ("primary_doc.xml", DAY)])
+    def test_a_filing_without_the_document_is_an_answer(self, document, period):
+        """404: counted as a loss, the company would never be read to the end."""
+        out, _ = self._read(lost={("201", document): 9}, answer=404)
+        assert out["tables_failed"] == 0
+        assert [h["period"] for h in out["holders"] if h["filer_cik"] == "201"] == ([period] if period else [])
+
+    def test_the_next_reading_asks_for_it_again(self):
+        """A first reading that learns an identifier reads a second time."""
+        edgar = berkshire(lost={("301", "infotable.xml"): 1})
+        with edgar.serve():
+            out = fetch_13f_holders(BRK, cusips=[A], limit=5)
+        assert out["passes"] == 2 and out["tables_failed"] == 0 and "301" in {h["filer_cik"] for h in out["holders"]}
+
+    def test_the_note_says_both_losses(self):
+        from app.scraper.runner_sec_filings import _13f_selection_note
+        data = {"filings_fetched": 352, "filings_total": 7196, "priority_found": 64, "priority_known": 1745}
+        read = "352/7196 filings read; known filers: 64 of 1745 found by CIK"
+        assert _13f_selection_note({**data, "tables_failed": 2}) == f"lost to the network: 2 filing(s); {read}"
+        assert _13f_selection_note({**data, "searches_failed": 15, "tables_failed": 2}) == (
+            f"lost to the network: 15 search(es) of the full-text index and 2 filing(s); {read}")
+
+
 class TestAnyStart:
     """Findings item 356. Which holders of Berkshire the graph had — 186 or 358 —
     and how many shares each hung on which CUSIP was known when the run began."""

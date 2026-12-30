@@ -941,6 +941,11 @@ class TestAPartial13fRun:
         assert rows[0] == {"status": "partial", "total": 278, "searches_failed": 15}, "the line shows what was lost"
         assert rows[2] == {"status": "ok", "total": 375}
 
+    def test_a_filing_not_read_is_told_too(self):
+        _, rows = self._replay({"BERKSHIRE": [{"status": "partial", "total": 374, "searches_failed": 0, "tables_failed": 1},
+                                              {"status": "ok", "total": 375, "tables_failed": 0}]})
+        assert rows == [{"status": "partial", "total": 374, "tables_failed": 1}, {"status": "ok", "total": 375}]
+
     def test_once_only(self):
         visits, _ = self._replay({"BERKSHIRE": [{"status": "partial", "searches_failed": 2}] * 2})
         assert visits == [("E", "BERKSHIRE"), ("E2", "BERKSHIRE")]

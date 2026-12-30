@@ -923,18 +923,20 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         # `partial`, as a company scrape that lost a section is (item 41). The
         # rebuild of 2026-12-22 lost 15 searches for Berkshire's holders to
         # HTTP 500s, wrote 278 holders where two days before it wrote 375, and
-        # said `ok`.
-        lost = data.get("searches_failed", 0)
+        # said `ok`. So is a filing the network did not bring: one holder not seen
+        # (findings item 362).
+        searches_lost, tables_lost = data.get("searches_failed", 0), data.get("tables_failed", 0)
+        lost = searches_lost + tables_lost
 
         # Dim what this quarter did not confirm — only when the run actually
         # ingested a period, so an empty refresh window dims nothing; and not
-        # after a lost search: "not confirmed" would then mean "not asked".
+        # after a loss: "not confirmed" would then mean "not asked".
         stale_marked = 0
         if written and data.get("period") and not lost:
             stale_marked = mark_13f_stale(company_id, data["period"])
 
         # The quarterly gate's date — stamped only on a completed run, so a
-        # crashed run never counts as fresh; nor does one that lost a search,
+        # crashed run never counts as fresh; nor does one that lost a request,
         # which would otherwise stand as the quarter's reading until the next
         # deadline.
         if not lost:
@@ -944,8 +946,8 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         else:
             run["status"] = "partial"
             log.error("SEC 13F: %r is partial — %d search(es) of EDGAR's full-text index "
-                             "were not answered; not marked as read for this quarter",
-                             company, lost)
+                             "were not answered and %d filing(s) not read; not marked as read for this quarter",
+                             company, searches_lost, tables_lost)
 
         run["total"] = written
         # What was selected, in the run log (findings item 40): a rebuild that
@@ -963,7 +965,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
                 "priority_known": data.get("priority_known", 0),
                 "priority_found": data.get("priority_found", 0),
                 "priority_failed": data.get("priority_failed", 0),
-                "searches_failed": lost}
+                "searches_failed": searches_lost, "tables_failed": tables_lost}
 
 
 def _13f_selection_note(data: dict) -> str:
@@ -978,10 +980,11 @@ def _13f_selection_note(data: dict) -> str:
             f"{data.get('priority_known', 0)} found by CIK")
     if data.get("priority_failed"):
         note += f", {data['priority_failed']} CIK searches failed"
-    if data.get("searches_failed"):
-        # leads the note: it is why the row is `partial` (findings item 331)
-        note = (f"lost to the network: {data['searches_failed']} search(es) of the full-text index; "
-                + note)
+    lost = [f"{data[k]} {what}" for k, what in (("searches_failed", "search(es) of the full-text index"),
+                                                 ("tables_failed", "filing(s)")) if data.get(k)]
+    if lost:
+        # leads the note: it is why the row is `partial` (findings items 331, 362)
+        note = f"lost to the network: {' and '.join(lost)}; {note}"
     if data.get("extra_filers"):
         note += f"; a learned CUSIP brought {data['extra_filers']} filers"
     return note

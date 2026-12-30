@@ -14,12 +14,22 @@ from app.scraper import sec_client
 class Edgar13F:
     """``filings``: (cik, filing day, [(issuer, title, CUSIP, shares), …]) in the
     index's order of relevance; ``first`` ranks one search's filers itself:
-    {query: [cik, …]}. ``fail`` maps a query to how often its search is down."""
+    {query: [cik, …]}. ``fail`` maps a query to how often its search is down,
+    ``lost`` a filer's document ("index.json", "infotable.xml", "primary_doc.xml")
+    to how often it does not come; ``answer`` is what comes instead."""
 
-    def __init__(self, filings, first=None, fail=None):
+    def __init__(self, filings, first=None, fail=None, lost=None, answer=503):
         self.filings = [(cik, f"{int(cik):010d}-26-{i:06d}", day, rows) for i, (cik, day, rows) in enumerate(filings)]
         self.first, self.fail = first or {}, dict(fail or {})
+        self.lost, self.answer = dict(lost or {}), answer
         self.searched, self.fetched = [], []
+
+    def _may_be_lost(self, url):
+        cik = next((c for c, acc, *_ in self.filings if acc.replace("-", "") in url), None)
+        key = (cik, url.rsplit("/", 1)[1])
+        if self.lost.get(key, 0) > 0:
+            self.lost[key] -= 1
+            raise httpx.HTTPStatusError("lost", request=httpx.Request("GET", url), response=httpx.Response(self.answer))
 
     def _table(self, rows):
         return ('<informationTable xmlns="http://www.sec.gov/edgar/document/thirteenf/informationtable">' + "".join(
@@ -48,13 +58,18 @@ class Edgar13F:
                 for cik, acc, day, _rows in hits[at:at + 100]]}}
         if url.endswith("/index.json"):
             self.fetched.append(url.split("/")[-2])
-            return {"directory": {"item": [{"name": "infotable.xml"}]}}
+            self._may_be_lost(url)
+            return {"directory": {"item": [{"name": "infotable.xml"}, {"name": "primary_doc.xml"}]}}
         raise httpx.ConnectError(f"unexpected JSON fetch: {url}")
 
     def text(self, url, params=None):
-        for _cik, acc, _day, rows in self.filings:
+        self._may_be_lost(url)
+        for cik, acc, _day, rows in self.filings:
             if acc.replace("-", "") in url and url.endswith("infotable.xml"):
                 return self._table(rows)
+            if acc.replace("-", "") in url and url.endswith("primary_doc.xml"):
+                return (f"<edgarSubmission><periodOfReport>09-30-2026</periodOfReport><filingManager><name>Manager {cik}</name>"
+                        "</filingManager></edgarSubmission>")
         raise httpx.ConnectError(f"unexpected text fetch: {url}")
 
     @contextmanager

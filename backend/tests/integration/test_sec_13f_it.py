@@ -445,6 +445,26 @@ def test_a_run_that_lost_a_search_is_partial_and_not_the_quarter_s_reading(it_db
     assert _run(it_db)[0]["status"] == "fresh"
 
 
+def test_a_run_that_lost_a_filing_is_no_quarter_s_reading_either(it_db):
+    """Findings item 362: a filing the network did not bring is one holder not
+    seen, and the run said ok and dimmed the holding it had not read."""
+    _company(it_db, cusip="84615Q103")
+    it_db.run_command("CREATE (:Entity {id:'old', name:'Old Holder LP', name_normalized:'old holder', "
+                      "sec_cik:'0000000077', type:'fund'})")
+    it_db.run_command("MATCH (a:Entity {id:'old'}), (b:Entity {id:'sx'}) CREATE (a)-[:OWNS {filing_type:'13F', "
+                      "source_date:'2026-03-31', stale:false, source_id:'sec-edgar'}]->(b)")
+    res, _, _ = _run(it_db, holders={**HOLDERS, "tables_failed": 1})
+    assert (res["status"], res["total"], res["stale_marked"]) == ("partial", 2, 0)
+    assert (res["searches_failed"], res["tables_failed"]) == (0, 1)
+    node = it_db.run_command("MATCH (e:Entity {id:'sx'}) RETURN e.sec_13f_scraped_at AS at")[0]
+    assert node["at"] is None
+    [row] = it_db.run_sql("SELECT status, error FROM ScrapeRun WHERE source = 'sec-13f'")
+    assert row["status"] == "partial" and row["error"].startswith("lost to the network: 1 filing(s); 2/91 filings read")
+
+    res, _, _ = _run(it_db, holders={**HOLDERS, "tables_failed": 0})
+    assert (res["status"], res["stale_marked"]) == ("ok", 1)
+
+
 def test_a_graph_known_filer_outside_the_relevance_sweep_lands(it_db):
     """Findings item 40 end to end: the graph's CIKs reach EFTS as `ciks=`,
     the known filer the relevance sweep never returns is fetched and written."""

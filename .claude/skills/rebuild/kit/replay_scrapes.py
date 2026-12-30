@@ -141,9 +141,11 @@ def short(res):
     out = {k: res.get(k) for k in ("status", "total", "written", "enriched", "filings_fetched",
                                    "filings_total", "priority_found", "priority_known") if k in res}
     # the 13F searches EDGAR's index did not answer (findings item 331): the
-    # line of 2026-12-22 read {'status': 'ok', 'total': 278, …} with 15 lost
-    if res.get("searches_failed"):
-        out["searches_failed"] = res["searches_failed"]
+    # line of 2026-12-22 read {'status': 'ok', 'total': 278, …} with 15 lost;
+    # and the filings it found and could not read (item 362)
+    for lost in ("searches_failed", "tables_failed"):
+        if res.get(lost):
+            out[lost] = res[lost]
     return out
 
 
@@ -251,8 +253,8 @@ if "C2" in steps:
           lambda n: short(run_sec_ex21_history(n)))
 if "D" in steps:
     phase("D acquisitions", ACQ, lambda n: short(run_sec_acquisitions(n)))
-# A 13F run that lost a search of EDGAR's index is `partial` and not marked as
-# read for the quarter (findings item 331), so it can simply be run again: once,
+# A 13F run that lost a search of EDGAR's index or a filing is `partial` and not marked
+# as read for the quarter (findings items 331, 362), so it can simply be run again: once,
 # as A3 does for a company scrape. On 2026-12-22 fifteen searches for Berkshire's
 # holders got a 500 in three minutes; all of them answered the next morning.
 F13_PARTIAL: list[str] = []

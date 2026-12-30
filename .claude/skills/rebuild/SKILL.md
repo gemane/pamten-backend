@@ -141,6 +141,7 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   "! the 13F run for … is partial" under the edges when the second reading lost searches too — then its
   holders gone are the network, not the sample's churn, and do not compare. On 2026-12-22 Berkshire lost 97
   holders to fifteen HTTP 500s and the line said ok: `grep -c "13F search.*failed" <kit>/rebuild.log`.
+  Since findings item 362 a filing that was found and could not be read counts the same (`'tables_failed': N`).
 - A 13F filer's share classes are ONE holding (findings item 340, since the rebuild after 2026-12-23): phase E's
   `total` counts filers, not positions (Berkshire: about 360 where it was 514), a holder of both classes carries
   `share_class` "CL B NEW, CL A" with both counts and values (Morgan Stanley 27,493,279 shares, $14.3 bn, where 809
