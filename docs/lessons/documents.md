@@ -340,6 +340,12 @@ a file to point at.
       beside `GB` and `US`. Split on the source's separator, map each part as the other
       sources do, drop a repeat ("British,English" is `GB` once), and write no field —
       never an empty list — for a person without one.
+      **And give the register's other reader the same function.** The import of the persons
+      with significant control reads the same field of the same register and went on storing
+      "British,Irish" as one word. Dev's subset has nobody like that; the full register has
+      62,000, and 125,000 more whose one word ("Afghan", "Hong Konger") the table lacked,
+      because it had been filled from what dev shows. A register with a fixed list of words
+      is counted once in full: the file is on disk, and it takes two minutes.
 
 - [ ] **Read the real spellings of a text field before writing its parser — all of them,
       counted.** The officer-name reader cut a title in FRONT of the forenames ("SMITH, Dr

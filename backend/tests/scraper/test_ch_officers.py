@@ -30,11 +30,12 @@ def test_an_appointment_gives_the_person_the_seat_and_nothing_else():
     ("British,American", ["GB", "US"]),                 # two nationalities are one comma-joined text
     ("British, Swiss ,South African", ["GB", "CH", "ZA"]),
     ("British,English", ["GB"]),                        # one country, once
-    ("Citizen Of Usa", ["Citizen Of Usa"]),             # not recognised: the register's words stay
+    ("British,Congolese", ["GB", "Congolese"]),         # not recognised: the register's words stay
     ("", []), (None, []), (" , ", []),
 ])
 def test_nationalities_are_stored_as_the_other_sources_store_them(raw, nats):
-    assert ch.nationalities({"nationality": raw}) == nats
+    officer = ch.read_officer({**_item(), "nationality": raw})
+    assert officer["nationalities"] == nats
 
 
 @pytest.mark.parametrize("raw, name", [

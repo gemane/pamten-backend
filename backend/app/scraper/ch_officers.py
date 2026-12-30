@@ -73,6 +73,7 @@ import time
 
 import httpx
 
+from app.scraper.countries import nationalities
 from app.scraper.names import restore_mc
 
 log = logging.getLogger(__name__)
@@ -196,21 +197,6 @@ def birth_month(item: dict) -> str | None:
     return f"{year:04d}-{month:02d}" if 1 <= month <= 12 and 1800 <= year <= 2100 else None
 
 
-def nationalities(item: dict) -> list[str]:
-    """The register's nationality as the graph's list: each demonym as an ISO-2
-    code where it is recognised, verbatim otherwise — the PSC mapping. A person
-    of two nationalities is one comma-joined text here ("British,American":
-    33 of dev's 1,105 serving officers), so it is split first; "GB" is not
-    written twice for "British,English"."""
-    from app.scraper.companies_house_psc import _nationality
-    out: list[str] = []
-    for part in (item.get("nationality") or "").split(","):
-        value = _nationality(part)
-        if value and value not in out:
-            out.append(value)
-    return out
-
-
 def _date(value: str | None) -> str | None:
     return value[:10] if value and re.match(r"^\d{4}-\d{2}-\d{2}", value) else None
 
@@ -228,7 +214,7 @@ def read_officer(item: dict) -> dict | None:
         return None
     first, last, full = name
     return {"officer_id": oid, "first_name": first, "last_name": last, "full_name": full,
-            "birth_date": birth_month(item), "nationalities": nationalities(item), "role": role,
+            "birth_date": birth_month(item), "nationalities": nationalities(item.get("nationality")), "role": role,
             "since": _date(item.get("appointed_on")), "until": _date(item.get("resigned_on"))}
 
 

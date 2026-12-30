@@ -537,6 +537,11 @@ and edges dated after it excepted.
 - **`nationalities[]`** — **ISO-3166-1 alpha-2** codes, e.g. `GB`. Companies House
   records a demonym like "British", normalised on import; a value that cannot be
   recognised is kept verbatim rather than blanked.
+  - `countries.nationalities` reads the register's field for both imports, the persons with
+    significant control and the officers. It knows the words of the register's own list
+    ("Hong Konger" → `HK`) and takes apart what stands in one text ("British,Irish" → `GB`,
+    `IE`). Of 14 million in the snapshot of 2026-10-16 about 3,200 stay words: slips of the
+    pen, "Stateless", and "Congolese" alone, which is either of two countries.
   - The one field: a scalar `nationality` sat beside it until 2026-10-25. The PSC writer
     filled only the scalar, the SEC writer wrote an empty string into it, the Wikidata
     path filled the list and copied its first entry — so 204 of 371 dev persons had an

@@ -349,6 +349,9 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   (137.3 bn USD), Unilever, Leverhulme Trust, Ameriprise, YouTube. Google LLC has 53,600 employees (2014), no longer
   Alphabet's 187,000. Wikidata changes daily, so a newer year is no finding.
   `grep "figures query failed" <kit>/rebuild.log` should find nothing: such a company has neither figure.
+- **The nationalities of the UK register** (no number, since the rebuild after 2026-12-29): two people on dev read
+  another one, Nelson Peltz `US` (was "Citizen Of Usa") and Corneth Aiyefemi Bart-Williams `SL` (was "Sierra Leonean").
+  No nationality in the snapshot is an English word any more except a slip of the pen.
 - **Several values of one rank on Wikidata** (no number, since the rebuild after 2026-12-29): nobody is picked at random
   any more. Four people name both birthplaces (Neal Mohan "Lafayette / Lucknow", Alistair Darling, Paul M. Nakasone, Ma
   Huateng), and five have another portrait (William Lever, Asaf Rappaport, Steve Wozniak, Robert Bosch, Steve Jurvetson).

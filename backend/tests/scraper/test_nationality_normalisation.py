@@ -10,8 +10,8 @@ what the register said. It is kept verbatim, never blanked and never guessed.
 """
 import pytest
 
-from app.scraper.companies_house_psc import _nationality
-from app.scraper.countries import nationality_to_iso2
+from app.scraper.companies_house_psc import psc_record
+from app.scraper.countries import _ISO2_COUNTRY, _REGISTER_DEMONYMS, nationalities, nationality_to_iso2, place_key
 
 
 class TestRecognisedValues:
@@ -56,25 +56,58 @@ class TestUnrecognisedValues:
 
     @pytest.mark.parametrize("raw", ["Klingon", "Dual British/Irish", "Prefer not to say"])
     def test_and_the_importer_keeps_them_verbatim(self, raw):
-        assert _nationality(raw) == raw
+        assert nationalities(raw) == [raw]
 
     def test_empty_stays_empty(self):
         assert nationality_to_iso2("") is None
         assert nationality_to_iso2(None) is None
-        assert _nationality(None) == ""
+        assert nationalities(None) == nationalities(" , ") == []
 
     def test_a_two_letter_non_country_is_not_invented_into_a_code(self):
         # "XX" is not ISO-3166; guessing would be worse than leaving it.
-        assert _nationality("XX") == "XX"
+        assert nationalities("XX") == ["XX"]
+
+
+class TestTheRegistersOwnWords:
+    """Companies House offers its filers a list of nationalities, and one person
+    may state several."""
+
+    @pytest.mark.parametrize("stated, stored", [
+        ("Afghan", ["AF"]), ("Hong Konger", ["HK"]), ("St Lucian", ["LC"]), ("Sierra Leonean", ["SL"]), ("Kosovan", ["XK"]),
+        ("Congolese (Drc)", ["CD"]), ("Congolese (Congo)", ["CG"]), ("Dominican", ["DM"]),
+        ("Citizen Of The Dominican Republic", ["DO"]), ("Citizen Of Bosnia And Herzegovina", ["BA"]), ("Citizen Of Usa", ["US"]),
+        ("Liechtenstein Citizen", ["LI"]), ("Vatican Citizen", ["VA"]), ("Uk National", ["GB"]), ("Us Citizen", ["US"]),
+        ("British,Irish", ["GB", "IE"]), ("English, Afghan,British", ["GB", "AF"]), ("Hong Konger,", ["HK"]),
+        ("Korea, Republic Of", ["KR"]),
+        ("Congolese", ["Congolese"]),                       # either of two countries: the word stays
+        ("Stateless", ["Stateless"]), ("Company Director", ["Company Director"]),
+    ])
+    def test_each_is_stored_as_a_code(self, stated, stored):
+        assert nationalities(stated) == stored
+
+    def test_they_are_read_for_a_person_and_not_for_a_place(self):
+        """An American company's list of subsidiaries is read with `nationality_to_iso2`."""
+        assert nationality_to_iso2("Dominican") is None
+
+    def test_the_table_is_reachable_and_names_countries_the_page_knows(self):
+        for word, code in _REGISTER_DEMONYMS.items():
+            assert place_key(word) == word and nationality_to_iso2(word) is None and (code in _ISO2_COUNTRY or code == "XK")
 
 
 class TestTheImporter:
-    def test_psc_demonyms_arrive_already_normalised(self):
-        """New imports should not need the maintenance pass at all."""
-        assert _nationality("British") == "GB"
-        assert _nationality("  Irish ") == "IE"
+    @staticmethod
+    def _person(nationality) -> dict:
+        data = {"kind": "individual-person-with-significant-control", "name": "Ms Jane Example", "nationality": nationality,
+                "name_elements": {"forename": "Jane", "surname": "Example"}, "notified_on": "2020-01-01",
+                "links": {"self": "/company/00000001/persons-with-significant-control/individual/abc"},
+                "natures_of_control": ["ownership-of-shares-75-to-100-percent"]}
+        return psc_record({"company_number": "00000001", "data": data}, "ch-psc", 97).owner_props
 
-    def test_it_never_returns_none(self):
-        # The person record writes this field directly; None would become "None".
-        assert _nationality(None) == ""
-        assert isinstance(_nationality("British"), str)
+    @pytest.mark.parametrize("stated, stored", [("British", ["GB"]), ("  Irish ", ["IE"]), ("British,American", ["GB", "US"])])
+    def test_what_a_person_states_arrives_as_codes(self, stated, stored):
+        """New imports should not need the maintenance pass at all."""
+        assert self._person(stated)["nationalities"] == stored
+
+    @pytest.mark.parametrize("stated", [None, "", " "])
+    def test_who_states_none_has_no_such_field(self, stated):
+        assert "nationalities" not in self._person(stated)

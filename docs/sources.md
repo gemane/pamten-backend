@@ -247,7 +247,8 @@ request per 100 appointments: dev's 280 UK companies took 292.
   taken from `links.officer.appointments`, and the nationality as the other sources
   store it: `nationalities`, each demonym as an ISO-2 code where it is recognised
   ("British" → `GB`), the register's words otherwise; a person of two nationalities is
-  one comma-joined text in the register ("British,American") and becomes two entries.
+  one comma-joined text in the register ("British,American") and becomes two entries
+  (`countries.nationalities`, the PSC import's too).
   It fills an empty field and never replaces another source's. **Not stored:** the
   correspondence address and the country of residence.
 - **Per seat:** `HAS_ROLE` with the role (`director` → "Director", `llp-member` → "LLP Member", `llp-designated-member` → "LLP
