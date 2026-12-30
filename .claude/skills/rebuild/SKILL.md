@@ -328,6 +328,10 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   stood under a cut name or a security's title): lei:549300BIJKT86CPCKK96 is "Match Group, Inc.", no longer
   "IAC/INTERACTIVECORP", sec:0001575189 "Match Group Holdings II, LLC", sec:0000093859 "OBH Inc.", sec:0001726173 "Biglari
   Holdings Inc.". About 700 more carry former names. The calls by step show up to 2,400 more requests for the filer record.
+- **An item that states another company's LEI** (findings item 429, since the rebuild after 2026-12-29): Vale's Wikidata
+  item is on Vale S.A. (lei:254900SMTWBX7RU2SR20: Q583268, the logo, vale.com, founded 1942, the aliases CVRD and Doce
+  River Valley Company), and VALE in France (lei:969500FCQ8OA16R17V29) is gone, one company fewer: nobody else named it.
+  `grep "the LEI is set aside" <kit>/rebuild.log` should name Vale alone; another company there is to be looked at.
 - **What a group filed** (findings item 391, since the rebuild after 2026-12-29): a filing group's holding whose
   percentage was divided again carries `filed_stake_percent`, `shares_outstanding` and `denominator_date`, as a holder's
   does. The percentages are the same as before. In the records: `^OWNS ~ GROUP` with those three fields new.

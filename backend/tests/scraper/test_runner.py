@@ -36,6 +36,15 @@ from tests.scraper import filer_records
 pytestmark = pytest.mark.usefixtures("fake_arcadedb")
 
 
+@pytest.fixture(autouse=True)
+def _the_stated_leis_are_the_items():
+    """Whether an LEI is the item's (findings item 429) is asked before the
+    lookups whose answers the tests here give in their order; it has its own
+    tests in test_register_pointer.py and test_wikidata_anothers_lei_it.py."""
+    with patch("app.scraper.register_pointer.described_company", return_value=None):
+        yield
+
+
 class TestProvenanceUrlHelpers:
     def test_wikidata_url_builds_qid_page(self):
         assert _wikidata_url("Q95") == "https://www.wikidata.org/wiki/Q95"

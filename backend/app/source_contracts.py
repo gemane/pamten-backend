@@ -16,7 +16,7 @@ scrape sends, and held to the one thing the scraper reads from the answer. A
 probe that fails is asked once more after a pause: a source that is slow for a
 moment is not a changed source.
 
-About fifteen requests a run. `manage.py alerts` runs them as its `probes` check
+About twenty requests a run. `manage.py alerts` runs them as its `probes` check
 (daily from the alerts cron); nothing is written.
 """
 from __future__ import annotations
@@ -30,6 +30,7 @@ log = logging.getLogger(__name__)
 
 APPLE_CIK = "0000320193"
 APPLE_LEI = "HWUPKR0MPOU8FGXBT394"
+APPLE_ISIN = "US0378331005"
 APPLE_QID = "Q312"
 COOK_CIK = "0001214156"            # COOK TIMOTHY D, Apple's chief executive
 TESCO_NUMBER = "00445790"          # TESCO PLC at Companies House
@@ -180,6 +181,12 @@ def _gleif_relationship() -> None:
     _expect(got is None or "data" in got, f"the direct-parent answer has keys {sorted(got or {})[:5]}")
 
 
+def _gleif_security() -> None:
+    from app.scraper import register_pointer
+    leis = register_pointer.leis_of_isin(APPLE_ISIN)
+    _expect(leis == {APPLE_LEI}, f"the security {APPLE_ISIN} is {sorted(leis)[:3]}'s, not Apple's")
+
+
 # ── Wikidata ─────────────────────────────────────────────────────────────────
 
 def _wikidata_by_statement() -> None:
@@ -199,6 +206,13 @@ def _wikidata_entity() -> None:
     from app.scraper import wikidata
     names = wikidata._names_for([APPLE_QID]).get(APPLE_QID) or []
     _expect(names, f"{APPLE_QID} came back without a label")
+
+
+def _wikidata_evidence() -> None:
+    from app.scraper import wikidata
+    item = wikidata.item_evidence(APPLE_QID)
+    _expect("US" in item["countries"] and APPLE_ISIN in item["isins"] and "Apple Inc." in item["names"],
+            f"the query service states of {APPLE_QID}: {({k: sorted(v)[:3] for k, v in item.items()})}")
 
 
 # ── Companies House ──────────────────────────────────────────────────────────
@@ -241,9 +255,11 @@ def probes() -> list[Probe]:
         Probe("sec-edgar", "13D/G statements about a company", _sec(_sec_statement_index), "full-text"),
         Probe("gleif", "an LEI record", _gleif_record),
         Probe("gleif", "an LEI's parent relationship", _gleif_relationship),
+        Probe("gleif", "whose a security is", _gleif_security),
         Probe("wikidata", "item by a stated id", _wikidata_by_statement),
         Probe("wikidata", "item by name", _wikidata_by_name),
         Probe("wikidata", "an item's labels", _wikidata_entity),
+        Probe("wikidata", "what an item states", _wikidata_evidence),
     ]
     if settings.SEC_NAME_LIST_DIR:
         out.insert(3, Probe("sec-edgar", "bulk name list", _sec(_sec_name_list), "name-list"))

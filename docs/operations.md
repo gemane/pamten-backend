@@ -289,7 +289,7 @@ still to set up on the production box):
      or more is a warning, `ALERT_REFUSED_CRIT` (50) or more critical. A day's
      scraping has hundreds of 404s and none of these;
    - `probes`: one known request to each endpoint the scrapers depend on
-     (`app/source_contracts.py`, about fifteen requests): EDGAR's ticker
+     (`app/source_contracts.py`, about twenty requests): EDGAR's ticker
      list, company-name and person-name search (the live one, whatever list is
      kept), the bulk name list where one is kept (`SEC_NAME_LIST_DIR`), a
      filer's submissions, the 13D/G feed, a company's reporting owners (the insider page, asked
@@ -297,8 +297,9 @@ still to set up on the production box):
      maintenance page to three requests of four while everything else answered, findings item
      153), the full-text search and its list of the 13D/G statements about a company (which must
      hold originals and amendments both — given a form and its "/A" the index returned the
-     amendments alone, findings item 164); a GLEIF record and a parent
-     relationship; a Wikidata item by a stated id, by name and its labels;
+     amendments alone, findings item 164); a GLEIF record, a parent
+     relationship and whose a security is; a Wikidata item by a stated id, by
+     name, its labels, and what it states by the query service;
      a company's officers at Companies House (only with its key). Each goes
      through the scraper's own function, so the parameters probed are the
      ones a scrape sends, and is held to the one thing the scraper reads. A

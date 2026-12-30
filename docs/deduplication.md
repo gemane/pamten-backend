@@ -2036,6 +2036,29 @@ LEI and CIK name two different nodes:
   cannot join by their rules — the twin is theirs to settle (findings items 66 and 68),
   not the lookup's.
 
+#### The Wikidata writer, another company's LEI
+
+An item can state the LEI of a company that only shares its name (findings item 429). Vale's
+Q583268 describes the Brazilian miner and states the LEI of VALE in Stains, France: GLEIF
+wrote the French company for it, with the miner's logo, website and founding year, and Vale
+S.A. had no item.
+
+`register_pointer.described_company` sets such an LEI aside and names the company the item is
+about. `_upsert_entity` and `_resolve_related_company` ask it before their lookup. All of this
+has to hold:
+
+| What | Asked of | Why |
+|---|---|---|
+| a company bears one of the item's names with its legal form, holds another LEI, still exists, and is no other filer than the item states | the graph | "Vale" is the French company's name too, "Vale S.A." is not |
+| it is in a country the item states (P17), the stated LEI's company in none | Wikidata, the graph or GLEIF | not enough alone: 13 of dev's 244 items state another country than their company's, 12 of them rightly, with a holding in the Cayman Islands or the Netherlands |
+| no second company fits | the graph | then nothing tells which |
+| the stated LEI is not its parent's, and no security the item states (P946) is the stated LEI's | GLEIF | a group's item may state the LEI of its head abroad (Mercado Libre's, iQIYI's) and bear the name of a subsidiary at home; no such item is known |
+
+- The graph is asked first. Only a namesake in another country than the stated LEI's company
+  leads to a question outside: at 8 of dev's 210 items with an LEI.
+- The country and the securities are evidence and are not stored: Wikidata writes no address.
+- An item that already sits on the stated LEI's company stays there until the next rebuild.
+
 #### The Wikidata writer, a renamed registrant
 
 An item that names its node only by an ended name is refused only when a register says

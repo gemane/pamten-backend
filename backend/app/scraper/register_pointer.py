@@ -26,7 +26,8 @@ from datetime import datetime, timedelta
 
 log = logging.getLogger(__name__)
 
-GLEIF_RECORD_URL = "https://api.gleif.org/api/v1/lei-records/{lei}"
+GLEIF_RECORDS_URL = "https://api.gleif.org/api/v1/lei-records"
+GLEIF_RECORD_URL = GLEIF_RECORDS_URL + "/{lei}"
 
 
 def _wrap(value) -> dict | None:
@@ -123,6 +124,17 @@ def fetch_gleif_record(lei: str) -> dict | None:
     r.raise_for_status()
     attributes = ((r.json() or {}).get("data") or {}).get("attributes")
     return golden_copy_record(attributes) if attributes else None
+
+
+def leis_of_isin(isin: str) -> set[str]:
+    """Whose security a number is: the LEIs GLEIF gives it to, none when it
+    knows none. A failure to ask raises."""
+    import httpx
+
+    from app.scraper.user_agent import HEADERS
+    r = httpx.get(GLEIF_RECORDS_URL, params={"filter[isin]": isin}, headers=HEADERS, timeout=30, follow_redirects=True)
+    r.raise_for_status()
+    return {row["id"] for row in (r.json() or {}).get("data") or []}
 
 
 def _gleif_enabled() -> bool:
@@ -466,6 +478,96 @@ def contradiction(node: dict, leis: list[str], ciks: list[str]) -> str | None:
     if node.get("sec_cik") and ciks and node["sec_cik"] not in ciks:
         return f"CIK {node['sec_cik']} is not the stated {', '.join(ciks)}"
     return None
+
+
+#: how many companies of an item's names are weighed
+_NAMESAKES = 200
+
+
+def described_company(qid: str, leis: list[str], ciks: list[str], names: list[str]) -> str | None:
+    """The company an item describes where the LEIs it states are another
+    company's. None where they stand, which is nearly always (findings item 429).
+
+    Vale's item Q583268 describes the Brazilian miner and states the LEI of
+    VALE in Stains, France. GLEIF wrote the French company for it, and the
+    miner's logo, website and founding year stood there, while Vale S.A. had
+    no item. The country tells the two apart, but not alone: 12 more of dev's
+    244 items state another country than their company's, and rightly, with a
+    holding in the Cayman Islands or the Netherlands. So it takes all of this:
+
+    - a company of the graph bears one of the item's names, its legal form
+      included ("Vale S.A."), holds another LEI, still exists, and files under
+      the CIK the item states, if it states one;
+    - it is in a country the item states, and the stated LEIs' companies are
+      in none of them. A second company like it, and neither is taken;
+    - none of the stated LEIs is its parent's, and no security the item states
+      is one of theirs, both by GLEIF. The item of a group may well state the
+      LEI of its head abroad, as Mercado Libre's (Argentina) and iQIYI's
+      (China) do, and bear the name of a subsidiary at home. No such item is
+      known; it would lose its logo to the subsidiary.
+
+    The graph is asked first, and only a namesake in another country than the
+    stated LEI's company leads to a question outside: at 8 of dev's 210 items
+    with an LEI. A failure to ask raises, as it does for the LEI itself."""
+    if not leis or not _gleif_enabled():
+        return None
+    from app.scraper.graph_writer import _has_legal_form
+    from app.scraper.legal_identity import gleif_parents
+    from app.scraper.mapper import legal_name_key, normalize_entity_name
+    from app.scraper.wikidata import item_evidence
+    known = _of_item_or_name(qid, sorted({normalize_entity_name(n) for n in names if n} - {None, ""}))
+    if any(c["wikidata_id"] == qid and c["lei_id"] in leis for c in known):
+        return None                                # read before, and the LEI is its company's
+    fits = [c for c in known if c["lei_id"] not in leis and c["active"] is not False
+            and (not ciks or c["sec_cik"] in ciks)]
+    theirs = [_where_lei(lei) for lei in leis] if fits else []
+    fits = [c for c in fits if all(there and not there & _where(c) for there in theirs)]
+    if not fits:
+        return None
+    item = item_evidence(qid)
+    full = {legal_name_key(n) for n in {*names, *item["names"]} if n and _has_legal_form(n)}
+    fits = [c for c in fits if _where(c) & item["countries"]
+            and any(legal_name_key(n) in full for n in [c["name"], *(c["other_names"] or [])] if n)]
+    if (len(fits) != 1 or any(there & item["countries"] for there in theirs)
+            or any(p.get("lei") in leis for p in gleif_parents(fits[0]["lei_id"]))
+            or any(leis_of_isin(isin) & set(leis) for isin in sorted(item["isins"]))):
+        return None
+    log.warning("Wikidata: %s (%s) states the LEI %s of a company elsewhere (%s); the item is about %s (%s) in %s — "
+                "the LEI is set aside", names[0] if names else "", qid, ", ".join(leis),
+                ", ".join(sorted(set().union(*theirs))), fits[0]["id"], fits[0]["name"], ", ".join(sorted(item["countries"])))
+    return fits[0]["id"]
+
+
+def _of_item_or_name(qid: str, name_keys: list[str]) -> list[dict]:
+    """The companies with an LEI that carry the item or bear one of the name
+    keys, each once. Two queries: an OR over both would read every company
+    (`app.entity_resolution`)."""
+    from app.database import db
+    fields = ("id", "name", "other_names", "country", "hq_country", "active", "lei_id", "sec_cik", "wikidata_id")
+    found: dict[str, dict] = {}
+    with db.get_session() as session:
+        for where, value in (("e.wikidata_id = $v", qid), ("e.name_normalized IN $v", name_keys)):
+            for rec in session.run(f"MATCH (e:Entity) WHERE {where} WITH e WHERE e.lei_id IS NOT NULL "
+                                   f"RETURN {', '.join(f'e.{f} AS {f}' for f in fields)} ORDER BY id LIMIT {_NAMESAKES}", v=value):
+                found[rec["id"]] = {f: rec.get(f) for f in fields}
+    return list(found.values())
+
+
+def _where(company: dict) -> set[str]:
+    """Where a company is registered and where its head office is."""
+    return {company.get("country"), company.get("hq_country")} - {None}
+
+
+def _where_lei(lei: str) -> set[str]:
+    """`_where` of the company an LEI is: in the graph, else as GLEIF's record
+    would write it. Empty when GLEIF does not know the LEI."""
+    from app.db.arcadedb import run_sql
+    from app.scraper.gleif_lei_cdf import _entity_props
+    if held := run_sql("SELECT country, hq_country FROM Entity WHERE lei_id = :lei", {"lei": lei}):
+        return _where(held[0])
+    rec = fetch_gleif_record(lei)
+    built = _entity_props(rec, "", 0) if rec else None
+    return _where(built[1]) if built else set()
 
 
 def unconfirmed(node: dict, leis: list[str], ciks: list[str]) -> bool:

@@ -533,6 +533,33 @@ class TestFetchCompanyData:
         mock_sleep.assert_called_with(0.4)
 
 
+class TestItemEvidence:
+    def _answer(self, *rows):
+        answer = MagicMock(status_code=200)
+        answer.json.return_value = {"results": {"bindings": [{k: {"value": v}} for k, v in rows]}}
+        return answer
+
+    def test_what_tells_whose_an_item_is(self):
+        """Alibaba's Q1359568 (findings item 429). A statement Wikidata itself
+        calls wrong is left out by the query."""
+        from app.scraper import wikidata
+        answer = self._answer(("country", "CN"), ("country", "SG"), ("isin", "US01609W1027"), ("isin", "KYG017191142"),
+                              ("name", "Alibaba Group"), ("name", "Alibaba"), ("country", "SG"))
+        with patch("httpx.get", return_value=answer) as get, patch("time.sleep"):
+            assert wikidata.item_evidence("Q1359568") == {
+                "countries": {"CN", "SG"}, "isins": {"US01609W1027", "KYG017191142"}, "names": {"Alibaba Group", "Alibaba"}}
+        assert get.call_args.args[0] == wikidata.SPARQL_URL
+        query = get.call_args.kwargs["params"]["query"]
+        assert query.count("wd:Q1359568") == 4 and query.count("FILTER(?rank != wikibase:DeprecatedRank)") == 2
+        # the query service takes no branch that is nothing but such a pair (HTTP 500)
+        assert "rdfs:label|skos:altLabel" not in query
+
+    def test_an_item_that_states_nothing(self):
+        from app.scraper import wikidata
+        with patch("httpx.get", return_value=self._answer()), patch("time.sleep"):
+            assert wikidata.item_evidence("Q1") == {"countries": set(), "isins": set(), "names": set()}
+
+
 # ── _fetch_person_details ─────────────────────────────────────────────────────
 
 class TestFetchPersonDetails:

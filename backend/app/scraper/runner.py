@@ -178,8 +178,10 @@ def _upsert_entity(
     # state a SUBSIDIARY's LEI (Chevron U.S.A. Inc. for Chevron Corp,
     # WesBanco Bank for WesBanco Inc), and the filer the CIK names is the
     # organisation the item describes (findings item 66, guard 2026-11-06).
-    leis = register_pointer.ordered_leis([x for x in ([lei] if isinstance(lei, str) else lei or []) if x], item_names)
+    leis = [x for x in ([lei] if isinstance(lei, str) else lei or []) if x]
     ciks = [c for c in (normalize_cik(x) for x in ([sec_cik] if isinstance(sec_cik, str) else sec_cik or [])) if c]
+    described = register_pointer.described_company(wikidata_id, leis, ciks, item_names)
+    leis = [] if described else register_pointer.ordered_leis(leis, item_names)
     with db.get_session() as session:
         # Sequential indexed lookups — an OR across these fields full-scans the
         # Entity type on ArcadeDB (see app.entity_resolution). The item's
@@ -188,6 +190,7 @@ def _upsert_entity(
         # second copy of it — the LEIs in the order above.
         entity_id = (resolve_entity_id(session, wikidata_id=wikidata_id)
                      or next((i for i in (resolve_entity_id(session, sec_cik=c) for c in ciks) if i), None)
+                     or described
                      or next((i for i in (resolve_entity_id(session, lei_id=x) for x in leis) if i), None))
         other_of_name = None
         unconfirmed = None
@@ -541,15 +544,18 @@ def _resolve_related_company(rel: dict) -> str | None | bool:
     People are never routed here — Wikidata's coverage of people is a strength
     and person dedup handles them; only company nodes are gated."""
     from app.database import db
-    from app.scraper.register_pointer import contradiction, moved_on, ordered_leis
-    # several stated LEIs in the pointer's order, as `_upsert_entity` asks
-    # them (findings item 61)
-    leis = ordered_leis(rel.get("leis") or [x for x in [rel.get("lei")] if x],
-                        [n for n in [rel.get("name"), rel.get("label"), *(rel.get("aliases") or [])] if n])
+    from app.scraper.register_pointer import contradiction, described_company, moved_on, ordered_leis
+    leis = rel.get("leis") or [x for x in [rel.get("lei")] if x]
     ciks = rel.get("sec_ciks") or [x for x in [rel.get("sec_cik")] if x]
+    names = [n for n in [rel.get("name"), rel.get("label"), *(rel.get("aliases") or [])] if n]
+    # an LEI that is another company's is set aside, and several are asked in
+    # the pointer's order, as `_upsert_entity` does (findings items 429 and 61)
+    described = described_company(rel.get("qid"), leis, ciks, names)
+    leis = [] if described else ordered_leis(leis, names)
     with db.get_session() as session:
         existing = (resolve_entity_id(session, wikidata_id=rel.get("qid"))
                     or next((i for i in (resolve_entity_id(session, sec_cik=c) for c in ciks) if i), None)
+                    or described
                     or next((i for i in (resolve_entity_id(session, lei_id=x) for x in leis) if i), None))
         if existing:
             held = session.run("MATCH (e:Entity {id: $id}) RETURN e.lei_id AS lei_id, e.sec_cik AS sec_cik, "
@@ -558,8 +564,7 @@ def _resolve_related_company(rel: dict) -> str | None | bool:
                                id=existing).single()
             held = {k: held.get(k) for k in ("lei_id", "sec_cik", "name", "other_names", "former_names",
                                              "gleif_former_names", "wikidata_id")} if held else {}
-            why = (contradiction(held, leis, ciks)
-                   or moved_on(held, [rel.get("name"), rel.get("label"), *(rel.get("aliases") or [])]))
+            why = contradiction(held, leis, ciks) or moved_on(held, names)
             if why:
                 log.warning("Wikidata: related %s (%s) is not the legal entity of %s — %s; skipped",
                             rel.get("name") or rel.get("label"), rel.get("qid"), existing, why)

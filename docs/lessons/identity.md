@@ -331,6 +331,21 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       register (and keep the refusal when none knows them — no twin of the name); the name checks on what the register writes (`register_pointer.stale`)
       still refuse an item whose ids are an old parent's (BlackRock).
 
+- [ ] **A stated id can be somebody else's, and one sign alone does not show it.** Vale's
+      item describes the Brazilian miner and states the LEI of VALE in France (findings item
+      429). "The item's country is not the register's" would have doubted 13 of dev's 244
+      items to find that one: the other twelve are groups with a holding abroad. What tells
+      is a company of the item's FULL name at home, beside the LEI's company abroad. And a
+      decision against a source's word is met again at every later reading: the first
+      version put the item right, and the second scrape refused it, because the LEI still
+      contradicted the company. Run a rule about identity twice, and in each order the
+      nodes can arrive in (the company first, the relation first, both there already).
+- [ ] **A query to an outside service is not tested until the service has answered it.** The
+      question for that evidence passed its test on a made-up answer; Wikidata's query
+      service answered HTTP 500 to it (a branch of nothing but "label or alias" is a shape
+      it does not take). Send each new question once, and give it a daily one in
+      `app/source_contracts.py`.
+
 - [ ] **A name hit that holds another register id is unconfirmed, not agreed — ask the
       register before writing onto it.** "No contradiction" is not "the same company": an
       item that states only an LEI cannot contradict a filer that holds only a CIK. Liberty

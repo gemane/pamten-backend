@@ -258,6 +258,26 @@ def country_item(iso2: str) -> str | None:
     return hits[0]["title"] if hits else None
 
 
+def item_evidence(qid: str) -> dict:
+    """What an item states that tells whose it is: its countries (P17, as
+    ISO-2 codes), its securities (P946) and its English names, as ``{"countries",
+    "isins", "names"}``. Never written (the top of this file says why): asked
+    only where the LEI an item states may be another company's
+    (`register_pointer.described_company`)."""
+    stated = "wikibase:rank ?rank . FILTER(?rank != wikibase:DeprecatedRank)"
+    # a branch each for label and alias: "rdfs:label|skos:altLabel" alone in a
+    # branch is an error of the query service (HTTP 500)
+    r = _wd_get(SPARQL_URL, {"format": "json", "query": (
+        f"SELECT ?country ?isin ?name WHERE {{ "
+        f"{{ wd:{qid} p:P17 ?st . ?st ps:P17 ?place ; {stated} ?place wdt:P297 ?country }} UNION "
+        f"{{ wd:{qid} p:P946 ?st . ?st ps:P946 ?isin ; {stated} }} UNION "
+        f"{{ wd:{qid} rdfs:label ?name . FILTER(LANG(?name) = 'en') }} UNION "
+        f"{{ wd:{qid} skos:altLabel ?name . FILTER(LANG(?name) = 'en') }} }}")}, timeout=30)
+    rows = (r.json().get("results") or {}).get("bindings") or []
+    return {key: {value for row in rows if (value := _v(row, field))}
+            for key, field in (("countries", "country"), ("isins", "isin"), ("names", "name"))}
+
+
 def _names_for(qids: list[str]) -> dict[str, list[str]]:
     """Every English name an item goes by — label first, then aliases — for up to
     50 items in one call.

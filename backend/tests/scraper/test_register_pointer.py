@@ -639,3 +639,121 @@ def test_a_pointer_at_a_duplicate_registration_follows_it_to_the_live_record():
     with patch("app.merged_ids.canonical_id", side_effect=lambda i: i), \
          patch.object(rp, "fetch_gleif_record", return_value=dup):
         assert rp.write_from_gleif("549300YBCMRP1ZVOWM12") is None
+
+
+class TestAnItemThatStatesAnothersLei:
+    """findings item 429: Vale's Q583268 describes the Brazilian miner and
+    states the LEI of VALE in Stains, France."""
+    FRENCH = "969500FCQ8OA16R17V29"
+    MINER = {"id": "lei:254900SMTWBX7RU2SR20", "name": "Vale S.A.", "other_names": None, "country": "BR", "hq_country": "BR",
+             "active": True, "lei_id": "254900SMTWBX7RU2SR20", "sec_cik": "0000917851", "wikidata_id": None}
+    ITEM = {"countries": {"BR"}, "isins": {"BRVALEACNOR0"}, "names": {"Vale", "CVRD", "Vale S.A."}}
+
+    def _company(self, companies=({},), leis=(FRENCH,), ciks=(), names=("Vale",), item=None, at=("FR",), parents=(),
+                 securities=None, gleif=True):
+        """``companies``: the graph's, each as the miner with some fields changed;
+        ``at``: where the stated LEIs' companies are, of all or by LEI."""
+        with patch.object(rp, "_gleif_enabled", return_value=gleif), \
+             patch.object(rp, "_of_item_or_name", return_value=[{**self.MINER, **c} for c in companies]) as self.graph, \
+             patch.object(rp, "_where_lei", side_effect=lambda lei: set(at[lei] if isinstance(at, dict) else at)) as self.where, \
+             patch("app.scraper.wikidata.item_evidence", return_value={**self.ITEM, **(item or {})}) as self.evidence, \
+             patch("app.scraper.legal_identity.gleif_parents", return_value=[{"lei": p} for p in parents]) as self.parents, \
+             patch.object(rp, "leis_of_isin", side_effect=lambda isin: set((securities or {}).get(isin, ()))):
+            return rp.described_company("Q583268", list(leis), list(ciks), list(names))
+
+    def test_the_item_is_about_the_company_at_home(self):
+        assert self._company() == self.MINER["id"]
+        self.graph.assert_called_once_with("Q583268", ["vale"])               # its label, as a relation brings it
+        self.evidence.assert_called_once_with("Q583268")
+        self.parents.assert_called_once_with(self.MINER["lei_id"])
+        # its full name from the item when only the label is known, or from the caller
+        assert self._company(names=["Vale", "Vale S.A."], item={"names": set()}) == self.MINER["id"]
+
+    @pytest.mark.parametrize("case", [
+        {"companies": [{"country": "KY"}]},                                    # its head office is at home
+        {"companies": [{"hq_country": "CH"}]},
+        {"companies": [{"country": None}]},
+        {"companies": [{"name": "淡水河谷公司", "other_names": ["Vale S.A."]}]},
+        {"companies": [{"wikidata_id": "Q583268"}]},                           # read before
+        {"companies": [{}, {"id": "lei:X", "name": "Vale Ltda", "lei_id": "X"}]},    # another form
+        {"companies": [{}, {"id": "lei:X", "country": "PT", "hq_country": "PT", "lei_id": "X"}]},
+        {"companies": [{}, {"id": "lei:X", "active": False, "lei_id": "X"}]},
+        {"ciks": ["0000917851"]},
+        {"item": {"countries": {"BR", "CA"}}},
+        {"leis": [FRENCH, "OTHER"], "at": {FRENCH: ["FR"], "OTHER": ["CH"]}},
+        {"parents": ["SOMEBODY"]},
+        {"securities": {"BRVALEACNOR0": ["254900SMTWBX7RU2SR20"]}},
+    ])
+    def test_it_still_is(self, case):
+        assert self._company(**case) == self.MINER["id"]
+
+    @pytest.mark.parametrize("case", [
+        {"leis": []},
+        {"gleif": False},
+        {"companies": []},
+        {"companies": [{"lei_id": FRENCH}]},                                   # the stated LEI is its own
+        {"companies": [{}, {"id": f"lei:{FRENCH}", "lei_id": FRENCH, "wikidata_id": "Q583268"}]},
+        {"companies": [{"active": False}]},                                    # it has ended: the group moved away
+        {"ciks": ["0000000001"]},                                              # the item is another filer's
+        {"companies": [{"sec_cik": None}], "ciks": ["0000917851"]},
+        {"at": ["BR"]}, {"at": ["KY", "BR"]},                                  # two companies of one name at home
+        {"at": []},                                                            # GLEIF does not know the LEI
+        {"leis": [FRENCH, "OTHER"], "at": {FRENCH: ["FR"], "OTHER": ["BR"]}},
+        {"leis": [FRENCH, "OTHER"], "at": {FRENCH: ["FR"], "OTHER": []}},
+    ])
+    def test_nothing_is_asked_without_a_doubt(self, case):
+        assert self._company(**case) is None
+        self.evidence.assert_not_called()
+
+    @pytest.mark.parametrize("case", [
+        {"item": {"countries": set()}},
+        {"item": {"countries": {"AR"}}},
+        {"item": {"countries": {"BR", "FR"}}},                                 # a group at home in both
+        {"item": {"names": {"Vale", "CVRD"}}},                                 # a brand is nobody's full name
+        {"companies": [{"name": "Vale", "other_names": ["CVRD"]}]},
+        {"companies": [{}, {"id": "lei:X", "lei_id": "X"}]},                   # two like it
+        {"parents": ["SOMEBODY", FRENCH]},                                     # the head of its group
+        {"securities": {"BRVALEACNOR0": [FRENCH]}},                            # the shares are that company's
+        {"leis": [FRENCH, "OTHER"], "securities": {"BRVALEACNOR0": ["OTHER"]}},
+    ])
+    def test_the_stated_lei_stands_where_the_evidence_does_not_tell(self, case):
+        assert self._company(**case) is None
+
+    def test_gleif_is_not_asked_where_no_company_bears_the_name(self):
+        assert self._company(companies=[]) is None
+        self.where.assert_not_called()
+
+    def test_a_question_that_was_lost_decides_nothing(self):
+        with patch.object(rp, "_gleif_enabled", return_value=True), \
+             patch.object(rp, "_of_item_or_name", return_value=[self.MINER]), patch.object(rp, "_where_lei", return_value={"FR"}), \
+             patch("app.scraper.wikidata.item_evidence", side_effect=httpx.ReadTimeout("slow")), pytest.raises(httpx.ReadTimeout):
+            rp.described_company("Q583268", [self.FRENCH], [], ["Vale"])
+
+    def test_whose_security_a_number_is(self):
+        def answer(status=200, rows=()):
+            return httpx.Response(status, json={"data": [{"id": r} for r in rows]}, request=httpx.Request("GET", "https://api.gleif.org/x"))
+        with patch("httpx.get", return_value=answer(rows=["724500GJBUL3D9TW9Y18"])) as get:
+            assert rp.leis_of_isin("NL0015000IY2") == {"724500GJBUL3D9TW9Y18"}
+        assert get.call_args.args == ("https://api.gleif.org/api/v1/lei-records",)
+        assert get.call_args.kwargs["params"] == {"filter[isin]": "NL0015000IY2"}
+        with patch("httpx.get", return_value=answer()):
+            assert rp.leis_of_isin("BRVALEACNOR0") == set()
+        with patch("httpx.get", return_value=answer(503)), pytest.raises(httpx.HTTPStatusError):
+            rp.leis_of_isin("BRVALEACNOR0")
+
+    def test_where_an_leis_company_is(self):
+        """In the graph; else as GLEIF's record would write it: the country of
+        its register, and of its head office."""
+        with patch("app.db.arcadedb.run_sql", return_value=[{"country": "KY", "hq_country": "HK"}]), \
+             patch.object(rp, "fetch_gleif_record") as fetch:
+            assert rp._where_lei("X") == {"KY", "HK"}
+        fetch.assert_not_called()
+        # two companies nobody knows a head office of are not in one place for that
+        assert rp._where({"country": "BR", "hq_country": None}) == {"BR"} and rp._where({"country": None}) == set()
+        record = _api()["data"]["attributes"]
+        record["entity"]["jurisdiction"] = "KY"
+        with patch("app.db.arcadedb.run_sql", return_value=[]):
+            with patch.object(rp, "fetch_gleif_record", return_value=rp.golden_copy_record(record)):
+                assert rp._where_lei("549300LRIF3NWCU26A80") == {"KY", "US"}
+            with patch.object(rp, "fetch_gleif_record", return_value=None):
+                assert rp._where_lei("X") == set()
