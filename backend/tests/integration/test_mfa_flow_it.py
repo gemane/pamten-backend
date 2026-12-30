@@ -40,7 +40,7 @@ def _register_verified_user(client) -> str:
     with patch("app.auth.router.send_verification_email",
                side_effect=lambda to, token, language=None: captured.update(v=token)):
         client.post("/v1/auth/register", json={"email": "mfa@example.com", "password": "Zt9mQ2vLp4rK"})
-    client.post("/v1/auth/verify-email", json={"token": captured["v"]})
+    client.post("/v1/auth/verify-email", json={"token": captured["v"], "password": "Zt9mQ2vLp4rK"})
     r = client.post("/v1/auth/login", json={"email": "mfa@example.com", "password": "Zt9mQ2vLp4rK"})
     return r.json()["access_token"]
 
@@ -49,8 +49,12 @@ def test_enable_then_login_requires_totp_and_recovery_code(client):
     token = _register_verified_user(client)
     auth = {"Authorization": f"Bearer {token}"}
 
-    # enrol
-    secret = client.post("/v1/auth/mfa/setup", headers=auth).json()["secret"]
+    # enrol: with the password, and nothing is prepared without it
+    r = client.post("/v1/auth/mfa/setup", json={"password": "not-the-password"}, headers=auth)
+    assert r.status_code == 400
+    r = client.post("/v1/auth/mfa/enable", json={"code": "000000"}, headers=auth)
+    assert (r.status_code, r.json()["detail"]) == (400, "Start setup first")
+    secret = client.post("/v1/auth/mfa/setup", json={"password": "Zt9mQ2vLp4rK"}, headers=auth).json()["secret"]
     enable = client.post("/v1/auth/mfa/enable", json={"code": _code(secret)}, headers=auth)
     assert enable.status_code == 200 and enable.json()["enabled"] is True
     recovery = enable.json()["recovery_codes"]
@@ -79,7 +83,7 @@ def test_enable_then_login_requires_totp_and_recovery_code(client):
 def test_disable_turns_mfa_off(client):
     token = _register_verified_user(client)
     auth = {"Authorization": f"Bearer {token}"}
-    secret = client.post("/v1/auth/mfa/setup", headers=auth).json()["secret"]
+    secret = client.post("/v1/auth/mfa/setup", json={"password": "Zt9mQ2vLp4rK"}, headers=auth).json()["secret"]
     client.post("/v1/auth/mfa/enable", json={"code": _code(secret)}, headers=auth)
 
     r = client.post("/v1/auth/mfa/disable", json={"code": _code(secret)}, headers=auth)

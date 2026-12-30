@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from app.auth import router as auth_router, security
+from app.auth import rate_limit, router as auth_router, security
 from app.config import settings
 from tests.conftest import _FakeResult
 
@@ -61,6 +61,11 @@ def visitor(monkeypatch):
 
 def _login(client, password=RIGHT, email=OWNER) -> int:
     return client.post("/v1/auth/login", json={"email": email, "password": password}).status_code
+
+
+def _confirm(client, password=RIGHT) -> int:
+    link = security.create_purpose_token("u1", auth_router.VERIFY_EMAIL_PURPOSE, timedelta(hours=1))
+    return client.post("/v1/auth/verify-email", json={"token": link, "password": password}).status_code
 
 
 # ── Passwords ─────────────────────────────────────────────────────────────────
@@ -119,6 +124,18 @@ def test_one_address_has_so_many_sign_ins_whoever_it_tries(visitor, owner, monke
     assert _login(visitor("192.0.2.7")) == 200
 
 
+def test_the_link_of_a_mail_counts_with_the_sign_in(visitor, owner, rate_limit_rows):
+    stranger = visitor("203.0.113.1")
+    tries = [_confirm(stranger, WRONG), _login(stranger, WRONG), _confirm(stranger, WRONG),
+             _login(stranger, WRONG), _confirm(stranger, WRONG)]
+    assert tries == [401] * 5
+    assert _confirm(stranger) == _login(stranger) == 429
+    home = visitor("192.0.2.7")
+    assert [_confirm(home, WRONG), _confirm(home)] == [401, 200]
+    assert [k for k in rate_limit_rows if k.startswith(rate_limit.key("login", OWNER))] == [
+        rate_limit.key("login", OWNER, "203.0.113.1")]              # home's own are forgotten
+
+
 def test_a_session_left_open_is_no_place_to_guess_the_password(visitor, owner, make_token):
     session = visitor("192.0.2.7")
     session.headers["Authorization"] = f"Bearer {make_token(sub='u1')}"
@@ -130,8 +147,11 @@ def test_a_session_left_open_is_no_place_to_guess_the_password(visitor, owner, m
     def delete(password):
         return session.request("DELETE", "/v1/auth/me", json={"password": password}).status_code
 
-    assert [change(WRONG), delete(WRONG), change(WRONG), delete(WRONG), change(WRONG)] == [400] * 5
-    assert change(RIGHT) == delete(RIGHT) == 429
+    def second_factor(password):
+        return session.post("/v1/auth/mfa/setup", json={"password": password}).status_code
+
+    assert [change(WRONG), delete(WRONG), second_factor(WRONG), change(WRONG), second_factor(WRONG)] == [400] * 5
+    assert change(RIGHT) == delete(RIGHT) == second_factor(RIGHT) == 429
     assert security.verify_password(RIGHT, owner["password_hash"])
 
 
@@ -155,6 +175,19 @@ def test_codes_are_counted_wherever_one_is_asked_for(visitor, owner, make_token)
         assert disable() == verify() == 429
     with patch.object(auth_router, "verify_totp", return_value=True):
         assert disable() == 429 and owner["mfa_enabled"]
+
+
+def test_codes_are_counted_when_the_second_factor_is_set_up_too(visitor, owner, make_token, rate_limit_rows):
+    owner["mfa_pending_secret"] = "JBSWY3DPEHPK3PXP"
+    session = visitor("192.0.2.7")
+    session.headers["Authorization"] = f"Bearer {make_token(sub='u1')}"
+
+    def enable(right):
+        with patch.object(auth_router, "verify_totp", return_value=right):
+            return session.post("/v1/auth/mfa/enable", json={"code": "000000"}).status_code
+
+    assert [enable(False) for _ in range(4)] + [enable(True)] == [400] * 4 + [200] and not rate_limit_rows
+    assert [enable(False) for _ in range(5)] + [enable(True)] == [400] * 5 + [429]
 
 
 def test_getting_it_right_forgets_the_wrong_ones(visitor, owner, make_token, rate_limit_rows):

@@ -38,8 +38,12 @@ def test_register_verify_login_then_reset(client):
     r = client.post("/v1/auth/login", json={"email": "jane@example.com", "password": "Zt9mQ2vLp4rK"})
     assert r.status_code == 403 and r.json()["detail"]["code"] == "email_not_verified"
 
-    # verify via the emailed token, then login works
-    r = client.post("/v1/auth/verify-email", json={"token": captured["verify"]})
+    # verify via the emailed token and the password, then login works
+    r = client.post("/v1/auth/verify-email", json={"token": captured["verify"], "password": "not-the-password"})
+    assert r.status_code == 401
+    r = client.post("/v1/auth/login", json={"email": "jane@example.com", "password": "Zt9mQ2vLp4rK"})
+    assert r.status_code == 403
+    r = client.post("/v1/auth/verify-email", json={"token": captured["verify"], "password": "Zt9mQ2vLp4rK"})
     assert r.status_code == 200
     r = client.post("/v1/auth/login", json={"email": "jane@example.com", "password": "Zt9mQ2vLp4rK"})
     assert r.status_code == 200 and r.json()["access_token"]
@@ -63,6 +67,26 @@ def test_register_verify_login_then_reset(client):
     r = client.post("/v1/auth/reset-password",
                     json={"token": captured["reset"], "new_password": "yetanother1"})
     assert r.status_code == 400
+
+
+def test_who_reads_the_mailbox_sets_the_password(client):
+    """An address that somebody else has registered: its owner takes the account over."""
+    captured: dict[str, str] = {}
+    with patch("app.auth.router.send_verification_email",
+               side_effect=lambda to, token, language=None: captured.update(verify=token)):
+        client.post("/v1/auth/register", json={"email": "jane@example.com", "password": "Zt9mQ2vLp4rK"})
+    with patch("app.auth.router.send_password_reset_email",
+               side_effect=lambda to, token, language=None: captured.update(reset=token)):
+        client.post("/v1/auth/forgot-password", json={"email": "jane@example.com"})
+    r = client.post("/v1/auth/reset-password", json={"token": captured["reset"], "new_password": "brandnewpass"})
+    assert r.status_code == 200
+
+    def sign_in(password):
+        return client.post("/v1/auth/login", json={"email": "jane@example.com", "password": password}).status_code
+
+    assert (sign_in("brandnewpass"), sign_in("Zt9mQ2vLp4rK")) == (200, 401)
+    r = client.post("/v1/auth/verify-email", json={"token": captured["verify"], "password": "Zt9mQ2vLp4rK"})
+    assert r.status_code == 401
 
 
 @pytest.mark.parametrize("by_an_admin", [False, True])

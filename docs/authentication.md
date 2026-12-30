@@ -22,7 +22,7 @@ Sessions end on password change (other sessions only — the caller stays signed
 
 **The admin account.** Set `ADMIN_EMAIL` + `ADMIN_PASSWORD` and that account is provisioned as admin on every startup (created if it doesn't exist, from the hashed `ADMIN_PASSWORD`; never overwritten if it already exists). With `ADMIN_EMAIL` set, self-registration only ever creates `viewer`s. This is the recommended way to get an admin on a fresh database — it avoids the race where, on an empty DB, whoever hits the public `/auth/register` first would become admin. If `ADMIN_EMAIL` is **not** set, the legacy fallback applies: the first account to register becomes admin.
 
-**Email verification & password reset.** Registration creates the account with `email_verified=false`, emails a verification link, and — with `REQUIRE_EMAIL_VERIFICATION=true` (default) — **blocks login until the email is verified** (`403 email_not_verified`, which the UI turns into a *resend* prompt). `POST /auth/forgot-password` emails a reset link and returns `200` whether or not the address has an account; `POST /auth/reset-password` sets the new password. The verify/reset links are **self-contained signed JWTs** (purpose-scoped, TTL-bounded) — no server-side token table; a reset link embeds a fingerprint of the current password hash so it **self-invalidates** once used. The env/bootstrap admin and the legacy first-user admin are stamped verified so they're never locked out.
+**Email verification & password reset.** Registration creates the account with `email_verified=false`, emails a verification link, and — with `REQUIRE_EMAIL_VERIFICATION=true` (default) — **blocks login until the email is verified** (`403 email_not_verified`, which the UI turns into a *resend* prompt). `POST /auth/verify-email` takes the link's token **and the password**: the link shows who reads the mailbox, the password who registered. `POST /auth/forgot-password` emails a reset link and returns `200` whether or not the address has an account; `POST /auth/reset-password` sets the new password and confirms the address as well, so it is also the way for whoever does not know the password of an account with their address. The verify/reset links are **self-contained signed JWTs** (purpose-scoped, TTL-bounded) — no server-side token table; a reset link embeds a fingerprint of the current password hash so it **self-invalidates** once used. The env/bootstrap admin and the legacy first-user admin are stamped verified so they're never locked out.
 
 **The `email_verified` claim.** The access token carries it from the moment it is issued, and `GET /auth/me` reports the claim as it stands. A user who verifies while signed in gets the new value with the next token (the refresh, at most `ACCESS_TOKEN_EXPIRE_MINUTES` later); `require_verified` — the gate for on-demand scraping — asks the database when the claim says no, so nobody is refused in between.
 
@@ -37,6 +37,8 @@ python manage.py set-password someone@example.com   # prompts twice, hidden inpu
 It ends every open session of the account and says how many, so whoever was signed in with the old password is out within an access token's 15 minutes.
 
 Note that `ADMIN_PASSWORD` is **not** a way to change a password: `bootstrap_admin()` only creates a *missing* account and never overwrites an existing one, so editing that env var on an account that already exists has no effect at all.
+
+**An open session is not enough** for what decides who gets into an account: a new password, a second factor and the deletion each ask for the password once more (`_require_password` in `app/auth/router.py`). A new route of that kind does the same.
 
 **Deleting an account.** `DELETE /auth/me` with `{password}` permanently deletes the caller's own account — required by both app stores for any app that allows account creation, and the mechanism behind a GDPR erasure request. It re-authenticates with the password, so a stolen access token alone isn't enough.
 
@@ -53,7 +55,7 @@ Admins delete *other* users with `DELETE /auth/users/{id}`. The same goes and th
 
 **Email transport** is provider-agnostic (`app/notifications/email.py`) — `EMAIL_BACKEND` picks the backend: `scaleway` (Scaleway Transactional Email HTTPS API via `SCALEWAY_SECRET_KEY` + `SCALEWAY_PROJECT_ID`, region `SCALEWAY_TEM_REGION` default `fr-par`), `resend` (Resend HTTPS API via `RESEND_API_KEY`), `smtp` (stdlib `smtplib`; works with Gmail locally), or the default `console` (logs the message + link, so local dev and tests need no credentials). The two HTTPS backends both work from **Render, which blocks outbound SMTP**. Adding another provider is a ~15-line `EmailSender` subclass. `EMAIL_FROM` must be a sender the backend accepts — for Scaleway/Resend an address on a domain verified with the provider (SPF/DKIM/DMARC), e.g. `noreply@owlgraph.org`; `APP_BASE_URL` sets the origin used in the emailed links.
 
-**Two-factor auth (TOTP).** Users can enable an authenticator-app second factor (`POST /auth/mfa/setup` → scan the returned `otpauth://` QR → `POST /auth/mfa/enable` with a code, which returns 10 one-time **recovery codes**). Once enabled, `login` returns `{mfa_required, mfa_token}` instead of an access token; the client exchanges that pending token + a 6-digit code (or a recovery code) at `POST /auth/mfa/verify` for the real token. TOTP uses `cryptography` (RFC 6238, ±1 step for clock drift); the secret + hashed recovery codes live as schemaless `User` props. Disabling requires a current code, and codes are [counted](#how-often-one-may-try) at both places.
+**Two-factor auth (TOTP).** Users can enable an authenticator-app second factor (`POST /auth/mfa/setup` with the password → scan the returned `otpauth://` QR → `POST /auth/mfa/enable` with a code, which returns 10 one-time **recovery codes**). Once enabled, `login` returns `{mfa_required, mfa_token}` instead of an access token; the client exchanges that pending token + a 6-digit code (or a recovery code) at `POST /auth/mfa/verify` for the real token. TOTP uses `cryptography` (RFC 6238, ±1 step for clock drift); the secret + hashed recovery codes live as schemaless `User` props. Disabling requires a current code, and codes are [counted](#how-often-one-may-try) wherever one is asked for.
 
 Protected routes use FastAPI `Depends`:
 
@@ -70,11 +72,11 @@ A try is counted before it is answered; over the limit the answer is `429`. "Loc
 
 | What | Counted for | Limit | Kept in |
 |---|---|---|---|
-| Wrong passwords at the sign-in | one email from one address | 5 in 15 minutes, then locked | database |
+| Wrong passwords at the sign-in and at `/verify-email` | one email from one address | 5 in 15 minutes, then locked | database |
 | | one email from all addresses | 100 in an hour | database |
 | Sign-ins, right or wrong | one address | 60 in 15 minutes | memory |
-| Wrong codes (`/mfa/verify`, `/mfa/disable`) | one account | 5 in 15 minutes, then locked | database |
-| Wrong current passwords (`/change-password`, `DELETE /auth/me`) | one account | 5 in 15 minutes, then locked | database |
+| Wrong codes (`/mfa/verify`, `/mfa/enable`, `/mfa/disable`) | one account | 5 in 15 minutes, then locked | database |
+| Wrong current passwords (`/change-password`, `/mfa/setup`, `DELETE /auth/me`) | one account | 5 in 15 minutes, then locked | database |
 | Mails asked for (`/register`, `/resend-verification`, `/forgot-password`) | one inbox, from one address | 3 in 15 minutes, then locked | database |
 | | one inbox, from all addresses | 10 in a day | database |
 | | one address | 30 in an hour | memory |

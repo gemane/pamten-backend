@@ -359,18 +359,35 @@ def test_register_sends_verification_email(client, fake_db):
     assert claims["sub"]
 
 
+def _confirm(client, fake_db, token=None, account=True, **body):
+    token = token or create_purpose_token("u1", auth_router.VERIFY_EMAIL_PURPOSE, timedelta(hours=1))
+    fake_db.queue([{"email": "new@example.com", "hash": hash_password("Zt9mQ2vLp4rK")}] if account else [], [])
+    r = client.post("/v1/auth/verify-email", json={"token": token, **body})
+    return r, [params for cypher, params in fake_db.calls if "SET u.email_verified = true" in cypher]
+
+
 def test_verify_email_marks_verified(client, fake_db):
-    token = create_purpose_token("u1", auth_router.VERIFY_EMAIL_PURPOSE, timedelta(hours=1))
-    fake_db.queue([{"email": "new@example.com"}])   # the UPDATE ... RETURN email
-    r = client.post("/v1/auth/verify-email", json={"token": token})
-    assert r.status_code == 200
-    assert "UPDATE" in fake_db.calls[0][0] or "SET u.email_verified = true" in fake_db.calls[0][0]
+    r, confirmed = _confirm(client, fake_db, password="Zt9mQ2vLp4rK")
+    assert r.status_code == 200 and r.json()["email"] == "new@example.com"
+    assert confirmed == [{"id": "u1"}]
 
 
-def test_verify_email_rejects_non_verify_token(client, make_token):
+def test_verify_email_takes_the_password_as_well_as_the_link(client, fake_db):
+    r, confirmed = _confirm(client, fake_db, password="not-the-password")
+    assert r.status_code == 401 and not confirmed
+    r, confirmed = _confirm(client, fake_db)
+    assert r.status_code == 422 and not confirmed
+
+
+def test_verify_email_rejects_non_verify_token(client, fake_db, make_token):
     # an access token has no verify_email purpose -> rejected
-    r = client.post("/v1/auth/verify-email", json={"token": make_token()})
-    assert r.status_code == 400
+    r, confirmed = _confirm(client, fake_db, token=make_token(), password="Zt9mQ2vLp4rK")
+    assert r.status_code == 400 and not confirmed
+
+
+def test_the_link_of_an_account_that_is_gone_is_invalid(client, fake_db):
+    r, confirmed = _confirm(client, fake_db, account=False, password="Zt9mQ2vLp4rK")
+    assert (r.status_code, r.json()["detail"]) == (400, "Invalid link") and not confirmed
 
 
 def test_resend_verification_is_always_200_and_silent_for_unknown(client, fake_db):
@@ -544,12 +561,23 @@ def test_login_with_mfa_returns_pending_token_not_access(client, fake_db):
     assert "access_token" not in body
 
 
+def _mfa_setup(client, fake_db, make_token, **body):
+    fake_db.queue([{"email": "user@example.com", "hash": hash_password("Zt9mQ2vLp4rK")}], [])
+    r = client.post("/v1/auth/mfa/setup", json=body, headers={"Authorization": f"Bearer {make_token(sub='u1')}"})
+    return r, [params["s"] for cypher, params in fake_db.calls if "SET u.mfa_pending_secret = $s" in cypher]
+
+
 def test_mfa_setup_returns_secret_and_uri(client, fake_db, make_token):
-    tok = make_token(sub="u1")
-    fake_db.queue([{"email": "user@example.com"}])   # the SET ... RETURN email
-    r = client.post("/v1/auth/mfa/setup", headers={"Authorization": f"Bearer {tok}"})
-    assert r.status_code == 200
-    assert r.json()["secret"] and r.json()["otpauth_uri"].startswith("otpauth://totp/")
+    r, pending = _mfa_setup(client, fake_db, make_token, password="Zt9mQ2vLp4rK")
+    assert r.status_code == 200 and pending == [r.json()["secret"]]
+    assert r.json()["otpauth_uri"].startswith("otpauth://totp/Owlgraph:user%40example.com?")
+
+
+def test_mfa_setup_takes_the_password_as_well_as_the_session(client, fake_db, make_token):
+    r, pending = _mfa_setup(client, fake_db, make_token, password="not-the-password")
+    assert r.status_code == 400 and not pending
+    r, pending = _mfa_setup(client, fake_db, make_token)
+    assert r.status_code == 422 and not pending
 
 
 def test_mfa_enable_confirms_code_and_returns_recovery_codes(client, fake_db, make_token):

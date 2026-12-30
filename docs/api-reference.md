@@ -41,7 +41,7 @@ Where a password, a code or a mail is asked for, too many tries are answered wit
 | POST | `/auth/login` | — | Returns a short-lived JWT access token (`{access_token, expires_in, …}`) and sets the httpOnly refresh cookie. `403 {code:"email_not_verified"}` when the email isn't verified yet |
 | POST | `/auth/refresh` | cookie | Trade the refresh cookie for a new access token, rotating the cookie. `401` (and the cookie is cleared) if it is missing, expired, revoked, or replayed |
 | POST | `/auth/logout` | cookie | Revoke this session and clear the cookie. Idempotent — `200` even with no session |
-| POST | `/auth/verify-email` | — | Confirm an email from the emailed token `{token}` |
+| POST | `/auth/verify-email` | — | Confirm an email with the emailed token and the password of the account `{token, password}`. `400` for a link that is invalid or has expired, `401` for a wrong password |
 | POST | `/auth/resend-verification` | — | Re-send the verification link `{email}` (`200` whether or not there is such an account) |
 | POST | `/auth/forgot-password` | — | Email a password-reset link `{email}` (`200` whether or not there is such an account) |
 | POST | `/auth/reset-password` | — | Set a new password from the emailed token `{token, new_password}` (link is single-use) |
@@ -49,7 +49,7 @@ Where a password, a code or a mail is asked for, too many tries are answered wit
 | DELETE | `/auth/me` | bearer | **Permanently delete your own account** `{password}`. Re-authenticates with the password. Removes the User node (password hash, TOTP secret, recovery codes) and the account's rate-limit counters; flags the user filed are anonymised, not deleted. `400` for a wrong password, for the `ADMIN_EMAIL` bootstrap account, or when you are the last admin |
 | GET | `/auth/me` | bearer | Current user info |
 | GET | `/auth/mfa/status` | bearer | Whether TOTP two-factor is enabled |
-| POST | `/auth/mfa/setup` | bearer | Begin TOTP enrolment → `{secret, otpauth_uri}` for a QR |
+| POST | `/auth/mfa/setup` | bearer | Begin TOTP enrolment `{password}` → `{secret, otpauth_uri}` for a QR. `400` on a wrong password |
 | POST | `/auth/mfa/enable` | bearer | Confirm enrolment `{code}` → `{enabled, recovery_codes[]}` (shown once) |
 | POST | `/auth/mfa/disable` | bearer | Turn MFA off `{code}` (TOTP or recovery code required) |
 | POST | `/auth/mfa/verify` | — | Exchange the login `mfa_token` + `{code}` (TOTP or recovery) for an access token |
