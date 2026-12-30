@@ -148,13 +148,13 @@ def test_a_table_holding_of_the_pair_a_13d_has_taken_over_leaves_a_voting_claim(
 
 def test_a_holding_written_from_the_table_has_the_column_already(it_db):
     from app.scraper import sec_lookup
-    from app.scraper.table_pass import write_table_holders
+    from app.scraper.table_pass import _TableHolder, write_table_holders
     _seed(it_db)
     table = {"as_of": "2025-12-31", "rows": [_row("Table Only Fund LP", 12.0, 3.0, "Class A")]}
     holders: dict = {}
     with patch.object(sec_lookup, "_browse_index", return_value=[]), \
          patch("app.scraper.table_pass.statement_persons", return_value=[]), \
-         patch("app.scraper.table_pass._table_holder_node", return_value=(FUND, "Entity")):
+         patch("app.scraper.table_pass._table_holder_node", return_value=_TableHolder(FUND, "Entity")):
         assert write_table_holders(SDH, FILING, table, SID, {}, holders=holders)["written"] == 1
     assert _write(table, holders) == 0
     assert _edges(it_db)[FUND] == (12.0, 3.0, "DEF 14A")

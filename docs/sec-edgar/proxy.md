@@ -609,8 +609,15 @@ The row is written on:
    nobody of the kind, who files beside the issuer on another company: Eric Lefkofsky, 100 %
    of Tempus AI's Class B and 57.9 % of its votes, is a party of the issuer's own 13D on
    Personalis and stood in the graph for nothing else (findings item 367) — else
-3. an EDGAR registrant of exactly that name (`_browse_index` + `_exact_registrant`),
-   written by its CIK.
+3. an EDGAR registrant of exactly that name (`_browse_index` + `_exact_registrant`):
+   the node of its CIK, or a new one.
+
+A new company is written **with its holding, not before** (findings item 369). A row may
+still be left out once its holder is known: a statement names the holder on its cover, the
+holder has reported since that it holds nothing, or EDGAR's index did not answer. Until
+2026-12-30 the company was written first and stayed: "MA 1994 B Shares, L.P.", a row of
+Carnival plc's table that a 13D of its family names, and twenty more stood in the search of
+dev with nothing to them.
 
 A node of step 1 that somebody wrote by its name alone (a nameless id, no CIK, no LEI — a
 13D group's member whose cover gives no CIK, an Exhibit 21 row) and whose name has a legal

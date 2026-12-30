@@ -41,11 +41,11 @@ def _seed(it_db):
     it_db.run_command(f"CREATE (:Person {{id: '{ELLISON}', full_name: 'David Ellison'}})")
 
 
-def _write(table, filing=FILING, registrant=None, exited=None, holders=None):
+def _write(table, filing=FILING, registrant=None, exited=None, holders=None, cover=()):
     from app.scraper import sec_lookup
     from app.scraper.table_pass import write_table_holders
     with patch.object(sec_lookup, "_browse_index", return_value=[registrant] if registrant else []), \
-         patch("app.scraper.table_pass.statement_persons", return_value=[]):
+         patch("app.scraper.table_pass.statement_persons", return_value=list(cover)):
         return write_table_holders(ISSUER, filing, table, SID, {"filings": {"recent": {"form": ["10-K", "10-K/A"]}}},
                                    exited=exited, holders=holders)
 
@@ -269,10 +269,54 @@ def test_a_holder_found_by_its_cik_whose_statement_names_it_otherwise_is_covered
     _upsert_owns_sec("sec:0001317151", ISSUER, SID, ownership_type="minority", file_date="2026-02-01",
                      stake_percent=9.0, filing_type="13G", source_url="https://www.sec.gov/n-index.htm")
     holders: dict = {}
-    out = _write({"as_of": None, "rows": [_row("4280661 Canada Inc.", 9.6)]},
+    out = _write({"as_of": None, "rows": [_row("4280661 Canada Inc.", 9.6)]}, cover=["4280661 Canada Inc."],
                  registrant=("0001317151", "4280661 Canada Inc."), holders=holders)
     assert out["covered"] == 1 and _edges(it_db)["sec:0001317151"]["ft"] == "13G"
-    assert holders == {"4280661 Canada Inc.": "sec:0001317151"}       # the row is that node, whatever it is called
+    # the row is that node, whatever it is called: asked before the covers, which only say that somebody has it
+    assert holders == {"4280661 Canada Inc.": "sec:0001317151"}
+
+
+MA_1994 = ("0001251586", "MA 1994 B Shares, L.P.")
+
+
+@pytest.mark.parametrize("why, count", [("a statement's cover names it", "covered"), ("it left since", "exited"),
+                                        ("nobody could ask", "lost"), (None, "written")])
+def test_a_registrant_is_written_with_its_holding_or_not_at_all(it_db, why, count):
+    """Carnival plc's table lists MA 1994 B Shares, L.P.; a 13D of its family names it on
+    the cover, so the row draws no holding. The company was written first: 21 of its kind
+    stood in the search of dev, tied to nobody (findings item 369)."""
+    from app.scraper import sec_lookup
+    from app.scraper.sec_writer import _upsert_owns_sec
+    from app.scraper.table_pass import write_table_holders
+    _seed(it_db)
+    _upsert_owns_sec(BLK, ISSUER, SID, owner_label="Entity", ownership_type="minority", file_date="2026-02-01",
+                     stake_percent=6.0, filing_type="13G", source_url="https://www.sec.gov/blk-13g-index.htm")
+    table = {"as_of": "2026-02-20", "rows": [_row(MA_1994[1], 7.0)]}
+    cover = [MA_1994[1]] if count == "covered" else []
+    with patch.object(sec_lookup, "_browse_index", return_value=[MA_1994]), \
+         patch("app.scraper.table_pass.statement_persons", return_value=cover):
+        out = write_table_holders(ISSUER, FILING, table, SID, {}, exited=[MA_1994[1]] if count == "exited" else [],
+                                  unasked=count == "lost")
+    assert {k: n for k, n in out.items() if n} == {count: 1}
+    nodes = [r["id"] for r in it_db.run_command("MATCH (e:Entity {sec_cik: '0001251586'}) RETURN e.id AS id")]
+    assert nodes == ([] if why else ["sec:0001251586"])
+    assert set(_edges(it_db)) == {BLK, *nodes}
+
+
+def test_a_registrant_that_is_a_holder_under_its_other_name_is_covered(it_db):
+    """Only the writer knows that the registrant is that node: its register's other name says so."""
+    from app.scraper.sec_writer import _upsert_owns_sec
+    _seed(it_db)
+    it_db.run_command("CREATE (:Entity {id: 'other', name: 'Nonesuch Beteiligungen', type: 'company', name_normalized: 'nonesuch beteiligungen', "
+                      "other_names: ['Zenith Harbour Ltd'], search_text: 'Nonesuch Beteiligungen Zenith Harbour Ltd'})")
+    _upsert_owns_sec("other", ISSUER, SID, ownership_type="minority", file_date="2026-02-01", stake_percent=9.0,
+                     filing_type="13G", source_url="https://www.sec.gov/z-index.htm")
+    holders: dict = {}
+    with patch("app.scraper.sec_client._submissions", return_value={"name": "Zenith Harbour Ltd"}):
+        out = _write({"as_of": None, "rows": [_row("Zenith Harbour Ltd", 9.6)]},
+                     registrant=("0001317151", "Zenith Harbour Ltd"), holders=holders)
+    [(owner, edge)] = _edges(it_db).items()
+    assert (out["covered"], out["written"], edge["ft"], edge["pct"], holders) == (1, 0, "13G", 9.0, {"Zenith Harbour Ltd": owner})
 
 
 def test_the_table_that_wrote_a_holding_never_ends_it(it_db):
@@ -1426,5 +1470,6 @@ def test_a_founder_nobody_knows_is_unresolved_and_no_loop_is_drawn(it_db):
 def test_a_row_that_names_the_company_itself_is_still_passed_over(it_db):
     """Flex's table lists "Flex Ltd." with 10 %: its own shares, by its full name."""
     _seed(it_db)
-    out = _write({"as_of": None, "rows": [_row("Skydance Corp", 10.0)]})
-    assert _edges(it_db) == {} and (out["written"], out["unresolved"]) == (0, 0)
+    holders: dict = {}
+    out = _write({"as_of": None, "rows": [_row("Skydance Corp", 10.0)]}, holders=holders)
+    assert _edges(it_db) == {} == holders and (out["written"], out["unresolved"], out["covered"]) == (0, 0, 0)

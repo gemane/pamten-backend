@@ -220,6 +220,8 @@ def _upsert_entity(
         # the item names break a tie among several stated LEIs (findings item 61)
         entity_id = (register_pointer.write_from_pointer(leis, ciks, candidates=[unconfirmed], names=item_names)
                      if unconfirmed else register_pointer.write_from_pointer(leis, ciks, names=item_names))
+        if entity_id is False:                    # the stated CIK is another company's
+            return None
     # The item found for the company the query named, stating no register id
     # and found no node of its own names: it enriches the query node when
     # the item bears one of that node names (findings item 60).

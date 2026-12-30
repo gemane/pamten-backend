@@ -249,7 +249,8 @@ def _join_filer(lei: str, props: dict, extra: list[str], by_name: bool = True) -
     return None
 
 
-def write_from_edgar(cik: str, candidates: list[str] | None = None, lei: str | None = None) -> str | None:
+def write_from_edgar(cik: str, candidates: list[str] | None = None, lei: str | None = None,
+                     names: list[str] | None = None) -> str | bool | None:
     """The filer EDGAR states for this CIK, written as the SEC writer writes a
     filer it scrapes (EDGAR's name for the CIK, its former names with the day
     each ended, its country and business address); its id, or None when EDGAR
@@ -258,7 +259,14 @@ def write_from_edgar(cik: str, candidates: list[str] | None = None, lei: str | N
     are node ids the writer weighs before the name's; ``lei`` is an LEI the
     filer's own filing states as its own (`sec_lei.confirm_filer_lei`), on
     which the write lands by id — the name's candidates and the registers'
-    comparison are not asked (findings item 63)."""
+    comparison are not asked (findings item 63).
+
+    ``names`` are the names of the item that states this CIK. A filer that gave
+    them up, while another one bears them now, is another company than the item
+    describes (`moved_on`): False, and nothing is written. SMART Technologies'
+    item states the number of SMART TECHNOLOGY INC in Kingston, New York, which
+    had its name until 2002. The caller refused that company only once it was
+    written, and it stood in the search with nothing to it."""
     import httpx
 
     from app.scraper import graph_writer
@@ -275,11 +283,15 @@ def write_from_edgar(cik: str, candidates: list[str] | None = None, lei: str | N
     name = (sub or {}).get("name")
     if not name:
         return None
+    former = former_name_entries(sub)
+    if names and (why := moved_on({"name": name, "sec_cik": cik, "former_names": former}, names)):
+        log.warning("The stated CIK %s is another company's than %s — %s; not written", cik, names[0], why)
+        return False
     source_id = graph_writer._ensure_source(SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL, SEC_EDGAR_CREDIBILITY)
     return graph_writer._upsert_entity_by_name(name=name, entity_type="company", cik=cik, lei=lei, source_id=source_id,
                                   register_name=True, country=sec_country(sub),
                                   headquarters=sec_headquarters(sub), website=sec_website(sub),
-                                  former_names=former_name_entries(sub) or None,
+                                  former_names=former or None,
                                   candidates=candidates)
 
 
@@ -420,10 +432,11 @@ def attach_stated_cik(node: dict, node_id: str, ciks: list[str]) -> str | None:
 
 
 def write_from_pointer(leis: list[str], ciks: list[str], candidates: list[str] | None = None,
-                       names: list[str] | None = None) -> str | None:
+                       names: list[str] | None = None) -> str | bool | None:
     """The node a register writes for the first id it knows — an LEI before a
     CIK (GLEIF states the legal entity; a CIK names a filer) — or None when no
-    register that is switched on knows any of them. ``candidates`` are nodes
+    register that is switched on knows any of them, False when EDGAR knows a
+    stated CIK as another company's (`write_from_edgar`). ``candidates`` are nodes
     the register weighs as that legal entity on its own terms (the GLEIF join,
     the EDGAR filer match): the node a knowledge base's item found by name
     (findings item 50). Several stated LEIs are asked in `ordered_leis`' order
@@ -433,11 +446,14 @@ def write_from_pointer(leis: list[str], ciks: list[str], candidates: list[str] |
         for lei in ordered_leis(leis, names):
             if node_id := (write_from_gleif(lei, candidates=candidates) if candidates else write_from_gleif(lei)):
                 return node_id
+    anothers = False
     if ciks and _sec_enabled():
+        weighed = {k: v for k, v in (("candidates", candidates), ("names", names)) if v}
         for cik in ciks:
-            if node_id := (write_from_edgar(cik, candidates=candidates) if candidates else write_from_edgar(cik)):
+            if node_id := write_from_edgar(cik, **weighed):
                 return node_id
-    return None
+            anothers = anothers or node_id is False
+    return False if anothers else None
 
 
 def contradiction(node: dict, leis: list[str], ciks: list[str]) -> str | None:

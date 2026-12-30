@@ -312,6 +312,12 @@ a file to point at.
       would have stayed old the same way. `owns_merge.supersedes` now lets one source's
       newer statement replace its older one; the tie rule between sources is unchanged.
 
+- [ ] **A node is written with its first line, not before.** The checks that may still drop
+      the line come first, or the company stays behind with nothing to it. The ownership
+      table wrote the registrant of a row and then asked whether a statement covers the row:
+      21 companies on dev that nobody is tied to (findings item 369). The Wikidata pointer
+      wrote EDGAR's record of a stated CIK and then saw that the number is another
+      company's (SMART Technologies' item, a firm in Kingston, New York).
 - [ ] **Nothing is written before the record is judged.** Country checks, name checks and
       similarity thresholds all belong *before* the first upsert, so a rejection leaves no
       half-built entity behind.

@@ -128,6 +128,21 @@ class TestFetching:
             rp.write_from_edgar("0001364742")
         assert up.call_args.kwargs["former_names"] == ["BlackRock Inc.|2024-09-26"]
 
+    @pytest.mark.parametrize("names, bears_it_now, written", [
+        (["SMART Technologies"], "0001489147", False),
+        (["SMART Technologies"], "0001172228", True),              # the same company, renamed
+        (["Another Label"], "0001489147", True), (None, "0001489147", True)])
+    def test_a_stated_number_of_another_company_writes_nothing(self, names, bears_it_now, written):
+        sub = {"name": "SMART TECHNOLOGY INC",
+               "formerNames": [{"name": "SMART TECHNOLOGIES INC", "from": "2002-05-03T00:00:00.000Z", "to": "2002-11-07T00:00:00.000Z"}]}
+        with patch("app.scraper.sec_client._submissions", return_value=sub), \
+             patch.object(rp, "_sec_enabled", return_value=True), \
+             patch("app.scraper.sec_lookup.search_company", return_value={"cik": bears_it_now, "name": "SMART Technologies Inc."}), \
+             patch("app.scraper.graph_writer._ensure_source", return_value="sec-edgar"), \
+             patch("app.scraper.graph_writer._upsert_entity_by_name", return_value="sec:0001172228") as up:
+            assert rp.write_from_edgar("0001172228", names=names) == ("sec:0001172228" if written else False)
+        assert up.called is written
+
 
 class TestFollowingThePointer:
     def test_gleif_writes_the_node_with_the_bulk_writer(self):
@@ -178,6 +193,15 @@ class TestFollowingThePointer:
             assert rp.write_from_pointer(["A" * 20], ["0000000001"], candidates=["sec:X"]) == "sec:0000000001"
         gl.assert_called_once_with("A" * 20, candidates=["sec:X"])
         ed.assert_called_once_with("0000000001", candidates=["sec:X"])
+
+    @pytest.mark.parametrize("answers, found", [
+        ([False, "sec:0000000002"], "sec:0000000002"), ([False, None], False), ([None, False], False), ([None, None], None)])
+    def test_a_number_that_is_another_companys_is_not_an_unknown_one(self, answers, found):
+        with patch.object(rp, "_sec_enabled", return_value=True), \
+             patch.object(rp, "write_from_edgar", side_effect=answers) as ed:
+            assert rp.write_from_pointer([], ["0000000001", "0000000002"], names=["SMART Technologies"]) is found
+        assert [c.args[0] for c in ed.call_args_list] == ["0000000001", "0000000002"]
+        assert ed.call_args.kwargs == {"names": ["SMART Technologies"]}
 
     def test_gleif_follows_the_catalogue_switch_alone(self):
         # no environment flag besides it: the default settings must not

@@ -12,6 +12,7 @@ one company (`read_table_and_close`) or for every company with open SEC holdings
   footnotes count twice (`mark_counted_in`) on the holders' edges."""
 import logging
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 from app import same_person
 from app.claims import KIND_OWNS, record_claim
@@ -888,8 +889,17 @@ def is_registered_fund(submissions: dict | None) -> bool:
     return any(f in FUND_FORMS for f in forms)
 
 
-def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: str) -> tuple[str, str] | None:
-    """The node a table's holder name stands for — strictly, since a proxy
+class _TableHolder(NamedTuple):
+    """Whom a table's row names (`_table_holder_node`): a node of the graph, or,
+    with no ``id``, the EDGAR registrant ``cik`` the graph does not hold yet."""
+    id: str | None
+    label: str
+    name: str = ""
+    cik: str = ""
+
+
+def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: str) -> _TableHolder | None:
+    """Whom a table's holder name stands for — strictly, since a proxy
     names holders loosely ("MUFG" is not "Morgan Stanley MUFG Securities Co.,
     Ltd.", which a fuzzy resolver picked): one Entity of exactly that name or
     name key, else (a name with no legal form) one Person of exactly that
@@ -898,8 +908,11 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: s
     bearer of the name anywhere, findings item 276: in the UK register that is
     a stranger), or who files beside the issuer on another company
     (`same_person.named_beside`, item 367) — else an EDGAR registrant of
-    exactly that name, written by its CIK. None when none, or more than one, is
-    found.
+    exactly that name: the node of its CIK, or, when the graph has none, the
+    registrant itself, to be written with its holding. Written here, before
+    anybody had asked whether the row is drawn at all, it stayed behind when
+    the row was not: 21 companies on dev that nobody is tied to (findings item
+    369). None when none, or more than one, is found.
 
     The one Entity found may be a node somebody wrote by its name alone — a
     13D group's member whose cover gives no CIK, an Exhibit 21 row. It is then
@@ -916,6 +929,7 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: s
     taken for the company's own and passed over (findings item 384). A name
     with no legal form is never the issuer's."""
     from app.db.arcadedb import run_query
+    from app.entity_resolution import resolve_entity_id
     from app.node_ids import is_uuid
     from app.scraper import sec_lookup
     from app.scraper.graph_writer import _upsert_entity_by_name
@@ -934,8 +948,8 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: s
             # a registrant is told by
             known = sec_lookup._exact_name_registrant(node["name"])
             if known:
-                return _upsert_entity_by_name(node["name"], cik=known["cik"], source_id=source_id), "Entity"
-        return node["id"], "Entity"
+                return _TableHolder(_upsert_entity_by_name(node["name"], cik=known["cik"], source_id=source_id), "Entity")
+        return _TableHolder(node["id"], "Entity")
     if found:
         return None
     if not has_entity_suffix(name):
@@ -944,12 +958,13 @@ def _table_holder_node(name: str, source_id: str, entity_only: bool, owned_id: s
         with db.get_session() as session:
             people = (same_person.named_at(session, name, owned_id)
                       or same_person.named_beside(session, name, owned_id))
-        return (people[0]["id"], "Person") if len(people) == 1 else None
+        return _TableHolder(people[0]["id"], "Person") if len(people) == 1 else None
     # the bulk name list when there is one, else the live index (item 135)
     match = sec_lookup._exact_name_registrant(name)
     if not match:
         return None
-    return _upsert_entity_by_name(name, cik=match["cik"], source_id=source_id), "Entity"
+    with db.get_session() as session:
+        return _TableHolder(resolve_entity_id(session, sec_cik=match["cik"]), "Entity", name, match["cik"])
 
 
 def _same_holder(a: str | None, b: str | None) -> bool:
@@ -1410,6 +1425,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     Returns {"written", "taken_over", "covered", "unresolved", "lost", "shared", "exited", "fund"}."""
     from app.scraper import sec_client
     from app.scraper.edge_schema import READ_TABLE
+    from app.scraper.graph_writer import _upsert_entity_by_name
     from app.scraper.mapper import derive_ownership_type
     from app.scraper.proxy_statement import _shared_blocks
     out = {"written": 0, "taken_over": 0, "covered": 0, "unresolved": 0, "lost": 0, "shared": 0, "exited": 0,
@@ -1436,6 +1452,14 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     people = {e["owner"] for e in statements if e.get("olabel") == "Person"}
     heirs = _passed_on(statements, table_day)
     persons: dict[str, list[str]] | None = None   # by holder; read once, only when needed
+
+    def speaks_for(owner_id: str, row: str) -> bool:
+        """The row is the issuer's own, or its holder's statement stands for it."""
+        if owner_id != owned_id and owner_id in stated_owners:
+            out["covered"] += 1
+            holders[row] = owner_id
+        return owner_id == owned_id or owner_id in stated_owners
+
     for r in rows:
         # the row of a parent, and the holders whose old statement bears its
         # name: they do not speak for it
@@ -1455,7 +1479,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             _pin_to_statement(r, speak, holders, people, party_names)
             continue
         with sec_client.collect_lost_requests() as lost:
-            node = (heir, "Entity") if heir else next(
+            node = _TableHolder(heir, "Entity") if heir else next(
                 (n for n in (_table_holder_node(x, source_id, r.get("group"), owned_id) for x in r["names"]) if n), None)
         if node is None and lost:
             # Wu-Wallace Family Trust on Figma, SailingStone on Compass Minerals
@@ -1471,12 +1495,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             log.info("SEC: %r (%s %% of %s) in %s's table — no node of exactly that name, not written",
                      r["name"], r["stake_pct"], owned_id, filing["form"])
             continue
-        owner_id, owner_label = node
-        if owner_id == owned_id:
-            continue
-        if owner_id in stated_owners:
-            out["covered"] += 1
-            holders[r["name"]] = owner_id
+        if node.id and speaks_for(node.id, r["name"]):
             continue
         if persons is None:
             # the open statements' cover pages only: one request each, and a
@@ -1501,8 +1520,13 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             log.warning("SEC: %r (%s %% of %s) in %s's table — not written, the index of the issuer's "
                         "13D/G filers was lost to the network", r["name"], r["stake_pct"], owned_id, filing["form"])
             continue
+        # a registrant the graph does not hold: a company of its own from here on,
+        # or a node that bears its name otherwise
+        owner_id = node.id or _upsert_entity_by_name(node.name, cik=node.cik, source_id=source_id)
+        if not node.id and speaks_for(owner_id, r["name"]):
+            continue
         sec_writer._upsert_owns_sec(
-            owner_id, owned_id, source_id, owner_label=owner_label,
+            owner_id, owned_id, source_id, owner_label=node.label,
             ownership_type=derive_ownership_type(r["stake_pct"]),
             file_date=str(filing["date"])[:10], stake_percent=r["stake_pct"],
             voting_power_pct=r.get("voting_power_pct"), share_class=r.get("share_class"),

@@ -2041,11 +2041,14 @@ LEI and CIK name two different nodes:
 An item that names its node only by an ended name is refused only when a register says
 the item has moved on — EDGAR lists another registrant under that name
 (`register_pointer.moved_on`, over `stale`'s name check; the related-company gate and
-the suggestions report judge alike).
+the suggestions report judge alike). A stated CIK whose company the graph does not hold yet
+is judged by EDGAR's record of it, before anything is written (`write_from_edgar`, with the
+item's `names`): a company written first and refused then had nothing to it.
 
 | Item | What the registers say | Outcome |
 |---|---|---|
 | BlackRock's Q219635 | states the pre-2024 parent's CIK and LEI and is labelled "BlackRock", which EDGAR lists as CIK 0002012383, the new parent | refused (findings item 22) |
+| SMART Technologies' Q2466838 | states CIK 0001172228, a company in Kingston, New York, that was SMART TECHNOLOGIES INC until 2002; EDGAR lists SMART Technologies Inc. as CIK 0001489147 | refused, and that company is not written |
 | Franklin's Q744683 | states CIK 0000038777 and LEI RIFQSET379FOGTEFKS80, both renamed FRANKLIN TEMPLETON INC in 2026 with "Franklin Resources" as the previous name, and the alias "Franklin Resources" finds the same CIK on EDGAR | a rename of the same registrant, the item stays |
 | Wellington | nobody bears "Wellington Management Company" | stays |
 | Mesa Air Group | CIK 0000810332, now REPUBLIC AIRWAYS HOLDINGS INC. | stays |

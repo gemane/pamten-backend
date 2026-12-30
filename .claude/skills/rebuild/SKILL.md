@@ -285,6 +285,10 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   2026-12-29 graph: BlackRock, Inc. has 93 holdings more (DEF 14A, Ingles Markets' 10-K/A), Bancorp 18.7 % (the old
   statement said 14.6), Annaly 7.8 (11.4), eBay 9.86 (8.5); of the old filer's 102 open 13D/G holdings seven stay (News
   Corp, Berkshire, Republic Airways, Barclays, Sony, Baidu, América Móvil: no row names the parent, or there is no table).
+- **No company without a line** (findings item 369, since the rebuild after 2026-12-29): the table pass writes a holder's
+  company with its holding, not before, and Wikidata's CIK is no pointer when the number's record bears another name.
+  Expected: the SEC companies tied to nothing go from 28 to 6 (four of the scrape list, two of Wikidata's), and the
+  contradictions' rule "company tied to nothing" loses 22 cases.
 - **Whom an ownership table may end** (findings item 386, since the rebuild after 2026-12-29): a company's first scrape
   hands the table's rule the directors and officers it has just read, and a person's or a group's holding is judged
   only by a table that shows the company's own people, or where these are known from filings of their own. Expected:
