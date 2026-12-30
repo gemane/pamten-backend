@@ -221,6 +221,12 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   Warren E. Buffett. Both are fixed: the section should be empty. The estate is a company node of its own without a CIK
   and holds 38.4 % of Berkshire since 2026-12-14; Buffett's own holding ends that day (`passed_to_estate`; the reason
   is in the snapshot's counts), and "Estate of William R. Berkley" is a company, no longer a person.
+- **People who stood as companies** (findings item 381, since the rebuild after 2026-12-29): EDGAR's record of a filer
+  tells a person, who gives a mailing address and nothing a company registers with. Two companies are people under the
+  same `sec:` ids: Paul De Sa (0001901420, 0.0727 % of Cogent and now a seat on its board) and Paras Chitrakar
+  (0001903923, 9.5 % of Dave Inc.'s Class A). "JOHN FICHTHORN" (0001411509) is written "John Fichthorn". The section
+  "one id on a company and a person" stays empty. Another company gone beside a new person of the same id: read its
+  record at EDGAR and name it in the verify.
 - **The persons are joined by one rule** (findings item 276, since the first rebuild with `app/same_person.py`): a
   writer knows a person by number or as its own source's entry at the same company, and the duplicate check joins the
   rest. Expected: about 31 more person merges in the log than before (SEC and Wikidata entries of letter for letter the

@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.scraper import filer_records
+
 pytestmark = pytest.mark.integration
 
 DONDERO_13DA = {
@@ -79,6 +81,42 @@ def test_a_form_4_cik_a_company_holds_is_that_company(graph):
                              "RETURN r.stake_percent AS pct, r.filing_type AS ft")
     assert [(r["pct"], r["ft"]) for r in owns] == [(70.0, "Form 4")]
     assert any(r.get("role") == "insider owner" for r in result["scraped"])
+
+
+FORM_4 = """<?xml version="1.0"?><ownershipDocument><periodOfReport>2026-06-15</periodOfReport>
+<issuer><issuerCik>0001620393</issuerCik></issuer><reportingOwner><reportingOwnerId><rptOwnerCik>0009990001</rptOwnerCik>
+<rptOwnerName>BANK JANE M</rptOwnerName></reportingOwnerId><reportingOwnerRelationship><isDirector>1</isDirector>
+</reportingOwnerRelationship></reportingOwner><ownerSignature><signatureName>/s/ Jane M. Bank</signatureName></ownerSignature>
+</ownershipDocument>"""
+
+
+@pytest.mark.parametrize("record, held, seats", [
+    (filer_records.person("BANK JANE M"), {"Person": ["sec:0009990001"], "Entity": []}, [("Jane M. Bank", "Director")]),
+    (filer_records.company("BANK JANE M"), {"Person": [], "Entity": ["sec:0009990001"]}, [])])
+def test_somebody_called_bank_takes_their_seat(graph, record, held, seats):
+    """Findings item 381: the form's name alone says a company, and EDGAR's record a person."""
+    from app.scraper.sec_insiders import _parse_form34_xml
+    with patch("app.scraper.sec_client._submissions", return_value=record):
+        form = _parse_form34_xml(FORM_4)
+        _scrape([], [{**form, "role": "Director", "shares_owned": 1000, "stake_percent": 0.2, "source_date": "2026-06-17",
+                      "source_url": "https://sec.gov/f4-bank-index.htm"}])
+    assert _holders(graph, "0009990001") == held
+    rows = graph.run_command("MATCH (p:Person)-[r:HAS_ROLE]->(:Entity {id:'nxp'}) RETURN p.full_name AS n, r.role AS role")
+    assert [(r["n"], r["role"]) for r in rows] == seats
+
+
+@pytest.mark.parametrize("record, held", [
+    (filer_records.person("Chitrakar Paras"), {"Person": ["sec:0001903923"], "Entity": []}),
+    (filer_records.company("Chitrakar Paras"), {"Person": [], "Entity": ["sec:0001903923"]})])
+def test_a_lone_filer_who_types_an_entitys_code_is_a_person_by_the_record(graph, record, held):
+    """Findings item 381: "OO" on the one Schedule 13D about Dave Inc. The record's name is in its own order,
+    which said nothing about who it is (item 341)."""
+    filing = {"investor_name": "Chitrakar Paras", "investor_cik": "0001903923", "is_individual": False, "form_type": "SC 13D",
+              "filing_type": "13D", "read_from": "form", "stake_percent": 9.5, "ownership_type": "minority",
+              "file_date": "2022-01-26", "source_url": "https://sec.gov/Archives/edgar/data/1841408/000119312522018343/-index.htm"}
+    with patch("app.scraper.sec_client._submissions", return_value=record):
+        _scrape([filing], [])
+    assert _holders(graph, "0001903923") == held
 
 
 SCHANZER = {

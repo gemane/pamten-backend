@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 import pytest
 
-from app.scraper.sec_filer import fetch_former_names, fetch_company_lei, names_since
+from app.scraper.sec_filer import fetch_former_names, fetch_company_lei, is_a_human_being, names_since
+from tests.scraper.filer_records import person
 
 
 class TestFetchFormerNames:
@@ -57,6 +58,55 @@ class TestTheNamesSinceADay:
     def test_a_record_that_does_not_come_gives_none(self):
         with patch("app.scraper.sec_client._get", side_effect=RuntimeError("503")):
             assert names_since("x", "2020-01-01") == []
+
+
+class TestIsAHumanBeing:
+    """What a name cannot tell, EDGAR's record of the filer does (findings items 368, 381)."""
+
+    def _told(self, name, record, cik="0009990001"):
+        with patch("app.scraper.sec_client._submissions", return_value=record) as asked:
+            told = is_a_human_being(cik, name)
+        self.asked = asked.call_count
+        return told
+
+    @pytest.mark.parametrize("name, record", [
+        ("DOE JANE M", "DOE JANE M"), ("de Sa Paul", "de Sa Paul"), ("Paul de Sa", "de Sa Paul"),
+        ("Paras Chitrakar", "Chitrakar Paras"), ("DOE JANE M TRUSTEE", "DOE JANE M TRUSTEE"),
+        ("BANK JANE M", "Bank Jane M"), ("Jane Trust", "TRUST JANE")])
+    def test_a_mailing_address_alone_is_a_persons_record(self, name, record):
+        assert self._told(name, person(record)) is True
+
+    @pytest.mark.parametrize("given", [
+        {"ein": "000000000"}, {"phone": "6173484000"}, {"fiscalYearEnd": "1231"}, {"stateOfIncorporation": "DE"},
+        {"business": True}, {"mailing": False}])
+    def test_one_thing_a_company_registers_with_is_enough(self, given):
+        # each of them alone: BANK OF SMITHTOWN gives a business address, BANK OF ALMA /TA nothing at all
+        assert self._told("Eversource Energy", person("EVERSOURCE ENERGY", **given)) is False
+        assert self._told("BANK OF ALMA", person("BANK OF ALMA", **given)) is False
+
+    @pytest.mark.parametrize("name, record", [
+        ("LLC Example Liquid", "LLC Example Liquid"), ("SOFTBANK AMERICA INC", "SOFTBANK AMERICA INC"),
+        ("SOCIETE GENERALE", "SOCIETE GENERALE"), ("Bank Trust", "BANK TRUST")])
+    def test_a_legal_form_that_is_no_surname_is_a_companys(self, name, record):
+        assert self._told(name, person(record)) is False
+
+    @pytest.mark.parametrize("name, record", [
+        ("Jane Doe Living Trust dated April 17, 2017", "Doe Jane"),             # under its trustee's number
+        ("John Doe", "Doe Jane"), ("Example Aggregator", "Doe Jane")])
+    def test_the_name_must_be_the_records(self, name, record):
+        assert self._told(name, person(record)) is False
+
+    def test_an_estate_is_not_the_one_who_died(self):
+        assert self._told("Estate of Jane Doe", person("Doe Jane")) is False and self.asked == 0
+
+    @pytest.mark.parametrize("name, cik", [("Doe Jane", None), ("Doe Jane", ""), (None, "0009990001"), ("", "0009990001")])
+    def test_nothing_is_asked_without_a_number_or_a_name(self, name, cik):
+        assert self._told(name, person("Doe Jane"), cik) is False and self.asked == 0
+
+    def test_a_record_that_does_not_come_proves_nothing(self, caplog):
+        with patch("app.scraper.sec_client._submissions", side_effect=RuntimeError("503")):
+            assert is_a_human_being("0009990001", "Doe Jane") is False
+        assert "was not read" in caplog.text
 
 
 class TestFetchCompanyLei:

@@ -94,13 +94,15 @@ def _is_individual(name: str, stated: bool | None, cik: str | None) -> bool:
     An entity's code is not believed over the filer's own record: Bruce
     Schanzer's 13D on UMH Properties types him "IA, OO" and the one of six days
     later on Empire State Realty "IN, HC", so he stood as a company and as a person under one id
-    (`_person_by_record`, findings item 341)."""
+    (`_person_by_record`, findings item 341). Nor is the veto: somebody called
+    Bank or Trust is a person where EDGAR's record is one's (item 381)."""
+    from app.scraper.sec_filer import is_a_human_being
     if stated is False and mapper.is_person_name(name) and _person_by_record(name, cik):
         stated = True
     if stated is None:
         held = _vertex_holding_cik(cik)
         stated = held == "Person" if held else mapper.is_person_name(name)
-    return bool(stated) and not mapper.has_entity_suffix(name)
+    return bool(stated) and (not mapper.has_entity_suffix(name) or is_a_human_being(cik, name))
 
 
 def _person_by_record(name: str, cik: str | None) -> bool:
@@ -110,14 +112,17 @@ def _person_by_record(name: str, cik: str | None) -> bool:
     name typed with the record's words in ANOTHER order is a person's. Of the
     99 companies on dev with a CIK and a name of a person's shape ("Morgan
     Stanley", "Link Co") three are told so, all three persons: Bruce Schanzer,
-    John Fichthorn, Kenneth M Reed. Else the person already holding the CIK
-    under these very words. A name in the record's own order with nobody
-    holding the CIK stays what the code says, and so does another name than
-    the holder's: an estate files under the number of the one who died."""
+    John Fichthorn, Kenneth M Reed. Or the record gives nothing a company's
+    would (`sec_filer.is_a_human_being`, findings item 381). Else the person
+    already holding the CIK under these very words. Another name than the
+    holder's stays what the code says: an estate files under the number of the
+    one who died."""
     cik = mapper.normalize_cik(cik)
     if not cik:
         return False
-    from app.scraper.sec_filer import fetch_filer_name
+    from app.scraper.sec_filer import fetch_filer_name, is_a_human_being
+    if is_a_human_being(cik, name):
+        return True
     typed, record = (sec_13dg_text._person_words(n) for n in (name, fetch_filer_name(cik) or ""))
     if sec_13dg_text._same_person(typed, record) and _full(typed) != _full(record):
         return True

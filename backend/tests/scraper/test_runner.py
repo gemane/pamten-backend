@@ -2183,11 +2183,30 @@ class TestOneCikOneVertexType:
     def test_a_stated_code_decides_and_a_suffix_vetoes_a_person(self):
         from app.scraper.ownership_filings import _is_individual
         with patch("app.scraper.ownership_filings._vertex_holding_cik", return_value="Person") as held, \
+             patch("app.scraper.sec_filer.is_a_human_being", return_value=False), \
              patch("app.scraper.ownership_filings._person_by_record", return_value=False):
             assert _is_individual("Jane Doe", False, "1") is False
             assert _is_individual("Jane Doe", True, "1") is True
             assert _is_individual("Berkshire Hathaway Inc", True, "1") is False
         held.assert_not_called()                           # a stated code needs no lookup
+
+    def test_the_record_lifts_the_veto_for_somebody_called_trust(self):
+        # findings item 381
+        from app.scraper.ownership_filings import _is_individual
+        with patch("app.scraper.sec_filer.is_a_human_being", side_effect=lambda cik, name: name == "Jane Trust") as asked:
+            assert _is_individual("Jane Trust", True, "0009990001") is True
+            assert _is_individual("Example Family Trust", True, "0009990001") is False
+            assert asked.call_args_list[0].args == ("0009990001", "Jane Trust")
+
+    @pytest.mark.parametrize("rec, held, company", [
+        ({"name": "Jane M Bank", "is_company": False}, None, False),          # the reader asked EDGAR's record
+        ({"name": "Jane M Bank", "is_company": False}, "Entity", True),       # one vertex per number, whatever it is
+        ({"name": "Eversource Energy", "is_company": True}, None, True),
+        ({"name": "Jane M Bank"}, None, True), ({"name": "Jane Doe"}, None, False)])     # nobody told: the name
+    def test_whether_a_form_4_filer_is_a_company(self, rec, held, company):
+        from app.scraper.runner_sec import _is_company
+        with patch("app.scraper.ownership_filings._vertex_holding_cik", return_value=held):
+            assert _is_company({**rec, "person_cik": "0009990001"}) is company
 
     def test_without_a_code_the_vertex_holding_the_cik_decides(self):
         from app.scraper.ownership_filings import _is_individual
@@ -2199,13 +2218,15 @@ class TestOneCikOneVertexType:
             assert _is_individual("Dondero James D", None, "0001228922") is True     # the name
             assert _is_individual("NexPoint Advisors, L.P.", None, None) is False
 
-    def _told(self, name, record, holder=None, stated=False, cik="1522587"):
+    def _told(self, name, record, holder=None, stated=False, cik="1522587", human=False):
         """`_is_individual` for a statement with an entity's code, EDGAR's
-        record of the filer and the person holding the CIK given."""
+        record of the filer and the person holding the CIK given. ``human``:
+        the record gives nothing a company's would."""
         from app.scraper.ownership_filings import _is_individual
         ctx, session = _make_session_mock()
         session.run.return_value = [{"n": holder}] if holder else []
         with patch("app.scraper.runner.db.get_session", ctx), \
+             patch("app.scraper.sec_filer.is_a_human_being", return_value=human), \
              patch("app.scraper.sec_filer.fetch_filer_name", return_value=record) as fetched:
             got = _is_individual(name, stated, cik)
         self.asked = [c.args for c in fetched.call_args_list]
@@ -2220,9 +2241,13 @@ class TestOneCikOneVertexType:
 
     @pytest.mark.parametrize("name, record", [
         ("Morgan Stanley", "MORGAN STANLEY"), ("Link Co", "Link Co"), ("Kenneth M Reed", None), ("Morgan S Stanley", "MORGAN STANLEY"),
-        ("Bruce Schanzer", "Schanzer Robert J"), ("SOMERVILLE KURT F", "SOMERVILLE KURT F")])
+        ("Bruce Schanzer", "Schanzer Robert J"), ("Chitrakar Paras", "Chitrakar Paras")])
     def test_a_name_as_the_record_has_it_leaves_the_code_its_word(self, name, record):
         assert self._told(name, record) is False
+
+    def test_the_rest_of_the_record_tells_a_name_in_its_own_order(self):
+        # findings item 381: "OO" on the one Schedule 13D about Dave Inc.; the record gives a mailing address alone
+        assert self._told("Chitrakar Paras", "Chitrakar Paras", human=True) is True and self.asked == []
 
     def test_the_person_holding_the_cik_under_these_words_stays_one(self):
         assert self._told("Dondero James D", "DONDERO JAMES D", holder="James D. Dondero") is True

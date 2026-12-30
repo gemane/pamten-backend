@@ -33,7 +33,13 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       ticks is a statement, not a fact:** two filings of one man, six days apart, gave two
       codes, and he was both again (findings item 341). Where the source keeps a record of its
       own — EDGAR writes a person surname first — let it speak before the box does, and have a
-      check look for one id on two vertex types: nothing else shows it. **And an id can change
+      check look for one id on two vertex types: nothing else shows it. **And a register's record
+      often tells the kind by what it leaves empty:** a director called de Sa and six trustees
+      who file in their own names stood as companies, and no word list tells "Doe Jane" from
+      "Eversource Energy". EDGAR's record does: a person gives a mailing address and nothing a
+      company registers with (findings items 368, 381). Count such a sign over both kinds first
+      — 385 of 400 people have it, and of 3,216 companies only those that were people — and
+      take it as proof one way only. **And an id can change
       hands:** Warren Buffett's estate files under his CIK. "One id, one party" then needs a
       day — the register's own record of when the name on the id changed — on every path that
       reads by the id: whose statement this is, whose former name, whose past holdings. Measure

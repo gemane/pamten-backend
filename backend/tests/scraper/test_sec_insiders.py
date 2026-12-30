@@ -11,6 +11,7 @@ from xml.sax.saxutils import escape
 
 
 from app.scraper.sec_insiders import _officer_roles, _parse_form34_xml, seats
+from tests.scraper.filer_records import company, person
 
 
 class TestOfficerRoles:
@@ -490,6 +491,24 @@ class TestForm34IssuerVerification:
                 f'<reportingOwnerRelationship><isDirector>1</isDirector>'
                 f'</reportingOwnerRelationship></reportingOwner>'
                 f'</ownershipDocument>')
+
+    @pytest.mark.parametrize("owner, record, name, company, asked", [
+        # findings item 381: a surname that reads as a legal form is EDGAR's record to decide
+        ("BANK JANE M", person("BANK JANE M"), "Jane M Bank", False, 1),
+        ("BANK OF EXAMPLE", company("BANK OF EXAMPLE"), "BANK OF EXAMPLE", True, 1),
+        # … and nothing is asked where the name tells it
+        ("EMBRAER S.A.", company("EMBRAER S.A."), "EMBRAER S.A.", True, 0),
+        ("Example Trust", company("Example Trust"), "Example Trust", True, 0),
+        ("de Sa Paul", person("de Sa Paul"), "Paul de Sa", False, 0),
+        ("DOE JANE M", person("DOE JANE M"), "Jane M Doe", False, 0),
+    ])
+    def test_somebody_called_bank_is_no_company(self, owner, record, name, company, asked):
+        from unittest.mock import patch
+        xml = self._xml(owner, "0001158324").replace("<rptOwnerName>", "<rptOwnerCik>0009990001</rptOwnerCik><rptOwnerName>")
+        with patch("app.scraper.sec_client._submissions", return_value=record) as fetched:
+            out = _parse_form34_xml(xml)
+        assert (out["name"], out["is_company"], fetched.call_count) == (name, company, asked)
+        assert all(c.args == ("0009990001",) for c in fetched.call_args_list)
 
     def test_the_parser_reports_the_issuer(self):
         out = _parse_form34_xml(self._xml("EMBRAER S.A.", "0001823652"))

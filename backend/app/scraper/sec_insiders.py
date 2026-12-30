@@ -13,8 +13,8 @@ import xml.etree.ElementTree as ET
 
 import httpx
 from app.roles import canonical_role
-from app.scraper.mapper import (has_entity_suffix)
-from app.scraper import departure_reader, sec_13dg_text, sec_client, sec_lookup, sec_shares
+from app.scraper.mapper import form_is_a_surname, has_entity_suffix
+from app.scraper import departure_reader, sec_13dg_text, sec_client, sec_filer, sec_lookup, sec_shares
 from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
 from app.scraper.who_leaves import leavers
 from app.share_class import series_letter
@@ -215,14 +215,18 @@ def _parse_form34_xml(xml_text: str) -> dict | None:
     # Form 4 (a director-company, a 10% owner) keeps its name as filed: turned
     # around, "EMBRAER S.A." became "S.a Embraer", lost its legal form, and the
     # runner minted a Person with Embraer's CIK and a seat (findings item 21).
+    # A surname that reads as a legal form ("BANK JANE M") is EDGAR's record
+    # to decide, and only then is it asked (findings item 381).
     raw_name = name_elem.text.strip()
-    name, name_basis = (raw_name, None) if has_entity_suffix(raw_name) else _owner_name_and_basis(raw_name, root)
-    if is_officer and _SEE_REMARKS.match(officer_title):
-        officer_title = _title_in_remarks(remarks) or officer_title      # the title as the filer actually wrote it
     # The reporting owner's own CIK — a hard person key, one per filer across
     # every filing and spelling. Padded to 10 like every CIK we store.
     owner_cik_raw = (owner.findtext(".//rptOwnerCik") or "").strip()
     owner_cik = sec_client._cik_int(owner_cik_raw).zfill(10) if owner_cik_raw else None
+    is_company = has_entity_suffix(raw_name) and not (
+        form_is_a_surname(raw_name) and sec_filer.is_a_human_being(owner_cik, raw_name))
+    name, name_basis = (raw_name, None) if is_company else _owner_name_and_basis(raw_name, root)
+    if is_officer and _SEE_REMARKS.match(officer_title):
+        officer_title = _title_in_remarks(remarks) or officer_title      # the title as the filer actually wrote it
 
     # What the filer holds after the reported transactions, per security —
     # the stake is computed per class once the issuer's counts are known.
@@ -234,7 +238,7 @@ def _parse_form34_xml(xml_text: str) -> dict | None:
             "shares_owned": pick["shares_owned"] if pick else None,
             "share_class": pick["share_class"] if pick else None,
             "holdings": holdings, "blocks": blocks, "issuer_cik": issuer_cik,
-            "person_cik": owner_cik, "name_basis": name_basis, "document_type": document_type,
+            "person_cik": owner_cik, "is_company": is_company, "name_basis": name_basis, "document_type": document_type,
             "period_of_report": period, "former": former,
             # "Check this box if no longer subject to Section 16" (Forms 4 and 5),
             # and the day of the last trade: the report's own day is the first one's

@@ -297,8 +297,12 @@ def _write_group_history(target_id: str, data: dict, source_id: str) -> None:
 def _is_company(exec_rec: dict) -> bool:
     """A 10% owner that files Form 4 is an ENTITY, not an officer — Berkshire
     Hathaway Inc files Form 4s about the companies it holds. A CIK an Entity
-    already holds is a company too, whatever the name looks like."""
-    return (mapper.has_entity_suffix(exec_rec.get("name", "").strip())
+    already holds is a company too, whatever the name looks like. The reader's
+    word first (``is_company``): it has asked EDGAR's record about a surname
+    that reads as a legal form, which the name alone cannot tell (findings item
+    381)."""
+    told = exec_rec.get("is_company")
+    return ((mapper.has_entity_suffix(exec_rec.get("name", "").strip()) if told is None else told)
             or ownership_filings._vertex_holding_cik(exec_rec.get("person_cik")) == "Entity")
 
 

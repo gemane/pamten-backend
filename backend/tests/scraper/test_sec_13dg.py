@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from tests.scraper.filer_records import company, person
 from tests.scraper.sec_statement_fakes import _fixture, _serve
 
 
@@ -1107,6 +1108,26 @@ class TestAPersonIsNamedAsTheNameIsSpoken:
         assert holding["investor_name"] == "Carl C. Icahn"
         assert holding["investor_name_basis"] == "document"              # for the person's writer (item 238)
 
+    @pytest.mark.parametrize("name, cover, stated, record, shown", [
+        # findings item 381: Dave Inc.'s founder types "OO" on a Schedule 13D, and stood as a company, surname first
+        ("Chitrakar Paras", "Paras Chitrakar", False, person("Chitrakar Paras"), ("Paras Chitrakar", "document", True)),
+        ("Chitrakar Paras", "Paras Chitrakar", False, company("Chitrakar Paras"), ("Chitrakar Paras", None, False)),
+        # somebody called Bank, who says they are a human being
+        ("BANK JANE M", "Jane M. Bank", True, person("BANK JANE M"), ("Jane M. Bank", "document", True)),
+        ("BANK JANE M", "Jane M. Bank", True, company("BANK JANE M"), ("Bank Jane M", None, True)),
+        # nobody asks about a name that is no person's
+        ("EXAMPLE CAPITAL LLC", "Example Capital LLC", False, None, ("Example Capital LLC", None, False)),
+        ("EXAMPLE CAPITAL LLC", "Example Capital LLC", None, None, ("Example Capital LLC", None, None)),
+        ("DOE JANE M", "Jane M. Doe", True, None, ("Jane M. Doe", "document", True)),
+    ])
+    def test_who_a_record_shows_to_be_a_person_is_named_as_one(self, monkeypatch, name, cover, stated, record, shown):
+        from app.scraper import sec_13dg, sec_client
+        monkeypatch.setattr(sec_client, "_submissions", lambda cik: record or pytest.fail("the record was asked for"))
+        st = sec_13dg._Statement(is_individual=stated, names=[cover])
+        holding = sec_13dg._holding({"investor_name": name, "investor_cik": "0001903923", "xml": None,
+                                     "form_type": "SC 13D", "file_date": "2022-01-26"}, st, None, None, None)
+        assert (holding["investor_name"], holding["investor_name_basis"], holding["is_individual"]) == shown
+
 
 class TestATaggedRecordIsNotTurned:
     """findings item 189: 'SANDS RICHARD ET AL' is the number Richard Sands
@@ -1282,6 +1303,30 @@ class TestACoFilerIsNamedAsTheNameIsSpoken:
         monkeypatch.setattr(sec_names, "lists_exactly", lambda n: listed)
         monkeypatch.setattr(sec_filer, "fetch_filer_name", lambda c: record)
         assert sec_13dg._member_name_and_basis({"name": name, "cik": cik, "type_code": code}) == graded
+
+    @pytest.mark.parametrize("name, record, shown", [
+        # findings item 381: an entity's code on a human being's block
+        ("JOHN FICHTHORN", person("FICHTHORN JOHN"), ("John Fichthorn", "typed", "IN")),
+        ("JOHN FICHTHORN", company("FICHTHORN JOHN"), ("JOHN FICHTHORN", None, "IA")),
+        ("LINK CO", company("LINK CO"), ("LINK CO", None, "IA")),
+    ])
+    def test_a_block_with_an_entitys_code_is_a_persons_by_its_record(self, monkeypatch, name, record, shown):
+        from app.scraper import sec_13dg, sec_client, sec_names
+        monkeypatch.setattr(sec_names, "lists_exactly", lambda n: False)
+        monkeypatch.setattr(sec_client, "_submissions", lambda cik: record)
+        block = {"name": name, "cik": "0001411509", "type_code": "IA", "aggregate": 5, "percent": 1.0}
+        member = sec_13dg._group_member(block)
+        assert (member["name"], member["name_basis"], member["type_code"]) == shown
+        # beside a joint 13G's filer: the name as shown, the code as stated
+        schedule = {"schedule": "13G", "persons": [{"name": "Example LP", "aggregate": 9}, block]}
+        [row] = sec_13dg.co_filers_of_schedule(schedule, schedule["persons"][0])
+        assert (row["name"], row["type"]) == (shown[0], "IA")
+
+    @pytest.mark.parametrize("cik", [None, "", "N/A", "00001411509123"])
+    def test_a_block_without_a_number_asks_for_no_record(self, monkeypatch, cik):
+        from app.scraper import sec_13dg, sec_client
+        monkeypatch.setattr(sec_client, "_submissions", lambda c: pytest.fail(f"the record of {c!r} was asked for"))
+        assert sec_13dg._type_code({"name": "JOHN FICHTHORN", "cik": cik, "type_code": "IA"}) == "IA"
 
     def test_a_turned_block_without_a_cik_is_the_records_too(self, monkeypatch):
         from app.scraper import sec_13dg, sec_names

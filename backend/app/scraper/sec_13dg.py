@@ -18,7 +18,7 @@ import httpx
 from app import co_filers, former_names, share_deals
 from app.share_class import _class_key, class_letter, names_a_class
 from app.scraper.edge_schema import PASSED_TO_ESTATE, READ_FIELD, READ_FORM
-from app.scraper.mapper import derive_ownership_type, has_entity_suffix
+from app.scraper.mapper import derive_ownership_type, has_entity_suffix, is_person_name, normalize_cik
 from app.scraper.names import without_titles
 from app.scraper import security_kind, sec_13d_group, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_last_report, sec_lookup, sec_names, sec_shares
 
@@ -485,6 +485,33 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
     return st
 
 
+def _individual(name: str, stated: bool | None, cik: str | None) -> bool | None:
+    """Item 8's answer to "is this a human being", unless it gives an entity's
+    code for a name of a person's shape whose record at EDGAR is a person's
+    (`sec_filer.is_a_human_being`). Paras Chitrakar's one Schedule 13D, about Dave
+    Inc., gives "OO", and the filer stood as a company named "Chitrakar Paras"
+    (findings item 381). The writer asks the same (`ownership_filings._is_individual`);
+    it is asked here because a person's name is turned and a company's is not."""
+    if stated is False and is_person_name(name) and sec_filer.is_a_human_being(cik, name):
+        return True
+    return stated
+
+
+def _type_code(block: dict) -> str | None:
+    """Item 8's code of a co-filer's block — "IN" where it gives an entity's for
+    somebody whom EDGAR's record shows to be a person (`_individual`)."""
+    stated = sec_13dg_text._individual_by_code(block.get("type_code"))
+    if stated is False and _individual(block["name"], stated, normalize_cik(block.get("cik"))):
+        return "IN"
+    return block.get("type_code")
+
+
+def _a_companys_name(name: str, individual: bool | None, cik: str | None) -> bool:
+    """A name with a legal form in it, whatever Item 8 says — but for somebody
+    called Bank or Trust, whom EDGAR's record shows to be a person."""
+    return has_entity_suffix(name) and not (individual and sec_filer.is_a_human_being(cik, name))
+
+
 def _shown_name(inv: dict, st: "_Statement") -> str:
     return _shown_name_and_basis(inv, st)[0]
 
@@ -514,7 +541,8 @@ def _shown_name_and_basis(inv: dict, st: "_Statement") -> tuple[str, str | None]
     name = sec_lookup.holder_display_name(raw)
     # ... and a record with one of EDGAR's tags is nobody's bare name: never
     # turned, whatever Item 8 says (findings item 189)
-    if st.is_individual is False or has_entity_suffix(name) or sec_lookup.is_tagged_record(raw):
+    if (st.is_individual is False or _a_companys_name(name, st.is_individual, inv.get("investor_cik"))
+            or sec_lookup.is_tagged_record(raw)):
         return name, None
     words = sec_13dg_text._person_words(raw)
     # Not the filer's name over again: a structured schedule's own block is
@@ -566,9 +594,9 @@ def _member_name_and_basis(block: dict) -> tuple[str, str | None]:
     filer (findings item 399): turned by us, or typed as it is spoken. None for
     a company, and where nothing says which of the two it is: EDGAR lists the
     name in this very order, or there is no list."""
-    name = block["name"]
-    if (sec_13dg_text._individual_by_code(block.get("type_code")) is not True
-            or has_entity_suffix(name) or sec_lookup.is_tagged_record(name)):
+    name, cik = block["name"], normalize_cik(block.get("cik"))
+    individual = sec_13dg_text._individual_by_code(_type_code(block))
+    if individual is not True or _a_companys_name(name, individual, cik) or sec_lookup.is_tagged_record(name):
         return name, None
     listed = sec_names.lists_exactly(name)
     turned = sec_lookup.surname_first_to_natural(name), sec_13dg_text.NAME_RECORD
@@ -593,12 +621,12 @@ def _member_name_and_basis(block: dict) -> tuple[str, str | None]:
 
 def _group_member(block: dict) -> dict:
     """A co-filer's block of a structured schedule, as the group's writer takes it."""
-    name, basis = _member_name_and_basis(block)
-    return {"name": sec_13dg_text.shown_member_name(name, block.get("type_code")), "name_basis": basis,
+    (name, basis), code = _member_name_and_basis(block), _type_code(block)
+    return {"name": sec_13dg_text.shown_member_name(name, code), "name_basis": basis,
             "cik": block["cik"], "source": "xml",
             # Item 8's code: IN means a human being. Stated by the filer, so the
             # writer need not guess from the shape of the name.
-            "type_code": block.get("type_code"),
+            "type_code": code,
             # the name a company had before, where the block says it
             **({"former_names": [block["former_name"]]} if block.get("former_name") else {})}
 
@@ -630,7 +658,7 @@ def co_filers_of_schedule(xml: dict, person: dict | None) -> list[dict]:
         if not key or key in seen:
             continue
         seen.add(key)
-        rows.append(co_filers.row(sec_13dg_text.shown_member_name(_member_name(o), o.get("type_code")),
+        rows.append(co_filers.row(sec_13dg_text.shown_member_name(_member_name(o), _type_code(o)),
                                   o.get("type_code"), o.get("aggregate"), o.get("percent"),
                                   person.get("aggregate")))
     return rows
@@ -755,6 +783,7 @@ def _person_before(inv: dict) -> str | None:
 
 def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | None, until: str | None) -> dict:
     """One holder of the issuer, as `fetch_ownership_filings` returns it."""
+    st.is_individual = _individual(inv["investor_name"], st.is_individual, inv["investor_cik"])
     name, name_basis = _shown_name_and_basis(inv, st)
     return {
         "investor_name":    name,

@@ -1,8 +1,9 @@
 # SEC EDGAR: Finding the company: CIK and former names
 
-Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — the filer number a name resolves to, and the names a filer had before.
+Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — the filer number a name resolves to, whether the filer is a person or a company, and the names a filer had before.
 
 - [Finding a Company's CIK](#finding-a-companys-cik)
+- [A person or a company: what the filer's record says](#a-person-or-a-company-what-the-filers-record-says)
 - [Former names → aliases](#former-names--aliases)
 
 ---
@@ -319,6 +320,53 @@ manager's node carried the funds' CIK until the 2026-10-29 rebuild. Now the
 search answers "not found", and the manager's CIK comes from its own 13F
 filings. A query that names the vehicle ("Vanguard Funds") still finds it;
 "iShares" no longer finds iShares Trust.
+
+---
+
+## A person or a company: what the filer's record says
+
+A CIK is one filer, a human being or a company, and the name alone does not always tell which
+(findings items 368 and 381):
+
+- "Bank", "Corp", "Sa", "Sas", "Se" and "Trust" are legal forms, and surnames: some twenty people
+  of EDGAR's list of 1,064,697 names bear one. Paul de Sa, a director of Cogent, stood on dev as a
+  company, "Sa" being Société Anonyme.
+- "Doe Jane" and "Eversource Energy" are both two capitalised words.
+
+EDGAR's record of the filer, its `submissions` document, does tell. What it gives, for 400 people of
+dev and for the 3,216 companies there that have one (December 2026):
+
+| In the record | People | Companies |
+|---|---|---|
+| a tax number ("000000000" counts), a telephone number, the end of a fiscal year, a state of incorporation or a business address | 11 | 3,206 |
+| a mailing address and none of these | 385 | 10 |
+| no address at all, and none of these | 4 | 0 |
+
+The ten are the eight people who stood among the companies, and two trusts that file under the number
+of their trustee. So `sec_filer.is_a_human_being(cik, name)` says yes where
+
+- the record gives a mailing address and none of the rest,
+- the record's name has no legal form, or one that is a surname in a surname's place: the first word
+  (`mapper.form_is_a_surname`),
+- the name asked about is the record's, the same words in any order. That leaves out the two trusts;
+  an estate is left out by its name.
+
+A yes is a proof, a no is none: a record can be lost, and fifteen of the 400 people give more than an
+address, or not even that. Then the name and the type code a filer states decide, as before. Of the
+140 names of EDGAR's list that begin with one of the six words and have no other legal form, the rule
+finds fourteen people and no company; six more people are registered with more than an address. BANK OF
+ALMA /TA, a transfer agent of 2002, gives nothing at all, hence the address.
+
+The record is asked for only where the name does not settle it:
+
+- a reporting owner of a Form 3/4 whose surname reads as a legal form
+  ([Insiders](insiders.md#a-persons-only--a-company-is-kept-as-filed));
+- a filer or co-filer of a 13D/G who states an entity's code under a name of a person's shape, or "IN"
+  under a name with a legal form ([13D/G](13dg.md)).
+
+"Paul de Sa" as a proxy or a signature page writes it has no number to ask about.
+`mapper.has_entity_suffix` therefore does not take "Sa" after "de" for a legal form: the three such
+names of the list are people.
 
 ---
 

@@ -540,6 +540,11 @@ A name with a legal-entity suffix is kept as filed.
 - The runner never gives a company a Person node or a seat.
 - A reporting owner whose CIK an Entity already holds is that company, whatever the name
   looks like; its holding is written from that Entity, found by the CIK.
+- Where the one legal form is the first word, it can be a surname: "BANK JANE M". Then EDGAR's
+  record of the owner decides
+  ([A person or a company](cik.md#a-person-or-a-company-what-the-filers-record-says), findings item
+  381), and the reader hands its answer to the runner (`is_company`), since the name shown, "Jane M.
+  Bank", would be asked about again.
 
 Why: Embraer files Form 4s as a director of Eve Holding. Turned around, "EMBRAER S.A."
 became "S.a Embraer", lost the suffix that tells the runner it is a company, and was
