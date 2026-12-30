@@ -355,7 +355,7 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   says. One company more, and no other item on another node.
 - **A revenue in its own currency** (findings item 477, since the rebuild after 2026-12-29): all 69 companies with a
   revenue have `revenue_currency` and `revenue_as_of`, 24 of them another currency than USD (EUR 6, RUB 4, JPY, CHF, KRW
-  and CNY 2 each …). Nine amounts are another statement's: Baidu, Carlsberg, Inditex, Hyundai Motor (was 0), Alibaba
+  and CNY 2 each …). Nine amounts are another statement's: Baidu, Carlsberg, Inditex, Hyundai Motor (was 117.61), Alibaba
   (137.3 bn USD), Unilever, Leverhulme Trust, Ameriprise, YouTube. Google LLC has 53,600 employees (2014), no longer
   Alphabet's 187,000. Wikidata changes daily, so a newer year is no finding.
   `grep "figures query failed" <kit>/rebuild.log` should find nothing: such a company has neither figure.
@@ -366,6 +366,12 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   any more. Four people name both birthplaces (Neal Mohan "Lafayette / Lucknow", Alistair Darling, Paul M. Nakasone, Ma
   Huateng), and five have another portrait (William Lever, Asaf Rappaport, Steve Wozniak, Robert Bosch, Steve Jurvetson).
   From then on these fields change only when Wikidata does.
+- **"No unissued share" needs a total that proves it** (findings item 260, since the rebuild after 2026-12-29): the
+  stored answers about what a 13D/G's count is made of are checked by one more rule. Expected: four holdings as filed
+  again, Integrated Core Strategies → Immunic 4.3 (was 4.3815) and → Better Home 4.4 (4.3528), Millennium Management →
+  Whirlpool 5.3 (5.3244), D. E. Shaw & Co, L.P. → Sweetgreen 5.1 (5.0983). And a count with a part of a share is found
+  in its sentence (no number): Jane Street Group → Strive 5.6289 with 5,180,671 shares held (7.5 as filed before), Vivo
+  Opportunity Fund Holdings → Pasithea stays 9.99 with 338,614 held.
 - **What a group filed** (findings item 391, since the rebuild after 2026-12-29): a filing group's holding whose
   percentage was divided again carries `filed_stake_percent`, `shares_outstanding` and `denominator_date`, as a holder's
   does. The percentages are the same as before. In the records: `^OWNS ~ GROUP` with those three fields new.

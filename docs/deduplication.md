@@ -2055,7 +2055,7 @@ has to hold:
 | the stated LEI is not its parent's, and no security the item states (P946) is the stated LEI's | GLEIF | a group's item may state the LEI of its head abroad (Mercado Libre's, iQIYI's) and bear the name of a subsidiary at home; no such item is known |
 
 - The graph is asked first. Only a namesake in another country than the stated LEI's company
-  leads to a question outside: at 8 of dev's 210 items with an LEI.
+  leads to a question outside: at 8 of dev's 200 items that state an LEI.
 - The country and the securities are evidence and are not stored: Wikidata writes no address.
 - An item that already sits on the stated LEI's company stays there until the next rebuild.
 

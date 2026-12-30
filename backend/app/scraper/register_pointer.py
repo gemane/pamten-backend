@@ -512,8 +512,8 @@ def described_company(qid: str, leis: list[str], ciks: list[str], names: list[st
       known; it would lose its logo to the subsidiary.
 
     The graph is asked first, and only a namesake in another country than the
-    stated LEI's company leads to a question outside: at 8 of dev's 210 items
-    with an LEI. A failure to ask raises, as it does for the LEI itself."""
+    stated LEI's company leads to a question outside: at 8 of dev's 200 items
+    that state an LEI. A failure to ask raises, as it does for the LEI itself."""
     if not leis or not _gleif_enabled():
         return None
     from app.scraper.graph_writer import _has_legal_form
