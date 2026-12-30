@@ -78,7 +78,7 @@ ANSWER_FIELDS: tuple = (
     "stake_is_upper_bound",
     # that answer's count contradicts its percent (item 289): a verdict on its numbers
     "count_contradicts_percent",
-    "until", "until_reason",
+    "until", "until_reason", "until_source_url",
     "source_id", "credibility_score", "source_url", "source_date",
     "filing_type",
     # how reliably that source's values were read (edge_schema.READ_GRADES), and by which

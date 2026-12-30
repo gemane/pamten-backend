@@ -977,6 +977,9 @@ the seat as held.
   | `passed_to_estate` | the holder died and their estate, filing under the number that was theirs, reports the shares since — the date is the one its first statement gives, then with `until_source_url` citing it (`sec_writer.close_passed_to_estate`, findings item 341) |
   | `dissolution` / `merged` / `split` | no source said so and either company's `dissolved_on` ended it (`app.dissolution`; the company's `end_kind` picks the word), then with `until_source_url` citing the record that stated the dissolution when the rule knows it |
 
+- **`until_source_url`** — the record a rule took the end from, where it has one: the
+  Form 25, the table, the estate's statement. It goes with the end, in a merge of two
+  entries too.
 - **`source_id`**, **`source_url`**, **`source_date`**.
 
 #### Counted in another holder's row

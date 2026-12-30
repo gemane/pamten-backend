@@ -153,6 +153,16 @@ class TestFold:
         assert "direct_or_indirect" not in out          # the marker stays with the survivor
         assert "since" not in out                       # the start is unchanged
 
+    def test_the_record_of_an_end_goes_where_the_end_goes(self):
+        # two spells closed on one day: the answer's end comes with its reason and its document,
+        # and an answer without one leaves none behind
+        old = dict(PSC, until="2026-04-10", until_reason="ceased", source_date="2016-04-06")
+        table = dict(SEC_EX21, stake_percent=7.6, until="2026-04-10", until_reason="not_in_issuer_table",
+                     until_source_url="https://www.sec.gov/def14a.htm")
+        out = fold([old, table], old)
+        assert (out["until_reason"], out["until_source_url"]) == ("not_in_issuer_table", "https://www.sec.gov/def14a.htm")
+        assert fold([dict(table, credibility_score=90), old], dict(table, credibility_score=90))["until_source_url"] is None
+
     def test_a_newer_survivor_keeps_its_own_answer(self):
         old = dict(PSC, source_date="2016-04-06", last_scraped_at="2025-01-01T00:00:00")
         new = dict(PSC, source_date="2026-10-16", last_scraped_at="2026-10-18T00:00:00")

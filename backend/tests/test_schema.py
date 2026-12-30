@@ -593,6 +593,20 @@ class TestTheLedger:
         for prop in list(row) + ["first_seen_at"]:
             assert ("IndustryCode", prop) in ledger, prop
 
+    def test_a_merge_carries_every_declared_edge_property(self):
+        """The other direction: a merge recreates an edge from the writers'
+        list, so a declared property that is missing there is lost with it.
+        `OWNS.until_source_url` was: the end-setting rules write it with a bare
+        UPDATE, the ledger had it since 2026-10-28, and a founder's holding ended
+        by the issuer's table lost the table when his two entries became one."""
+        from app.scraper import edge_schema
+        for edge, props in (("OWNS", edge_schema.OWNS_PROPS), ("HAS_ROLE", edge_schema.ROLE_PROPS),
+                            ("RELATED_TO", edge_schema.RELATED_TO_PROPS), ("MEMBER_OF", edge_schema.MEMBER_OF_PROPS),
+                            ("SUCCEEDED_BY", edge_schema.SUCCEEDED_BY_PROPS),
+                            ("DUAL_LISTED_WITH", edge_schema.DUAL_LISTED_PROPS)):
+            declared = {p for t, p in schema.all_properties() if t == edge}
+            assert declared and not declared - set(props), edge
+
     def test_a_membership_is_dated_like_every_edge_with_a_period(self):
         # findings item 339: since / until / source_date of MEMBER_OF, each under the date rule
         assert {"since", "since_basis", "until", "source_date"} <= set(schema._STRING_PROPERTIES["MEMBER_OF"])
