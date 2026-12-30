@@ -181,6 +181,7 @@ class _EmailOnlyRequest(BaseModel):
 
 class VerifyEmailRequest(BaseModel):
     token: str
+    password: str
 
 
 class ResetPasswordRequest(BaseModel):
@@ -487,18 +488,30 @@ def me(user: dict = Depends(get_current_user)):
 
 
 @router.post("/verify-email")
-def verify_email(data: VerifyEmailRequest):
+def verify_email(data: VerifyEmailRequest, request: Request):
+    """Confirm an address, with the link from the mail and the password of the account.
+
+    The link shows who reads the mailbox, the password who registered: it takes both. The
+    password is counted as at the sign-in. Whoever does not know it sets a new one with
+    /forgot-password, which confirms the address as well.
+    """
     try:
         claims = verify_purpose_token(data.token, VERIFY_EMAIL_PURPOSE)
     except TokenError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     with db.get_session() as session:
         rec = session.run(
-            "MATCH (u:User {id: $id}) SET u.email_verified = true "
-            "RETURN u.email AS email", id=claims["sub"],
+            "MATCH (u:User {id: $id}) RETURN u.email AS email, u.password_hash AS hash",
+            id=claims["sub"],
         ).single()
         if not rec:
             raise HTTPException(status_code=400, detail="Invalid link")
+        counted = _count_sign_in(request, rec["email"])
+        if not verify_password(data.password, rec["hash"]):
+            raise HTTPException(status_code=401, detail="Password is incorrect")
+        session.run("MATCH (u:User {id: $id}) SET u.email_verified = true", id=claims["sub"])
+    for row_key in counted:
+        rate_limit.clear(row_key)
     return {"message": "Email verified. You can now log in.", "email": rec["email"]}
 
 
@@ -688,6 +701,10 @@ def delete_own_account(data: DeleteAccountRequest, response: Response,
 
 # ── Two-factor auth (TOTP) ────────────────────────────────────────────────────
 
+class MfaSetupRequest(BaseModel):
+    password: str
+
+
 class MfaCodeRequest(BaseModel):
     code: str
 
@@ -712,18 +729,24 @@ def mfa_status(user: dict = Depends(get_current_user)):
 
 
 @router.post("/mfa/setup")
-def mfa_setup(user: dict = Depends(get_current_user)):
+def mfa_setup(data: MfaSetupRequest, user: dict = Depends(get_current_user)):
     """Start enrolment: stash a pending secret, return the otpauth URI + secret so
     the client can show a QR / manual key. Not active until /mfa/enable confirms a
-    code."""
-    secret = generate_totp_secret()
+    code.
+
+    Asks for the password: whoever holds the second factor decides who gets into the
+    account, so an open session is not enough to choose one."""
     with db.get_session() as session:
         rec = session.run(
-            "MATCH (u:User {id: $id}) SET u.mfa_pending_secret = $s RETURN u.email AS email",
-            id=user["sub"], s=secret,
+            "MATCH (u:User {id: $id}) RETURN u.email AS email, u.password_hash AS hash",
+            id=user["sub"],
         ).single()
         if not rec:
             raise HTTPException(status_code=404, detail="User not found")
+        _require_password(user["sub"], data.password, rec["hash"], "Password is incorrect")
+        secret = generate_totp_secret()
+        session.run("MATCH (u:User {id: $id}) SET u.mfa_pending_secret = $s",
+                    id=user["sub"], s=secret)
     return {"secret": secret, "otpauth_uri": totp_provisioning_uri(secret, rec["email"])}
 
 
@@ -740,8 +763,10 @@ def mfa_enable(data: MfaCodeRequest, user: dict = Depends(get_current_user)):
         pending = u.get("mfa_pending_secret")
         if not pending:
             raise HTTPException(status_code=400, detail="Start setup first")
+        counted = _count_code(user["sub"])
         if not verify_totp(pending, data.code):
             raise HTTPException(status_code=400, detail="That code isn't valid. Try again.")
+        rate_limit.clear(counted)
         codes = generate_recovery_codes()
         session.run(
             "MATCH (u:User {id: $id}) SET u.mfa_enabled = true, u.totp_secret = $s, "

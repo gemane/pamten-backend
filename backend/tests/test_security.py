@@ -84,6 +84,7 @@ def test_purpose_token_tampered_signature_rejected():
 @pytest.mark.parametrize("method, path, body", [
     ("GET", "me", None), ("GET", "mfa/status", None), ("DELETE", "me", {"password": "x"}),
     ("POST", "change-password", {"current_password": "x", "new_password": "y"}),
+    ("POST", "mfa/setup", {"password": "x"}), ("POST", "mfa/enable", {"code": "123456"}),
 ])
 def test_only_an_access_token_signs_in(client, fake_db, purpose, method, path, body):
     """One key signs all our tokens, and its signature was all that was asked for."""
