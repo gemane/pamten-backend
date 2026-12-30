@@ -36,6 +36,8 @@ def test_a_node_read_whole_never_carries_the_keys():
     row = {"@rid": "#1:0", "@cat": "v", "id": "chpsc:x", "full_name": "David Smith", "match_keys": ["v:2026-01-05"]}
     assert "match_keys" in PRIVATE_PROPERTIES
     assert dict(_NodeWrapper(row)) == {"id": "chpsc:x", "full_name": "David Smith"} == public_props(row)
+    group = {"@rid": "#2:0", "id": "g1", "name": "Voting group · 2 parties", "member_keys": ["|jane example", "|richard roe"]}
+    assert dict(_NodeWrapper(group)) == {"id": "g1", "name": "Voting group · 2 parties"} == public_props(group)
 
 
 # ── the correspondence postcode, hashed (step 6) ─────────────────────────────

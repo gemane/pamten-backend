@@ -187,18 +187,6 @@ def create_person(person: PersonCreate, _: dict = Depends(require_contributor)):
         return dict(record["p"])
 
 
-@router.get("/")
-def list_persons(skip: int = Query(0, ge=0, le=100_000), limit: int = Query(20, ge=1, le=100)):
-    query = """
-        MATCH (p:Person)
-        RETURN p
-        SKIP $skip LIMIT $limit
-    """
-    with db.get_session() as session:
-        result = session.run(query, skip=skip, limit=limit)
-        # a suppressed person is hidden in every public read (findings item 130)
-        return suppressions.guard(session).visible([dict(record["p"]) for record in result])
-
 # ── Catch-all by-id routes, LAST on purpose ──────────────────────────────────
 # The {id:path} converter is greedy — it exists because PSC-derived ids carry
 # slashes (chpsc:/company/…), which a plain {id} segment can never match (the
@@ -222,9 +210,10 @@ def get_person(person_id: str):
                 record = session.run(query, id=merged_into).single()
         # a suppressed person answers as one who is not there — the same 404 the
         # profile gives (findings item 130: this route showed the whole record)
-        if not record or suppressions.guard(session).node(dict(record["p"]).get("id")):
+        shown = suppressions.guard(session)
+        if not record or shown.node(dict(record["p"]).get("id")):
             raise HTTPException(status_code=404, detail="Person not found")
-        return dict(record["p"])
+        return shown.clean(dict(record["p"]))
 @router.put("/{person_id:path}", response_model=PersonResponse)
 def update_person(person_id: str, person: PersonCreate, merge_confirmed: bool = False,
                   _: dict = Depends(require_contributor)):
@@ -288,15 +277,10 @@ def update_person(person_id: str, person: PersonCreate, merge_confirmed: bool = 
         return dict(record["p"])
 @router.delete("/{person_id:path}")
 def delete_person(person_id: str, _: dict = Depends(require_contributor)):
-    query = """
-        MATCH (p:Person {id: $id})
-        DETACH DELETE p
-    """
-    with db.get_session() as session:
-        session.run(query, id=person_id)
     # every row that names this person goes with them — claims, stake history,
     # the merge log's names, flags, the forwarding rows, the portrait, the
-    # undo's stored copies (findings items 123 and 129). A suppression stays:
-    # it is what keeps the record hidden when the next import writes it again
+    # undo's stored copies (findings items 123 and 129) — and so does their name
+    # where another record states it. A suppression stays: it is what keeps the
+    # record hidden when the next import writes it again
     from app import node_forget
-    return {"message": "Person deleted", "removed": node_forget.forget_node("Person", person_id)}
+    return {"message": "Person deleted", "removed": node_forget.delete_node("Person", person_id)}

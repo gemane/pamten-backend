@@ -9,6 +9,7 @@ unbounded — a few hundred tiny vertices at most.
 """
 import logging
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -129,8 +130,9 @@ def _prune() -> None:
             s.run("MATCH (r:ScrapeRun {id:$id}) DETACH DELETE r", id=rid)
 
 
-def list_runs(limit: int = 50) -> list[dict]:
-    """Recent scrape runs, newest first; a long-stuck `running` row is flagged stale."""
+def list_runs(limit: int = 50, leave_out: Callable[[dict], bool] | None = None) -> list[dict]:
+    """Recent scrape runs, newest first; a long-stuck `running` row is flagged stale.
+    ``leave_out``: which runs the caller does not list, asked before the ``limit``."""
     now = datetime.now(timezone.utc)
     with db.get_session() as s:
         runs = [
@@ -153,5 +155,7 @@ def list_runs(limit: int = 50) -> list[dict]:
                     run["stale"] = True
             except ValueError:
                 pass
+    if leave_out:
+        runs = [run for run in runs if not leave_out(run)]
     runs.sort(key=lambda x: x["started_at"] or "", reverse=True)
     return runs[:limit]

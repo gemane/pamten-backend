@@ -7,7 +7,7 @@ beside its parties, one class inside the whole. Each is counted once, and where
 the numbers have no common base there is no total."""
 import re
 
-from app import stake_views
+from app import stake_views, voting_groups
 from app.db.anchors import edges_sql, label_or_entity
 from app.db.arcadedb import run_sql
 from app.db.edge_filters import _active_clause, _as_of_params, ended, not_ended
@@ -74,7 +74,7 @@ def _class_key(title: str | None) -> str | None:
     return " | ".join(cleaned) or None
 
 
-def _voting_groups_of(session, node_id: str, hidden: set, label: str, as_of: str | None = None) -> list[dict]:
+def _voting_groups_of(session, node_id: str, shown, label: str, as_of: str | None = None) -> list[dict]:
     """The filing groups a node is a party to.
 
     Needed on every profile, not just an entity's: a bloc's members are as often
@@ -88,7 +88,8 @@ def _voting_groups_of(session, node_id: str, hidden: set, label: str, as_of: str
 
     The memberships in force (findings item 339): a party a newer statement no
     longer names has left its group, and on ``as_of`` the groups it was a party
-    to then are listed (`_active_clause`).
+    to then are listed (`_active_clause`). ``shown``: what a moderator hid
+    (`suppressions.Guard`).
     """
     out = []
     for g in session.run(
@@ -96,8 +97,8 @@ def _voting_groups_of(session, node_id: str, hidden: set, label: str, as_of: str
                WHERE {_active_clause("r", as_of)}
                RETURN g""", **_as_of_params(node_id, as_of)):
         node = dict(g["g"])
-        if node.get("id") not in hidden:
-            out.append({"group": node, "holds": _group_holdings(session, node["id"], hidden)})
+        if not shown.node(node.get("id")):
+            out.append({"group": node, "holds": _group_holdings(session, node["id"], shown)})
     return out
 
 
@@ -148,7 +149,16 @@ def parties_of(session, group_ids: list[str], as_of: str | None = None) -> dict[
             RETURN m.id AS id""", **_as_of_params(gid, as_of))} for gid in group_ids}
 
 
-def _group_holdings(session, group_id: str, hidden: set) -> list[dict]:
+def with_rosters(owners: list[dict]) -> list[dict]:
+    """The owners as the voting reading counts them: each filing group with the
+    parties on its cover (`member_keys`), which the group's node as it is shown
+    does not carry."""
+    rosters = voting_groups.rosters(stake_views.filing_groups(owners))
+    return [{**o, "owner": {**o["owner"], "member_keys": rosters[o["owner"]["id"]]}}
+            if o["owner"].get("id") in rosters else o for o in owners]
+
+
+def _group_holdings(session, group_id: str, shown) -> list[dict]:
     """What a filing group holds — the company its bloc controls, with the
     edge (its part of a share class, no stake) and the edge's two readings, so
     the member's page says "votes" only of votes (findings item 378). Returned
@@ -163,7 +173,7 @@ def _group_holdings(session, group_id: str, hidden: set) -> list[dict]:
                WHERE {not_ended("r")} AND COALESCE(r.shortcut, false) <> true
                RETURN t, r""", id=group_id):
         held = dict(rec["t"])
-        if held.get("id") not in hidden:
+        if not shown.edge("owns", group_id, held.get("id")):
             rel = dict(rec["r"])
             out.append({"entity": held, "relationship": stake_views.attach(rel, stake_views.is_multi_class(held, [rel]))})
     return out

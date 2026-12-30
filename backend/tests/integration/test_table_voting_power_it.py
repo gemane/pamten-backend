@@ -524,3 +524,19 @@ def test_the_panel_shows_the_class_percentage_and_adds_the_votes_once(it_db):
     assert (after["disclosed_pct"], after["exceeds_100"], after["unknown_owners"]) == (72.3, False, 0)
     b = next(o["relationship"] for o in prof["owners"] if o["owner"]["id"] == "g-b")
     assert (b["bloc_percent"], b["views"]["voting"]["pct"], b["views"]["ownership"]["pct"]) == (97.2, 72.3, None)
+
+
+def test_a_party_with_a_second_record_is_known_by_the_groups_roster(it_db):
+    """The votes are the group's already (findings item 399). The roster says so, and since no answer
+    carries it (`app.database.PRIVATE_PROPERTIES`) the sum reads it for itself."""
+    from app.routers.search import get_full_profile
+    _family(it_db)
+    it_db.run_command("MATCH (g:VotingGroup) SET g.member_keys = ['0001185148|norman d schwartz', '|steven schwartz']")
+    _write({"as_of": "2026-03-02", "rows": FAMILY}, {})
+    it_db.run_command("CREATE (:Person {id: 'p:twice', full_name: 'STEVEN SCHWARTZ'})")
+    it_db.run_command(f"MATCH (p:Person {{id: 'p:twice'}}), (e:Entity {{id: '{SDH}'}}) CREATE (p)-[:OWNS {{stake_percent: 20.0, "
+                      f"voting_power_pct: 20.0, share_class: 'Class B Common Stock', source_id: '{SID}'}}]->(e)")
+    prof = get_full_profile(SDH)
+    assert {"g-b", "p:twice"} <= {o["owner"]["id"] for o in prof["owners"]}
+    assert prof["ownership"]["views"]["voting"]["disclosed_pct"] == 72.3
+    assert all("member_keys" not in o["owner"] for o in prof["owners"])

@@ -28,6 +28,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 # ...but don't let httpx log every ArcadeDB request (a bulk import makes thousands).
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
+# ...and not uvicorn's line for each request: it holds the caller's address and the
+# whole URL, so who looked at which person. `_measure_request` writes the app's own,
+# without either. Uvicorn sets its loggers up before it imports the app, so this stays.
+logging.getLogger("uvicorn.access").disabled = True
+_request_log = logging.getLogger("app.requests")
 
 
 # ── Request counters ──────────────────────────────────────────────────────────
@@ -43,6 +48,8 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 _ENDPOINT_FLUSH_SECONDS = 60
 _endpoint_counts: dict[str, int] = defaultdict(int)
 _endpoint_lock = Lock()
+#: the method is the caller's own word, like the path: any other one is counted as `OTHER`
+_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 
 
 def _count_request(method: str, route: str, status: int, ms: float) -> None:
@@ -133,26 +140,34 @@ app.add_middleware(
 
 @app.middleware("http")
 async def _measure_request(request: Request, call_next):
-    """Count the request, once it is known which ROUTE served it.
+    """Write the request's line in the log and count it, once it is known which
+    ROUTE served it.
 
     The route template is only in the scope after the app has routed, which is
     why this reads it afterwards rather than parsing the path itself. Anything
     unrouted (a 404, a probe) is counted as `unrouted` — one key, not one per
-    URL somebody tried.
+    URL somebody tried. The line says the same: which route, how it went and how
+    long it took — not who asked, and not for whom or what.
     """
-    if not settings.ANALYTICS_ENABLED:
-        return await call_next(request)
-
     started = time.perf_counter()
-    response = await call_next(request)
+    status = 500                              # what a request is answered with when the app raises
     try:
-        route = request.scope.get("route")
-        template = getattr(route, "path", None) or "unrouted"
-        _count_request(request.method, template, response.status_code,
-                       (time.perf_counter() - started) * 1000)
-    except Exception:  # noqa: BLE001 - measuring must never affect the response
-        logging.getLogger(__name__).debug("request measurement failed", exc_info=True)
-    return response
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        try:
+            _note_request(request, status, (time.perf_counter() - started) * 1000)
+        except Exception:  # noqa: BLE001 - measuring must never affect the response
+            logging.getLogger(__name__).debug("request measurement failed", exc_info=True)
+
+
+def _note_request(request: Request, status: int, ms: float) -> None:
+    method = request.method if request.method in _METHODS else "OTHER"
+    template = getattr(request.scope.get("route"), "path", None) or "unrouted"
+    _request_log.info("%s %s %d %.0f ms", method, template, status, ms)
+    if settings.ANALYTICS_ENABLED:
+        _count_request(method, template, status, ms)
 
 # ── API versioning ────────────────────────────────────────────────────────────
 #

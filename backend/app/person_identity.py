@@ -18,6 +18,8 @@ MAX_MERGED = 50
 MAX_NAMESAKES = 10
 #: persons fetched by the name before the list is cut
 MAX_CANDIDATES = 400
+#: what a moderator's correction calls the edge between a person and a company
+_TIE = {"OWNS": "owns", "HAS_ROLE": "role"}
 
 
 def _own_ids(session, person_id: str) -> list[str]:
@@ -70,11 +72,12 @@ def namesakes(session, person: dict, guard) -> dict | None:
     same.sort(key=lambda p: (p["full_name"] or "", p["id"]))
     entries = []
     for p in same[:MAX_NAMESAKES]:
-        companies = [r.get("name") for r in session.run(
-            "MATCH (x:Person {id: $id})-[]-(e:Entity) RETURN DISTINCT e.name AS name, e.id AS id LIMIT 4", id=p["id"])
-            if r.get("name") and not guard.node(r.get("id"))]
+        companies = {r.get("id"): r.get("name") for r in session.run(
+            "MATCH (x:Person {id: $id})-[r]-(e:Entity) RETURN e.name AS name, e.id AS id, type(r) AS kind, r.role AS role "
+            "LIMIT 20", id=p["id"])
+            if r.get("name") and not guard.edge(_TIE.get(r.get("kind")), p["id"], r.get("id"), r.get("role"))}
         entries.append({"id": p["id"], "full_name": p["full_name"], "birth_date": p["birth_date"],
-                        "companies": companies[:3]})
+                        "companies": list(companies.values())[:3]})
     return {"count": len(same), "entries": entries}
 
 

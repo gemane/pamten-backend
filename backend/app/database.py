@@ -71,11 +71,12 @@ def _wrap(value):
 #: Properties a node read as a whole never carries: kept for one internal use
 #: and for no response. `Person.match_keys` (app/person_keys.py) is what the
 #: person dedupe tells namesakes apart by — an identity-verification day, a
-#: hashed postcode — and two dozen reads hand a whole node to the client
-#: (`dict(record["p"])`). Dropped here, where a node becomes a dict, the
-#: property reaches only the code that asks for it by name
-#: (`RETURN p.match_keys AS match_keys`).
-PRIVATE_PROPERTIES = frozenset({"match_keys"})
+#: hashed postcode. `VotingGroup.member_keys` is a filing group's roster, which
+#: names parties the graph has no record of (`app.voting_groups.rosters`). Two
+#: dozen reads hand a whole node to the client (`dict(record["p"])`). Dropped
+#: here, where a node becomes a dict, the property reaches only the code that
+#: asks for it by name (`RETURN p.match_keys AS match_keys`).
+PRIVATE_PROPERTIES = frozenset({"match_keys", "member_keys"})
 
 
 def public_props(row: dict) -> dict:

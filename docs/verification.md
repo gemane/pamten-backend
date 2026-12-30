@@ -183,13 +183,35 @@ Per project convention (mocked unit tests + real-ArcadeDB integration —
 
   | Suppressed | What every public read does |
   |---|---|
-  | a person or a company | answers 404 for its own record, profile, tree, timeline, image; leaves it out of every list, search, tree, timeline, provenance list and export of anything else |
+  | a person or a company | answers 404 for its own record, profile, tree, timeline, image; leaves it out of every list, search, tree, timeline, provenance list and export of anything else, and its name out of the texts of other records (below) |
   | a holding or a seat | leaves the edge, its timeline events, its stake series, its claim and the link to the record behind it out — on both ends' pages and in the export |
 
   An edge is hidden when it is suppressed itself **or either of its ends is**
   (`Guard.edge`). Routes ask one object, `suppressions.guard(session)`, two
-  questions — `node(id)` and `edge(kind, from, to, role)`. Until 2026-11-21
-  the filter was two loads and an `if` written out per route, and the routes
+  questions — `node(id)` and `edge(kind, from, to, role)` — and hand it their
+  finished answer once, `clean(answer)`, for the texts that name a record
+  without its id:
+
+  | Where another record names the suppressed one | What is shown |
+  |---|---|
+  | the co-filers of a joint 13G | the others |
+  | a 13D filing group called after its filer | "Joint filing · 8 parties"; the search does not list it |
+  | a 13D filing group over a suppressed company | nothing: it is the statement about that company's shares |
+  | a holding counted in the suppressed holder's row | the holding, without the mark |
+  | a quoted sentence, a description | the rest of the entry, without the text |
+  | a reported deal with a suppressed company | nothing |
+  | an estimate across a merger with one | the numbers, without its name and link |
+  | a line of the scrape run log | nothing |
+
+  Whether a text means the record is `app/mentions.py`'s one rule: the SEC
+  number where there is one, else the name — every word of it, or first and
+  last name with no initial and no "Jr." that says somebody else. When in doubt
+  a mention is left out. A record of its own that is only called after the
+  suppressed one (a family trust) is suppressed by itself. While nothing is
+  suppressed, `clean` returns the answer as it is.
+
+  Until 2026-11-21 the filter was two loads and an `if` written out per route,
+  and the routes
   without it showed a suppressed person to anyone: `GET /persons/{id}`,
   `GET /entities/{id}`, both lists, the country lists, the company timeline
   (which the frontend draws), the stake series, the provenance lists, the
@@ -198,7 +220,8 @@ Per project convention (mocked unit tests + real-ArcadeDB integration —
 
   **The guard against the next one**:
   `tests/integration/test_suppression_reads_it.py` walks every GET route the
-  app declares, with a suppressed person, company and seat in a real database.
+  app declares, with a suppressed person, company and seat in a real database
+  and their names in every text another record can hold.
   A new public read must be added to its `WALK` table (and show nothing), or
   to `NOT_WALKED` with the reason it cannot show a graph record — the test
   fails otherwise.

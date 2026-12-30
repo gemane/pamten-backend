@@ -178,19 +178,6 @@ def get_entities_for_country(
             [{"id": r["id"], "name": r["name"], "type": r["type"]} for r in result])
 
 
-@router.get("/")
-def list_entities(skip: int = Query(0, ge=0, le=100_000), limit: int = Query(20, ge=1, le=100)):
-    query = """
-        MATCH (e:Entity)
-        RETURN e
-        SKIP $skip LIMIT $limit
-    """
-    with db.get_session() as session:
-        result = session.run(query, skip=skip, limit=limit)
-        # a suppressed company is hidden in every public read (findings item 130)
-        return suppressions.guard(session).visible([dict(record["e"]) for record in result])
-
-
 @router.post("/keep-separate")
 def keep_separate(data: KeepSeparateRequest, _: dict = Depends(require_contributor)):
     """Mark a group of entities as confirmed DIFFERENT companies.
@@ -279,11 +266,12 @@ def get_entity(entity_id: str):
             if merged_into:
                 record = session.run(query, id=merged_into).single()
         # a suppressed company answers as one that is not there (findings item 130)
-        if not record or suppressions.guard(session).node(dict(record["e"]).get("id")):
+        shown = suppressions.guard(session)
+        if not record or shown.node(dict(record["e"]).get("id")):
             raise HTTPException(status_code=404, detail="Entity not found")
         # The response carries the survivor's own id, so a caller can see the
         # canonical one and update what it stored.
-        return dict(record["e"])
+        return shown.clean(dict(record["e"]))
 @router.put("/{entity_id:path}", response_model=EntityResponse)
 def update_entity(entity_id: str, entity: EntityCreate, _: dict = Depends(require_contributor)):
     query = """
@@ -312,15 +300,9 @@ def update_entity(entity_id: str, entity: EntityCreate, _: dict = Depends(requir
         return dict(record["e"])
 @router.delete("/{entity_id:path}")
 def delete_entity(entity_id: str, _: dict = Depends(require_contributor)):
-    query = """
-        MATCH (e:Entity {id: $id})
-        DETACH DELETE e
-    """
-    with db.get_session() as session:
-        session.run(query, id=entity_id)
-    # and every row that names it by id (findings item 129) — suppressions excepted
+    # the node, its edges and every row that names it by id (findings item 129) — suppressions excepted
     from app import node_forget
-    return {"message": "Entity deleted", "removed": node_forget.forget_node("Entity", entity_id)}
+    return {"message": "Entity deleted", "removed": node_forget.delete_node("Entity", entity_id)}
 
 
 # ── Keep-separate and the merge log ───────────────────────────────────────────

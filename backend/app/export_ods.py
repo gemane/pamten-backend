@@ -462,8 +462,7 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
     with db.get_session() as session:
         shown = suppressions.guard(session)
     claims = [c for c in claims_for(to_id=entity_id) + claims_for(from_id=entity_id, kind="owns")
-              if not (c.get("kind") in ("owns", "role")
-                      and shown.edge(c["kind"], c.get("from_id"), c.get("to_id"), c.get("role") or ""))]
+              if not shown.edge(c.get("kind"), c.get("from_id"), c.get("to_id"), c.get("role") or "")]
     names = {entity_id: name}
     for o in profile["owners"]:
         names[o["owner"].get("id")] = _name(o["owner"])

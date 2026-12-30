@@ -8,7 +8,7 @@ being or a company, and which node they are, is settled here."""
 import logging
 from datetime import datetime, timezone
 
-from app import entity_resolution, industry
+from app import entity_resolution, industry, voting_groups
 from app.database import db
 from app.scraper import graph_writer, group_members, mapper, sec_13dg_text, sec_writer
 from app.scraper.names import without_titles
@@ -476,7 +476,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             roster += [group_members._member_key(m["name"], m.get("cik")) for m in members]
             group_id = sec_writer._upsert_voting_group(
                 subject_id=target_id, subject_name=target_name, roster=roster,
-                source_id=source_id, kind=sec_writer.VOTING_PACT if pact else sec_writer.JOINT_FILING, filer=investor_name,
+                source_id=source_id, kind=voting_groups.VOTING_PACT if pact else voting_groups.JOINT_FILING, filer=investor_name,
                 **_of_its_schedule(filing))
             day = filing.get("file_date")
 

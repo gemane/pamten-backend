@@ -79,7 +79,8 @@ class TestGroupNodeIdentity:
 
     def test_what_it_is_ends_in_one_full_stop_and_follows_the_newer_statement(self, graph):
         """ "… concerning Example Systems, Inc.." stood under every pact about an Inc. (findings item 451)."""
-        from app.scraper.sec_writer import JOINT_FILING, VOTING_PACT, _upsert_owns_sec, _upsert_voting_group
+        from app.scraper.sec_writer import _upsert_owns_sec, _upsert_voting_group
+        from app.voting_groups import JOINT_FILING, VOTING_PACT
 
         def written(name, **kind):
             gid = _upsert_voting_group("abi", name, _roster(*ABI_ROSTER), "sec", **kind)

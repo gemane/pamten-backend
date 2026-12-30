@@ -2,15 +2,21 @@
 (findings item 129), against a real ArcadeDB: `DETACH DELETE` takes the node
 and its edges, and the claims, stake history, industry codes, forwarding rows,
 merge log, flags and pins are rows no edge holds. A suppression stays — it is
-what keeps the record hidden when the next import writes it again."""
+what keeps the record hidden when the next import writes it again. And a
+person's name goes from the texts of other records that hold it without an id."""
+from datetime import datetime, timezone
+
 import pytest
 
-from app import media, node_forget
+from app import analytics, co_filers, media, node_forget, voting_groups
 from app.claims import record_claim
 from app.db.arcadedb import run_sql
 from app.routers.entities import delete_entity
 from app.routers.persons import delete_person
 from app.person_merge import merge_person_records
+from app.scraper import ondemand
+from app.scraper.edge_schema import COUNTED_IN
+from app.searchable import searchable
 
 pytestmark = pytest.mark.integration
 
@@ -148,3 +154,177 @@ def test_either_person_of_an_undone_merge_takes_its_log_row(it_db, forgotten_ima
 
     assert _naming(gone)["MergeLog"] == 0
     assert not run_sql("SELECT FROM MergeLog WHERE dup_name = 'Jane M Smith'")
+
+
+# ── a name without an id ──────────────────────────────────────────────────────
+
+def _saying(*words) -> dict[str, list[str]]:
+    """Every stored row, of any type, in whose texts all the words stand:
+    {type: [the row's id, its key or its two ends]}. Asks no list of columns,
+    so a new one that holds a name shows here."""
+    out: dict[str, list[str]] = {}
+    for kind in run_sql("SELECT name, type FROM schema:types"):
+        ends = ", @out.id AS from_id, @in.id AS to_id" if kind["type"] == "edge" else ""
+        for row in run_sql(f"SELECT *{ends} FROM {kind['name']}"):
+            if any(all(w in str(v).casefold() for w in words) for c, v in row.items() if not c.startswith("@")):
+                out.setdefault(kind["name"], []).append(
+                    row.get("id") or row.get("key") or f"{row.get('from_id')} -> {row.get('to_id')}")
+    return {kind: sorted(rows) for kind, rows in out.items()}
+
+
+def _named_by_others(it_db):
+    """Jane Quincy Example, and everything other records say of her in words —
+    beside a namesake, a son and a trust that are records of their own."""
+    def node(label, node_id, name, **more):
+        said = {"full_name" if label == "Person" else "name": name, **more}
+        it_db.run_command(f"CREATE (:{label} {{id: $id, " + ", ".join(f"{k}: ${k}" for k in said) + "})", {"id": node_id, **said})
+
+    def tie(a, kind, b, label="Entity", to="Entity", **props):
+        it_db.run_command(f"MATCH (a:{label} {{id: $a}}), (b:{to} {{id: $b}}) CREATE (a)-[:{kind} {{"
+                          + ", ".join(f"{k}: ${k}" for k in props) + "}]->(b)", {"a": a, "b": b, **props})
+
+    def joint(a, b, *names):
+        text = co_filers.encode([{"name": n} for n in names])
+        tie(a, "OWNS", b, stake_percent=6.0, source_id="sec-edgar", co_filers=text)
+        record_claim(kind="owns", from_id=a, to_id=b, source_id="sec-edgar", stake_percent=6.0, co_filers=text)
+
+    def group(gid, kind, filer, holds, parties: dict):
+        said = voting_groups.texts(len(parties), kind, filer, "Sample Works Inc.")
+        node("VotingGroup", gid, said.pop("name"), **said, kind=kind, source_id="sec-edgar", member_keys=list(parties),
+             search_text=searchable(voting_groups.name_of(len(parties), kind, filer), "Sample Works Inc."))
+        for member, label in parties.values():
+            tie(member, "MEMBER_OF", gid, label=label, to="VotingGroup", source_id="sec-edgar")
+        tie(gid, "OWNS", holds, label="VotingGroup", stake_percent=30.0, source_id="sec-edgar")
+        record_claim(kind="owns", from_id=gid, to_id=holds, source_id="sec-edgar", stake_percent=30.0)
+
+    node("Person", "p-jane", "Jane Quincy Example", aliases=["EXAMPLE JANE Q"], sec_cik="0001234567", search_text="jane quincy example")
+    node("Person", "p-namesake", "Jane Example")
+    node("Person", "p-son", "Jane Example Jr.", sec_cik="0007777777")
+    node("Person", "p-roe", "Richard Roe")
+    for eid, name in (("co-works", "Sample Works Inc."), ("co-other", "Other Works Inc."), ("co-fund", "Sample Capital LP"),
+                      ("co-fund2", "Second Capital LP"), ("co-trust", "The Jane Example Family Trust")):
+        node("Entity", eid, name)
+    tie("p-jane", "HAS_ROLE", "co-works", label="Person", role="Director")
+    tie("p-namesake", "HAS_ROLE", "co-other", label="Person", role="Director")
+
+    joint("co-fund", "co-works", "Jane Q. Example", "Third Capital LP")
+    joint("co-fund2", "co-works", "EXAMPLE JANE")
+    joint("co-fund", "co-other", "Jane Example")                       # the namesake's company
+
+    pact, filing = voting_groups.VOTING_PACT, voting_groups.JOINT_FILING
+    jane, roe = ("p-jane", "Person"), ("p-roe", "Person")
+    group("g-hers", filing, "Jane Q. Example", "co-works", {"0001234567|jane q example": jane, "|sample capital": ("co-fund", "Entity")})
+    group("g-pact", pact, None, "co-works", {"|richard roe": roe, "|jane example": jane})
+    group("g-alone", filing, "Jane Example", "co-other", {"|jane example": jane})
+    group("g-family", pact, None, "co-works", {"0007777777|jane example jr": ("p-son", "Person"), "|jane example": jane,
+                                               "|jane example family trust": ("co-trust", "Entity")})
+
+    mark = dict.fromkeys(COUNTED_IN) | {"counted_in_extent": "full", "counted_in_quote": "shares Jane Example votes as trustee"}
+    for holder, counted_in in (("co-fund", "p-jane"), ("co-fund2", "co-fund")):
+        run_sql("UPDATE OWNS SET " + ", ".join(f"{k} = :{k}" for k in COUNTED_IN) + " WHERE @out.id = :h AND @in.id = 'co-works'",
+                {**mark, "counted_in": counted_in, "h": holder})
+
+    for n, (target, eid) in enumerate((("jane example", None), ("J. Q. E.", "p-jane"), ("Jane Example", "p-namesake"),
+                                       ("Sample Works", "co-works"))):
+        run_sql("INSERT INTO ScrapeRun SET id = :id, source = 'wikidata', target = :t, status = 'ok', entity_id = :e",
+                {"id": f"run{n}", "t": target, "e": eid})
+    for query in ("Jane Example", "sample works"):
+        analytics.record_search(query, "GB", "zero")
+        ondemand._record_miss(ondemand._miss_key(query, None), datetime.now(timezone.utc))
+
+
+def _edge(a: str, b: str, *props) -> dict:
+    [row] = run_sql(f"SELECT {', '.join(props)} FROM OWNS WHERE @out.id = :a AND @in.id = :b", {"a": a, "b": b})
+    return {p: row.get(p) for p in props}
+
+
+def test_a_deleted_person_is_named_by_no_other_record(it_db, forgotten_images):
+    _named_by_others(it_db)
+    assert set(_saying("jane", "example")) == {"Person", "Entity", "OWNS", "Claim", "VotingGroup", "ScrapeRun",
+                                               "SearchDemand", "SearchWeek", "ScrapeMiss"}
+
+    removed = delete_person("p-jane", _=_USER)["removed"]
+
+    # what is left is about the namesake, the son and the trust
+    assert _saying("jane", "example") == {
+        "Person": ["p-namesake", "p-son"], "Entity": ["co-trust"], "ScrapeRun": ["run2"], "VotingGroup": ["g-family"],
+        "Claim": ["co-fund -> co-other"], "OWNS": ["co-fund -> co-other"]}
+    assert _saying("quincy") == {} and _saying("1234567") == {}
+    assert {k: removed[k] for k in ("co_filers", "VotingGroup", "counted_in", "ScrapeRun.target", "SearchDemand", "SearchWeek",
+                                    "ScrapeMiss")} == {"co_filers": 2, "VotingGroup": 4, "counted_in": 2, "ScrapeRun.target": 2,
+                                                       "SearchDemand": 1, "SearchWeek": 1, "ScrapeMiss": 1}
+
+
+def test_what_stays_of_the_records_that_named_them(it_db, forgotten_images):
+    _named_by_others(it_db)
+    delete_person("p-jane", _=_USER)
+
+    # the other co-filers, on the holding as in its claim; none left is none stated
+    rest = co_filers.encode([{"name": "Third Capital LP"}])
+    assert _edge("co-fund", "co-works", "co_filers", "stake_percent") == {"co_filers": rest, "stake_percent": 6.0}
+    assert _edge("co-fund2", "co-works", "co_filers", "stake_percent") == {"co_filers": None, "stake_percent": 6.0}
+    claims = {(c["from_id"], c["to_id"]): c.get("co_filers") for c in run_sql(
+        "SELECT from_id, to_id, co_filers FROM Claim WHERE from_id IN ['co-fund', 'co-fund2']")}
+    assert claims == {("co-fund", "co-works"): rest, ("co-fund2", "co-works"): None,
+                      ("co-fund", "co-other"): co_filers.encode([{"name": "Jane Example"}])}
+
+    # the groups: hers without her name, the pact with the other party, the one she was alone in gone
+    groups = {g["id"]: g for g in run_sql("SELECT FROM VotingGroup")}
+    assert set(groups) == {"g-hers", "g-pact", "g-family"}
+    hers = groups["g-hers"]
+    assert (hers["name"], hers["member_keys"]) == ("Joint filing · 2 parties", ["|sample capital"])
+    assert hers["description"].startswith("A holder and its affiliates, reporting one holding of Sample Works Inc.")
+    assert hers["search_text"] == searchable("Joint filing · 2 parties", "Sample Works Inc.")
+    assert (groups["g-pact"]["name"], groups["g-pact"]["member_keys"]) == ("Voting group · 2 parties", ["|richard roe"])
+    assert groups["g-family"]["member_keys"] == ["0007777777|jane example jr", "|jane example family trust"]
+    assert _naming("g-alone")["Claim"] == 0 and _naming("g-hers")["Claim"] == 1
+
+    # shares counted in her row are counted by themselves; a mark about another holder loses its sentence
+    assert set(_edge("co-fund", "co-works", *COUNTED_IN).values()) == {None}
+    assert _edge("co-fund2", "co-works", "counted_in", "counted_in_extent", "counted_in_quote") == {
+        "counted_in": "co-fund", "counted_in_extent": "full", "counted_in_quote": None}
+
+    runs = {r["id"]: (r.get("target"), r.get("entity_id")) for r in run_sql("SELECT id, target, entity_id FROM ScrapeRun")}
+    assert runs == {"run0": ("(deleted)", None), "run1": ("(deleted)", None), "run2": ("Jane Example", "p-namesake"),
+                    "run3": ("Sample Works", "co-works")}
+    assert [r["query"] for r in run_sql("SELECT query FROM SearchDemand")] == ["sample works"]
+
+
+def test_a_delete_that_broke_off_is_finished_by_the_next(it_db, forgotten_images, monkeypatch):
+    """The words go before the node does: it still says what to look for."""
+    _named_by_others(it_db)
+
+    def down(*_):
+        raise RuntimeError("the database went away")
+    with monkeypatch.context() as broken:
+        broken.setattr(node_forget, "_forget_typed", down)
+        with pytest.raises(RuntimeError):
+            delete_person("p-jane", _=_USER)
+    assert _saying("quincy")["Person"] == ["p-jane"] and "ScrapeMiss" in _saying("jane", "example")
+    delete_person("p-jane", _=_USER)
+    assert _saying("quincy") == {} and "ScrapeMiss" not in _saying("jane", "example")
+
+
+def test_the_filing_groups_over_a_deleted_company_go_with_it(it_db, forgotten_images):
+    _named_by_others(it_db)
+    removed = delete_entity("co-works", _=_USER)["removed"]
+    assert removed["VotingGroup"] == 3 and [g["id"] for g in run_sql("SELECT id FROM VotingGroup")] == ["g-alone"]
+    assert not any(_naming(g)["Claim"] for g in ("g-hers", "g-pact", "g-family"))
+    # a company's name stays where another record states it; who was a party of the groups is still there
+    assert {p["id"] for p in run_sql("SELECT id FROM Person")} == {"p-jane", "p-namesake", "p-son", "p-roe"}
+    assert run_sql("SELECT count(*) AS c FROM MEMBER_OF")[0]["c"] == 1
+
+
+def test_shares_counted_in_a_deleted_company_s_row(it_db, forgotten_images):
+    _named_by_others(it_db)
+    assert delete_entity("co-fund", _=_USER)["removed"]["counted_in"] == 1
+    assert set(_edge("co-fund2", "co-works", *COUNTED_IN).values()) == {None}
+
+
+def test_a_name_of_one_word_is_forgotten_with_its_country(it_db, forgotten_images):
+    """A missed search is kept as "name|country", and one word is a name only where it is all there is."""
+    it_db.run_command("CREATE (:Person {id: 'p', full_name: 'Example'})")
+    for asked in ("Example", "Example Works"):
+        ondemand._record_miss(ondemand._miss_key(asked, "GB"), datetime.now(timezone.utc))
+    delete_person("p", _=_USER)
+    assert [r["key"] for r in run_sql("SELECT key FROM ScrapeMiss")] == [ondemand._miss_key("Example Works", "GB")]

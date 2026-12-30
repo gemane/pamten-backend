@@ -75,24 +75,22 @@ def test_get_missing_entity_returns_404(client, fake_db):
     assert client.get("/v1/entities/nope").status_code == 404
 
 
-def test_list_entities_is_public(client, fake_db):
-    fake_db.queue([{"e": {"id": "e1", "name": "A", "type": "company", "verified": True}}])
-    r = client.get("/v1/entities/")
-    assert r.status_code == 200
-    assert len(r.json()) == 1
+@pytest.mark.parametrize("path", ["/v1/entities/", "/v1/persons/"])
+def test_nobody_lists_every_company_or_person(client, fake_db, path):
+    """The search, the map and the pages ask for what they show; the whole data is the export's."""
+    assert client.get(path).status_code == 404
+    assert "get" not in client.get("/openapi.json").json()["paths"][path]
 
 
 # ── Pagination caps ─────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("path", ["/v1/entities/", "/v1/persons/", "/v1/sources/"])
-def test_pagination_limit_ceiling_enforced(client, path):
+def test_pagination_limit_ceiling_enforced(client):
     # limit above the Query(le=100) ceiling is rejected before the handler runs
-    assert client.get(path, params={"limit": 999999999}).status_code == 422
+    assert client.get("/v1/sources/", params={"limit": 999999999}).status_code == 422
 
 
-@pytest.mark.parametrize("path", ["/v1/entities/", "/v1/persons/", "/v1/sources/"])
-def test_pagination_negative_skip_rejected(client, path):
-    assert client.get(path, params={"skip": -5}).status_code == 422
+def test_pagination_negative_skip_rejected(client):
+    assert client.get("/v1/sources/", params={"skip": -5}).status_code == 422
 
 
 def test_by_country_limit_ceiling_enforced(client):
@@ -916,13 +914,13 @@ def test_address_caps_the_page(client, fake_db):
 
 
 def test_address_404_when_nobody_is_registered_there(client, fake_db):
-    fake_db.queue([], [{"n": 0}])  # the suppressed nodes, then the count
+    fake_db.queue([{"n": 0}])  # the count
     r = client.get("/v1/search/address", params={"key": "1209 orange st"})
     assert r.status_code == 404
 
 
 def test_address_lists_the_companies(client, fake_db):
-    fake_db.queue([], [{"n": 2}],
+    fake_db.queue([{"n": 2}],
                   [{"e": {"id": "a", "name": "Alpha", "address": "1209 Orange St"}},
                    {"e": {"id": "b", "name": "Beta", "address": "1209 Orange St"}}])
     r = client.get("/v1/search/address", params={"key": "1209 Orange St."})

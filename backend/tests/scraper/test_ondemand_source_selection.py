@@ -18,9 +18,10 @@ def _fake_record_run(source, target, reason=None):
     yield {}
 
 
-def _setup(monkeypatch, entity, *, enable_oc=False, resolved=None):
+def _setup(monkeypatch, entity, *, enable_oc=False, resolved=None, hidden=()):
     """Fake registry + resolvers. `calls` records (name, depth, country) per source;
-    `resolved` collects the country each `resolve_best_entity` was scoped to."""
+    `resolved` collects the country each `resolve_best_entity` was scoped to;
+    `hidden` are the ids a moderator suppressed."""
     calls: list[tuple[str, int, str | None]] = []
     monkeypatch.setattr(settings, "SCRAPER_ENABLED", True)
     monkeypatch.setattr(settings, "SCRAPER_AUTODEDUP_ENABLED", False)  # _run_instant_sources now wraps dedup
@@ -64,6 +65,7 @@ def _setup(monkeypatch, entity, *, enable_oc=False, resolved=None):
     monkeypatch.setattr(name_search, "resolve_best_person", lambda q: None)
     monkeypatch.setattr(profile, "of_company",
                         lambda eid: {"entity": {"id": eid, "scrape_depth": 1}})
+    monkeypatch.setattr("app.suppressions.load_suppressed_nodes", lambda session: set(hidden))
     return calls
 
 
@@ -214,3 +216,40 @@ def test_the_db_lookup_is_scoped_to_the_country_too(monkeypatch):
     _setup(monkeypatch, entity=None, resolved=resolved)
     ondemand.ensure_scrape("Alphabet", depth=1, force=False, country="DE")
     assert resolved and set(resolved) == {"DE"}
+
+
+# ── a record a moderator suppressed ──────────────────────────────────────────
+
+def _misses(monkeypatch) -> list[str]:
+    kept: list[str] = []
+    monkeypatch.setattr(ondemand, "_record_miss", lambda key, now: kept.append(key))
+    return kept
+
+
+def test_a_suppressed_company_a_source_finds_again_is_a_miss(monkeypatch):
+    """No look-up in the graph finds it, so the sources are asked; what they wrote is hidden as before.
+    The answer says no more than for a name nobody knows, and the next search is not asked again."""
+    calls, kept = _setup(monkeypatch, entity=None, hidden={"e1"}), _misses(monkeypatch)
+    monkeypatch.setattr("app.scraper.runner.run_scrape_person", lambda q, c: {"status": "not_found"})
+    out = ondemand.ensure_scrape("Acme")
+    assert calls and out["scraped"]
+    assert (out["entity_id"], out["person_id"], out["profile"], out["source_totals"]) == (None, None, None, {})
+    assert kept == ["acme|"]
+
+
+@pytest.mark.parametrize("hidden", [(), ("p1",)])
+def test_a_suppressed_person_a_source_finds_again_is_a_miss(monkeypatch, hidden):
+    _setup(monkeypatch, entity=None, hidden=hidden)
+    kept = _misses(monkeypatch)
+    for name in ("wikidata", "sec_edgar"):
+        register(ScraperSpec(name, lambda q, d, c=None: {"status": "not_found"}, (lambda: True), kind="instant",
+                             depth_aware=name == "wikidata"))
+    monkeypatch.setattr("app.scraper.runner.run_scrape_person", lambda q, c: {"status": "ok", "person_id": "p1"})
+    monkeypatch.setattr("app.profile.of_person", lambda pid: {"person": {"id": pid}})
+    out = ondemand.ensure_scrape("Jane Example")
+    if hidden:
+        assert (out["kind"], out["entity_id"], out["person_id"], out["profile"]) == ("entity", None, None, None)
+        assert kept == ["jane example|"]
+    else:
+        assert (out["kind"], out["person_id"], out["profile"]) == ("person", "p1", {"person": {"id": "p1"}})
+        assert kept == []
