@@ -291,6 +291,10 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   Severin Hacker → Duolingo (7.6 %) is open, Pierre Omidyar → eBay ends 2026-04-30 `not_in_issuer_table`, Carlos Slim
   Helú → New York Times stays ended; State Street's 5.5 % and BlackRock Finance's 8.0 % of Berkshire stay open and
   carry no `until_reason` any more. No open holding of the snapshot has one.
+- **A parent's report corrects the table's day** (findings item 392, since the rebuild after 2026-12-29): the old
+  BlackRock's holdings of Tesla and of Franklin Templeton end `reported_by_parent`, on 2026-09-30 and 2026-03-31, however
+  often the two were scraped; before, "not in the issuer's table" on the proxy's day when a scrape came before
+  BlackRock's subsidiary list. "N closed — reported by the holder's parent" counts these corrections too.
 - **The table's voting power** (findings item 176, since 2026-12-02): step 7's table pass keeps the voting power
   an issuer's table states for a holder with a 13D/G of its own — per issuer "N holder(s) of a 13D/G carry the
   voting power its DEF 14A … states", and in the summary "N holder(s) with a 13D/G of their own carry the voting

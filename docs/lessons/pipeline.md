@@ -197,6 +197,13 @@ a file to point at.
       them there; when a finishing step writes, add the `RULES` pair that puts the
       closing step after it.
 
+- [ ] **Two rules can end the same holding: the one that runs first must not win.** The
+      parent rule knows the day the parent reported, the ownership table only that the
+      holder was gone by then. In a rebuild Tesla's table came hours before the list that
+      ties the two BlackRocks together, and the parent rule looked at open holdings only, so
+      the weaker answer stayed (findings item 392). An end that says "by then" stays open to
+      the rule that knows the day; one a source states does not.
+
 - [ ] **A pass that writes what an identity step reads runs before it — split it
       when its other half needs the joined graph.** The table pass wrote 3,300
       statement holders, with their covers' CUSIPs, and closed holdings against the

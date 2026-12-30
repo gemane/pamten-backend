@@ -1127,6 +1127,10 @@ WHOLE_CLASS_PCT = 99.5
 #: longer names the holder (`close_absent_from_table`, findings item 99)
 NOT_IN_TABLE = "not_in_issuer_table"
 _RULE_CLOSED = ("dissolution", "merged", "split", REPORTED_BY_PARENT, CLASS_ENDED, NOT_IN_TABLE, PASSED_TO_ESTATE)
+#: … and those whose day says no more than "by then": the holding may have
+#: ended before, and does where the holder's parent had reported by that day
+#: (`close_reported_by_parent`, findings item 392)
+_BY_THEN = (CLASS_ENDED, NOT_IN_TABLE)
 
 
 def _statement_day(edge: dict) -> str:
@@ -1193,12 +1197,22 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
     is the same group's older word. A table that names a parent by its own old
     name says nothing about what its subsidiary filed (T. Rowe Price).
 
+    An end that says only "by then" (`_BY_THEN`) is corrected where the parent
+    had reported before it (findings item 392). Which company controls which
+    comes from the parent's own subsidiary list, and that may be read last:
+    Tesla's scrape knew of no link between the two BlackRocks, so its proxy of
+    2026-10-19 ended the old one's statement, "no longer in the table", though
+    the new one had reported as of 2026-09-30. The table's address goes with
+    its day. Whether the parent's own statement has ended by such a rule
+    since makes no difference: it did report.
+
     Scope: the owners of ``owned_id``, the companies ``parent_id``'s
     subsidiaries report, or the whole graph (neither). Returns how many
     holdings it closed. Dates are compared in Python (Cypher coerces ISO
     strings)."""
+    from app.db.arcadedb import run_sql
     from app.scraper.maintenance import restatement_family
-    sid = "sec-edgar"
+    sid, by_then = "sec-edgar", list(_BY_THEN)
     with db.get_session() as session:
         if owned_id:
             targets = [owned_id]
@@ -1206,47 +1220,50 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
             targets = sorted({r["x"] for r in session.run(
                 """MATCH (p:Entity {id: $p})-[c:OWNS]->(s:Entity)-[b:OWNS]->(x:Entity)
                    WHERE c.until IS NULL AND c.ownership_type = 'controlling'
-                     AND b.until IS NULL AND b.source_id = $sid
-                   RETURN DISTINCT x.id AS x""", p=parent_id, sid=sid)})
+                     AND (b.until IS NULL OR b.until_reason IN $by_then) AND b.source_id = $sid
+                   RETURN DISTINCT x.id AS x""", p=parent_id, sid=sid, by_then=by_then)})
         else:
             targets = sorted({r["x"] for r in session.run(
                 """MATCH (s:Entity)-[b:OWNS]->(x:Entity)
-                   WHERE b.until IS NULL AND b.source_id = $sid AND b.filing_type IS NOT NULL
-                   RETURN x.id AS x, count(b) AS n""", sid=sid) if r["n"] > 1})
+                   WHERE (b.until IS NULL OR b.until_reason IN $by_then) AND b.source_id = $sid
+                     AND b.filing_type IS NOT NULL
+                   RETURN x.id AS x, count(b) AS n""", sid=sid, by_then=by_then) if r["n"] > 1})
         closed = 0
         for x in targets:
-            stated = [(r["s"], dict(r["r"])) for r in session.run(
-                """MATCH (s:Entity)-[r:OWNS]->(x:Entity {id: $x})
-                   WHERE r.until IS NULL AND r.source_id = $sid AND r.filing_type IS NOT NULL
-                   RETURN s.id AS s, r""", x=x, sid=sid)]
-            held = {s: r for s, r in stated if restatement_family(r.get("filing_type"))}
-            listed = {s: r for s, r in stated if is_table_filing(r.get("filing_type"))}
+            stated = run_sql(
+                "SELECT @rid AS rid, @out.id AS s, filing_type, source_date, since, until "
+                f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = :sid AND filing_type IS NOT NULL "
+                "AND @out.@type = 'Entity' AND (until IS NULL OR until_reason IN :by_then)",
+                {"id": x, "sid": sid, "by_then": by_then}) or []
+            held = [e for e in stated if restatement_family(e.get("filing_type"))]
+            listed = [e for e in stated if is_table_filing(e.get("filing_type"))]
             if not held or len(held) + len(listed) < 2:
                 continue
-            heirs = names_passed_on({s: _statement_day(r) for s, r in held.items()},
-                                    max(map(_statement_day, listed.values()))) if listed else {}
-            for s_id, mine in held.items():
-                parents = [r["p"] for r in session.run(
+            filed: dict[str, str] = {}
+            for e in held:
+                filed[e["s"]] = max(filed.get(e["s"], ""), _statement_day(e))
+            heirs = names_passed_on(filed, max(map(_statement_day, listed))) if listed else {}
+            for s_id in filed:
+                parents = {r["p"] for r in session.run(
                     """MATCH (p:Entity)-[c:OWNS]->(s:Entity {id: $s})
                        WHERE c.until IS NULL AND c.ownership_type = 'controlling'
-                       RETURN DISTINCT p.id AS p""", s=s_id)]
-                said = [held[p] for p in parents if p in held and p != s_id]
-                if s_id in heirs and heirs[s_id]["id"] in listed:
-                    said.append(listed[heirs[s_id]["id"]])
-                newer = [r for r in said if _statement_day(r) > _statement_day(mine)]
-                if not newer:
-                    continue
-                theirs = min(newer, key=_statement_day)
-                start = str(theirs.get("since") or "")[:10]
-                end = start if start and start > _statement_day(mine) else _statement_day(theirs)
-                session.run(
-                    """MATCH (s:Entity {id: $s})-[r:OWNS]->(x:Entity {id: $x})
-                       WHERE r.until IS NULL AND r.source_id = $sid
-                       SET r.until = $end, r.until_reason = $why, """ + STALE_CLEAR_CYPHER,
-                    s=s_id, x=x, sid=sid, end=end, why=REPORTED_BY_PARENT)
-                log.info("SEC: %s's 13D/G holding of %s ends %s — reported by its parent since",
-                         s_id, x, end)
-                closed += 1
+                       RETURN DISTINCT p.id AS p""", s=s_id)} - {s_id}
+                heir = heirs[s_id]["id"] if s_id in heirs else None
+                said = [e for e in held if e["s"] in parents] + [e for e in listed if e["s"] == heir]
+                for mine in (e for e in held if e["s"] == s_id):
+                    newer = [e for e in said if _statement_day(e) > _statement_day(mine)]
+                    if not newer:
+                        continue
+                    theirs = min(newer, key=_statement_day)
+                    start = str(theirs.get("since") or "")[:10]
+                    end = start if start and start > _statement_day(mine) else _statement_day(theirs)
+                    if mine.get("until") and str(mine["until"])[:10] <= end:
+                        continue
+                    run_sql(f"UPDATE {mine['rid']} SET until = :d, until_reason = :why, until_source_url = null, "
+                            + STALE_CLEAR_SQL, {"d": end, "why": REPORTED_BY_PARENT})
+                    log.info("SEC: %s's 13D/G holding of %s ends %s — reported by its parent since",
+                             s_id, x, end)
+                    closed += 1
     return closed
 
 
