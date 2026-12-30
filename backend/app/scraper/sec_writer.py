@@ -1122,11 +1122,12 @@ WHOLE_CLASS_PCT = 99.5
 #: spells closed by a rule rather than by a filing: a re-read of a filing from
 #: inside one updates it instead of drawing a new open edge beside it, and the
 #: rule closes it again after the scrape (app.dissolution, the parent rule,
-#: the class end, the issuer's table)
+#: the class end, the holder that became a subsidiary, the issuer's table)
 #: why a holding's spell ended because the issuer's own ownership table no
 #: longer names the holder (`close_absent_from_table`, findings item 99)
 NOT_IN_TABLE = "not_in_issuer_table"
-_RULE_CLOSED = ("dissolution", "merged", "split", REPORTED_BY_PARENT, CLASS_ENDED, NOT_IN_TABLE, PASSED_TO_ESTATE)
+_RULE_CLOSED = ("dissolution", "merged", "split", REPORTED_BY_PARENT, CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE,
+                PASSED_TO_ESTATE)
 #: … and those whose day says no more than "by then": the holding may have
 #: ended before, and does where the holder's parent had reported by that day
 #: (`close_reported_by_parent`, findings item 392)
