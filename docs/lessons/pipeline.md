@@ -80,6 +80,11 @@ a file to point at.
 
 - [ ] **Instant sources stamp the target** with `set_scrape_target`, or the freshness gate
       cannot tell a scraped company from an untouched one and will re-scrape forever.
+      **And ask the gate with the sources that are on.** "Not as deep as asked" was judged by
+      the node's stamp alone. With Wikidata switched off, the one source that goes deeper, no
+      scrape could ever raise it: every opening was answered "scraped: deepen" with no source
+      run, and the page loaded itself again for nothing (findings item 455). A pass for which
+      there is nobody to ask is no scrape, and the answer says so.
 
 - [ ] **Wrap the run in `record_run`** so it appears in `GET /scraper/runs`. That log, not
       the Render logs, is how a failed scrape is noticed. It yields a **dict** — set
