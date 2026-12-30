@@ -849,7 +849,9 @@ def _parse_issuer_from_text(text: str) -> str | None:
 #: The issuer check filters tokens rather than substituting substrings, and
 #: additionally ignores pure filler and depositary-receipt words that the
 #: ticker matcher has no reason to strip.
-_NAME_NOISE = frozenset(sec_lookup._LEGAL_FORM_WORDS) | {"the", "of", "and", "adr", "ads"}
+#: "KGaA" is no word of a name wherever it stands: a page can put a footnote's
+#: digit behind it ("Bertelsmann SE & Co. KGaA 1").
+_NAME_NOISE = frozenset(sec_lookup._LEGAL_FORM_WORDS) | {"the", "of", "and", "adr", "ads", "kgaa"}
 
 
 def _significant_tokens(name: str) -> set:
@@ -1044,15 +1046,15 @@ def _named_in(name: str | None, stated: list[str]) -> bool:
 _TRADING_AS = re.compile(r"[\s,.]+(?:d\s*/\s*b\s*/\s*a\b\s*/?|dba\b|doing\s+business\s+as\b).*$", re.IGNORECASE | re.DOTALL)
 
 
-def _page_name_tokens(page: str) -> set:
-    """The words of the name a cover page is headed with — what follows the
-    row label up to the next row, the trade name behind a "d/b/a" aside: it is
-    how the filer is known, not what it is called — nor is what a human being
-    signs as ("Franco Ravanetti, in his capacity as a guardian", item 380)."""
+def _page_heading(page: str) -> str:
+    """The name a cover page is headed with — what follows the row label up to
+    the next row, the trade name behind a "d/b/a" aside: it is how the filer is
+    known, not what it is called — nor is what a human being signs as ("Franco
+    Ravanetti, in his capacity as a guardian", item 380)."""
     name = _page_name(_REPORTING_PERSON_ROW.sub("", page[:_NAME_WINDOW], count=1))
     if _is_a_persons_page(page):
         name = without_titles(name)
-    return _significant_tokens(_TRADING_AS.sub("", name))
+    return _TRADING_AS.sub("", name)
 
 
 def _is_a_persons_page(page: str) -> bool:
@@ -1089,18 +1091,28 @@ def _cover_page_for(text: str, filer_name: str | None) -> str:
     # may count: a shorter name lets more boilerplate into a fixed window,
     # which is how "Berkshire Hathaway International Insurance Ltd." outscored
     # "Berkshire Hathaway Inc." for the filer Berkshire Hathaway Inc.
-    headers = [_page_name_tokens(page) for page in pages]
-    # … nor the trade name behind a "d/b/a" (`_page_name_tokens`): for "Putnam
+    # … nor the trade name behind a "d/b/a" (`_page_heading`): for "Putnam
     # LLC" the page of The Putnam Advisory Company (one word of two) outscored
     # "Putnam, LLC. d/b/a/ Putnam Investments" (one of five), and the filer was
     # stored with the subsidiary's 0.6 % for its own 4.3 %
     # (0000766524-05-000143, findings item 281).
-    best, best_score = None, (0, 0.0)
-    for page, header in zip(pages, headers):
+    best, best_score = None, (0, 0.0, 0.0)
+    for page in pages:
+        heading = _page_heading(page)
+        header = _significant_tokens(heading)
         overlap = len(wanted & header)
+        if not overlap:
+            continue
         # Most shared tokens wins; the share of the name they cover breaks
         # ties — "Bozano" alone matches both Bozano pages, "Cia. Bozano" only one.
-        score = (overlap, overlap / len(header) if header else 0.0)
+        # Sister companies can still be level, since the tokens leave out the
+        # legal form and "Holdings": "Baidu Holdings Limited" and "Baidu, Inc."
+        # are one word each, and so are Ridgemont Equity Management III's L.P.
+        # (2.3 % of Forward Air) and its LLC (16.5 %), who files. There the
+        # whole name decides, form and all, not the order of the pages
+        # (findings item 379). Among level pages only: by itself it takes
+        # "Draper Fisher Jurvetson Fund VIII Partners, L.P." for "… Fund VIII L P".
+        score = (overlap, overlap / len(header), name_likeness(heading, filer_name))
         if score > best_score:
             best, best_score = page, score
     return best if best is not None else plain
@@ -1116,16 +1128,22 @@ def _own_cover_page(text: str, name: str | None) -> str | None:
     "Sands Family Foundation" never takes Richard Sands's page. A person's page
     is compared without title, degree and capacity on either side: the header
     types them on one name ("NOUBAR B. AFEYAN, PH.D") and leaves them off the
-    next ("FRANCO RAVANETTI", item 380)."""
+    next ("FRANCO RAVANETTI", item 380).
+
+    Of two pages with the same words — "Deer X & Co. L.P." and "Deer X & Co.
+    Ltd." — the one whose whole name is nearer, as for the filer's (item 379)."""
     if not _significant_tokens(name or ""):
         return None
     plain = _plain_text(text)
     starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
+    own, nearest = None, -1.0
     for start, end in zip(starts, starts[1:] + [len(plain)]):
         page = plain[start:end]
-        if _page_name_tokens(page) == _significant_tokens(without_titles(name) if _is_a_persons_page(page) else name):
-            return page
-    return None
+        stated, heading = without_titles(name) if _is_a_persons_page(page) else name, _page_heading(page)
+        if (_significant_tokens(heading) == _significant_tokens(stated)
+                and (near := name_likeness(heading, stated)) > nearest):
+            own, nearest = page, near
+    return own
 
 
 #: a name's last word that is an abbreviation — "Inc", "Corp", "Ltd", "L.P"

@@ -677,6 +677,61 @@ class TestJointFilingCoverPages:
             "X1", "The Putnam Advisory Company, LLC.")
         assert sec_13dg_text._parse_percent_from_text(sec_13dg_text._cover_page_for(swapped, "Putnam LLC")) == 0.6
 
+    #: Real joint statements, condensed to the rows a page is chosen and read by.
+    #: (name as the page writes it, row 9, row 11, row 12)
+    RIDGEMONT = (("Ridgemont Equity Management III, L.P.", "703,466", 2.3, "PN"),           # Forward Air, 0001193125-24-199160
+                 ("Ridgemont Equity Management III, LLC", "5,096,414", 16.5, "OO"))
+    BAIDU = (("Baidu Holdings Limited", "56,479,220", 8.74, "CO"),                          # Trip.com, 0001193125-23-234909
+             ("Baidu, Inc.", "60,782,439", 9.41, "CO"))
+    DEER = (("Deer X & Co. L.P.", "2,860,427", 0.7, "PN"),                                  # Toast, 0001193125-24-036478
+            ("Deer X & Co. Ltd.", "2,860,427", 0.7, "CO"))
+    JURVETSON = (("Draper Fisher Jurvetson Fund VIII, L.P.", "1,000", 1.1, "PN"),
+                 ("Draper Fisher Jurvetson Fund VIII Partners, L.P.", "2,000", 2.2, "PN"))
+    BERTELSMANN = (("Bertelsmann SE & Co. KGaA 1", "2,484,345", 5.97, "CO"),                # Bitauto, 0001062993-13-000520; a footnote's 1
+                   ("Bertelsmann Asia Investments AG", "2,484,344", 5.96, "CO"))
+
+    @staticmethod
+    def _joint(pages):
+        return "".join(
+            f"1. NAME OF REPORTING PERSON {name} 2. CHECK THE APPROPRIATE BOX IF A MEMBER OF A GROUP (a) (b) 3. SEC USE ONLY "
+            f"9. AGGREGATE AMOUNT BENEFICIALLY OWNED BY EACH REPORTING PERSON {shares} 11. PERCENT OF CLASS REPRESENTED BY "
+            f"AMOUNT IN ROW 9 {pct}% 12. TYPE OF REPORTING PERSON {code} " for name, shares, pct, code in pages)
+
+    @pytest.mark.parametrize("pages, filer, percent", [
+        (RIDGEMONT, "Ridgemont Equity Management III, LLC", 16.5), (RIDGEMONT, "Ridgemont Equity Management III, L.P.", 2.3),
+        (BAIDU, "Baidu, Inc.", 9.41), (BAIDU, "Baidu Holdings Ltd", 8.74),
+        # the words come first, and how much of the page's name they are: by the whole
+        # name alone the partners' page is nearer to EDGAR's spelling with "L P"
+        (JURVETSON, "Draper Fisher Jurvetson Fund VIII L P", 1.1),
+        (BERTELSMANN, "BERTELSMANN AG", 5.97),
+    ])
+    def test_sister_companies_are_told_apart_by_the_whole_name(self, pages, filer, percent):
+        """Findings item 379: without the legal form and "Holdings" two sisters
+        are level, and the page listed first was taken for the filer's: 2.3 %
+        of Forward Air for a filer with 16.5 %."""
+        for order in (pages, pages[::-1]):
+            page = sec_13dg_text._cover_page_for(self._joint(order), filer)
+            assert sec_13dg_text._parse_percent_from_text(page) == percent
+
+    def test_a_page_without_a_word_of_the_filers_name_is_not_the_filers(self):
+        # only the legal form in common (0000921895-21-000977): the document is read as a whole, as before
+        text = self._joint((("CUSTODIAN VENTURES LLC", "162,770", 8.2, "OO"), ("DAVID LAZAR", "162,770", 8.2, "IN")))
+        assert sec_13dg_text._cover_page_for(text, "Activist Investing LLC") == sec_13dg_text._plain_text(text)
+
+    def test_of_two_pages_of_one_name_the_first_is_taken(self):
+        text = self._joint((("Jane Doe", "10", 1.5, "IN"), ("Jane Doe", "20", 2.5, "IN")))
+        for page in (sec_13dg_text._cover_page_for(text, "DOE JANE"), sec_13dg_text._own_cover_page(text, "JANE DOE")):
+            assert sec_13dg_text._parse_percent_from_text(page) == 1.5
+
+    def test_a_co_filers_page_is_told_from_its_sisters_too(self):
+        members = [{"name": "DEER X & CO. LTD."}, {"name": "DEER X & CO. L.P."}]
+        for order in (self.DEER, self.DEER[::-1]):
+            got = sec_13dg_text._type_members_from_covers([dict(m) for m in members], self._joint(order))
+            assert [m["type_code"] for m in got] == ["CO", "PN"]
+
+    def test_the_filer_is_not_its_own_co_filer(self):
+        rows = sec_13dg_text._co_filers_from_covers(self._joint(self.BAIDU), "Baidu, Inc.", "SC 13G/A")
+        assert [(r["name"], r["percent"]) for r in rows] == [("Baidu Holdings Limited", 8.74)]
 
     def test_end_to_end_the_holding_company_is_a_company_with_its_own_stake(self):
         from unittest.mock import patch

@@ -232,6 +232,12 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   Kurt F Somerville (0001215208), Laurie J Hall (0001388382), Mark B Elefante (0001661535), Dennis R Delaney
   (0001661536), Yejiel Titiun (0002118914). Phase E's total does not move by it, and a percentage neither. One missing
   with its holding is the sample's churn; one that is a company again is a finding.
+- **The filer's own cover page** (findings item 379, since the rebuild after 2026-12-29): the pages of sister companies
+  in a typed joint statement are told apart. No percentage moves by it. Five holdings name the sister among their
+  co-filers where they listed the filer itself: Deer X & Co. Ltd. → Toast ("Deer X & Co. L.P."), D. E. Shaw → Eve
+  Holding ("D. E. Shaw & Co., L.L.C."), Baidu → Quhuo ("Baidu Holdings Limited"), and the ended ones of SoftBank →
+  UTStarcom and Capital International → América Móvil. Two group members bear the spelling of their page: "Warburg
+  Pincus LLC" (sec:0001162870) and "GEI Capri VII, LLC" (sec:0001837181), in capitals before.
 - **The persons are joined by one rule** (findings item 276, since the first rebuild with `app/same_person.py`): a
   writer knows a person by number or as its own source's entry at the same company, and the duplicate check joins the
   rest. Expected: about 31 more person merges in the log than before (SEC and Wikidata entries of letter for letter the

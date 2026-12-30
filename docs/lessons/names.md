@@ -496,6 +496,13 @@ a file to point at.
       item 281; the first try added an exact-match pass, which a mutant showed to be
       redundant once the name was cut).
 
+- [ ] **What a comparison leaves out must still settle a tie.** Legal forms and "Holdings" are
+      dropped before two names are compared, since filers write them any way they like. Sister
+      companies differ in nothing else: "Baidu Holdings Limited" and "Baidu, Inc.", the L.P. and
+      the LLC of one fund manager. They came out level, and the first in the document won: 2.3 %
+      of Forward Air read for a filer with 16.5 %. Ask of every "best match" what happens when
+      two are equally good; "the first" is a guess (findings item 379).
+
 - [ ] **A name match over a list of everybody must be tried on the list of everybody.** The 13F
       reader's rule asked for "a majority" of the words and took half; it was written against
       the lookalikes met so far (Agilent, Palantir and Sidus Space for SpaceX) and tested on
