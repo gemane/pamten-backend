@@ -36,8 +36,8 @@ class TestTheGenericWriter:
 
     def test_an_end_before_the_start_does_not_close_it(self, seat):
         _upsert_role("p", "c", "CEO", "wd", since="2018-01-01")
-        _upsert_role("p", "c", "CEO", "wd", until="2015-06-30")      # undated, ended earlier
-        assert [(s["since"], s["until"]) for s in _seats(seat)] == [("2018-01-01", None)]
+        _upsert_role("p", "c", "CEO", "wd", until="2015-06-30")      # an earlier spell (findings item 472)
+        assert [(s["since"], s["until"]) for s in _seats(seat)] == [(None, "2015-06-30"), ("2018-01-01", None)]
 
     def test_filling_the_start_takes_the_end_too(self, seat):
         _upsert_role("p", "c", "CEO", "wd")                            # the person scrape: undated
@@ -59,7 +59,7 @@ class TestOpenCorporates:
     def test_a_resignation_before_the_start_does_not(self, seat):
         _upsert_role_oc("p", "c", "Director", "2020-01-01", None, "oc")
         _upsert_role_oc("p", "c", "Director", None, "2019-09-30", "oc")
-        assert _seats(seat)[0]["until"] is None
+        assert [(s["since"], s["until"]) for s in _seats(seat)] == [(None, "2019-09-30"), ("2020-01-01", None)]
 
     def test_an_earlier_start_for_the_held_seat_moves_it_back(self, seat):
         _upsert_role_oc("p", "c", "Director", "2020-01-05", None, "oc")
