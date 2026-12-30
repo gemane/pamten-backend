@@ -46,6 +46,9 @@ services:
   api:
     image: ghcr.io/${GITHUB_OWNER:?set GITHUB_OWNER in .env}/pamten-backend:${APP_VERSION:?set APP_VERSION in .env}
     restart: unless-stopped
+    # When memory runs out, the system ends the largest process, and that is the database.
+    # With a limit the API restarts instead. ops.sh lifts it for the importers' own runs.
+    mem_limit: ${API_MEMORY:-3g}
     env_file: .env
     environment:
       ARCADEDB_URL: http://arcadedb:2480

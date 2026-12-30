@@ -64,6 +64,11 @@ outside (see `docs/operations.md`, Monitoring).
 Logs are capped (20 MB × 5 per container). ArcadeDB is not published to the
 host; only the API reaches it.
 
+The API has a memory limit (`API_MEMORY`, 3 GB unless set). When a box runs out of
+memory, the system ends its largest process, and that is the database; with the
+limit it is the API, which starts again. The importers run in containers of their
+own (`ops.sh`) and have no limit.
+
 ## Versions
 
 Nothing says `latest`. `APP_VERSION` names the release (the git tag on main),

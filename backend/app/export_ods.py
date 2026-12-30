@@ -25,10 +25,11 @@ from __future__ import annotations
 
 import io
 import re
+import time
 import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 from xml.sax.saxutils import escape, quoteattr
 
 from app import addresses
@@ -173,16 +174,17 @@ def _col_letter(i: int) -> str:
     return out
 
 
-def _table_xml(sheet: Sheet, index: int) -> str:
-    name = _sheet_name(sheet.name)
+def _table_xml(sheet: Sheet, index: int) -> Iterator[str]:
+    """The sheet's `<table:table>`, a row at a time."""
     cols = "".join(f'<table:table-column table:style-name="co{index}-{i}" table:default-cell-style-name="Default"/>'
                    for i in range(max(1, len(sheet.columns))))
-    rows = [f'<table:table-row table:style-name="rowhead">'
-            f"{''.join(_cell_xml(c, header=True) for c in sheet.columns)}</table:table-row>"]
+    yield f"<table:table table:name={quoteattr(_sheet_name(sheet.name))}>{cols}"
+    yield (f'<table:table-row table:style-name="rowhead">'
+           f"{''.join(_cell_xml(c, header=True) for c in sheet.columns)}</table:table-row>")
     for row in sheet.rows:
         cells = list(row) + [None] * (len(sheet.columns) - len(row))
-        rows.append(f"<table:table-row>{''.join(_cell_xml(c) for c in cells)}</table:table-row>")
-    return f"<table:table table:name={quoteattr(name)}>{cols}{''.join(rows)}</table:table>"
+        yield f"<table:table-row>{''.join(_cell_xml(c) for c in cells)}</table:table-row>"
+    yield "</table:table>"
 
 
 def _column_styles(sheets: list[Sheet]) -> str:
@@ -236,10 +238,9 @@ def _settings_xml(sheets: list[Sheet]) -> str:
     )
 
 
-def ods_bytes(sheets: Iterable[Sheet], title: str = "") -> bytes:
-    """The .ods file for these sheets."""
-    sheets = list(sheets)
-    content = (
+def _content_xml(sheets: list[Sheet]) -> Iterator[str]:
+    """The document with the sheets, in pieces: the whole of it is some 20 MB for a large group."""
+    yield (
         '<?xml version="1.0" encoding="UTF-8"?>'
         f"<office:document-content {_NS}>"
         "<office:automatic-styles>"
@@ -261,10 +262,15 @@ def ods_bytes(sheets: Iterable[Sheet], title: str = "") -> bytes:
         + _column_styles(sheets)
         + "</office:automatic-styles>"
         "<office:body><office:spreadsheet>"
-        + "".join(_table_xml(s, i) for i, s in enumerate(sheets))
-        + _filter_ranges(sheets)
-        + "</office:spreadsheet></office:body></office:document-content>"
     )
+    for i, sheet in enumerate(sheets):
+        yield from _table_xml(sheet, i)
+    yield _filter_ranges(sheets) + "</office:spreadsheet></office:body></office:document-content>"
+
+
+def ods_bytes(sheets: Iterable[Sheet], title: str = "") -> bytes:
+    """The .ods file for these sheets."""
+    sheets = list(sheets)
     styles = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         f"<office:document-styles {_NS}><office:styles>"
@@ -293,7 +299,12 @@ def ods_bytes(sheets: Iterable[Sheet], title: str = "") -> bytes:
     with zipfile.ZipFile(buf, "w") as z:
         # the mimetype first and uncompressed: that is how a reader sniffs the format
         z.writestr(zipfile.ZipInfo("mimetype"), MIME, compress_type=zipfile.ZIP_STORED)
-        for name, data in (("content.xml", content), ("styles.xml", styles), ("meta.xml", meta),
+        part = zipfile.ZipInfo("content.xml", date_time=time.localtime()[:6])
+        part.compress_type = zipfile.ZIP_DEFLATED
+        with z.open(part, "w") as out:
+            for piece in _content_xml(sheets):
+                out.write(piece.encode("utf-8"))
+        for name, data in (("styles.xml", styles), ("meta.xml", meta),
                            ("settings.xml", _settings_xml(sheets)), ("META-INF/manifest.xml", manifest)):
             z.writestr(name, data.encode("utf-8"), compress_type=zipfile.ZIP_DEFLATED)
     return buf.getvalue()

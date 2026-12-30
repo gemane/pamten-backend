@@ -82,6 +82,16 @@ a file to point at.
       private field, find every way a node leaves the database — and let a walk, not a
       list of routes you remembered, be the proof.
 
+- [ ] **A public read whose answer grows with the company takes a turn.** Most answers are a few
+      kilobytes. A company's page, its tree and its spreadsheet are put together from up to
+      thousands of companies. Such a route has `dependencies=[LARGE_ANSWER]` (`app/turns.py`),
+      so that a few are built at a time and the others wait. Measure a new read, its memory
+      too, with the largest company there is (BlackRock's tree, Berkshire's holders) and with
+      several callers, not with one. Two habits keep it small. Say what the route returns
+      (`-> dict[str, Any]`), or FastAPI copies the answer value by value on the event loop: 0.7
+      seconds for a tree of 5,000 companies, 0.05 with it. And write a document piece by piece
+      instead of joining it first: BlackRock's spreadsheet needs 45 MB that way and needed 102.
+
 - [ ] **A cleanup is scoped to what the action touched, and deletes by id.** The admin
       route that deleted a company matched it by name (every company of that name went) and
       then removed "the orphans": every person and company in the whole graph without an

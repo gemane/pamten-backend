@@ -34,11 +34,13 @@ import json
 import logging
 import re
 import time
+import warnings
 from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from urllib.parse import quote, unquote
 
 import httpx
+from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning
 
 from app import objectstore
 from app.scraper.user_agent import HEADERS
@@ -111,21 +113,25 @@ def license_allowed(short_name: str | None) -> bool:
     return bool(short_name) and bool(_LICENSE_OK.match(short_name.strip()))
 
 
-_TAGS = re.compile(r"<[^>]+>")
-
-
-_HIDDEN = re.compile(r"<(\w+)[^>]*\bdisplay:\s*none[^>]*>.*?</\1>", re.I | re.S)
+_LONGEST_CREDIT = 20_000   # characters of HTML that are read; whoever edits the file's page decides how many there are
+_HIDDEN = re.compile(r"\bdisplay:\s*none", re.I)
 _NO_AUTHOR = re.compile(r"^(unknown( author| artist)?|anonymous|n/?a|-|\?)$", re.I)
 _BARE_URL = re.compile(r"^\s*https?://\S+\s*$", re.I)
 
 
 def _plain(html: str | None) -> str | None:
-    """Commons' Artist/Credit fields are HTML. Elements hidden with
-    `display: none` go first (the {{unknown}} template carries a hidden
-    duplicate of its own text, which read "Unknown authorUnknown author"
-    once the tags were stripped), then the tags."""
-    text = _TAGS.sub("", _HIDDEN.sub("", html or "")).strip()
-    return re.sub(r"\s+", " ", text) or None
+    """The text of Commons' Artist/Credit fields, which are HTML, without the
+    elements hidden with `display: none` (the {{unknown}} template carries a
+    hidden duplicate of its own text, which read "Unknown authorUnknown
+    author"). A parser reads it, not a pattern: the time it takes grows with
+    the length and no faster."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", MarkupResemblesLocatorWarning)     # a credit may be nothing but a URL
+        soup = BeautifulSoup((html or "")[:_LONGEST_CREDIT], "html.parser")
+    for hidden in soup.find_all(style=_HIDDEN):
+        if not hidden.decomposed:                  # it went with a hidden element around it
+            hidden.decompose()
+    return re.sub(r"\s+", " ", soup.get_text()).strip() or None
 
 
 def author_from(artist: str | None, credit: str | None) -> str | None:

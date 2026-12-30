@@ -9,6 +9,7 @@ a transient failure is not. Wikimedia is a seam (`media._get`), never reached.
 """
 import hashlib
 import json
+import time
 from unittest.mock import patch
 
 import httpx
@@ -60,6 +61,28 @@ class TestAuthor:
     def test_hidden_elements_go_but_visible_markup_stays_as_text(self):
         html = '<a href="x">Jane Doe</a> <span style="display:none">(hidden)</span><i>photographer</i>'
         assert media._plain(html) == "Jane Doe photographer"
+
+    @pytest.mark.parametrize("html, text", [
+        ("JPMorgan Chase &amp; Co.", "JPMorgan Chase & Co."),                  # the real Logo_of_JPMorganChase_2024.svg
+        ('Jane <br style="display: none" />Doe', "Jane Doe"),                  # a line break holds nothing to hide
+        ('Jane Doe<b style="DISPLAY:none">a <i style="display:none">b</i> c</b>, Example', "Jane Doe, Example"),
+        ("Jane Doe<!-- not for the page --><style>.credit{color:red}</style>", "Jane Doe"),
+        ('Jane Doe<span style="display:none">never closed', "Jane Doe"),
+        ("https://example.com/logo.svg", "https://example.com/logo.svg"),
+    ])
+    def test_the_field_is_read_as_html(self, recwarn, html, text):
+        assert media._plain(html) == text
+        assert not recwarn.list
+
+    def test_a_long_credit_takes_no_longer_than_its_length_says(self):
+        """It is as long as whoever edits the file's page makes it."""
+        began = time.perf_counter()
+        assert media.author_from("Jane Doe" + '<br style="display:none" />' * 8_000, None) == "Jane Doe"
+        assert media._plain("<b>" * 70_000) is None
+        assert time.perf_counter() - began < 2
+
+    def test_only_the_beginning_of_a_credit_is_read(self):
+        assert media._plain("x" * 1_000_000) == "x" * media._LONGEST_CREDIT
 
     def test_unknown_credit_does_not_rescue_an_unknown_artist(self):
         assert media.author_from("Anonymous", "unknown") is None

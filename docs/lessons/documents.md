@@ -427,6 +427,12 @@ a file to point at.
       added nothing and was wrong once; "ceased … five percent" stands in contracts and
       in the form's own caption.
 
+- [ ] **HTML in a field is read by a parser, and only its beginning.** The credit of a picture on
+      Commons is HTML. A pattern took the tags off and looked for the end of every hidden
+      element: it left "JPMorgan Chase &amp; Co." as it was, and its time grew faster than the
+      text. How long such a field is, whoever edits the page decides. `media._plain` hands
+      the first 20,000 characters to the parser; the longest of 179 real ones has 643.
+
 ## Statements by several parties
 
 - [ ] **One document can describe several people.** A joint SC 13D/G has one cover

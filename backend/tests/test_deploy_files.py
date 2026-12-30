@@ -81,6 +81,19 @@ def test_the_api_takes_the_visitors_address_from_caddy_alone():
     assert "trusted_proxies" not in CADDY and "X-Forwarded-For" not in CADDY
 
 
+def test_the_api_has_a_memory_limit_and_the_importers_have_none():
+    # without it the system ends the largest process when memory runs out: the database. An
+    # import reads files of a gigabyte in a container of the same service
+    api = re.search(r"\n  api:\n(.*?)\n  caddy:\n", COMPOSE, re.S).group(1)
+    assert re.search(r"^    mem_limit: \$\{API_MEMORY:-3g\}$", api, re.M) and "API_MEMORY" in EXAMPLE_KEYS
+    functions = "\n".join(re.findall(r"^(?:dc|run_manage|exec_manage)\(\)(?:.*\\\n)*.*$", OPS, re.M))
+    script = f"""DEPLOY=.; export API_MEMORY=3g; docker() {{ env | grep ^API_MEMORY; }}
+{functions}
+run_manage gleif-rr; exec_manage alerts"""
+    said = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    assert said.stdout.split() == ["API_MEMORY=0", "API_MEMORY=3g"], said.stderr
+
+
 def test_caddys_healthcheck_uses_its_internal_door():
     # the public site redirects to HTTPS and has no certificate for localhost
     assert "http://localhost:8080/health" in COMPOSE
