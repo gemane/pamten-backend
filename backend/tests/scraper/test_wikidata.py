@@ -239,6 +239,11 @@ class TestAggregate:
         result = _aggregate("Q1", [row])
         assert result["founded"] is None
 
+    def test_of_several_founding_years_the_earliest(self):
+        years = [_row(itemLabel="Morgan Stanley", founded=f"{y}-01-01T00:00:00Z") for y in (1935, 1924, 2008)]
+        unknown = _row(founded="http://www.wikidata.org/.well-known/genid/1")
+        assert _aggregate("Q1", [unknown, *years])["founded"] == _aggregate("Q1", [*years[::-1], unknown])["founded"] == 1924
+
     def test_malformed_revenue_leaves_revenue_none(self):
         row = _row(itemLabel="X", revenue="N/A", revenueCurrency="USD", revenueAsOf="2024-01-01T00:00:00Z")
         result = _aggregate("Q1", [row])
@@ -649,9 +654,9 @@ class TestFetchPersonDetails:
             "person":     {"value": "http://www.wikidata.org/entity/Q317521"},
             "birth":      {"value": "1971-06-28T00:00:00Z"},
             "death":      {"value": ""},
-            "birthPlace": {"value": "Pretoria"},
+            "birthPlaces": {"value": "Pretoria"},
             "birthCountries": {"value": "ZA"},
-            "image":      {"value": "http://commons.wikimedia.org/wiki/Special:FilePath/Elon%20Musk%202015.jpg"},
+            "images":     {"value": "http://commons.wikimedia.org/wiki/Special:FilePath/Elon%20Musk%202015.jpg"},
             "wikipedia":  {"value": "https://en.wikipedia.org/wiki/Elon_Musk"},
             "nats":       {"value": "US|CA|ZA"},
             "aliases":    {"value": "Elon|Technoking"},
@@ -672,6 +677,36 @@ class TestFetchPersonDetails:
         assert d["nationalities"] == ["US", "CA", "ZA"]
         assert d["aliases"] == ["Elon", "Technoking"]
         assert d["is_human"] is True                  # instance-of Q5
+
+    def _one(self, **values) -> dict:
+        row = {"person": {"value": "http://www.wikidata.org/entity/Q1"}, **{k: {"value": v} for k, v in values.items()}}
+        with patch("httpx.get", return_value=self._resp([row])), patch("time.sleep"):
+            return _fetch_person_details({"Q1"})["Q1"]
+
+    @pytest.mark.parametrize("places, countries, shown", [
+        ("Lucknow|Lafayette", "IN|US", ("Lafayette / Lucknow", None)),        # Neal Mohan: two countries, so none
+        ("London|Hendon", "GB", ("Hendon / London", "GB")),
+        ("", "", (None, None)),
+    ])
+    def test_every_birthplace_an_item_states_is_named(self, places, countries, shown):
+        """One of them, picked at random, was another one after each rebuild."""
+        found = self._one(birthPlaces=places, birthCountries=countries)
+        assert (found["birth_place"], found["birth_country"]) == shown
+
+    @pytest.mark.parametrize("name, aliases, files, chosen", [
+        ("William Lever, 1st Viscount Leverhulme", "",
+         ["The%20mirrors%20of%20Downing%20street%3B%20some%20political%20reflections%20%281921%29.jpg",
+          "William%20Hesketh%20Lever%2C%201st%20Viscount%20Leverhulme.jpg"], "William Hesketh Lever, 1st Viscount Leverhulme.jpg"),
+        ("Henri Nestlé", "", ["A%20factory.jpg", "Henry%20Nestle.jpg"], "Henry Nestle.jpg"),     # with or without the accent
+        ("J. Roe", "Jane Example Roe", ["At%20a%20fair.jpg", "Jane%20Example.jpg"], "Jane Example.jpg"),
+        ("Steve Ballmer", "", ["Steve%20ballmer%202007%20outdoors2.jpg", "Steve%20Ballmer%202014.jpg"], "Steve Ballmer 2014.jpg"),
+        (None, "", ["B.jpg", "A.jpg"], "A.jpg"),
+    ])
+    def test_the_portrait_is_the_picture_named_after_the_person(self, name, aliases, files, chosen):
+        at = "http://commons.wikimedia.org/wiki/Special:FilePath/"
+        for some in (files, files[::-1]):
+            found = self._one(images="|".join(at + f for f in some), aliases=aliases, **({"name": name} if name else {}))
+            assert found["image_url"] == commons_thumb_url(chosen)
 
     @staticmethod
     def _dated(birth=None, birth_p=None, death=None, death_p=None):
@@ -735,14 +770,16 @@ class TestFetchPersonDetails:
              patch("time.sleep"):
             _fetch_person_details({"Q42"})
         query = mock_get.call_args.kwargs["params"]["query"]
-        assert "wdt:P19" in query and "birthPlace" in query
+        assert "wdt:P19" in query and '(GROUP_CONCAT(DISTINCT ?bpLabel; separator="|") AS ?birthPlaces)' in query
         assert "wdt:P17" in query and "birthCountries" in query     # the place's country
         from app.scraper.wikidata import country_code
         assert f"?bpc wdt:P17 ?bpcc . {country_code('?bpcc', '?bpCountry')}" in query
         assert f"?person wdt:P27 ?nat . {country_code('?nat', '?natCode')}" in query
         assert "FILTER NOT EXISTS { ?bpc p:P297 ?own }" in query   # …not for a place that is one, the Netherlands too
         assert "wdt:P31" in query and "instances" in query
-        assert "wdt:P18" in query and "?image" in query     # the portrait
+        # the portraits, and the name to know the right one by
+        assert "wdt:P18" in query and '(GROUP_CONCAT(DISTINCT STR(?img); separator="|") AS ?images)' in query
+        assert '?person rdfs:label ?label . FILTER(LANG(?label) = "en")' in query and "(SAMPLE(?label) AS ?name)" in query
         assert "schema:about" in query and "https://en.wikipedia.org/" in query   # the article
         # the dates with their precision, of the best rank as wdt: has it — a deprecated date is none
         for prop, date in (("P569", "?birth"), ("P570", "?death")):

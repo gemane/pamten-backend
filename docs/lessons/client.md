@@ -166,7 +166,8 @@ a file to point at.
       order; "the first 15 subsidiaries" was a different 15 on each run, and Alcon was Nestlé's
       subsidiary on one rebuild and not the next (findings item 24, 2026-10-31). Sort before
       capping, the records that can be written first, and cap the expensive step (the recursion),
-      not the list.
+      not the list. One value of several is a cap too: `SAMPLE` and "the first row" gave a person
+      one birthplace or the other. Name them all, or choose by a rule.
 
 - [ ] **A capped pass that runs again must take turns.** A fixed order makes the cap repeatable,
       and with it the same front of the list is served on every run: the seat-holder pass asked

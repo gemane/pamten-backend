@@ -366,8 +366,8 @@ How a rule behaves:
 
 #### Dates, status and the end
 
-- **`founded`** — the **year the business began**: Wikidata's inception. A register
-  never writes it.
+- **`founded`** — the **year the business began**: Wikidata's inception, the earliest where
+  the item states several. A register never writes it.
 - **`incorporated_on`** — the **legal entity's registration date** as the register
   states it: GLEIF `EntityCreationDate`, Companies House `IncorporationDate`,
   OpenCorporates' incorporation date.
@@ -549,7 +549,9 @@ and edges dated after it excepted.
     past has its own code where it had one (`SU`), and none otherwise.
 - **`birth_date`** — **month and year only** where the source publishes no more, which
   is the case for UK PSC and the Companies House officers.
-- **`birth_place`**.
+- **`birth_place`** — Wikidata's P19. Where an item states two of one rank, both are named
+  (`Hendon / London`): nobody can say which is right, and one picked at random was another one
+  after each rebuild.
 - **`birth_country`** — the birthplace's country as an **ISO-3166-1 alpha-2** code, e.g.
   `BR` beside "Rio de Janeiro". It is Wikidata's P17 of the P19 place, so **today's**
   country: Gandhi's Porbandar reads `IN`, not British India. Added 2026-11-10. For a town in

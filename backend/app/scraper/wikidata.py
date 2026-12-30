@@ -65,6 +65,7 @@ from functools import lru_cache
 from app.models.relationship import RoleType
 from app.scraper.pace import Pace
 from app.scraper.user_agent import HEADERS
+from app.searchable import fold
 
 log = logging.getLogger(__name__)
 
@@ -829,6 +830,16 @@ def _one_birth_country(codes: str | None, place: str | None) -> str | None:
     return found[0] if place and len(found) == 1 else None
 
 
+def _portrait(files: str | None, names: list[str]) -> str | None:
+    """Of the pictures an item states, all of one rank, the one whose file is
+    named after the person, of several the first by its name: the same one
+    each time. William Lever's are "William Hesketh Lever, 1st Viscount
+    Leverhulme" and a page of "The mirrors of Downing street"."""
+    named = set(fold(" ".join(names)).split())
+    return min((f for f in (files or "").split("|") if f), default=None,
+               key=lambda f: (-len(named & set(re.split(r"\W+", fold(unquote(f))))), f))
+
+
 def _life_date(row: dict, key: str) -> str | None:
     """A birth or death date as precisely as Wikidata states it (`_date`): 69 of
     dev's 347 birth dates are a year alone, which Wikidata writes as its
@@ -859,16 +870,21 @@ def _fetch_person_details(qids: set[str]) -> dict[str, dict]:
     row per person, so the response can't blow up combinatorially. (Joining many
     multi-valued props for a company in a single query is exactly what exploded
     the Unilever scrape — person detail is kept split out and pre-aggregated.)
+
+    Of several values of one rank none is picked at random, which made a person
+    another one after each rebuild: every birthplace is named, as nobody can say
+    which is right, and the portrait is chosen by a rule (`_portrait`).
     """
     if not qids:
         return {}
     values = " ".join(f"wd:{q}" for q in sorted(qids))
     query = f"""
     SELECT ?person ?birth ?birthP ?death ?deathP
-           (SAMPLE(?bpLabel) AS ?birthPlace)
+           (GROUP_CONCAT(DISTINCT ?bpLabel; separator="|") AS ?birthPlaces)
            (GROUP_CONCAT(DISTINCT ?bpCountry; separator="|") AS ?birthCountries)
-           (SAMPLE(?img) AS ?image)
-           (SAMPLE(?article) AS ?wikipedia)
+           (GROUP_CONCAT(DISTINCT STR(?img); separator="|") AS ?images)
+           (SAMPLE(?article) AS ?wikipedia)          # an item has one, and one English label
+           (SAMPLE(?label) AS ?name)
            (GROUP_CONCAT(DISTINCT ?natCode;  separator="|") AS ?nats)
            (GROUP_CONCAT(DISTINCT ?alias;    separator="|") AS ?aliases)
            (GROUP_CONCAT(DISTINCT ?instance; separator="|") AS ?instances)
@@ -889,6 +905,7 @@ def _fetch_person_details(qids: set[str]) -> dict[str, dict]:
       OPTIONAL {{ ?article schema:about ?person ; schema:isPartOf <https://en.wikipedia.org/> }}
       OPTIONAL {{ ?person wdt:P27 ?nat . {country_code('?nat', '?natCode')} }}
       OPTIONAL {{ ?person skos:altLabel ?alias . FILTER(LANG(?alias) = "en") }}
+      OPTIONAL {{ ?person rdfs:label ?label . FILTER(LANG(?label) = "en") }}
       OPTIONAL {{ ?person wdt:P31 ?instance }}
     }}
     GROUP BY ?person ?birth ?birthP ?death ?deathP
@@ -906,6 +923,7 @@ def _fetch_person_details(qids: set[str]) -> dict[str, dict]:
             continue
         nats      = [c for c in (_v(row, "nats")    or "").split("|") if c]
         aliases   = [a for a in (_v(row, "aliases") or "").split("|") if a]
+        places    = " / ".join(sorted(p for p in (_v(row, "birthPlaces") or "").split("|") if p))
         instances = [_qid(u) for u in (_v(row, "instances") or "").split("|") if u]
         # Humans are instance-of Q5. If P31 is present but lacks Q5, it's an org
         # wrongly listed in a person slot (e.g. a company as a subsidiary's
@@ -915,9 +933,9 @@ def _fetch_person_details(qids: set[str]) -> dict[str, dict]:
         details[pqid] = {
             "birth_date":    born,
             "death_date":    died,
-            "birth_place":   _v(row, "birthPlace") or None,
-            "birth_country": _one_birth_country(_v(row, "birthCountries"), _v(row, "birthPlace")),
-            "image_url":     commons_thumb_url(_v(row, "image")),
+            "birth_place":   places or None,
+            "birth_country": _one_birth_country(_v(row, "birthCountries"), places),
+            "image_url":     commons_thumb_url(_portrait(_v(row, "images"), [_v(row, "name") or "", *aliases])),
             "wikipedia_url": normalize_url(_v(row, "wikipedia")),
             "nationalities": nats,
             "aliases":       aliases,
@@ -1153,13 +1171,14 @@ def _aggregate(qid: str, rows: list) -> dict | None:
             result["name"]        = _label(row, "itemLabel")
             result["description"] = _v(row, "itemDescription")
 
-            if raw_date := _v(row, "founded"):
-                try:
-                    result["founded"] = int(raw_date[:4])
-                except (ValueError, TypeError):
-                    pass
             if result["dissolved_on"] is None:
                 result["dissolved_on"] = _date(row, "dissolved")
+
+        # Of several founding years of one rank the earliest, whichever row comes
+        # first: Morgan Stanley's item states 1924, 1931, 1935 and 2008, and
+        # `founded` only ever moves back (`runner._upsert_entity`).
+        if (year := (_v(row, "founded") or "")[:4]).isdigit():
+            result["founded"] = min(result["founded"] or 9999, int(year))
 
         # Identifiers can arrive on any row (they are OPTIONAL joins in the core
         # query, so an early row may have them null while a later one carries the

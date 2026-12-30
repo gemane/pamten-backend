@@ -349,6 +349,10 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   (137.3 bn USD), Unilever, Leverhulme Trust, Ameriprise, YouTube. Google LLC has 53,600 employees (2014), no longer
   Alphabet's 187,000. Wikidata changes daily, so a newer year is no finding.
   `grep "figures query failed" <kit>/rebuild.log` should find nothing: such a company has neither figure.
+- **Several values of one rank on Wikidata** (no number, since the rebuild after 2026-12-29): nobody is picked at random
+  any more. Four people name both birthplaces (Neal Mohan "Lafayette / Lucknow", Alistair Darling, Paul M. Nakasone, Ma
+  Huateng), and five have another portrait (William Lever, Asaf Rappaport, Steve Wozniak, Robert Bosch, Steve Jurvetson).
+  From then on these fields change only when Wikidata does.
 - **What a group filed** (findings item 391, since the rebuild after 2026-12-29): a filing group's holding whose
   percentage was divided again carries `filed_stake_percent`, `shares_outstanding` and `denominator_date`, as a holder's
   does. The percentages are the same as before. In the records: `^OWNS ~ GROUP` with those three fields new.
