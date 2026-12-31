@@ -10,6 +10,7 @@ import pathlib
 from datetime import date
 from unittest.mock import patch
 
+import httpx
 import pytest
 
 from app.scraper import sec_class_end as ce
@@ -153,10 +154,12 @@ def test_class_ceased(rule, expected):
 
 def _subs(rows):
     """A submissions document from (form, date, accession, primary document) rows. A 13D/G among them
-    is about the issuer and bears its file number, unless a fifth value says "" (its own about another)."""
+    is about the issuer and bears its file number, unless a fifth value says "" (its own about another);
+    a sixth is an 8-K's items."""
     return {"filings": {"recent": {"form": [r[0] for r in rows], "filingDate": [r[1] for r in rows],
                                    "accessionNumber": [r[2] for r in rows],
                                    "primaryDocument": [r[3] for r in rows],
+                                   "items": [r[5] if len(r) > 5 else "" for r in rows],
                                    "fileNumber": [r[4] if len(r) > 4 else "005-37706" for r in rows]}}}
 
 
@@ -413,6 +416,67 @@ class TestClassEnds:
         subs.assert_called_once_with("0000101830")
 
 
+class TestASuccessorTheRegistrantNames:
+    """Sysco's shares each became one of its new parent's on 2026-12-16, and the parent
+    registered them on a list of its own: all five holders ended (findings item 484)."""
+    SYSCO_25 = ("25-NSE", "2026-12-17", "0000876661-26-001024", "xslF25X02/primary_doc.xml")
+    TODAY = date(2026, 12, 31)
+
+    @staticmethod
+    def _8k(day="2026-12-16", items="1.01,3.03,9.01", form="8-K", doc="d8k.htm"):
+        return form, day, "0001104659-26-137621", doc, "001-06544", items
+
+    def _ends(self, *rows, today=TODAY, says=None, notice=SYSCO_25):
+        """The days that end it. ``says``: the 8-K's text, else Sysco's own words, or what reading it raises."""
+        def page(url):
+            if url.endswith("/000110465926137621/d8k.htm"):
+                self.read += 1
+                if isinstance(says, Exception):
+                    raise says
+                return says or _read("sysco_8k_2026.htm")
+            return _read("sysco_25nse_2026.xml") if "000087666126001024" in url else _docs(url)
+        self.read = 0
+        with patch.object(ce.sec_client, "_get_text", side_effect=page):
+            return [e["date"] for e in ce.class_ends("0000096021", _subs([*rows, notice]), today=today)]
+
+    @pytest.mark.parametrize("today, ends", [(TODAY, []), (date(2027, 2, 20), []), (date(2027, 2, 21), ["2026-12-17"])])
+    def test_its_holders_have_until_february_to_report_on_the_new_company(self, today, ends):
+        assert self._ends(self._8k(), today=today) == ends
+        assert self.read == (not ends), "after the grace nobody asks"
+
+    @pytest.mark.parametrize("says", [
+        "each share was converted into one share of NewCo, the successor\n  issuer to the Company",
+        "NewCo common stock is deemed registered under Section 12(b) by operation of Rule 12g-3(a)",
+        "<b>Successor</b> <b>Registrant</b>"])
+    def test_however_it_says_so(self, says):
+        assert self._ends(self._8k(), says=says) == []
+
+    @pytest.mark.parametrize("says", ["each share was converted into the right to receive $95.00 in cash",
+                                      "the successor trustee of the notes, and Rule 12g-32"])
+    def test_a_takeover_ends_at_once(self, says):
+        assert self._ends(self._8k(), says=says) == ["2026-12-17"] and self.read == 1
+
+    @pytest.mark.parametrize("day, asked", [("2026-11-17", 1), ("2026-11-16", 0), ("2027-01-16", 1), ("2027-01-17", 0)])
+    def test_an_8k_within_30_days_is_asked(self, day, asked):
+        assert (self._ends(self._8k(day)) == []) is bool(asked) and self.read == asked
+
+    @pytest.mark.parametrize("row", [{"items": "3.01"}, {"items": "2.01,3.03"}])
+    def test_the_end_of_a_listing_or_the_change_of_its_holders_rights(self, row):
+        assert self._ends(self._8k(**row)) == [] and self.read == 1
+
+    @pytest.mark.parametrize("row", [{"items": "5.02,9.01"}, {"items": ""}, {"form": "6-K"}, {"doc": ""}])
+    def test_no_other_paper_is_opened(self, row):
+        assert self._ends(self._8k(**row)) == ["2026-12-17"] and self.read == 0
+
+    def test_nothing_ends_on_an_8k_that_was_not_read(self):
+        assert self._ends(self._8k(), says=httpx.ReadTimeout("stalled")) == []
+
+    def test_its_form_15_of_the_same_days_waits_too(self):
+        form_15 = ("15-12B", "2026-12-30", *SPRINT_15[2:])
+        assert self._ends(self._8k(), notice=form_15) == []
+        assert self._ends(notice=form_15) == ["2026-12-30"]
+
+
 class TestLeftOn:
     """The day from which nobody had anything left to report on (findings item 444)."""
     TODAY = date(2026, 12, 31)
@@ -462,6 +526,11 @@ class TestLeftOn:
     @pytest.mark.parametrize("today, left", [(date(2020, 7, 1), "2020-06-30"), (date(2020, 6, 30), None)])
     def test_silent_for_longer_than_any_that_goes_on(self, today, left):
         assert self._left(self._filed(("10-K", "2020-01-02")), today) == left
+
+    def test_the_successors_time_is_counted_to_the_same_day(self):
+        with patch.object(ce, "class_ends", return_value=[]) as ends:
+            ce.left_on("1", _subs([]), self.TODAY)
+        assert ends.call_args.kwargs == {"today": self.TODAY}
 
     def test_a_notice_of_yesterday_is_no_silence_yet(self):
         # an exchange switch files a Form 25 too: the next report decides

@@ -102,7 +102,10 @@ a file to point at.
       stock) and the guards around it (a successor issuer took the class over; the
       issuer is still filed on). Measure the rule over the whole population before
       writing it: the first draft closed eBay-like acquirers and kept SoftBank because
-      it keyed on "a 13D shortly before" (findings item 99). **And apply it to everything
+      it keyed on "a 13D shortly before" (findings item 99). **Ask on whose list a guard's
+      paper stands**: the successor's registration was looked for on the old company's, and
+      Sysco's new parent filed it on its own, so five holders ended whose shares had been
+      exchanged one for one (findings item 484). **And apply it to everything
       that rests on what ended, whichever form states it**: the rule knew the 13D/G, later
       the issuer's table, and three insiders stayed holders of LinkedIn, NV Energy and
       AuthenTec by a Form 4 of years before.
