@@ -431,8 +431,7 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
     st = _Statement()
     try:
         text = sec_client._get_text(inv["primary_url"])
-        issuer = sec_13dg_text._parse_issuer_from_text(text)
-        if not sec_13dg_text._issuer_matches(known_names, issuer):
+        if issuer := sec_13dg_text.another_issuer(text, known_names):
             log.info(
                 "SEC EDGAR: dropping filing by %r — its issuer is %r, not %r",
                 inv["investor_name"], issuer, company_name)
@@ -458,7 +457,7 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         # the power rows is a division of counts, no bound)
         st.upper_bound = st.pct == st.reported and sec_13dg_text.percent_is_upper_bound(cover)
         st.is_individual = sec_13dg_text._parse_reporter_type_from_text(cover)
-        st.share_class = sec_13dg_text._parse_class_title_from_text(text)
+        st.share_class = sec_13dg_text.security_reported_on(text, known_names)
         st.event_date = sec_13dg_text._parse_event_date_from_text(text)
         st.final = sec_last_report.of_typed(inv["form_type"], text)
         st.cover_cusip = sec_13dg_text._parse_cusip_from_text(text)

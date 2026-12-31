@@ -121,6 +121,33 @@ class TestIssuerVerification:
         # rows in its text — the SEC's labels, the filer's figure
         assert results[0]["read_from"] == "form"
 
+    @pytest.mark.parametrize("cover, kept", [
+        # FPR Partners' way, and the fund Segall Bryant & Hamill filed under BlackRock's number (findings item 488)
+        (f"BlackRock, Inc. {'-' * 80} (Name of Issuer) Common Stock {'-' * 80} (Title of Class of Securities)", ["Common Stock"]),
+        ("Name of Issuer: IShares Core Dividend ETF Title of Class of Securities: Common Stock", []),
+        ("BlackRock High Yield ETF (Name of Issuer) Common Stock (Title of Class of Securities)", ["BlackRock High Yield ETF"]),
+    ])
+    def test_the_scan_goes_by_the_whole_name(self, cover, kept):
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client, sec_filer
+        atom = """<?xml version="1.0"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry><category term="SC 13G"/><content type="text/xml">
+            <filing-href>https://x.test/a-index.htm</filing-href>
+            <filing-date>2024-02-01</filing-date>
+            <accession-number>0001104659-24-000001</accession-number>
+            <file-number>005-00001</file-number>
+          </content></entry>
+        </feed>"""
+        index = ('<span class="companyName">Doe Capital LP (Filed by)</span> <a href="x">CIK=0000102909</a>'
+                 '<table><tr><td><a href="/Archives/edgar/data/1/a.htm">doc</a></td><td>SC 13G</td></tr></table>')
+        pages = {"https://x.test/a-index.htm": index, "https://www.sec.gov/Archives/edgar/data/1/a.htm":
+                 f"SCHEDULE 13G {cover} PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW 11: 7.8% "}
+        with patch.object(sec_client, "_get_text", side_effect=_serve(atom, pages)), \
+             patch.object(sec_filer, "fetch_former_names", return_value=[]):
+            got = sec_13dg.fetch_ownership_filings("BlackRock, Inc.", "2012383")
+        assert [r["share_class"] for r in got] == kept
+
     def test_no_issuer_is_not_a_mismatch(self):
         # Old text filings may not parse. A positive mismatch is the only safe
         # ground to throw a filing away.
@@ -135,6 +162,81 @@ class TestIssuerVerification:
         assert _issuer_matches("Embraer", "The Company Inc.") is True
         assert _issuer_matches("The Group Inc", "Eve Holding, Inc") is True
         assert _issuer_matches(["The Group Inc", "Holdings Co"], "Eve Holding, Inc") is True
+
+    #: Findings item 488: pieces of real covers. The hundred characters before the label held the line drawn
+    #: between the two as well, and what was left of the name was another company's.
+    @pytest.mark.parametrize("cover, name", [
+        # FPR Partners on CommScope, eighty dashes; Citadel's "_ ) *"
+        (f"SCHEDULE 13G Under the Securities Exchange Act of 1934 (Amendment No. 3)* CommScope Holding Company, Inc. "
+         f"{'-' * 80} (Name of Issuer) Common Stock {'-' * 80} (Title of Class of Securities)", "CommScope Holding Company, Inc"),
+        ("SCHEDULE 13G Under the Securities Exchange Act of 1934 (Amendment No. _ ) * Hertz Global Holdings, Inc. (Name of Issuer) "
+         "Common Stock (Title of Class of Securities)", "Hertz Global Holdings, Inc"),
+        # with what the form prints above it: the rules, the box of the OMB, the mark of a footnote
+        ("INFORMATION TO BE INCLUDED IN STATEMENTS FILED PURSUANT TO 13d-1(a) AND AMENDMENTS THERETO FILED PURSUANT TO 13d-2(a) "
+         "Compass Minerals International, Inc. (Name of Issuer) Common Stock (Title of Class of Securities)",
+         "Compass Minerals International, Inc"),
+        ("AMENDMENTS THERETO FILED PURSUANT TO RULE 13d-2(b) (Amendment No. )1 Becton, Dickinson and Company (Name of Issuer)",
+         "Becton, Dickinson and Company"),
+        ("(Amendment No. 4) INFORMATION TO BE INCLUDED IN STATEMENTS FILED PURSUANT TO RULES 13d-1(b), (c) AND (d) AND AMENDMENTS "
+         "THERETO FILED PURSUANT TO RULE 13d-2(b) General Communication, Inc. (Name of Issuer)", "General Communication, Inc"),
+        ("(Amendment No. 5 )(1) Hotjobs.com, Ltd. ------------- (Name of Issuer)", "Hotjobs.com, Ltd"),
+        ("(Amendment No. 1 )/1/ DAVITA INC. (Name of Issuer)", "DAVITA INC"),
+        ("Under the Securities Exchange Act of l934 (Amendment No. 1 - Exit Filing)* OVERSTOCK.COM, INC. (Name of Issuer)",
+         "OVERSTOCK.COM, INC"),
+        ("(Amendment No. 1)* 3D Systems Corp (Name of Issuer)", "3D Systems Corp"),        # a digit of its own
+        # with brackets of its own
+        ("(Amendment No. 2)* Gores Metropoulos Inc. (GMHI) (Name of Issuer) Class A (Title of Class of Securities)",
+         "Gores Metropoulos Inc. (GMHI)"),
+        # behind its label
+        ("Under the Securities Exchange Act of 1934 (Name of Issuer): Yelp Inc. (Title of Class of Securities): Common Stock "
+         "(CUSIP Number): 985817105", "Yelp Inc"),
+        ("SCHEDULE 13G Amendment No. 10 (Name of Issuer) BIO-RAD LABORATORIES INC CL A (Title of Class of Securities) "
+         "Common Stock (CUSIP Number) 090572207", "BIO-RAD LABORATORIES INC CL A"),
+        ("Name of issuer: Bluebird Bio Inc Title of Class of Securities: Common Stock CUSIP Number: 09609G100", "Bluebird Bio Inc"),
+        # nothing but the form's words, or nothing: no name
+        ("SCHEDULE 13G Amendment No. 7 (Name of Issuer) (Title of Class of Securities)", None),
+        ("(Amendment No. 1)* 10 (Name of Issuer)", None),
+    ])
+    def test_the_name_is_read_whole(self, cover, name):
+        assert sec_13dg_text._parse_issuer_from_text(cover) == name
+
+    @pytest.mark.parametrize("text, name", [
+        ("Item 1(a) - Name of Issuer: Samsara Inc. Item 1(b) - Address of Issuer's Principal Executive Offices: 1 De Haro Street", "Samsara Inc"),
+        ("Item 1. (a) Name of Issuer: Hertz Global Holdings, Inc. (b) Address of Issuer's Principal Executive Offices:", "Hertz Global Holdings, Inc"),
+        ("ITEM 1 (A). NAME OF ISSUER ------------ OMNICOM GROUP, INC. ITEM 1 (B). ADDRESS OF ISSUER'S PRINCIPAL", "OMNICOM GROUP, INC"),
+        (f"Item 1(a) Name of Issuer: {'-' * 71} BLUEBIRD BIO INC {'-' * 71} Item 1(b) Address of Issuer's Principal", "BLUEBIRD BIO INC"),
+        ("Item 1(a) Name of Issuer: Item 1(b) Address of Issuer's Principal Executive Offices:", None),
+        ("Item 1(a) Name of Issuer: Reference is made to page 1 of this Schedule 13G Item 1(b) Address of Issuer's", None),
+        ("Item 2(a) Name of Person Filing: Doe Capital LP Item 2(b) Address of Principal Business Office", None),
+    ])
+    def test_item_1_states_it_again(self, text, name):
+        assert sec_13dg_text._issuer_in_item_1(text) == name
+
+    def test_it_takes_both_to_say_another(self):
+        cover, item = "{} (Name of Issuer) Common Stock (Title of Class of Securities) ", "Item 1(a) Name of Issuer: {} Item 1(b) Address of Issuer's"
+        other = sec_13dg_text.another_issuer
+        assert other(cover.format("Samasara Inc.") + item.format("Samsara Inc."), ["Samsara Inc."]) is None       # one slip
+        assert other(cover.format("Samsara Inc.") + item.format("Doe Example Inc."), ["Samsara Inc."]) is None    # a copied item
+        assert other(cover.format("IShares Core Dividend ETF") + item.format("IShares Core Dividend ETF"), ["BlackRock, Inc."]) == \
+            "IShares Core Dividend ETF"                                                                            # 0001006378-24-000016
+        assert other(self.EVE_COVER, ["Embraer"]) == "Eve Holding, Inc"                                             # a 13D has no Item 1(a)
+        assert other(item.format("Meredith Corp."), ["MTS SYSTEMS CORP"]) == "Meredith Corp"
+        assert other("no cover page here at all", ["Embraer"]) is None
+
+    def test_the_name_of_its_notes_is_no_other_company(self):
+        text = ("iPath S&P 500 Dynamic VIX ETN (Name of Issuer) Exchange Traded Notes (Title of Class of Securities) "
+                "Item 1(a) Name of Issuer: Doe Partners LP Item 1(b) Address of Issuer's")
+        assert sec_13dg_text.another_issuer(text, ["BARCLAYS PLC"]) is None
+
+    @pytest.mark.parametrize("ours, theirs, same", [
+        ("SouthState Corp", "SOUTH STATE CORPORATION", True), ("TripAdvisor, Inc.", "Trip Advisor, Inc", True),
+        ("RENAISSANCERE HOLDINGS LTD", "RENAISSANCE RE HLDGS LTD", True), ("IAC/INTERACTIVECORP", "IACINTERACTIVECORP", True),
+        ("FIRST CITIZENS BANCSHARES INC /DE/", "F IRST C ITIZENS B ANC S HARES , I NC .", True),        # small capitals
+        ("SouthState Corp", "South States Corp", False), ("Embraer", "Eve Holding, Inc", False),
+        ("The Group Inc", "Eve Holding, Inc", True),                                                    # no name to compare
+    ])
+    def test_a_name_spaced_otherwise_is_the_same(self, ours, theirs, same):
+        assert sec_13dg_text._issuer_matches(ours, theirs) is same
 
     def test_a_mismatched_filing_produces_no_investor(self):
         # End to end through fetch_ownership_filings: the Eve filing arrives via
@@ -389,6 +491,24 @@ class TestClassTitleFromCoverPages:
     def test_a_cover_without_the_label_yields_nothing(self):
         from app.scraper.sec_13dg_text import _parse_class_title_from_text
         assert _parse_class_title_from_text("no class label anywhere here") is None
+
+    @pytest.mark.parametrize("cover, issuer, security", [
+        # one fund of a trust, named where the issuer stands: "Common Stock" is no answer (findings item 488)
+        ("ISHARES IBONDS DEC 2034 TERM CORPORATE ETF (Name of Issuer) Common Stock (Title of Class of Securities)", "iSHARES TRUST",
+         "ISHARES IBONDS DEC 2034 TERM CORPORATE ETF"),
+        ("SPDR S&P 400 MID CAP VALUE ETF (Name of Issuer) COM NEW (Title of Class of Securities)", "SPDR SERIES TRUST",
+         "SPDR S&P 400 MID CAP VALUE ETF"),
+        ("ETRACS Alerian MLP Infrastructure ETN Series B (Name of Issuer) Shares of Beneficial Interest (Title of Class of Securities)",
+         "UBS AG", "ETRACS Alerian MLP Infrastructure ETN Series B"),
+        # a title that tells it, and the shares of the company or of the fund that is the issuer
+        ("iPath S&P 500 Dynamic VIX ETN (Name of Issuer) Exchange Traded Notes (Title of Class of Securities)", "BARCLAYS PLC", "Exchange Traded Notes"),
+        ("The New America High Income Fund, Inc. (HYB) (Name of Issuer) Common Stock (Title of Class of Securities)",
+         "NEW AMERICA HIGH INCOME FUND INC", "Common Stock"),
+        ("Eve Holding, Inc. (Name of Issuer) Common Stock (Title of Class of Securities)", "Eve Holding, Inc.", "Common Stock"),
+        ("Eve Holding, Inc. (Name of Issuer)", "Eve Holding, Inc.", None),
+    ])
+    def test_what_the_percentages_are_of(self, cover, issuer, security):
+        assert sec_13dg_text.security_reported_on(cover, [issuer]) == security
 
     #: Findings item 364: pieces of real covers. One in six gave no title, others a cut one or the issuer's name.
     @pytest.mark.parametrize("cover, title", [

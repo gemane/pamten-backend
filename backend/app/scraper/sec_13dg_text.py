@@ -16,11 +16,11 @@ import unicodedata
 import logging
 
 import httpx
-from app.scraper.mapper import (_form_plain, fold_apostrophes, join_dotted_letters, normalize_entity_name,
+from app.scraper.mapper import (_form_plain, fold_apostrophes, join_dotted_letters, name_words, normalize_entity_name,
                                 states_legal_form, strip_partnership_form)
 from app import co_filers
 from app.stake_figures import pct_of
-from app.scraper import sec_client, sec_lookup
+from app.scraper import sec_client, sec_lookup, security_kind
 from app.scraper.names import without_footnote_marks, without_shorthand, without_titles
 
 log = logging.getLogger(__name__)
@@ -808,8 +808,30 @@ def _parse_cusip_from_text(text: str) -> str | None:
     return None
 
 
+#: The form's words for the title in the spellings filers give them: "Title and Class of
+#: Securities", "Title of Class or Securities", "Titles of Class of Securities".
+_TITLE_WORDS = r"titles?\s+(?:(?:and|of)\s+)?class(?:es)?\s+(?:(?:of|and|or)\s+)?securit(?:y|ies)\b"
+#: a line drawn under an answer, eighty dashes long on many a cover
+_DRAWN_LINE = re.compile(r"(?:[-_=~–—]\s?){3,}")
+#: The issuer's label as the form prints it, in brackets under the name …
+_ISSUER_LABEL = re.compile(r"\(\s*name\s+of\s+(?:the\s+)?issuer\s*\)", re.IGNORECASE)
+#: … and in front of it: "Name of issuer: Bluebird Bio Inc Title of Class of Securities: Common Stock".
+_ISSUER_BEHIND_LABEL = re.compile(rf"\bname\s+of\s+(?:the\s+)?issuer\s*:\s*([^:]{{2,160}}?)\s*\(?\s*{_TITLE_WORDS}", re.IGNORECASE)
+#: Item 1(a) of a 13G states it again: "Item 1(a). Name of Issuer: BLUEBIRD BIO INC Item 1(b). Address of Issuer's …".
+_ITEM_ISSUER = re.compile(r"\bitem\s*1\s*[.:]?\s*\(?\s*a\s*\)?[\s.:–—-]*name\s+of\s+(?:the\s+)?issuer\s*[:.–—-]*\s*(.{2,160}?)\s*"
+                          r"(?:\bitem\s*1\s*[.:]?\s*)?\(?\s*\bb\s*\)?[\s.:–—-]*(?:name\s+and\s+)?address", re.IGNORECASE)
+#: … or is left empty, or sends the reader somewhere else: "Reference is made to page 1 of this Schedule 13G".
+_NO_NAME = re.compile(r"^item\s*1\b|\b(?:see|refer(?:ence)?|pages?|cover|above|address)\b", re.IGNORECASE)
+#: What the cover prints above the name: the form, the rule, the Act, the amendment's number, with the
+#: mark of a footnote behind it: "(Amendment No. )1 Becton, Dickinson and Company".
+_ABOVE_THE_ISSUER = re.compile(
+    r"(?:\bact\s+of\s+1934|\bschedule\s+13[dg]\b(?:\s*/\s*a\b)?|\b13d\s?[-‑]\s?\d\b(?:\s*\(\w\))*"
+    r"|\(\s*(?:final\s+)?amendment\b[^()]{0,40}\)[\s*]*(?:\(\d\)|/\s?\d?\s?/|\d(?=\s))?"
+    r"|\bamendment\s*(?:(?:no|number)\b[\s.:#]*\d*|#?\s*\d+))[\s)*:.]*", re.IGNORECASE)
+
+
 def _parse_issuer_from_text(text: str) -> str | None:
-    """Extract the issuer's name from a SC 13D/13G cover page.
+    """The issuer's name on the cover page of a typed 13D/G.
 
     Every 13D/G cover opens with the company whose shares are being reported:
     "Eve Holding, Inc. (Name of Issuer)". This is the only field on the whole
@@ -817,22 +839,48 @@ def _parse_issuer_from_text(text: str) -> str | None:
     does not: Embraer's agent filed its Eve Holding 13D/A with EMBRAER S.A. in
     the SUBJECT COMPANY header, so both the index page and the SGML header
     named the wrong company, and only the cover page told the truth.
+
+    The name begins behind what the cover prints above it and may hold brackets
+    of its own ("Gores Metropoulos Inc. (GMHI)"). On covers that print a label
+    above its answer it stands behind the label, as the title does
+    (`_under_its_label`). Until findings item 488 it was the hundred characters
+    before the label, the line drawn between the two among them: "CommScope
+    Holding Company, Inc." over eighty dashes was read "lding Company, Inc",
+    another company's name, and the statement was thrown away — 283 of the
+    12,232 covers on disk whose issuer was read. On 2,683 more it was not read.
     """
-    plain = _plain_text(text)
-    m = re.search(r'([^()]{2,100}?)\s*\(\s*Name\s+of\s+Issuer\s*\)', plain,
-                  re.IGNORECASE)
-    if not m:
+    plain = _DRAWN_LINE.sub(" ", _plain_text(text))
+    label, title = _ISSUER_LABEL.search(plain), _COVER_TITLE.search(plain)
+    if label and title and _under_its_label(plain, title):
+        name = plain[label.end():title.start()] if label.end() < title.start() else ""
+    elif label:
+        above = plain[max(0, label.start() - 400):label.start()]
+        printed = list(_ABOVE_THE_ISSUER.finditer(above))
+        name = above[printed[-1].end():] if printed else re.search(r"[^()]{0,120}$", above)[0]
+    else:
+        behind = _ISSUER_BEHIND_LABEL.search(plain)
+        name = behind[1] if behind else ""
+    name = re.sub(r"^[^\w(]+|[\s.*:,]+$", "", " ".join(name.replace("\u200b", "").split()))
+    return name if re.search(r"[^\W\d_]{2}", name) else None
+
+
+def _issuer_in_item_1(text: str) -> str | None:
+    """The issuer's name as Item 1(a) of a typed 13G states it."""
+    said = _ITEM_ISSUER.search(_DRAWN_LINE.sub(" ", _plain_text(text)))
+    name = said[1].strip(" .*:,") if said else ""
+    return name if re.search(r"[^\W\d_]{2}", name) and not _NO_NAME.search(name) else None
+
+
+def another_issuer(text: str, company_names) -> str | None:
+    """The company a typed 13D/G is about, by its own words, where that is not
+    the one asked about (`_issuer_matches`) — else None. The cover and Item
+    1(a) both state it, and it takes both to say another: a slip of the pen
+    on one ("Samasara Inc.", "Mitusi & Co., Ltd.") does not lose a holder. The
+    name of its notes says nothing of the bank that issues them."""
+    named = [n for n in (_parse_issuer_from_text(text), _issuer_in_item_1(text)) if n]
+    if not named or security_kind.names_a_note(named[0]) or any(_issuer_matches(company_names, n) for n in named):
         return None
-    name = m.group(1).strip()
-    # The capture is greedy backwards into the boilerplate; keep the tail after
-    # the last sentence-ish break so "…Act of 1934 Eve Holding, Inc." trims to
-    # the company name alone.
-    name = re.split(r'(?:\*|\d{4}|No\.\s*\d*\)?|schedule\s+13[dg](?:/a)?)\s+',
-                    name, flags=re.IGNORECASE)[-1].strip(' .*')
-    # Text-format filings underline the name with a rule of dashes; drop any
-    # trailing run of punctuation ("EMBRAER S.A. ------------" -> "EMBRAER S.A.").
-    name = re.sub(r'[\s\-_=~.]{3,}$', '', name).strip()
-    return name or None
+    return named[0]
 
 
 #: The issuer check filters tokens rather than substituting substrings, and
@@ -840,10 +888,10 @@ def _parse_issuer_from_text(text: str) -> str | None:
 #: ticker matcher has no reason to strip.
 #: "KGaA" is no word of a name wherever it stands: a page can put a footnote's
 #: digit behind it ("Bertelsmann SE & Co. KGaA 1").
-_NAME_NOISE = frozenset(sec_lookup._LEGAL_FORM_WORDS) | {"the", "of", "and", "adr", "ads", "kgaa"}
+_NAME_NOISE = frozenset(sec_lookup._LEGAL_FORM_WORDS) | {"the", "of", "and", "adr", "ads", "kgaa", "hldg", "hldgs"}
 
 
-def _significant_tokens(name: str) -> set:
+def _significant_words(name: str) -> list[str]:
     # Fold diacritics first: "Nestlé" must tokenize to "nestle", not split on
     # the é into a stump that matches nothing — that would silently reject
     # every legitimate filing about an accented-name company.
@@ -851,7 +899,19 @@ def _significant_tokens(name: str) -> set:
     folded = unicodedata.normalize("NFKD", fold_apostrophes(name)).encode("ascii", "ignore").decode()
     # "L.P." is one word; a trailing KG/KGaA is a legal form
     tokens = re.split(r"[^a-z0-9]+", strip_partnership_form(join_dotted_letters(folded.lower())))
-    return {t for t in tokens if t and t not in _NAME_NOISE}
+    return [t for t in tokens if t and t not in _NAME_NOISE]
+
+
+def _significant_tokens(name: str) -> set:
+    return set(_significant_words(name))
+
+
+def _same_letters(ours: str, theirs: str) -> bool:
+    """One name spaced otherwise: "SOUTH STATE CORPORATION" is SouthState Corp's,
+    "Trip Advisor, Inc." TripAdvisor's; and small capitals come out of their
+    HTML as "F IRST C ITIZENS B ANC S HARES , I NC", legal form and all."""
+    return any(a and a == b for a, b in (("".join(words(ours)), "".join(words(theirs)))
+                                         for words in (_significant_words, name_words)))
 
 
 def _issuer_matches(company_names, issuer_name: str | None) -> bool:
@@ -861,7 +921,8 @@ def _issuer_matches(company_names, issuer_name: str | None) -> bool:
     ("Eve Holding" vs "Embraer"), not to police spelling. Sharing one
     significant token with ANY known name of the company is agreement —
     "Anheuser-Busch InBev SA/NV" vs "Anheuser-Busch InBev", "EMBRAER S.A." vs
-    "Embraer". `company_names` may be one name or an iterable of them: the
+    "Embraer" —, and so are the same letters spaced otherwise (`_same_letters`).
+    `company_names` may be one name or an iterable of them: the
     caller passes the current name plus EDGAR's formerNames, because a rename
     keeps the CIK and the older covers carry the old name — a scrape of "Meta
     Platforms" must not throw away a 13G whose cover says "Facebook, Inc".
@@ -883,14 +944,11 @@ def _issuer_matches(company_names, issuer_name: str | None) -> bool:
         if not ours:
             continue
         seen_any = True
-        if ours & theirs:
+        if ours & theirs or _same_letters(name, issuer_name):
             return True
     return not seen_any
 
 
-#: The form's words for the title in the spellings filers give them: "Title and Class of
-#: Securities", "Title of Class or Securities", "Titles of Class of Securities".
-_TITLE_WORDS = r"titles?\s+(?:(?:and|of)\s+)?class(?:es)?\s+(?:(?:of|and|or)\s+)?securit(?:y|ies)\b"
 _COVER_TITLE = re.compile(rf"\(\s*(?:{_TITLE_WORDS}|class\s+of\s+securities)\s*\)?", re.IGNORECASE)
 #: What the cover prints under the lines above the title: "(Name of Issuer)", on a few
 #: also "(Translation of Issuer's Name into English)", "(Name(s) of Person(s) Filing Statement)".
@@ -910,6 +968,13 @@ _ITEM_TITLE = re.compile(rf"(?<!\()(?<!\(\s){_TITLE_WORDS}\s*[:.\-–—]*(?!\s*
 #: Behind a title: a footnote's mark, "(1)" or a star, a word about one, the page's number.
 _BEHIND_THE_TITLE = re.compile(r"(?:\s*\(\s*(?:\d{1,2}|see\b[^()]*)\s*\)|\s*[*†‡§¹²³]+"
                                r"|\s*\bpage\s+\d+(?:\s+of\s+\d+)?(?:\s+pages?)?)+$", re.IGNORECASE)
+
+
+def _under_its_label(plain: str, label: re.Match) -> str | None:
+    """The title behind its label, on a cover that prints its labels above the answers."""
+    under = _TITLE_UNDER_ITS_LABEL.match(plain, label.end())
+    said = under and _SHARES_NAMED.search(under[1]) and not _NUMBER_OF_A_SECURITY.search(under[1])
+    return under[1] if said else None
 
 
 def _tidy_title(written: str) -> str | None:
@@ -934,9 +999,8 @@ def _parse_class_title_from_text(text: str) -> str | None:
     """
     plain = _plain_text(text)
     if label := _COVER_TITLE.search(plain):
-        under = _TITLE_UNDER_ITS_LABEL.match(plain, label.end())
-        if under and _SHARES_NAMED.search(under[1]) and not _NUMBER_OF_A_SECURITY.search(under[1]):
-            return _tidy_title(under[1])
+        if under := _under_its_label(plain, label):
+            return _tidy_title(under)
         above = plain[max(0, label.start() - 700):label.start()]
         lines = list(_ABOVE_THE_TITLE.finditer(above))
         # without the line above: the words that stand before the label
@@ -949,6 +1013,17 @@ def _parse_class_title_from_text(text: str) -> str | None:
         if title and re.search(r"[a-z]{3}", title, re.IGNORECASE):
             return title
     return None
+
+
+def security_reported_on(text: str, issuer_names: list[str]) -> str | None:
+    """The security a typed cover's percentages refer to: its class title, or
+    the fund or the notes it names as the issuer where the title says neither
+    (`security_kind.of_the_line`). "Common Stock" of a trust with a hundred
+    funds is no answer, and AXA's 5.8 % of one of them stood as 5.8 % of SPDR
+    Series Trust (findings item 488)."""
+    title, line = _parse_class_title_from_text(text), _parse_issuer_from_text(text)
+    told = any(security_kind.kind(title, name) for name in issuer_names)
+    return line if not told and security_kind.of_the_line(line, issuer_names) else title
 
 
 #: Every code the instructions of Schedule 13D/13G give for "Type of Reporting

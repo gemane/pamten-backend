@@ -546,6 +546,14 @@ a file to point at.
       a day before the end (findings item 247; 19 checks at 12 issuers). Let the reader
       say why it set a document aside, and let each caller decide what that reason means
       to it; keep "nothing closes on what was not read" for what really was not read.
+- [ ] **Look at everything a guard throws away, once, over all the documents there are.** A
+      rejection is a line in a log nobody reads. The check that a typed 13D/G is about the
+      company it was filed under had thrown away 304 of 16,245 covers, and 281 of them
+      wrongly: a line of dashes between the name and its label had taken the place of the
+      name's beginning ("lding Company, Inc" for CommScope Holding Company, Inc.). Count as
+      well how often the guard had nothing to judge by: on 2,683 covers it had read no name
+      and let everything pass, a stake in an iShares fund filed under BlackRock's number included.
+      (findings item 488)
 
 ## Reading a statement out of prose
 

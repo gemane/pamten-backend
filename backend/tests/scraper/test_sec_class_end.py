@@ -509,8 +509,8 @@ class TestStatementAfter:
 
     @pytest.mark.parametrize("why", ["unread", "name"])
     def test_an_unread_position_with_a_date_of_event_gives_the_day(self, why):
-        # Apollo Education: First Pacific's cover, about 2016-12-31, gave no percentage;
-        # Tessera Technologies: Renaissance's cover names the successor, Tessera Holding
+        # Apollo Education: First Pacific's cover, about 2016-12-31, gave no percentage; a cover
+        # may also name a successor the company is not known as
         assert self._read(aside=[{"why": why, "event_date": "2016-12-31"}]) == ("2016-12-31", None, None)
 
     @pytest.mark.parametrize("why", ["unread", "name"])

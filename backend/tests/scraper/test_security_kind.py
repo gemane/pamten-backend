@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from app.scraper import security_kind
-from app.scraper.security_kind import DEBT, FUND_SERIES, PREFERRED, kind
+from app.scraper.security_kind import DEBT, FUND_SERIES, PREFERRED, kind, names_a_note, of_the_line
 
 
 @pytest.mark.parametrize("title, issuer, expected", [
@@ -47,6 +47,7 @@ from app.scraper.security_kind import DEBT, FUND_SERIES, PREFERRED, kind
     ("Global Medium Term Notes Series A", "BARCLAYS PLC", DEBT),
     ("7.25% Senior Notes due 2030", None, DEBT),
     ("Convertible Debentures", None, DEBT),
+    ("ETRACS Alerian MLP Infrastructure ETN Series B", "UBS AG", DEBT),
     # the company's own shares, whatever they are called
     ("Common Stock", "Apple Inc.", None),
     ("Common Shares of the Fund", "Tidal Trust I", None),                                      # "common" decides
@@ -62,6 +63,41 @@ from app.scraper.security_kind import DEBT, FUND_SERIES, PREFERRED, kind
 ])
 def test_what_the_percentage_is_of(title, issuer, expected):
     assert kind(title, issuer) == expected
+
+
+@pytest.mark.parametrize("line, issuer, expected", [
+    # one fund of the trust it was filed about (findings item 488)
+    ("ISHARES IBONDS DEC 2034 TERM CORPORATE ETF", "iSHARES TRUST", FUND_SERIES),
+    ("SPDR S&P 400 MID CAP VALUE ETF", "SPDR SERIES TRUST", FUND_SERIES),
+    ("WisdomTree Emerging Markets Local Debt Fund", "WisdomTree Trust", FUND_SERIES),
+    ("VanEck Long Muni ETF", "VanEck ETF Trust", FUND_SERIES),                                  # no fund itself: it issues many
+    ("Invesco Investment Grade Defensive ETF", "Invesco Exchange-Traded Self-Indexed Fund Trust", FUND_SERIES),
+    # … one note series of the bank
+    ("ETRACS Alerian MLP Infrastructure ETN Series B", "UBS AG", DEBT),
+    ("iPath S&P 500 Dynamic VIX Exchange-Traded Notes", "BARCLAYS PLC", DEBT),
+    # … and the issuer itself, a fund too, in another spelling or under its old name
+    ("SPDR S&P 500 ETF", "SPDR S&P 500 ETF TRUST", None),
+    ("New American High Income Fund, Inc", "NEW AMERICA HIGH INCOME FUND INC", None),
+    ("AllianzGI Diversified Income & Convertible Fund", "Virtus AllianzGI Diversified Income & Convertible Fund", None),
+    ("Saba Capital Income & Opportunities Fund II", "TEMPLETON GLOBAL INCOME FUND", None),
+    ("American Bank Note Holographics, Inc", "AMERICAN BANK NOTE HOLOGRAPHICS INC", None),
+    ("CommScope Holding Company, Inc", "CommScope Holding Company, Inc.", None),
+    (None, "iSHARES TRUST", None), ("", "iSHARES TRUST", None),
+])
+def test_what_a_cover_names_as_the_issuer(line, issuer, expected):
+    assert of_the_line(line, [issuer]) == expected
+
+
+def test_a_name_the_company_had_is_its_own():
+    """Of all its names one is enough: the trust that was one fund is no trust of many."""
+    line = "SPDR Gold Growth Fund"
+    assert of_the_line(line, ["SPDR Trust"]) == FUND_SERIES
+    assert of_the_line(line, ["SPDR Trust", "SPDR Gold Growth Fund"]) is None and of_the_line(line, []) is None
+
+
+def test_notes_by_their_name():
+    assert names_a_note("iPath S&P 500 Dynamic VIX ETN") and names_a_note("Barclays Exchange Traded Notes")
+    assert not names_a_note("American Bank Note Holographics, Inc") and not names_a_note("Etnyre Corp")
 
 
 def test_the_three_kinds():

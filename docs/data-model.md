@@ -952,7 +952,8 @@ the seat as held.
   up with these ([13dg.md](sec-edgar/13dg.md#the-shares-that-are-held)).
 - **`security_kind`** — what the percentage is a percentage OF, where it is not the
   company's own shares: `fund_series` (one fund of an umbrella trust), `preferred`,
-  `debt`. Read off `share_class` — and the issuer's name, for a fund — by the SEC writer
+  `debt`. Read off `share_class` (on a typed cover the name on the issuer's line, where the
+  title does not say it) — and the issuer's name, for a fund — by the SEC writer
   with every write (`app/scraper/security_kind.py`); unset for ordinary shares and for a
   title that does not say. A vocabulary the database enforces. Such a holder is listed
   with its label and is in no figure of the ownership summary, which counts them in

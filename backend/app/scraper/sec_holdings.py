@@ -197,12 +197,12 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
     except httpx.HTTPError as exc:
         log.debug("SEC EDGAR: cover fetch failed %s: %s", doc_url, exc)
         return None
-    issuer = sec_13dg_text._parse_issuer_from_text(text)
     # The former names are asked only on a mismatch, and an empty list is no
     # agreement (`_issuer_matches` reads "no names" as nothing to contradict).
-    if not sec_13dg_text._issuer_matches([subject_name], issuer) and not (
-            (former := former_names.names(sec_filer.fetch_former_names(subject_cik)))
-            and sec_13dg_text._issuer_matches(former, issuer)):
+    issuer = sec_13dg_text.another_issuer(text, [subject_name])
+    if issuer and (former := former_names.names(sec_filer.fetch_former_names(subject_cik))):
+        issuer = sec_13dg_text.another_issuer(text, former)
+    if issuer:
         log.info("SEC EDGAR: dropping holding %s — its cover names %r, the index %r",
                  accession, issuer, subject_name)
         return None
@@ -227,7 +227,7 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
                event_date=sec_13dg_text._parse_event_date_from_text(text),
                final_report=final,
                subject_cusip=sec_13dg_text._parse_cusip_from_text(text),
-               share_class=sec_13dg_text._parse_class_title_from_text(text),
+               share_class=sec_13dg_text.security_reported_on(text, [subject_name]),
                upper_bound=ceiling,
                # the other reporting persons of a joint 13G (findings item 241)
                co_filers=sec_13dg_text._co_filers_from_covers(text, filer_name, form_type or "13D"))
