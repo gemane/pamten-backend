@@ -181,17 +181,20 @@ class TestASlipGivesNoTotal:
 
 
 class TestTheWriter:
-    @staticmethod
-    def _bag(**kw):
+    URL = "https://www.sec.gov/Archives/edgar/data/1/000165279526000006/x-index.htm"
+
+    @classmethod
+    def _bag(cls, held=None, **kw):
+        """The mark as written onto the pair's edge (``held``), or onto a new one."""
         seen = {}
-        with patch("app.scraper.sec_writer.record_claim"), \
+        with patch("app.scraper.sec_writer.record_claim"), patch("app.scraper.sec_writer.db"), \
+             patch("app.scraper.sec_writer._own_edge", return_value=({"r": held}, "") if held else (None, "")), \
              patch("app.scraper.sec_writer.owns_props", side_effect=lambda **b: seen.update(b) or (_ for _ in ()).throw(StopIteration)), \
              patch("app.scraper.sources.edge_writes_suppressed", return_value=False):
             with pytest.raises(StopIteration):
                 sec_writer._write_owns_sec(owner_id="sec:1", owned_id="sec:2", source_id="sec-edgar",
                                            ownership_type="minority", file_date="2026-04-03", filing_type="13D",
-                                           source_url="https://www.sec.gov/Archives/edgar/data/1/000165279526000006/x-index.htm",
-                                           stake_percent=10.0, shares=1, **kw)
+                                           source_url=cls.URL, stake_percent=10.0, shares=1, **kw)
         return seen["count_contradicts_percent"]
 
     def test_true_or_unset(self):
@@ -204,19 +207,15 @@ class TestTheWriter:
 
     def test_a_later_write_of_the_same_statement_keeps_the_verdict(self):
         # the holder's own scrape reads one statement, the table pass a handful: neither can judge
+        marked = {"source_url": self.URL.replace("/1/", "/7/"), "shares": 1, "count_contradicts_percent": True}
         for side in ({"filed_figure_only": True}, {}):
-            with patch("app.scraper.sec_writer._kept_contradiction", return_value=True) as kept, \
-                 patch("app.scraper.sec_writer._kept_restatement", return_value=None):
-                assert self._bag(**side) is True
-                assert kept.call_args.args[-1] == 1                  # asked for this count
-            with patch("app.scraper.sec_writer._kept_contradiction", return_value=False), \
-                 patch("app.scraper.sec_writer._kept_restatement", return_value=None):
-                assert self._bag(**side) is None
+            assert self._bag(held=marked, **side) is True
+            assert self._bag(held={**marked, "count_contradicts_percent": None}, **side) is None
+            assert self._bag(held={**marked, "shares": 2}, **side) is None                    # another count
+            assert self._bag(held={**marked, "source_url": self.URL.replace("26000006", "26000007")}, **side) is None
 
-    def test_a_write_that_says_it_asks_nobody(self):
-        with patch("app.scraper.sec_writer._kept_contradiction") as kept:
-            assert self._bag(count_contradicts_percent=True) is True
-        kept.assert_not_called()
+    def test_a_write_that_says_it_needs_no_word_of_the_edge(self):
+        assert self._bag(held={"source_url": self.URL, "shares": 1}, count_contradicts_percent=True) is True
 
     def test_both_sides_hand_it_to_the_writer(self):
         with patch("app.scraper.sec_writer._upsert_owns_sec") as write:

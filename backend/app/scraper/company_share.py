@@ -48,12 +48,15 @@ Written only where it can be trusted (`company_percent`):
 `mark_all` is the finishing step (`manage.py mark-company-shares`): it reads
 the cover of every issuer one of whose holdings names a lettered class, sets
 the value where the conditions hold and clears it where they stopped holding.
-The edge writer clears it whenever it rewrites a holding (`CLEAR_CYPHER`), so
-a value never outlives the statement it was computed from.
+An issuer's own scrape runs it for that issuer, a holder's for the issuers
+about which another statement of its own came in (`mark_restated`). The edge
+writer leaves the value on the statement it was computed from and clears it
+with another (`sec_writer._kept_marks`), so it never outlives its count.
 """
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 
 from app.db.anchors import edges_sql
 from app.scraper import sec_13dg_text, sec_shares
@@ -63,7 +66,6 @@ log = logging.getLogger(__name__)
 
 #: The three properties, set and cleared together.
 PROPS: tuple = ("company_percent", "company_shares", "company_as_of")
-CLEAR_CYPHER = ", ".join(f"r.{p} = null" for p in PROPS)
 
 #: How far a holding's own base may lie outside what the issuer states today
 #: and still be the same shares — `sec_13dg._DENOMINATOR_DRIFT`'s reading of a
@@ -195,7 +197,8 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
     holdings names a lettered class — and every issuer that carries a value
     from an earlier run, so it is cleared when the class is gone. Reads EDGAR
     (the issuer's share counts); writes nothing else than the three
-    properties and the issuer's number of classes. ``only``: one issuer id.
+    properties and the issuer's number of classes. ``only``: one issuer id, for
+    the scrape that has just written its holders' statements.
 
     Every open holding's title counts, whether or not its own count can be
     divided: at Tradeweb and Biglari Holdings the only one to name a class is a
@@ -204,15 +207,14 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
     was shown as 50.8 % of the votes (findings item 400)."""
     from app.db.arcadedb import run_query
     rows = [dict(r) for r in run_query(
-        "MATCH ()-[r:OWNS]->(e:Entity) WHERE r.source_id = 'sec-edgar' AND e.sec_cik IS NOT NULL "
-        "AND (r.company_percent IS NOT NULL OR r.until IS NULL) "
-        "RETURN e.id AS id, e.name AS name, e.sec_cik AS cik, e.share_classes AS known, "
-        "collect(DISTINCT r.share_class) AS titles, "
-        "sum(CASE WHEN r.company_percent IS NOT NULL THEN 1 ELSE 0 END) AS marked", {})]
+        ("MATCH (e:Entity {id: $only})<-[r:OWNS]-() " if only else "MATCH ()-[r:OWNS]->(e:Entity) ")
+        + "WHERE r.source_id = 'sec-edgar' AND e.sec_cik IS NOT NULL "
+          "AND (r.company_percent IS NOT NULL OR r.until IS NULL) "
+          "RETURN e.id AS id, e.name AS name, e.sec_cik AS cik, e.share_classes AS known, "
+          "collect(DISTINCT r.share_class) AS titles, "
+          "sum(CASE WHEN r.company_percent IS NOT NULL THEN 1 ELSE 0 END) AS marked", {"only": only})]
     res = {"issuers": 0, "multi_class": 0, "unequal": 0, "set": 0, "cleared": 0, "kept": 0, "failed": 0, "lines": []}
     for row in sorted(rows, key=lambda r: r["id"]):
-        if only and row["id"] != only:
-            continue
         lettered = any(names_a_class(t) for t in row.get("titles") or [])
         if not lettered and not row.get("marked"):
             continue
@@ -236,3 +238,14 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
         elif done["set"] or done["cleared"]:
             res["lines"].append(f"{row.get('name')}: {done['set']} set, {done['cleared']} cleared ({said})")
     return res
+
+
+def mark_restated(owned_ids: Iterable[str]) -> None:
+    """`mark_all` for the companies a holder has filed anew about, as its own
+    scrape found (findings item 478): another count gets another share of the
+    whole. Only where the issuer is known to have several classes — asking EDGAR
+    about every company a manager holds is the finishing step's to do."""
+    from app.db.arcadedb import run_sql
+    ids = sorted({i for i in owned_ids if i})
+    for row in run_sql("SELECT id FROM Entity WHERE id IN :ids AND share_classes >= 2", {"ids": ids}) if ids else []:
+        mark_all(only=row["id"])

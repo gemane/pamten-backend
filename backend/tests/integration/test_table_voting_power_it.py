@@ -167,19 +167,35 @@ def test_a_second_run_writes_nothing_new_and_a_newer_table_replaces_the_figure(i
     assert _write() == 2 and len(_voting_claims(BRADBURY)) == 1
     newer = {"as_of": "2026-12-31", "rows": [_row("Thomas L. Bradbury", 89.0, 86.5)]}
     assert _write(newer, HOLDERS, NEXT) == 1
-    assert _edges(it_db)[BRADBURY] == (81.2, 86.5, "13G")
+    e = _edges(it_db)
+    assert e[BRADBURY] == (81.2, 86.5, "13G")
+    assert e[BENNETT] == (32.4, None, "13G")             # what an older table stated goes with it (item 478)
     assert _voting_claims(BRADBURY) == [("DEF 14A", 86.5, None, NEXT["url"], "table")]
 
 
-def test_the_figure_comes_back_after_the_statement_is_written_again(it_db):
-    # the SEC writer sets the statement's own voting power — none — with every rewrite
+@pytest.mark.parametrize("url, day, pct", [
+    (G13, "2024-11-13", 81.2),                                                        # the same statement, read again
+    ("https://www.sec.gov/Archives/edgar/data/1982518/000114036126000001/0001140361-26-000001-index.htm", "2026-11-12", 80.9)])
+def test_a_statement_says_nothing_of_the_votes_and_takes_none_away(it_db, url, day, pct):
+    # findings item 478: only this pass knows what the table says, and it does not run after a holder's own scrape
     _seed(it_db)
     _write()
-    _statement(BRADBURY, 80.9, label="Person", form="13G/A", day="2026-11-12",
-               url="https://www.sec.gov/Archives/edgar/data/1982518/2/0001140361-26-000001-index.htm")
-    assert _edges(it_db)[BRADBURY] == (80.9, None, "13G/A")
-    assert _write() == 2
-    assert _edges(it_db)[BRADBURY] == (80.9, 88.0, "13G/A")
+    _statement(BRADBURY, pct, label="Person", form="13G/A", day=day, url=url)
+    assert _edges(it_db)[BRADBURY] == (pct, 88.0, "13G/A")
+    assert _write({"as_of": "2026-12-31", "rows": []}, HOLDERS, NEXT) == 0
+    assert _edges(it_db)[BRADBURY] == (pct, None, "13G/A")
+
+
+def test_a_table_that_takes_the_place_of_another_brings_its_own_votes(it_db):
+    # a row of the table is written with its column, an empty one too
+    _seed(it_db)
+    _statement(FUND, 12.0, form="DEF 14A", url=FILING["url"], day=FILING["date"])
+    it_db.run_command(f"MATCH (:Entity {{id: '{FUND}'}})-[r:OWNS]->() SET r.voting_power_pct = 3.0")
+    _statement(FUND, 12.5, form="DEF 14A", url=NEXT["url"], day=NEXT["date"])
+    assert _edges(it_db)[FUND] == (12.5, None, "DEF 14A")
+    it_db.run_command(f"MATCH (:Entity {{id: '{FUND}'}})-[r:OWNS]->() SET r.voting_power_pct = 3.0")
+    assert _write({"as_of": "2026-12-31", "rows": []}, HOLDERS, NEXT) == 0
+    assert _edges(it_db)[FUND] == (12.5, 3.0, "DEF 14A")               # the row's own, not this pass's to take
 
 
 def test_a_closed_holding_gets_none(it_db):
@@ -281,8 +297,11 @@ def test_what_the_table_said_ends_with_the_table(it_db):
     assert _said(it_db) is True
     _read(None, subs={})                                           # EDGAR did not give the company's record
     assert _said(it_db) is True
+    votes = {o: e[1] for o, e in _edges(it_db).items()}
+    assert votes == {BRADBURY: None, BENNETT: None, CONIFER: 2.7}
     _read(None)                                                    # … and here it has no table young enough
     assert _said(it_db) is None
+    assert {o: e[1] for o, e in _edges(it_db).items()} == dict.fromkeys(votes)     # nor the votes it stated (item 478)
 
 
 def test_a_table_read_only_to_close_holdings_says_nothing(it_db):
@@ -401,7 +420,7 @@ FAMILY[0]["percents"], FAMILY[1]["percents"], FAMILY[2]["percents"] = [14.7, 97.
 
 def _family(it_db, group="g-b", bloc=97.2, cls="Class B Common Stock", parties=(NORMAN, STEVEN, RAVEN), day="2026-02-13"):
     """Bio-Rad's 13D group as the writer stores it: the group's own percentage of one class, no stake."""
-    from app.scraper.sec_writer import _upsert_group_membership, _upsert_owns_sec
+    from app.scraper.sec_writer import _upsert_group_membership
     if not it_db.run_command("MATCH (s:Source) RETURN s.id AS id"):
         it_db.run_command(f"CREATE (:Source {{id: '{SID}', name: 'SEC EDGAR'}})")
         it_db.run_command(f"CREATE (:Entity {{id: '{SDH}', name: 'BIO-RAD LABORATORIES INC', type: 'company'}})")
@@ -411,6 +430,11 @@ def _family(it_db, group="g-b", bloc=97.2, cls="Class B Common Stock", parties=(
     it_db.run_command(f"CREATE (:VotingGroup {{id: '{group}', name: 'Joint filing · Norman D. Schwartz and 2 affiliates', type: 'voting_group'}})")
     for p in parties:
         _upsert_group_membership(p, group, "Entity" if p == RAVEN else "Person", SID, day)
+    _groups_statement(group, bloc, cls, day)
+
+
+def _groups_statement(group="g-b", bloc=97.2, cls="Class B Common Stock", day="2026-02-13"):
+    from app.scraper.sec_writer import _upsert_owns_sec
     _upsert_owns_sec(owner_id=group, owned_id=SDH, source_id=SID, owner_label="VotingGroup", ownership_type="majority",
                      file_date=day, stake_percent=None, bloc_percent=bloc, voting_shares=4900000, share_class=cls,
                      filing_type="13D/A", source_url="https://www.sec.gov/x-index.htm")
@@ -498,6 +522,20 @@ def test_the_votes_say_what_kind_of_holding_a_groups_is(it_db):
     votes, bloc, _, kind = _group_edge(it_db)
     assert (votes, bloc, kind) == (3.3, 52.6, "minority")
     assert not controls({"ownership_type": kind, "voting_power_pct": votes, "bloc_percent": bloc})
+    # the group's statement, read again before the table is, knows the percentage of the class alone
+    _groups_statement(bloc=52.6, cls="Class A Common Stock")
+    assert _group_edge(it_db) == (3.3, 52.6, None, "minority")
+    # … which says what kind it is again when the next table states no votes for it (findings item 478)
+    assert _write({"as_of": "2026-12-31", "rows": []}, {}, NEXT) == 0
+    assert _group_edge(it_db) == (None, 52.6, None, "majority")
+
+
+def test_the_kind_of_a_single_holders_holding_is_that_of_its_stake(it_db):
+    _seed(it_db)
+    it_db.run_command(f"MATCH ({{id: '{BENNETT}'}})-[r:OWNS]->() SET r.ownership_type = 'controlling'")
+    assert _write({"as_of": "2025-12-31", "rows": [_row("Gregory S. Bennett", 32.4, 3.0)]}) == 1
+    assert _edges(it_db)[BENNETT] == (32.4, 3.0, "13G")
+    assert it_db.run_command(f"MATCH ({{id: '{BENNETT}'}})-[r:OWNS]->() RETURN r.ownership_type AS k")[0]["k"] == "controlling"
 
 
 def test_a_party_that_has_left_and_a_group_that_has_ended_say_nothing(it_db):

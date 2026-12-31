@@ -1030,6 +1030,7 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
     holdings = fetch_filer_holdings(cik, limit=limit)
     written = closed = 0
     touched: list[str] = []
+    restated: list[str] = []         # … of which another statement than before was written
     for h in holdings:
         subject_name = (h.get("subject_name") or "").strip()
         if not subject_name:
@@ -1041,7 +1042,8 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
             headquarters=fetch_filer_headquarters(h["subject_cik"]) if h.get("subject_cik") else None,
             website=fetch_filer_website(h["subject_cik"]) if h.get("subject_cik") else None)
         ownership_filings._record_sec_industry(subject_id, h.get("subject_cik"), source_id)
-        sec_writer.upsert_filer_holding(filer_id, subject_id, source_id, h, owner_label=label)
+        if sec_writer.upsert_filer_holding(filer_id, subject_id, source_id, h, owner_label=label):
+            restated.append(subject_id)
         # after the edge: the statement's CUSIP is kept on it (findings item 178)
         ownership_filings._keep_cover_cusip(subject_id, h.get("subject_cusip"), owner_id=filer_id,
                                      source_url=h.get("source_url"))
@@ -1053,6 +1055,8 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
     from app.scraper.sec_writer import close_reported_by_parent
     for owned in dict.fromkeys(t for t in touched if t):
         close_reported_by_parent(owned_id=owned)
+    from app.scraper import company_share
+    company_share.mark_restated(restated)
 
     # Group structure from the 13F cover page — one extra request, and a far
     # better signal than name matching.

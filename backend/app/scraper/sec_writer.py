@@ -20,14 +20,17 @@ from app.co_filers import encode as co_filers_text
 from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, filing_family, record_claim
 from app.database import db
 from app.db.anchors import edges_sql, label_or_entity
-from app.db.edge_filters import has_ended, not_ended
+from app.db.edge_filters import has_ended, not_ended, today
 from app.searchable import searchable
-from app.scraper.edge_schema import OWNS_PROPS, PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause, owns_props
+from app.scraper.edge_schema import (COMPANY_SHARE, COUNTED_IN, MERGER_ESTIMATE, OWNS_PROPS, PASSED_TO_ESTATE,
+                                     READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause,
+                                     owns_props)
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _same_seat, _take_over_if_more_credible
 from app.scraper.group_members import _member_key, _same_member, _split_member_key
 from app.scraper.mapper import coherent_ownership_type, normalize_cik
 from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
+from app.scraper.statement_overlaps import accession_of
 from app.share_class import of_another_class
 
 log = logging.getLogger(__name__)
@@ -522,17 +525,20 @@ def _own_edge(session, owner_label: str, owner_id: str, owned_id: str, source_id
         if existing:
             active_only = f"AND {cond}"
             break
-    if not existing and until is None:
+    if not existing:
         # The spell the dissolution rule closed (app.dissolution) is still
         # the one a filing from before the end describes: re-read, it is
         # updated, not drawn again beside the closed one — once per scrape,
         # as the rebuild's Altaba re-reads would have. The update states
         # the filing's open end; the scrape scope closes it again
-        # (graph_writer._end_dissolved_after_scrape).
+        # (graph_writer._end_dissolved_after_scrape), or it stays closed
+        # (`_stays_ended`). The holder's own exit, read after a rule had closed
+        # the spell, is the end of that spell too: it was drawn as a second
+        # one beside it (findings item 478).
         existing = _dissolution_closed(session, owner_label, owner_id, owned_id,
-                                       dated, source_id=source_id)
+                                       dated, source_id=source_id, until=until)
         if existing:
-            active_only = f"AND r.until_reason = '{existing['r'].get('until_reason')}'"
+            active_only = f"AND r.until_reason = '{existing['r'].get('until_reason')}' AND r.until = $was"
     return existing, active_only
 
 
@@ -555,7 +561,8 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
     ended = held if bag["until"] and str(held.get("until") or "")[:10] == str(bag["until"])[:10] else {}
     # Refresh last_scraped_at and backfill the specific record URL/date
     # onto edges created before provenance (COALESCE keeps existing
-    # values when this scrape didn't yield a URL). The stake and its
+    # values when this scrape didn't yield a URL). What stays of the edge as
+    # it was is in the bag already (`_kept_marks`). The stake and its
     # type move together: a re-read that corrects one corrects both
     # (a 0.0000003% co-holder written as "controlling" stayed so
     # through every re-read while this only reset the stake).
@@ -573,8 +580,9 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         SET r.last_scraped_at = $now,
             r.until       = $until,
             r.until_reason = $uwhy, r.until_source_url = $usaid,
-            r.stale       = false, r.stale_since = null,
-            r.stale_reason = null, r.stale_source_url = null,
+            // too old to speak for today, by its form's window — or not
+            r.stale       = $stale, r.stale_since = $ssince,
+            r.stale_reason = $swhy, r.stale_source_url = $ssaid,
             r.stake_percent    = $stake,
             // "Less than 5 %": this statement's word about its number, or none
             r.stake_is_upper_bound = $bound,
@@ -588,13 +596,8 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             // what the percentage is of: this statement's class, or the company's shares
             r.security_kind    = $skind,
             r.shares           = COALESCE($shares, r.shares),
-            // derived from the count just replaced: the finishing step sets
-            // it again (company_share.mark_all, findings item 176)
-            r.company_percent = null, r.company_shares = null, r.company_as_of = null,
-            // an estimate across a share merger stood in for this statement
-            // (merger_share.mark_all, findings item 309)
-            r.merger_percent = null, r.merger_target_percent = null, r.merger_target_name = null,
-            r.merger_day = null, r.merger_source_url = null,
+            // the marks other passes put there, as far as they hold for this write (`_kept_marks`)
+            {", ".join(f"r.{f} = ${f}" for f in _MARKS)},
             r.shares_outstanding = COALESCE($shtotal, r.shares_outstanding),
             r.denominator_date   = $ddate,
             // what the statement filed, beside a recalculated stake: this write's, or none
@@ -622,7 +625,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
                                              (r.direct_or_indirect IS NULL OR r.structure_basis IS NOT NULL)
                                         THEN $doi ELSE r.direct_or_indirect END
         """,
-        oid=owner_id, nid=owned_id, sid=bag["source_id"], now=bag["last_scraped_at"],
+        oid=owner_id, nid=owned_id, sid=bag["source_id"], now=bag["last_scraped_at"], was=held.get("until"),
         surl=bag["source_url"], sdate=bag["source_date"], until=bag["until"],
         uwhy=ended.get("until_reason"), usaid=ended.get("until_source_url"),
         stake=bag["stake_percent"], bound=bag["stake_is_upper_bound"], otype=bag["ownership_type"],
@@ -636,24 +639,50 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         doi=bag["direct_or_indirect"], sbasis=bag["structure_basis"],
         csince=started["since"], cbasis=started["since_basis"],
         csurl=started["since_source_url"],
+        stale=bag["stale"], ssince=bag["stale_since"], swhy=bag["stale_reason"], ssaid=bag["stale_source_url"],
+        **{f: bag[f] for f in _MARKS},
     )
-
-
-_ACCESSION = re.compile(r"(\d{10}-\d{2}-\d{6})")
 
 
 def statement_accession(url: str | None) -> str | None:
     """The accession number in a filing's URL — the statement itself, whoever's
     folder the URL goes through (the issuer side reads Berkshire's 13G/A on
     Lennar under Lennar's CIK, the filer side under Berkshire's)."""
-    m = _ACCESSION.search(url or "")
-    return m.group(1) if m else None
+    return accession_of(url)
 
 
-def _kept_restatement(owner_label: str, owner_id: str, owned_id: str, source_id: str,
-                      source_url: str | None, shares) -> dict | None:
+# ── What stays on an edge when a statement is written onto it again ───────────
+#
+# A holding is written many times: by the issuer's own scrape, by its holder's,
+# by the table pass. What each of them knows differs, and what is concluded
+# about a statement is often concluded by one of them alone, or by a finishing
+# step that looks at the whole graph. Until findings item 478 every write put
+# the edge back to what the statement says by itself, and the finishing step
+# had to conclude the rest again, which on a company read on demand nobody did:
+# 24 companies read a second time on 2026-12-31 opened 73 holdings a rule had
+# ended (Microsoft's of Borland and Ticketmaster) and took the share of the
+# whole company off 69.
+#
+# One rule for all of it: a conclusion stands as long as everything it was
+# drawn from is the same (`_same_statement`). Who has the evidence at hand
+# judges anew, and that is the issuer's own scrape; the holder's, which reads
+# one statement, leaves what is there.
+
+#: … and the marks this is about: put on the edge by a pass of their own
+_MARKS = (*COUNTED_IN, *COMPANY_SHARE, *MERGER_ESTIMATE)
+
+
+def _same_statement(held: dict, source_url: str | None, shares) -> bool:
+    """Whether the pair's edge (``held``) carries this very statement and count.
+    A write without a count of its own has none to compare."""
+    acc = statement_accession(source_url)
+    return (acc is not None and statement_accession(held.get("source_url")) == acc
+            and (shares is None or _same_count(held.get("shares"), shares)))
+
+
+def _kept_restatement(held: dict) -> dict | None:
     """The restated stake to keep when a write states the SAME statement the
-    open edge already carries re-divided by a newer total (findings item 208).
+    pair's edge already carries re-divided by a newer total (findings item 208).
 
     Only the issuer side sees every statement about a company and so the
     newest total of the class (`sec_13dg._restate_against_newest_denominator`);
@@ -664,30 +693,83 @@ def _kept_restatement(owner_label: str, owner_id: str, owned_id: str, source_id:
     rebuild, two rows identical. The restatement is the later knowledge about
     the same count: a write of that count from that statement keeps it. A
     different statement, or another count, is a new figure and is written."""
-    acc = statement_accession(source_url)
-    if not acc:
-        return None
-    fields = ("stake_percent", "shares", "shares_outstanding", "denominator_date", "source_url")
-    try:
-        with db.get_session() as session:
-            rec = session.run(
-                f"""MATCH (a:{owner_label} {{id: $oid}})-[r:OWNS]->(b:Entity {{id: $nid}})
-                    WHERE r.source_id = $sid AND r.until IS NULL AND r.denominator_date IS NOT NULL
-                    RETURN r.stake_percent AS stake_percent, r.shares AS shares,
-                           r.shares_outstanding AS shares_outstanding,
-                           r.denominator_date AS denominator_date, r.source_url AS source_url
-                    LIMIT 1""", oid=owner_id, nid=owned_id, sid=source_id).single()
-        row = {f: rec.get(f) for f in fields} if rec else None
-        if (not row or not isinstance(row["stake_percent"], (int, float)) or not row["shares_outstanding"]
-                or not isinstance(row["source_url"], str) or statement_accession(row["source_url"]) != acc
-                or not isinstance(row["shares"], (int, float)) or abs(row["shares"] - float(shares)) > 0.5):
-            return None
-    except Exception as exc:  # noqa: BLE001 - the write goes on with what it read
-        log.warning("SEC: the restated stake of %s -> %s was not read: %s", owner_id, owned_id, exc)
-        return None
-    log.info("SEC: %s -> %s keeps its restated %s %% (against the %s total) over the filed figure",
-             owner_id, owned_id, row["stake_percent"], row["denominator_date"])
-    return row
+    kept = {f: held.get(f) for f in ("stake_percent", "shares_outstanding", "denominator_date")}
+    return kept if all(kept.values()) else None
+
+
+def _kept_held(held: dict, held_shares: int, own: float | None) -> float | None:
+    """The `held_percent` the pair's edge carries for this statement and these
+    held shares — the issuer side's, against the class's newest total; the
+    filer side reads one statement and knows only its ``own``
+    (`_kept_restatement` is the same for the stake)."""
+    was = held.get("held_percent") if _same_count(held.get("held_shares"), held_shares) else None
+    return own if was is None else was
+
+
+def _kept_contradiction(held: dict) -> bool:
+    """Whether the pair's edge carries `count_contradicts_percent` for this
+    statement and count. The verdict needs the issuer's own share counts and
+    a second holder of the class (`sec_13dg._count_contradicts_percent`): the
+    issuer's full scrape has both, the holder's own scrape reads one
+    statement and the table pass the few filed since the table
+    (`_kept_restatement` is the same for the stake). Without it the mark went
+    with whichever wrote last (findings item 289; item 322 was the same
+    statement stored two ways by two readings)."""
+    return bool(held.get("count_contradicts_percent"))
+
+
+def _kept_marks(held: dict, bag: dict, same: bool) -> dict:
+    """What other passes put on the pair's edge and this write (``bag``, as it
+    is about to be written) leaves there:
+
+    - who else counts these shares (COUNTED_IN). The issuer's table says it of
+      the holder, whatever that one files; what a model read in holders' own
+      statements it read in this one (`statement_overlaps`) and goes with it;
+    - for the same statement and count, the holding as a share of the whole
+      company (`company_share`) and the estimate across a share merger
+      (`merger_share`), which stands on the percentage too. Neither for a
+      holding that has ended, is dimmed or has a count nobody believes: those
+      get none. The issuer's scrape works both out again when it is through."""
+    kept: dict = {}
+    if same or held.get("counted_in_read_from") != "statement":
+        kept.update({f: held.get(f) for f in COUNTED_IN})
+    if not same or bag["until"] or bag["stale"] or bag["count_contradicts_percent"]:
+        return kept
+    if held.get("share_class") == bag["share_class"]:
+        kept.update({f: held.get(f) for f in COMPANY_SHARE})
+    if all(held.get(f) == bag[f] for f in ("stake_percent", "denominator_date")):
+        kept.update({f: held.get(f) for f in MERGER_ESTIMATE})
+    return kept
+
+
+def _stays_ended(held: dict, statement: dict, same: bool, holders_side: bool) -> bool:
+    """Whether the end a rule set on the pair's spell (``held``) stands when
+    ``statement`` is written onto it.
+
+    The issuer's side opens the spell and judges it anew: its scrape reads what
+    the rules go by and applies them when the statements are written, then puts
+    back what it could not judge (`settle_ends`). The holder's side does
+    neither. The very statement a rule has ended stays ended, and so does
+    another one from before the day on which the shares themselves ceased or
+    the holder became the issuer's subsidiary: that day is true whatever was
+    filed before it. What the issuer's table, or the holder's parent, said of
+    one statement says nothing about another. A statement that names the day
+    the holding ended is the holder's own word and stands, on either side.
+
+    The remaining rules (`_RULE_CLOSED`) hang on the company, not on a
+    statement: it has an end of its own, and every scrape that touches it
+    applies that again (`graph_writer._end_dissolved_after_scrape`)."""
+    why, end = held.get("until_reason"), str(held.get("until") or "")[:10]
+    if why == PASSED_TO_ESTATE:
+        return True                  # the one rule nothing filed later can undo, also in a run that lost the estate's
+    if statement.get("until") or not holders_side or not end or why not in _OF_A_STATEMENT:
+        return False
+    if same:
+        return True
+    if why == CLASS_ENDED:
+        return (_day_spoken_of(statement) or end) < end and not _of_the_whole_class(statement) \
+            and not of_another_class(held.get("share_class"), statement.get("share_class"))
+    return why == HOLDER_IS_SUBSIDIARY and (_day_filed(statement) or end) < end
 
 
 def _security_kind(share_class: str | None, owned_id: str) -> str | None:
@@ -830,36 +912,44 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         log.warning("SEC: refusing a self-owning edge on %s (stake %s) — the filer "
                     "and the issuer resolved to the same node", owner_id, stake_percent)
         return
-    if filed_figure_only and denominator_date is None and stake_percent is not None and shares:
-        kept = _kept_restatement(label_or_entity(owner_label), owner_id, owned_id, source_id,
-                                 source_url, shares)
-        if kept:
-            from app.scraper.mapper import derive_ownership_type
-            if ownership_type == derive_ownership_type(stake_percent):
-                ownership_type = derive_ownership_type(kept["stake_percent"])
-            # the figure this side read IS what the statement filed
-            filed_stake_percent = stake_percent
-            stake_percent = kept["stake_percent"]
-            stake_is_upper_bound = False
-            shares_outstanding = kept["shares_outstanding"]
-            denominator_date = kept["denominator_date"]
-        if held_shares is not None:
-            # the held shares against the newest total are the issuer side's
-            # knowledge too (HELD below), kept for the same statement and count
-            was = _kept_held(label_or_entity(owner_label), owner_id, owned_id, source_id, source_url, shares, held_shares)
-            held_percent = was if was is not None else held_percent
-    if not count_contradicts_percent and shares and stake_percent is not None and until is None:
-        # a verdict on THIS statement and count stays with them, whoever writes them again
-        count_contradicts_percent = _kept_contradiction(
-            label_or_entity(owner_label), owner_id, owned_id, source_id, source_url, shares)
-    ownership_type = coherent_ownership_type(stake_percent, ownership_type)
-    # true or absent, as the other marks of a holding are (never false)
-    upper_bound = True if stake_is_upper_bound and stake_percent and not denominator_date else None
-    contradicts = True if count_contradicts_percent and until is None else None
+    from app.scraper.mapper import derive_ownership_type
+    from app.scraper.sources import edge_writes_suppressed
+    owner_label = label_or_entity(owner_label)        # Entity, Person or VotingGroup
     if since_date:
         since, basis = since_date, since_basis
     else:
         since, basis = (file_date if filing_dates_the_stake else None), None
+    # Claims-only sources assert but do not draw (see sources.edge_writes_suppressed).
+    draws = not edge_writes_suppressed(source_id)
+    existing, active_only = None, ""
+    if draws:
+        with db.get_session() as session:
+            existing, active_only = _own_edge(session, owner_label, owner_id, owned_id, source_id,
+                                              until, since or file_date)
+    held = existing["r"] if existing else {}
+    same = _same_statement(held, source_url, shares)
+    if same and shares and stake_percent is not None:
+        if filed_figure_only and denominator_date is None:
+            kept = _kept_restatement(held)
+            if kept:
+                if ownership_type == derive_ownership_type(stake_percent):
+                    ownership_type = derive_ownership_type(kept["stake_percent"])
+                # the figure this side read IS what the statement filed
+                filed_stake_percent = stake_percent
+                stake_percent = kept["stake_percent"]
+                stake_is_upper_bound = False
+                shares_outstanding = kept["shares_outstanding"]
+                denominator_date = kept["denominator_date"]
+            if held_shares is not None:
+                # the held shares against the newest total are the issuer side's
+                # knowledge too (HELD below)
+                held_percent = _kept_held(held, held_shares, held_percent)
+        # a verdict on THIS statement and count stays with them, whoever writes them again
+        count_contradicts_percent = count_contradicts_percent or _kept_contradiction(held)
+    ownership_type = coherent_ownership_type(stake_percent, ownership_type)
+    # true or absent, as the other marks of a holding are (never false)
+    upper_bound = True if stake_is_upper_bound and stake_percent and not denominator_date else None
+    contradicts = True if count_contradicts_percent and until is None else None
     record_claim(kind=KIND_OWNS, from_id=owner_id, to_id=owned_id, source_id=source_id,
                  stake_percent=stake_percent, ownership_type=ownership_type,
                  voting_power_pct=voting_power_pct, bloc_percent=bloc_percent,
@@ -873,11 +963,8 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                  co_filers=co_filers_text(co_filers),
                  stake_is_upper_bound=upper_bound,
                  filed_stake_percent=filed_stake_percent if denominator_date else None)
-    # Claims-only sources assert but do not draw (see sources.edge_writes_suppressed).
-    from app.scraper.sources import edge_writes_suppressed
-    if edge_writes_suppressed(source_id):
-        return None
-    owner_label = label_or_entity(owner_label)        # Entity, Person or VotingGroup
+    if not draws:
+        return False
     now = datetime.now(timezone.utc).isoformat()
     # The full schema bag: every OWNS property, None where this filing did not
     # say. The CREATE clause is generated from the same schema, so the write
@@ -902,17 +989,26 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         held_shares=held_shares, held_percent=held_percent if held_shares is not None else None,
         security_kind=_security_kind(share_class, owned_id),
     )
+    if voting_power_pct is None and until is None and not is_table_filing(filing_type):
+        # the votes are the issuer's table's word, put here and taken off by its
+        # own step (`table_pass.write_table_voting_power`): a statement that says
+        # nothing of them takes nothing away. A group's kind follows its votes
+        # (findings item 378)
+        bag["voting_power_pct"] = held.get("voting_power_pct")
+        if owner_label == "VotingGroup" and bag["voting_power_pct"] is not None:
+            bag["ownership_type"] = derive_ownership_type(bag["voting_power_pct"])
+    if _stays_ended(held, bag, same, filed_figure_only):
+        bag["until"] = held.get("until")
+    if not bag["until"]:
+        # dimmed from the start where the statement is too old to speak for today
+        from app.scraper.maintenance import outlived
+        bag.update(outlived(filing_type, file_date, today()))
     create_clause = edge_create_clause(OWNS_PROPS)
     with db.get_session() as session:
-        existing, active_only = _own_edge(session, owner_label, owner_id, owned_id, source_id,
-                                          until, since or file_date)
         if existing:
-            if existing["r"].get("until_reason") == PASSED_TO_ESTATE:
-                # the one rule nothing filed later can undo: the statement is
-                # updated and stays ended, also in a run that lost the estate's
-                bag["until"] = existing["r"].get("until")
-            _refresh_own_edge(session, owner_label, owner_id, owned_id, active_only, existing["r"], bag)
-            return
+            bag.update(_kept_marks(held, bag, same))
+            _refresh_own_edge(session, owner_label, owner_id, owned_id, active_only, held, bag)
+            return not same
         # Another source already holds this pair: take over ITS edge rather than
         # drawing a second one beside it (see app.scraper.owns_merge).
         # An exit only ever ends a period that had begun by then — the pair's
@@ -931,7 +1027,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
             shared = _dissolution_closed(session, owner_label, owner_id, owned_id, since or file_date)
         if shared:
             _share_owns_edge(session, owner_label, owner_id, owned_id, shared["r"], bag, now)
-            return
+            return True
         session.run(
             f"""
             MATCH (a:{owner_label} {{id: $oid}}), (b:Entity {{id: $nid}})
@@ -939,14 +1035,17 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
             """,
             oid=owner_id, nid=owned_id, **bag,
         )
+        return True
 
 
 def _dissolution_closed(session, owner_label: str, owner_id: str, owned_id: str,
-                        dated: str | None, source_id: str | None = None):
+                        dated: str | None, source_id: str | None = None, until: str | None = None):
     """The pair's edge a rule closed (`_RULE_CLOSED`: the dissolution rule,
     or the parent's statement taking over — findings item 34), when a filing
-    dated `dated` falls inside it (no date: it does) — or None. The dates are
-    compared in Python: Cypher coerces ISO strings."""
+    dated `dated` falls inside it (no date: it does) — or None. ``until``: the
+    day the filing says the holding ended; it ends no spell that began later,
+    or that a later statement states. The dates are compared in Python: Cypher
+    coerces ISO strings."""
     by_source = "AND r.source_id = $sid" if source_id else ""
     for row in session.run(
             f"""
@@ -955,6 +1054,9 @@ def _dissolution_closed(session, owner_label: str, owner_id: str, owned_id: str,
             """,
             oid=owner_id, nid=owned_id, sid=source_id, reasons=list(_RULE_CLOSED)):
         end = row["r"].get("until")
+        there = row["r"].get("since") or row["r"].get("source_date")
+        if until and there and str(there)[:10] > str(until)[:10]:
+            continue
         # … and whatever is filed late about a dead person's holding is of the
         # time before their estate took it over
         if not dated or not end or str(dated)[:10] <= str(end)[:10] \
@@ -1002,60 +1104,6 @@ def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: 
         # the issuer side's verdict where the holding comes from its reading (item 289)
         count_contradicts_percent=bool(holding.get("count_contradicts_percent")),
     )
-
-
-def _kept_held(owner_label: str, owner_id: str, owned_id: str, source_id: str,
-               source_url: str | None, shares, held_shares) -> float | None:
-    """The `held_percent` the open edge carries for THIS statement, count and
-    held shares — the issuer side's, against the class's newest total; the
-    filer side reads one statement and knows only its own (`_kept_restatement`
-    is the same for the stake). None: nothing to keep."""
-    acc = statement_accession(source_url)
-    if not acc:
-        return None
-    try:
-        with db.get_session() as session:
-            rec = session.run(
-                f"""MATCH (a:{owner_label} {{id: $oid}})-[r:OWNS]->(b:Entity {{id: $nid}})
-                    WHERE r.source_id = $sid AND r.until IS NULL AND r.held_percent IS NOT NULL
-                    RETURN r.held_percent AS held_percent, r.held_shares AS held_shares,
-                           r.shares AS shares, r.source_url AS source_url LIMIT 1""",
-                oid=owner_id, nid=owned_id, sid=source_id).single()
-    except Exception as exc:
-        log.debug("SEC: the held shares of %s → %s could not be read: %s", owner_id, owned_id, exc)
-        return None
-    if not rec or statement_accession(rec.get("source_url")) != acc:
-        return None
-    if _same_count(rec.get("shares"), shares) and _same_count(rec.get("held_shares"), held_shares):
-        return rec.get("held_percent")
-    return None
-
-
-def _kept_contradiction(owner_label: str, owner_id: str, owned_id: str, source_id: str,
-                        source_url: str | None, shares) -> bool:
-    """Whether the open edge carries `count_contradicts_percent` for THIS
-    statement and count. The verdict needs the issuer's own share counts and
-    a second holder of the class (`sec_13dg._count_contradicts_percent`): the
-    issuer's full scrape has both, the holder's own scrape reads one
-    statement and the table pass the few filed since the table
-    (`_kept_restatement` is the same for the stake). Without it the mark went
-    with whichever wrote last (findings item 289; item 322 was the same
-    statement stored two ways by two readings)."""
-    acc = statement_accession(source_url)
-    if not acc:
-        return False
-    try:
-        with db.get_session() as session:
-            rec = session.run(
-                f"""MATCH (a:{owner_label} {{id: $oid}})-[r:OWNS]->(b:Entity {{id: $nid}})
-                    WHERE r.source_id = $sid AND r.count_contradicts_percent = true
-                    RETURN r.shares AS shares, r.source_url AS source_url LIMIT 1""",
-                oid=owner_id, nid=owned_id, sid=source_id).single()
-    except Exception as exc:
-        log.debug("SEC: the mark on %s → %s could not be read: %s", owner_id, owned_id, exc)
-        return False
-    return bool(rec and statement_accession(rec.get("source_url")) == acc
-                and _same_count(rec.get("shares"), shares))
 
 
 def _same_count(a, b) -> bool:
@@ -1136,11 +1184,101 @@ _RULE_CLOSED = ("dissolution", "merged", "split", REPORTED_BY_PARENT, CLASS_ENDE
 #: ended before, and does where the holder's parent had reported by that day
 #: (`close_reported_by_parent`, findings item 392)
 _BY_THEN = (CLASS_ENDED, NOT_IN_TABLE)
+#: the rules that end one holder's statement; the others hang on the company
+#: (`_stays_ended`, `settle_ends`)
+_OF_A_STATEMENT = (REPORTED_BY_PARENT, CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE)
+#: … whose day is that of the paper that showed it, and the next paper shows it
+#: too: next year's table does not name the holder either
+_SHOWN_AGAIN = (REPORTED_BY_PARENT, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE)
 
 
 def _statement_day(edge: dict) -> str:
     """The day a 13D/G statement was made: its filing date."""
     return str(edge.get("source_date") or "")[:10]
+
+
+def _day_filed(edge: dict) -> str:
+    """The day a holding's statement was filed or, where it names none, the day
+    the holding began."""
+    return _statement_day(edge) or str(edge.get("since") or "")[:10]
+
+
+def _day_spoken_of(edge: dict) -> str:
+    """The day a statement speaks of, where it states one: a 13G filed after the
+    end of its class about a day before it is a statement from before the end
+    (Weiss on Semler Scientific, filed 2026-02-11 about 2025-12-31, findings
+    item 244)."""
+    return str(edge.get("event_date") or "")[:10] or _day_filed(edge)
+
+
+def _of_the_whole_class(edge: dict) -> bool:
+    """The acquirer's own statement (`WHOLE_CLASS_PCT`)."""
+    return isinstance(edge.get("stake_percent"), (int, float)) and edge["stake_percent"] >= WHOLE_CLASS_PCT
+
+
+def ends_by_rule(owned_id: str) -> list[dict]:
+    """The SEC holdings of ``owned_id`` that a rule has ended, one row each, read
+    before its statements are written again: that opens them (`_stays_ended`).
+    For `settle_ends`, when the run is through."""
+    from app.db.arcadedb import run_sql
+    return run_sql("SELECT @out.id AS owner, source_url, shares, until, until_reason, until_source_url "
+                   f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar' AND until_reason IN :why",
+                   {"id": owned_id, "why": list(_OF_A_STATEMENT)}) or []
+
+
+def settle_ends(owned_id: str, before: list[dict], judged: Collection[str], table: dict | None = None) -> int:
+    """Put back what a run has undone without knowing better: the ends that
+    stood on the holdings of ``owned_id`` (``before``, `ends_by_rule`) when its
+    statements were written again. Returns how many it put back.
+
+    A holding still carrying the statement of then is ended again
+
+    - where it is open and what had ended it was not looked at. ``judged``
+      names the rules whose evidence the run has read; ``table`` is the issuer's
+      ownership table (`table_pass.read_table_and_close`), which judges what it
+      had ended itself, and of what an older one had ended only the holders it
+      names. EDGAR did not answer for the Form 25, no table is young enough any
+      more, the new one lists the board alone: none is a reason to show a holder
+      of 2016 as one of today. Looked at and left open, it stays open;
+    - where a rule ended it on a later day than before. The day of three of the
+      rules is that of the paper that showed it (`_SHOWN_AGAIN`), and the holder
+      left out of the table of 2026 is left out of the one of 2027 as well: the
+      holding would last a year longer with every proxy (findings item 478)."""
+    from app.db.arcadedb import run_sql
+    if not before:
+        return 0
+    now: dict[str, list[dict]] = {}
+    for e in run_sql("SELECT @rid AS rid, @out.id AS owner, source_url, shares, until, until_reason "
+                     f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar'", {"id": owned_id}) or []:
+        now.setdefault(e["owner"], []).append(e)
+    back = 0
+    for was in before:
+        looked_at = was["until_reason"] in judged or _judged_by_table(was, table)
+        for e in now.get(was["owner"], []):
+            if not _same_statement(was, e.get("source_url"), e.get("shares")):
+                continue
+            undone = not e.get("until") and not looked_at
+            later = (e.get("until_reason") in _OF_A_STATEMENT and str(e["until"])[:10] > str(was["until"])[:10]
+                     and (was["until_reason"] in _SHOWN_AGAIN or not looked_at))
+            if undone or later:
+                run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
+                        + STALE_CLEAR_SQL,
+                        {"d": was["until"], "why": was["until_reason"], "u": was.get("until_source_url")})
+                back += 1
+    if back:
+        log.info("SEC: %d holding(s) of %s end as they did before this run", back, owned_id)
+    return back
+
+
+def _judged_by_table(was: dict, table: dict | None) -> bool:
+    """Whether the ownership table just read says something about a holding one
+    had ended (``was``): the same table by what it does now, another only by
+    naming the holder. A holder whose statement could not be read was not asked
+    about (`table_pass.close_absent_from_table`, ``heard``)."""
+    if was["until_reason"] != NOT_IN_TABLE or not table or not table.get("filing"):
+        return False
+    named = table["heard"].get(was["owner"])
+    return named is True or named is None and was.get("until_source_url") == table["filing"]["url"]
 
 
 def names_passed_on(filed: dict[str, str], by: str) -> dict[str, dict]:
@@ -1322,12 +1460,9 @@ def close_at_class_end(owned_id: str, ends: list[dict], refused: list[dict] | No
                      {"id": owned_id}) or []:
         if not _ends_with_its_class(e.get("filing_type")):
             continue
-        if isinstance(e.get("stake_percent"), (int, float)) and e["stake_percent"] >= WHOLE_CLASS_PCT:
+        if _of_the_whole_class(e):
             continue
-        # the day the statement speaks of, where it states one: a 13G filed after
-        # the end about a day before it is a statement from before the end
-        # (Weiss on Semler Scientific, filed 2026-02-11 about 2025-12-31 — item 244)
-        day = str(e.get("event_date") or "")[:10] or _statement_day(e) or str(e.get("since") or "")[:10]
+        day = _day_spoken_of(e)
         end = next((x for x, one_class in every if day and x["date"] > day
                     and (not one_class or its_class_ended(e.get("share_class"), x))), None)
         if end is None:
@@ -1387,11 +1522,11 @@ def close_held_by_subsidiary(issuer_id: str | None = None) -> list[str]:
     from app.db.arcadedb import run_command, run_query
     from app.scraper.maintenance import restatement_family
     rows = run_query(
-        "MATCH (h:Entity)-[r:OWNS]->(c:Entity)-[s:OWNS]->(h) "
-        "WHERE r.until IS NULL AND r.source_id = 'sec-edgar' AND s.until IS NULL "
-        "AND (s.filing_type IN $subs OR s.source_id = 'gleif') "
-        + ("AND c.id = $cid " if issuer_id else "")
-        + "RETURN h.id AS h, c.id AS c, h.name AS hn, c.name AS cn, r.filing_type AS ft, "
+        ("MATCH (c:Entity {id: $cid})<-[r:OWNS]-(h:Entity)<-[s:OWNS]-(c) " if issuer_id
+         else "MATCH (h:Entity)-[r:OWNS]->(c:Entity)-[s:OWNS]->(h) ")
+        + "WHERE r.until IS NULL AND r.source_id = 'sec-edgar' AND s.until IS NULL "
+          "AND (s.filing_type IN $subs OR s.source_id = 'gleif') "
+          "RETURN h.id AS h, c.id AS c, h.name AS hn, c.name AS cn, r.filing_type AS ft, "
           "r.source_date AS source_date, r.since AS since, s.source_date AS list_day, s.since AS sub_since, "
           "s.source_url AS list_url, s.filing_type AS list_ft",
         {"subs": list(_SUBSIDIARY_STATEMENTS), "cid": issuer_id}) or []
@@ -1399,7 +1534,7 @@ def close_held_by_subsidiary(issuer_id: str | None = None) -> list[str]:
     for e in rows:
         if not restatement_family(e.get("ft")):
             continue
-        day = _statement_day(e) or str(e.get("since") or "")[:10]
+        day = _day_filed(e)
         # a stated start of the subsidiary relation is the better date
         end = str(e.get("sub_since") or e.get("list_day") or "")[:10]
         if not day or not end or day >= end:
@@ -1511,7 +1646,10 @@ def _share_owns_edge(session, owner_label: str, owner_id: str, owned_id: str,
         sets.update(direct_or_indirect=bag["direct_or_indirect"],
                     structure_basis=bag.get("structure_basis"))
     if takeover or int(bag.get("credibility_score") or 0) >= int(held.get("credibility_score") or 0):
-        sets.update(last_scraped_at=now, **STALE_CLEAR)
+        # the answer comes with its own word on whether it still speaks for today
+        # (`maintenance.outlived`); a statement too old for that confirms no other's
+        sets.update(last_scraped_at=now, **({f: bag[f] for f in STALE_CLEAR} if takeover
+                                            else {} if bag["stale"] else STALE_CLEAR))
     if not sets:
         return
     assignments = ", ".join(f"r.{f} = $v_{f}" for f in sets)

@@ -144,7 +144,7 @@ def test_the_statements_pass_looks_for_the_holders_the_model_named(it_db, bucket
     subs = {"cik": "1415404", "filings": {"recent": {"form": ["10-K", "DEF 14A"]}}}
     with patch("app.scraper.sec_client._submissions", return_value=subs), \
          patch("app.scraper.proxy_statement.latest_table", return_value=(FILING, page(STRIVE))), \
-         patch.object(table_pass, "_write_statements_around", return_value=({"written": 0}, {"written": 0})) as around:
+         patch.object(table_pass, "_write_statements_around", return_value=({"written": 0}, {"written": 0}, [])) as around:
         table_pass.write_table_statements()
     [call] = around.call_args_list
     assert ["Ramaswamy 2021 Irrevocable Trust"] in [r["names"] for r in call.args[4]["rows"]]

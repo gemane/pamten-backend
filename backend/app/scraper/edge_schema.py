@@ -196,9 +196,10 @@ OWNS_PROPS: tuple = (
     # percentage of ONE class ("81.2 % of Class A, assuming my own
     # conversion"): those do not add up, these do. Derived, never a source's
     # statement — set and cleared together (COMPANY_SHARE) by the finishing
-    # step `mark-company-shares`, cleared by the SEC writer with every rewrite
-    # of the holding. Unset for a one-class issuer, a holding without a count,
-    # a statement older than a split.
+    # step `mark-company-shares` and at the end of a scrape, cleared by the SEC
+    # writer with another statement or count (`sec_writer._kept_marks`). Unset
+    # for a one-class issuer, a holding without a count, a statement older than
+    # a split.
     "company_percent",
     "company_shares",
     "company_as_of",
@@ -210,9 +211,9 @@ OWNS_PROPS: tuple = (
     # last statement about it said (`merger_source_url`), across the merger
     # closed on `merger_day`. Derived, never a source's statement — set and
     # cleared together (MERGER_ESTIMATE) by the finishing step
-    # `mark-merger-estimates`, cleared by the SEC writer with every rewrite of
-    # the holding: the holder's next statement is the answer. Shown and added
-    # in the ownership reading (`stake_views`), marked as an estimate.
+    # `mark-merger-estimates` and at the end of a scrape, cleared by the SEC
+    # writer with the holder's next statement: that is the answer. Shown and
+    # added in the ownership reading (`stake_views`), marked as an estimate.
     "merger_percent",
     "merger_target_percent",
     "merger_target_name",

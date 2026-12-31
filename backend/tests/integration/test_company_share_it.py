@@ -109,8 +109,8 @@ def test_classes_at_different_prices_get_no_share_of_the_whole_company(it_db):
     assert all(v[1] is None for v in _edges(it_db).values())
 
 
-def test_the_sec_writer_clears_it_with_every_rewrite_of_the_holding(it_db):
-    # the value is computed from the count the rewrite replaces
+def test_the_sec_writer_clears_it_with_the_next_statement(it_db):
+    # the value is computed from the count that is replaced (the same statement again: test_company_read_again_it.py)
     from app.scraper.company_share import mark_issuer
     from app.scraper.sec_writer import _upsert_owns_sec
     _seed(it_db)

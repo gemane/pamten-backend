@@ -34,8 +34,12 @@ SECTION_OWNERS   = "13D/G owners"
 SECTION_INSIDERS = "insiders"
 SECTION_HOLDINGS = "holdings"
 #: the issuer's ownership table: a holder's name search lost, so the holder was
-#: not written — not "EDGAR knows no such registrant" (findings item 155)
+#: not written — not "EDGAR knows no such registrant" (findings item 155) —, or
+#: the table itself
 SECTION_TABLE    = "ownership table"
+#: the forms that say a class of the issuer's shares has ended (`sec_class_end`,
+#: findings item 478): whether its holders hold anything today is not known
+SECTION_CLASS_ENDS = "class ends"
 READ_TIMEOUT     = 10.0   # seconds without a byte before the one retry (item 38)
 
 

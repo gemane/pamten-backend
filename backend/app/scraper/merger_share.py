@@ -55,9 +55,10 @@ A holder of the target alone gets nothing: its part of the issued shares is a
 lower bound of a holding no statement about the acquirer states.
 
 `mark_all` is the finishing step (`manage.py mark-merger-estimates`), after
-`mark-share-deals`, whose list (`Entity.sec_deals`) names the mergers. The
-SEC writer clears the estimate with every rewrite of the holding
-(`CLEAR_CYPHER`): the holder's next statement is the answer it stood in for.
+`mark-share-deals`, whose list (`Entity.sec_deals`) names the mergers; the
+issuer's own scrape runs it for that issuer. The SEC writer leaves the estimate
+on the statement it was made for and clears it with another
+(`sec_writer._kept_marks`): the holder's next one is the answer it stood in for.
 """
 from __future__ import annotations
 
@@ -73,7 +74,6 @@ log = logging.getLogger(__name__)
 
 #: The five properties, set and cleared together.
 PROPS: tuple = ("merger_percent", "merger_target_percent", "merger_target_name", "merger_day", "merger_source_url")
-CLEAR_CYPHER = ", ".join(f"r.{p} = null" for p in PROPS)
 
 #: The acquirer's count across the closing, new over old: the back-test's
 #: range. Under 5 % more is ordinary issuance; above three times the count a
@@ -283,15 +283,16 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
     of whose holdings carries an estimate from an earlier run, so it is
     cleared when it no longer holds. Reads EDGAR (the issuer's share counts,
     the target's 13D/G filers and their statements); writes the five
-    properties and nothing else. ``only``: one issuer id."""
+    properties and nothing else. ``only``: one issuer id, for the scrape that
+    has just written its holders' statements."""
     from app.db.arcadedb import run_query, run_sql
-    ids = {r["id"] for r in run_sql("SELECT id FROM Entity WHERE sec_deals IS NOT NULL", {})}
+    ids = {r["id"] for r in run_sql("SELECT id FROM Entity WHERE " + ("id = :only AND " if only else "")
+                                    + "sec_deals IS NOT NULL", {"only": only})}
     ids |= {r["id"] for r in run_query(
-        "MATCH ()-[r:OWNS]->(e:Entity) WHERE r.merger_percent IS NOT NULL RETURN DISTINCT e.id AS id", {})}
+        ("MATCH (e:Entity {id: $only})<-[r:OWNS]-() " if only else "MATCH ()-[r:OWNS]->(e:Entity) ")
+        + "WHERE r.merger_percent IS NOT NULL RETURN DISTINCT e.id AS id", {"only": only})}
     res = {"issuers": 0, "set": 0, "cleared": 0, "kept": 0, "failed": 0, "lines": []}
     for issuer_id in sorted(ids):
-        if only and issuer_id != only:
-            continue
         rows = run_sql("SELECT id, name, sec_cik, sec_deals, share_classes FROM Entity WHERE id = :id", {"id": issuer_id})
         if not rows or not rows[0].get("sec_cik"):
             continue

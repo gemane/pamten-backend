@@ -324,7 +324,8 @@ def _own_people_read(rows: list[dict], big: list[str]) -> bool:
                if not r.get("of_five") and not any(p >= 5 for p in r.get("percents") or []))
 
 
-def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insiders: list[dict] | None = None) -> int:
+def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insiders: list[dict] | None = None,
+                            heard: dict[str, bool] | None = None) -> int:
     """End the 13D/G holdings of `owned_id` its own ownership table no longer
     names (findings item 99): every open SEC statement that FILED 5 % or more (or no
     percent) and was filed at least TABLE_LEAD_DAYS before the table's filing,
@@ -369,11 +370,16 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
     (Regulation S-K, Item 403) asks for the holders of the VOTING classes.
     News Corp's and Fox's tables list who holds the Class B stock; Vanguard's
     8.35 and 7.19 % and Dodge & Cox's 5.4 % are of the non-voting Class A, and
-    their absence says nothing. The claim stays. Returns how many closed."""
+    their absence says nothing. The claim stays. Returns how many closed.
+
+    ``heard``, where given, takes what came out about the holders left open, by
+    id: True for one the table names or who is in office, False for one whose
+    statement could not be read (`sec_writer.settle_ends`, findings item 478)."""
     from datetime import date as _date, timedelta
     from app.db.arcadedb import run_sql
     from app.scraper.maintenance import restatement_family
     from app.scraper.proxy_statement import _share_class
+    heard = {} if heard is None else heard
     big = [r["name"] for r in rows if any(p >= 5 for p in r.get("percents") or [])]
     seats = [*_role_holders(owned_id), *({**s, "source": "sec-edgar"} for s in insiders or [])]
     own_people = [s["name"] for s in seats]
@@ -432,7 +438,7 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
         if e.get("stake_is_upper_bound") and (e.get("stake_percent") or 0) <= 5:
             # "Less than 5 %" is under 5 % as filed (findings item 291)
             continue
-        day = sec_writer._statement_day(e) or str(e.get("since") or "")[:10]
+        day = sec_writer._day_filed(e)
         if not day or day >= cutoff:
             continue
         aliases = _holder_aliases(e["owner"], e.get("olabel"))
@@ -441,11 +447,13 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
         # read as its four funds, and Edward W. Stack (chairman, 19.69 %)
         # would have closed
         if named_in_table(aliases, names) or named_in_table(aliases, in_office):
+            heard[e["owner"]] = True
             continue
         # the group the statement reports — read only for a holding that
         # would close, one request each
         persons = statement_persons(e.get("source_url"))
         if not persons or named_in_table(persons, names) or named_in_table(persons, in_office):
+            heard[e["owner"]] = bool(persons)
             continue
         run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
                 + STALE_CLEAR_SQL, {"d": table_day, "why": sec_writer.NOT_IN_TABLE, "u": filing["url"]})
@@ -464,19 +472,27 @@ TABLE_STATEMENTS_HOURS = 12
 
 
 def _write_statements_around(owned_id: str, name: str, cik: str, filing: dict, table: dict,
-                             source_id: str, submissions: dict | None) -> tuple[dict, dict]:
+                             source_id: str, submissions: dict | None) -> tuple[dict, dict, list[dict]]:
     """The 13D/G statements filed since the issuer's table read and written
     (`write_statements_since`, findings item 116), then the newest statement,
     filed before it, of each holder it names (`write_older_statements`, item
     157) — restated beside the newer ones, not among themselves (item 248).
-    (since, older), as the two return them."""
+    (since, older, ended): as the two return them, and the ends that had stood
+    on the company's holdings.
+
+    Written again, a statement whose holding a rule has ended opens it. The
+    parent's report and the table are looked at next, by `read_table_and_close`,
+    which is handed those ends; the end of a class and the issuer's subsidiary
+    list are other steps' and stand (`sec_writer.settle_ends`)."""
     day = str(filing["date"])[:10]
     newer: list[dict] = []
     left: list = []
+    ended = sec_writer.ends_by_rule(owned_id)
     since = write_statements_since(owned_id, name, cik, min(day, table.get("as_of") or day),
                                    source_id, submissions, as_filed=newer, left=left)
     older = write_older_statements(owned_id, name, cik, filing, table, source_id, beside=newer, left_before=left)
-    return since, older
+    sec_writer.settle_ends(owned_id, ended, {sec_writer.NOT_IN_TABLE, sec_writer.REPORTED_BY_PARENT})
+    return since, older, ended
 
 
 def _table_issuers(limit: int | None = None) -> list[tuple]:
@@ -495,7 +511,8 @@ def _table_issuers(limit: int | None = None) -> list[tuple]:
 def keep_table_statements(by_cik: dict[str, dict]) -> None:
     """Leave what the statement pass read, per issuer CIK, for the table pass
     that follows it: {"table": the table filing's URL, "exited": the reporting
-    persons of the statements that report no position}."""
+    persons of the statements that report no position, "ended": the ends that
+    had stood on the issuer's holdings (`_write_statements_around`)}."""
     import json
     from app.db.arcadedb import run_sql
     run_sql("UPDATE ImportState SET key = :k, payload = :p, last_run_at = :now UPSERT WHERE key = :k",
@@ -573,7 +590,7 @@ def write_table_statements(limit: int | None = None) -> dict:
                 if not any(max(r.get("stake_pct") or 0, r.get("voting_power_pct") or 0) >= TABLE_HOLDER_MIN_PCT
                            for r in table["rows"]):
                     out["nobody"].append(name)
-                since, older = _write_statements_around(eid, name, cik, filing, table, source_id, subs)
+                since, older, ended = _write_statements_around(eid, name, cik, filing, table, source_id, subs)
             except Exception as exc:  # noqa: BLE001 — one company's filing lost is not the run's
                 out["failed"] += 1
                 log.warning("SEC: statements around the ownership table of %s (CIK %s) not read: %s", name, cik, exc)
@@ -591,7 +608,8 @@ def write_table_statements(limit: int | None = None) -> dict:
             if not older.get("lost"):
                 kept[str(cik)] = {"table": filing["url"],
                                   "exited": list(dict.fromkeys([*(since.get("exited") or []),
-                                                                *(older.get("exited") or [])]))}
+                                                                *(older.get("exited") or [])])),
+                                  "ended": ended}
     if not limit:                    # a trial run of some companies leaves the whole pass's record alone
         keep_table_statements(kept)
     return out
@@ -628,25 +646,31 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
 
     ``read``: what `write_table_statements` kept about this issuer when it
     read and wrote those statements before the identity steps (findings item
-    249) — {"table", "exited"}. Where it is of this very table the statements
-    are not read a second time; the parent rule and everything after it run
-    as they did.
+    249) — {"table", "exited", "ended"}. Where it is of this very table the
+    statements are not read a second time; the parent rule and everything after
+    it run as they did.
 
     ``insiders``: the people the issuer's own scrape has just read, whose seats
-    it writes after the table (`close_absent_from_table`, findings item 386)."""
+    it writes after the table (`close_absent_from_table`, findings item 386).
+
+    The result's ``heard`` is what the table said of the holders it left open,
+    for whoever wrote the statements before: the scrape hands it to
+    `sec_writer.settle_ends`, a pass that wrote them itself does so here."""
     from app.scraper import sec_client, second_reader
     from app.scraper.proxy_statement import latest_table, read_holder_rows, read_holder_table
     subs = submissions if submissions is not None else sec_client._submissions(cik)
     found = latest_table(subs)
     if not found:
-        if subs and write:
-            note_votes_by_class(owned_id, False)      # what it said is over; a lost record says nothing
+        if subs and write:                            # what it said is over; a lost record says nothing
+            note_votes_by_class(owned_id, False)
+            _put_votes(owned_id, _own_statements(owned_id), {})
         return {"filing": None, "rows": 0, "closed": 0, "written": None, "statements": None, "older": None,
-                "by_parent": 0}
+                "by_parent": 0, "heard": {}}
     filing, html = found
     rows = read_holder_rows(html)
     second = None if is_registered_fund(subs) else second_reader.in_force(filing)
     written = since = older = None
+    ended: list[dict] = []
     by_parent = 0
     _keep_footnotes(filing, html)
     if write and source_id:
@@ -657,8 +681,9 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
                 # read and written before the securities bridge (item 249)
                 since = {"written": 0, "exited": list(read.get("exited") or [])}
                 older = {"written": 0, "asked": False, "lost": False, "exited": []}
+                ended = list(read.get("ended") or [])
             else:
-                since, older = _write_statements_around(owned_id, statements_for, cik, filing, table, source_id, subs)
+                since, older, ended = _write_statements_around(owned_id, statements_for, cik, filing, table, source_id, subs)
             # … and a subsidiary's statement its parent's newer one replaces
             # ends, as after the issuer's own scrape (findings item 211): the
             # index names the old BlackRock (CIK 1364742, "BlackRock Inc." in
@@ -683,9 +708,12 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
             # their own covers (findings item 176)
             written["voting"] = write_table_voting_power(owned_id, filing, table, holders, source_id)
             note_votes_by_class(owned_id, votes_by_class(table))
-    return {"filing": filing, "rows": len(rows), "written": written, "statements": since, "older": older,
-            "by_parent": by_parent,
-            "closed": close_absent_from_table(owned_id, filing, rows + second_reader.named(second), insiders)}
+    heard: dict[str, bool] = {}
+    out = {"filing": filing, "rows": len(rows), "written": written, "statements": since, "older": older,
+           "by_parent": by_parent, "heard": heard,
+           "closed": close_absent_from_table(owned_id, filing, rows + second_reader.named(second), insiders, heard)}
+    sec_writer.settle_ends(owned_id, ended, {sec_writer.REPORTED_BY_PARENT}, out)
+    return out
 
 
 def _keep_footnotes(filing: dict, html: str) -> None:
@@ -732,15 +760,17 @@ def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: 
 
     The claim is `proxy_write`'s (item 46): the table's form as its filing
     type, so it shares no key with the pair's 13D/G claim, and no stake, so no
-    reader takes it for a table holding (`stated_by_13dg`). The SEC writer
-    resets the figure with the statement's own on every rewrite; this pass
-    runs after the scrapes and puts it back.
+    reader takes it for a table holding (`stated_by_13dg`).
+
+    This step alone knows what the table in force says of the votes, so it
+    puts them on and takes them off: a figure on a holding the table states
+    none for any more is an older table's. The SEC writer leaves the figure
+    where it is: Exor's own scrape took off the 12.2 % of the votes Via's proxy
+    gives it, FMR's the 5.42 % Galaxy Digital's does (findings item 478).
 
     Never at the cost of the pass: a failure is logged and nothing is set."""
-    from app.db.arcadedb import run_sql
     from app.scraper.edge_schema import READ_TABLE
     from app.scraper.maintenance import restatement_family
-    from app.scraper.mapper import derive_ownership_type
     from app.scraper.proxy_statement import _share_class
     from app.scraper.sources import SEC_EDGAR_CREDIBILITY
     try:
@@ -748,14 +778,10 @@ def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: 
                   if r.get("voting_power_pct") is not None and holders.get(r.get("name"))}
         groups = _group_votes(owned_id, table, source_id)
         votes_alone = table.get("voting_class")
-        if not stated and not groups and not votes_alone:
-            return 0
-        carry = 0
+        votes: dict[str, float] = {}
         day = str(filing["date"])[:10]
-        for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, stake_percent, bloc_percent, "
-                         "voting_power_pct, share_class, filing_type "
-                         f"FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL AND source_id = :sid",
-                         {"id": owned_id, "sid": source_id}) or []:
+        rows = _own_statements(owned_id)
+        for e in rows:
             group = e.get("olabel") == "VotingGroup"
             of_class = e["bloc_percent"] if e.get("bloc_percent") is not None else e.get("stake_percent")
             row = (groups if group else stated).get(e.get("owner")) or {}
@@ -763,24 +789,50 @@ def write_table_voting_power(owned_id: str, filing: dict, table: dict, holders: 
             if (pct is None and votes_alone and restatement_family(e.get("filing_type"))
                     and _share_class(e.get("share_class")) == votes_alone):
                 pct = of_class
-            if pct is None or of_class is None or sec_writer.is_table_filing(e.get("filing_type")):
+            if pct is None or of_class is None:
                 continue
             record_claim(kind=KIND_OWNS, from_id=e["owner"], to_id=owned_id, source_id=source_id,
                          voting_power_pct=pct, source_url=filing["url"], source_date=day,
                          filing_type=filing["form"], read_from=READ_TABLE, read_by_model=row.get("read_by_model"),
                          credibility_score=SEC_EDGAR_CREDIBILITY)
-            carry += 1
-            if e.get("voting_power_pct") != pct:
-                # a group's holding states no stake: the votes say what kind it is (item 204)
-                kind = ", ownership_type = :kind" if group else ""
-                run_sql(f"UPDATE {e['rid']} SET voting_power_pct = :pct{kind}",
-                        {"pct": pct, **({"kind": derive_ownership_type(pct)} if group else {})})
-                log.info("SEC: %s votes %s %% of %s (its %s of %s; the stake stays the holder's own statement's)",
-                         e["owner"], pct, owned_id, filing["form"], filing["date"])
-        return carry
+            votes[e["rid"]] = pct
+        _put_votes(owned_id, rows, votes, f"its {filing['form']} of {filing['date']}")
+        return len(votes)
     except Exception as exc:  # noqa: BLE001 — the voting figure must not fail the table pass
         log.warning("SEC: the voting power in %s's table was not written: %s", owned_id, exc)
         return 0
+
+
+def _own_statements(owned_id: str) -> list[dict]:
+    """The open SEC holdings of a company that a statement of the holder's own
+    states. One written FROM the issuer's table has the votes with its row."""
+    from app.db.arcadedb import run_sql
+    return [e for e in run_sql(
+        "SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, stake_percent, bloc_percent, voting_power_pct, "
+        f"ownership_type, share_class, filing_type FROM {edges_sql('OWNS', 'in')} "
+        "WHERE until IS NULL AND source_id = 'sec-edgar'", {"id": owned_id}) or []
+        if not sec_writer.is_table_filing(e.get("filing_type"))]
+
+
+def _put_votes(owned_id: str, rows: list[dict], votes: dict[str, float], said_by: str = "no table in force") -> None:
+    """The voting power the issuer's table states on the holdings of the holders'
+    own statements (``rows``, `_own_statements`): ``votes`` by the holding's
+    record id, and none on the others.
+
+    The holding of a filing group states no stake. What it is goes by its votes
+    (findings item 204), and by its part of the class where none are stated."""
+    from app.db.arcadedb import run_sql
+    from app.scraper.mapper import derive_ownership_type
+    for e in rows:
+        pct, kind = votes.get(e["rid"]), e.get("ownership_type")
+        said = pct if pct is not None else e.get("bloc_percent")
+        if e.get("olabel") == "VotingGroup" and said is not None:
+            kind = derive_ownership_type(said)
+        if (pct, kind) == (e.get("voting_power_pct"), e.get("ownership_type")):
+            continue
+        run_sql(f"UPDATE {e['rid']} SET voting_power_pct = :pct, ownership_type = :kind", {"pct": pct, "kind": kind})
+        log.info("SEC: %s votes %s %% of %s (%s; the stake stays the holder's own statement's)",
+                 e["owner"], pct, owned_id, said_by)
 
 
 #: how much of a class a party's row must state, against what the group's own

@@ -356,20 +356,26 @@ class TestThePass:
         assert res["lines"] == ["MasterBrand, Inc. ← BlackRock, Inc.: about 15 %", "MasterBrand, Inc.: 1 estimate(s) cleared"]
 
     def test_only_one_issuer(self, monkeypatch):
-        monkeypatch.setattr("app.db.arcadedb.run_sql", lambda sql, params=None: (
-            [{"id": "lei:MBC"}, {"id": "sec:2"}] if "sec_deals IS NOT NULL" in sql
-            else [{"id": params["id"], "name": "X", "sec_cik": "1", "sec_deals": [MERGER]}]))
-        monkeypatch.setattr("app.db.arcadedb.run_query", lambda q, p=None: [])
+        asked = []
+
+        def run_sql(sql, params=None):
+            if "sec_deals IS NOT NULL" in sql:
+                asked.append((sql, params))
+                return [{"id": "sec:2"}] if "id = :only" in sql and params == {"only": "sec:2"} else [{"id": "lei:MBC"}, {"id": "sec:2"}]
+            return [{"id": params["id"], "name": "X", "sec_cik": "1", "sec_deals": [MERGER]}]
+        monkeypatch.setattr("app.db.arcadedb.run_sql", run_sql)
+        monkeypatch.setattr("app.db.arcadedb.run_query", lambda q, p=None: asked.append((q, p)) or [])
         seen = []
         monkeypatch.setattr(ms, "mark_issuer", lambda i, *a, **k: seen.append(i) or {"set": 0, "cleared": 0, "kept": 0, "lines": []})
         ms.mark_all(only="sec:2")
         assert seen == ["sec:2"]
+        # a scrape asks for its own company, so neither query may walk the graph
+        assert [("$only" in q or ":only" in q, p) for q, p in asked] == [(True, {"only": "sec:2"})] * 2
 
 
-def test_the_writer_clears_every_property_the_pass_sets():
+def test_the_writer_writes_every_property_the_pass_sets():
+    """… so that none of them outlives the statement it stands on."""
     from app.scraper import edge_schema, owns_merge, sec_writer
-    import inspect
     assert ms.PROPS == edge_schema.MERGER_ESTIMATE
     assert set(ms.PROPS) <= set(owns_merge.ANSWER_FIELDS)
-    source = inspect.getsource(sec_writer)
-    assert all(f"r.{p} = null" in source for p in ms.PROPS)
+    assert set(ms.PROPS) <= set(sec_writer._MARKS)

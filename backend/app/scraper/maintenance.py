@@ -18,7 +18,7 @@ from app import addresses
 from app.db.paging import iter_id_pages
 from app.merged_ids import record_merge_sql
 from app.searchable import asked_for, of_company
-from app.scraper.edge_schema import OWNS_PROPS, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL
+from app.scraper.edge_schema import OWNS_PROPS, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL
 from app.scraper.owns_merge import fold as _fold_edges
 
 log = logging.getLogger(__name__)
@@ -875,13 +875,26 @@ def restated(filing_type: str | None, filed: str | None, today: str) -> bool | N
     return age <= restatement_window(family, str(filed))
 
 
+def outlived(filing_type: str | None, filed: str | None, today: str) -> dict:
+    """The mark of a 13D/G statement whose window has passed (`restated`), as
+    the edge's stale fields — {} where the statement still speaks for the
+    holding, or is none. Put on by whoever writes the statement
+    (`sec_writer._write_owns_sec`, findings item 478) and, as the days pass, by
+    `mark_not_restated`."""
+    if restated(filing_type, filed, today) is not False:
+        return {}
+    return {**STALE_CLEAR, "stale": True, "stale_reason": NOT_RESTATED, "stale_since": str(filed)[:10]}
+
+
 def mark_not_restated(today: str | None = None) -> dict:
     """Dim every open Schedule 13D/G holding whose last statement is older
     than its form's restatement window (`RESTATEMENT_WINDOW_DAYS`), and
     clear the mark where a newer filing has since refreshed the edge. The
     holding's `source_date` is its last restatement — each newer amendment
     replaces it (sec_writer) — so `stale_since` is that filing date. An
-    edge dimmed for another reason is left to that reason. Never closes."""
+    edge dimmed for another reason is left to that reason. Never closes. The
+    writer dims a statement that is too old when it writes it (`outlived`); this
+    pass is for the ones that have grown old since."""
     from datetime import datetime, timezone
     today = today or datetime.now(timezone.utc).date().isoformat()
     rows = run_sql(
@@ -896,9 +909,8 @@ def mark_not_restated(today: str | None = None) -> dict:
             continue
         judged += 1
         if not fresh and not r.get("stale"):
-            run_sql(f"UPDATE {r['rid']} SET stale = true, stale_reason = :reason, "
-                    "stale_since = :since, stale_source_url = null",
-                    {"reason": NOT_RESTATED, "since": str(r["source_date"])[:10]})
+            mark = outlived(r.get("filing_type"), r.get("source_date"), today)
+            run_sql(f"UPDATE {r['rid']} SET " + ", ".join(f"{k} = :{k}" for k in mark), mark)
             marked += 1
         elif fresh and r.get("stale") and r.get("stale_reason") == NOT_RESTATED:
             run_sql(f"UPDATE {r['rid']} SET {STALE_CLEAR_SQL}")

@@ -107,6 +107,13 @@ a file to point at.
       the issuer's table, and three insiders stayed holders of LinkedIn, NV Energy and
       AuthenTec by a Form 4 of years before.
 
+- [ ] **An end known only "by then" keeps the first paper's day.** A holder the ownership
+      table of 2026 leaves out has left by then; the table of 2027 leaves it out as well. A
+      rule that ends the holding afresh at every reading dates it by the newest paper, and
+      the holding grows a year longer with each (findings item 478). And a paper that is
+      gone, too old now or did not arrive is no reason to open what it had ended: ask what
+      it was that ended the holding, and whether this run has looked at it.
+
 - [ ] **A guard's answer about the whole is no answer about a part.** "Somebody still
       reports holding this company" rightly keeps an ended class from closing everything —
       and was taken as the answer for the ended class too. Liberty Media's Liberty Live

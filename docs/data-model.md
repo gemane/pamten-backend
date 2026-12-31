@@ -928,8 +928,9 @@ the seat as held.
 - **`company_percent`** / **`company_shares`** / **`company_as_of`** — for an issuer
   with several classes of ordinary shares: `shares` as a percentage of ALL of them, the
   denominator and the day the issuer counted it. Derived by the finishing step
-  `mark-company-shares`, beside the filed `stake_percent` which stays a percentage of
-  one class. Unset for a one-class issuer, a holding without a count, a stale one, a
+  `mark-company-shares` and at the end of a scrape, beside the filed `stake_percent`
+  which stays a percentage of one class; cleared by the SEC writer with another
+  statement. Unset for a one-class issuer, a holding without a count, a stale one, a
   count older than a split, classes of unequal weight — see `sec_edgar_scraper.md`, *The
   share of the whole company*.
 - **`merger_percent`** / **`merger_target_percent`** / **`merger_target_name`** /
@@ -938,8 +939,8 @@ the seat as held.
   before the closing: the recalculated `stake_percent` plus its part of the shares the
   acquirer issued — the percentage its last statement about the target gave
   (`merger_target_percent`, with that statement's link), across the merger of
-  `merger_day`. Derived by the finishing step `mark-merger-estimates` from the issuer's
-  `sec_deals`, beside `stake_percent`, which stays the recalculated number; cleared by
+  `merger_day`. Derived by the finishing step `mark-merger-estimates` and at the end of
+  the issuer's scrape from its `sec_deals`, beside `stake_percent`, which stays the recalculated number; cleared by
   the SEC writer with the holder's next statement. The ownership reading shows and adds
   it, marked `basis: "merger"` — see `sec-edgar/13dg.md`, *The estimate across a share
   merger* (findings item 309).
@@ -1665,7 +1666,9 @@ Since 2026-10-14 every stale mark carries its evidence: `stale_reason`, and
 while it lasted, so 15 months. A 13D is restated only on a material change, so five
 years, and since the 2024 rules a 13G filed from 2024-01-01 likewise
 (`MATERIAL_CHANGE_13G_SINCE`, findings item 33). The windows are
-`maintenance.RESTATEMENT_WINDOW_DAYS`, the second pass of `mark-stale`.
+`maintenance.RESTATEMENT_WINDOW_DAYS`. The SEC writer dims a statement that is past its
+window when it writes it (`maintenance.outlived`); the second pass of `mark-stale` is for
+those that have grown old since.
 
 Why: register-tier holdings were exempt from every stale pass, so a 13G/A from 2014
 stood at full strength beside this year's and VeriSign's holders summed to 106 %, Sirius
