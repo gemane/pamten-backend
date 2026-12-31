@@ -1306,8 +1306,9 @@ class TestDateOfEvent:
         assert _event_date("02/07/2025") == "2025-02-07"
         assert _event_date("3/1/2020") == "2020-03-01"
         assert _event_date("March 10, 2020") == "2020-03-10"
-        assert _event_date("Sept. 3 2019") is None                 # not a month we read: no guess
-        assert _event_date("Sep. 3, 2019") is None
+        assert _event_date("Sept. 3 2019") == "2019-09-03"
+        assert _event_date("Se. 3, 2019") is None                  # not a month we read: no guess
+        assert _event_date("Decmeber 31, 2017") is None
         assert _event_date("September 3 2019") == "2019-09-03"
 
     def test_nothing_is_guessed(self):
@@ -1345,6 +1346,15 @@ class TestDateOfEvent:
         ("CUSIP Number: 004337101 Date of Event Which Requires Filing of this Statement: 12/31/2018 "
          "Check the appropriate box", "2018-12-31"),
         ("(Date of Event Which Requires Filing of this Statement): March 3, 2015", "2015-03-03"),
+        # … or the caption first and the date under it: Vanguard on Sirius XM (0000932471-24-001217)
+        ("Common Stock (CUSIP Number) 829933100 (Date of Event Which Requires Filing of this Statement) "
+         "September 30, 2024 Check the appropriate box", "2024-09-30"),
+        ("(CUSIP Number) (Date of Event which Requires Filing of this Statement December 31, 2016 --- Check", "2016-12-31"),
+        # with a date on either side the one above is the answer
+        ("December 31, 2019 (Date of Event which Requires Filing of this Statement) February 14, 2020 Check", "2019-12-31"),
+        # a law firm's covers name the day of the filing, and in brackets the day of the event
+        ("Notices and Communications) May 7, 2024 (May 6, 2024) (Date of Event which Requires Filing of this Statement)",
+         "2024-05-06"),
     ])
     def test_a_typed_cover_carries_it(self, cover, day):
         """Findings item 271: the rule under an answer and the caption used as a label."""
@@ -1354,15 +1364,53 @@ class TestDateOfEvent:
     @pytest.mark.parametrize("cover", [
         # words between the date and its caption: the date belongs to something else
         "filed on March 3, 2015 by the persons named in the (Date of Event Which Requires Filing of this Statement)",
-        # the caption without its colon is followed by the next row's text, not by the date
+        # the caption is followed by the next row's text, not by the date
         "(Date of Event Which Requires Filing of this Statement) Check the box 12/31/2018",
-        "(Date of Event Which Requires Filing of this Statement) 12/31/2018",
         # a date that is none
         "02/30/2018 ---------- (Date of Event Which Requires Filing of this Statement)",
+        "December 31, 20220 (Date of Event Which Requires Filing of this Statement)",
+        "(Date of Event Which Requires Filing of this Statement): December 31, 20220",
+        "13/31/15 (Date of Event Which Requires Filing of this Statement)",
+        # the bracket is that of a note on the shares
+        "the supplement dated as of February 8, 2018) (Date of Event which Requires Filing of this Statement)",
+        "Calendar Year 2016 (Date of Event Which Requires Filing of this Statement) Check",
+        "February 2023 (Date of Event Which Requires Filing of This Statement) If",
+        "N/A (Date of Event Which Requires Filing of this Statement) Check",
+        "December 31, 20 (Date of Event Which Requires Filing of this Statement) Check",
+        # the end of a number is no date
+        "(CUSIP Number) 874039-10-0 (Date of Event Which Requires Filing of this Statement) Check",
+        "Contract No. 8809-10-21 (Date of Event Which Requires Filing of this Statement) Check",
+        # … and what stands far behind the caption is not its answer
+        "(Date of Event Which Requires Filing of this Statement Check the appropriate box to designate the rule 12/31/2018",
     ])
     def test_a_date_that_is_not_the_caption_s_is_not_read(self, cover):
         from app.scraper.sec_13dg_text import _parse_event_date_from_text
         assert _parse_event_date_from_text(cover) is None
+
+    @pytest.mark.parametrize("written, day", [
+        ("DECEMBER 31,2012", "2012-12-31"), ("November 30 , 2022", "2022-11-30"), ("December 31, 200 6", "2006-12-31"),
+        ("December 31 st , 2019", "2019-12-31"), ("Apr 17th,2024", "2024-04-17"), ("August5, 2024", "2024-08-05"),
+        ("Jan 31, 2024", "2024-01-31"), ("Sept. 5, 2008", "2008-09-05"),
+        ("30th April 2016", "2016-04-30"), ("14 December 2018", "2018-12-14"), ("31-Dec-20", "2020-12-31"),
+        ("12/31/15", "2015-12-31"), ("3/7/03", "2003-03-07"), ("12/31/97", "1997-12-31"), ("12-31-2019", "2019-12-31"),
+        ("December 31, 2023**", "2023-12-31"), ("April 21, 2023†", "2023-04-21"), ("September 30, 2020 (1)", "2020-09-30"),
+        ("December 20, 2022 1", "2022-12-20"),
+    ])
+    def test_the_spellings_of_a_date_above_its_caption(self, written, day):
+        from app.scraper.sec_13dg_text import _parse_event_date_from_text
+        for cover in (f"(CUSIP Number) {written} (Date of Event Which Requires Filing of this Statement) Check",
+                      f"(CUSIP Number) ___{written}___ (Date of Event Which Requires Filing of this Statement) Check",
+                      f"(CUSIP Number) {written} - ------------ (Date of Event Which Requires Filing of this Statement) Check"):
+            assert _parse_event_date_from_text(cover) == day
+
+    @pytest.mark.parametrize("caption", [
+        "(Date of Event to Which This Filing Relates)", "(Date of Event That Requires Filing of this Statement)",
+        "(Date of Event, which Requires Filing of this Statement)", "(Date of Events Which Require Filing of this Statement)",
+        "(Date of Event(s) Which Require(s) Filing of this Statement)", "(Date of Event)",
+    ])
+    def test_the_wordings_of_the_caption(self, caption):
+        from app.scraper.sec_13dg_text import _parse_event_date_from_text
+        assert _parse_event_date_from_text(f"(CUSIP Number) April 11, 2016 {caption} Check the box") == "2016-04-11"
 
     def test_the_filer_side_holding_carries_it(self):
         from unittest.mock import patch

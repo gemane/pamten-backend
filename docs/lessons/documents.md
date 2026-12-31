@@ -411,7 +411,10 @@ a file to point at.
       returns nothing for a third of them is not being careful, it is not reading.
       Then count the other fields of the same form. The class title three lines above the date
       had the same fault for two weeks more: one typed cover in six gave none (findings
-      item 364). And look at the answers as well as the gaps, sorted by whether they hold a word of
+      item 364). And count again when the code around it has changed: a year after the date's
+      place its spelling was still one of three — 541 of the 16,237 covers in the store were left out,
+      written "DECEMBER 31,2012", "31-Dec-20", "December 31 st , 2019". Take the whole store for
+      that, not what stands behind the graph: the next company brings the next filer. And look at the answers as well as the gaps, sorted by whether they hold a word of
       their kind: 190 covers gave "NRG Energy Inc" as the class of the shares, since a few
       filers print each caption above its answer.
 

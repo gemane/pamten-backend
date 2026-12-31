@@ -1449,34 +1449,48 @@ def _stake_start(form_type: str | None, event_date: str | None,
     return when, None
 
 
+#: a date in the sentences of a statement
+_A_DATE = r"([A-Za-z]+\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}/\d{1,2}/\d{4})"
+#: a date as covers write it: "March 10, 2020", "02/07/2025", and with less care
+#: "DECEMBER 31,2012", "Jan 31, 2024", "December 31, 200 6", "30th April 2016",
+#: "31-Dec-20", "12/31/15" (two digits of a year only after a stroke)
+_COVER_DATE = (r"(?:(?P<name>[A-Za-z]+)\.?\s*(?P<day>\d{1,2})\s*(?:st|nd|rd|th)?\s*,?\s*"
+               r"|(?P<first>\d{1,2})\s*(?:st|nd|rd|th)?[\s-]+(?P<then>[A-Za-z]+)\.?,?[\s-]+"
+               r"|(?P<month>\d{1,2})[/-](?P<of>\d{1,2})[/-])"
+               r"(?P<year>(?:19|20)\s?\d\s?\d|(?<=[/-])\d\d)(?!\d)")
+_EVENT_CAPTION = (r"Date\s+of\s+Events?(?:\(s\))?,?\s+"
+                  r"(?:(?:which|that)\s+Require|to\s+which\s+this\s+Filing\s+Relates)")
+#: the date, then its caption — with nothing between them but the mark of a
+#: footnote and the rule a typed cover draws under each answer ("12/31/2014 -
+#: -------- (Date of Event …"). A law firm prints the day of its filing first:
+#: "May 7, 2024 (May 6, 2024) (Date of Event …"
+_EVENT_ABOVE = re.compile(rf"(?P<open>\(\s*)?(?<![^\W_])(?P<date>{_COVER_DATE})(?(open)\s*\))"
+                          r"(?:\s*[*†‡]+|\s*\(\s*\d\s*\)|\s+\d(?![^\W_]))?[\s\-_=]*\(?\s*"
+                          rf"(?:{_EVENT_CAPTION}|Date\s+of\s+Event\s*\))", re.IGNORECASE)
+#: … or the caption as a label, the date right after it ("Date of Event Which
+#: Requires Filing of this Statement: 12/31/2018")
+_EVENT_AFTER = re.compile(rf"{_EVENT_CAPTION}[a-z\s]{{0,45}}[\s):_]*(?<![^\W_])(?P<date>{_COVER_DATE})", re.IGNORECASE)
+
+
+def _month_of(word: str) -> int:
+    """"December", "Dec" and "Sept" as a number, 0 for another word."""
+    return next((i for m, i in _MONTHS.items() if len(word) > 2 and m.startswith(word.lower())), 0)
+
+
 def _event_date(value: str | None) -> str | None:
-    """A cover's date of event as ISO `YYYY-MM-DD`: "02/07/2025" (the
-    structured schedules) or "March 10, 2020" (the old HTML covers). None for
+    """A cover's date of event as ISO `YYYY-MM-DD` (`_COVER_DATE`). None for
     anything else — a date we cannot read is not a date we may guess."""
-    v = (value or "").strip()
-    m = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", v)
-    if m:
-        month, day, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
-    else:
-        m = re.fullmatch(r"([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})", v)
-        if not m or m.group(1).lower() not in _MONTHS:
-            return None
-        month, day, year = _MONTHS[m.group(1).lower()], int(m.group(2)), int(m.group(3))
+    m = re.fullmatch(_COVER_DATE, (value or "").strip(), re.IGNORECASE)
+    if not m:
+        return None
+    year = int(re.sub(r"\s", "", m["year"]))
+    if year < 100:
+        year += 1900 if year > 90 else 2000                     # EDGAR's statements begin in 1993
     try:
-        return datetime(year, month, day).date().isoformat()
+        return datetime(year, _month_of(m["name"] or m["then"] or "") or int(m["month"] or 0),
+                        int(m["day"] or m["first"] or m["of"])).date().isoformat()
     except ValueError:
         return None
-
-
-_A_DATE = r"([A-Za-z]+\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}/\d{1,2}/\d{4})"
-_EVENT_CAPTION = r"Date\s+of\s+Event\s+which\s+Requires"
-#: the date, then its caption — with nothing between them but the rule a typed
-#: cover draws under each answer ("12/31/2014 - -------- (Date of Event …")
-_EVENT_ABOVE = re.compile(_A_DATE + r"[\s\-_=]*\(?\s*" + _EVENT_CAPTION, re.IGNORECASE)
-#: … or the caption as a label, the date after its colon ("Date of Event Which
-#: Requires Filing of this Statement: 12/31/2018")
-_EVENT_AFTER = re.compile(_EVENT_CAPTION + r"\s+Filing\s+of\s+this\s+Statement\s*\)?\s*:\s*" + _A_DATE,
-                          re.IGNORECASE)
 
 
 def _parse_event_date_from_text(text: str) -> str | None:
@@ -1493,7 +1507,7 @@ def _parse_event_date_from_text(text: str) -> str | None:
     class ended on 2022-01-03."""
     plain = _plain_text(text)
     m = _EVENT_ABOVE.search(plain) or _EVENT_AFTER.search(plain)
-    return _event_date(m.group(1)) if m else None
+    return _event_date(m["date"]) if m else None
 
 
 def _parse_aggregate_from_text(text: str) -> int | None:
