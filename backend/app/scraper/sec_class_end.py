@@ -77,6 +77,11 @@ were exchanged for new ones of the same name.
 A fund trust (it files N-CEN / N-CSR / N-PORT) is skipped: a 25-NSE retires one
 of its hundreds of series, and a statement does not say which one it is about.
 
+**A company that is gone without such a proof** (findings item 444): a bankrupt
+one, one struck off for the listing rules, one gone dark. Its shares may live on,
+so nothing ends here. But it files no proxy any more, and its last ownership
+table is judged by the day it left, not by today (`left_on`).
+
 Nothing here writes: `class_ends` answers what EDGAR says, and
 `sec_writer.close_at_class_end` applies it.
 """
@@ -118,6 +123,16 @@ SUBJECT_READ_MAX = 6
 #: … and for one that names the class a notice struck, where the issuer is held
 #: on: all of them, or nothing is said (Liberty Media: 71 since July 2023)
 CLASS_READ_MAX = 100
+
+#: the reports a registrant owes for as long as it is one. Before 2009 a small
+#: company's had names of their own (10-KSB, 10QSB)
+_PERIODIC = re.compile(r"^(10-?[KQ](405|SB|SB40|T)?|20-F|40-F|6-K)$")
+#: the notices that a registration or a listing ends, whatever the reason
+_NOTICE = re.compile(r"^(15-.*|15F-.*|25|25-NSE|REVOKED)$")
+#: this long without a report, a registrant is none any more. The longest gap of
+#: one that still files is under five months, from its third quarter's report to
+#: the year's
+SILENT_DAYS = 180
 
 _FORM15 = ("15-12B", "15-12G", "15-15D")
 #: the exchange's notice only: a Form 25 the issuer files itself is a voluntary
@@ -378,11 +393,14 @@ def its_class_ended(title: str | None, end: dict) -> bool:
 
 def class_ends(cik: str, submissions: dict | None = None, refused: list[dict] | None = None) -> list[dict]:
     """The days an equity class of `cik` ended, oldest first, as EDGAR states
-    them: [{"date", "form", "class", "url"}] — only ends that pass both guards
-    (see the module docstring). One request for the submissions (unless
+    them: [{"date", "form", "class", "url", "given_up"}] — only ends that pass both
+    guards (see the module docstring). One request for the submissions (unless
     given), one per Form 15 / 25 found, and the reading of the 13D/G filed
     after an end that passed the rest; a document that cannot be read is
     skipped, an unreadable submissions file raises (the caller decides).
+
+    ``given_up``: the registration went with the class, there is a Form 15
+    within RECEIPT_WINDOW_DAYS of the end.
 
     ``refused``: a list that receives the ends the second guard refused, the
     issuer being held on — with what `its_class_ended` needs to say whether one
@@ -413,6 +431,7 @@ def class_ends(cik: str, submissions: dict | None = None, refused: list[dict] | 
         if form not in _FORM15 and form not in _FORM25:
             continue
         folder = f"{base}/{acc.replace('-', '')}"
+        given_up = any(_days(day, -RECEIPT_WINDOW_DAYS) <= d <= _days(day, RECEIPT_WINDOW_DAYS) for d in deregistered)
         try:
             if form in _FORM15:
                 url = f"{folder}/{doc}"
@@ -428,9 +447,7 @@ def class_ends(cik: str, submissions: dict | None = None, refused: list[dict] | 
                 # when the registrant gave its registration up — Teva moved its listing
                 # from ADSs to the ordinary shares (25-NSE 2026-09-14) and reports on,
                 # and the notice closed Migdal's 13G on it (findings item 235)
-                if ended and kind == "receipt" and not any(
-                        _days(day, -RECEIPT_WINDOW_DAYS) <= d <= _days(day, RECEIPT_WINDOW_DAYS)
-                        for d in deregistered):
+                if ended and kind == "receipt" and not given_up:
                     log.info("SEC: CIK %s 25-NSE %s — its depositary receipts ended, the registration did not; "
                              "no end", cik, day)
                     ended = False
@@ -457,5 +474,25 @@ def class_ends(cik: str, submissions: dict | None = None, refused: list[dict] | 
                                 "name": str(subs.get("name") or ""), "since": since, "read": read, "struck": struck})
             continue
         ends.append({"date": day, "form": form, "class": cls,
-                     "url": f"{folder}/{acc}-index.htm"})
+                     "url": f"{folder}/{acc}-index.htm", "given_up": given_up})
     return sorted(ends, key=lambda e: e["date"])
+
+
+def left_on(cik: str, submissions: dict, today: date | None = None) -> str | None:
+    """The day from which the holders of ``cik`` had nothing left to report on, or
+    None for a company that goes on (findings item 444):
+
+    - the newest day on which its shares ceased to exist (`class_ends`), also
+      where it reports on for its bonds, as Avon did for three years;
+    - without that proof the first notice after its last annual or quarterly
+      report (a delisting, a deregistration, the SEC's revocation), at the latest
+      SILENT_DAYS after that report: Divine went bankrupt in 2003, and its
+      registration was revoked in 2010."""
+    if ends := class_ends(cik, submissions):
+        return ends[-1]["date"]
+    recent = (submissions.get("filings") or {}).get("recent") or {}
+    filed = list(zip(recent.get("form") or [], recent.get("filingDate") or []))
+    last = max((day for form, day in filed if _PERIODIC.match(form)), default=None)
+    if not last or _days(last, SILENT_DAYS) >= (today or date.today()).isoformat():
+        return None
+    return min([day for form, day in filed if _NOTICE.match(form) and day >= last] + [_days(last, SILENT_DAYS)])

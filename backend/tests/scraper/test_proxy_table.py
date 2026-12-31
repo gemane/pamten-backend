@@ -3,13 +3,13 @@
 Fixtures: the ownership tables of the real 2026 proxies of Sirius XM, Occidental
 and DaVita (the tables only, cut from the filings)."""
 import pathlib
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import patch
 
 import pytest
 
 from app.scraper import proxy_statement as ps
-from app.scraper.table_pass import covers_row, named_in_table
+from app.scraper.table_pass import _last_table, covers_row, named_in_table
 
 FIX = pathlib.Path(__file__).parent / "fixtures" / "proxy_table"
 
@@ -84,6 +84,18 @@ class TestLatestTableFiling:
         subs = _subs([("10-K/A", "2026-04-24", "0001140361-26-016758", "ef.htm")], cik="0002041610")
         assert ps.latest_table_filing(subs, self.TODAY)["form"] == "10-K/A"
 
+    @pytest.mark.parametrize("document", ["", "0001.txt"])
+    def test_a_proxy_of_edgars_first_years_is_read_from_its_submission(self, document):
+        # findings item 444: Launch Media, HomeServices.com: the document alone is a 404
+        subs = _subs([("DEF 14A", "2001-03-30", "0001090445-01-000003", document)], cik="0001090445")
+        assert ps.latest_table_filing(subs, date(2001, 10, 1))["url"] == (
+            "https://www.sec.gov/Archives/edgar/data/1090445/000109044501000003/0001090445-01-000003.txt")
+
+    @pytest.mark.parametrize("document", ["file001.txt", "20001.txt", "0001.txt.htm", "d1512g.txt"])
+    def test_a_named_document_has_its_own_address(self, document):
+        subs = _subs([("DEF 14A", "2001-03-30", "0001090445-01-000003", document)], cik="0001090445")
+        assert ps.latest_table_filing(subs, date(2001, 10, 1))["url"].endswith("/000109044501000003/" + document)
+
     def test_too_old_or_none(self):
         assert ps.latest_table_filing(_subs([("DEF 14A", "2025-04-01", "1", "d.htm")]), self.TODAY) is None
         assert ps.latest_table_filing(_subs([("DEFA14A", "2026-04-01", "1", "d.htm")]), self.TODAY) is None
@@ -148,6 +160,57 @@ class TestTheFilingThatCarriesTheTable:
     def test_every_candidate_newest_first(self):
         assert [(f["form"], f["date"]) for f in ps.table_filings(self.SUBS, self.TODAY)] == [
             ("10-K/A", "2026-12-18"), ("DEF 14A", "2026-06-23"), ("10-K/A", "2026-04-30")]
+
+
+class TestTheTableInForce:
+    """`table_pass._last_table`: a company's table is one of the last 550 days, a gone company's one of the
+    550 days before it left (findings item 444; the user, 2026-12-31)."""
+    PROXY = ("DEF 14A", "2022-04-12", "0001193125-22-101111", "proxy.htm")          # Twitter's last
+    OLD = ("DEF 14A", "2019-04-10", "0001193125-19-101111", "old.htm")
+
+    def _last(self, rows, left="2022-10-27", pages=None):
+        asked = []
+
+        def get(url):
+            asked.append(url.rsplit("/", 1)[-1])
+            return (pages or {}).get(asked[-1], "<html></html>")
+        with patch("app.scraper.sec_client._get_text", side_effect=get), \
+             patch("app.scraper.sec_class_end.left_on", return_value=left) as self.left_on:
+            found = _last_table("0001418091", _subs(rows, cik="0001418091"))
+        return found and (found[0]["form"], found[0]["date"]), asked
+
+    def test_a_gone_companys_last_table_counts_from_the_day_it_left(self):
+        assert self._last([self.PROXY, self.OLD]) == (("DEF 14A", "2022-04-12"), ["proxy.htm"])
+        assert self.left_on.call_args.args[0] == "0001418091"
+
+    def test_the_age_is_the_same_as_a_living_ones(self):
+        left = date(2022, 4, 12) + timedelta(days=ps.TABLE_MAX_AGE_DAYS)
+        assert self._last([self.PROXY], left.isoformat())[0] == ("DEF 14A", "2022-04-12")
+        assert self._last([self.PROXY], (left + timedelta(days=1)).isoformat()) == (None, [])
+
+    def test_a_company_that_goes_on_has_none(self):
+        # Office Properties: its last proxy is older than 550 days, it reports on
+        assert self._last([self.PROXY], left=None) == (None, [])
+
+    def test_a_young_table_asks_nobody_about_the_day(self):
+        young = ("DEF 14A", (date.today() - timedelta(days=200)).isoformat(), "0001193125-26-101111", "young.htm")
+        assert self._last([young, self.PROXY]) == ((young[0], young[1]), ["young.htm"])
+        self.left_on.assert_not_called()
+
+    @pytest.mark.parametrize("rows", [[], [("DEFA14A", "2022-04-12", "1-22-1", "a.htm"), ("10-K", "2022-02-16", "1-22-2", "k.htm")]])
+    def test_a_company_that_never_filed_one_asks_nothing(self, rows):
+        assert self._last(rows) == (None, [])
+        self.left_on.assert_not_called()
+
+    def test_an_amended_report_without_a_table_gives_way_here_too(self):
+        # Spansion: a 10-K/A of the summer before the merger, the proxy of that spring
+        amended = ("10-K/A", "2022-07-08", "0001193125-22-202222", "amended.htm")
+        assert self._last([amended, self.PROXY]) == (("DEF 14A", "2022-04-12"), ["amended.htm", "proxy.htm"])
+
+    def test_no_record_no_table(self):
+        with patch("app.scraper.sec_class_end.left_on") as left_on:
+            assert _last_table("1", {}) is None
+        left_on.assert_not_called()
 
 
 TABLE = ["Berkshire Hathaway Inc.", "The Vanguard Group", "John C. Malone", "Warren E. Buffett",

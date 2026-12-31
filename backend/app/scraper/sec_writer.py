@@ -1450,6 +1450,14 @@ def close_at_class_end(owned_id: str, ends: list[dict], refused: list[dict] | No
     another rulebook and is not touched. The claim stays: the filer did say
     it. Returns how many holdings it closed. Dates compared in Python.
 
+    A 13D/G about a day AFTER the last end is a slip where the company gave its
+    registration up with the class (``given_up``): Janus Henderson's yearly
+    amendment of 2026-02-17 still counts 4.1 % of Akero on 2025-12-31, three
+    weeks after the last share was paid out. Nothing is left that it could be
+    about — a new holder's statement, or an amendment filed later than such
+    habits explain, refuses the end itself (`class_ends`) — so it ends on the
+    day it speaks of (findings item 444).
+
     A holding read from the issuer's own ownership table ends the same way
     (findings item 194): the table pass runs first since then and writes the
     holders of a company whose class has just ended, and the shares the table
@@ -1461,6 +1469,7 @@ def close_at_class_end(owned_id: str, ends: list[dict], refused: list[dict] | No
     One of them ends the holdings that name that very class, no other
     (`its_class_ended`, findings item 351)."""
     from app.db.arcadedb import run_sql
+    from app.scraper.maintenance import restatement_family
     from app.scraper.sec_class_end import its_class_ended
     if not ends and not refused:
         return 0
@@ -1477,11 +1486,13 @@ def close_at_class_end(owned_id: str, ends: list[dict], refused: list[dict] | No
         day = _day_spoken_of(e)
         end = next((x for x, one_class in every if day and x["date"] > day
                     and (not one_class or its_class_ended(e.get("share_class"), x))), None)
+        if end is None and day and ends and ends[-1].get("given_up") and restatement_family(e.get("filing_type")):
+            end = ends[-1]
         if end is None:
             continue
-        end_holding(e["rid"], end["date"], CLASS_ENDED, end["url"])
-        log.info("SEC: a %s holding of %s ends %s — its class ended (%s)", e.get("filing_type"), owned_id,
-                 end["date"], end["form"])
+        last = max(day, end["date"])
+        end_holding(e["rid"], last, CLASS_ENDED, end["url"])
+        log.info("SEC: a %s holding of %s ends %s — its class ended (%s)", e.get("filing_type"), owned_id, last, end["form"])
         closed += 1
     return closed
 

@@ -64,6 +64,21 @@ def test_a_13d_gets_the_longer_window(graph):
     assert _edge(graph, "h2")["stale"] is False
 
 
+def test_a_row_of_an_outdated_table_is_dimmed_and_says_so(graph):
+    # findings item 444: the company has filed no proxy since, and its holders of then stood as today's
+    _seed(graph, "h1", "DEF 14A", "2025-04-10")
+    _seed(graph, "h2", "10-K/A", "2024-04-29")
+    _seed(graph, "h3", "DEF 14A", "2025-04-24")                                  # 549 days: still read
+    _seed(graph, "h4", "DEF 14A", "2020-04-10", until="2020-10-01")
+    _seed(graph, "h5", "DEF 14A", "2026-04-10", stale=True, reason="table_outdated")   # a new proxy names it again
+    res = mark_not_restated(TODAY)
+    assert (res["marked"], res["cleared"], res["judged"]) == (2, 1, 4) and res["windows"]["ownership table"] == 550
+    assert _edge(graph, "h1") == {"stale": True, "reason": "table_outdated", "since": "2025-04-10", "until": None}
+    assert _edge(graph, "h2")["since"] == "2024-04-29"
+    assert not _edge(graph, "h3")["stale"] and not _edge(graph, "h4")["stale"]
+    assert _edge(graph, "h5") == {"stale": False, "reason": None, "since": None, "until": None}
+
+
 def test_other_records_closed_holdings_and_other_reasons_are_left_alone(graph):
     _seed(graph, "h1", "EX-21", "2014-02-14")
     _seed(graph, "h2", "13F", "2014-02-14")

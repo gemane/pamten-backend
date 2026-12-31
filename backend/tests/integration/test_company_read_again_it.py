@@ -209,12 +209,13 @@ def _dimmed(edge) -> tuple:
     return tuple(edge.get(f) for f in ("stale", "stale_reason", "stale_since"))
 
 
-@pytest.mark.parametrize("holders_side", [True, False])
-def test_an_old_statement_is_dimmed_when_it_is_written(pair, holders_side):
+@pytest.mark.parametrize("holders_side, form, reason", [
+    (True, "13G/A", "not_restated"), (False, "13G/A", "not_restated"), (False, "DEF 14A", "table_outdated")])
+def test_an_old_statement_is_dimmed_when_it_is_written(pair, holders_side, form, reason):
     from app.scraper.maintenance import mark_not_restated
     for _ in range(2):
-        _write(holders_side, **OLD)
-        assert _dimmed(_edge(pair)) == (True, "not_restated", "2022-02-10")
+        _write(holders_side, **OLD, filing_type=form)
+        assert _dimmed(_edge(pair)) == (True, reason, "2022-02-10")
         # … so the finishing step finds nothing to do
         assert (mark_not_restated("2026-12-31")["marked"], mark_not_restated("2026-12-31")["cleared"]) == (0, 0)
     _write(holders_side)

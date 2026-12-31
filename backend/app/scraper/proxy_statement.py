@@ -1369,17 +1369,26 @@ TABLE_MAX_AGE_DAYS = 550
 TABLE_HOLDER_MIN_PCT = 5.0
 
 
+#: EDGAR keeps the submissions of its first years as one file each: a document
+#: of theirs has no address of its own, whatever name the list gives it (none
+#: at all until 2000, "0001.txt" until the spring of 2001)
+_IN_THE_SUBMISSION = re.compile(r"^(\d{4}\.txt)?$")
+
+
 def table_filings(submissions: dict, today: date | None = None) -> list[dict]:
     """Every DEF 14A and 10-K/A on a submissions document filed within
     TABLE_MAX_AGE_DAYS, newest first: [{"form", "date", "url"}]."""
     from datetime import timedelta
+    from app.scraper.sec_f6 import submission_url
     cik = str(submissions.get("cik") or "").lstrip("0")
     recent = (submissions.get("filings") or {}).get("recent") or {}
     oldest = ((today or date.today()) - timedelta(days=TABLE_MAX_AGE_DAYS)).isoformat()
-    return [{"form": form, "date": filed, "url": f"{ARCHIVES_URL}/{cik}/{acc.replace('-', '')}/{doc}"}
+    return [{"form": form, "date": filed,
+             "url": submission_url(cik, acc) if _IN_THE_SUBMISSION.match(doc)
+             else f"{ARCHIVES_URL}/{cik}/{acc.replace('-', '')}/{doc}"}
             for form, acc, doc, filed in zip(recent.get("form") or [], recent.get("accessionNumber") or [],
                                              recent.get("primaryDocument") or [], recent.get("filingDate") or [])
-            if form in TABLE_FORMS and doc and filed >= oldest and cik]
+            if form in TABLE_FORMS and filed >= oldest and cik]
 
 
 def latest_table_filing(submissions: dict, today: date | None = None) -> dict | None:

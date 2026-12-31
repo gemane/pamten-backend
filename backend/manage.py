@@ -849,15 +849,15 @@ def cmd_mark_stale(args):
     print(f"Marked {res['marked']} stale, cleared {res['cleared']} "
           f"(of {res['community_edges']} community-tier edges; cutoff {res['cutoff'][:10]})")
     res = mark_not_restated()
-    print(f"Schedule 13D/G not restated: marked {res['marked']}, cleared {res['cleared']} "
-          f"(of {res['judged']} open 13D/G holdings; windows {res['windows']} days from the filing date)")
+    print(f"Schedule 13D/G not restated, or an ownership table outdated: marked {res['marked']}, cleared {res['cleared']} "
+          f"(of {res['judged']} open holdings of either; windows {res['windows']} days from the filing date)")
 
 
 def _args_mark_stale(subparsers):
     """The arguments of `manage.py mark-stale`."""
     # mark-stale command
     p_ms = subparsers.add_parser('mark-stale',
-                                 help='Mark community-tier OWNS edges unconfirmed for --days as stale (dimmed, never deleted); register-tier and register-vouched edges are exempt. Also dims a Schedule 13D/G holding whose last statement is older than its restatement window (13G filed before 2024: 15 months; 13D and a 13G filed since 2024: 5 years)')
+                                 help='Mark community-tier OWNS edges unconfirmed for --days as stale (dimmed, never deleted); register-tier and register-vouched edges are exempt. Also dims a Schedule 13D/G holding whose last statement is older than its restatement window (13G filed before 2024: 15 months; 13D and a 13G filed since 2024: 5 years), and a row of an ownership table filed more than 18 months ago')
     p_ms.add_argument('--days', type=int, default=180,
                       help='Confirmation age that counts as stale (default 180)')
     p_ms.add_argument('--db-url',

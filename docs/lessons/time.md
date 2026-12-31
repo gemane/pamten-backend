@@ -433,6 +433,17 @@ a file to point at.
       true statements among all 198; comparing the letters dropped the three false ones only
       (findings item 357).
 
+- [ ] **An age limit asks about a day: say which.** "A table older than 18 months says nothing
+      about today's holders" is right, and left the page of a company that no longer exists
+      with one former holder: nobody asks about today there. The limit counts from the day
+      the question is about, which for something that is over is the day it ended. Find that
+      day from what the source did, not from its latest word (a registration is revoked
+      seven years after the bankruptcy), and leave alone what may still go on: a company
+      that files its quarterly report has an old table, not a last one. And what comes in
+      through the wider door must bear its own age: the rows of an old table stood at full
+      strength beside this year's until they were dimmed like an old statement (findings
+      item 444).
+
 - [ ] **A rule that needs two facts runs wherever either can arrive.** A seat ends with the
       death of who holds it: that takes the seat and the date. The writers applied it, but a
       merge brings one from each entry, and a contributor types the date in; there the seat

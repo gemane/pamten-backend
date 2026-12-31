@@ -122,6 +122,22 @@ def test_a_table_that_names_no_large_holder_is_said_by_the_companys_name(it_db, 
     assert res["nobody"] == (["GCI Liberty Inc"] if silent else []) and res["tables"] == 1
 
 
+def test_a_registered_funds_table_is_not_read(it_db):
+    """Its proxy lists the holders of a series, not of a company."""
+    from app.scraper import sec_client
+    from app.scraper.table_pass import write_table_statements
+    _seed(it_db)
+    recent = SUBS["filings"]["recent"]
+    subs = {"cik": GCI, "filings": {"recent": {
+        "form": ["N-CSR", *recent["form"]], "filingDate": ["2026-12-04", *recent["filingDate"]],
+        "accessionNumber": ["0002057463-26-000011", *recent["accessionNumber"]],
+        "primaryDocument": ["ncsr.htm", *recent["primaryDocument"]]}}}
+    with _edgar() as opened, patch.object(sec_client, "_submissions", return_value=subs):
+        res = write_table_statements()
+    assert (res["companies"], res["tables"], res["statements"], opened) == (1, 0, 0, [])
+    assert set(_open(it_db)) == {"BlackRock, Inc."}
+
+
 def test_an_amended_annual_report_without_a_table_is_not_the_table(it_db):
     """Findings item 298: a 10-K/A filed after the proxy for something else
     (LENSAR's corrected audit report) carries no table. The statements are read

@@ -77,6 +77,41 @@ def test_a_statement_filed_after_the_end_about_a_day_before_it_closes_too(it_db)
     assert o[SOFTBANK]["until"] is None and o[TMUS]["until"] is None
 
 
+def test_a_statement_of_habit_about_a_later_day_ends_where_the_registration_went_too(it_db):
+    # findings item 444: Janus Henderson's yearly 13G/A of 2026-02-17 counts 4.1 % of Akero on 2025-12-31;
+    # its shares were paid out on 2025-12-09 and its registration given up on 12-19
+    from app.scraper.sec_writer import close_at_class_end
+    _companies(it_db)
+    _statement(VANGUARD, "2020-05-10", 4.1, form="13G/A", event="2020-04-30")
+    _statement(SOFTBANK, "2020-05-10", 3.0, form="Form 4", event="2020-04-30")       # no yearly habit
+    _statement(ROCHE, "2020-05-10", 100.0, form="13D/A", event="2020-04-30")         # the acquirer
+    earlier = {**END, "date": "2013-07-10", "url": "https://www.sec.gov/old", "given_up": True}
+    assert close_at_class_end(SPRINT, [earlier, END]) == 0                           # the newest end decides
+    assert close_at_class_end(SPRINT, [END, {**END, "date": "2020-04-13", "url": "https://www.sec.gov/15", "given_up": True}]) == 1
+    o = _owners(it_db)
+    assert (o[VANGUARD]["until"], o[VANGUARD]["why"], o[VANGUARD]["url"]) == ("2020-04-30", "class_ended", "https://www.sec.gov/15")
+    assert o[SOFTBANK]["until"] is None and o[ROCHE]["until"] is None
+
+
+def test_a_statement_that_names_no_day_is_left_alone(it_db):
+    # nobody can say on which side of the end it lies
+    from app.scraper.sec_writer import close_at_class_end
+    _companies(it_db)
+    _statement(VANGUARD, "2020-02-12", 5.1, form="13G/A")
+    it_db.run_command("MATCH (:Entity {id: $o})-[r:OWNS]->(:Entity {id: $s}) SET r.source_date = null, r.event_date = null, "
+                      "r.since = null", {"o": VANGUARD, "s": SPRINT})
+    assert close_at_class_end(SPRINT, [{**END, "given_up": True}]) == 0
+    assert _owners(it_db)[VANGUARD]["until"] is None
+
+
+def test_a_registration_given_up_moves_no_earlier_end(it_db):
+    from app.scraper.sec_writer import close_at_class_end
+    _companies(it_db)
+    _statement(SOFTBANK, "2020-02-21", 83.8)
+    assert close_at_class_end(SPRINT, [{**END, "given_up": True}, {**END, "date": "2020-04-13", "given_up": True}]) == 1
+    assert _owners(it_db)[SOFTBANK]["until"] == "2020-04-01"
+
+
 def test_the_first_end_after_the_statement_is_the_one(it_db):
     from app.scraper.sec_writer import close_at_class_end
     _sprint(it_db)

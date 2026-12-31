@@ -1673,6 +1673,7 @@ Since 2026-10-14 every stale mark carries its evidence: `stale_reason`, and
 | `unconfirmed` | no source has confirmed the community-tier edge since | its last confirmation |
 | `lei_lapsed` | the GLEIF record lapsed | its last update |
 | `not_restated` | the holder's last Schedule 13D/G is older than the form's restatement window | the day it was filed |
+| `table_outdated` | the last ownership table of the company that names the holder is older than 18 months | the day it was filed |
 | `final_report` | the holder's last Schedule 13D/G ticks Item 5 — 5 % or less; the filing is in `stale_source_url` | the day it is as of |
 
 **`not_restated`: the windows.** A 13G filed before 2024 was restated every February
@@ -1682,6 +1683,11 @@ years, and since the 2024 rules a 13G filed from 2024-01-01 likewise
 `maintenance.RESTATEMENT_WINDOW_DAYS`. The SEC writer dims a statement that is past its
 window when it writes it (`maintenance.outlived`); the second pass of `mark-stale` is for
 those that have grown old since.
+
+**`table_outdated`** (findings item 444) is the same for a holding read from the company's
+own ownership table. A proxy comes every year, so once the table is too old to be read
+(`proxy_statement.TABLE_MAX_AGE_DAYS`) the company has stopped filing them, and its last
+one says nothing about today. Its rows stood as holdings of today for good before.
 
 Why: register-tier holdings were exempt from every stale pass, so a 13G/A from 2014
 stood at full strength beside this year's and VeriSign's holders summed to 106 %, Sirius

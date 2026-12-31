@@ -11,7 +11,7 @@ one company (`read_table_and_close`) or for every company with open SEC holdings
 * puts the votes the table states (`write_table_voting_power`) and the shares its
   footnotes count twice (`mark_counted_in`) on the holders' edges."""
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import NamedTuple
 
 from app import same_person
@@ -541,6 +541,28 @@ def _write_statements_around(owned_id: str, name: str, cik: str, filing: dict, t
     return since, older, ended
 
 
+def _last_table(cik: str, submissions: dict) -> tuple[dict, str] | None:
+    """The filing that carries the issuer's ownership table in force, with its
+    document (`proxy_statement.latest_table`), or None.
+
+    In force is a table of the last TABLE_MAX_AGE_DAYS. For a company that is
+    gone, those days count back from the one it left on (`left_on`, findings
+    item 444; the user, 2026-12-31): Twitter's last proxy is of April 2022 and
+    its shares ended that October. Judged by today it said nothing, and the page
+    knew one former holder of the company, a fund that had been scraped for
+    itself. What the table states is written as it was then: the end of the
+    class ends it, and a holding nothing ends is dimmed by its age
+    (`maintenance.outlived`)."""
+    from app.scraper.proxy_statement import TABLE_FORMS, latest_table
+    from app.scraper.sec_class_end import left_on
+    found = latest_table(submissions)
+    listed = ((submissions.get("filings") or {}).get("recent") or {}).get("form") or []
+    if found or not any(form in TABLE_FORMS for form in listed):
+        return found
+    left = left_on(cik, submissions)
+    return latest_table(submissions, date.fromisoformat(left)) if left else None
+
+
 def _table_issuers(limit: int | None = None) -> list[tuple]:
     """(id, CIK, name) of every company with an SEC CIK that open 13D/G or
     table holdings point at — whose ownership table the whole-graph passes
@@ -614,7 +636,7 @@ def write_table_statements(limit: int | None = None) -> dict:
     Returns {companies, tables, read, failed, statements, older, nobody, lines}."""
     from app.scraper import sec_client, second_reader
     from app.scraper.graph_writer import _ensure_source
-    from app.scraper.proxy_statement import latest_table, read_holder_table
+    from app.scraper.proxy_statement import read_holder_table
     from app.scraper.sources import SEC_EDGAR_CREDIBILITY, SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL
     from app.scraper.sec_client import filer_records_for_a_pass
     source_id = _ensure_source(SEC_EDGAR_SOURCE_NAME, SEC_EDGAR_SOURCE_URL, SEC_EDGAR_CREDIBILITY)
@@ -626,7 +648,7 @@ def write_table_statements(limit: int | None = None) -> dict:
         for eid, cik, name in issuers:
             try:
                 subs = sec_client._submissions(cik)
-                found = None if is_registered_fund(subs) else latest_table(subs)
+                found = None if is_registered_fund(subs) else _last_table(cik, subs)
                 if not found:
                     out["read"] += 1
                     continue
@@ -665,10 +687,10 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
                          write: bool = False, source_id: str | None = None,
                          statements_for: str | None = None, exited: list[str] | None = None,
                          read: dict | None = None, insiders: list[dict] | None = None) -> dict:
-    """The issuer's newest ownership table (DEF 14A / 10-K/A within
-    `proxy_statement.TABLE_MAX_AGE_DAYS`) read and applied: {"filing", "rows",
-    "closed", "written", "statements"}; no table filing → {"filing": None,
-    "closed": 0}. Two requests (the submissions, unless given, and the filing).
+    """The issuer's ownership table in force (`_last_table`) read and applied:
+    {"filing", "rows", "closed", "written", "statements"}; no table filing →
+    {"filing": None, "closed": 0}. Two requests (the submissions, unless given,
+    and the filing).
 
     ``write``: also write the 5 % holders no statement covers
     (`write_table_holders`, findings item 86) — the issuer's own scrape does,
@@ -703,9 +725,9 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     for whoever wrote the statements before: the scrape hands it to
     `sec_writer.settle_ends`, a pass that wrote them itself does so here."""
     from app.scraper import sec_client, second_reader
-    from app.scraper.proxy_statement import latest_table, read_holder_rows, read_holder_table
+    from app.scraper.proxy_statement import read_holder_rows, read_holder_table
     subs = submissions if submissions is not None else sec_client._submissions(cik)
-    found = latest_table(subs)
+    found = _last_table(cik, subs)
     if not found:
         if subs and write:                            # what it said is over; a lost record says nothing
             note_votes_by_class(owned_id, False)

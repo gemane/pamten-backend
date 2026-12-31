@@ -5,7 +5,7 @@ of 2026-12-31 a second reading of 24 companies opened 73 ended holdings."""
 import pytest
 
 from app.scraper import edge_schema, sec_writer as w
-from app.scraper.maintenance import NOT_RESTATED, outlived
+from app.scraper.maintenance import NOT_RESTATED, TABLE_OUTDATED, outlived
 
 URL = "https://www.sec.gov/Archives/edgar/data/{}/{}/x-index.htm"
 OURS, SAME, OTHER = (URL.format(1, "000119312516000007"), URL.format(909, "000119312516000007"),
@@ -160,16 +160,17 @@ def test_no_table_judges_nobody(table):
 
 # ── too old to speak for today ───────────────────────────────────────────────
 
-@pytest.mark.parametrize("form, filed, old", [
-    ("13G/A", "2022-02-10", True), ("13G/A", "2026-02-10", False), ("13G", "2024-02-10", False),
-    ("13D", "2020-06-01", True), ("13D/A", "2023-06-01", False),
-    ("Form 4", "2012-06-01", False), ("DEF 14A", "2012-06-01", False), ("13G", None, False), (None, "2012-06-01", False),
+@pytest.mark.parametrize("form, filed, reason", [
+    ("13G/A", "2022-02-10", NOT_RESTATED), ("13G/A", "2026-02-10", None), ("13G", "2024-02-10", None),
+    ("13D", "2020-06-01", NOT_RESTATED), ("13D/A", "2023-06-01", None),
+    ("DEF 14A", "2022-04-12", TABLE_OUTDATED), ("10-K/A", "2012-06-01", TABLE_OUTDATED), ("DEF 14A", "2026-04-12", None),
+    ("Form 4", "2012-06-01", None), ("13F", "2012-06-01", None), ("13G", None, None), (None, "2012-06-01", None),
 ])
-def test_a_statement_past_its_window_is_dimmed_from_the_day_it_was_filed(form, filed, old):
+def test_a_statement_past_its_window_is_dimmed_from_the_day_it_was_filed(form, filed, reason):
     mark = outlived(form, filed, "2026-12-31")
-    if not old:
+    if not reason:
         assert mark == {}
         return
     assert set(mark) == set(edge_schema.STALE_CLEAR)                       # every field, so no older reason stays behind
     assert (mark["stale"], mark["stale_reason"], mark["stale_since"], mark["stale_source_url"]) == (
-        True, NOT_RESTATED, filed, None)
+        True, reason, filed, None)

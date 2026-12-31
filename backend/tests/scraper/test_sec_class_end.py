@@ -7,6 +7,7 @@ WesBanco's (a preferred series only); PartnerRe's (2016, its caption
 says "executive officers)"); a 12d2-2(b) delisting; Airspan's
 warrants; a SPAC's units."""
 import pathlib
+from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -378,11 +379,87 @@ class TestClassEnds:
             assert ce.class_ends("1", {}) == []
         get.assert_not_called()
 
+    @pytest.mark.parametrize("others, given_up", [
+        ([SPRINT_15], True),                                               # twelve days after it
+        ([("15-12G", "2020-03-02", "0000000000-00-000001", "f.txt")], True),       # thirty days before it
+        ([("15-12G", "2020-05-01", "0000000000-00-000001", "f.txt")], True),
+        ([("15-12G", "2020-03-01", "0000000000-00-000001", "f.txt")], False),
+        ([("15-12G", "2020-05-02", "0000000000-00-000001", "f.txt")], False),
+        ([], False),                                                       # Avon: it reported on for its bonds
+    ])
+    def test_an_end_says_whether_the_registration_went_with_it(self, others, given_up):
+        # findings item 444: only then is a statement about a later day a slip
+        ends, _ = self._run([*others, SPRINT_25])
+        assert ends[0]["form"] == "25-NSE" and ends[0]["given_up"] is given_up
+
+    def test_a_form_15_is_the_registration_given_up(self):
+        ends, _ = self._run([SPRINT_15])
+        assert [(e["form"], e["given_up"]) for e in ends] == [("15-12B", True)]
+
     def test_the_submissions_are_read_when_not_given(self):
         with patch.object(ce.sec_client, "_submissions", return_value=_subs([SPRINT_25])) as subs, \
              patch.object(ce.sec_client, "_get_text", side_effect=_docs):
             assert len(ce.class_ends("0000101830")) == 1
         subs.assert_called_once_with("0000101830")
+
+
+class TestLeftOn:
+    """The day from which nobody had anything left to report on (findings item 444)."""
+    TODAY = date(2026, 12, 31)
+
+    def _left(self, rows, today=TODAY):
+        with patch.object(ce.sec_client, "_get_text", side_effect=_docs) as self.get:
+            return ce.left_on("0000101830", _subs(rows), today)
+
+    @staticmethod
+    def _filed(*rows):
+        return [(form, day, f"1-26-{i}", "d.htm") for i, (form, day) in enumerate(rows)]
+
+    def test_the_last_day_its_shares_ceased(self):
+        assert self._left([SPRINT_15, SPRINT_25, *self._filed(("10-Q", "2020-02-01"))]) == "2020-04-13"
+
+    def test_also_where_it_reports_on_for_its_bonds(self):
+        # Avon: struck off on 2020-01-06, its last quarterly report is of May 2023
+        assert self._left([*self._filed(("10-Q", "2023-05-15"), ("10-K", "2021-03-05")), SPRINT_25]) == "2020-04-01"
+
+    @pytest.mark.parametrize("notice", ["15-12G", "15-12B", "15-15D", "15F-12B", "25", "25-NSE", "REVOKED"])
+    def test_without_a_proof_the_first_notice_after_the_last_report(self, notice):
+        # General Magic, Republic Airways, Fortress: a form read as no end, or none this module reads
+        rows = [("REVOKED", "2020-09-30", "0000000000-00-000001", "f.txt"),
+                (notice, "2020-06-01", "0000000000-00-000002" if notice.startswith("25") else "0000000000-00-000001", "f.txt"),
+                *self._filed(("10-Q", "2020-05-11"), ("25", "2019-02-01"))]
+        assert self._left(rows) == "2020-06-01"
+
+    def test_a_notice_on_the_day_of_the_last_report_counts_and_one_before_it_does_not(self):
+        assert self._left(self._filed(("25", "2020-05-11"), ("10-Q", "2020-05-11"))) == "2020-05-11"
+        assert self._left(self._filed(("10-Q", "2020-05-11"), ("25", "2020-05-10"))) == "2020-11-07"
+
+    @pytest.mark.parametrize("rest", [[], [("REVOKED", "2010-09-23")]])
+    def test_the_silent_one_left_half_a_year_after_its_last_report(self, rest):
+        # Divine: bankrupt in 2003, revoked in 2010
+        assert self._left(self._filed(*rest, ("S-4/A", "2003-08-20"), ("10-Q", "2002-11-14"))) == "2003-05-13"
+
+    @pytest.mark.parametrize("form", ["10-K", "10-K405", "10-KSB", "10KSB", "10KSB40", "10-KT", "10-Q", "10-QSB", "10QSB",
+                                      "10-QT", "20-F", "40-F", "6-K"])
+    def test_what_a_registrant_owes_as_long_as_it_is_one(self, form):
+        assert self._left(self._filed((form, "2020-01-02"))) == "2020-06-30"
+        assert self._left(self._filed((form, "2026-11-13"))) is None and self.get.call_count == 0
+
+    @pytest.mark.parametrize("form", ["10-K/A", "10-Q/A", "S-4", "8-K", "DEF 14A", "NT 10-K", "SC 13G/A", "10-12G"])
+    def test_what_is_no_report_of_a_going_concern(self, form):
+        assert self._left(self._filed((form, "2026-11-13"), ("10-Q", "2020-01-02"))) == "2020-06-30"
+
+    @pytest.mark.parametrize("today, left", [(date(2020, 7, 1), "2020-06-30"), (date(2020, 6, 30), None)])
+    def test_silent_for_longer_than_any_that_goes_on(self, today, left):
+        assert self._left(self._filed(("10-K", "2020-01-02")), today) == left
+
+    def test_a_notice_of_yesterday_is_no_silence_yet(self):
+        # an exchange switch files a Form 25 too: the next report decides
+        assert self._left(self._filed(("25", "2026-12-30"), ("10-Q", "2026-11-13"))) is None
+
+    @pytest.mark.parametrize("subs", [{}, {"filings": {}}, _subs([]), _subs([("DEF 14A", "2010-04-01", "1-10-1", "d.htm")])])
+    def test_one_that_never_reported_says_nothing(self, subs):
+        assert ce.left_on("1", subs, self.TODAY) is None
 
 
 class TestStatementAfter:

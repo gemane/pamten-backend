@@ -835,6 +835,12 @@ _UK_HEAL_COLUMNS = ("id, @rid AS rid, address, "
 #: to 202 % — because the register tier is exempt from `mark_stale_ownership`.
 RESTATEMENT_WINDOW_DAYS: dict[str, int] = {"13G": 455, "13D": 1826}
 NOT_RESTATED = "not_restated"
+#: The same for a row of the issuer's own ownership table, which comes with a
+#: proxy every year (findings item 444): once the table is too old to be read
+#: (`proxy_statement.TABLE_MAX_AGE_DAYS`), its rows say nothing about today
+#: either. The rows of a company that has filed no proxy since stood as holdings
+#: of today for good
+TABLE_OUTDATED = "table_outdated"
 #: The 13G whose silence says no more than a 13D's (findings item 33). The
 #: SEC's 2023 amendments (Release 33-11253, compliance from 2024-09-30)
 #: replaced the annual amendment — within 45 days of a year end in which
@@ -860,35 +866,47 @@ def restatement_window(family: str, filed: str) -> int:
     return RESTATEMENT_WINDOW_DAYS[family]
 
 
-def restated(filing_type: str | None, filed: str | None, today: str) -> bool | None:
-    """Whether a 13D/G filed on `filed` still speaks for the holding on
-    `today`: None when the record is not a 13D/G or carries no filing date
-    (nothing to judge), else whether it is younger than its family's window."""
-    from datetime import date
+def _window(filing_type: str | None, filed: str) -> int | None:
+    """Days a record filed on `filed` speaks for its holding: a 13D/G statement,
+    or a row of the issuer's ownership table. None for any other record."""
+    from app.scraper.proxy_statement import TABLE_FORMS, TABLE_MAX_AGE_DAYS
+    if filing_type in TABLE_FORMS:
+        return TABLE_MAX_AGE_DAYS
     family = restatement_family(filing_type)
-    if family is None or not filed or len(str(filed)) < 10:
+    return restatement_window(family, filed) if family else None
+
+
+def restated(filing_type: str | None, filed: str | None, today: str) -> bool | None:
+    """Whether a record filed on `filed` still speaks for the holding on
+    `today`: None when it is neither a 13D/G nor a table's row or carries no
+    filing date (nothing to judge), else whether it is younger than its window."""
+    from datetime import date
+    window = _window(filing_type, str(filed))
+    if window is None or not filed or len(str(filed)) < 10:
         return None
     try:
         age = (date.fromisoformat(today[:10]) - date.fromisoformat(str(filed)[:10])).days
     except ValueError:
         return None
-    return age <= restatement_window(family, str(filed))
+    return age <= window
 
 
 def outlived(filing_type: str | None, filed: str | None, today: str) -> dict:
-    """The mark of a 13D/G statement whose window has passed (`restated`), as
-    the edge's stale fields — {} where the statement still speaks for the
-    holding, or is none. Put on by whoever writes the statement
+    """The mark of a 13D/G statement or a table's row whose window has passed
+    (`restated`), as the edge's stale fields — {} where it still speaks for the
+    holding, or is neither. Put on by whoever writes the record
     (`sec_writer._write_owns_sec`, findings item 478) and, as the days pass, by
     `mark_not_restated`."""
     if restated(filing_type, filed, today) is not False:
         return {}
-    return {**STALE_CLEAR, "stale": True, "stale_reason": NOT_RESTATED, "stale_since": str(filed)[:10]}
+    return {**STALE_CLEAR, "stale": True, "stale_reason": NOT_RESTATED if restatement_family(filing_type) else TABLE_OUTDATED,
+            "stale_since": str(filed)[:10]}
 
 
 def mark_not_restated(today: str | None = None) -> dict:
     """Dim every open Schedule 13D/G holding whose last statement is older
-    than its form's restatement window (`RESTATEMENT_WINDOW_DAYS`), and
+    than its form's restatement window (`RESTATEMENT_WINDOW_DAYS`), and every
+    open row of an ownership table too old to be read (`TABLE_OUTDATED`), and
     clear the mark where a newer filing has since refreshed the edge. The
     holding's `source_date` is its last restatement — each newer amendment
     replaces it (sec_writer) — so `stale_since` is that filing date. An
@@ -912,12 +930,13 @@ def mark_not_restated(today: str | None = None) -> dict:
             mark = outlived(r.get("filing_type"), r.get("source_date"), today)
             run_sql(f"UPDATE {r['rid']} SET " + ", ".join(f"{k} = :{k}" for k in mark), mark)
             marked += 1
-        elif fresh and r.get("stale") and r.get("stale_reason") == NOT_RESTATED:
+        elif fresh and r.get("stale") and r.get("stale_reason") in (NOT_RESTATED, TABLE_OUTDATED):
             run_sql(f"UPDATE {r['rid']} SET {STALE_CLEAR_SQL}")
             cleared += 1
     return {"today": today, "judged": judged, "marked": marked, "cleared": cleared,
             "windows": {**RESTATEMENT_WINDOW_DAYS,
-                        f"13G since {MATERIAL_CHANGE_13G_SINCE}": restatement_window("13G", MATERIAL_CHANGE_13G_SINCE)}}
+                        f"13G since {MATERIAL_CHANGE_13G_SINCE}": restatement_window("13G", MATERIAL_CHANGE_13G_SINCE),
+                        "ownership table": _window("DEF 14A", today)}}
 
 
 def mark_stale_ownership(days: int = STALE_AFTER_DAYS) -> dict:

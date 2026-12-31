@@ -213,7 +213,9 @@ database had counted the edge.
 The pass over the finished graph does not depend on the order. It reads the table of
 every company an open 13D/G or table holding points at, not only the scrape targets
 (user, 2026-11-13): a company known only as some holder's 13D/G issuer has few
-statements in the graph, and its table names the rest.
+statements in the graph, and its table names the rest. For a company that is gone it is
+the last one of its time ([*The last table of a company that is
+gone*](13dg.md#the-last-table-of-a-company-that-is-gone)).
 
 Measured on dev (2026-11-13, read-only): 956 companies, 654 with a table, about 1,100
 holdings written (BlackRock about 310, Vanguard about 180), about 450 rows covered by a
