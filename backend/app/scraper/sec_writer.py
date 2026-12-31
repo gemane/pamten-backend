@@ -28,7 +28,7 @@ from app.scraper.edge_schema import (COMPANY_SHARE, COUNTED_IN, MERGER_ESTIMATE,
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _same_seat, _take_over_if_more_credible
 from app.scraper.group_members import _member_key, _same_member, _split_member_key
 from app.scraper.mapper import coherent_ownership_type, normalize_cik
-from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
+from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, gives_up, named_offices
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
 from app.scraper.statement_overlaps import accession_of
 from app.share_class import of_another_class
@@ -1957,10 +1957,10 @@ def _upsert_role_sec(person_id: str, entity_id: str, role: str,
 _ON_THE_BOARD = {"director", "chairman", "vice chairman"}
 
 
-def _ends_with(role: str | None, seat: str | None) -> bool:
+def _ends_with(role: str | None, seat: str | None, keeps: Collection[str] = ()) -> bool:
     """Whether who leaves ``role`` leaves this seat (`_close_role_sec`). "SVP, GC
     and Secretary" is the general counsel's; who is "Chair and CEO" may stay the
-    chair."""
+    chair. A role in its own words is compared job by job (`officer_title.gives_up`)."""
     kind, offices = canonical_role(seat), [canonical_role(office) for office in named_offices(seat or "")]
     if role in (None, "", EVERY_OFFICE, OTHER_OFFICE) and is_founder_role(seat):
         return False
@@ -1968,14 +1968,14 @@ def _ends_with(role: str | None, seat: str | None) -> bool:
         return kind not in _ON_THE_BOARD and not (offices and _ON_THE_BOARD.issuperset(offices))
     if role == OTHER_OFFICE:
         return not offices and kind != "director"
-    return not role or canonical_role(role) == kind or offices == [canonical_role(role)]
+    return not role or canonical_role(role) == kind or offices == [canonical_role(role)] or gives_up(role, seat or "", keeps)
 
 
 def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None = None,
                     source_id: str | None = None, source_url: str | None = None,
                     source_date: str | None = None, credibility_score: int = 98,
                     read_from: str | None = None, read_by_model: str | None = None, filing_type: str | None = None,
-                    newer: Collection[str] = (), later: Collection[str] = ()) -> int:
+                    newer: Collection[str] = (), later: Collection[str] = (), keeps: Collection[str] = ()) -> int:
     """End the person's open seat(s) at the company on `until`.
 
     ``read_from``: how the departure was read — a "Former …" Form 4 is a
@@ -1994,7 +1994,8 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
     the graph has no name for (Mark Nelson is no longer Chevron's "Executive Vice
     President, Oil, Products & Gas" and stays its Vice Chairman), `EVERY_OFFICE`
     everything but the board (Vicki Hollub retired and is still a director of
-    Occidental). Never creates a person or a seat — a departure we cannot attach to
+    Occidental). ``keeps``: the posts the statement says the person goes on in, as
+    it words them. Never creates a person or a seat — a departure we cannot attach to
     a listed person is not written. Returns the number of seats closed.
 
     A seat that cites a filing in ``later`` stays open: the person reported
@@ -2023,7 +2024,7 @@ def _close_role_sec(person_id: str, entity_id: str, until: str, role: str | None
             """,
             pid=person_id, eid=entity_id, until=until)
         seats = [(r["role"], r.get("until")) for r in rows
-                 if _ends_with(role, r["role"]) and r.get("cites") not in later
+                 if _ends_with(role, r["role"], keeps) and r.get("cites") not in later
                  and not (r.get("until") and (r["until"] == until or r["said_by"] in newer))]
         for seat, announced in seats:
             # The seat keeps the citation of whoever drew it; the departure

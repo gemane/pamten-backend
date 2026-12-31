@@ -1032,6 +1032,17 @@ rules it has for its own reading.
 What has happened without a day in the text happened on the day of the report, in both readings.
 A month alone is no day.
 
+**Two posts the graph has no name for.** Who gives up one and goes on in another ("Chief
+Accounting Officer and Controller", now "Vice President, Treasurer and Tax") leaves some of their
+seats and keeps the rest. The seats are called what a Form 4's thirty characters say, so
+`officer_title.gives_up` compares the jobs, not the titles: a seat ends when every job it names
+is one of the post's and one at least is not kept.
+
+- "Interim Chief Financial Officer" is the seat "Interim CFO", a "Corp. Controller" a controller.
+- The rank beside a job says nothing: "SVP, Chief Accounting Officer" ends as well. It counts for
+  a seat that has nothing else ("EVP").
+- A word that limits a job stays with it. Who gives up "President, Automotive" is still "President".
+
 **What it cannot do.** It adds no person and no seat: an entry about somebody the graph does not
 list is nobody's. It asks for no rule of its own to end a seat: the days go the way of our own
 reading's (`sec_writer._close_role_sec`), and a later insider form holds a seat against both.

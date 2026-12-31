@@ -652,6 +652,12 @@ a file to point at.
       reader had found about them; a name on neither, or one whose entry failed a check, leaves
       it. So a careless answer costs nothing, and "Jane Roe, whom the text calls retired from a
       bank, stays" can be said.
+- [ ] **An answer in the document's words still has to find our own.** The model said rightly
+      that somebody was no longer "Chief Accounting Officer and Controller". The graph calls the
+      seat "Chief Accounting Officer", so it stayed open, and with our own cruder reading it had
+      ended (findings item 486). Test the way from the answer to the record too, with the names
+      the records really have, and count what the answers change there: 37 answers looked up in
+      the filings were all right, and two of the twenty-two changes in the graph were wrong.
 - [ ] **Compare a quotation without its spaces.** Filings lose them, double them and set them
       inside words ("On Ju ly 31 , 2023"), and a model copies what it reads. Marks, dashes,
       accents and capitals are the filing's typesetting as well. What is left is still the text's

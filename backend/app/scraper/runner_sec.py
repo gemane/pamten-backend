@@ -765,7 +765,7 @@ def _seat_holders_pass(target_id: str, cik: str | None, company_name: str, share
                                      source_url=dep.get("source_url"),
                                      source_date=dep.get("source_date"),
                                      filing_type="8-K", newer=dep.get("newer") or (),
-                                     later=dep.get("later") or (),
+                                     later=dep.get("later") or (), keeps=dep.get("keeps") or (),
                                      read_from=edge_schema.READ_NARRATIVE,  # Item 5.02's sentences
                                      read_by_model=dep.get("read_by_model"))
             if closed:
