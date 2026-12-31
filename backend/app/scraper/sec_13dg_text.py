@@ -560,6 +560,14 @@ def _lone_party_to_a_pact(rows: dict) -> bool:
     return shared_vote > sole_disp + (rows.get("shared_dispositive") or 0)
 
 
+def _votes_shares_of_others(rows: dict) -> bool:
+    """Does a reporting person share the vote over more than it can sell alone?
+    Only then may the percentage on its cover be a bloc's (`_split_stake`), and
+    its count with it (`sec_13dg_xml._shares_held`)."""
+    sole_disp, shared_vote = rows.get("sole_dispositive"), rows.get("shared_voting")
+    return sole_disp is not None and bool(shared_vote) and sole_disp < shared_vote
+
+
 def _split_stake(rows: dict, total: int | None, reported_pct: float | None,
                  in_group: bool = False) -> tuple:
     """The stake/voting split over already-extracted numbers.
@@ -576,13 +584,10 @@ def _split_stake(rows: dict, total: int | None, reported_pct: float | None,
     row shape but reports the WHOLE bloc's shares, which must NOT become its
     individual stake or members sum past 100%. Only co-filers tell them apart.
     """
-    sole_disp = rows.get("sole_dispositive")
-    shared_vote = rows.get("shared_voting")
-    if sole_disp is None or not shared_vote:
-        return reported_pct, None
-    if sole_disp >= shared_vote:
-        return reported_pct, None          # no group: the filer holds it all
+    if not _votes_shares_of_others(rows):
+        return reported_pct, None          # the percentage is its own
 
+    sole_disp = rows.get("sole_dispositive")
     if not in_group:
         shared_disp = rows.get("shared_dispositive") or 0
         if not _lone_party_to_a_pact(rows):

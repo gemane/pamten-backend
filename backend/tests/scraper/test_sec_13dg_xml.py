@@ -631,7 +631,7 @@ class TestALoneFilersHoldingIsBothRows:
 
     def test_alone_both_rows_in_a_bloc_the_old_rule(self):
         from app.scraper.sec_13dg_xml import _shares_held
-        rows = {"sole_dispositive": 100, "shared_dispositive": 900}
+        rows = {"sole_dispositive": 100, "shared_dispositive": 900, "shared_voting": 900}
         assert _shares_held(rows, 1000, in_group=False) == 1000
         assert _shares_held(rows, 1000, in_group=True) == 100        # a member's shared rows are the group's
         # Altria alone, a party to AB InBev's voting agreement: the aggregate is the pact's
@@ -818,6 +818,54 @@ class TestTheAggregateIsTheCountOfAFilerAlone:
         # …and a pact member's overlapping rows are still capped
         both = {"shared_voting": 900, "sole_dispositive": 300, "shared_dispositive": 300}
         assert _shares_held(both, 500, in_group=False) == 500
+
+
+class TestThePartyOfAJointStatementWhosePercentageIsItsOwn:
+    """Igor Zyuzin's joint 13D/A on Mechel (0001193125-22-122677) states 49.33 %
+    of 416,249,357 shares: 110,238,398 in the sole rows and those voted together
+    with the companies. The percentage was read as Zyuzin's own and the count from
+    the sole row alone, so the page showed 49.33 % beside 26 % of the shares,
+    and the next share total would have divided the smaller count."""
+
+    ZYUZIN = {"sole_voting": 110238398, "shared_voting": 95097410, "sole_dispositive": 110238398, "shared_dispositive": 84293352}
+
+    @pytest.mark.parametrize("rows, aggregate, percent, total, count", [
+        (ZYUZIN, 205335808, 49.33, 416249357, 205335808),
+        # TeraWulf's Nazar M. Khan: the dispositive rows make it as well
+        ({"sole_voting": 23938364, "shared_voting": 4019787, "sole_dispositive": 23938364, "shared_dispositive": 4019787},
+         27958151, 7.27, 384568790, 27958151),
+        # R. Ted Weschler on DaVita: the dispositive rows make it, the voting rows are 143,374 short
+        ({"sole_voting": 2039806, "shared_voting": 0, "sole_dispositive": 2039806, "shared_dispositive": 143374},
+         2183180, 2.6, None, 2183180),
+        # Jorge Paulo Lemann on Ambev: no sole rows at all, and twelve shares short
+        ({"shared_voting": 30500239706, "shared_dispositive": 30500239706}, 30500239718, 88.4, None, 30500239718),
+        # half alone, half with others: no more of others than of one's own
+        ({"sole_voting": 500, "shared_voting": 500, "sole_dispositive": 500, "shared_dispositive": 500}, 1000, 10.0, None, 1000),
+        # a slip of the pen: Barclay Simpson's rows are 1,195 shares short
+        ({"sole_voting": 5008269, "shared_voting": 10002, "sole_dispositive": 5008269, "shared_dispositive": 10002},
+         5019466, 20.3, None, 5019466),
+        # the vote over all of it alone, the sale of a third: the voting rows make it
+        ({"sole_voting": 4639765, "shared_voting": 0, "sole_dispositive": 1522318, "shared_dispositive": 0}, 4639765, 5.2, None, 4639765),
+    ])
+    def test_the_count_is_what_the_percentage_is_of(self, rows, aggregate, percent, total, count):
+        from app.scraper.sec_13dg_text import _split_stake
+        from app.scraper.sec_13dg_xml import _shares_held
+        assert _split_stake(rows, total, percent, in_group=True) == (percent, None)
+        assert _shares_held(rows, aggregate, in_group=True, percent=percent) == count
+
+    def test_an_aggregate_of_the_whole_group_is_nobodys_count(self):
+        # Exor on Ferrari (0001193125-22-308353): 34.79 % counts Piero Ferrari's trust too
+        from app.scraper.sec_13dg_xml import _shares_held
+        exor = {"sole_voting": 44435280, "shared_voting": 0, "sole_dispositive": 44435280, "shared_dispositive": 0}
+        assert _shares_held(exor, 63329575, in_group=True, percent=34.79) == 44435280
+
+    def test_who_votes_shares_of_others_keeps_the_sole_row(self):
+        # the percentage is split by the same test, so the two stay together
+        from app.scraper.sec_13dg_text import _split_stake
+        from app.scraper.sec_13dg_xml import _shares_held
+        rows = {**self.ZYUZIN, "shared_voting": 110238399}
+        assert _split_stake(rows, 416249357, 49.33, in_group=True) == (26.4837, 49.33)
+        assert _shares_held(rows, 194531750, in_group=True, percent=49.33) == 110238398
 
 
 class TestTheSameSharesInBothRows:

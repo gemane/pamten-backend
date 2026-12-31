@@ -175,7 +175,9 @@ a file to point at.
       family's 3,023,033 shares and 5.09 %, the filer's own rows 17,727 — stored as a
       5.09 % holder of 0.03 % of the shares, on 21 edges of dev (findings item 205).
       Where the percentage is split off the rows instead (a party to a voting
-      agreement: Altria), the count comes off the rows by the SAME test. And an aggregate
+      agreement: Altria), the count comes off the rows by the SAME test. A joint 13D's
+      party had that test for the percentage alone: 49.33 % of Mechel stood beside the
+      sole row's 26 %, and the next share total would have divided that. And an aggregate
       can be the filer's typo: Hottaire's row 9 says 117,037,105 beside rows of
       16,500,000 and "5.8 % of 284,765,936 shares outstanding" — check the candidate
       counts against a total the statement STATES before choosing one; replaying the
