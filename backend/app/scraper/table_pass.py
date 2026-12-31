@@ -167,7 +167,9 @@ _NAME_STOP = frozenset({"the", "and", "of", "inc", "llc", "lp", "llp", "ltd", "p
                         "corporation", "group", "holdings", "holding", "trust", "fund", "funds", "capital",
                         "management", "investors", "investment", "investments", "partners", "advisors",
                         "advisers", "associates", "global", "international", "sa", "nv", "ag", "se",
-                        "na", "us", "usa", "ii", "iii", "iv", "jr", "sr", "entities", "affiliated"})
+                        "na", "us", "usa", "ii", "iii", "iv", "jr", "sr", "entities", "affiliated",
+                        # how a fund is built: "YA Global Master SPV" is not Sabby's "Master Fund" (findings item 479)
+                        "master", "feeder", "spv", "spc"})
 #: how long before the table's filing a statement must have been filed to be
 #: judged by it — the table speaks as of its record date, weeks earlier
 TABLE_LEAD_DAYS = 60
@@ -180,7 +182,7 @@ def _name_tokens(name: str | None) -> frozenset:
                      if len(t) > 1 and t not in _NAME_STOP)
 
 
-def named_in_table(aliases: list[str], table_names: list[str]) -> bool:
+def named_in_table(aliases: list[str], table_names: list[str], since: list[str] | tuple = ()) -> bool:
     """True when any of a holder's names shares a distinctive word with a name
     the issuer's table lists ("Warren E. Buffett" ~ "BUFFETT WARREN E"; "The
     Vanguard Group" ~ "VANGUARD GROUP INC"; Lennar's Miller family group —
@@ -193,13 +195,22 @@ def named_in_table(aliases: list[str], table_names: list[str]) -> bool:
     the other ("Capital International Investors, a division of Capital Research
     and Management Company"). Without that no table ever named such a holder:
     Compass Minerals' proxy lists M Partners Fund with 5.47 %, and ended its
-    holding (findings item 467)."""
-    from app.scraper.mapper import normalize_entity_name
+    holding (findings item 467).
+
+    So does a name the holder took only after its statement (``since``,
+    `_HolderNames`): a word of it says who owns the company today, not whose
+    report it was."""
     held = frozenset().union(*map(_name_tokens, table_names)) if table_names else frozenset()
     if any(_name_tokens(alias) & held for alias in aliases):
         return True
-    rows = [normalize_entity_name(name or "") for name in table_names]
-    return any(_in_the_other(normalize_entity_name(alias or ""), row) for alias in aliases for row in rows)
+    return _named_as_a_whole([*aliases, *since], table_names)
+
+
+def _named_as_a_whole(names: list[str] | tuple, table_names: list[str]) -> bool:
+    """True when one of ``names`` stands in a name of the table word for word,
+    or that one in it (`_in_the_other`)."""
+    rows = [normalize_entity_name(row or "") for row in table_names]
+    return any(_in_the_other(normalize_entity_name(name or ""), row) for name in names for row in rows)
 
 
 def _in_the_other(a: str, b: str) -> bool:
@@ -238,7 +249,7 @@ def _same_lead(a: str, b: str) -> bool:
     return wa[0] in wb or wb[0] in wa
 
 
-def covers_row(aliases: list[str], table_names: list[str]) -> bool:
+def covers_row(aliases: list[str], table_names: list[str], since: list[str] | tuple = ()) -> bool:
     """True when a statement's holder — one of its names or reporting persons —
     is the holder a table row names, for the WRITING side (findings item 214):
     a row a statement covers is not written from the table.
@@ -254,8 +265,15 @@ def covers_row(aliases: list[str], table_names: list[str]) -> bool:
     Management", which a whole-name match would have written a second time at
     180 companies. A row left uncovered is written only when a node or an EDGAR
     registrant bears exactly its name (`_table_holder_node`), so a wrong
-    spelling ends unresolved, not as a new holder."""
-    return any(_same_lead(a, n) for a in aliases for n in table_names)
+    spelling ends unresolved, not as a new holder.
+
+    A name the holder took only after its statement (``since``,
+    `_HolderNames`) speaks as a whole: the 13G/A Barclays Global Investors
+    filed on Apple in 2007 answered for the row "BlackRock, Inc." of 2026,
+    because the trust company it came from is called BlackRock Institutional
+    Trust since BlackRock bought it, and BlackRock's 7.1 % was not written
+    (findings item 479)."""
+    return any(_same_lead(a, n) for a in aliases for n in table_names) or _named_as_a_whole(since, table_names)
 
 
 def _role_holders(owned_id: str) -> list[dict]:
@@ -266,21 +284,49 @@ def _role_holders(owned_id: str) -> list[dict]:
             if r.get("name")]
 
 
-def _holder_aliases(owner_id: str, owner_label: str | None = "Entity") -> list[str]:
-    """A holder's own names — name, aliases, former names — and those of its
-    controlling parents (BlackRock, Inc. for BlackRock Finance)."""
+class _HolderNames(NamedTuple):
+    """What a holder is called, beside a statement of its own: ``then``, the
+    names it may have signed that with, and ``since``, those it took only
+    afterwards (`former_names.taken_after`, findings item 479). The pass asks
+    of a table which of its rows a statement stands for, and a company that has
+    changed hands bears its new owner's name: any word of that matched the
+    owner's own row. A name it had given up before counts as ever; the paper of
+    a later year writes "MUFG … Tokyo …" for Mitsubishi UFJ, once Mitsubishi
+    Tokyo Financial Group."""
+    then: list[str]
+    since: list[str]
+
+    @property
+    def all(self) -> list[str]:
+        return [*self.then, *self.since]
+
+
+def _names_beside(filed: str, name: str | None, aliases: list[str] | None, former: list[str] | None,
+                  parents: list[str] | tuple = ()) -> _HolderNames:
+    """The names of a node, and those of its ``parents``, beside its statement
+    of the day ``filed``. ``former``: EDGAR's dated ones, under which a filer
+    signs. GLEIF's (`gleif_former_names`) are left out: they say of Wells Fargo
+    that it was the Norwest Corporation, not until when, and Norwest Venture
+    Partners is a holder of its own."""
+    from app import former_names
+    later = former_names.taken_after(former, name, filed)
+    own = [n for n in dict.fromkeys([name, *(aliases or []), *former_names.names(former)]) if n]
+    since = [n for n in own if normalize_entity_name(n) in later]
+    return _HolderNames([n for n in dict.fromkeys([*(n for n in own if n not in since), *parents]) if n], since)
+
+
+def _holder_names(owner_id: str, owner_label: str | None = "Entity", filed: str = "") -> _HolderNames:
+    """A holder's own names — name, aliases, former names — beside its
+    statement of the day ``filed``, and those of its controlling parents
+    (BlackRock, Inc. for BlackRock Finance)."""
     from app.db.arcadedb import run_query
-    names: list[str] = []
     for r in run_query(
             f"""MATCH (o:{label_or_entity(owner_label)} {{id: $id}})
                OPTIONAL MATCH (g)-[k:OWNS]->(o) WHERE k.until IS NULL AND k.ownership_type = 'controlling'
                RETURN coalesce(o.name, o.full_name) AS n, o.aliases AS al, o.former_names AS fn,
                       collect(DISTINCT coalesce(g.name, g.full_name)) AS parents""", {"id": owner_id}) or []:
-        names.append(r.get("n"))
-        for extra in (r.get("al"), r.get("fn"), r.get("parents")):
-            for x in extra or []:
-                names.append(x.get("name") if isinstance(x, dict) else x)
-    return [n for n in dict.fromkeys(names) if n]
+        return _names_beside(filed, r.get("n"), r.get("al"), r.get("fn"), r.get("parents") or ())
+    return _HolderNames([], [])
 
 
 def statement_persons(source_url: str | None) -> list[str]:
@@ -329,7 +375,7 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
     """End the 13D/G holdings of `owned_id` its own ownership table no longer
     names (findings item 99): every open SEC statement that FILED 5 % or more (or no
     percent) and was filed at least TABLE_LEAD_DAYS before the table's filing,
-    whose holder the table lists under none of its names (`_holder_aliases`),
+    whose holder the table lists under none of its names (`_holder_names`),
     closes on the filing's date — `until_reason` NOT_IN_TABLE, `until_source_url`
     the filing, no stale mark. The table lists every holder of more than 5 %:
     one it leaves out is no longer one — Sirius XM's 2026 proxy names Berkshire
@@ -397,6 +443,11 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
     # class nobody named among them
     unlisted = {c for r in rows for c in r.get("no_vote") or []}
     unlisted |= {None} if unlisted else set()
+
+    def is_named(of: _HolderNames) -> bool:
+        """In the table, or in office at the issuer on its day."""
+        return any(named_in_table(of.then, there, of.since) for there in (names, in_office))
+
     closed = 0
     for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, filing_type, source_date, "
                      "since, stake_percent, filed_stake_percent, bloc_percent, stake_is_upper_bound, share_class, source_url "
@@ -409,9 +460,8 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
         if sec_writer.is_table_filing(e.get("filing_type")):
             # a holding an earlier table stated (findings item 86): a newer
             # table that no longer names it ends it — no statement to read
-            if (str(e.get("source_date") or "")[:10] < table_day
-                    and not named_in_table(_holder_aliases(e["owner"], e.get("olabel")), names)
-                    and not named_in_table(_holder_aliases(e["owner"], e.get("olabel")), in_office)):
+            earlier = str(e.get("source_date") or "")[:10]
+            if earlier < table_day and not is_named(_holder_names(e["owner"], e.get("olabel"), earlier)):
                 run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
                         + STALE_CLEAR_SQL, {"d": table_day, "why": sec_writer.NOT_IN_TABLE, "u": filing["url"]})
                 log.info("SEC: %s's table holding of %s ends %s — not in the newer table", e["owner"], owned_id, table_day)
@@ -441,18 +491,17 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
         day = sec_writer._day_filed(e)
         if not day or day >= cutoff:
             continue
-        aliases = _holder_aliases(e["owner"], e.get("olabel"))
         # an insider is never judged: the directors' and officers' rows sit in
         # a table of their own that the reader can miss — Dick's 2026 proxy
         # read as its four funds, and Edward W. Stack (chairman, 19.69 %)
         # would have closed
-        if named_in_table(aliases, names) or named_in_table(aliases, in_office):
+        if is_named(_holder_names(e["owner"], e.get("olabel"), day)):
             heard[e["owner"]] = True
             continue
         # the group the statement reports — read only for a holding that
         # would close, one request each
         persons = statement_persons(e.get("source_url"))
-        if not persons or named_in_table(persons, names) or named_in_table(persons, in_office):
+        if not persons or is_named(_HolderNames(persons, [])):
             heard[e["owner"]] = bool(persons)
             continue
         run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
@@ -880,7 +929,7 @@ def _group_votes(owned_id: str, table: dict, source_id: str) -> dict[str, dict]:
         bloc[p["g"]] = p.get("bloc") or 0
         parties.setdefault(p["g"], set()).add(p["party"])
         label[p["party"]] = p["label"]
-    names_of = {i: _holder_aliases(i, kind) for i, kind in label.items()}
+    names_of = {i: _holder_names(i, kind).all for i, kind in label.items()}
     pinned: dict[str, str] = {}
     for r in rows:
         _pin_to_statement(r, names_of, pinned, {i for i, kind in label.items() if kind == "Person"})
@@ -1115,13 +1164,30 @@ def _statements_held(owned_id: str, day: str) -> list[dict]:
         and (not e.get("until") or str(e["until"])[:10] >= day)]
 
 
+def _filed_last(statements: list[dict]) -> dict[str, str]:
+    """{holder: the day of its newest statement} among ``statements`` (`_statements_held`)."""
+    days: dict[str, str] = {}
+    for e in statements:
+        days[e["owner"]] = max(days.get(e["owner"], ""), str(e.get("source_date") or "")[:10])
+    return days
+
+
+def _names_held(statements: list[dict]) -> dict[str, _HolderNames]:
+    """{holder: its names beside its newest statement} among ``statements``."""
+    label = {e["owner"]: e.get("olabel") for e in statements}
+    return {o: _holder_names(o, label[o], day) for o, day in _filed_last(statements).items()}
+
+
 def _passed_on(statements: list[dict], table_day: str) -> dict[str, dict]:
     """The holders among ``statements`` whose name is their parent's by the day
     of the table (`sec_writer.names_passed_on`): {holder: the parent}."""
-    filed: dict[str, str] = {}
-    for e in statements:
-        filed[e["owner"]] = max(filed.get(e["owner"], ""), str(e.get("source_date") or "")[:10])
-    return sec_writer.names_passed_on(filed, table_day)
+    return sec_writer.names_passed_on(_filed_last(statements), table_day)
+
+
+def _answered(row: dict, named: list[_HolderNames]) -> bool:
+    """Whether one of the holders held, ``named``, is the one a table's row
+    names, so that its statement stands for the row (`covers_row`)."""
+    return any(covers_row(of.then, row["names"], of.since) for of in named)
 
 
 def _heir_named(row_names: list[str], heirs: dict[str, dict]) -> tuple[str | None, set[str]]:
@@ -1137,8 +1203,9 @@ def _heir_named(row_names: list[str], heirs: dict[str, dict]) -> tuple[str | Non
 def _parties_held(statements: list[dict], day: str) -> list[dict]:
     """The parties of the 13D filing groups among ``statements``
     (`_statements_held`), those in force and those that left on ``day`` or
-    later: [{names, cik, day}], "day" the one up to which the group speaks for
-    them, its statement's or that of their leaving (findings item 395).
+    later: [{names, cik, day}], "names" beside the group's statement, "day" the
+    one up to which the group speaks for them, its statement's or that of their
+    leaving (findings item 395).
 
     A joint schedule is each party's own word, and the graph holds it on a node
     of the group's: "Voting group · 12 parties" bears nobody's name and no CIK.
@@ -1152,16 +1219,14 @@ def _parties_held(statements: list[dict], day: str) -> list[dict]:
     pass wrote its 9.6 % beside the group's 10.1 % of the same shares
     (findings item 383)."""
     from app.db.arcadedb import run_sql
-    days: dict[str, str] = {}
-    for e in statements:
-        if e.get("olabel") == "VotingGroup":
-            days[e["owner"]] = max(days.get(e["owner"], ""), str(e.get("source_date") or "")[:10])
+    days = _filed_last([e for e in statements if e.get("olabel") == "VotingGroup"])
     if not days:
         return []
-    return [{"names": [n for n in dict.fromkeys([r.get("n"), *(r.get("al") or [])]) if n],
+    return [{"names": _names_beside(days[r["g"]], r.get("n"), r.get("al"), r.get("fn")),
              "cik": r.get("cik"), "day": str(r.get("until") or days[r["g"]])[:10]}
             for r in run_sql("SELECT @in.id AS g, @out.sec_cik AS cik, COALESCE(@out.name, @out.full_name) AS n, until, "
-                             f"@out.aliases AS al FROM {edges_sql('MEMBER_OF', 'in', 'VotingGroup', 'id IN :ids')}",
+                             "@out.aliases AS al, @out.former_names AS fn "
+                             f"FROM {edges_sql('MEMBER_OF', 'in', 'VotingGroup', 'id IN :ids')}",
                              {"ids": sorted(days)}) or []
             if not r.get("until") or str(r["until"])[:10] >= day]
 
@@ -1336,13 +1401,12 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     table_day = str(filing["date"])[:10]
     day = min(table_day, table.get("as_of") or table_day)
     held = _statements_held(owned_id, day)
-    aliases = [a for e in {e["owner"]: e for e in held}.values() for a in _holder_aliases(e["owner"], e.get("olabel"))]
     heirs = {sec_client._cik10(h["cik"]) for h in _passed_on(held, table_day).values() if h["cik"]}
     parties = _parties_held(held, day)
-    aliases += [n for p in parties for n in p["names"]]
-    # the rows the table writer will find uncovered (`covers_row`, item 214) —
+    # the rows the table writer will find uncovered (`_answered`, item 214) —
     # the same rule, or a row it writes "in no 13D/G" was never looked up here
-    open_rows = [r for r in rows if not covers_row(aliases, r["names"])]
+    named = [*_names_held(held).values(), *(p["names"] for p in parties)]
+    open_rows = [r for r in rows if not _answered(r, named)]
     out["asked"] = True
     filers = _statement_filers(cik)
     if filers is None:
@@ -1520,9 +1584,9 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     day = min(table_day, as_of or table_day)
     statements = _statements_held(owned_id, day)
     stated_owners = {e["owner"] for e in statements}
-    names_of = {e["owner"]: _holder_aliases(e["owner"], e.get("olabel"))
-                for e in {e["owner"]: e for e in statements}.values()}
-    party_names = [n for p in _parties_held(statements, day) for n in p["names"]]
+    names_of = _names_held(statements)
+    parties = [p["names"] for p in _parties_held(statements, day)]
+    party_names = [n for names in parties for n in names.all]
     people = {e["owner"] for e in statements if e.get("olabel") == "Person"}
     heirs = _passed_on(statements, table_day)
     persons: dict[str, list[str]] | None = None   # by holder; read once, only when needed
@@ -1538,7 +1602,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
         # the row of a parent, and the holders whose old statement bears its
         # name: they do not speak for it
         heir, left = _heir_named(r["names"], heirs)
-        speak = {o: names for o, names in names_of.items() if o not in left}
+        speak = {o: names.all for o, names in names_of.items() if o not in left}
         if r["name"] in shared:
             out["shared"] += 1
             # not written — but a row whose holder has a statement of its own is
@@ -1548,7 +1612,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
             # 69 % of Workday beside Aneel Bhusri's)
             _pin_to_statement(r, speak, holders, people, party_names)
             continue
-        if covers_row([a for names in speak.values() for a in names] + party_names, r["names"]):
+        if _answered(r, [*(names for o, names in names_of.items() if o not in left), *parties]):
             out["covered"] += 1
             _pin_to_statement(r, speak, holders, people, party_names)
             continue
@@ -1647,11 +1711,11 @@ def _pin_to_statement(row: dict, names_of: dict[str, list[str]], holders: dict[s
         # a holder under any of its names — each asked on its own, or two
         # spellings of one holder would read as two owners
         same = [o for o, names in names_of.items() if o in people
-                and any(match_owner(n, [{"name": a.split("|")[0]}]) for a in names for n in row["names"])]
+                and any(match_owner(n, [{"name": a}]) for a in names for n in row["names"])]
         if len(same) > 1:
             # several people answer (a father and his son, two of one first
             # name): the matcher's own tie-breaks, over their names side by side
-            owners = [{"name": names_of[o][0].split("|")[0], "id": o} for o in same if names_of[o]]
+            owners = [{"name": names_of[o][0], "id": o} for o in same if names_of[o]]
             picked = {m["id"] for n in row["names"] for m in [match_owner(n, owners)] if m}
             same = list(picked) if len(picked) == 1 else same
     if len(same) == 1:

@@ -243,6 +243,78 @@ def test_covers_row_is_narrower_than_the_rule_that_keeps_a_statement_open():
     assert not covers_row([], ["BlackRock, Inc."]) and not covers_row(["BlackRock, Inc."], [])
 
 
+# ── A name the holder took only after its statement (findings item 479) ────────
+
+BARCLAYS = ["BARCLAYS GLOBAL INVESTORS NA /CA/|2009-12-10", "BZW BARCLAYS GLOBAL INVESTORS NA|1999-06-09"]
+YA_II = ["YA GLOBAL MASTER SPV, LTD.|2017-01-11", "YA GLOBAL MASTER SPV LLC|2009-05-20"]
+
+
+def _of_the_trust(filed, parents=()):
+    from app.former_names import names
+    from app.scraper.table_pass import _names_beside
+    return _names_beside(filed, "BlackRock Institutional Trust Company, N.A.", names(BARCLAYS), BARCLAYS, parents)
+
+
+def test_the_names_of_a_holder_beside_its_statement():
+    """Apple's proxy of 2026 names BlackRock, Inc. with 7.1 %, and a 13G/A
+    Barclays Global Investors filed in 2007 answered for the row: the filer is
+    BlackRock Institutional Trust Company today."""
+    of = _of_the_trust("2007-01-18")
+    assert of.since == ["BlackRock Institutional Trust Company, N.A."]
+    assert of.then == ["BARCLAYS GLOBAL INVESTORS NA /CA/", "BZW BARCLAYS GLOBAL INVESTORS NA"]
+    assert of.all == [*of.then, *of.since]
+    # filed under the name it bears now: any name of its own, the older ones among them
+    assert _of_the_trust("2012-02-13") == ([*of.since, *of.then], [])
+    # nobody knows when it filed
+    assert _of_the_trust("").since == []
+
+
+def test_a_parents_name_speaks_as_ever():
+    # its own name of today is its parent's: the parent's speaks like any parent's
+    from app.scraper.table_pass import _names_beside
+    assert _of_the_trust("2007-01-18", ["BlackRock, Inc."]).then[-1] == "BlackRock, Inc."
+    of = _names_beside("2007-01-18", "Acme", None, ["Barclays Global Investors|2009-12-10"], ["Acme", None])
+    assert of == (["Barclays Global Investors", "Acme"], ["Acme"])
+
+
+def test_another_spelling_is_a_name_like_the_first():
+    from app.scraper.table_pass import _names_beside
+    assert _names_beside("2007-01-18", "Acme Example", ["ACME EXAMPLE CO", None, "Acme Example"], None) == (["Acme Example", "ACME EXAMPLE CO"], [])
+
+
+@pytest.mark.parametrize("filed, row, named, answers", [
+    ("2007-01-18", "BlackRock, Inc.", False, False),                       # one word of what it is called since
+    ("2012-02-13", "BlackRock, Inc.", True, True),                         # its name when it filed
+    ("2007-01-18", "Barclays PLC", True, True),
+    ("2007-01-18", "BlackRock Institutional Trust Company, N.A.", True, True),       # the whole name names it, whenever
+    ("2007-01-18", "BlackRock Institutional Trust Company, N.A., a unit of BlackRock", True, True),
+    ("2007-01-18", "State Street Corporation", False, False)])
+def test_a_later_name_speaks_as_a_whole(filed, row, named, answers):
+    from app.scraper.table_pass import _answered
+    of = _of_the_trust(filed)
+    assert named_in_table(of.then, ["The Vanguard Group", row], of.since) is named
+    assert covers_row(of.then, ["The Vanguard Group", row], of.since) is answers
+    assert _answered({"names": [row]}, [of]) is answers
+    assert not _answered({"names": [row]}, [])
+
+
+def test_a_name_given_up_before_the_statement_counts_as_ever():
+    # Morgan Stanley's proxy writes "MUFG … Tokyo …" for Mitsubishi UFJ, which has been
+    # called otherwise since 2005 and filed in 2026
+    from app.scraper.table_pass import _names_beside
+    of = _names_beside("2026-02-05", "MITSUBISHI UFJ FINANCIAL GROUP INC", None, ["MITSUBISHI TOKYO FINANCIAL GROUP INC|2005-09-30"])
+    assert of.since == [] and named_in_table(of.then, ["MUFG 4-5, Marunouchi 1-chome, Chiyoda-ku, Tokyo, Japan"], of.since)
+
+
+@pytest.mark.parametrize("a, b", [
+    ("YA Global Master SPV, Ltd.", "Sabby Volatility Warrant Master Fund, Ltd."),    # Mentari, 9.99 % of 2024
+    ("OSREC Feeder, LP", "Owl Rock Capital Feeder LLC"), ("Dialectic Technology SPV LLC", "Seahawk SPV Investment LLC"),
+    ("Alto Opportunity Master Fund, SPC", "Highbridge SPC")])
+def test_how_a_fund_is_built_names_nobody(a, b):
+    assert not named_in_table([a], [b]) and not covers_row([a], [b])
+    assert named_in_table([a], [a]) and covers_row([a], [a])
+
+
 # ── A row that bears the name a filer passed on to its parent (findings item 469) ──
 
 def test_a_holder_filed_on_the_day_of_its_newest_statement():

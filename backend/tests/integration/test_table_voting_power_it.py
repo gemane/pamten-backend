@@ -468,6 +468,15 @@ def test_the_votes_a_model_read_say_so_on_the_claim_alone(it_db):
     assert it_db.run_command("MATCH (:VotingGroup)-[r:OWNS]->(:Entity) RETURN r.read_by_model AS m")[0]["m"] is None
 
 
+def test_a_party_is_found_by_the_name_it_took_since(it_db):
+    # the family's company renamed itself between the statement and the table (findings item 479)
+    _family(it_db)
+    it_db.run_command(f"MATCH (e:Entity {{id: '{RAVEN}'}}) SET e.former_names = ['Example Family Partners, L.P.|2026-02-20']")
+    rows = [{**FAMILY[0], "name": "Blue Raven Partners, L.P.", "names": ["Blue Raven Partners, L.P."]}]
+    assert _write({"as_of": "2026-03-02", "rows": rows}, {}) == 1
+    assert _group_edge(it_db)[0] == 72.3
+
+
 def test_two_statements_of_one_family_get_the_same_votes(it_db):
     _family(it_db)
     _family(it_db, "g-a", 10.5, "Class A Common Stock", (NORMAN, STEVEN))

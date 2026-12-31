@@ -123,6 +123,40 @@ def test_a_holder_with_a_name_of_common_words_is_found_in_the_table(it_db):
     assert (owners[gone]["until"], owners[gone]["why"]) == ("2026-04-10", "not_in_issuer_table")
 
 
+@pytest.mark.parametrize("form, filed, ends", [
+    ("13G/A", "2004-02-17", True), ("13G/A", "2012-02-13", False),
+    ("DEF 14A", "2008-04-18", True), ("DEF 14A", "2012-04-18", False)])           # an older table's holding
+def test_a_row_of_the_new_owner_keeps_no_statement_of_before(it_db, monkeypatch, form, filed, ends):
+    """Findings item 479: Barclays Global Investors reported 7.26 % of DaVita in
+    2004. It is BlackRock Institutional Trust Company since BlackRock bought it,
+    and DaVita's proxy names BlackRock, Inc., with a holding of its own. A
+    statement made under the new name is still the row's."""
+    _seed(it_db)
+    trust = "sec:0000913414"
+    it_db.run_command("CREATE (:Entity {id: $id, name: 'BlackRock Institutional Trust Company, N.A.', type: 'company', aliases: $a, "
+                      "former_names: $f})", {"id": trust, "a": ["BARCLAYS GLOBAL INVESTORS NA /CA/"],
+                                             "f": ["BARCLAYS GLOBAL INVESTORS NA /CA/|2009-12-10"]})
+    _statement(trust, filed, 7.26, form)
+    monkeypatch.setitem(PERSONS, trust, ["BARCLAYS GLOBAL INVESTORS, NA."])
+    _close()
+    edge = _owners(it_db)[trust]
+    assert (edge["until"], edge["why"]) == (("2026-04-10", "not_in_issuer_table") if ends else (None, None))
+
+
+def test_a_row_under_the_name_a_holder_took_since_is_its_own(it_db, monkeypatch):
+    """… and where the table writes that name in full it is the holder's own row, whatever it was called when it filed."""
+    _seed(it_db)
+    renamed = "sec:0000000479"
+    it_db.run_command("CREATE (:Entity {id: $id, name: 'Second Example Partners, L.P.', type: 'company', "
+                      "former_names: ['First Sample Advisors LLC|2025-11-30']})", {"id": renamed})
+    _statement(renamed, "2025-02-14", 6.1, "13G")
+    monkeypatch.setitem(PERSONS, renamed, ["First Sample Advisors LLC"])
+    _close([*ROWS, {"name": "Second Example Partners", "percents": [6.2]}])
+    assert _owners(it_db)[renamed]["until"] is None
+    _close([*ROWS, {"name": "Second Example Holdings", "percents": [6.2]}])
+    assert _owners(it_db)[renamed]["why"] == "not_in_issuer_table"
+
+
 def test_a_holder_is_closed_only_when_over_5_percent_by_both_figures(it_db):
     """Findings item 250: Morgan Stanley filed 4.9 % of Teleflex in February; a
     buyback later makes the same shares 5.45 %, and the table of April — right

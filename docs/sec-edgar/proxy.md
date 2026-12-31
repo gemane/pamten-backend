@@ -693,7 +693,12 @@ whole or not at all (`_same_holder`, findings item 467).
   file in its place at 180 companies.
 
 The pass that looks a row up in EDGAR's index first (`write_older_statements`) judges by
-the same rule.
+the same rule (`_answered`).
+
+A name the holder took only after its statement answers as a whole or not at all: Barclays
+Global Investors' 13G/A of 2007 stood for Apple's row "BlackRock, Inc.", because its filer is
+BlackRock Institutional Trust Company since BlackRock bought it
+([13dg.md](13dg.md#a-name-the-holder-took-later), findings item 479).
 
 One statement covers less than its names say: the one its filer made under the name its
 parent bears today. "BlackRock, Inc." in a proxy of 2026 is the new BlackRock, not the

@@ -1120,6 +1120,79 @@ def test_the_parents_statement_is_read_once_at_most(it_db, filer_index, day, hel
     assert opened == [accession] * read
 
 
+TRUST = "sec:0000913414"
+
+
+def _the_trust_filed(it_db, filed, group=False):
+    """Newmark with a statement of BlackRock Institutional Trust Company, which
+    was Barclays Global Investors until December 2009, alone or as a party of a
+    13D group, and a proxy of 2026 that names "BlackRock, Inc." with 6.6 %."""
+    from app.scraper.mapper import normalize_entity_name
+    from app.scraper.sec_writer import _upsert_group_membership, _upsert_owns_sec
+    table, subs = _newmark(it_db)
+    name = "BlackRock Institutional Trust Company, N.A."
+    it_db.run_command("CREATE (:Entity {id: $id, name: $n, type: 'company', name_normalized: $k, sec_cik: '0000913414', aliases: $a, "
+                      "former_names: $f})", {"id": TRUST, "n": name, "k": normalize_entity_name(name),
+                                             "a": ["BARCLAYS GLOBAL INVESTORS NA /CA/"],
+                                             "f": ["BARCLAYS GLOBAL INVESTORS NA /CA/|2009-12-10"]})
+    stake = {"stake_percent": 2.76, "filing_type": "13G/A"}
+    if group:
+        it_db.run_command("CREATE (:VotingGroup {id: 'g-trust', name: 'Voting group · 2 parties', type: 'voting_group'})")
+        _upsert_group_membership(TRUST, "g-trust", "Entity", SID, filed)
+        stake = {"stake_percent": None, "bloc_percent": 5.76, "filing_type": "13D", "owner_label": "VotingGroup"}
+    _upsert_owns_sec("g-trust" if group else TRUST, "sec:0001690680", SID, ownership_type="minority", file_date=filed,
+                     source_url="https://www.sec.gov/trust-index.htm", **stake)
+    table["rows"] = [_row("BlackRock, Inc.", 6.6, "Class A")]
+    return table, subs
+
+
+@pytest.mark.parametrize("group", [False, True])
+@pytest.mark.parametrize("filed, answers", [("2007-01-18", False), ("2012-02-13", True)])
+def test_a_name_the_filer_took_later_answers_for_no_row(it_db, filed, answers, group):
+    """Findings item 479: Apple's proxy of 2026 names BlackRock, Inc. with 7.1 %,
+    and nobody stood there: the 13G/A Barclays Global Investors filed in 2007
+    answered for the row, by the name its filer has borne since BlackRock bought
+    it. Filed under that name, or by a group it is a party of, it does."""
+    table, subs = _the_trust_filed(it_db, filed, group)
+    res, _ = _read_newmark(table, subs, persons=("BARCLAYS GLOBAL INVESTORS, NA.",))
+    assert (res["written"]["written"], res["written"]["covered"]) == ((0, 1) if answers else (1, 0))
+    assert (_blackrocks_on_newmark(it_db).get(BLK) or (None,))[0] == (None if answers else 6.6)
+
+
+@pytest.mark.parametrize("group", [False, True])
+@pytest.mark.parametrize("filed, asked", [("2007-01-18", True), ("2012-02-13", False)])
+def test_a_row_it_does_not_answer_for_is_looked_up(it_db, filer_index, filed, asked, group):
+    # the rule for the older statements is the writer's: BlackRock's own 13G, however old
+    table, subs = _the_trust_filed(it_db, filed, group)
+    accession, statement = _the_new_blackrock_filed(filer_index, "2025-01-15")
+    _, opened = _read_newmark(table, subs, persons=("BARCLAYS GLOBAL INVESTORS, NA.",), statement=statement)
+    assert opened == [accession] * asked
+
+
+def test_a_row_of_the_whole_later_name_is_the_holders(it_db):
+    # … and the figure the table states for it reaches the holding
+    table, subs = _the_trust_filed(it_db, "2007-01-18")
+    from app.scraper.table_pass import write_table_holders
+    table["rows"] = [_row("BlackRock Institutional Trust Company, N.A.", 6.6, "Class A")]
+    holders: dict = {}
+    with patch("app.scraper.table_pass.statement_persons", return_value=[]):
+        out = write_table_holders("sec:0001690680", {"form": "DEF 14A", "date": "2026-04-10", "url": "https://www.sec.gov/def14a.htm"},
+                                  table, SID, subs, holders=holders)
+    assert (out["written"], out["covered"]) == (0, 1) and holders == {"BlackRock Institutional Trust Company, N.A.": TRUST}
+
+
+def test_a_former_name_gleif_alone_knows_answers_for_no_row(it_db):
+    """GLEIF says of Wells Fargo that it was the Norwest Corporation, and not
+    until when. Norwest Venture Partners is a holder of its own."""
+    table, subs = _the_trust_filed(it_db, "2012-02-13")
+    it_db.run_command("MATCH (e:Entity {id: $id}) SET e.gleif_former_names = ['Norwest Corporation|']", {"id": TRUST})
+    it_db.run_command("CREATE (:Entity {id: 'sec:norwest', name: 'Norwest Venture Partners XVII, LP', type: 'company', "
+                      "name_normalized: 'norwest venture partners xvii', sec_cik: '0001952222'})")
+    table["rows"] = [_row("Norwest Venture Partners XVII, LP", 6.6, "Class A")]
+    res, _ = _read_newmark(table, subs, persons=("BlackRock Institutional Trust Company, N.A.",))
+    assert res["written"]["written"] == 1 and _blackrocks_on_newmark(it_db)["sec:norwest"][0] == 6.6
+
+
 @pytest.mark.parametrize("shared", [False, True])
 def test_the_votes_of_a_row_go_to_the_parent_and_not_to_its_old_filer(it_db, shared):
     """Both statements open, as in the issuer's own scrape: two holders bear the

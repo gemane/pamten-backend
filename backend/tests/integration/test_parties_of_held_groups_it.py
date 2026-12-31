@@ -137,3 +137,7 @@ def test_a_partys_votes_go_to_no_namesake(it_db):
     assert holders == {}
     _, holders = _table({"as_of": "2026-02-20", "rows": [_row("Lewis R. Holding", 11.5, 7.0)]})
     assert holders == {"Lewis R. Holding": "sec:uncle"}
+    # nor when the party has taken that name since its group filed (findings item 479)
+    it_db.run_command(f"MATCH (p:Person {{id: '{MAY}'}}) SET p.former_names = ['Example Louis|2026-11-15']")
+    _, holders = _table({"as_of": "2026-02-20", "rows": [_row("Lewis R. Holding II", 5.99, 3.64)]})
+    assert holders == {}

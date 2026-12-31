@@ -88,6 +88,26 @@ def ended_keys(entries: list[str] | None, current_name: str | None = None,
     return keys
 
 
+def taken_after(entries: list[str] | None, current_name: str | None, day: str) -> set[str]:
+    """The normalised names (``normalize_entity_name``) the company took only
+    after ``day``, the present one among them where that is one: nothing it
+    signed by then bears them. A name's time begins when the dated one before
+    it ends, so there are none without a dated name. Not a name it had borne
+    before in another spelling ("J P MORGAN CHASE & CO" until 2004, "JPMORGAN
+    CHASE & CO" since), nor one that an undated entry gives as well, which may
+    be of any time."""
+    from app.scraper.mapper import normalize_entity_name
+    if not day:
+        return set()
+    spells = [(until, name) for name, until in map(parse, entries or []) if name]
+    borne, later, start = [n for until, n in spells if not until], [], ""
+    for until, name in [*sorted((u, n) for u, n in spells if u), ("", current_name or "")]:
+        (later if start and start >= day else borne).append(name)
+        start = until
+    before = {normalize_entity_name(n).replace(" ", "") for n in borne}
+    return {key for key in map(normalize_entity_name, later) if key and key.replace(" ", "") not in before}
+
+
 def gave_up(node: dict | None, name: str | None, after: str, by: str) -> bool:
     """True when ``name`` stopped being the company's own between the days
     ``after`` and ``by``: what it signed on the first day may bear the name,
