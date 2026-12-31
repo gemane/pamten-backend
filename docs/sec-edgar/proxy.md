@@ -1416,6 +1416,21 @@ probably taken from another column. But a holder whose shares include convertibl
 by them and right (EchoStar, LENSAR). Such a percentage counts only where our own reader has it
 too.
 
+**A figure can stand beside a name and be no stake.** The answer points at every percentage the
+table has for a holder, as it was asked to. Which of them says what the holder owns, code
+decides (findings item 487). Of the 2,817 holders of the first 651 tables these rules touch 20:
+
+| The table | What counts |
+|---|---|
+| splits a holder's figure into lines below the name: Reddit's founder 7.4 % of the Class B, "Shares subject to voting proxy" 89.7, "Total" 97.1 | the line of the name. The others' shares stand in rows of their own, and with the total all votes together came to 141 % |
+| gives the holder one share of a class that is there for its votes: 50 % of IREN's "B Class", beside 3.22 % of the ordinary shares, 19.76 % of the votes | the ordinary shares and the votes. Without a column of the votes the small class stays: a few thousand shares can hold them all |
+| has a group's row and one of the holder's own: "trusts established by Brian Armstrong with Independent Trustee" 24.0 %, Brian Armstrong 62.5 (Coinbase) | the holder's own row. Whose the group's is, nobody says |
+| is printed twice, today and as if the preferred had been converted: 1.6 %, then 8.0 (Jasper) | the first, as in our own reader. A second table about another class counts beside it |
+| gives percentages of a class with next to no shares, made of options: 48.4 % of Constellation's 26,000 Class 1 shares for somebody who owns none | only what our own reader has too. The sign is that the rows come to no common total, 27,000 on one and 313,000 on another. Shares that are held do |
+
+A cell can hold a line for each class: Lamar has "165,035 10,557,835" beside "* 73.22% (8)". The
+count is taken from the percentage's line (`_shares`).
+
 ### Two readings made one
 
 `second_reading`, row by row:

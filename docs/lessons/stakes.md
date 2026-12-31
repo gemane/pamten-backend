@@ -540,3 +540,13 @@ a file to point at.
       four. The filing does not say which number is the slip, so neither is corrected
       and nothing is dropped: the holding is marked (`count_contradicts_percent`), shown
       as filed with a hint, and left out of every sum (findings item 289, 2026-12-21).
+- [ ] **A reader that finds every figure also finds those that are no stake: test what is
+      made of an answer, not only whether the answer is right.** A model read 651
+      ownership tables and pointed at the right cells. Written as they were, they would
+      have put up two founders with 50 % of IREN for one voting share each (3.22 % is
+      right), a trust's 24 % on Coinbase's founder, Reddit's votes at 141 % and Constellation's
+      officers with up to 48 % of a class they own no share of. "The largest percentage is the
+      stake" had only been safe because our own reader missed those lines. So before
+      a better reader's output is used, run it through the writer on a copy of the graph and
+      look at every holding that changes; count each new rule over all stored answers, where it
+      has to hit the rows it was made for and no other (findings item 487, 2026-12-31).

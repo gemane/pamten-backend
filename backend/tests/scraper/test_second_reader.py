@@ -143,6 +143,185 @@ class TestWhatAnAnswerMayPointAt:
             "votes under a heading that does not speak of them"]
 
 
+#: Reddit 2026: under the founder's own line the shares others gave a proxy for, then both together
+REDDIT = [["Name of Beneficial Owner", "Class A Common Stock Number (#)", "Class A Common Stock Percent (%)", "Class B Common Stock Number (#)",
+           "Class B Common Stock Percent (%)", "Percent of Total Voting Power (%)"],
+          ["Steven Huffman (2)", "1,868,737", "1.3", "3,786,584", "7.4", "6.1"],
+          ["Shares subject to voting proxy (3)", "66,607", "*", "45,946,264", "89.7", "70.0"],
+          ["Total", "1,935,344", "1.4", "49,732,848", "97.1", "76.1"],
+          ["Advance Magazine Publishers, Inc. (4)", "—", "—", "42,759,328", "83.5", "65.2"]]
+
+
+class TestWhatIsNoStakeOfTheirs:
+    """Figures a table states for a holder that are not what the holder owns (findings item 487)."""
+
+    def _reddit(self, rows=REDDIT):
+        tables = sr.case_of(page(rows))
+        founder = holder(tables, "Steven Huffman (2)", ("1.3", "1,868,737", "class", A), ("7.4", "3,786,584", "class", B), ("6.1", None, "votes", None))
+        for line, *percents in ((rows[2][0], ("89.7", "45,946,264", "class", B), ("70.0", None, "votes", None)),
+                                (rows[3][0], ("97.1", "49,732,848", "class", B), ("76.1", None, "votes", None))):
+            founder["percents"] += holder(tables, line, *percents)["percents"]
+        others = holder(tables, "Advance Magazine Publishers, Inc. (4)", ("83.5", "42,759,328", "class", B), ("65.2", None, "votes", None))
+        return tables, {"holders": [founder, others], "others": []}
+
+    def test_shares_voted_by_proxy_are_not_added_to_the_holders_own(self):
+        """They stand in the rows of those who own them, and the votes of the table's holders came to 141 %."""
+        rows, refused = sr.rows_of(*self._reddit())
+        assert not refused and _said(rows) == {("Steven Huffman",): (7.4, "Class B", 6.1, None),
+                                               ("Advance Magazine Publishers, Inc.",): (83.5, "Class B", 65.2, None)}
+        assert rows[0]["percents"] == [1.3, 7.4]
+
+    def test_a_line_below_that_names_a_class_goes_on_with_the_holder(self):
+        lines = [REDDIT[0], REDDIT[1], ["Class B Common Stock"] + REDDIT[2][1:], ["", "1,935,344 shares"] + REDDIT[3][2:], REDDIT[4]]
+        tables = sr.case_of(page(lines))
+        founder = holder(tables, "Steven Huffman (2)", ("7.4", "3,786,584", "class", B), ("6.1", None, "votes", None))
+        for r, pct in ((2, "89.7"), (3, "97.1")):
+            [below] = holder(tables, "45,946,264" if r == 2 else "49,732,848", (pct, None, "class", B), names=["x"])["percents"]
+            one = {**founder, "percents": founder["percents"] + [below]}
+            [row], refused = sr.rows_of(tables, {"holders": [one], "others": []})
+            assert (row["stake_pct"], row["voting_power_pct"], refused) == (float(pct), 6.1, [])
+
+    def test_the_figure_beside_the_holders_address_is_theirs(self):
+        """The name has a line to itself (Albemarle, Deere, Mastercard …)."""
+        tables = sr.case_of(page([["Name of beneficial owner", "Shares", "Percent of class"], ["BlackRock, Inc.", "", ""],
+                                  ["50 Hudson Yards, New York, NY 10001", "9,700,000", "8.2%"]]))
+        whom = holder(tables, "BlackRock, Inc.") | {"percents": holder(tables, "50 Hudson Yards, New York, NY 10001", ("8.2%", "9,700,000", "class", None))["percents"]}
+        [row], refused = sr.rows_of(tables, {"holders": [whom], "others": []})
+        assert (row["stake_pct"], refused) == (8.2, [])
+
+    @staticmethod
+    def _iren(count="1", votes="19.76%", second="B Class Shares", cast="—"):
+        rows = [["Name", "Ordinary Shares Number", "Percentage of Ordinary Shares", f"{second} Number", f"Percentage of {second}", "Number of Votes",
+                 "Percentage of Total Voting Power"], ["Daniel Roberts (2)", "13,189,713", "3.22%", count, "50.00%", cast, votes]]
+        tables = sr.case_of(page(rows))
+        percents = [("3.22%", "13,189,713", "class", "Ordinary Shares"), ("50.00%", count, "class", second)]
+        whom = holder(tables, "Daniel Roberts (2)", *percents, *([(votes, None if cast == "—" else cast, "votes", None)] if votes else []))
+        [row], refused = sr.rows_of(tables, {"holders": [whom], "others": []})
+        assert not refused
+        return row["stake_pct"], row["share_class"], row["voting_power_pct"]
+
+    def test_one_share_that_is_there_for_its_votes_is_no_half_of_the_company(self):
+        assert self._iren() == (3.22, None, 19.76)
+
+    @pytest.mark.parametrize("how, stake", [
+        # a founder's class with far fewer shares than the common, not next to none
+        ({"count": "26,000", "second": "Class B Shares"}, (50.0, "Class B", 19.76)),
+        # nothing else in the table says what the share is good for: a few thousand can hold all votes
+        ({"votes": "", "second": "Class B Shares"}, (50.0, "Class B", None)),
+        # a preferred is no stake beside the common already, and still tells that there are two kinds
+        ({"second": "Series H Preferred Stock"}, (3.22, "Ordinary Shares", 19.76)),
+        # the votes a holder has are no shares, however many
+        ({"count": "26,000", "second": "Class B Shares", "cast": "131,897,130,000"}, (50.0, "Class B", 19.76))])
+    def test_a_small_class_that_stays(self, how, stake):
+        assert self._iren(**how) == stake
+
+    def _coinbase(self, own=True, names=("Brian Armstrong",)):
+        trusts = "Entities affiliated with and trusts established by Brian Armstrong with Independent Trustee (3)"
+        rows = [["Name of Beneficial Owner", "Class B Common Stock Number (#)", "Class B Common Stock Percent (%)", "Percent of Total Voting Power"],
+                [trusts, "9,865,967", "24.0", "18.9"], ["Brian Armstrong (4)", "25,639,618", "62.5", "49.6"]]
+        tables = sr.case_of(page(rows))
+        group = holder(tables, trusts, ("24.0", "9,865,967", "class", B), ("18.9", None, "votes", None), names=list(names), group=True)
+        row = holder(tables, "Brian Armstrong (4)", ("62.5", "25,639,618", "class", B), ("49.6", None, "votes", None))
+        return tables, {"holders": [group] + [row] * own, "others": []}
+
+    def test_a_groups_row_is_not_the_holders_who_has_one_of_their_own(self):
+        rows, refused = sr.rows_of(*self._coinbase())
+        assert _said(rows) == {("Brian Armstrong",): (62.5, "Class B", 49.6, None)}
+        assert [r["rejected"] for r in refused] == ["a group's row beside the holder's own"]
+
+    def test_nor_where_their_own_stands_in_the_next_table(self):
+        tables, answer = self._coinbase()
+        [first] = [t for t in tables if "Brian Armstrong (4)" in str(t["grid"])]
+        head, trusts, own = first["grid"]
+        directors = {**first, "t": first["t"] + 1, "grid": [head, own]}
+        answer["holders"][1] = holder([directors], "Brian Armstrong (4)", ("62.5", "25,639,618", "class", B))
+        rows, refused = sr.rows_of([{**first, "grid": [head, trusts]}, directors], answer)
+        assert _said(rows) == {("Brian Armstrong",): (62.5, "Class B", None, None)} and len(refused) == 1
+
+    @pytest.mark.parametrize("how", [{"own": False}, {"names": ("Brian Armstrong", "Independent Trustee")}])
+    def test_a_group_without_a_row_for_each_of_its_names_stays(self, how):
+        rows, refused = sr.rows_of(*self._coinbase(**how))
+        assert rows[0]["stake_pct"] == 24.0 and rows[0]["group"] and not refused
+
+    @staticmethod
+    def _jasper(first="Common Stock", second="Common Stock", swapped=False):
+        head = ["Name of Beneficial Owner", "Number of Shares", "Percent of Class"]
+        now = [head, ["MCN HOLDCO LLC (1)", "2,690,849", "8.1%"], ["Patrick Crutcher (7)", "518,331", "1.6%"]]
+        converted = [head, ["MCN HOLDCO LLC (1)", "35,956,719", "9.9%"], ["Patrick Crutcher (7)", "28,788,903", "8.0%"]]
+        tables = sr.case_of(page(*((converted, now) if swapped else (now, converted)), before=f"{BEFORE} Common Stock, {A}, {B}."))
+        small, large = (1, 0) if swapped else (0, 1)
+
+        def row(table, number, name, security):
+            at = f"T{table}R{number}C"
+            return {"cell": at + "0", "names": [name], "group": False,
+                    "percents": [{"cell": at + "2", "shares": at + "1", "of": "class", "security": security}]}
+        return tables, {"holders": [row(small, 1, "MCN HOLDCO LLC", first), row(large, 2, "Patrick Crutcher", second)], "others": [f"T{small}R2C0"]}
+
+    def test_the_second_table_of_the_same_shares_does_not_correct_the_first(self):
+        """Jasper prints it again as if the preferred had been converted. Our own reader keeps the first row of a name, too."""
+        for same in ("Common Stock", None):
+            rows, refused = sr.rows_of(*self._jasper(same, same))
+            assert _said(rows) == {("MCN HOLDCO LLC",): (8.1, None, None, None)}
+            assert [r["rejected"] for r in refused] == ["under 5 % in the table before, of the same shares"]
+
+    @pytest.mark.parametrize("how", [{"first": A, "second": B},      # a table for each class
+                                     {"swapped": True}])             # the first table is the one that has the 8 %
+    def test_a_holder_who_is_small_in_another_table_stays(self, how):
+        rows, refused = sr.rows_of(*self._jasper(**how))
+        assert (("Patrick Crutcher",) in _said(rows), refused) == (True, [])
+
+    #: Constellation Brands 2026: nobody has a share of the Class 1, all have options on it, and a holder's options count in the percentage
+    OPTIONS = [("287,428", "91.7%"), ("47,468", "64.7%"), ("5,613", "17.8%"), ("1,392", "5.1%"), ("3,725", "12.6%")]
+
+    @staticmethod
+    def _class_1(rows, of_class_a="21,250,000", apart=False):
+        lines = [["Name of Beneficial Owner", "Class A Stock Total Shares", "Percent of Class A Stock", "Class 1 Stock Total Shares", "Percent of Class 1 Stock"],
+                 ["A Family Example", of_class_a, "12.5%", "", ""]]
+        lines += [[f"Officer {name} Example", "4,506", "*", *row] for name, row in zip("ABCDE", rows)]
+        tables = sr.case_of(page(*((lines[:2], [lines[0], *lines[2:]]) if apart else (lines,))))
+        family = holder(tables, "A Family Example", ("12.5%", of_class_a, "class", "Class A Stock"))
+        return tables, {"holders": [family] + [holder(tables, r[0], (r[4], r[3], "class", "Class 1 Stock")) for r in lines[2:]], "others": []}
+
+    def test_options_on_a_class_of_few_shares_are_no_stake(self):
+        """The officers would have stood with 5 to 48 % of a class of 26,000 shares, beside 170 million of the other."""
+        tables, answer = self._class_1(self.OPTIONS)
+        assert not sr.rows_of(tables, answer)[1]
+        assert _said(sr.second_reading({"rows": []}, tables, answer, MODEL)["rows"]) == {("A Family Example",): (12.5, "Class A", None, MODEL)}
+
+    @pytest.mark.parametrize("how, stay", [
+        # shares they have come to one total on every row: a few thousand can hold all votes
+        ({"rows": [("13,000", "52.0%"), ("7,000", "28.0%"), ("3,000", "12.0%"), ("2,000", "8.0%")]}, "ABCD"),
+        # beside a class of 20 million it is not that small, and only what does not fit is left out
+        ({"rows": OPTIONS, "of_class_a": "2,500,000"}, "CDE"),
+        # nor beside another table, which may count in thousands or be about another company
+        ({"rows": OPTIONS, "apart": True}, "CDE")])
+    def test_a_small_class_that_is_a_stake(self, how, stay):
+        tables, answer = self._class_1(**how)
+        rows = _said(sr.second_reading({"rows": []}, tables, answer, MODEL)["rows"])
+        assert [names[0].split()[1] for names in rows] == ["Family", *stay]
+
+    #: Lamar 2026: a line for each class in one cell
+    LAMAR = [["Beneficial Owner", "Title of Class", "No. of Shares Owned", "Percent of Class"],
+             ["A Founder Example", "Class A Class B (1)", "500,183 11,362,250", "* 78.79% (5)"],
+             ["A Sister Example", "Class A Class B (1)", "147,978 10,000,000", "* 69.35% (11)"],
+             ["A Brother Example", "Class A Class B (1)", "12,164 9,500,000", "* 65.88% (13)"],
+             ["A Family Example, LLC", "Class B", "9,000,000", "62.41%"]]
+
+    def test_the_count_of_the_percentages_line(self):
+        tables = sr.case_of(page(self.LAMAR))
+        holders = [holder(tables, r[0], (r[3], r[2], "class", "Class B")) for r in self.LAMAR[1:]]
+        rows, refused = sr.rows_of(tables, {"holders": holders, "others": []})
+        assert [(r["stake_pct"], r["unfit"]) for r in rows] == [(78.79, False), (69.35, False), (65.88, False), (62.41, False)] and not refused
+
+    @pytest.mark.parametrize("shares, percent, count", [
+        ("165,035 10,557,835", "* 73.22% (8)", 10557835), ("165,035 10,557,835", "5.10% 73.22%", 165035), ("6,085,591 (1)", "13.87%", 6085591),
+        ("26,117,725 shares 3", "12.00%*", 26117725), ("1,160 533", "8.0%", 1160), ("165,035", "* 5.2%", 165035), ("350", "* 5.2%", 350),
+        ("350 10,557,835", "* 73.22%", 10557835), ("350 10,557,835", "1.2% 73.22%", 350), ("165,035 (1) 10,557,835", "* 73.22%", 10557835)])
+    def test_the_count_beside_a_percentage(self, shares, percent, count):
+        tables = [{"t": 0, "before": "", "grid": [[(0, 1, "A Holder Example"), (1, 2, shares), (2, 3, percent)]]}]
+        assert sr._shares({"cell": "T0R0C2", "shares": "T0R0C1"}, sr._Case(tables)) == count
+
+
 class TestTwoReadings:
     def _read(self, html, answer, tables):
         return sr.second_reading(read_holder_table(html), tables, answer, MODEL)["rows"]

@@ -200,6 +200,9 @@ def as_text(company: str, tables: list[dict]) -> str:
 _REF = re.compile(r"^T(\d+)R(\d+)C(\d+)$")
 _COUNT = re.compile(r"\d{1,3}(?:,\d{3})+|\d+")
 _ONE_PERCENT = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*%")
+#: the percentages of a cell with a line for each class, "*" for one under 1 %; the counts of such a cell
+_LINES = re.compile(r"\*|\d{1,3}(?:\.\d+)?\s*%")
+_COUNTS = re.compile(r"\d{1,3}(?:,\d{3})+")
 #: a heading a share of the votes may stand under, "Percent of Voting Stock" too
 _VOTES = re.compile(r"\bvot(?:es?|ing)\b", re.I)
 
@@ -250,6 +253,10 @@ class _Case:
         return [s for line in self.grids[table][:row] for a, b, s in line
                 if 0 < a < end and b > column and _LETTERS.search(s) and _percent_in(s) is None]
 
+    def begins(self, table: int, row: int, column: int) -> str:
+        """The words a row has in the column of the names, or left of it."""
+        return " ".join(s for a, _, s in self.grids[table][row] if a <= column)
+
 
 def _refused(holder: dict, case: _Case, next_name: int | None) -> str | None:
     """Why a holder of the answer does not count, or None. Measured on the
@@ -290,25 +297,90 @@ def _refused(holder: dict, case: _Case, next_name: int | None) -> str | None:
     return None
 
 
+def _shares(percent: dict, case: _Case) -> int:
+    """The number of shares beside a percentage, from the same line of its cell:
+    Lamar has two in one, "165,035 10,557,835" beside "* 73.22% (8)"."""
+    text, lines = case.at(percent["shares"]), _LINES.findall(case.at(percent["cell"]))
+    line = next((i for i, figure in enumerate(lines) if figure != "*"), 0)
+    counts = _COUNTS.findall(text)
+    return int((counts[min(line, len(counts) - 1)] if line and counts else _COUNT.search(text).group()).replace(",", ""))
+
+
+#: a holder has this many times more of one class than of another that is there for its votes
+_FOR_ITS_VOTES = 1000
+
+
+def _stakes(holder: dict, case: _Case) -> dict:
+    """The holder without the percentages that are no stake of theirs (findings item 487):
+
+    * those of a line below their own that has words in the names' column. Reddit's table splits Steven
+      Huffman's 97.1 % of the Class B into 7.4 on the line of the name and 89.7 "subject to voting proxy",
+      and these belong to two holders with rows of their own: all votes together came to 141 %. A line
+      that names a class goes on with the holder. Where the line of the name has no percentage, the lines
+      below it are an address, and the figure beside it is the holder's;
+    * that of a class they have next to nothing of, where the table states their votes. One share is 50 % of
+      IREN's "B Class" and is there for its votes, 19.76 % in the next column: each of the two founders
+      owns 3.22 % of the company."""
+    table, row, column = _ref(holder["cell"])
+    percents = holder["percents"]
+    if any(_ref(p["cell"])[1] == row for p in percents):
+        percents = [p for p in percents for words in [case.begins(table, _ref(p["cell"])[1], column)]
+                    if _ref(p["cell"])[1] == row or not _LETTERS.search(words) or _which(words)]
+    if any(p["of"] == "votes" for p in percents):
+        held = {p["cell"]: _shares(p, case) for p in percents
+                if p["of"] == "class" and p["shares"] and not ps._is_preferred(p["security"] or "")}
+        most = max(held.values(), default=0)
+        percents = [p for p in percents if held.get(p["cell"], most) * _FOR_ITS_VOTES > most or not most]
+    return {**holder, "percents": percents}
+
+
+def _in_another_row(holder: dict, case: _Case, own: set[str], small: dict[str, set[int]],
+                    securities: dict[int, set[str]]) -> str | None:
+    """Why the table's word on a holder stands in another row than the entry's, or None (findings item 487).
+
+    ``own``: the holders with a row to themselves. ``small``: the tables that have a name among the
+    holders under 5 %. ``securities``: what a table's percentages are of."""
+    table = _ref(holder["cell"])[0]
+    if holder["group"] and all(_plain(n) in own for n in holder["names"]):
+        # "trusts established by Brian Armstrong with Independent Trustee" have 24.0 % of
+        # Coinbase's Class B, and the row of Brian Armstrong says 62.5
+        return "a group's row beside the holder's own"
+    if any(before < table and securities.get(before, set()) & securities.get(table, set())
+           for before in small.get(ps.holder_name(case.at(holder["cell"])), ())):
+        # Jasper prints the table twice, the second time as if its preferred had been
+        # converted already: 1.6 %, then 8.0
+        return "under 5 % in the table before, of the same shares"
+    return None
+
+
+#: a class of few shares: the table's largest has this many times as many, or more
+_FEW_SHARES = 1000
+
+
 def _unfit(holders: list[dict], case: _Case) -> set[str]:
     """The cells of percentages that do not fit the shares beside them: of one
     security in one table, shares / percentage is the same total on every row.
     A holder whose shares count convertible ones is off by them (EchoStar's
     Ergens, LENSAR's North Run), so this alone refuses nothing: such a
-    percentage counts where our own reader has it too (`second_reading`)."""
+    percentage counts where our own reader has it too (`second_reading`).
+
+    In a class of few shares one such row speaks against all of them. A holder's options count in their
+    percentage, and Constellation's officers have many more of them than the 26,000 shares of its Class 1:
+    48.4 % for somebody who owns none (findings item 487)."""
     totals: dict[tuple, list[tuple[float, str]]] = {}
     for h in holders:
         for p in h["percents"]:
             pct = _percent_in(case.at(p["cell"]))
             if p["shares"] and pct and p["of"] != "votes":
-                shares = int(_COUNT.search(case.at(p["shares"])).group().replace(",", ""))
                 key = (_ref(p["cell"])[0], p["of"], _plain(p["security"]))
-                totals.setdefault(key, []).append((shares / pct, p["cell"]))
+                totals.setdefault(key, []).append((_shares(p, case) / pct, p["cell"]))
     out: set[str] = set()
-    for group in totals.values():
+    middles = {key: statistics.median(total for total, _ in group) for key, group in totals.items()}
+    for key, group in totals.items():
         if len(group) > 2:
-            middle = statistics.median(total for total, _ in group)
-            out |= {cell for total, cell in group if not 0.7 < total / middle < 1.6}
+            off = {cell for total, cell in group if not 0.7 < total / middles[key] < 1.6}
+            few = middles[key] * _FEW_SHARES <= max(middle for other, middle in middles.items() if other[0] == key[0])
+            out |= {cell for _, cell in group} if off and few else off
     return out
 
 
@@ -325,16 +397,34 @@ def rows_of(tables: list[dict], answer: dict) -> tuple[list[dict], list[dict]]:
     row, as there. Beside a row, for `second_reading`: "unfit" (`_unfit`)."""
     case = _Case(tables)
     named: dict[int, list[int]] = {}
+    small: dict[str, set[int]] = {}
     for ref in [h["cell"] for h in answer["holders"]] + answer["others"]:
         if place := _ref(ref):
             named.setdefault(place[0], []).append(place[1])
-    good, bad = [], []
+    for ref in answer["others"]:
+        if case.at(ref):
+            small.setdefault(ps.holder_name(case.at(ref)), set()).add(_ref(ref)[0])
+    sound, good, bad = [], [], []
+
+    def refuse(h: dict, why: str) -> None:
+        bad.append({"cell": h["cell"], "text": case.at(h["cell"]), "names": h["names"], "rejected": why})
+
     for h in answer["holders"]:
         place = _ref(h["cell"])
         below = [r for r in named.get(place[0], []) if r > place[1]] if place else []
         why = _refused(h, case, min(below, default=None))
         if why:
-            bad.append({"cell": h["cell"], "text": case.at(h["cell"]), "names": h["names"], "rejected": why})
+            refuse(h, why)
+        else:
+            sound.append(_stakes(h, case))
+    own = {_plain(n) for h in sound if not h["group"] for n in h["names"]}
+    securities: dict[int, set[str]] = {}
+    for h in sound:
+        securities.setdefault(_ref(h["cell"])[0], set()).update(_plain(p["security"]) for p in h["percents"] if p["of"] == "class")
+    for h in sound:
+        why = _in_another_row(h, case, own, small, securities)
+        if why:
+            refuse(h, why)
         else:
             good.append(h)
     unfit = _unfit(good, case)
