@@ -292,7 +292,8 @@ still to set up on the production box):
      (`app/source_contracts.py`, about twenty requests): EDGAR's ticker
      list, company-name and person-name search (the live one, whatever list is
      kept), the bulk name list where one is kept (`SEC_NAME_LIST_DIR`), a
-     filer's submissions, the 13D/G feed, a company's reporting owners (the insider page, asked
+     filer's submissions (with the file numbers of the statements about it), the 13D/G feed by
+     company and by file number, a company's reporting owners (the insider page, asked
      five times two seconds apart, each of which must answer: on 2026-11-24 it served SEC.gov's
      maintenance page to three requests of four while everything else answered, findings item
      153), the full-text search and its list of the 13D/G statements about a company (which must

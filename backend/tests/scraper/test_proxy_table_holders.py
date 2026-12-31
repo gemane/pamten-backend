@@ -390,17 +390,18 @@ MINIMED = "0002062583"
 
 
 def _submissions(*filings):
-    return {"filings": {"recent": {"form": [f for f, _, _ in filings], "filingDate": [d for _, d, _ in filings],
-                                   "accessionNumber": [a for _, _, a in filings]}}}
+    """The record from (form, day, accession number) rows, each about the issuer: it bears its file
+    number — or from (…, ""), one of the issuer's own about another company, which bears none."""
+    return {"filings": {"recent": {"form": [f[0] for f in filings], "filingDate": [f[1] for f in filings],
+                                   "accessionNumber": [f[2] for f in filings],
+                                   "fileNumber": [f[3] if len(f) > 3 else "005-95001" for f in filings]}}}
 
 
-def _since(submissions, feed=(), day="2026-08-21", own_account=()):
+def _since(submissions, feed=(), day="2026-08-21"):
     from app.scraper import sec_13dg
     from app.scraper.table_pass import _statements_since
-    with patch.object(sec_13dg, "_ownership_feed_entries", return_value=iter(feed)) as asked, \
-         patch.object(sec_13dg, "_own_account_statements", return_value=set(own_account)) as index:
+    with patch.object(sec_13dg, "_ownership_feed_entries", return_value=iter(feed)) as asked:
         out = _statements_since(MINIMED, day, submissions)
-    _since.index_asked = index.call_count
     return out, asked.called
 
 
@@ -409,7 +410,7 @@ def test_the_statements_since_the_table_come_from_the_submissions_already_read()
     own: no feed request, and nothing filed on or before the proxy's day."""
     subs = _submissions(("SCHEDULE 13G", "2026-11-06", "0000315066-26-002944"), ("4", "2026-10-30", "0002111492-26-000008"),
                         ("SCHEDULE 13G/A", "2026-10-16", "0001999371-26-022971"),
-                        ("SCHEDULE 13G", "2026-09-30", "0002062583-26-000001"),      # its own, about another company
+                        ("SCHEDULE 13G", "2026-09-30", "0002062583-26-000001", ""),      # its own, about another company
                         ("DEF 14A", "2026-08-21", "0001140361-26-034021"), ("SCHEDULE 13G", "2026-08-21", "0000000001-26-000001"),
                         ("SCHEDULE 13G", "2026-02-10", "0001613103-26-000001"))
     out, asked = _since(subs)
@@ -422,16 +423,13 @@ def test_the_statements_since_the_table_come_from_the_submissions_already_read()
 def test_a_statement_about_the_issuer_filed_through_its_own_account_is_one_of_them():
     """Findings item 327: a founder's 13D/A often goes in through the company's
     filer account, so the company's CIK opens its accession number — as it
-    opens the company's own statements about others. The index tells them
-    apart, and is asked once, only when the list has such a filing."""
-    founder, outbound = "0002062583-26-000009", "0002062583-26-000001"
-    subs = _submissions(("SCHEDULE 13D/A", "2026-11-20", founder), ("SCHEDULE 13G", "2026-09-30", outbound),
-                        ("SCHEDULE 13G/A", "2026-10-16", "0001999371-26-022971"), ("DEF 14A", "2026-08-21", "x"))
-    out, _ = _since(subs, own_account={founder})
+    opens the company's own statements about others, unless an agent sent
+    them in. The file number tells them apart."""
+    founder, outbound, by_agent = "0002062583-26-000009", "0002062583-26-000001", "0001193125-26-000001"
+    out, _ = _since(_submissions(("SCHEDULE 13D/A", "2026-11-20", founder), ("SCHEDULE 13G", "2026-09-30", outbound, ""),
+                                 ("SCHEDULE 13G", "2026-09-29", by_agent, ""), ("SCHEDULE 13G/A", "2026-10-16", "0001999371-26-022971"),
+                                 ("DEF 14A", "2026-08-21", "x")))
     assert [e["accession"] for e in out] == [founder, "0001999371-26-022971"]
-    assert _since.index_asked == 1
-    out, _ = _since(_submissions(("SCHEDULE 13G/A", "2026-10-16", "0001999371-26-022971"), ("DEF 14A", "2026-08-21", "x")))
-    assert len(out) == 1 and _since.index_asked == 0, "no own-account filing, no request"
 
 
 def test_a_recent_list_that_does_not_reach_the_table_falls_back_to_the_feed():

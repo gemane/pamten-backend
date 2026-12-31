@@ -250,7 +250,12 @@ a file to point at.
       SUBMITTED a filing, not who it is from or about. Found only because a second source
       (EDGAR's full-text index) listed a statement the feed's reader never showed —
       compare a filtered list with an independent listing of the same thing, and count
-      what the filter drops by kind before trusting it.
+      what the filter drops by kind before trusting it. And look at every field of the
+      entry before building a stand-in: each entry of the feed had carried the answer all
+      the time, the SEC file number of the company it is about, and none where the company
+      reports on somebody else. It also gives a list of its own (`filenum=`), without which
+      BlackRock's holders were out of reach behind a thousand of its own reports (findings
+      item 485).
 
 ## A failure is not an empty answer
 

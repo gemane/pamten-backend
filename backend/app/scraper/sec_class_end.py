@@ -138,7 +138,6 @@ _FORM15 = ("15-12B", "15-12G", "15-15D")
 #: the exchange's notice only: a Form 25 the issuer files itself is a voluntary
 #: withdrawal (Rule 12d2-2(c) — an exchange switch), never an end
 _FORM25 = ("25-NSE",)
-_SUBJECT = re.compile(r"^(SC |SCHEDULE )?13[DG](/A)?$")
 #: forms only an investment company files: a fund trust lists hundreds of series,
 #: and a 25-NSE retires one fund (iShares Trust, 2026: ten ETFs) — no end of the
 #: trust's other series, and a statement does not say which series it is about
@@ -298,11 +297,9 @@ def statement_after(cik: str, name: str, form: str, filed: str,
     percentage, or one naming an issuer this company is not known as; then
     the day alone can say that it speaks of a time before the end. A
     statement the company filed itself, or whose fields name another issuer's
-    CIK, is about another company and reports no position here: SINA's 13G/A
-    of 2024-02-07 is SINA's own on Weibo, Activision Blizzard's of 2024-06-11
-    its own on Playstudios — filed through an agent, so the accession does not
-    open with the company's CIK, and both kept the company "still held" years
-    after its shares had ceased."""
+    CIK, reports no holder's position here. (The company's statements about
+    others, SINA's on Weibo three years after SINA's own shares had ceased, do
+    not come this far: `sec_client.statements_about`, findings item 485.)"""
     from app.scraper import sec_13dg
     entry = {"index_url": sec_client._filing_index_url(cik, accession), "form_type": form,
              "file_date": filed, "accession": accession}
@@ -417,12 +414,9 @@ def class_ends(cik: str, submissions: dict | None = None, refused: list[dict] | 
     deregistered = sorted(d for f, d, _, _ in rows if f.startswith("15"))
     # an amendment is how a holder files its exit after a merger, so it is
     # judged after the grace; a NEW statement means a new holder of the issuer
-    # the 13D/G filed ON the issuer; its own about other companies (its CIK
-    # opens the accession) say nothing about who holds it — Arch Capital's
-    # newest "13G on it" was Arch's own
-    own = sec_client._cik10(cik)
-    statements = [(f, d, a) for f, d, a, _ in rows
-                  if _SUBJECT.match(f) and a.replace("-", "")[:10] != own]
+    # the 13D/G filed ON the issuer; its own about other companies say nothing
+    # about who holds it — Arch Capital's newest "13G on it" was Arch's own
+    statements = [(s["form"], s["date"], s["accession"]) for s in sec_client.statements_about(subs)]
     read: dict = {}
     struck: list[tuple[str, str]] = []      # every class end EDGAR lists, whatever the guards make of it
     base = f"{sec_client.ARCHIVES_URL}/{sec_client._cik_int(cik)}"

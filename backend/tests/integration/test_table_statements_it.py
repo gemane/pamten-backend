@@ -26,6 +26,7 @@ SUBS = {"cik": GCI, "filings": {"recent": {
     "form": ["SCHEDULE 13D", "SCHEDULE 13G/A", "DEF 14A", "10-K"],
     "filingDate": ["2026-08-25", "2026-03-26", "2026-03-12", "2026-02-01"],
     "accessionNumber": ["0000000042-26-000001", VANGUARD_EXIT, "0001140361-26-000001", "0002057463-26-000001"],
+    "fileNumber": ["005-94001", "005-94001", "001-41999", "001-41999"],
     "primaryDocument": ["primary_doc.xml", "primary_doc.xml", "def14a.htm", "10k.htm"]}}}
 COX = {"schedule": "13D", "issuer_cik": GCI, "issuer_name": "GCI Liberty Inc", "issuer_cusip": None,
        "class_title": "Common Stock", "event_date": "2026-08-20", "final_report": None, "filer_cik": "0000000042",
@@ -130,7 +131,7 @@ def test_a_registered_funds_table_is_not_read(it_db):
     recent = SUBS["filings"]["recent"]
     subs = {"cik": GCI, "filings": {"recent": {
         "form": ["N-CSR", *recent["form"]], "filingDate": ["2026-12-04", *recent["filingDate"]],
-        "accessionNumber": ["0002057463-26-000011", *recent["accessionNumber"]],
+        "accessionNumber": ["0002057463-26-000011", *recent["accessionNumber"]], "fileNumber": ["811-00001", *recent["fileNumber"]],
         "primaryDocument": ["ncsr.htm", *recent["primaryDocument"]]}}}
     with _edgar() as opened, patch.object(sec_client, "_submissions", return_value=subs):
         res = write_table_statements()
@@ -149,7 +150,7 @@ def test_an_amended_annual_report_without_a_table_is_not_the_table(it_db):
     recent = SUBS["filings"]["recent"]
     subs = {"cik": GCI, "filings": {"recent": {
         "form": ["10-K/A", *recent["form"]], "filingDate": ["2026-12-18", *recent["filingDate"]],
-        "accessionNumber": ["0002057463-26-000009", *recent["accessionNumber"]],
+        "accessionNumber": ["0002057463-26-000009", *recent["accessionNumber"]], "fileNumber": ["001-41999", *recent["fileNumber"]],
         "primaryDocument": ["amendment2.htm", *recent["primaryDocument"]]}}}
     rows = [{"name": r["name"], "percents": [r["stake_pct"]]} for r in TABLE["rows"]]
     with _edgar(), \

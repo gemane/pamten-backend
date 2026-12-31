@@ -29,6 +29,7 @@ from typing import Callable
 log = logging.getLogger(__name__)
 
 APPLE_CIK = "0000320193"
+APPLE_FILE_NUMBER = "005-33632"    # the SEC's file number of the 13D/G statements about Apple
 APPLE_LEI = "HWUPKR0MPOU8FGXBT394"
 APPLE_ISIN = "US0378331005"
 APPLE_QID = "Q312"
@@ -105,9 +106,14 @@ def _sec_name_list() -> None:
 
 def _sec_submissions() -> None:
     from app.scraper import sec_client
-    recent = (sec_client._submissions(APPLE_CIK).get("filings") or {}).get("recent") or {}
+    record = sec_client._submissions(APPLE_CIK)
+    recent = (record.get("filings") or {}).get("recent") or {}
     _expect(recent.get("form") and recent.get("accessionNumber") and recent.get("primaryDocument"),
             f"Apple's submissions document has no recent filings (keys {sorted(recent)[:6]})")
+    # what a company is asked about in the table pass, and never misses out loud: without
+    # the numbers every statement would read as one of the company's own about others
+    _expect(any(s["number"] == APPLE_FILE_NUMBER for s in sec_client.statements_about(record)),
+            f"Apple's submissions document lists no 13D/G about it by its file number (keys {sorted(recent)[:6]})")
 
 
 def _sec_holder_feed() -> None:
@@ -115,6 +121,16 @@ def _sec_holder_feed() -> None:
     first = next(iter(sec_13dg._ownership_feed_entries(APPLE_CIK)), None)
     _expect(first and first.get("accession") and first.get("index_url"),
             f"the 13D/G feed about Apple gave {first!r}")
+
+
+def _sec_holder_list_by_number() -> None:
+    """The feed asked by a file number: where a bank's or a fund house's own
+    statements fill the pages of the list by CIK, its holders stand here alone
+    (BlackRock, findings item 485), and a list that stays empty says nothing."""
+    from app.scraper import sec_13dg
+    first = next(iter(sec_13dg._entries_by_number(APPLE_FILE_NUMBER)), None)
+    _expect(first and first.get("accession") and first.get("number") == APPLE_FILE_NUMBER,
+            f"the 13D/G list of Apple's file number gave {first!r}")
 
 
 def _sec_insider_page() -> None:
@@ -258,6 +274,7 @@ def probes() -> list[Probe]:
         Probe("sec-edgar", "person-name search", _sec(_sec_person_search), "person-search"),
         Probe("sec-edgar", "a filer's submissions", _sec(_sec_submissions), "filer-record"),
         Probe("sec-edgar", "13D/G feed about a company", _sec(_sec_holder_feed), "filing-feed"),
+        Probe("sec-edgar", "13D/G feed of a file number", _sec(_sec_holder_list_by_number), "filing-feed"),
         Probe("sec-edgar", "a company's reporting owners", _sec(_sec_insider_page), "insider-page"),
         Probe("sec-edgar", "full-text search", _sec(_sec_full_text), "full-text"),
         Probe("sec-edgar", "13D/G statements about a company", _sec(_sec_statement_index), "full-text"),

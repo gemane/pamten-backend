@@ -96,6 +96,7 @@ class TestIssuerVerification:
             <filing-href>https://x.test/old-index.htm</filing-href>
             <filing-date>2021-02-01</filing-date>
             <accession-number>0001104659-21-000001</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         old_index = ('<span class="companyName">Vanguard Group Inc (Filed by)'
@@ -252,16 +253,19 @@ class TestIssuerVerification:
             <filing-href>https://x.test/eve-index.htm</filing-href>
             <filing-date>2024-09-05</filing-date>
             <accession-number>0001292814-24-003347</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
           <entry><category term="SC 13G"/><content type="text/xml">
             <filing-href>https://x.test/blk-index.htm</filing-href>
             <filing-date>2023-02-01</filing-date>
             <accession-number>0001306550-23-008505</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
           <entry><category term="SC 13D"/><content type="text/xml">
             <filing-href>https://x.test/self-index.htm</filing-href>
             <filing-date>2025-01-01</filing-date>
             <accession-number>0001292814-25-000001</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         eve_index = ('<span class="companyName">Embraer Aircraft Holding, Inc. (Filed by)'
@@ -429,6 +433,7 @@ class TestBeneficialOwnershipVsRealStake:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2024-09-27</filing-date>
             <accession-number>0001193125-24-230346</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         index = ('<span class="companyName">Altria Group, Inc. (Filed by)'
@@ -456,6 +461,7 @@ class TestBeneficialOwnershipVsRealStake:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2024-09-27</filing-date>
             <accession-number>0001193125-24-230346</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         index = ('<span class="companyName">Altria Group, Inc. (Filed by)'
@@ -952,6 +958,7 @@ class TestJointFilingCoverPages:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2009-04-07</filing-date>
             <accession-number>0000950123-09-006192</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         index = ('<span class="companyName">Cia. Bozano (Filed by)</span>'
@@ -1385,6 +1392,7 @@ class TestThirteenGCoFilersAreAFamilyNotABloc:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2023-02-14</filing-date>
             <accession-number>0001193125-23-038333</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         index = ('<span class="companyName">BERKSHIRE HATHAWAY INC (Filed by)</span>'
@@ -1563,6 +1571,7 @@ class TestWhenAHoldingBegan:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2026-04-29</filing-date>
             <accession-number>0002100119-26-000139</accession-number>
+            <file-number>005-33632</file-number>
           </content></entry>
         </feed>"""
         url = ("https://www.sec.gov/Archives/edgar/data/320193/"

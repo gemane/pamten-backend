@@ -28,8 +28,9 @@ def schedule(filer, *parties, issuer=ISSUER, issuer_name=ISSUER_NAME, note="", t
 
 
 def submissions(*rows, name=ISSUER_NAME):
-    """The issuer's record at EDGAR: rows of (form, filing day, accession)."""
+    """The issuer's record at EDGAR: rows of (form, filing day, accession). The 13Ds are about the
+    issuer, so they bear its file number."""
     rows = [*rows, ("10-K", "2001-01-01", "old")]             # reaches back past every day asked for
     return {"name": name, "formerNames": [], "filings": {"files": [], "recent": {
         "form": [r[0] for r in rows], "filingDate": [r[1] for r in rows], "accessionNumber": [r[2] for r in rows],
-        "primaryDocument": ["xsl/primary_doc.xml" for _ in rows]}}}
+        "primaryDocument": ["xsl/primary_doc.xml" for _ in rows], "fileNumber": ["005-49757" for _ in rows]}}}

@@ -144,6 +144,7 @@ class TestTheIssuerSide:
             <filing-href>https://x.test/old-index.htm</filing-href>
             <filing-date>2021-02-01</filing-date>
             <accession-number>0001104659-21-000001</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         old_index = ('<span class="companyName">Vanguard Group Inc (Filed by)'

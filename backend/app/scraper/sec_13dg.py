@@ -9,6 +9,7 @@ Source, rate limits and licence: see `sec_edgar`.
 """
 
 import copy
+import heapq
 import logging
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -28,156 +29,145 @@ log = logging.getLogger(__name__)
 
 # ── Ownership filings (SC 13D / SC 13G) ──────────────────────────────────────
 
-OWNERSHIP_FEED_PAGE      = 100   # entries per browse-edgar page (EDGAR's maximum)
-OWNERSHIP_FEED_MAX_PAGES = 10    # pages read for one issuer's 13D/G list, at most
+OWNERSHIP_FEED_PAGE      = 100   # entries per browse-edgar page
+OWNERSHIP_FEED_MAX_PAGES = 10    # pages read of one 13D/G list, at most
 # Filings opened for one issuer's 13D/G list, at most — the most one page could
-# ever cost before paging. A filer whose own SC 13s go in under a filing
-# agent's accession prefix (Berkshire: 100 of 100) looks inbound to the feed
-# filter and is only dropped once opened, so paging alone would have opened
-# up to a thousand. Paging widens the window; this keeps the bill (item 49).
+# ever cost before paging. Paging widens the window; this keeps the bill (item 49).
 OWNERSHIP_MAX_OPENED     = 100
+_ATOM = {"a": "http://www.w3.org/2005/Atom"}
+
+
+def _feed_page(page: int, **whom: str) -> list[dict]:
+    """One page of EDGAR's browse feed, newest first: the SC filings a company is
+    the subject OR the filer of (``CIK``), or those about the subject that bears
+    one SEC file number (``filenum``) — [{index_url, form_type, file_date,
+    accession, number}], one row per entry, so that a full page counts as one.
+    A page that could not be read is empty, which ends the list; a request that
+    failed loses the section."""
+    asked = ", ".join(f"{k}={v}" for k, v in whom.items())
+    try:
+        atom_text = sec_client._get_text(sec_client.BROWSE_URL, {
+            "action": "getcompany",
+            **whom,
+            # "SC", not "SC 13": EDGAR matches this as a PREFIX, and the
+            # December-2024 modernization renamed the forms from "SC 13G" to
+            # "SCHEDULE 13G". The two sets are disjoint, so "SC 13" quietly
+            # stopped returning anything filed after early 2024 — on Apple, the
+            # newest hit was 2024-02-14 while the company had filings from 2026.
+            # "SC" spans both; the SC TO-*/SC 14* noise it also matches is
+            # dropped by `_of_13dg`, before any request is spent on it.
+            "type":   "SC",
+            "dateb":  "",
+            "owner":  "include",
+            "start":  str(page * OWNERSHIP_FEED_PAGE),
+            "count":  sec_client.browse_count(OWNERSHIP_FEED_PAGE),
+            "output": "atom",
+        })
+    except httpx.HTTPError as exc:
+        log.error("SEC EDGAR: browse request failed for %s (page %d): %s", asked, page + 1, exc)
+        sec_client._section_failed(sec_client.SECTION_OWNERS, exc)
+        return []
+
+    try:
+        entries = ET.fromstring(atom_text).findall("a:entry", _ATOM)
+    except ET.ParseError as exc:
+        log.error("SEC EDGAR: Atom feed parse error: %s", exc)
+        return []
+
+    def said(entry, tag: str) -> str:
+        return (entry.findtext(f"a:content/a:{tag}", default="", namespaces=_ATOM) or "").strip()
+
+    def form_of(entry) -> str:
+        category = entry.find("a:category", _ATOM)
+        return (category.get("term") or "").strip() if category is not None else ""
+
+    return [{"index_url": said(e, "filing-href"), "form_type": form_of(e), "file_date": said(e, "filing-date"),
+             "accession": said(e, "accession-number"),      # builds the structured-XML URL
+             "number": said(e, "file-number")} for e in entries]
+
+
+def _of_13dg(rows: list[dict]) -> list[dict]:
+    """The entries of a feed page that are SC 13s with a filing to open."""
+    return [r for r in rows if "13" in r["form_type"] and r["index_url"]]
+
+
+def _entries_by_number(number: str):
+    """The SC 13D/G filings about the company that bears an SEC file number, newest
+    first: EDGAR lists them apart from what the company files about others. A
+    generator, page by page like `_ownership_feed_entries`."""
+    for page in range(OWNERSHIP_FEED_MAX_PAGES):
+        rows = _feed_page(page, filenum=number)
+        yield from _of_13dg(rows)
+        if len(rows) < OWNERSHIP_FEED_PAGE:
+            return
+
+
+def _numbers_on_record(cik: str) -> tuple[set[str], bool]:
+    """The SEC file numbers under which a company's own record lists statements
+    about it, and whether the record is all there is: a filer of more than a
+    thousand filings has older pages beside it."""
+    try:
+        record = sec_client._submissions(cik)
+    except httpx.HTTPError as exc:
+        log.warning("SEC EDGAR: the record of CIK=%s did not answer (%s) — its file number is not known from it", cik, exc)
+        return set(), False
+    return {s["number"] for s in sec_client.statements_about(record)}, not (record.get("filings") or {}).get("files")
 
 
 def _ownership_feed_entries(company_cik: str):
-    """The SC 13D/G filings ABOUT a company, newest first, from EDGAR's browse feed.
+    """The SC 13D/G filings ABOUT a company, newest first, from EDGAR's browse feed:
+    {index_url, form_type, file_date, accession, number}.
 
     The feed lists the filings where the company is the subject OR the filer, and
-    a page holds at most 100. Until 2026-11-04 one page was read and the
-    company's own (outbound) filings were dropped after the cut — so a bank or
-    asset manager that files SC 13s itself saw its holders crowded out: Bank of
-    America's page was 98 outbound to 2 inbound and reached back only nine
-    months, JPMorgan 98/2, Goldman and BlackRock 100/0. Worse, the window moved
-    with every filing the company made: three outbound filings on 2026-11-03
-    pushed Vanguard Group's 13G/A of 2026-01-30 to position 101, and its closed
-    holding of Bank of America vanished between two rebuilds (findings item 49).
+    a page holds 100. A bank or an asset manager files SC 13s itself, and they
+    crowd its holders out. Bank of America's first page was 98 of its own to 2
+    about it and reached back nine months: three more of its own on 2026-11-03
+    pushed Vanguard Group's 13G/A of 2026-01-30 to position 101, and the closed
+    holding vanished between two rebuilds (findings item 49). Of BlackRock's
+    newest thousand none is about BlackRock, so ten pages named nobody who holds
+    it (findings item 485).
 
-    A generator, so a page is fetched only when the caller still needs more:
-    the next page is asked for while the last one was full, up to
-    OWNERSHIP_FEED_MAX_PAGES. A failed first page loses the section, as before;
-    a failed later page loses it too (the list is incomplete) but keeps what
-    was read.
+    Which entry is about the company the SEC's file number says
+    (`sec_client.statements_about`); one without a number is passed over
+    unopened. And EDGAR lists what was filed under a number too: a full page
+    with more of the company's own than about it ends the reading by CIK, and
+    the rest comes by its number (`_entries_by_number`), which the page shows or
+    its record; a complete record without one says that nobody ever reported on
+    it. The other companies' lists are read by CIK to the end: one in twelve has
+    borne two numbers, and the older one is mostly known from there alone.
+
+    A generator, so a page is fetched only when the caller still needs more, up
+    to OWNERSHIP_FEED_MAX_PAGES a list. A page that fails loses the section (the
+    list is incomplete) but keeps what was read.
     """
-    ns = {"a": "http://www.w3.org/2005/Atom"}
-    # Normalise company CIK to 10-digit zero-padded form for comparisons
-    norm_company_cik = company_cik.zfill(10)
-    own_account: set[str] | None = None     # asked once, on the first entry that needs it
+    numbers: set[str] = set()
+    given: set[str] = set()
+    record_asked = False
     for page in range(OWNERSHIP_FEED_MAX_PAGES):
-        try:
-            atom_text = sec_client._get_text(sec_client.BROWSE_URL, {
-                "action": "getcompany",
-                "CIK":    company_cik,
-                # "SC", not "SC 13": EDGAR matches this as a PREFIX, and the
-                # December-2024 modernization renamed the forms from "SC 13G" to
-                # "SCHEDULE 13G". The two sets are disjoint, so "SC 13" quietly
-                # stopped returning anything filed after early 2024 — on Apple, the
-                # newest hit was 2024-02-14 while the company had filings from 2026.
-                # "SC" spans both; the SC TO-*/SC 14* noise it also matches is
-                # dropped by the `"13" not in form_type` test below, before any
-                # request is spent on it.
-                "type":   "SC",
-                "dateb":  "",
-                "owner":  "include",
-                "start":  str(page * OWNERSHIP_FEED_PAGE),
-                "count":  sec_client.browse_count(OWNERSHIP_FEED_PAGE),
-                "output": "atom",
-            })
-        except httpx.HTTPError as exc:
-            log.error("SEC EDGAR: browse request failed for CIK=%s (page %d): %s",
-                      company_cik, page + 1, exc)
-            sec_client._section_failed(sec_client.SECTION_OWNERS, exc)
-            return
-
-        try:
-            root = ET.fromstring(atom_text)
-        except ET.ParseError as exc:
-            log.error("SEC EDGAR: Atom feed parse error: %s", exc)
-            return
-
-        entries = root.findall("a:entry", ns)
-        # Parse entries from Atom feed; grab filing-href for each.
-        # Pre-filter outbound filings (where this company is the FILER, not the
-        # subject) by reading the accession number's embedded filer-CIK directly
-        # from the feed — no HTTP request needed.
-        for entry in entries:
-            cat       = entry.find("a:category", ns)
-            form_type = (cat.get("term") or "").strip() if cat is not None else ""
-            if "13" not in form_type:
-                continue
-
-            content = entry.find("a:content", ns)
-            if content is None:
-                continue
-            href_elem = content.find("a:filing-href", ns)
-            date_elem = content.find("a:filing-date", ns)
-            acc_elem  = content.find("a:accession-number", ns)
-            index_url = (href_elem.text or "").strip() if href_elem is not None else ""
-            file_date = (date_elem.text or "").strip() if date_elem is not None else None
-            accession = (acc_elem.text  or "").strip() if acc_elem  is not None else ""
-
-            if not index_url:
-                continue
-
-            # Skip filings submitted BY this company (outbound) — filer CIK is the
-            # first 10 digits of the accession number (after stripping dashes).
-            # Except a statement ABOUT the company that went in through the
-            # company's own filer account, as a founder's or a family's often
-            # does (findings item 327): the full-text index says which those
-            # are, and it is asked only when the feed has such an entry.
-            if accession:
-                filer_cik = accession.replace("-", "")[:10].zfill(10)
-                if filer_cik == norm_company_cik:
-                    if own_account is None:
-                        own_account = _own_account_statements(norm_company_cik)
-                    if accession not in own_account:
-                        continue
-
-            yield {
-                "index_url": index_url,
-                "form_type": form_type,
-                "file_date": file_date,
-                "accession": accession,      # builds the structured-XML URL
-            }
-        if len(entries) < OWNERSHIP_FEED_PAGE:
+        rows = _feed_page(page, CIK=company_cik)
+        about = [r for r in rows if r["number"]]
+        numbers |= {r["number"] for r in about}
+        for row in _of_13dg(about):
+            given.add(row["accession"])
+            yield row
+        if len(rows) < OWNERSHIP_FEED_PAGE:
             return          # the last page: the feed has nothing older
-    log.info("SEC EDGAR: 13D/G feed for CIK=%s cut at %d pages", company_cik,
-             OWNERSHIP_FEED_MAX_PAGES)
-
-
-#: the forms of the full-text index that are Schedule 13D/G statements, in
-#: both eras' names (`sec_writer._STATEMENT_FORMS`)
-_INDEX_FORMS = "SC 13D,SC 13G,SCHEDULE 13D,SCHEDULE 13G"
-
-
-def _own_account_statements(company_cik: str) -> set[str]:
-    """The accession numbers of the 13D/G statements ABOUT a company that were
-    submitted through the company's own filer account — which the feed's
-    cheap test (the accession number starts with the company's CIK) takes for
-    the company's statements about others and drops.
-
-    Norman D. Schwartz's 13D/As on Bio-Rad go in through Bio-Rad's account:
-    0000012208-26-000073 of 2026-12-16 and five more since 2025, none read,
-    while the one his own account filed (0000940805-25-000007) was — the
-    family's group stood dated 2025-10-30 on dev. So do William P. Stiritz's on
-    Post Holdings, Wesley Edens's on New Fortress Energy, William P. Foley's
-    on Cannae, Ernest Garcia III's on Carvana: 111 statements at 39 of the 1,188 of dev's
-    issuers whose index answered, 15 of them with one since 2024 (findings item
-    327, 2026-12-21).
-
-    One request to EDGAR's full-text index, its 100 newest statements with
-    the company as a party; which are about it is `sec_client._hits_about`'s
-    to say (the subject's file number, item 166) — at the banks none of 750
-    own-account hits was. Older ones than the page are not reached: a bank's
-    page is its own statements about others. An index that does not answer
-    leaves the feed as it was (the request is logged and counted as lost)."""
-    try:
-        res = sec_client.search({"ciks": company_cik, "forms": _INDEX_FORMS, "from": 0})
-    except httpx.HTTPError as exc:
-        log.warning("SEC EDGAR: the index of 13D/G statements of CIK %s did not answer (%s) — the statements "
-                    "about it filed through its own account are not read", company_cik, exc)
-        return set()
-    hits = (res.get("hits") or {}).get("hits") or []
-    about = {(h.get("_source") or {}).get("adsh") for h in sec_client._hits_about(hits, company_cik)}
-    return {a for a in about if a and a.replace("-", "")[:10].zfill(10) == company_cik}
+        if 2 * len(about) >= len(rows):
+            continue
+        if not record_asked:
+            record_asked = True
+            on_record, complete = _numbers_on_record(company_cik)
+            numbers |= on_record
+            if complete and not numbers:
+                return
+        if numbers:
+            break
+    if not numbers:
+        log.info("SEC EDGAR: no statement about CIK=%s among the %d newest of its 13D/G list nor in its record — its "
+                 "file number is not known, the list is cut", company_cik, OWNERSHIP_FEED_MAX_PAGES * OWNERSHIP_FEED_PAGE)
+    for row in heapq.merge(*map(_entries_by_number, sorted(numbers)), key=lambda r: r["file_date"], reverse=True):
+        if row["accession"] not in given:
+            yield row
 
 
 @dataclass

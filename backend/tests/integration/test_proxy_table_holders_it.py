@@ -425,6 +425,7 @@ def test_the_pass_writes_who_reported_since_the_table_and_not_who_left(it_db):
         "form": ["SCHEDULE 13D", "SCHEDULE 13G/A", "DEF 14A", "10-K"],
         "filingDate": ["2026-08-25", "2026-03-26", "2026-03-12", "2026-02-01"],
         "accessionNumber": ["0000000042-26-000001", VANGUARD_EXIT, "0001140361-26-000001", "0002057463-26-000001"],
+        "fileNumber": ["005-94001", "005-94001", "001-41999", "001-41999"],
         "primaryDocument": ["primary_doc.xml", "primary_doc.xml", "def14a.htm", "10k.htm"]}}}
     cox = {"schedule": "13D", "issuer_cik": GCI, "issuer_name": "GCI Liberty Inc", "issuer_cusip": None,
            "class_title": "Common Stock", "event_date": "2026-08-20", "final_report": None, "filer_cik": "0000000042",
@@ -699,7 +700,7 @@ def _newmark(it_db):
                                              _row("BlackRock, Inc.", 6.6, "Class A")]}
     subs = {"cik": NEWMARK, "filings": {"recent": {
         "form": ["DEF 14A", "10-K"], "filingDate": ["2026-04-10", "2026-02-20"],
-        "accessionNumber": ["0001690680-26-000020", "0001690680-26-000005"],
+        "accessionNumber": ["0001690680-26-000020", "0001690680-26-000005"], "fileNumber": ["001-38329", "001-38329"],
         "primaryDocument": ["def14a.htm", "10k.htm"]}}}
     return table, subs
 
@@ -1330,7 +1331,7 @@ def _two_batches(it_db, filer_index):
     table["rows"] = [_row("Sculptor Capital LP", 6.2, "Class A")]
     recent = subs["filings"]["recent"]
     for field, value in (("form", "SCHEDULE 13G"), ("filingDate", "2026-06-01"),
-                         ("accessionNumber", CITADEL_13G), ("primaryDocument", "primary_doc.xml")):
+                         ("accessionNumber", CITADEL_13G), ("primaryDocument", "primary_doc.xml"), ("fileNumber", "005-90259")):
         recent[field].insert(0, value)
     filer_index.return_value = [_index_entry(day="2026-02-13", name="SCULPTOR CAPITAL LP", cik="0001054587",
                                              accession=SCULPTOR_13G)]

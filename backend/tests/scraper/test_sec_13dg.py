@@ -20,6 +20,7 @@ class TestStructuredScrapeEndToEnd:
         <filing-href>https://x.test/i.htm</filing-href>
         <filing-date>2026-04-29</filing-date>
         <accession-number>0002100119-26-000139</accession-number>
+        <file-number>005-33632</file-number>
       </content></entry>
     </feed>"""
     XML_URL = ("https://www.sec.gov/Archives/edgar/data/320193/"
@@ -126,11 +127,13 @@ class TestStructuredScrapeEndToEnd:
             <filing-href>https://x.test/bad.htm</filing-href>
             <filing-date>2024-06-01</filing-date>
             <accession-number>0000000999-24-000001</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
           <entry><category term="SC 13D"/><content type="text/xml">
             <filing-href>https://x.test/good.htm</filing-href>
             <filing-date>2024-01-01</filing-date>
             <accession-number>0000000999-24-000002</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         idx = ('<span class="companyName">Acme Capital (Filed by)</span>'
@@ -169,66 +172,52 @@ class TestStructuredScrapeEndToEnd:
         assert seen["type"] == "SC", f"feed asked for {seen['type']!r}"
 
 
-class TestAStatementFiledThroughTheCompanysOwnAccount:
-    """Findings item 327. The feed lists a company's statements about others
-    beside the statements about it, and the cheap test for the first — the
-    accession number starts with the company's CIK — also dropped the
-    statements about it that its own filer account submitted: Norman D.
-    Schwartz's 13D/As on Bio-Rad, 0000012208-26-000073 and five more."""
+class TestWhichStatementsAreAboutTheCompany:
+    """The feed lists a company's statements about others beside the statements
+    about it, and the subject's file number tells them apart. The accession
+    number does not: Norman D. Schwartz's 13D/As on Bio-Rad go in through
+    Bio-Rad's own account (0000012208-26-000073 and five more, findings item
+    327), and a company's own about others through an agent's (item 485)."""
 
-    BIO_RAD = "0000012208"
+    BIO_RAD, NUMBER = "0000012208", "005-12345"
 
-    @staticmethod
-    def _atom(*entries):
+    def _atom(self, *entries):
         rows = "".join(
-            f'<entry><category term="SCHEDULE 13D/A"/><content type="text/xml">'
+            f'<entry><category term="{form}"/><content type="text/xml">'
             f'<filing-href>https://x.test/{acc}.htm</filing-href><filing-date>{day}</filing-date>'
-            f'<accession-number>{acc}</accession-number></content></entry>' for acc, day in entries)
+            f'<accession-number>{acc}</accession-number><file-number>{number}</file-number></content></entry>'
+            for acc, form, day, number in entries)
         return f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">{rows}</feed>'
 
-    @staticmethod
-    def _hit(adsh, parties, file_num):
-        return {"_source": {"adsh": adsh, "ciks": parties, "file_num": [file_num], "file_date": "2026-12-16",
-                            "display_names": [f"X  (CIK {c})" for c in parties]}}
+    #: accession number, form, day, file number
+    FILED = (("0000012208-26-000073", "SCHEDULE 13D/A", "2026-12-16", NUMBER),      # Schwartz on Bio-Rad, through Bio-Rad's account
+             ("0000012208-26-000011", "SCHEDULE 13D/A", "2026-02-12", ""),          # Bio-Rad's own statement about Sartorius
+             ("0001193125-26-000012", "SCHEDULE 13D/A", "2026-01-12", ""),          # another of its own, through an agent
+             ("0000940805-25-000007", "SCHEDULE 13D/A", "2025-10-30", NUMBER),      # Schwartz, through his own account
+             ("0001193125-24-000001", "SC 13G", "2024-02-14", NUMBER))
+    ABOUT = ["0000012208-26-000073", "0000940805-25-000007", "0001193125-24-000001"]
 
-    def _entries(self, atom, hits=None, error=None):
+    def test_the_feed_gives_the_statements_that_carry_its_file_number(self):
         from unittest.mock import patch
         from app.scraper import sec_13dg, sec_client
-        search = {"side_effect": error} if error else {"return_value": {"hits": {"hits": hits or []}}}
-        with patch.object(sec_client, "_get_text", return_value=atom), \
-             patch.object(sec_client, "search", **search) as asked:
-            return [e["accession"] for e in sec_13dg._ownership_feed_entries(self.BIO_RAD)], asked
+        with patch.object(sec_client, "_get_text", return_value=self._atom(*self.FILED)) as asked:
+            assert [e["accession"] for e in sec_13dg._ownership_feed_entries(self.BIO_RAD)] == self.ABOUT
+        assert asked.call_count == 1, "the feed says it, nothing else is asked"
 
-    FEED = (("0000012208-26-000073", "2026-12-16"),      # Schwartz on Bio-Rad, through Bio-Rad's account
-            ("0000012208-26-000011", "2026-02-12"),      # Bio-Rad's own statement about Sartorius
-            ("0000940805-25-000007", "2025-10-30"))      # Schwartz, through his own
-    HITS = lambda self: [  # noqa: E731
-        self._hit("0000012208-26-000073", [self.BIO_RAD, "0000940805"], "005-12345"),
-        self._hit("0000940805-25-000007", [self.BIO_RAD, "0000940805"], "005-12345"),
-        self._hit("0000012208-26-000011", ["0001999999", self.BIO_RAD], "005-99999")]
+    def test_so_does_its_record(self):
+        from app.scraper import sec_client
+        other = (("0000012208-26-000070", "10-Q", "2026-11-02", "001-07928"), ("0000012208-26-000069", "SC TO-I", "2026-10-02", self.NUMBER),
+                 ("0001193125-26-000009", "SC 13E3", "2026-09-02", self.NUMBER))
+        columns = zip(*self.FILED, *other)
+        recent = dict(zip(("accessionNumber", "form", "filingDate", "fileNumber"), map(list, columns)))
+        got = sec_client.statements_about({"filings": {"recent": recent}})
+        assert [r["accession"] for r in got] == self.ABOUT
+        assert got[-1] == {"form": "SC 13G", "date": "2024-02-14", "accession": "0001193125-24-000001", "number": self.NUMBER}
 
-    def test_it_is_read_and_the_companys_own_about_others_is_not(self):
-        got, asked = self._entries(self._atom(*self.FEED), self.HITS())
-        assert got == ["0000012208-26-000073", "0000940805-25-000007"]
-        assert asked.call_count == 1, "one request for the whole feed"
-        assert asked.call_args.args[0]["ciks"] == self.BIO_RAD
-
-    def test_a_feed_without_such_an_entry_asks_nothing(self):
-        got, asked = self._entries(self._atom(("0000940805-25-000007", "2025-10-30")))
-        assert got == ["0000940805-25-000007"] and asked.call_count == 0
-
-    def test_an_index_that_does_not_answer_leaves_the_feed_as_it_was(self):
-        import httpx
-        got, _ = self._entries(self._atom(*self.FEED), error=httpx.ReadTimeout("stalled"))
-        assert got == ["0000940805-25-000007"]
-
-    def test_the_subject_is_told_by_its_file_number_not_by_the_order(self):
-        # the index lists the parties in the wrong order on a few hits in a hundred (item 166)
-        from unittest.mock import patch
-        from app.scraper import sec_13dg, sec_client
-        hits = self.HITS() + [self._hit("0000012208-25-000083", ["0000940805", self.BIO_RAD], "005-12345")]
-        with patch.object(sec_client, "search", return_value={"hits": {"hits": hits}}):
-            assert sec_13dg._own_account_statements(self.BIO_RAD) == {"0000012208-26-000073", "0000012208-25-000083"}
+    @pytest.mark.parametrize("record", [None, {}, {"filings": {}}, {"filings": {"recent": {}}}])
+    def test_a_record_without_filings_gives_none(self, record):
+        from app.scraper import sec_client
+        assert sec_client.statements_about(record) == []
 
 
 class TestAnExitIsNotAZeroPercentHolding:
@@ -249,7 +238,7 @@ class TestAnExitIsNotAZeroPercentHolding:
             f'<entry><category term="SCHEDULE 13G/A"/><content type="text/xml">'
             f'<filing-href>https://x.test/{acc}.htm</filing-href>'
             f'<filing-date>{date}</filing-date>'
-            f'<accession-number>{acc}</accession-number>'
+            f'<accession-number>{acc}</accession-number><file-number>005-00001</file-number>'
             f'</content></entry>' for acc, date in entries)
         return f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">{rows}</feed>'
 
@@ -708,6 +697,7 @@ class TestRestatementNeedsACountThatIsTheStake:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2019-03-01</filing-date>
             <accession-number>0000000000-19-000001</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         index = ('<span class="companyName">Member Holdings (Filed by)</span> '
@@ -739,7 +729,7 @@ class TestAnUnreadCoverIsNotAnExit:
         rows = "".join(
             f'<entry><category term="{form}"/><content type="text/xml">'
             f'<filing-href>https://x.test/{acc}.htm</filing-href>'
-            f'<filing-date>{date}</filing-date><accession-number>{acc}</accession-number>'
+            f'<filing-date>{date}</filing-date><accession-number>{acc}</accession-number><file-number>005-00001</file-number>'
             f'</content></entry>' for acc, date, form in entries)
         atom = f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">{rows}</feed>'
         pages = {None: atom}
@@ -2589,7 +2579,7 @@ class TestTheStatementsAnAmendmentContinuesReachTheResult:
         atom = f"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
           <entry><category term="{form}"/><content type="text/xml">
             <filing-href>https://x.test/good.htm</filing-href><filing-date>2024-01-01</filing-date>
-            <accession-number>0000000999-24-000002</accession-number></content></entry></feed>"""
+            <accession-number>0000000999-24-000002</accession-number><file-number>005-00001</file-number></content></entry></feed>"""
         pages = {"https://x.test/good.htm": ('<span class="companyName">Acme Capital (Filed by)</span>'
                                              '<a href="x">CIK=0000000555</a><table><tr><td>'
                                              '<a href="/Archives/edgar/data/1/good.htm">d</a></td>'

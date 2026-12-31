@@ -152,10 +152,12 @@ def test_class_ceased(rule, expected):
 
 
 def _subs(rows):
-    """A submissions document from (form, date, accession, primary document) rows."""
+    """A submissions document from (form, date, accession, primary document) rows. A 13D/G among them
+    is about the issuer and bears its file number, unless a fifth value says "" (its own about another)."""
     return {"filings": {"recent": {"form": [r[0] for r in rows], "filingDate": [r[1] for r in rows],
                                    "accessionNumber": [r[2] for r in rows],
-                                   "primaryDocument": [r[3] for r in rows]}}}
+                                   "primaryDocument": [r[3] for r in rows],
+                                   "fileNumber": [r[4] if len(r) > 4 else "005-37706" for r in rows]}}}
 
 
 SPRINT_25 = ("25-NSE", "2020-04-01", "0000876661-20-000282", "xslF25X02/primary_doc.xml")
@@ -306,11 +308,11 @@ class TestClassEnds:
         ends, _ = self._run([SPRINT_25, ("SC 13G", "2020-08-10", "x-3", "g.htm")], said={"x-3": ("2020-06-30", None)})
         assert ends == []
 
-    def test_the_company_s_own_statements_are_passed_over_for_an_older_proof(self):
-        rows = [SPRINT_25, ("SC 13G/A", "2022-02-10", "x-own", "g.htm"), ("SC 13G", "2020-08-10", "x-3", "g.htm")]
-        ends, _ = self._run(rows, said={"x-own": (None, False), "x-3": ("2020-06-30", True)})
+    def test_an_exit_is_passed_over_for_an_older_proof(self):
+        rows = [SPRINT_25, ("SC 13G/A", "2022-02-10", "x-exit", "g.htm"), ("SC 13G", "2020-08-10", "x-3", "g.htm")]
+        ends, _ = self._run(rows, said={"x-exit": (None, False), "x-3": ("2020-06-30", True)})
         assert ends == []
-        ends, _ = self._run(rows, said={"x-own": (None, False), "x-3": ("2019-12-31", True)})
+        ends, _ = self._run(rows, said={"x-exit": (None, False), "x-3": ("2019-12-31", True)})
         assert [e["date"] for e in ends] == ["2020-04-01"]
 
     def test_a_position_as_of_the_day_of_the_end_is_not_after_it(self):
@@ -347,11 +349,19 @@ class TestClassEnds:
                             said={f"x-{i}": (None, False) for i in range(1, 9)})
         assert [e["date"] for e in ends] == ["2020-04-01"]
 
-    def test_the_issuers_own_statement_about_another_company_does_not_count(self):
-        # the submissions list a company's own 13D/G beside those filed on it
+    @pytest.mark.parametrize("accession", ["0000101830-21-000007", "0001193125-21-000007"])
+    def test_the_issuers_own_statement_about_another_company_does_not_count(self, accession):
+        # the submissions list a company's own 13D/G beside those filed on it, sent in through
+        # its own account or an agent's (SINA's on Weibo)
+        ends, _ = self._run([SPRINT_25, ("SCHEDULE 13G", "2021-05-11", accession, "g.htm", "")],
+                            said={accession: ("2021-03-31", True)})
+        assert [e["date"] for e in ends] == ["2020-04-01"] and self.read == []
+
+    def test_a_statement_about_it_sent_in_through_its_own_account_counts(self):
+        # a founder's often is (findings items 327 and 485)
         ends, _ = self._run([SPRINT_25, ("SCHEDULE 13G", "2021-05-11", "0000101830-21-000007", "g.htm")],
                             said={"0000101830-21-000007": ("2021-03-31", True)})
-        assert [e["date"] for e in ends] == ["2020-04-01"] and self.read == []
+        assert ends == [] and self.read == ["0000101830-21-000007"]
 
     def test_a_form_that_is_no_end_reads_no_statement(self):
         ends, _ = self._run([("25-NSE", "2019-01-30", "0000000000-00-000002", "x.xml"),
@@ -504,7 +514,7 @@ class TestStatementAfter:
 
     @pytest.mark.parametrize("why", ["own", "other"])
     def test_a_statement_about_another_company_reports_no_position_here(self, why):
-        # SINA's own 13G/A on Weibo, Activision Blizzard's on Playstudios
+        # Goldman Sachs' 13D/A on its own shares; a statement whose fields name another CIK
         assert self._read(aside=[{"why": why, "event_date": None}]) == (None, False, None)
 
     @pytest.mark.parametrize("why", ["unread", "name"])
@@ -639,7 +649,7 @@ class TestTheClassAlone:
     def test_class_ends_hands_the_refused_end_over(self):
         # the amendment inside the grace is no proof the ISSUER is held on, but it says which class is
         rows = [("SCHEDULE 13G/A", "2020-05-15", "x-2", "g.htm"), ("SCHEDULE 13G", "2020-08-10", "x-3", "g.htm"),
-                ("SCHEDULE 13G", "2020-04-01", "x-4", "g.htm"), ("SCHEDULE 13G", "2020-09-01", "0000101830-20-000007", "g.htm"), SPRINT_25]
+                ("SCHEDULE 13G", "2020-04-01", "x-4", "g.htm"), ("SCHEDULE 13G", "2020-09-01", "0000101830-20-000007", "g.htm", ""), SPRINT_25]
         ends, [end], asked = self._class_ends(rows, {"x-3": ("2020-06-30", True, "Class A Common Stock")})
         assert ends == [] and asked == ["x-3"] and end["read"] == {"x-3": ("2020-06-30", True, "Class A Common Stock")}
         assert (end["date"], end["form"], end["class"], end["cik"], end["name"]) == (

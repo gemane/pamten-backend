@@ -377,6 +377,31 @@ def _hits_about(hits: list[dict], own: str) -> list[dict]:
     return [h for h in hits if "/".join((h.get("_source") or {}).get("file_num") or []) in mine]
 
 
+#: the Schedule 13D/G forms, in both eras' names: "SC 13G/A" until December 2024,
+#: "SCHEDULE 13G/A" since
+_STATEMENT_13DG = re.compile(r"^(SC |SCHEDULE )13[DG](/A)?$")
+
+
+def statements_about(submissions: dict | None) -> list[dict]:
+    """The Schedule 13D/G statements ABOUT a company among the recent filings of
+    its record, in the record's order (newest first): [{"form", "date",
+    "accession", "number"}].
+
+    The record lists the company's own statements about others beside them, and
+    the SEC's file number tells the two apart, here as in the browse feed
+    (`sec_13dg._ownership_feed_entries`) and in the full-text index
+    (`_hits_about`): it is the SUBJECT's. A statement about BlackRock carries
+    BlackRock's 005-94709, one of BlackRock's own about somebody else carries
+    none. The accession number does not say it: a founder's statement often
+    goes in through the company's filer account (findings item 327), the
+    company's own through an agent's (findings item 485)."""
+    recent = ((submissions or {}).get("filings") or {}).get("recent") or {}
+    rows = zip(recent.get("form") or [], recent.get("filingDate") or [], recent.get("accessionNumber") or [],
+               recent.get("fileNumber") or [])
+    return [{"form": form, "date": str(day)[:10], "accession": acc, "number": number}
+            for form, day, acc, number in rows if number and _STATEMENT_13DG.match(form)]
+
+
 # ── Sections a scrape lost to the network (findings item 41) ──────────────────
 #
 # A whole section of a company scrape rests on one request: the 13D/G list on

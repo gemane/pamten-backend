@@ -139,7 +139,7 @@ class TestAnEmptyCoverIsReadFromItem4:
         from unittest.mock import patch
         from app.scraper import sec_13dg, sec_client, sec_filer
         entry = """<entry><category term="{form}"/><content type="text/xml"><filing-href>https://x.test/i.htm</filing-href>
-            <filing-date>{day}</filing-date><accession-number>{acc}</accession-number></content></entry>"""
+            <filing-date>{day}</filing-date><accession-number>{acc}</accession-number><file-number>005-00001</file-number></content></entry>"""
         feed = ('<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">'
                 + entry.format(form="SCHEDULE 13G/A", day="2026-02-02", acc="0001298088-26-000001")
                 + entry.format(form="SCHEDULE 13G", day="2025-12-01", acc="0001298088-25-000023") + "</feed>")
@@ -509,6 +509,7 @@ class TestShareCountsAreKept:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2026-04-29</filing-date>
             <accession-number>0002100119-26-000139</accession-number>
+            <file-number>005-33632</file-number>
           </content></entry>
         </feed>"""
         url = ("https://www.sec.gov/Archives/edgar/data/320193/"
@@ -566,6 +567,7 @@ class TestAPercentTypedIntoThePowerRows:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2026-04-29</filing-date>
             <accession-number>0002100119-26-000139</accession-number>
+            <file-number>005-33632</file-number>
           </content></entry>
         </feed>"""
         url = "https://www.sec.gov/Archives/edgar/data/320193/000210011926000139/primary_doc.xml"
@@ -774,6 +776,7 @@ class TestTheAggregateIsTheCountOfAFilerAlone:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2026-04-29</filing-date>
             <accession-number>0002100119-26-000139</accession-number>
+            <file-number>005-33632</file-number>
           </content></entry>
         </feed>"""
         url = "https://www.sec.gov/Archives/edgar/data/320193/000210011926000139/primary_doc.xml"
@@ -860,6 +863,7 @@ class TestTheSameSharesInBothRows:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2025-05-15</filing-date>
             <accession-number>0000950170-25-071825</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         url = ("https://www.sec.gov/Archives/edgar/data/1577552/"
