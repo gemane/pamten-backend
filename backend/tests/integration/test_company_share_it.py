@@ -15,6 +15,7 @@ SID = "sec-edgar"
 SDH = "sec:0001982518"
 OTHER = "sec:0000000077"
 CLASSES = {"A": 8372261.0, "B": 42435897.0}
+COVER = SharesOutstanding(sum(CLASSES.values()), "2026-10-30", CLASSES)
 CLASS_A = "Class A Common Stock, $0.0001 par value per share"
 #: owner id → (label, shares, filed percent, the total it was of, class title, until)
 HOLDERS = {
@@ -28,7 +29,7 @@ HOLDERS = {
 
 def _seed(it_db, issuer=SDH, cik="0001982518", holders=HOLDERS):
     it_db.run_command(f"CREATE (:Source {{id: '{SID}', name: 'SEC EDGAR'}})")
-    it_db.run_command(f"CREATE (:Entity {{id: '{issuer}', name: 'Smith Douglas Homes Corp', type: 'company', sec_cik: '{cik}'}})")
+    it_db.run_command(f"CREATE (:Entity {{id: '{issuer}', name: 'Smith Douglas Homes Corp', type: 'company', sec_cik: '{cik}', country: 'US'}})")
     for oid, (label, shares, pct, total, title, until) in holders.items():
         name = "full_name" if label == "Person" else "name"
         it_db.run_command(f"CREATE (:{label} {{id: '{oid}', {name}: '{oid}'}})")
@@ -48,7 +49,7 @@ def _edges(it_db, issuer=SDH):
 def test_the_holders_with_a_count_get_their_share_of_the_whole_company(it_db):
     from app.scraper.company_share import mark_issuer
     _seed(it_db)
-    assert mark_issuer(SDH, CLASSES, "2026-10-30") == {"set": 3, "cleared": 0, "kept": 0, "unequal": False}
+    assert mark_issuer(SDH, CLASSES, COVER) == {"set": 3, "cleared": 0, "kept": 0, "unequal": False}
     e = _edges(it_db)
     assert e["sec:bradbury"] == (81.2, pytest.approx(75.17, abs=0.01), 50808158.0, "2026-10-30")
     assert e["sec:bennett"][:2] == (32.4, pytest.approx(8.35, abs=0.01))
@@ -62,25 +63,26 @@ def test_the_holders_with_a_count_get_their_share_of_the_whole_company(it_db):
 def test_a_second_run_writes_nothing_and_a_dry_run_never_does(it_db):
     from app.scraper.company_share import mark_issuer
     _seed(it_db)
-    assert mark_issuer(SDH, CLASSES, "2026-10-30", dry_run=True) == {"set": 3, "cleared": 0, "kept": 0, "unequal": False}
+    assert mark_issuer(SDH, CLASSES, COVER, dry_run=True) == {"set": 3, "cleared": 0, "kept": 0, "unequal": False}
     assert all(v[1] is None for v in _edges(it_db).values())
-    mark_issuer(SDH, CLASSES, "2026-10-30")
-    assert mark_issuer(SDH, CLASSES, "2026-10-30") == {"set": 0, "cleared": 0, "kept": 3, "unequal": False}
+    mark_issuer(SDH, CLASSES, COVER)
+    assert mark_issuer(SDH, CLASSES, COVER) == {"set": 0, "cleared": 0, "kept": 3, "unequal": False}
 
 
 def test_the_value_goes_when_the_issuer_has_one_class_left(it_db):
     from app.scraper.company_share import mark_issuer
     _seed(it_db)
-    mark_issuer(SDH, CLASSES, "2026-10-30")
-    assert mark_issuer(SDH, {}, "2027-01-30") == {"set": 0, "cleared": 3, "kept": 0, "unequal": False}
+    mark_issuer(SDH, CLASSES, COVER)
+    assert mark_issuer(SDH, {}, SharesOutstanding(8372261.0, "2027-01-30", {})) == {"set": 0, "cleared": 3, "kept": 0, "unequal": False}
     assert all(v[1:] == (None, None, None) for v in _edges(it_db).values())
 
 
 def test_a_newer_count_of_the_issuer_replaces_the_value(it_db):
     from app.scraper.company_share import mark_issuer
     _seed(it_db)
-    mark_issuer(SDH, CLASSES, "2026-10-30")
-    assert mark_issuer(SDH, {"A": 9000000.0, "B": 42435897.0}, "2027-01-30")["set"] == 3
+    mark_issuer(SDH, CLASSES, COVER)
+    newer = {"A": 9000000.0, "B": 42435897.0}
+    assert mark_issuer(SDH, newer, SharesOutstanding(51435897.0, "2027-01-30", newer))["set"] == 3
     assert _edges(it_db)["sec:bradbury"][1:] == (pytest.approx(74.25, abs=0.01), 51435897.0, "2027-01-30")
 
 
@@ -88,9 +90,9 @@ def test_a_stale_holding_gets_none_and_loses_the_one_it_had(it_db):
     # nobody restated it in its window: the count may predate a split the base does not show
     from app.scraper.company_share import mark_issuer
     _seed(it_db)
-    mark_issuer(SDH, CLASSES, "2026-10-30")
+    mark_issuer(SDH, CLASSES, COVER)
     it_db.run_command(f"MATCH (o {{id: 'sec:conifer'}})-[r:OWNS]->(e:Entity {{id: '{SDH}'}}) SET r.stale = true")
-    assert mark_issuer(SDH, CLASSES, "2026-10-30") == {"set": 0, "cleared": 1, "kept": 2, "unequal": False}
+    assert mark_issuer(SDH, CLASSES, COVER) == {"set": 0, "cleared": 1, "kept": 2, "unequal": False}
     assert _edges(it_db)["sec:conifer"] == (15.0, None, None, None)
 
 
@@ -98,14 +100,14 @@ def test_classes_at_different_prices_get_no_share_of_the_whole_company(it_db):
     # Berkshire's shape: 13F positions price Class A 1,500 times Class B
     from app.scraper.company_share import mark_issuer
     _seed(it_db)
-    mark_issuer(SDH, CLASSES, "2026-10-30")
+    mark_issuer(SDH, CLASSES, COVER)
     for oid, title, shares, usd in (("sec:f1", "CL A", 101, 75447505.0), ("sec:f2", "CL B NEW", 599, 298302.0)):
         it_db.run_command(f"CREATE (:Entity {{id: '{oid}', name: '{oid}'}})")
         it_db.run_command(
             f"MATCH (o:Entity {{id: '{oid}'}}), (e:Entity {{id: '{SDH}'}}) CREATE (o)-[:OWNS {{source_id: '{SID}', "
             "filing_type: '13F', shares: $shares, value_usd: $usd, share_class: $title}]->(e)",
             {"shares": shares, "usd": usd, "title": title})
-    assert mark_issuer(SDH, CLASSES, "2026-10-30") == {"set": 0, "cleared": 3, "kept": 0, "unequal": True}
+    assert mark_issuer(SDH, CLASSES, COVER) == {"set": 0, "cleared": 3, "kept": 0, "unequal": True}
     assert all(v[1] is None for v in _edges(it_db).values())
 
 
@@ -114,7 +116,7 @@ def test_the_sec_writer_clears_it_with_the_next_statement(it_db):
     from app.scraper.company_share import mark_issuer
     from app.scraper.sec_writer import _upsert_owns_sec
     _seed(it_db)
-    mark_issuer(SDH, CLASSES, "2026-10-30")
+    mark_issuer(SDH, CLASSES, COVER)
     _upsert_owns_sec(owner_id="sec:conifer", owned_id=SDH, source_id=SID, ownership_type="minority",
                      file_date="2026-11-20", stake_percent=12.0, shares=1004671, shares_outstanding=8372261,
                      share_class="Class A common Stock", filing_type="13G/A",
@@ -122,15 +124,32 @@ def test_the_sec_writer_clears_it_with_the_next_statement(it_db):
     e = _edges(it_db)
     assert e["sec:conifer"] == (12.0, None, None, None)
     assert e["sec:bradbury"][1] == pytest.approx(75.17, abs=0.01)             # the others keep theirs
-    assert mark_issuer(SDH, CLASSES, "2026-10-30") == {"set": 1, "cleared": 0, "kept": 2, "unequal": False}
+    assert mark_issuer(SDH, CLASSES, COVER) == {"set": 1, "cleared": 0, "kept": 2, "unequal": False}
     assert _edges(it_db)["sec:conifer"][1] == pytest.approx(1.98, abs=0.01)
 
 
-def test_the_pass_asks_edgar_only_about_issuers_whose_holders_name_a_class(it_db):
+@pytest.fixture
+def forms():
+    """The reports an issuer has filed, by its number: who is no US company is
+    asked for its record (`sec_shares.files_20f`). ``asked``: who was."""
+    filed: dict[str, list[str]] = {}
+    asked: list[str] = []
+
+    def record(cik):
+        asked.append(cik)
+        if cik not in filed:
+            raise RuntimeError(f"no record of {cik}")
+        return {"filings": {"recent": {"form": filed[cik]}}}
+    with patch("app.scraper.sec_client._submissions", side_effect=record):
+        filed["asked"] = asked
+        yield filed
+
+
+def test_the_pass_asks_edgar_only_about_issuers_whose_holders_name_a_class(it_db, forms):
     from app.scraper import company_share
     _seed(it_db)
     # a second issuer: one class, its holders say "Common Stock" — and a value left from an earlier run
-    it_db.run_command(f"CREATE (:Entity {{id: '{OTHER}', name: 'One Class Inc', type: 'company', sec_cik: '0000000077'}})")
+    it_db.run_command(f"CREATE (:Entity {{id: '{OTHER}', name: 'One Class Inc', type: 'company', sec_cik: '0000000077', country: 'US'}})")
     it_db.run_command("CREATE (:Entity {id: 'sec:holder', name: 'Holder LLC'})")
     it_db.run_command(
         f"MATCH (o:Entity {{id: 'sec:holder'}}), (e:Entity {{id: '{OTHER}'}}) CREATE (o)-[:OWNS {{source_id: '{SID}', "
@@ -143,14 +162,120 @@ def test_the_pass_asks_edgar_only_about_issuers_whose_holders_name_a_class(it_db
         return SharesOutstanding(sum(CLASSES.values()), "2026-10-30", dict(CLASSES))
     with patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", side_effect=detail):
         res = company_share.mark_all()
-    assert asked == ["0001982518"]
+    assert asked == ["0001982518"] and forms["asked"] == []          # a class named, a US company: no record is read
     assert (res["issuers"], res["multi_class"], res["set"], res["cleared"], res["failed"]) == (2, 1, 3, 1, 0)
     assert _edges(it_db, OTHER)["sec:holder"] == (9.0, None, None, None)
     assert _edges(it_db)["sec:bradbury"][1] == pytest.approx(75.17, abs=0.01)
     assert any(line.startswith("Smith Douglas Homes Corp: 3 set, 0 cleared (A 8,372,261 + B 42,435,897)") for line in res["lines"])
 
 
-def test_a_class_only_a_filing_group_names_is_a_class_of_the_company(it_db):
+def _held(it_db, issuer, name, cik, holders, **node):
+    """An issuer whose holders are (id, filing, shares, percent, the total it was of, title)."""
+    props = "".join(f", {k}: {v!r}" if isinstance(v, str) else f", {k}: {str(v).lower()}" for k, v in node.items())
+    it_db.run_command(f"CREATE (:Entity {{id: '{issuer}', name: '{name}', type: 'company', sec_cik: '{cik}'{props}}})")
+    for oid, form, shares, pct, total, title in holders:
+        it_db.run_command(f"CREATE (:Entity {{id: '{oid}', name: '{oid}'}})")
+        it_db.run_command(
+            f"MATCH (o:Entity {{id: '{oid}'}}), (e:Entity {{id: '{issuer}'}}) CREATE (o)-[:OWNS {{source_id: '{SID}', filing_type: $form, "
+            "stake_percent: $pct, shares: $shares, shares_outstanding: $total, share_class: $title, event_date: '2026-09-30'}]->(e)",
+            {"form": form, "pct": pct, "shares": shares, "total": total, "title": title})
+
+
+def _mark(cover, first=None):
+    """`mark_all` with the issuer's cover; the concept API's answer, ``first``, names no class."""
+    from app.scraper import company_share
+    with patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", return_value=first or cover), \
+         patch("app.scraper.sec_shares._shares_outstanding_from_cover", return_value=cover):
+        return company_share.mark_all()
+
+
+def _classes(it_db, issuer):
+    return it_db.run_command(f"MATCH (e:Entity {{id: '{issuer}'}}) RETURN e.share_classes AS n")[0]["n"]
+
+
+def test_a_foreign_companys_holders_get_their_share_of_it(it_db, forms):
+    """Findings item 330, the 20-Fs for 2025. Tencent's title names a class; Capital Research
+    writes "Common Stock" of Viking's, and only the company's record says that it files 20-Fs."""
+    _held(it_db, "sec:cheetah", "CHEETAH MOBILE INC.", "0001597835", [
+        ("sec:tencent", "13D/A", 235513048, 31.9, 738285417, "Class A ordinary shares, par value $0.000025 per share")])
+    cover = SharesOutstanding(1551931347.0, "2025-12-31", {"A": 511244362.0, "B": 1040686985.0}, underlying=True, foreign=True,
+                              ads_ratios=(("2026-04-10", 50.0, "A"),))
+    assert _mark(cover, first=SharesOutstanding(1.55e9, "2025-12-31", {}, foreign=True))["set"] == 1
+    assert _edges(it_db, "sec:cheetah") == {"sec:tencent": (31.9, 15.1755, 1551931347.0, "2025-12-31")}
+    assert _classes(it_db, "sec:cheetah") == 2 and forms["asked"] == []
+    it_db.run_command("MATCH (e:Entity {id: 'sec:cheetah'}) DETACH DELETE e")
+
+    _held(it_db, "sec:viking", "Viking Holdings Ltd.", "0001745201", [
+        ("sec:capital", "13G/A", 20439594, 6.4, 319368656, "Common Stock")])
+    viking = SharesOutstanding(445678425.0, "2025-12-31", {"": 317907301.0, "SpecialShares": 127771124.0}, underlying=True, foreign=True)
+    forms["0001745201"] = ["6-K", "20-F"]
+    assert _mark(viking)["set"] == 1 and forms["asked"] == ["0001745201"]
+    assert _edges(it_db, "sec:viking")["sec:capital"][:2] == (6.4, 4.5862) and _classes(it_db, "sec:viking") == 2
+    # nobody asks about a company that files 10-Ks, whatever its country says
+    it_db.run_command("MATCH (e:Entity {id: 'sec:viking'}) SET e.share_classes = null, e.country = 'BM'")
+    it_db.run_command("MATCH ()-[r:OWNS]->(:Entity {id: 'sec:viking'}) SET r.company_percent = null")
+    forms["0001745201"] = ["10-Q", "20-F"]
+    assert _mark(viking)["issuers"] == 0 and _classes(it_db, "sec:viking") is None
+
+
+def test_a_count_of_depositary_shares_is_measured_by_what_one_stands_for(it_db, forms):
+    # Baidu: eight shares to the depositary share, and holders who count either under one title.
+    # A ratio that changes after the statements' day (2026-09-30) says nothing about them
+    title = "Class A Common Stock"
+    _held(it_db, "sec:baidu", "Baidu, Inc.", "0001329099", [
+        ("sec:blackrock", "13G/A", 128640168, 5.7, 2256845053, title), ("sec:same", "13G/A", 16080021, 5.7, 282105632, title)])
+    _mark(SharesOutstanding(2722014080.0, "2025-12-31", {"A": 2197993760.0, "B": 524020320.0}, underlying=True, foreign=True,
+                            ads_ratios=(("2026-03-30", 8.0, "A"), ("2026-12-01", 16.0, "A"))))
+    assert {o: e[1] for o, e in _edges(it_db, "sec:baidu").items()} == {"sec:blackrock": 4.7259, "sec:same": 4.7259}
+
+
+def test_classes_that_share_unequally_are_counted_and_divide_nothing(it_db, forms):
+    # Sunrise: a Class B share is a tenth of a Class A share. A value from before goes
+    _held(it_db, "sec:sunrise", "Sunrise Communications AG", "0002021938", [
+        ("sec:ubs", "13G", 3498295, 5.0, 69965900, "Common Stock")])
+    it_db.run_command("MATCH ()-[r:OWNS]->(:Entity {id: 'sec:sunrise'}) SET r.company_percent = 3.6474, r.company_shares = 95914000.0")
+    forms["0002021938"] = ["20-F"]
+    res = _mark(SharesOutstanding(95914000.0, "2025-12-31", {"A": 70108614.0, "B": 25805386.0}, underlying=True, foreign=True, unequal=True))
+    assert (res["set"], res["cleared"], res["unequal"], res["multi_class"]) == (0, 1, 1, 1)
+    assert _edges(it_db, "sec:sunrise") == {"sec:ubs": (5.0, None, None, None)} and _classes(it_db, "sec:sunrise") == 2
+
+
+def test_a_company_whose_last_report_is_old_keeps_its_number_of_classes(it_db, forms):
+    """Findings item 330 — Fang Holdings' last 20-F is for 2024: no count to divide by, and General
+    Atlantic's 9.8 % is of its Class A all the same, and no share of its votes."""
+    from app.routers.search import get_full_profile
+    _held(it_db, "sec:fang", "Fang Holdings Ltd", "0001294404", [
+        ("sec:atlantic", "13D/A", 6498143, 9.8, 66307582, "Class A Ordinary Shares, par value HK$1.00 per share")])
+    last = SharesOutstanding(90357329.0, "2024-12-31", {"A": 66020679.0, "B": 24336650.0}, underlying=True, foreign=True)
+    with patch("app.scraper.sec_shares.newest_cover", return_value=last):
+        res = _mark(None)
+    assert (res["set"], res["multi_class"], res["failed"]) == (0, 1, 0)
+    assert _edges(it_db, "sec:fang") == {"sec:atlantic": (9.8, None, None, None)} and _classes(it_db, "sec:fang") == 2
+    read = get_full_profile("sec:fang")["owners"][0]["relationship"]["views"]
+    assert read["ownership"]["of_class"] == {"name": "Class A"} and read["voting"]["pct"] is None
+
+
+def test_the_companys_own_table_says_that_there_are_classes_to_ask_for(it_db, forms):
+    """Findings item 330: Expedia's holders write "Common Stock", its cover counts a Class B beside
+    it, and its own ownership table names holders of both (`votes_by_class`)."""
+    _held(it_db, "sec:expedia", "Expedia Group, Inc.", "0001324424", [
+        ("sec:street", "13G", 5745071, 5.0818, 113050852, "COMMON STOCK"), ("sec:row", "DEF 14A", None, 8.7, None, "Common Stock")],
+          country="US")
+    cover = SharesOutstanding(118574304.0, "2026-10-30", {"": 113050852.0, "B": 5523452.0})
+    assert _mark(cover)["issuers"] == 0                                   # nobody names a class, nobody knows of one
+    it_db.run_command("MATCH (e:Entity {id: 'sec:expedia'}) SET e.votes_by_class = true")
+    assert _mark(cover)["set"] == 1 and _classes(it_db, "sec:expedia") == 2 and forms["asked"] == []
+    assert _edges(it_db, "sec:expedia") == {"sec:street": (5.0818, 4.8451, 118574304.0, "2026-10-30"), "sec:row": (8.7, None, None, None)}
+
+
+def test_a_company_whose_record_is_not_read_keeps_what_it_has(it_db, forms):
+    _held(it_db, "sec:viking", "Viking Holdings Ltd.", "0001745201", [("sec:capital", "13G/A", 20439594, 6.4, 319368656, "Common Stock")])
+    it_db.run_command("MATCH ()-[r:OWNS]->(:Entity {id: 'sec:viking'}) SET r.company_percent = 4.5862")
+    res = _mark(None)                                                     # no record of it: the fixture raises
+    assert (res["failed"], res["cleared"]) == (1, 0) and _edges(it_db, "sec:viking")["sec:capital"][1] == 4.5862
+
+
+def test_a_class_only_a_filing_group_names_is_a_class_of_the_company(it_db, forms):
     """Findings item 400: Tradeweb's single holders say "Common Stock", its
     13D group "Class A Common Stock", with a count of votes and none of shares.
     Nobody asked for the classes, and the company counted as one of a single
@@ -180,7 +305,7 @@ def test_a_class_only_a_filing_group_names_is_a_class_of_the_company(it_db):
 def test_an_issuer_edgar_does_not_answer_for_keeps_what_it_has_and_the_pass_goes_on(it_db):
     from app.scraper import company_share
     _seed(it_db)
-    company_share.mark_issuer(SDH, CLASSES, "2026-10-30")
+    company_share.mark_issuer(SDH, CLASSES, COVER)
     with patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", side_effect=RuntimeError("503")):
         res = company_share.mark_all()
     assert (res["failed"], res["set"], res["cleared"]) == (1, 0, 0)

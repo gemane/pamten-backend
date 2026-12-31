@@ -247,7 +247,7 @@ class TestWhatReadsTheMark:
         edges = [{"rid": "#1:1", "shares": 1_119_000, "stake_percent": 8.61, "shares_outstanding": 12_997_112,
                   "share_class": "Class A Common Stock", "count_contradicts_percent": mark} for mark in (True, None)]
         with patch("app.db.arcadedb.run_sql", return_value=edges):
-            out = company_share.mark_issuer("sec:1", {"A": 12_997_112, "B": 43_000_000}, "2026-03-01", dry_run=True)
+            out = company_share.mark_issuer("sec:1", {"A": 12_997_112, "B": 43_000_000}, None, dry_run=True)
         assert out["set"] == 1
 
     def test_no_merger_estimate_from_such_a_count(self):

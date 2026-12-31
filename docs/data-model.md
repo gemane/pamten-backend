@@ -436,8 +436,8 @@ and edges dated after it excepted.
   issuer it asks, unset otherwise. With one class a holder's share of the company is its
   share of the vote, with several it is not: what `app/stake_views.py` reads for the
   Ownership / Voting power switch; since 2026-12-03. A 20-F filer's classes are counted
-  as well since 2026-12-30 (Baidu: 2), though no holding of it gets a share of the whole
-  company.
+  as well since 2026-12-30 (Baidu: 2), those without a letter since 2026-12-31 (Viking's
+  special shares, Televisa's four series; findings item 330).
 - **`votes_by_class`** — true where the issuer's own ownership table says that a
   percentage of a class is no share of the votes: it names holders of two classes, or
   states votes that are other numbers. Mobileye's cover counts the Class A alone, its
@@ -926,12 +926,12 @@ the seat as held.
 - **`share_class`** — the security the count is of. A Form 4 stake is a percent of that
   class's own count, never of another class's.
 - **`company_percent`** / **`company_shares`** / **`company_as_of`** — for an issuer
-  with several classes of ordinary shares: `shares` as a percentage of ALL of them, the
-  denominator and the day the issuer counted it. Derived by the finishing step
+  with several classes of ordinary shares, a foreign one too: `shares` as a percentage of
+  ALL of them, the denominator and the day the issuer counted it. Derived by the finishing step
   `mark-company-shares` and at the end of a scrape, beside the filed `stake_percent`
   which stays a percentage of one class; cleared by the SEC writer with another
   statement. Unset for a one-class issuer, a holding without a count, a stale one, a
-  count older than a split, classes of unequal weight — see `sec_edgar_scraper.md`, *The
+  count older than a split, classes of unequal weight — see `sec-edgar/13dg.md`, *The
   share of the whole company*.
 - **`merger_percent`** / **`merger_target_percent`** / **`merger_target_name`** /
   **`merger_day`** / **`merger_source_url`** — an ESTIMATE of what a holder of both

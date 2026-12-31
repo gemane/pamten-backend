@@ -162,7 +162,8 @@ Only a fact that counts a class of the issuer's own shares is taken from a cover
   their sum as `us-gaap:CommonStockMember`; Baozun states the sum on the equity-components
   axis, Amer Sports without any. An unlettered count equal to the other ordinary classes
   together is left out; one that is not (Constellation Brands' Class 1, TPG's non-voting
-  shares) is a class.
+  shares) is a class. A sum may also name the classes it is of (`_SEVERAL_CLASSES`, findings
+  item 330): FinVolution's `CommonClassAAndClassBMember`, beside each class alone.
 
 - A company with tracking stocks counts a class A, B and C of each (`_class_keys`, findings
   item 350). They are two stocks with one letter, so each class goes under the stock's name

@@ -17,7 +17,7 @@ from app.scraper.mapper import form_is_a_surname, has_entity_suffix
 from app.scraper import departure_reader, sec_13dg_text, sec_client, sec_filer, sec_lookup, sec_shares
 from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
 from app.scraper.who_leaves import leavers
-from app.share_class import series_letter
+from app.share_class import names_a_bundle, names_a_receipt, series_letter
 from app.stake_figures import pct_of
 
 log = logging.getLogger(__name__)
@@ -980,17 +980,9 @@ def split_shared_blocks(executives: list[dict],
     return out
 
 
-#: A security title that names a bundle of shares, not the share: a
-#: depositary receipt (ADS, ADR, GDS, GDR), Televisa's CPO (117 shares of four
-#: series), a unit. Its count over the issuer's count of shares is wrong by
-#: what one bundle holds.
-_BUNDLE = re.compile(r"deposit[ao]r|\b(?:ADS|ADR|GDS|GDR|CPO)s?\b|participation\s+certificate"
-                     r"|certificados?\s+de\s+participaci|\bunits?\b", re.I)
-
-#: The bundle whose size the issuer states (`SharesOutstanding.ads_ratios`): a
-#: depositary share or receipt — "Depository" as Infosys' officers spell it —
-#: and nothing else in the title (a CPO, a unit, the preferred programme).
-_RECEIPT = re.compile(r"deposit[ao]r|\b(?:ADS|ADR|GDS|GDR)s?\b", re.I)
+#: The bundle whose size the issuer states (`SharesOutstanding.ads_ratios`) is a
+#: depositary share or receipt (`share_class.names_a_receipt`) and nothing else
+#: in the title (a CPO, a unit, the preferred programme).
 _NOT_THE_COMMON_RECEIPT = re.compile(r"\bCPOs?\b|certificat|\bunits?\b|prefer", re.I)
 
 
@@ -1011,7 +1003,7 @@ def _receipts_outstanding(title: str, detail: "sec_shares.SharesOutstanding", on
     titled as depositary shares: the count of the deposited class divided by
     the ratio in force on the holding's day. None without a stated ratio, or
     for any other bundle (findings item 173)."""
-    if not _RECEIPT.search(title) or _NOT_THE_COMMON_RECEIPT.search(title):
+    if not names_a_receipt(title) or _NOT_THE_COMMON_RECEIPT.search(title):
         return None
     return sec_shares.receipts_outstanding(detail, on)
 
@@ -1032,7 +1024,7 @@ def stake_for(holdings: dict[str, float],
     golden shares). An unclassed issuer total divides any
     title, as before — except a 20-F filer's (`foreign`), which counts
     shares and so never divides a count of receipts or another bundle
-    (`_BUNDLE`). A count of depositary shares is divided by the depositary
+    (`share_class.names_a_bundle`). A count of depositary shares is divided by the depositary
     shares that share count makes, where the issuer states the ratio
     (`_receipts_outstanding`, as of `on`, the holding's day): Embraer's 250
     ADSs over 722,766,139 ÷ 4. The denominator — then a count of depositary
@@ -1056,7 +1048,7 @@ def stake_for(holdings: dict[str, float],
                 # states 25,733 unlettered shares (its Class 1) beside 169m
                 # Class A, and "Common Stock" there names neither
                 denom = detail.by_class.get(cls)
-            if (detail.foreign or detail.underlying) and _BUNDLE.search(title or ""):
+            if (detail.foreign or detail.underlying) and names_a_bundle(title):
                 denom = _receipts_outstanding(title, detail, on)
             if _names_the_preferred(title):
                 denom = None

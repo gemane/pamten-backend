@@ -7,7 +7,7 @@ import pytest
 
 from app.scraper import company_share as cs
 from app.scraper.sec_shares import SharesOutstanding
-from app.share_class import class_letter, names_a_class
+from app.share_class import class_letter, classes_named, names_a_bundle, names_a_certificate, names_a_class, names_a_receipt
 
 SDH = {"A": 8372261.0, "B": 42435897.0}                 # Smith Douglas Homes, 2026-10-30
 CLASS_A = "Class A Common Stock, $0.0001 par value per share"
@@ -30,27 +30,81 @@ class TestTheOrdinaryClasses:
         by = {"A": 72739104.0, "B": 11288577.0, "SeriesAPreferredStock": 2027147.0}
         assert cs.ordinary_classes(_detail(by)) == {"A": 72739104.0, "B": 11288577.0}
 
-    def test_one_ordinary_class_beside_preference_shares_is_one_class(self):
-        # Inter & Co: the filed percentage already is the share of the common
-        assert cs.ordinary_classes(_detail({"": 117037105.0, "PreferenceShares": 324284558.0})) == {}
+    def test_one_ordinary_class_beside_preferred_shares_is_one_class(self):
+        # the filed percentage already is the share of the common
+        assert cs.ordinary_classes(_detail({"": 117037105.0, "PreferredStock": 324284558.0})) == {}
 
     def test_a_single_count_is_one_class(self):
         assert cs.ordinary_classes(SharesOutstanding(604999625.0, "2026-09-26", {})) == {}
-
-    @pytest.mark.parametrize("kw", [{"foreign": True}, {"underlying": True}])
-    def test_a_20f_filer_is_left_out(self, kw):
-        # its holders count depositary shares, the cover counts shares
-        assert cs.ordinary_classes(_detail({"": 90448984.0, "B": 5295690.0}, **kw)) == {}
 
     @pytest.mark.parametrize("kw", [{}, {"foreign": True}, {"underlying": True}])
     def test_that_there_are_several_is_known_of_every_filer(self, kw):
         # Baidu's 20-F: 2,197,993,760 Class A and 524,020,320 Class B
         by = {"A": 2197993760.0, "B": 524020320.0}
-        assert cs.stated_classes(_detail(by, **kw)) == by
+        assert cs.stated_classes(_detail(by, **kw)) == by == cs.ordinary_classes(_detail(by, **kw))
         assert cs.stated_classes(_detail({"": 1550907927.0, "PreferenceShares": 50000.0}, **kw)) == {}    # AstraZeneca
 
     def test_nothing_stated_is_nothing(self):
         assert cs.ordinary_classes(None) == {} and cs.stated_classes(None) == {}
+
+
+class TestAForeignCompanysClasses:
+    """The covers of the 20-Fs for 2025 (findings item 330): a foreign company
+    names its classes as its law does, and XBRL has no letter for them."""
+
+    @pytest.mark.parametrize("cover, classes", [
+        # Inter & Co: its listed Class A stands as preference shares
+        ({"": 117037105, "PreferenceShares": 324284558}, {"", "PreferenceShares"}),
+        ({"": 317907301, "SpecialShares": 127771124}, {"", "SpecialShares"}),                                  # Viking
+        ({"MultipleVotingShares": 51004076, "SubordinateVotingShares": 46138366},
+         {"MultipleVotingShares", "SubordinateVotingShares"}),                                                 # Canada Goose
+        ({"SeriesBShares": 47871844833, "SeriesDShares": 76159694921, "SeriesLShares": 76159694921, "SeriesShares": 110923532639},
+         {"SeriesBShares", "SeriesDShares", "SeriesLShares", "SeriesShares"}),                                 # Televisa
+        # Bladex: "F" has no share outstanding
+        ({"A": 6342189, "B": 827573, "E": 30060446, "F": 0}, {"A", "B", "E"}),
+        # Cemex: 14.5 bn certificates, each on two A shares and one B, are these shares again
+        ({"": 14507429244, "SeriesAShares": 29016656496, "SeriesBShares": 14508328248}, {"SeriesAShares", "SeriesBShares"}),
+        # Luckin: the convertible preferred is an issue, no class
+        ({"A": 2158141800, "B": 136172004, "ConvertiblePreferredStock": 295384619}, {"A", "B"}),
+        # GasLog Partners: common units and three issues of preference units
+        ({"": 16036602, "SeriesBPreferenceUnits": 3496382, "SeriesCPreferenceUnits": 3061045, "SeriesPreferenceUnits": 5084984}, set()),
+        ({"": 4268780141, "GoldenShares": 12}, set()),                                                         # Vale
+        ({"": 99, "SpecialShares": 1}, {"", "SpecialShares"}),                    # one in a hundred is a class
+        ({"": 991, "SpecialShares": 9}, set()),                                   # nine in a thousand are none
+    ])
+    def test_the_classes_a_cover_states(self, cover, classes):
+        detail = _detail({k: float(v) for k, v in cover.items()}, foreign=True, underlying=True)
+        assert set(cs.stated_classes(detail)) == classes == set(cs.ordinary_classes(detail))
+        # a domestic company's class with a name of its own is preferred stock
+        assert not set(cs.stated_classes(_detail({k: float(v) for k, v in cover.items()}))) - {"", "A", "B", "E"}
+
+    def test_shares_that_only_vote_are_no_part_of_the_company(self):
+        # Ferrari: its common shares are the whole company, and a holder of them has more or fewer votes
+        ferrari = _detail({"": 177278893.0, "SpecialVotingShares": 56665641.0}, foreign=True)
+        assert len(cs.stated_classes(ferrari)) == 2 and cs.ordinary_classes(ferrari) == {"": 177278893.0}
+
+    def test_two_equal_counts_of_a_us_company_are_two_classes(self):
+        by = {"": 1000000.0, "B": 1000000.0}
+        assert cs.stated_classes(_detail(by)) == by
+        assert cs.stated_classes(_detail(by, foreign=True)) == {}
+
+    def test_classes_that_share_unequally_are_known_and_divide_nothing(self):
+        # Sunrise: a Class B share gets a tenth of a Class A share's dividend
+        sunrise = _detail({"A": 70108614.0, "B": 25805386.0}, foreign=True, unequal=True)
+        assert len(cs.stated_classes(sunrise)) == 2 and cs.ordinary_classes(sunrise) == {}
+
+
+@pytest.mark.parametrize("title, receipt, certificate, bundle", [
+    ("American Depositary Shares, each representing 10 BD Units, without par value", True, False, True),
+    ("American Depository Shares", True, False, True), ("ADR", True, False, True), ("GDSs", True, False, True),
+    ("CPOs", False, True, True), ("Certificados de Participacion Ordinarios (CPOs)", False, True, True),
+    ("Ordinary Participation Certificates", False, True, True),
+    ("American Depositary Shares, which convert into CPOs", True, True, True),
+    ("Common Units", False, False, True),
+    ("Class A ordinary shares", False, False, False), ("Class ADA Shares", False, False, False), (None, False, False, False),
+])
+def test_what_a_title_counts(title, receipt, certificate, bundle):
+    assert (names_a_receipt(title), names_a_certificate(title), names_a_bundle(title)) == (receipt, certificate, bundle)
 
 
 @pytest.mark.parametrize("title, letter", [
@@ -83,6 +137,18 @@ def test_the_class_a_title_names(title, letter):
 ])
 def test_a_title_that_names_a_lettered_class(title, named):
     assert names_a_class(title) is named
+
+
+@pytest.mark.parametrize("title, named", [
+    ("Class B shares", ["Class B"]), ("CLASS A COMMON STOCK", ["Class A"]), ("Class V-1 common stock", ["Class V"]),
+    ("Common Stock SH CL A", ["Class A"]), ("CLA", ["Class A"]), ("Class 1 shares", ["Class 1"]),
+    ("Series C Liberty Live Group common stock, par value $0.01 per share", ["Series C"]),
+    ("Class A ordinary shares, par value $0.00001 per share Class B ordinary shares, par value $0.00001 per share", ["Class A", "Class B"]),
+    ("Class A Common Stock, CL A", ["Class A"]),
+    ("CLASS Common Stock COMMON STOCK", []), ("Common Stock", []), ("", []), (None, []),
+])
+def test_the_classes_a_title_names_in_words(title, named):
+    assert classes_named(title) == named
 
 
 class TestTheShareOfTheWholeCompany:
@@ -144,6 +210,76 @@ class TestTheShareOfTheWholeCompany:
         assert cs.company_percent(60000000, 70.0, 85000000, CLASS_A, SDH) is None
 
 
+class TestTheShareOfAForeignCompany:
+    """Findings item 330, the user's choice of 2026-12-31: as at a US company.
+    The holdings are the ones of the rebuild of 2026-12-30, the covers those of
+    the 20-Fs for 2025."""
+
+    CHEETAH = {"A": 511244362.0, "B": 1040686985.0}
+    INTER = {"": 117037105.0, "PreferenceShares": 324284558.0}
+    BAIDU = {"A": 2197993760.0, "B": 524020320.0}
+    FEMSA = {"BDUnits": 2015185015.0, "BUnits": 1417048500.0}
+    FINV = {"A": 649742834.0, "B": 566700000.0}
+
+    @pytest.mark.parametrize("shares, filed, base, title, classes, ratio, whole", [
+        # Tencent on Cheetah Mobile, Baillie Gifford on Oddity, SoftBank on Inter & Co
+        (235513048, 31.9, 738285417, "Class A ordinary shares, par value $0.000025 per share", CHEETAH, 50.0, 15.1755),
+        (7336613, 21.2, 34606665, "Class A Common Stock", {"A": 46028100.0, "B": 11547000.0}, None, 12.7427),
+        (60506636, 18.4655, 327673653, "Class A Common Shares, par value of $0.0000025 per share", INTER, None, 13.7103),
+        # titles that name no class: Capital Research on Viking, Brandes on Bladex, First Eagle on FEMSA
+        (20439594, 6.4, 319368656, "Common Stock", {"": 317907301.0, "SpecialShares": 127771124.0}, None, 4.5862),
+        (1983761, 6.9, 28750159, "E Shares", {"A": 6342189.0, "B": 827573.0, "E": 30060446.0}, None, 5.3284),
+        (126562126, 6.0, 2109368767, "ADR", FEMSA, None, 3.6875),
+        # Exor on Ferrari: the common shares alone are the company
+        (37768613, 21.3, 177317432, "Common shares, par value Euro 0.01 per share", {"": 177278893.0}, None, 21.3046),
+        # BlackRock on Baidu counts shares though eight make a depositary share …
+        (128640168, 5.7, 2256845053, "Class A Common Stock", BAIDU, 8.0, 4.7259),
+        # … and the same holding counted in depositary shares is the same part of the company
+        (16080021, 5.7, 282105632, "Class A Common Stock", BAIDU, 8.0, 4.7259),
+        (16080021, 5.7, 282105632, "American depositary shares", BAIDU, 8.0, 4.7259),
+        # Susquehanna on FinVolution counts shares, five to the depositary share
+        (82645570, 13.5, None, "Class A Ordinary Shares, par value US$0.00001 per share", FINV, 5.0, 6.7940),
+        # a depositary share may be a part of a share as well (Vipshop: a fifth)
+        (50000000, 5.0, 1000000000, "ADSs", {"A": 180000000.0, "B": 15000000.0}, 0.2, 5.1282),
+    ])
+    def test_the_real_holdings(self, shares, filed, base, title, classes, ratio, whole):
+        assert cs.company_percent(shares, filed, base, title, classes, ratio) == pytest.approx(whole, abs=0.0001)
+
+    @pytest.mark.parametrize("shares, filed, base, title, classes", [
+        # Dodge & Cox on Cemex, Cascade on FEMSA: of depositary shares, and nobody states how many shares each is
+        (80187637, 5.3, 1512974283, "American Depositary Shares, which convert into CPOs", {"SeriesAShares": 29016656496.0, "SeriesBShares": 14508328248.0}),
+        (27887350, 14.0, 199195357, "American Depositary Shares, each representing 10 BD Units, without par value", FEMSA),
+        # a base off by more than half a doubling may be of a depositary share that is two shares
+        (60000000, 6.0, 1000000000, "ADSs", {"A": 1450000000.0, "B": 100000000000.0}),
+        # certificates count shares of several classes, near as the base may be to one of them
+        (100, 10.0, 1000, "CPOs", {"A": 1000.0, "B": 1000.0}),
+    ])
+    def test_what_cannot_be_said(self, shares, filed, base, title, classes):
+        assert cs.company_percent(shares, filed, base, title, classes) is None
+
+    def test_a_receipt_near_its_class_is_one_share(self):
+        assert cs.company_percent(60000000, 6.0, 1000000000, "ADSs", {"A": 1400000000.0, "B": 600000000.0}) == 3.0
+
+    def test_a_ratio_counts_only_where_it_brings_the_base_near(self):
+        # FinVolution's Class A read three times as large: five shares each are nearer, and still off by 1.6
+        a = "Class A Ordinary Shares, par value US$0.00001 per share"
+        assert cs.company_percent(82645570, 13.5, None, a, {"A": 1866185668.0, "B": 566700000.0}, 5.0) is None
+        # a title that names receipts, and neither one share nor two fit; one that names none is judged like a US holder's
+        classes = {"A": 600.0, "B": 4000.0}
+        assert cs.company_percent(100, 10.0, 1000, "ADSs", classes, 2.0) is None
+        assert cs.company_percent(100, 10.0, 1000, "Class A ordinary shares", classes, 2.0) == pytest.approx(2.1739)
+
+    def test_a_ratio_changes_nothing_where_the_count_is_of_shares(self):
+        # ZTO: one share to the depositary share
+        zto = {"A": 590068133.0, "B": 206100000.0}
+        assert cs.company_percent(211089947, 26.0, None, "Class A ordinary shares", zto, 1.0) == \
+            cs.company_percent(211089947, 26.0, None, "Class A ordinary shares", zto)
+
+    @pytest.mark.parametrize("ratio", [None, 0.0])
+    def test_no_ratio_is_none(self, ratio):
+        assert cs.company_percent(128640168, 5.7, 2256845053, "Class A Common Stock", self.BAIDU, ratio) == pytest.approx(4.7259)
+
+
 class TestClassesOfUnequalWeight:
     """Berkshire Hathaway: one Class A share is 1,500 Class B. The covers do
     not say so; the 13F positions on dev do — 59 of Class A at a median
@@ -187,6 +323,9 @@ class TestClassesOfUnequalWeight:
         assert cs.unequal_classes([self._pos("COM", 100, 50000), self._pos("CL B NEW", 100, 5)]) is False
 
 
+ONE = SharesOutstanding(1e6, "2026-09-26", {})
+
+
 class TestWhereTheCountsComeFrom:
     def test_the_cover_is_read_when_the_first_answer_names_no_class(self):
         # Symbotic: the concept API states one number; its holders name Class A
@@ -198,28 +337,43 @@ class TestWhereTheCountsComeFrom:
         def cover(cik):
             asked.append(cik)
             return _detail({"A": 129873381.0, "V": 475126244.0})
-        classes, as_of, stated = cs._classes_of("0001837240", True, detail, cover)
-        assert asked == ["0001837240"] and set(classes) == {"A", "V"} and as_of == "2026-10-30" and stated == 2
+        classes, stated, read = cs._classes_of("0001837240", True, detail, cover)
+        assert asked == ["0001837240"] and set(classes) == {"A", "V"} and read.as_of == "2026-10-30" and stated == 2
 
-    def test_a_20f_filers_cover_is_read_too_and_its_classes_are_only_counted(self):
-        # the concept API states one number for some of them as well; nothing can be divided by the cover's
+    def test_a_20f_filers_cover_is_read_too(self):
+        # the concept API states one number for some of them as well
         counts = {"A": 2197993760.0, "B": 524020320.0}
+        cover = _detail(counts, foreign=True, underlying=True)
         assert cs._classes_of("1", True, lambda c: SharesOutstanding(2.7e9, "2025-12-31", {}, foreign=True),
-                              lambda c: _detail(counts, foreign=True, underlying=True)) == ({}, "2026-10-30", 2)
-        assert cs._classes_of("1", True, lambda c: _detail(counts, foreign=True, underlying=True), None) == ({}, "2026-10-30", 2)
+                              lambda c: cover) == (counts, 2, cover)
+        assert cs._classes_of("1", True, lambda c: cover, None) == (counts, 2, cover)
+
+    def test_the_classes_nothing_can_be_divided_by_are_counted(self):
+        cover = _detail({"A": 1025164562.0, "B": 204338749.0}, foreign=True, unequal=True)       # Wise
+        assert cs._classes_of("1", True, lambda c: cover, None) == ({}, 2, cover)
 
     def test_no_cover_is_read_for_an_issuer_whose_holders_name_none(self):
         def cover(cik):
             raise AssertionError("not asked")
-        assert cs._classes_of("1", False, lambda c: SharesOutstanding(1e6, "2026-09-26", {}), cover) == ({}, "2026-09-26", None)
+        assert cs._classes_of("1", False, lambda c: ONE, cover) == ({}, None, ONE)
 
     def test_a_cover_that_cannot_be_read_leaves_the_first_answer(self):
-        assert cs._classes_of("1", True, lambda c: SharesOutstanding(1e6, "2026-09-26", {}), lambda c: None) == ({}, "2026-09-26", None)
+        assert cs._classes_of("1", True, lambda c: ONE, lambda c: None) == ({}, None, ONE)
 
     def test_a_per_class_first_answer_needs_no_second_read(self):
         def cover(cik):
             raise AssertionError("not asked")
-        assert cs._classes_of("1", True, lambda c: _detail(SDH), cover) == (SDH, "2026-10-30", 2)
+        assert cs._classes_of("1", True, lambda c: _detail(SDH), cover) == (SDH, 2, _detail(SDH))
 
     def test_an_issuer_nothing_is_stated_for(self):
         assert cs._classes_of("1", False, lambda c: None, lambda c: None) == ({}, None, None)
+        assert cs._classes_of("1", True, lambda c: None, None, lambda c: None) == ({}, None, None)
+
+    def test_a_count_too_old_to_divide_by_still_says_how_many_classes_there_are(self):
+        # Fang Holdings: its last 20-F is for 2024
+        fang = _detail({"A": 66020679.0, "B": 24336650.0}, foreign=True, underlying=True)
+        assert cs._classes_of("0001294404", True, lambda c: None, None, lambda c: fang) == ({}, 2, None)
+
+        def last(cik):
+            raise AssertionError("not asked")
+        assert cs._classes_of("1", True, lambda c: ONE, lambda c: None, last) == ({}, None, ONE)    # a current count of one class

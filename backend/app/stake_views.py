@@ -41,6 +41,11 @@ stands on and the ownership type that percentage makes:
                the votes per share of each class are not read,
                and nothing is estimated
 
+Where the ownership reading is left with the filed percentage at an issuer
+with several classes, it says which class that is of (`"of_class": {"name"}`,
+`_of_class`): Brandes' 24.3 % is of Grifols' Class B, and nobody can say of
+what part of the company (findings item 330).
+
 `summaries(owners, …)` adds up each reading with the rules the filed sum has
 always had (`ownership_summary._ownership_summary`: stale holdings, an owner
 looked through, shares counted in another's row, no free float beside an
@@ -49,7 +54,9 @@ unknown), and says when a reading has no total:
 * ownership, an issuer with several classes: holders with a company-wide
   share add up; one that has only its filed class percentage is another
   denominator, and with one such holder among them there is no total
-  (`multi_class`, as the filed sum says it);
+  (`multi_class`, as the filed sum says it). Nor is there one where every
+  holder's percentage is of the same class (`one_class`): what Brandes' 24.3 %
+  leaves is the rest of Grifols' Class B, not of the company;
 * voting: a holder without a number makes the rest partial (`unknown_owners`).
   A group's votes are its parties' together, so they are added once
   (`_count_blocs_once`): a party listed with a holding of its own is counted in
@@ -87,7 +94,9 @@ today's shares — says nothing about it: the ownership reading is the filed one
 """
 from __future__ import annotations
 
+from app.claims import filing_family
 from app.scraper.mapper import derive_ownership_type
+from app.share_class import classes_named, names_a_certificate
 
 OWNERSHIP, VOTING = "ownership", "voting"
 VIEWS = (OWNERSHIP, VOTING)
@@ -97,6 +106,12 @@ VIEWS = (OWNERSHIP, VOTING)
 WHOLE_COMPANY = "the whole company"
 ALL_VOTES = "all votes"
 AS_FILED = "as filed"
+
+
+#: The statements that give a percentage of the class they are about: a 13D/G,
+#: and a row of the issuer's own ownership table. A 13F's is of all classes
+#: together, and what a Form 4's count is divided by depends on its title.
+_OF_ITS_CLASS = ("13dg", "def14a")
 
 
 def _num(v) -> float | None:
@@ -113,10 +128,10 @@ def _type_for(rel: dict, pct: float | None) -> str | None:
     return derive_ownership_type(pct)
 
 
-def views(rel: dict, multi_class: bool) -> dict:
+def views(rel: dict, multi_class: bool, counted: bool = False) -> dict:
     """{"ownership": {"pct", "basis", "type"}, "voting": {…}} for one holding.
     ``multi_class``: is a percentage of one class of the ISSUER no share of its
-    votes (`is_multi_class`)?"""
+    votes? ``counted``: does its own cover count several classes? (`classes_of`)"""
     filed = _num(rel.get("stake_percent"))
     company = None if rel.get("stake_as_of") else _num(rel.get("company_percent"))
     merger = None if rel.get("stake_as_of") or company is not None or filed is None else _num(rel.get("merger_percent"))
@@ -144,9 +159,36 @@ def views(rel: dict, multi_class: bool) -> dict:
         beside["merger"] = {"recalculated": filed, "target_pct": _num(rel.get("merger_target_percent")),
                             "target_name": rel.get("merger_target_name"), "day": rel.get("merger_day"),
                             "source_url": rel.get("merger_source_url")}
-    return {OWNERSHIP: {"pct": own, "basis": own_basis, "type": _type_for(rel, own), **beside},
+    of_class = _of_class(rel, counted) if own_basis == "filed" and multi_class else {}
+    return {OWNERSHIP: {"pct": own, "basis": own_basis, "type": _type_for(rel, own), **beside, **of_class},
             VOTING: {"pct": vote, "basis": vote_basis, "type": _type_for(rel, vote),
                      **(beside if vote_basis == "ownership" else {})}}
+
+
+def _of_class(rel: dict, counted: bool) -> dict:
+    """{"of_class": {"name"}} — the class a filed percentage is of, as the
+    statement's title names it: "Class B", "Series A". The name None says "one
+    of them": a title "Common Stock" at Sunrise, whose cover counts two
+    classes. That only of a holding in force, for today's cover tells nothing
+    of the classes there were at an old statement, and only where the cover
+    does count several: Restaurant Brands' table knows a second class, one
+    share with votes, and a holder's "Common Shares" are the company.
+
+    {} where nobody can say: no title at all (Crown Reserve's table gives its
+    sponsor's 18.7 % under "% Total", of both classes); one that names two
+    classes, or a certificate on shares of several (Fintech's 9.7 % of
+    Televisa's CPOs is 9.7 % of all its shares); another kind of statement
+    (`_OF_ITS_CLASS`); another security (`security_kind`), which the page has
+    a word for already."""
+    title = rel.get("share_class")
+    if (not title or rel.get("security_kind") or names_a_certificate(title)
+            or filing_family(rel.get("filing_type")) not in _OF_ITS_CLASS):
+        return {}
+    named = classes_named(title)
+    if len(named) == 1:
+        return {"of_class": {"name": named[0]}}
+    in_force = not (rel.get("stale") or rel.get("until") or rel.get("stake_as_of"))
+    return {"of_class": {"name": None}} if counted and in_force and not named else {}
 
 
 def _held(rel: dict) -> dict | None:
@@ -181,14 +223,21 @@ def is_multi_class(entity: dict | None, relationships: list[dict] = ()) -> bool:
     holders of two or gives votes that are not the percentages
     (`votes_by_class`, `table_pass`; findings item 398). A holding with a
     company-wide share says it too, for a node the step has not marked."""
+    return classes_of(entity, relationships)[0]
+
+
+def classes_of(entity: dict | None, relationships: list[dict] = ()) -> tuple[bool, bool]:
+    """What `views` has to know of the issuer: (`is_multi_class`, does its own
+    cover count several classes?)."""
     node = entity or {}
-    return ((_num(node.get("share_classes")) or 0) >= 2 or bool(node.get("votes_by_class"))
-            or any(_num(r.get("company_percent")) is not None for r in relationships))
+    counted = ((_num(node.get("share_classes")) or 0) >= 2
+               or any(_num(r.get("company_percent")) is not None for r in relationships))
+    return counted or bool(node.get("votes_by_class")), counted
 
 
-def attach(rel: dict, multi_class: bool) -> dict:
+def attach(rel: dict, multi_class: bool, counted: bool = False) -> dict:
     """Put the two readings on a relationship, in place (`views`)."""
-    rel["views"] = views(rel, multi_class)
+    rel["views"] = views(rel, multi_class, counted)
     return rel
 
 
@@ -210,7 +259,8 @@ def _for_sum(owner: dict, view: str, multi_class: bool, mixed: bool) -> dict:
             title = title or AS_FILED
     else:
         title = ALL_VOTES if pct is not None else title
-    return {**owner, "relationship": {**rel, "stake_percent": pct, "share_class": title}}
+    return {**owner, "relationship": {**rel, "stake_percent": pct, "share_class": title,
+                                      "of_class": "of_class" in v}}
 
 
 def _count_blocs_once(owners: list[dict], parties: dict[str, set[str]]) -> None:

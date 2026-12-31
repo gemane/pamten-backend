@@ -1357,7 +1357,7 @@ def cmd_mark_company_shares(args):
     res = company_share.mark_all(dry_run=args.dry_run, only=args.only)
     for line in res["lines"]:
         print(f"  {line}")
-    print(f"{res['issuers']} issuer(s) whose holdings name a class, {res['multi_class']} with several classes of "
+    print(f"{res['issuers']} issuer(s) that may have several classes, {res['multi_class']} with several classes of "
           f"ordinary shares ({res['unequal']} of unequal weight, left out): "
           f"{res['set']} holding(s) set as a share of the whole company, {res['kept']} unchanged, "
           f"{res['cleared']} cleared; {res['failed']} issuer(s) not read"

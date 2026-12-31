@@ -365,14 +365,14 @@ def of_company(entity_id: str, limit: int = PROFILE_SECTION_LIMIT, as_of: str | 
         # … and the two readings of every holding — what it owns of the
         # company, what it controls of the vote (app.stake_views, item 176).
         # After the history: on a past date the filed number is that day's.
-        multi_class = stake_views.is_multi_class(dict(record["e"]), [o["relationship"] for o in owners])
+        multi_class, counted = stake_views.classes_of(dict(record["e"]), [o["relationship"] for o in owners])
         for o in owners:
-            stake_views.attach(o["relationship"], multi_class)
+            stake_views.attach(o["relationship"], multi_class, counted)
             # a joint 13G's other reporting persons, as a list (findings item 241)
             co_filers.attach(o["relationship"])
         for sub in subsidiaries:
             stake_views.attach(sub["relationship"],
-                               stake_views.is_multi_class(sub["entity"], [sub["relationship"]]))
+                               *stake_views.classes_of(sub["entity"], [sub["relationship"]]))
             co_filers.attach(sub["relationship"])
         descendants_truncated = _attach_descendants(entity_id, subsidiaries, as_of)
 
@@ -593,7 +593,7 @@ def of_person(person_id: str) -> dict:
             _attach_corroboration(h["relationship"], claims,
                                   person_id, h["entity"].get("id"), "owns")
             # the two readings of the holding (app.stake_views, item 176)
-            stake_views.attach(h["relationship"], stake_views.is_multi_class(h["entity"], [h["relationship"]]))
+            stake_views.attach(h["relationship"], *stake_views.classes_of(h["entity"], [h["relationship"]]))
             co_filers.attach(h["relationship"])     # a joint 13G's other reporting persons (item 241)
 
         from app import person_identity

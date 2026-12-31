@@ -1,6 +1,7 @@
 """Shares outstanding (app/scraper/sec_shares.py): the denominator is dated and per class.
 
 Part of test_sec_edgar.py until 2026-11-25, when sec_edgar.py was split into modules."""
+import re
 from unittest.mock import patch
 
 import pytest
@@ -197,6 +198,28 @@ class TestOnlyThisIssuersClasses:
                          ("20", self.US, "v:CommonClassB2Member"))
         assert d.by_class == {"A": 1000.0, "B": 30.0}
 
+    def test_a_count_of_several_classes_together_is_no_class(self):
+        # FinVolution's 20-F for 2025, and the 10-Q of Chicken Soup for the Soul Entertainment of May 2024 (findings item 330)
+        a, b = "us-gaap:CommonClassAMember", "us-gaap:CommonClassBMember"
+        d = self._counts(("1,216,442,834", self.US, "FINV:CommonClassAAndClassBMember"), ("649,742,834", self.US, a),
+                         ("566,700,000", self.US, b), foreign=True)
+        assert d.by_class == {"A": 649_742_834.0, "B": 566_700_000.0} and d.total == 1_216_442_834.0
+        d = self._counts(("32,458,964", self.US, "csse:CommonClassAndCommonClassBMember"), ("24,804,458", self.US, a), ("7,654,506", self.US, b))
+        assert d.by_class == {"A": 24_804_458.0, "B": 7_654_506.0} and d.total == 32_458_964.0
+
+    @pytest.mark.parametrize("member, both", [
+        ("x:ClassACommonStockAndClassBCommonStockMember", True), ("x:ClassAAndBOrdinarySharesMember", True),
+        ("x:ClassAOrdinarySharesAndADSMember", False),
+    ])
+    def test_which_members_name_two_classes(self, member, both):
+        # constructed: alone such a count is all the shares, beside another it is none
+        d = self._counts(("30", self.US, member))
+        assert d.total == 30.0 and d.by_class == {}
+        d = self._counts(("30", self.US, member), ("10", self.US, "us-gaap:CommonClassBMember"))
+        assert (d.total, d.by_class) == ((10.0, {}) if both else (40.0, {"A": 30.0, "B": 10.0}))
+        d = self._counts(("30", self.US, member), ("10", self.US, "us-gaap:CommonStockMember"))
+        assert (d.total, d.by_class) == ((10.0, {}) if both else (40.0, {"A": 30.0, "": 10.0}))
+
     def test_an_unlettered_class_that_is_not_the_sum_stays(self):
         # Constellation Brands' Class 1 and TPG's non-voting shares are classes of their own
         d = self._counts(("167,443,419", self.US, "us-gaap:CommonClassAMember"), ("6,605,963", self.US, "us-gaap:NonvotingCommonStockMember"),
@@ -376,13 +399,13 @@ class TestAForeignIssuersCover:
         home = replace(d, underlying=False)
         assert stake_for({"Units": 661_615.0}, home)["stake_percent"] == 0.0112
 
-    def _cover(self, form, html, on="2026-11-29"):
+    def _cover(self, form, html, on="2026-11-29", newest=False):
         from app.scraper import sec_client, sec_shares
         subs = {"filings": {"recent": {"form": ["6-K", form], "accessionNumber": ["0-1", "0-2"],
                                         "primaryDocument": ["a.htm", "b.htm"]}}}
         with patch.object(sec_client, "_submissions", return_value=subs), \
              patch.object(sec_client, "_get_text", return_value=html):
-            return sec_shares._shares_outstanding_from_cover("0000917851", on)
+            return sec_shares.newest_cover("0000917851") if newest else sec_shares._shares_outstanding_from_cover("0000917851", on)
 
     def test_a_20f_cover_is_read_and_marked(self):
         from app.scraper import sec_shares
@@ -398,11 +421,93 @@ class TestAForeignIssuersCover:
         assert sec_shares._as_detail(asdict(d)) == d
         assert sec_shares._as_detail({"total": 5.0, "as_of": None, "by_class": {}}).underlying is False
 
+    TWO_CLASSES = (_ctx("a", "us-gaap:CommonClassAMember", "2025-12-31") + _ctx("b", "us-gaap:CommonClassBMember", "2025-12-31")
+                   + _fact("a", "1,025,164,562") + _fact("b", "204,338,749"))
+
+    def test_classes_that_share_unequally_are_marked_on_a_foreign_cover(self):
+        # Wise's two nominal values stand on its 20-F's cover itself (findings item 330)
+        from app.scraper import sec_shares
+        wise = self.TWO_CLASSES + ("<p>Class A ordinary shares, nominal value $0.01 per share, and 204,338,749 "
+                                   "Class B ordinary shares, nominal value $0.000000001 per share, were outstanding</p>")
+        d = self._cover("20-F", wise)
+        assert d.unequal and d.underlying and d.foreign and set(d.by_class) == {"A", "B"}
+        assert not self._cover("20-F", self.TWO_CLASSES).unequal
+        assert not self._cover("20-F", self.VALE.replace("GoldenSharesMember", "AdrMember") + wise[len(self.TWO_CLASSES):]).unequal
+        assert not self._cover("10-K", wise).unequal                   # a US company's par value says nothing
+        from dataclasses import asdict
+        assert sec_shares._as_detail(asdict(d)) == d
+
+    @pytest.mark.parametrize("text, unequal", [
+        # the words of the 20-Fs for 2025: Sunrise, Wise, Grifols, Nebius, Lilium
+        ("“Sunrise Class A Common Shares” Class A common shares of Sunrise, par value CHF 0.10 per share “Sunrise Class B Shares” "
+         "Class B shares with privileged voting rights of Sunrise, par value CHF 0.01 per share", True),
+        ("Class A ordinary shares, nominal value $0.01 per share, and 204,338,749 Class B ordinary shares, nominal value "
+         "$0.000000001 per share, were issued", True),
+        ("● Class A shares: 426,129,798 ordinary shares with a par value of €0.25 each. ● Class B shares: 261,425,110 non-voting "
+         "preference shares with a par value of €0.05 each.", True),
+        ("each Class A share with a par value of €0.01 carries the right to cast one vote, each Class B share with a par value "
+         "of €0.10 carries the right to cast ten votes", True),
+        # Gol's preferred share gets 35 times a common one's dividend, Azul's 75 times
+        ("our preferred shares are non-voting and have the right to receive dividends per share equal to 35 times the value of "
+         "the dividends received per common share", True),
+        ("dividends equal to seventy-five ( 75 ) times the amount paid for each common share", True),
+        # Cheetah Mobile, and Sunrise's Class A alone, whose value stands there in two spellings
+        ("Class A ordinary shares, par value US$0.000025 per share and 1,040,686,985 Class B ordinary shares, par value "
+         "US$0.000025 per share", False),
+        ("Class A common shares, nominal value CHF 0.1 per share; Class A common shares, par value CHF 0.10 per share", False),
+        # one value in common is enough: the other is of before a split
+        ("Class A ordinary shares, par value $0.0001; Class B ordinary shares, par value $0.0001; until 2021 Class B ordinary "
+         "shares of a par value of $0.001", False),
+        # Lilium: a value behind two classes' names is the second one's
+        ("Class A ordinary shares, nominal value €0.01; each converted into one Class A share and one Class C ordinary share, "
+         "nominal value € 0.02", True),
+        # FinVolution: far from any dividend
+        ("our ability to pay dividends is limited. If the employer still fails to rectify the failure to make social insurance "
+         "contributions within the stipulated deadline, it may be subject to a fine ranging from one to three times the amount "
+         "overdue", False),
+        ("The dividends were paid at times. The value of a share", False),
+        ("", False),
+    ])
+    def test_two_classes_without_a_nominal_value_in_common(self, text, unequal):
+        from app.scraper.sec_shares import classes_share_unequally
+        assert classes_share_unequally(f"<body><p>{text}</p></body>") is unequal
+
+    @pytest.mark.parametrize("forms, foreign", [
+        (["6-K", "20-F"], True), (["6-K", "20-F", "10-K"], True), (["8-K", "10-Q", "20-F"], False),
+        (["20-F/A", "6-K"], False), (["40-F"], False), ([], False),
+    ])
+    def test_who_reports_as_a_foreign_company(self, forms, foreign):
+        # Wise and Bladex state no country on EDGAR; the newest report tells
+        from app.scraper import sec_client, sec_shares
+        with patch.object(sec_client, "_submissions", return_value={"filings": {"recent": {"form": forms}}}):
+            assert sec_shares.files_20f("0002099039") is foreign
+        with patch.object(sec_client, "_submissions", return_value={}):
+            assert sec_shares.files_20f("0002099039") is False
+
+    @pytest.mark.parametrize("status, raised", [(404, False), (503, True)])
+    def test_a_number_nobody_files_under_has_no_reports(self, status, raised):
+        import httpx
+        from app.scraper import sec_client, sec_shares
+        answer = httpx.HTTPStatusError("", request=httpx.Request("GET", "https://example.test/"), response=httpx.Response(status))
+        with patch.object(sec_client, "_submissions", side_effect=answer):
+            if raised:
+                with pytest.raises(httpx.HTTPStatusError):
+                    sec_shares.files_20f("0002043143")
+            else:
+                assert sec_shares.files_20f("0002043143") is False
+
     def test_a_20f_cover_that_stopped_is_not_the_current_count(self):
         assert self._cover("20-F", self.VALE, on="2027-06-01") is None     # counted 2025-12-31: 17 months
         assert self._cover("20-F", self.VALE, on="2027-03-01") is not None
         assert self._cover("10-K", self.VALE, on="2027-06-01") is not None  # a 10-K cover as before
         assert self._cover("40-F", self.VALE) is None                       # not a cover this reads
+
+    def test_the_newest_cover_is_read_however_old(self):
+        last = self._cover("20-F", self.VALE.replace("2025-12-31", "2011-12-31"), newest=True)
+        assert last.as_of == "2011-12-31" and last.foreign and last.underlying and last.by_class[""] == 4_268_780_141.0
+        home = self._cover("10-K", self.VALE, newest=True)
+        assert not (home.foreign or home.underlying) and home.total == 4_268_780_153.0
+        assert self._cover("40-F", self.VALE, newest=True) is None and self._cover("20-F", "<html></html>", newest=True) is None
 
     def test_the_13f_total_refuses_a_20f_cover(self):
         from app.scraper import sec_client, sec_shares
@@ -773,6 +878,8 @@ class TestTheCountAsOfADay:
         assert d is None
         (d,), _ = self._cover(["2026-01-15"])                               # before its first report
         assert d is None
+        (d,), _ = self._cover(["2026-11-16"], docs={"q3.htm": re.sub(r"<xbrli:instant>.*?</xbrli:instant>", "", self.COVER)})
+        assert d is None                                                    # a count nobody dated
 
     def test_a_20f_cover_counts_the_shares_themselves(self):
         record = {"filings": {"recent": {"form": ["20-F"], "filingDate": ["2026-11-05"],

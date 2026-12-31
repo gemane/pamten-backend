@@ -90,7 +90,7 @@ class TestOneHolding:
 
     def test_on_a_past_date_the_filed_number_is_that_days_and_todays_count_says_nothing(self):
         v = sv.views(_rel(79.0, 75.17, stake_as_of="2025-01-31"), True)
-        assert v[sv.OWNERSHIP] == {"pct": 79.0, "basis": "filed", "type": "minority"}
+        assert v[sv.OWNERSHIP] == {"pct": 79.0, "basis": "filed", "type": "minority", "of_class": {"name": "Class A"}}
 
     @pytest.mark.parametrize("pct, kind", [(99.0, "full"), (50.01, "majority"), (20.0, "controlling"), (19.99, "minority")])
     def test_the_thresholds_of_a_reading_that_is_not_the_filed_number(self, pct, kind):
@@ -102,6 +102,66 @@ class TestOneHolding:
     def test_attach_puts_both_on_the_relationship(self):
         rel = dict(BRADBURY)
         assert sv.attach(rel, True) is rel and set(rel["views"]) == {"ownership", "voting"}
+
+
+class TestTheClassAPercentageIsOf:
+    """Findings item 330: where a holder's share of the whole company cannot
+    be said, the page says which class the filed percentage is of."""
+
+    def _of(self, title="Class B shares", form="13G/A", multi=True, counted=True, **rel):
+        read = sv.views(_rel(24.3, cls=title, **rel) | {"filing_type": form}, multi, counted)
+        assert read[sv.OWNERSHIP]["pct"] == 24.3 and read[sv.OWNERSHIP]["basis"] == "filed"
+        assert "of_class" not in read[sv.VOTING]
+        return read[sv.OWNERSHIP].get("of_class")
+
+    @pytest.mark.parametrize("title, name", [
+        ("Class B shares", "Class B"),                             # Brandes on Grifols
+        ("Series A Liberty Formula One Common Stock", "Series A"),
+        ("Common Stock", None),                                    # UBS on Sunrise, whose cover counts two classes
+        ("American Depositary Shares, each representing 10 BD Units, without par value", None),     # Cascade on FEMSA
+    ])
+    def test_the_class_as_the_statement_names_it(self, title, name):
+        assert self._of(title) == {"name": name}
+
+    @pytest.mark.parametrize("title", [
+        "Class A ordinary shares, Class B ordinary shares",        # Robin Li on Baidu
+        "Certificados de Participacion Ordinarios (CPOs) and Global Depositary Shares (GDSs), each representing five CPOs",
+        "American Depositary Shares, which convert into CPOs",
+        None, "",                                                  # Crown Reserve's table: "% Total"
+    ])
+    def test_shares_of_several_classes_are_of_none(self, title):
+        assert self._of(title) is None
+
+    def test_a_class_nobody_counted_is_said_only_by_its_name(self):
+        # Mobileye's cover counts its Class A alone; Restaurant Brands' second class is one share with votes
+        assert self._of("Class A common stock", counted=False) == {"name": "Class A"}
+        assert self._of("Common Shares", counted=False) is None
+
+    @pytest.mark.parametrize("rel", [{"stale": True}, {"until": "2024-02-13"}, {"stake_as_of": "2025-01-31"}])
+    def test_todays_cover_says_nothing_of_an_old_statement(self, rel):
+        assert self._of("Common Stock", **rel) is None
+        assert self._of("Class A Common Stock", **rel) == {"name": "Class A"}
+
+    @pytest.mark.parametrize("form, says", [
+        ("13G", True), ("13D/A", True), ("SC 13G/A", True), ("DEF 14A", True), ("10-K/A", True),
+        # a 13F's percentage is of all classes together, a Form 4's may be, a register's always is
+        ("13F", False), ("Form 4", False), ("EX-21", False), (None, False),
+    ])
+    def test_the_statements_that_are_about_one_class(self, form, says):
+        assert (self._of(form=form) is not None) is says
+
+    def test_another_security_and_a_company_of_one_class_say_nothing(self):
+        assert self._of(security_kind="preferred") is None
+        assert self._of(multi=False, counted=False) is None
+
+    def test_a_share_of_the_whole_company_is_of_no_class(self):
+        for rel in (CONIFER, _rel(None), _rel(9.5, merger_percent=15.1)):
+            assert "of_class" not in sv.views(rel, True, True)[sv.OWNERSHIP]
+
+    def test_the_readings_on_a_relationship_carry_it(self):
+        rel = _rel(24.3, cls="Common Stock")
+        assert sv.attach(rel, *sv.classes_of({"share_classes": 2}))["views"][sv.OWNERSHIP]["of_class"] == {"name": None}
+        assert "of_class" not in sv.attach(rel, True)["views"][sv.OWNERSHIP]
 
 
 class TestSeveralClasses:
@@ -118,6 +178,11 @@ class TestSeveralClasses:
     def test_a_holding_with_a_company_wide_share_says_so_for_an_unmarked_node(self):
         assert sv.is_multi_class({}, [_rel(7.3), CONIFER]) is True
         assert sv.is_multi_class({}, [_rel(7.3)]) is False
+
+    def test_several_votes_are_not_yet_several_counted_classes(self):
+        assert sv.classes_of({"share_classes": 3}) == (True, True) == sv.classes_of({}, [_rel(7.3), CONIFER])
+        assert sv.classes_of({"votes_by_class": True, "share_classes": 1}) == (True, False)
+        assert sv.classes_of(None) == (False, False)
 
 
 class TestTheSums:
@@ -142,6 +207,32 @@ class TestTheSums:
         owners = [_owner("b", dict(BRADBURY)), _owner("t", _rel(33.3, cls="Class B"))]
         o = self._views(owners)["views"][sv.OWNERSHIP]
         assert (o["disclosed_pct"], o["multi_class"], o["free_float_pct"], o["exceeds_100"]) == (None, True, None, False)
+        assert o["one_class"] is False
+
+    @pytest.mark.parametrize("percents, over", [((24.3,), None), ((79.0, 8.1), None), ((79.0, 30.0), 109.0)])
+    def test_what_is_left_of_one_class_is_not_what_is_left_of_the_company(self, percents, over):
+        # Brandes' 24.3 % of Grifols' Class B read "free float 75.7 %"
+        owners = [_owner(str(p), _rel(p, cls="Class B shares")) for p in percents]
+        s = self._views(owners)
+        o = s["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["free_float_pct"], o["one_class"], o["multi_class"]) == (None, None, True, False)
+        assert (o["exceeds_100"], o["exceeds_pct"], o["exceeds_class"]) == (over is not None, over, over and "Class B shares")
+        # what the filings add up to stays, and so do the votes, which nobody states here
+        assert (s["disclosed_pct"], s["one_class"]) == (sum(percents), False)
+        assert s["views"][sv.VOTING]["one_class"] is False
+
+    def test_a_dimmed_holders_class_leaves_no_free_float_and_changes_no_total(self):
+        old = _owner("f", {**_rel(9.8, cls="Class A Ordinary Shares"), "stale": True})
+        alone = self._views([old])["views"][sv.OWNERSHIP]
+        assert (alone["free_float_pct"], alone["one_class"], alone["stale_owners"]) == (None, False, 1)
+        beside = self._views([old, _owner("g", dict(BENNETT))])["views"][sv.OWNERSHIP]
+        assert (beside["disclosed_pct"], beside["free_float_pct"], beside["one_class"]) == (8.35, None, False)
+
+    def test_a_percentage_that_is_of_every_share_leaves_a_free_float(self):
+        # certificates on shares of both classes, and a table row that names none: nobody says "of one class"
+        for title in ("Ordinary Participation Certificates", None):
+            o = self._views([_owner("x", _rel(9.7, cls=title))])["views"][sv.OWNERSHIP]
+            assert (o["disclosed_pct"], o["free_float_pct"], o["one_class"]) == (9.7, 90.3, False)
 
     def test_an_unnamed_filed_percentage_beside_company_wide_shares_is_another_denominator_too(self):
         owners = [_owner("b", dict(BRADBURY)), _owner("t", _rel(33.3, cls=None))]

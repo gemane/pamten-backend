@@ -325,6 +325,10 @@ a file to point at.
       say what else may share the key, and keep those apart by their names. The holder's title
       met the same slip from the other side: "Series C" was no "Class C", so it counted as
       having no class at all — an unknown word must read as unknown, not as the default.
+      And FinVolution tags the sum of its two classes `CommonClassAAndClassBMember`: a
+      pattern that looks for the letter found the A, and its Class A had three times its
+      shares. It showed when a holder's part of the whole company came out larger than its
+      part of the class (findings item 330).
 
 - [ ] **A rule one reader learned belongs to every reader of the same number.** The
       Form 4 reader has refused to take a cover's unlettered count for "Common Stock"
@@ -418,6 +422,22 @@ a file to point at.
       (stale holdings are left out now), and three companies whose cover "looked wrong"
       against old statements had a share count that had moved five-fold or more since. List every value above the filed one and every holding
       left without a value, and explain each before the PR.
+
+- [ ] **Whether a company has several classes is asked of the company, not of its holders.**
+      The share of the whole company was worked out where a holder's title named a class.
+      Expedia's, ADT's and Viking's holders write "Common Stock" beside a second class on the
+      cover, and Norges Bank's 5.5 % "Common Stock" of Liberty Media is 5.5 % of its small
+      Series A, 0.5 % of the company. The issuer's own table and the kind of report it files
+      say it for every holder at once (findings item 330).
+
+- [ ] **A group of filers left out for one reason is a list of cases, not an answer.** 20-F
+      filers were left out because "holders count depositary shares, the cover counts
+      shares". Of 46 current statements only one could not be told apart that way: each
+      carries its own base, the total its percentage was of, and that is near the one count
+      or the other. What did stop some was something else, classes that do not share alike,
+      and only the report's text says it. Work the reason through on every case before it
+      becomes a rule, and where a number cannot be made comparable, say what it is of: 24.3 %
+      "of Class B" (findings item 330).
 
 ## Stake history
 

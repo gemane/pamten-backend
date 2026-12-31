@@ -266,9 +266,11 @@ def test_a_holding_that_had_ended_stays_so_when_the_list_does_not_come(sec):
 
 def test_a_seats_form_4_gets_its_share_of_a_company_with_classes(sec):
     """Until the next finishing step it was a percentage of one class alone (findings item 478)."""
+    from app.scraper.sec_shares import SharesOutstanding
+    COUNTED = SharesOutstanding(4e9, "2026-10-30", {"A": 3e9, "B": 1e9})
     form = {**HOLDING, "share_class": "Class A Common Stock", "shares_owned": 40_000_000.0, "stake_percent": 1.3333,
             "shares_outstanding": 3_000_000_000.0, "denominator_date": "2025-05-01"}
-    with patch("app.scraper.company_share._classes_of", return_value=({"A": 3e9, "B": 1e9}, "2026-10-30", 2)):
+    with patch("app.scraper.company_share._classes_of", return_value=({"A": 3e9, "B": 1e9}, 2, COUNTED)):
         _ask_alone({"Robyn Denholm": form})
     [edge] = sec.run_command("MATCH (:Person)-[r:OWNS]->(:Entity {id:'tsla'}) RETURN r.stake_percent AS pct, "
                              "r.company_percent AS whole, r.company_as_of AS day")

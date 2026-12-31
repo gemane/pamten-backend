@@ -136,10 +136,48 @@ def class_letter(title: str | None) -> str | None:
     return series_letter(t) or ("" if _COMMON.search(t) else None)
 
 
+def classes_named(title: str | None) -> list[str]:
+    """Every class a title names by its letter or number, as a page says it:
+    ["Class B"], ["Series A"], "CL A" as ["Class A"]."""
+    t = title or ""
+    named = {tuple(m.group(0).split()) for m in _CLASS_LETTERS.finditer(t.lower())}
+    named |= {("class", letter.lower()) for found in _LETTER.findall(t) for letter in found if letter}
+    return sorted(f"{word.capitalize()} {letter.upper()}" for word, letter in named)
+
+
 def names_a_class(title: str | None) -> bool:
     """Does a holding's title name a lettered class — the sign its issuer has
     more than one?"""
     return bool(_LETTER.search(title or ""))
+
+
+#: A depositary share or receipt — "Depository" as Infosys' officers spell it.
+_RECEIPT = re.compile(r"deposit[ao]r|\b(?:ADS|ADR|GDS|GDR)s?\b", re.I)
+
+
+def names_a_receipt(title: str | None) -> bool:
+    """Does a title name depositary shares, which stand for the issuer's own?"""
+    return bool(_RECEIPT.search(title or ""))
+
+
+#: A certificate on shares of several classes at once: Televisa's CPO stands for
+#: 117 shares of four series, Cemex's for two A and one B.
+_CERTIFICATE = re.compile(r"\bCPOs?\b|participation\s+certificate|certificados?\s+de\s+participaci", re.I)
+
+
+_UNIT = re.compile(r"\bunits?\b", re.I)
+
+
+def names_a_certificate(title: str | None) -> bool:
+    """Does a title name participation certificates, whose count is of no class?"""
+    return bool(_CERTIFICATE.search(title or ""))
+
+
+def names_a_bundle(title: str | None) -> bool:
+    """Does a title name a bundle of shares and not the share: a depositary
+    receipt, a certificate, a unit? Its count over a count of shares is wrong by
+    what one bundle holds."""
+    return names_a_receipt(title) or names_a_certificate(title) or bool(_UNIT.search(title or ""))
 
 
 def _class_key(title: str | None) -> str:

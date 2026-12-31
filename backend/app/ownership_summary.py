@@ -435,8 +435,13 @@ def _sum_owners(owners: list[dict], controlled: dict[str, set[str]] | None = Non
     named = {k for k in by_class if k is not None}
     multi_class = len(named) > 1
 
+    # One class alone, and the company has others (`of_class`, set by the
+    # ownership reading): 24.3 % of Grifols' Class B leaves 75.7 % of that
+    # class, and read as "free float 75.7 %" (findings item 330).
+    one_class = not multi_class and any(o["relationship"].get("of_class") for o in owners)
+
     disclosed = round(sum(known), 4) if known else None
-    if multi_class:
+    if multi_class or one_class:
         # No single number is true here: the parts are measured against
         # different wholes. Saying nothing beats saying 115.9%.
         disclosed = None
@@ -466,6 +471,7 @@ def _sum_owners(owners: list[dict], controlled: dict[str, set[str]] | None = Non
         "exceeds_pct": exceeds_pct,
         "exceeds_class": exceeds_class,
         "multi_class": multi_class,
+        "one_class": one_class,
         # The owners left out of the sums on a `counted_in` mark, each with the
         # owner whose stake counts its shares — so the panel can say it on
         # the row. Ids, not positions: the list is cut and sorted on the way.

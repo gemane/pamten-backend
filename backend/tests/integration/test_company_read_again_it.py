@@ -14,6 +14,7 @@ from app.config import settings
 from app.db import edge_filters
 from app.scraper import runner_sec, sec_client
 from app.scraper.edge_schema import COMPANY_SHARE, COUNTED_IN, MERGER_ESTIMATE, PASSED_TO_ESTATE
+from app.scraper.sec_shares import SharesOutstanding
 from app.scraper.sec_writer import (CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE, REPORTED_BY_PARENT, _upsert_owns_sec,
                                     ends_by_rule, settle_ends)
 
@@ -430,7 +431,8 @@ def test_an_end_whose_reason_the_graph_no_longer_holds_is_taken_back(pair, why):
 
 # ── what is worked out from the counts ───────────────────────────────────────
 
-CLASSES = ({"A": 100_000_000.0, "B": 154_000_000.0}, "2026-10-30", 2)
+TWO = {"A": 100_000_000.0, "B": 154_000_000.0}
+CLASSES = (TWO, 2, SharesOutstanding(254_000_000.0, "2026-10-30", TWO))
 
 
 def _share(it_db) -> tuple:

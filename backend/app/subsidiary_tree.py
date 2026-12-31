@@ -111,7 +111,7 @@ def subsidiary_tree_of(entity_id: str, max_nodes: int = SUBTREE_DEFAULT_NODES,
     # … and the two readings of the holding (app.stake_views, item 176)
     issuers = {n["entity"].get("id"): n["entity"] for n in nodes}
     for e in edges:
-        stake_views.attach(e["relationship"], stake_views.is_multi_class(issuers.get(e["to_id"]), [e["relationship"]]))
+        stake_views.attach(e["relationship"], *stake_views.classes_of(issuers.get(e["to_id"]), [e["relationship"]]))
         co_filers.attach(e["relationship"])     # a joint 13G's other reporting persons, as a list (item 241)
     # The whole tree's size, even where the nodes were capped: a heading that
     # says "2,000" over a tree of 2,734 is the cap, not the count.
