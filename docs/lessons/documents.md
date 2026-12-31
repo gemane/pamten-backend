@@ -810,3 +810,10 @@ a file to point at.
       dimmed a 6.0 % holding of Barclays as a last report ("X Not Applicable. This statement
       …"). When a form lists alternatives, read which one is marked, and test both
       positions of the mark (findings item 308).
+
+- [ ] **Read what a check turns away as closely as what it lets through.** Twelve of 2,800
+      holders a model had read were refused, as they should be: ten had a report of their own
+      and nothing was missing. The other two were Duolingo's founders, with 40.0 and 35.8 % of
+      the votes. Their rows stand in the table's second part, which has the same columns and
+      no headings, and "nothing over the figure speaks of votes" was true of the part, not of
+      the table (2026-12-31).

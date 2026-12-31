@@ -1406,7 +1406,10 @@ moves no cell number.
 - the security it names is in the text that was sent;
 - the heading above the figure does not say something else: a share of the votes needs one
   that speaks of votes, a share of a class one that does not, and a heading that names a
-  security names the same one.
+  security names the same one. A table printed in parts has its headings over the first one
+  alone, and a part without any is read by those of the part before it, where both have the
+  same number of columns: Duolingo's two founders stand in a second part, and their 40.0 and
+  35.8 % of the votes had nothing over them.
 
 A holder that fails stays as our own reader has it, and the command prints why.
 

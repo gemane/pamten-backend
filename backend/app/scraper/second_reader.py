@@ -232,6 +232,11 @@ def _percent_in(text: str | None) -> float | None:
     return float(found[0]) if len(found) == 1 and float(found[0]) <= 100 else None
 
 
+def _width(grid: list) -> int:
+    """The number of columns a table has, spans included."""
+    return max((b for line in grid for _, b, _ in line), default=0)
+
+
 class _Case:
     """A record's cells by number, and its words, for the checks."""
 
@@ -247,11 +252,19 @@ class _Case:
     def over(self, place: tuple[int, int, int]) -> list[str]:
         """The words over a cell, down the column: what heads its figure. A
         heading set on several lines comes in one piece ("Total" / "Voting" /
-        "Power", EchoStar)."""
+        "Power", EchoStar). A table printed in parts heads its columns in the
+        first one alone: Duolingo's two founders stand in a second, their 40.0
+        and 35.8 % of the votes under nothing. There the part before it speaks,
+        where it has the same number of columns."""
         table, row, column = place
         end = next(b for a, b, _ in self.grids[table][row] if a == column)
-        return [s for line in self.grids[table][:row] for a, b, s in line
-                if 0 < a < end and b > column and _LETTERS.search(s) and _percent_in(s) is None]
+        lines, before = self.grids[table][:row], [g for t, g in self.grids.items() if t < table]
+        while True:
+            said = [s for line in lines for a, b, s in line
+                    if 0 < a < end and b > column and _LETTERS.search(s) and _percent_in(s) is None]
+            if said or not before or _width(before[-1]) != _width(self.grids[table]):
+                return said
+            lines = before.pop()
 
     def begins(self, table: int, row: int, column: int) -> str:
         """The words a row has in the column of the names, or left of it."""

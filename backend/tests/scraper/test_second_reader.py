@@ -143,6 +143,51 @@ class TestWhatAnAnswerMayPointAt:
             "votes under a heading that does not speak of them"]
 
 
+#: Duolingo 2026: the table goes on in a second one, which has the same columns and no headings
+DUOLINGO = ([["Name of Beneficial Owner", "Class A Number of Shares", "Class A Percentage", "Class B Number of Shares", "Class B Percentage",
+              "Percentage of Voting Power"], ["Baillie Gifford & Co (2)", "4,900,679", "12.1%", "—", "—", "2.9%"]],
+            [["Named Executive Officers and Directors:", "", "", "", "", ""], ["Luis von Ahn (6)", "—", "*", "3,698,995", "55.2%", "40.0%"],
+             ["Severin Hacker (7)", "72", "*", "3,058,858", "47.7%", "35.8%"]])
+
+
+class TestATablePrintedInParts:
+    def _read(self, *parts, of="votes"):
+        """What the holder of the last part's last row comes to, or why the answer does not count."""
+        tables = sr.case_of(page(*parts))
+        assert len(tables) == len(parts)
+        whom = holder(tables, "Severin Hacker (7)", ("47.7%", "3,058,858", "class", "Class B"), ("35.8%", None, of, None))
+        rows, refused = sr.rows_of(tables, {"holders": [whom], "others": []})
+        return refused[0]["rejected"] if refused else (rows[0]["stake_pct"], rows[0]["share_class"], rows[0]["voting_power_pct"])
+
+    def test_the_headings_of_the_first_part_stand_over_the_others(self):
+        first, second = DUOLINGO
+        assert self._read(first, second) == (47.7, "Class B", 35.8)
+        assert self._read(first, second[:2], [["Officers, continued", "", "", "", "", ""], second[2]]) == (47.7, "Class B", 35.8)
+
+    def test_and_say_what_a_figure_is_not(self):
+        assert self._read(*DUOLINGO, of="class") == "a share of the votes taken for one of a class"
+
+    #: a heading over the same columns, the last one another
+    OWN = ["Name", "A shares", "A percentage", "B shares", "B percentage", "Percentage of all shares"]
+
+    def test_a_part_with_a_heading_of_its_own_is_read_by_that(self):
+        first, second = DUOLINGO
+        assert self._read(first, [self.OWN] + second[1:]) == "votes under a heading that does not speak of them"
+
+    def test_the_nearest_heading_above_speaks(self):
+        """Not that of a table further up, and none that follows, in this table or in the next."""
+        first, second = DUOLINGO
+        other = [self.OWN, ["BlackRock, Inc.", "1,000", "7.2%", "—", "—", "7.1%"]]
+        assert self._read(other, first, second) == (47.7, "Class B", 35.8)
+        assert self._read(first, second, other) == (47.7, "Class B", 35.8)
+        assert self._read(first, second + other) == (47.7, "Class B", 35.8)
+
+    def test_another_table_says_nothing_about_this_one(self):
+        """One with other columns: what stands at the sixth place there heads something else."""
+        first, second = DUOLINGO
+        assert self._read([row + [""] for row in first[:1]] + [first[1] + ["(2)"]], second) == "votes under a heading that does not speak of them"
+
+
 #: Reddit 2026: under the founder's own line the shares others gave a proxy for, then both together
 REDDIT = [["Name of Beneficial Owner", "Class A Common Stock Number (#)", "Class A Common Stock Percent (%)", "Class B Common Stock Number (#)",
            "Class B Common Stock Percent (%)", "Percent of Total Voting Power (%)"],
