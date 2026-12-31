@@ -1043,6 +1043,11 @@ is one of the post's and one at least is not kept.
   a seat that has nothing else ("EVP").
 - A word that limits a job stays with it. Who gives up "President, Automotive" is still "President".
 
+**Whose chair it is.** "Executive Chairman of the Board of Directors" is one post, the chair. Who
+gives it up and goes on as "non-executive Chairman of the Board" or as lead director does not leave
+the board: LifeStance's Kenneth Burdick on 2026-03-16. Where they keep nothing on the board, the
+same words end both seats, as before.
+
 **What it cannot do.** It adds no person and no seat: an entry about somebody the graph does not
 list is nobody's. It asks for no rule of its own to end a seat: the days go the way of our own
 reading's (`sec_writer._close_role_sec`), and a later insider form holds a seat against both.

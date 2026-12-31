@@ -141,6 +141,12 @@ def test_the_year_beside_a_month_is_no_day():
     (["Chair of the Audit Committee"], [], []), (["Lead Independent Director"], [], []), (["director"], ["presiding director"], ["Director"]),
     # said of two
     (["Co-Chief Executive Officers"], [], ["CEO"]), (["directors"], [], ["Director"]),
+    # whose chair it is: LifeStance's executive chairman goes on as its chairman, T. Rowe Price's "will retire from the Board"
+    (["Executive Chairman of the Board of Directors"], ["non-executive Chairman of the Board"], []),
+    (["Chair of the Board of Directors"], ["Lead Independent Director"], ["Chairman"]),
+    (["Vice Chairman of the Board of Directors"], ["Chairman"], ["Vice Chairman"]),
+    (["non-executive Chair of the Board of Directors"], [], ["Chairman", "Director"]),
+    (["Chairman of the Board", "director"], ["Vice Chairman"], ["Chairman", "Director"]),
     # two jobs the graph has no name for: with nothing kept one word for both, else each in its own words
     (["Controller", "principal accounting officer"], [], [OTHER_OFFICE]),
     (["Controller", "principal accounting officer"], ["Vice President, Finance"], ["Controller", "principal accounting officer"])])

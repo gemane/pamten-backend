@@ -225,8 +225,12 @@ def _ends(entry: dict, issuer: set[str]) -> list[str | None]:
     keeps = {seat for seat, _ in _seats_of(entry["keeps"], issuer)}
     if entry["everything"]:
         return [EVERY_OFFICE if keeps else None]
-    return list(dict.fromkeys(post if seat in keeps else seat for seat, post in _seats_of(entry["posts"], issuer)
-                              if seat == OTHER_OFFICE or seat not in keeps))
+    given = _seats_of(entry["posts"], issuer)
+    if keeps & _ON_THE_BOARD or any(map(_LEAD_DIRECTOR.search, entry["keeps"])):
+        # "Executive Chairman of the Board of Directors" says whose chair it is, not that the person leaves the board
+        chairs = {post for seat, post in given if seat in ("Chairman", "Vice Chairman")}
+        given = [(seat, post) for seat, post in given if seat != "Director" or post not in chairs]
+    return list(dict.fromkeys(post if seat in keeps else seat for seat, post in given if seat == OTHER_OFFICE or seat not in keeps))
 
 
 def checked(record: dict, issuer: str | None) -> tuple[list[dict], list[dict]]:
