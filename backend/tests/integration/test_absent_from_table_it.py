@@ -298,7 +298,7 @@ def test_the_whole_graph_pass(it_db):
     assert res["by_parent"] == 1
     owners = _owners(it_db)
     assert owners[NICO]["why"] == "reported_by_parent" and owners[BRK]["until"] is None
-    assert res["lines"] == ["SIRIUS XM HOLDINGS INC.: 1 closed — reported by the holder's parent in a newer 13D/G",
+    assert res["lines"] == ["SIRIUS XM HOLDINGS INC.: 1 closed — reported by the holder's parent, or in a joint report, in a newer 13D/G",
                             "SIRIUS XM HOLDINGS INC.: 2 closed — not in its DEF 14A of 2026-04-10 (5 holders listed)"]
 
 

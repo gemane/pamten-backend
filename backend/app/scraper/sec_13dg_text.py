@@ -685,6 +685,11 @@ _INDIVIDUAL_CODES = {"IN"}
 _EITHER_CODES = {"HC"}
 
 
+def type_codes(code: str | None) -> set[str]:
+    """The codes of an Item 8 box: {"HC", "CO"} for "HC, CO"."""
+    return {c for c in re.split(r"[\s,;/]+", (code or "").upper()) if c}
+
+
 def _individual_by_code(code: str | None) -> bool | None:
     """Item 8's answer to "is this a human being": True for IN, False for an
     entity code, None when the box is empty or holds only `_EITHER_CODES` —
@@ -695,7 +700,7 @@ def _individual_by_code(code: str | None) -> bool | None:
     reporting persons at once — "IA, IN" on the one cover page Austin W. Marxe
     and David M. Greenhouse share, whose filer record is both names (findings
     item 185)."""
-    codes = {c for c in re.split(r"[\s,;/]+", (code or "").upper()) if c} - _EITHER_CODES
+    codes = type_codes(code) - _EITHER_CODES
     if not codes or (codes & _INDIVIDUAL_CODES and codes - _INDIVIDUAL_CODES):
         return None
     return bool(codes & _INDIVIDUAL_CODES)
@@ -1118,6 +1123,14 @@ def _cover_page_count(text: str) -> int:
     return len(_REPORTING_PERSON_ROW.findall(_plain_text(text)))
 
 
+def _cover_pages(plain: str) -> list[str]:
+    """The cover pages of a 13D/G document (its `_plain_text`), one per
+    reporting person: from each "Name of Reporting Person" row to the next, the
+    last to the document's end."""
+    starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
+    return [plain[start:end] for start, end in zip(starts, [*starts[1:], len(plain)])]
+
+
 def _cover_page_names(text: str) -> list[str]:
     """The reporting persons a 13D/G document names, one per cover page.
 
@@ -1191,13 +1204,12 @@ def _cover_page_for(text: str, filer_name: str | None) -> str:
     still read from the whole document.
     """
     plain = _plain_text(text)
-    starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
-    if len(starts) < 2 or not filer_name:
+    pages = _cover_pages(plain)
+    if len(pages) < 2 or not filer_name:
         return plain
     wanted = _significant_tokens(filer_name)
     if not wanted:
         return plain
-    pages = [plain[start:end] for start, end in zip(starts, starts[1:] + [len(plain)])]
     # The name is what follows the row label up to the next row — the
     # S.S./I.R.S. line, "(see instructions)" or row 2. Nothing after that
     # may count: a shorter name lets more boilerplate into a fixed window,
@@ -1249,11 +1261,8 @@ def _own_cover_page(text: str, name: str | None) -> str | None:
     Ltd." — the one whose whole name is nearer, as for the filer's (item 379)."""
     if not _significant_tokens(name or ""):
         return None
-    plain = _plain_text(text)
-    starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
     own, nearest = None, -1.0
-    for start, end in zip(starts, starts[1:] + [len(plain)]):
-        page = plain[start:end]
+    for page in _cover_pages(_plain_text(text)):
         stated, heading = without_titles(name) if _is_a_persons_page(page) else name, _page_heading(page)
         if (_significant_tokens(heading) == _significant_tokens(stated)
                 and (near := name_likeness(heading, stated)) > nearest):
@@ -1305,27 +1314,28 @@ def _shown_on(page: str) -> str:
     return bare if states_legal_form(bare) else name
 
 
-def _co_filers_from_covers(text: str, filer_name: str | None, form_type: str | None) -> list[dict]:
+def _co_filers_from_covers(text: str, filer_name: str | None, form_type: str | None,
+                           line: dict | None = None) -> list[dict]:
     """The other reporting persons of a joint 13G read from its cover pages,
     as the holding keeps them (`app.co_filers`, findings item 241) — the text
     path's counterpart of a structured schedule's person blocks
     (`sec_13dg.co_filers_of_schedule`).
 
-    Each page gives its name, its type code and its own row 11 and row 13.
+    Each page gives its name, its type code and its own row 11 and row 13;
+    ``line`` is the one the holding states (`sec_13d_group.line_on_covers`).
     Empty for a statement filed alone, for co-filers that form a group (a
     13D's: the group node names them), and when no page can be told to be the
     filer's own — then nobody can say who the OTHERS are, and the first page's
     name would be listed beside itself."""
     if _co_filers_form_a_bloc(form_type, _cover_page_count(text)):
         return []
-    plain = _plain_text(text)
-    starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
-    pages = [plain[a:b] for a, b in zip(starts, starts[1:] + [len(plain)])]
-    own = _cover_page_for(text, filer_name)
+    pages, own = _cover_pages(_plain_text(text)), _cover_page_for(text, filer_name)
     if len(pages) < 2 or own not in pages:
         return []
     own_aggregate = _parse_aggregate_from_text(own)
-    rows, seen = [], set()
+    rows, seen, held = [], set(), line["aggregate"] if line else own_aggregate
+    if line and line.get("page") != own:
+        rows.append(co_filers.own(own_aggregate, _parse_percent_from_text(own)))
     for page in pages:
         name = _shown_on(page)
         key = " ".join(_all_words(name))
@@ -1334,7 +1344,7 @@ def _co_filers_from_covers(text: str, filer_name: str | None, form_type: str | N
         seen.add(key)
         code = _reporter_type_code(page)
         rows.append(co_filers.row(shown_member_name(name, code), code, _parse_aggregate_from_text(page),
-                                  _parse_percent_from_text(page), own_aggregate))
+                                  _parse_percent_from_text(page), held))
     return rows
 
 
@@ -1945,7 +1955,7 @@ def _final_since(final, event_date: str | None, file_date: str | None,
     """The day a final report speaks for: a 13D's stated day of ceasing, else
     the cover's date of event, else the filing date; None when not final.
 
-    `percent` is what THIS holder's cover states. Over 5 % it is no last report
+    `percent` is what the holding states. Over 5 % it is no last report
     (findings item 306): a joint statement has one box for all its holders —
     Access Industries' 13G/A on Warner Music ticks it for five co-filers at 5 %
     or less and states 72 % for Access, which was dimmed with them — and filers

@@ -1014,7 +1014,7 @@ def cmd_close_absent_from_table(args):
               "(as a model read them) — their stake is left out of the company's total")
     if res.get("by_parent"):
         print(f"  {res['by_parent']} 13D/G holding(s) closed — the holder's parent reported the company in a "
-              "newer statement of its own")
+              "newer statement of its own, or a newer joint report speaks for the holder")
     if res.get("taken_over"):
         print(f"  {res['taken_over']} of the holders written bear the name an older 13D/G was filed under — that filer "
               "is their subsidiary now, and its holding is closed")
@@ -1449,17 +1449,18 @@ def _args_mark_merger_estimates(subparsers):
 
 def cmd_close_reported_by_parent(args):
     """End every subsidiary 13D/G holding its parent's newer statement replaces
-    (findings item 34) — the whole graph, for a rebuild where a parent link
-    (GLEIF, Exhibit 21) arrived after both statements."""
+    (findings item 34), and every one a newer joint report speaks for (item 385)
+    — the whole graph, for a rebuild where a parent link (GLEIF, Exhibit 21)
+    arrived after both statements."""
     _apply_direct_db_url(args)
     from app.scraper.sec_writer import close_reported_by_parent
-    print(f"Closed {close_reported_by_parent()} subsidiary 13D/G holdings now reported by their parent")
+    print(f"Closed {close_reported_by_parent()} 13D/G holdings now reported by the holder's parent or in a joint report")
 
 
 def _args_close_reported_by_parent(subparsers):
     """The arguments of `manage.py close-reported-by-parent`."""
     p_crp = subparsers.add_parser('close-reported-by-parent',
-                                  help="End a subsidiary's Schedule 13D/G holding once its parent (an open controlling edge) reports the same company in a newer 13D/G; until_reason reported_by_parent")
+                                  help="End a subsidiary's Schedule 13D/G holding once its parent (an open controlling edge) reports the same company in a newer 13D/G (until_reason reported_by_parent), and any holder's that a newer joint report speaks for (reported_by_co_filer)")
     p_crp.add_argument('--db-url',
                        help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
     p_crp.set_defaults(func=cmd_close_reported_by_parent)

@@ -90,12 +90,15 @@ class TestAStructuredSchedule:
                                                       "shares": 107497736, "percent": 31.9}
         assert rows["R. Ted Weschler"] == {"name": "R. Ted Weschler", "type": "IN", "shares": 811369, "percent": 0.24}
 
-    def test_the_figures_are_compared_with_the_filer_of_records_own(self):
-        # the same statement read for National Indemnity: Berkshire's count is now another
-        rows = {r["name"]: r for r in _schedule(SIRIUS, "0000070866", "NATIONAL INDEMNITY CO")}
+    def test_the_figures_are_compared_with_what_the_holding_states(self):
+        # the same statement read for National Indemnity: its holding is the report's
+        # 124,807,117 shares, and its own line stands apart (findings item 385)
+        own, *others = _schedule(SIRIUS, "0000070866", "NATIONAL INDEMNITY CO")
+        assert own == {"own": True, "shares": 107497736, "percent": 31.9}
+        rows = {r["name"]: r for r in others}
         assert "National Indemnity Company" not in rows and len(rows) == 10
-        assert rows["Berkshire Hathaway Inc."] == {"name": "Berkshire Hathaway Inc.", "type": "HC",
-                                                   "shares": 124807117, "percent": 37.1}
+        assert rows["Berkshire Hathaway Inc."] == {"name": "Berkshire Hathaway Inc.", "type": "HC"}
+        assert rows["R. Ted Weschler"] == {"name": "R. Ted Weschler", "type": "IN", "shares": 811369, "percent": 0.24}
 
     def test_a_statement_filed_alone_has_none(self):
         assert _schedule((FIXTURES / "13g_vanguard.xml").read_text(), "0000102909", "VANGUARD GROUP INC") == []

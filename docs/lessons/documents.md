@@ -504,6 +504,20 @@ a file to point at.
       name IS the source's statement (the newer document lists the older filer) and
       the 13G's person blocks carry no id; only passive co-filers count — a 13D
       group's members each report shares of their own.
+      **And the graph needs the rule as well as the reader**: a reader sees the
+      statements of one reading, and what another scrape had written stood beside
+      the newer report (Farallon at Agios twice, findings item 385).
+
+- [ ] **Of a statement by several, ask whose figure you show — and what it is of.** A fund
+      family files through any of its companies: ICONIQ Strategic Partners III reported 0.7 % of
+      Procore for itself and 9.4 % for all 24 who signed, and the graph said 0.7. Worse where the
+      one who files holds nothing: Manulife's 0 % beside its adviser's 6.17 % of First Watch read
+      as a sale. The rule existed for the other form, a Schedule 13D (findings item 376), and
+      nobody had asked it of this one; 252 of 5,005 joint 13Gs stated half a point or more than we
+      showed. Take one party's whole line, not the largest of each figure, and say beside it that it
+      is the report's. And replay it over the statements that end something too: with the largest
+      line in every report, Cruden's exit from News Corp (38.6 %) became a last report of 0.5 %, the
+      rest another signer keeps (findings item 385).
 
 - [ ] **"The filer's newest statement" is one per position, not one per filer.** Bio-Rad's
       family files a Schedule 13D for Class A and another for Class B, under one number. The

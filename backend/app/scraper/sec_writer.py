@@ -27,6 +27,7 @@ from app.scraper.edge_schema import (COMPANY_SHARE, COUNTED_IN, MERGER_ESTIMATE,
                                      owns_props)
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _same_seat, _take_over_if_more_credible
 from app.scraper.group_members import _member_key, _same_member, _split_member_key
+from app.scraper.joint_reports import taken_over
 from app.scraper.mapper import coherent_ownership_type, normalize_cik
 from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, gives_up, named_offices
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
@@ -754,8 +755,8 @@ def _stays_ended(held: dict, statement: dict, same: bool, holders_side: bool) ->
     neither. The very statement a rule has ended stays ended, and so does
     another one from before the day on which the shares themselves ceased or
     the holder became the issuer's subsidiary: that day is true whatever was
-    filed before it. What the issuer's table, or the holder's parent, said of
-    one statement says nothing about another. A statement that names the day
+    filed before it. What the issuer's table, the holder's parent or a joint
+    report said of one statement says nothing about another. A statement that names the day
     the holding ended is the holder's own word and stands, on either side.
 
     The remaining rules (`_RULE_CLOSED`) hang on the company, not on a
@@ -1166,6 +1167,12 @@ def _mark_final_report(owner_id: str, owned_id: str, source_id: str, owner_label
 #: why a holding's spell ended because its parent's statement took over
 #: (`close_reported_by_parent`)
 REPORTED_BY_PARENT = "reported_by_parent"
+#: … because a later joint report speaks for its filer, or for the party whose
+#: line it stated (`joint_reports`, findings item 385)
+REPORTED_BY_CO_FILER = "reported_by_co_filer"
+#: … because another holder's later statement took over, by either rule: the
+#: graph is their evidence (`close_reported_by_parent`, `settle_ends`)
+REPORTED_ELSEWHERE = (REPORTED_BY_PARENT, REPORTED_BY_CO_FILER)
 #: why a holding's spell ended because the shares it is about ceased to exist
 #: (`close_at_class_end`, findings item 99)
 CLASS_ENDED = "class_ended"
@@ -1179,23 +1186,24 @@ _SUBSIDIARY_STATEMENTS = ("EX-21", "EX-8.1", "RR")
 WHOLE_CLASS_PCT = 99.5
 #: spells closed by a rule rather than by a filing: a re-read of a filing from
 #: inside one updates it instead of drawing a new open edge beside it, and the
-#: rule closes it again after the scrape (app.dissolution, the parent rule,
-#: the class end, the holder that became a subsidiary, the issuer's table)
+#: rule closes it again after the scrape (app.dissolution, the parent rule and
+#: that of the joint reports, the class end, the holder that became a
+#: subsidiary, the issuer's table)
 #: why a holding's spell ended because the issuer's own ownership table no
 #: longer names the holder (`close_absent_from_table`, findings item 99)
 NOT_IN_TABLE = "not_in_issuer_table"
-_RULE_CLOSED = ("dissolution", "merged", "split", REPORTED_BY_PARENT, CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE,
+_RULE_CLOSED = ("dissolution", "merged", "split", *REPORTED_ELSEWHERE, CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE,
                 PASSED_TO_ESTATE)
 #: … and those whose day says no more than "by then": the holding may have
-#: ended before, and does where the holder's parent had reported by that day
-#: (`close_reported_by_parent`, findings item 392)
+#: ended before, and does where the holder's parent, or a later joint report,
+#: had reported by that day (`close_reported_by_parent`, findings item 392)
 _BY_THEN = (CLASS_ENDED, NOT_IN_TABLE)
 #: the rules that end one holder's statement; the others hang on the company
 #: (`_stays_ended`, `settle_ends`)
-_OF_A_STATEMENT = (REPORTED_BY_PARENT, CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE)
+_OF_A_STATEMENT = (*REPORTED_ELSEWHERE, CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE)
 #: … whose day is that of the paper that showed it, and the next paper shows it
 #: too: next year's table does not name the holder either
-_SHOWN_AGAIN = (REPORTED_BY_PARENT, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE)
+_SHOWN_AGAIN = (*REPORTED_ELSEWHERE, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE)
 
 
 def end_holding(rid: str, day: str, why: str, url: str | None = None) -> None:
@@ -1256,7 +1264,7 @@ def settle_ends(owned_id: str, before: list[dict], judged: Collection[str], tabl
       names. EDGAR did not answer for the Form 25, no table is young enough any
       more, the new one lists the board alone: none is a reason to show a holder
       of 2016 as one of today. Looked at and left open, it stays open;
-    - where a rule ended it on a later day than before. The day of three of the
+    - where a rule ended it on a later day than before. The day of four of the
       rules is that of the paper that showed it (`_SHOWN_AGAIN`), and the holder
       left out of the table of 2026 is left out of the one of 2027 as well: the
       holding would last a year longer with every proxy (findings item 478)."""
@@ -1347,6 +1355,13 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
     Berkshire and National Indemnity). A 13F is another rulebook and is not
     compared. S's claim stays: S did say it.
 
+    … or once a later joint report speaks for it (`joint_reports`, findings item
+    385): a family of filers signs its reports under several names, one of them
+    files, and next time another may. Agios's older holding of Farallon Capital
+    Partners ends where Farallon Capital Management's, which names it, begins.
+    Persons are holders there too. Days and corrections as for a parent's;
+    `until_reason` REPORTED_BY_CO_FILER, `until_source_url` the later report.
+
     The issuer's own ownership table is P's word in one case: when the name it
     lists P by is the one S filed under (`names_passed_on`, findings item 469).
     BlackRock, Inc. has filed nothing about 91 companies on dev, whose tables
@@ -1360,15 +1375,14 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
     Tesla's scrape knew of no link between the two BlackRocks, so its proxy of
     2026-10-19 ended the old one's statement, "no longer in the table", though
     the new one had reported as of 2026-09-30. The table's address goes with
-    its day. Whether the parent's own statement has ended by such a rule
-    since makes no difference: it did report.
+    its day. Whether the parent's own statement has ended since makes no
+    difference: it did report.
 
     Scope: the owners of ``owned_id``, the companies ``parent_id``'s
     subsidiaries report, or the whole graph (neither). Returns how many
     holdings it closed. Dates are compared in Python (Cypher coerces ISO
     strings)."""
     from app.db.arcadedb import run_sql
-    from app.scraper.maintenance import restatement_family
     sid, by_then = "sec-edgar", list(_BY_THEN)
     with db.get_session() as session:
         if owned_id:
@@ -1380,46 +1394,81 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
                      AND (b.until IS NULL OR b.until_reason IN $by_then) AND b.source_id = $sid
                    RETURN DISTINCT x.id AS x""", p=parent_id, sid=sid, by_then=by_then)})
         else:
-            targets = sorted({r["x"] for r in session.run(
-                """MATCH (s:Entity)-[b:OWNS]->(x:Entity)
-                   WHERE (b.until IS NULL OR b.until_reason IN $by_then) AND b.source_id = $sid
-                     AND b.filing_type IS NOT NULL
-                   RETURN x.id AS x, count(b) AS n""", sid=sid, by_then=by_then) if r["n"] > 1})
+            targets = sorted(r["x"] for r in run_sql(
+                "SELECT @in.id AS x, count(*) AS n FROM OWNS WHERE source_id = :sid AND filing_type IS NOT NULL "
+                "GROUP BY @in.id", {"sid": sid}) or [] if r["n"] > 1)
         closed = 0
         for x in targets:
             stated = run_sql(
-                "SELECT @rid AS rid, @out.id AS s, filing_type, source_date, since, until "
-                f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = :sid AND filing_type IS NOT NULL "
-                "AND @out.@type = 'Entity' AND (until IS NULL OR until_reason IN :by_then)",
-                {"id": x, "sid": sid, "by_then": by_then}) or []
-            held = [e for e in stated if restatement_family(e.get("filing_type"))]
-            listed = [e for e in stated if is_table_filing(e.get("filing_type"))]
-            if not held or len(held) + len(listed) < 2:
-                continue
-            filed: dict[str, str] = {}
-            for e in held:
-                filed[e["s"]] = max(filed.get(e["s"], ""), _statement_day(e))
-            heirs = names_passed_on(filed, max(map(_statement_day, listed))) if listed else {}
-            for s_id in filed:
-                parents = {r["p"] for r in session.run(
-                    """MATCH (p:Entity)-[c:OWNS]->(s:Entity {id: $s})
-                       WHERE c.until IS NULL AND c.ownership_type = 'controlling'
-                       RETURN DISTINCT p.id AS p""", s=s_id)} - {s_id}
-                heir = heirs[s_id]["id"] if s_id in heirs else None
-                said = [e for e in held if e["s"] in parents] + [e for e in listed if e["s"] == heir]
-                for mine in (e for e in held if e["s"] == s_id):
-                    newer = [e for e in said if _statement_day(e) > _statement_day(mine)]
-                    if not newer:
-                        continue
-                    theirs = min(newer, key=_statement_day)
-                    start = str(theirs.get("since") or "")[:10]
-                    end = start if start and start > _statement_day(mine) else _statement_day(theirs)
-                    if mine.get("until") and str(mine["until"])[:10] <= end:
-                        continue
-                    end_holding(mine["rid"], end, REPORTED_BY_PARENT)
-                    log.info("SEC: %s's 13D/G holding of %s ends %s — reported by its parent since",
-                             s_id, x, end)
-                    closed += 1
+                "SELECT @rid AS rid, @out.id AS s, @out.@type AS holder, coalesce(@out.name, @out.full_name) AS name, "
+                "@out.aliases AS aliases, @out.former_names AS former_names, @out.sec_cik AS cik, @out.kind AS kind, "
+                "@out.member_keys AS member_keys, filing_type, source_date, since, until, until_reason, share_class, "
+                "security_kind, co_filers, stake_percent, filed_stake_percent, source_url "
+                f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = :sid AND filing_type IS NOT NULL",
+                {"id": x, "sid": sid}) or []
+            closed += _end_what_a_parent_reports(session, x, [e for e in stated if e["holder"] == "Entity"])
+            closed += _end_what_a_joint_report_took_over(x, stated)
+    return closed
+
+
+def _may_end(edge: dict) -> bool:
+    """A holding a later statement of somebody else ends: an open one, and one
+    whose end says only "by then" (`_BY_THEN`)."""
+    return not edge.get("until") or edge.get("until_reason") in _BY_THEN
+
+
+def _end_taken_over(mine: dict, theirs: dict, why: str, url: str | None = None) -> str | None:
+    """End the holding ``mine`` where the later statement ``theirs`` took its
+    place — on the day that one's holding began, if after the older statement,
+    else on the day it was filed. Returns the day, or None where it had ended
+    by then."""
+    start = str(theirs.get("since") or "")[:10]
+    end = start if start and start > _statement_day(mine) else _statement_day(theirs)
+    if mine.get("until") and str(mine["until"])[:10] <= end:
+        return None
+    end_holding(mine["rid"], end, why, url)
+    mine["until"], mine["until_reason"] = end, why
+    return end
+
+
+def _end_what_a_parent_reports(session, x: str, stated: list[dict]) -> int:
+    """The parent's half of `close_reported_by_parent` for the company ``x``."""
+    from app.scraper.maintenance import restatement_family
+    reports = [e for e in stated if restatement_family(e.get("filing_type"))]
+    listed = [e for e in stated if is_table_filing(e.get("filing_type")) and _may_end(e)]
+    if len(reports) + len(listed) < 2 or not any(map(_may_end, reports)):
+        return 0
+    closed = 0
+    filed: dict[str, str] = {}
+    for e in reports:
+        filed[e["s"]] = max(filed.get(e["s"], ""), _statement_day(e))
+    heirs = names_passed_on(filed, max(map(_statement_day, listed))) if listed else {}
+    for s_id in dict.fromkeys(e["s"] for e in reports if _may_end(e)):
+        parents = {r["p"] for r in session.run(
+            """MATCH (p:Entity)-[c:OWNS]->(s:Entity {id: $s})
+               WHERE c.until IS NULL AND c.ownership_type = 'controlling'
+               RETURN DISTINCT p.id AS p""", s=s_id)} - {s_id}
+        heir = heirs[s_id]["id"] if s_id in heirs else None
+        said = [e for e in reports if e["s"] in parents] + [e for e in listed if e["s"] == heir]
+        for mine in (e for e in reports if e["s"] == s_id and _may_end(e)):
+            newer = [e for e in said if _statement_day(e) > _statement_day(mine)]
+            end = _end_taken_over(mine, min(newer, key=_statement_day), REPORTED_BY_PARENT) if newer else None
+            if end:
+                log.info("SEC: %s's 13D/G holding of %s ends %s — reported by its parent since", s_id, x, end)
+                closed += 1
+    return closed
+
+
+def _end_what_a_joint_report_took_over(x: str, stated: list[dict]) -> int:
+    """The joint reports' half of it (`joint_reports.taken_over`)."""
+    from app.scraper.maintenance import restatement_family
+    closed = 0
+    for mine, theirs in taken_over([e for e in stated if restatement_family(e.get("filing_type"))]):
+        end = _end_taken_over(mine, theirs, REPORTED_BY_CO_FILER, theirs.get("source_url")) if _may_end(mine) else None
+        if end:
+            log.info("SEC: %s's 13D/G holding of %s ends %s — the joint report of %s speaks for it since",
+                     mine["name"], x, end, theirs["name"])
+            closed += 1
     return closed
 
 

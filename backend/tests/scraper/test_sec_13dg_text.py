@@ -949,7 +949,8 @@ class TestJointFilingCoverPages:
         rows = sec_13dg_text._co_filers_from_covers(self._joint(self.BAIDU), "Baidu, Inc.", "SC 13G/A")
         assert [(r["name"], r["percent"]) for r in rows] == [("Baidu Holdings Limited", 8.74)]
 
-    def test_end_to_end_the_holding_company_is_a_company_with_its_own_stake(self):
+    def test_end_to_end_the_holding_company_is_a_company_with_the_reports_stake(self):
+        """Its own 9.2 % stand beside it, the 10.4 % of whoever controls it are the holding (findings item 385)."""
         from unittest.mock import patch
         from app.scraper import sec_13dg, sec_client, sec_filer
         atom = """<?xml version="1.0"?>
@@ -974,8 +975,9 @@ class TestJointFilingCoverPages:
         row = res[0]
         assert row["investor_name"] == "Cia. Bozano"
         assert row["is_individual"] is False
-        assert row["stake_percent"] == 9.2
-        assert row["shares"] == 66_236_689
+        assert row["stake_percent"] == 10.4
+        assert row["shares"] == 75_133_609
+        assert row["co_filers"][0] == {"own": True, "shares": 66_236_689, "percent": 9.2}
         assert row["shares_outstanding"] == 722_766_139
         assert row["share_class"] == "Common Shares"
 

@@ -80,10 +80,34 @@ def _two_groups(held=(), **second):
     return rows
 
 
+def _older_report(name="Sample Capital LP", **more):
+    """ISSUER's holder ``name`` by a report of 2019, a year before that of Example Holding Inc."""
+    return [("Entity", {"@rid": "#1:2", "id": "sec:0000000004", "name": name, "sec_cik": "0000000004"}),
+            ("OWNS", {**HOLDING, "@rid": "#3:1", "@out": "#1:2", "source_date": "2019-02-14", "since": "2018-12-31", **more}),
+            ("Claim", {"kind": "owns", "from_id": "sec:0000000004", "to_id": ISSUER})]
+
+
+def _a_group(*keys, kind="joint_filing"):
+    """A filing group whose statement of 2020 on ISSUER names the parties ``keys``."""
+    group = {"@rid": "#6:0", "id": "33333333-3333-3333-3333-333333333333", "name": "Joint filing", "kind": kind, "member_keys": list(keys)}
+    return [("VotingGroup", group), ("OWNS", {**HOLDING, "@rid": "#3:2", "@out": "#6:0", "filing_type": "13D"}),
+            ("Claim", {"kind": "owns", "from_id": group["id"], "to_id": ISSUER})]
+
+
+#: Example Holding's 13G as a joint one, by a co-filer whose name EDGAR writes in another order
+JOINT = {OWNS: {"co_filers": '[{"name":"LP Sample, Capital","type":"PN"}]'}}
+
 #: (rule, what of the sound graph is changed, records added)
 CASES = [
     ("one Schedule 13D under two groups", {}, _two_groups()),
     ("one Schedule 13D under two groups", {}, _two_groups(member_keys=["|sample", "1|e. example"])),     # one number, two spellings
+    ("co-filer that states more than the joint holding",
+     {OWNS: {"co_filers": '[{"name":"A","shares":90},{"name":"B","percent":10.1},{"name":"C","percent":12.5}]'}}, ()),
+    ("co-filer that states more than the joint holding",
+     {OWNS: {"filed_stake_percent": 9.0, "co_filers": '[{"name":"A","percent":9.4}]'}}, ()),
+    ("open holding of a party to a newer joint report", JOINT, _older_report()),
+    ("open holding of a party to a newer joint report", {}, _older_report() + _a_group("0000000004|another name")),
+    ("open holding of a party to a newer joint report", {}, _older_report() + _a_group("|capital lp sample")),
     ("holding ends before it begins", {OWNS: {"until": "2018-06-30"}}, ()),
     ("holding ends in the future", {OWNS: {"until": "2027-06-30"}}, ()),
     ("holding begins in the future", {OWNS: {"since": "2027-06-30"}}, ()),
@@ -198,6 +222,14 @@ class TestTheRules:
             {"continued_days": ["2024-11-09", "2025-03-01"]}, {"continued_days": []}, {"member_keys": ["|sample", "2|other"]},
             {"held": ENDED})),
         ({}, [(t, {**r, "continued_days": None} if t == "VotingGroup" else r) for t, r in _two_groups()]),
+        # the filer's own line, a co-filer with less, one within the rounding (item 385)
+        ({OWNS: {"co_filers": '[{"own":true,"percent":12.0},{"name":"A","percent":4.0},{"name":"B","percent":10.05}]'}}, ()),
+        ({OWNS: {"filing_type": "PSC", "co_filers": '[{"name":"A","percent":12.0}]'}}, ()),
+        *((JOINT, _older_report(**other)) for other in (            # reported since, over, of a stranger, by another rulebook
+            {"source_date": "2020-02-14"}, {"source_date": "2020-08-14"}, {**ENDED, "until": "2020-01-31"}, {"name": "Sample Capital II LP"},
+            {"filing_type": "13F"})),
+        ({}, _older_report() + _a_group("0000000004|sample capital lp", kind="voting_pact")),       # each with a holding of its own
+        ({}, _older_report() + _a_group("0000000005|another name")),
         # the day a former name ended is no word of it; how it is written in the text does not matter
         ({E1: {"aliases": ["EXAMPLE, Corp!"], "former_names": ["Corp|2020-01-01", "Example"], "search_text": "Example CORP"}}, ()),
     ])

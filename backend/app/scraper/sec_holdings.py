@@ -13,7 +13,7 @@ from app import former_names
 from app.stake_figures import class_total
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type
-from app.scraper import sec_13dg, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_last_report
+from app.scraper import sec_13d_group, sec_13dg, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_last_report
 
 log = logging.getLogger(__name__)
 
@@ -77,19 +77,22 @@ def _parse_holding_filing(filer_cik: str, accession: str) -> dict | None:
     # Which block that is, the issuer's scrape asks as well: one answer for both
     # (findings item 377). This side fell back to the FIRST block where none had
     # the filer's name — right only because a filer mostly lists itself first.
+    # A joint 13G can say more than its filer's own block: the line the holding
+    # states is chosen by one rule too (`sec_13d_group.line_of`, item 385).
     person = sec_13dg_xml._select_person(xml, filer_cik, sec_filer.names_since)
-    percent = person.get("percent") if person else None
+    line = sec_13d_group.line_of(xml, person)
+    percent = line.get("percent") if line else None
     # Row 13 is the bloc's figure for a party to a voting agreement: split it
     # into the filer's own stake and the bloc's voting power as the issuer side
     # does (`_stake_from_person`), or BRC's and Altria's 52.3 % and 51.9 % land
     # as their stakes and AB InBev sums to 110 % (findings item 98). Only then:
     # a parent with its subsidiaries keeps row 13 (`_votes_others_shares`).
     stake, voting = percent, None
-    if person and percent and sec_13dg_xml._votes_others_shares(person):
-        stake, voting = sec_13dg_xml._stake_from_person(xml, person)
-    aggregate = person.get("aggregate") if person else None
+    if line and percent and sec_13dg_xml._votes_others_shares(line):
+        stake, voting = sec_13dg_xml._stake_from_person(xml, line)
+    aggregate = line.get("aggregate") if line else None
     shares, total = _counts(
-        person or {}, aggregate, percent,
+        line or {}, aggregate, percent,
         sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
         or class_total(aggregate, percent),
         sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D", len(xml.get("persons") or [])),
@@ -98,8 +101,8 @@ def _parse_holding_filing(filer_cik: str, accession: str) -> dict | None:
     # what the count is made of, read as the issuer side reads it from the
     # same statement — one reading, `sec_13dg.read_count_makeup` (item 261)
     st = sec_13dg._Statement(pct=stake, shares=shares)
-    if person:
-        sec_13dg.read_count_makeup(st, xml, person, {"accession": accession, "investor_name": person.get("name")})
+    if line:
+        sec_13dg.read_count_makeup(st, xml, line, {"accession": accession, "investor_name": person.get("name")})
 
     return {
         **sec_13dg.makeup_fields(st),
@@ -207,17 +210,18 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
                  accession, issuer, subject_name)
         return None
     cover = sec_13dg_text._cover_page_for(text, filer_name)
-    percent = sec_13dg_text._parse_percent_from_text(cover)
+    line = sec_13d_group.line_on_covers(text, cover, form_type or "13D")
+    percent = line["percent"]
     # own stake and bloc, as the issuer side splits an old cover — only for a
     # party to a voting agreement (item 98, see `_votes_others_shares`)
     stake, voting = percent, None
-    rows = sec_13dg_text._parse_power_rows(cover)
+    rows = sec_13dg_text._parse_power_rows(line["page"])
     bloc = sec_13dg_text._co_filers_form_a_bloc(form_type or "13D", sec_13dg_text._cover_page_count(text))
     if percent and sec_13dg_xml._votes_others_shares(rows):
-        stake, voting = sec_13dg_text._own_stake_and_voting(cover, percent, document=text, in_group=bloc)
-    aggregate = sec_13dg_text._parse_aggregate_from_text(cover)
+        stake, voting = sec_13dg_text._own_stake_and_voting(line["page"], percent, document=text, in_group=bloc)
+    aggregate = line["aggregate"]
     # "Less than 5%": a ceiling, as the issuer side reads the same cover (item 291)
-    ceiling = stake == percent and sec_13dg_text.percent_is_upper_bound(cover)
+    ceiling = stake == percent and bool(line.get("ceiling"))
     final = sec_last_report.of_typed(form_type, text)
     shares, total = _counts(rows, aggregate, percent,
                             sec_13dg.total_on_paper(text, aggregate, None if ceiling else percent,
@@ -230,7 +234,7 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
                share_class=sec_13dg_text.security_reported_on(text, [subject_name]),
                upper_bound=ceiling,
                # the other reporting persons of a joint 13G (findings item 241)
-               co_filers=sec_13dg_text._co_filers_from_covers(text, filer_name, form_type or "13D"))
+               co_filers=sec_13dg_text._co_filers_from_covers(text, filer_name, form_type or "13D", line))
     return row
 
 

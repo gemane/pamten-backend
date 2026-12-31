@@ -181,10 +181,10 @@ def _forget_co_filer(node_id: str, names: mentions.Names, tied: set[str]) -> int
     for claim in _sql("SELECT @rid AS rid, from_id, to_id, co_filers FROM Claim "
                       "WHERE source_id = 'sec-edgar' AND co_filers IS NOT NULL"):
         said = co_filers.decode(claim["co_filers"])
-        if not any(names.party(who["name"]) for who in said):
+        if not any(names.party(who.get("name")) for who in said):
             continue
         others = _beside(node_id, "'OWNS', 'HAS_ROLE'", "Entity", claim["to_id"])
-        left = [who for who in said if not _means(names, others, who["name"], tied=claim["to_id"] in tied)]
+        left = [who for who in said if not _means(names, others, who.get("name"), tied=claim["to_id"] in tied)]
         if len(left) == len(said):
             continue
         changed += 1

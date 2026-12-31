@@ -369,7 +369,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     # again below, and judged anew by the rules further down. What of it this
     # run cannot judge ends as it had (`settle_ends`, findings item 478).
     ended = sec_writer.ends_by_rule(target_id)
-    judged = {sec_writer.REPORTED_BY_PARENT, sec_writer.HOLDER_IS_SUBSIDIARY}    # the graph is their evidence
+    judged = {*sec_writer.REPORTED_ELSEWHERE, sec_writer.HOLDER_IS_SUBSIDIARY}    # the graph is their evidence
     table: dict | None = None        # its ownership table, where all of it was read
     ownership_filings._write_ownership_filings(target_id, data["name"], data.get("ownership_filings", []), source_id, scraped)
 
@@ -405,8 +405,9 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
                  f", ended {holding['until']}" if holding.get("until") else "")
 
     # A subsidiary's 13D/G that its parent's newer one replaces ends here
-    # (findings item 34): this company's owners, and the companies it reports
-    # — the parent's filing and the subsidiary's can each be read last.
+    # (findings item 34), and one a newer joint report speaks for (item 385):
+    # this company's owners, and the companies it reports — either statement
+    # can be read last.
     from app.scraper.sec_writer import close_reported_by_parent
     for owned in dict.fromkeys([target_id, *held_subjects]):
         close_reported_by_parent(owned_id=owned)

@@ -10,7 +10,7 @@ from app.scraper.maintenance import NOT_RESTATED, TABLE_OUTDATED, outlived
 URL = "https://www.sec.gov/Archives/edgar/data/{}/{}/x-index.htm"
 OURS, SAME, OTHER = (URL.format(1, "000119312516000007"), URL.format(909, "000119312516000007"),
                      URL.format(1, "000119312518000009"))
-BY_RULE = (w.REPORTED_BY_PARENT, w.CLASS_ENDED, w.HOLDER_IS_SUBSIDIARY, w.NOT_IN_TABLE)
+BY_RULE = (w.REPORTED_BY_PARENT, w.REPORTED_BY_CO_FILER, w.CLASS_ENDED, w.HOLDER_IS_SUBSIDIARY, w.NOT_IN_TABLE)
 
 
 @pytest.mark.parametrize("url, shares, same", [
@@ -105,7 +105,7 @@ def test_the_very_statement_a_rule_has_ended_stays_ended_on_the_holders_side(why
 
 @pytest.mark.parametrize("why, stays", [
     (w.CLASS_ENDED, True), (w.HOLDER_IS_SUBSIDIARY, True),                 # the shares, the holder: gone for good
-    (w.NOT_IN_TABLE, False), (w.REPORTED_BY_PARENT, False),                # said of the other statement
+    (w.NOT_IN_TABLE, False), (w.REPORTED_BY_PARENT, False), (w.REPORTED_BY_CO_FILER, False),       # said of the other statement
 ])
 def test_another_statement_from_before_the_end(why, stays):
     assert _stays(why) is stays

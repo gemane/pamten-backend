@@ -15,8 +15,8 @@ from app.db import edge_filters
 from app.scraper import runner_sec, sec_client
 from app.scraper.edge_schema import COMPANY_SHARE, COUNTED_IN, MERGER_ESTIMATE, PASSED_TO_ESTATE
 from app.scraper.sec_shares import SharesOutstanding
-from app.scraper.sec_writer import (CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE, REPORTED_BY_PARENT, _upsert_owns_sec,
-                                    ends_by_rule, settle_ends)
+from app.scraper.sec_writer import (CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE, REPORTED_BY_CO_FILER, REPORTED_BY_PARENT,
+                                    _upsert_owns_sec, ends_by_rule, settle_ends)
 
 pytestmark = pytest.mark.integration
 
@@ -101,7 +101,8 @@ def test_the_holders_own_reading_of_the_same_statement_changes_nothing(pair):
     assert after["last_scraped_at"] > before["last_scraped_at"] and after["source_url"] == THEIRS
 
 
-@pytest.mark.parametrize("why", [CLASS_ENDED, NOT_IN_TABLE, REPORTED_BY_PARENT, HOLDER_IS_SUBSIDIARY, PASSED_TO_ESTATE])
+@pytest.mark.parametrize("why", [CLASS_ENDED, NOT_IN_TABLE, REPORTED_BY_PARENT, REPORTED_BY_CO_FILER, HOLDER_IS_SUBSIDIARY,
+                                 PASSED_TO_ESTATE])
 def test_nor_what_a_rule_has_ended(pair, why):
     _write(holders_side=False)
     _end(pair, why)
@@ -152,7 +153,7 @@ def test_the_issuers_table_still_counts_the_holder_in_another_row(pair):
 @pytest.mark.parametrize("why, filed, open_again", [
     (CLASS_ENDED, "2026-02-11", False), (CLASS_ENDED, "2026-06-10", True),
     (HOLDER_IS_SUBSIDIARY, "2026-02-11", False), (HOLDER_IS_SUBSIDIARY, "2026-06-10", True),
-    (NOT_IN_TABLE, "2026-02-11", True), (REPORTED_BY_PARENT, "2026-02-11", True),
+    (NOT_IN_TABLE, "2026-02-11", True), (REPORTED_BY_PARENT, "2026-02-11", True), (REPORTED_BY_CO_FILER, "2026-02-11", True),
 ])
 def test_a_newer_statement_opens_what_its_day_allows(pair, why, filed, open_again):
     _write(holders_side=False)
@@ -251,7 +252,7 @@ def _again(it_db, judged=(), table=None, **over) -> int:
     return settle_ends(ISSUER, before, judged, table)
 
 
-@pytest.mark.parametrize("why", [CLASS_ENDED, NOT_IN_TABLE, REPORTED_BY_PARENT, HOLDER_IS_SUBSIDIARY])
+@pytest.mark.parametrize("why", [CLASS_ENDED, NOT_IN_TABLE, REPORTED_BY_PARENT, REPORTED_BY_CO_FILER, HOLDER_IS_SUBSIDIARY])
 def test_an_end_nobody_judged_is_put_back(pair, why):
     _write(holders_side=False)
     _end(pair, why)
@@ -289,6 +290,7 @@ def test_an_exit_read_meanwhile_stands(pair):
 @pytest.mark.parametrize("why, by, judged, day", [
     (NOT_IN_TABLE, NOT_IN_TABLE, {NOT_IN_TABLE}, "2026-04-30"),              # next year's table leaves the holder out too
     (REPORTED_BY_PARENT, REPORTED_BY_PARENT, {REPORTED_BY_PARENT}, "2026-04-30"),
+    (REPORTED_BY_CO_FILER, REPORTED_BY_CO_FILER, {REPORTED_BY_CO_FILER}, "2026-04-30"),                # … and the family's next report
     (NOT_IN_TABLE, CLASS_ENDED, {CLASS_ENDED, NOT_IN_TABLE}, "2026-04-30"),
     (CLASS_ENDED, NOT_IN_TABLE, {NOT_IN_TABLE}, "2026-04-30"),               # the Form 25 was lost, the table was read
     (CLASS_ENDED, NOT_IN_TABLE, {CLASS_ENDED, NOT_IN_TABLE}, "2027-04-28"),  # it was read, and is not this holding's end
@@ -420,7 +422,7 @@ def test_a_holder_the_issuers_own_list_names_ends_with_the_scrape(pair):
         assert _ended(_edge(pair)) == ("2026-02-20", HOLDER_IS_SUBSIDIARY, "https://www.sec.gov/ex21")
 
 
-@pytest.mark.parametrize("why", [REPORTED_BY_PARENT, HOLDER_IS_SUBSIDIARY])
+@pytest.mark.parametrize("why", [REPORTED_BY_PARENT, REPORTED_BY_CO_FILER, HOLDER_IS_SUBSIDIARY])
 def test_an_end_whose_reason_the_graph_no_longer_holds_is_taken_back(pair, why):
     # nobody has listed the holder as a subsidiary for years: the rule was asked, and does not end it
     _write(holders_side=False)

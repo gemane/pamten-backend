@@ -1,4 +1,6 @@
-"""What the parties of a joint Schedule 13D hold together (findings item 376).
+"""What the parties of a joint statement hold together: of a Schedule 13D the
+group's figure (findings item 376), of a 13G the line its one holding states
+(findings item 385).
 
 A joint 13D has a cover block per reporting person, each with its own count
 (row 11) and percentage (row 13). The parties to a voting agreement all report
@@ -27,7 +29,22 @@ al", 0 shares, beside GAMCO Asset Management's 16.6 % of Tredegar.
 Never a sum. Biglari's three parties report the same shares three times
 (147 %), Lexicon's make 90 % for the 51.1 % they state; and the counts under
 "sole power" are no better, though no two should hold them of one share: each
-company of a chain reports them (BrightSpring: 437 %)."""
+company of a chain reports them (BrightSpring: 437 %).
+
+**A joint 13G** is one holding, of the party that files it, and stated that
+party's own line. A fund family files through any of its companies, though:
+ICONIQ Strategic Partners III signs with 23 others, and its 0.7 % of Procore
+stood there for the family's 9.4 %; Manulife Financial reports nothing beside
+its adviser's 6.17 % of First Watch, which read as a sale. The holding states
+the report's figure, found in the same order (`line_of`, `line_on_covers`): one
+party's line and not the largest of each figure, since percentage, count and
+power rows are one statement. Another party's only where it is the larger by
+both (`_larger`): where percentage and count name different lines, one of them
+is a slip of the pen or of the reader (Neuberger Berman on First Watch: 5.1 %
+for 2,258,069 shares beside 3.7 % for 2,258,285), and a ceiling, "Less than 5%",
+is no figure to be larger by. The two disagreed in one of 5,007 structured joint
+13Gs and in eight of 5,792 typed ones. And where the filer is out and nobody it
+signed with has over 5 %, its own line stands (`_has_left`)."""
 from __future__ import annotations
 
 import re
@@ -58,12 +75,18 @@ _ANOTHER_FIGURE = re.compile(r"\beach\s+of\b|\beconomic\s+exposure\b|\bswaps?\b|
                              r"|\bprior\s+to\b|\bpreviously\b|\bfollowing\s+the\b"
                              r"|\breporting\s+persons,?\s+(?:and|together\s+with|along\s+with)\s+(?:the|certain|other|any)\b",
                              re.IGNORECASE)
+#: … or a total of an earlier day than the cover's: Millennium's 13Gs give the
+#: aggregate that made it file ("As of the close of business on March 10, 2021 …
+#: 1,783,143 shares … or 5.0%") and go on to what is held by now, 1.6 %
+_OVERTAKEN = re.compile(r"\b(?:thereafter|however|subsequently),?\s+as\s+of\s+the\s+close\s+of\s+business\b", re.IGNORECASE)
 _RELATES_TO = re.compile(r"\b(?:securities|shares)\b[^.]{0,60}?\bto\s+which\s+this\s+(?:schedule|statement)[^.]{0,20}?\s+relates?\s+is\b",
                          re.IGNORECASE)
 #: a count this much above another is another count, not its rounding
 _MORE = 1.0005
 #: how far a sentence is followed from its number, back and on
 _BEFORE, _AFTER = 420, 330
+#: … and how far on what is held "thereafter" may stand
+_LATER = 1_000
 
 
 def together(parties: list[dict], text: str | None) -> Together | None:
@@ -82,12 +105,82 @@ def together_on_covers(text: str) -> Together | None:
     """`together` for a schedule from before December 2024, its parties read
     off their cover pages. None for one with fewer than two."""
     plain = sec_13dg_text._plain_text(text)
-    starts = [m.start() for m in sec_13dg_text._REPORTING_PERSON_ROW.finditer(plain)]
-    if len(starts) < 2:
+    pages = sec_13dg_text._cover_pages(plain)
+    if len(pages) < 2:
         return None
-    pages = [plain[a:b] for a, b in zip(starts, [*starts[1:], len(plain)])]
     return together([{"percent": sec_13dg_text._parse_percent_from_text(page),
                       "aggregate": sec_13dg_text._parse_aggregate_from_text(page)} for page in pages], text)
+
+
+def line_of(xml: dict, person: dict | None) -> dict | None:
+    """The block of a structured statement its one holding states. ``person``,
+    the block of who files it, but for a joint 13G whose report says more: the
+    party with the largest line, or a block with the total the statement states,
+    which nobody's power rows stand behind."""
+    persons = xml.get("persons") or []
+    if not person or sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D", len(persons)):
+        return person
+    return _line(persons, person, xml.get("raw_text"))
+
+
+def line_on_covers(text: str, cover: str, form_type: str | None) -> dict:
+    """`line_of` for a schedule typed before December 2024. ``cover`` is the
+    filer's own page (`sec_13dg_text._cover_page_for`), which is the whole
+    document where there is one page or none that can be told to be the filer's:
+    then nobody knows whose the other lines are, and it is read as ever.
+    {"percent", "aggregate", "ceiling", "page"}, the page those stand on: "" for
+    a total the statement states."""
+    own = _block(cover)
+    pages = sec_13dg_text._cover_pages(sec_13dg_text._plain_text(text))
+    if cover not in pages or sec_13dg_text._co_filers_form_a_bloc(form_type, len(pages)):
+        return own
+    return _line([own if page == cover else _block(page) for page in pages], own, text)
+
+
+def _block(page: str) -> dict:
+    return {"percent": sec_13dg_text._parse_percent_from_text(page),
+            "aggregate": sec_13dg_text._parse_aggregate_from_text(page),
+            "type_code": sec_13dg_text._reporter_type_code(page),
+            "ceiling": sec_13dg_text.percent_is_upper_bound(page), "page": page}
+
+
+def _line(blocks: list[dict], own: dict, text: str | None) -> dict:
+    best = max((b for b in blocks if not b.get("ceiling") and _larger(b, own)),
+               key=lambda b: (b["percent"], b.get("aggregate") or 0), default=own)
+    rows = [(b["percent"], b.get("aggregate")) for b in blocks if b.get("percent") is not None]
+    stated = _stated_total(rows, text or "")
+    if stated and stated.percent >= (best.get("percent") or 0):
+        best = {"name": own.get("name"), "percent": stated.percent, "aggregate": stated.shares, "page": ""}
+    return own if _has_left(own, best.get("percent")) else best
+
+
+def _has_left(own: dict, percent: float | None) -> bool:
+    """Whether a joint 13G is its filer's exit: none for itself, and no more than
+    5 % in the whole report. What the others keep is no last report of the one
+    that files: Cruden Financial Services held 38.6 % of News Corp until September
+    2025, and the 0.5 % in that amendment is K. Rupert Murdoch's. A parent that
+    answers "None, except through its subsidiaries" has not left by it, its type
+    is HC alone (Manulife Financial, 4.21 % of Veeco); an adviser's box that
+    lists HC too is one with shares of its own (Citadel Advisors)."""
+    codes = sec_13dg_text.type_codes(own.get("type_code"))
+    return (own.get("percent") == 0 and (percent or 0) <= sec_13dg_text.LAST_REPORT_CEILING
+            and not ("HC" in codes and "IA" not in codes))
+
+
+def _larger(line: dict, own: dict) -> bool:
+    """Whether a party's line is the larger one: neither its percentage nor its
+    count the smaller, one of them larger. A figure that was not read decides
+    nothing, and any position is more than a percentage that is missing."""
+    percent, count = line.get("percent"), line.get("aggregate")
+    if percent is None:
+        return False
+    if own.get("percent") is None:
+        return percent > 0 and not (count is not None and own.get("aggregate") is not None and count <= own["aggregate"])
+    if percent < own["percent"]:
+        return False
+    if count is None or own.get("aggregate") is None:
+        return percent > own["percent"]
+    return count > _MORE * own["aggregate"]
 
 
 def _stated_total(rows: list[tuple], text: str) -> Together | None:
@@ -108,6 +201,7 @@ def _stated_total(rows: list[tuple], text: str) -> Together | None:
         percent = next((float(p.group(1)) for p in _PERCENT.finditer(plain[m.end():end])
                         if abs(float(p.group(1)) - expected) <= max(0.15, 0.012 * expected)), None)
         if percent is not None and (_RELATES_TO.search(sentence) or (
-                _PARTIES.search(sentence) and _IN_ALL.search(sentence) and not _ANOTHER_FIGURE.search(sentence))):
+                _PARTIES.search(sentence) and _IN_ALL.search(sentence) and not _ANOTHER_FIGURE.search(sentence)
+                and not _OVERTAKEN.search(plain[m.end():m.end() + _LATER]))):
             best = Together(percent, count, True)
     return best

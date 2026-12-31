@@ -13,6 +13,7 @@ moves to another state or changes its form is incorporated anew (73 holdings on 
 import collections
 import html
 import itertools
+import json
 import re
 
 COMPANY_IDS = ("lei_id", "sec_cik", "companies_house_id", "register_id", "wikidata_id")
@@ -133,6 +134,36 @@ def _groups(g: _Graph):
             first = min(a.get("continued_days") or [""])
             if first and first == min(b.get("continued_days") or [""]) and _parties(a) & _parties(b):
                 yield "one Schedule 13D under two groups", f"{_say(a)} and {_say(b)} -> {_say(g.at[company])}", f"filed on {first}"
+
+
+def _in_any_order(name) -> str:
+    """A name by its words: EDGAR writes a person "DOE JANE", the cover "Jane Doe"."""
+    return " ".join(sorted(re.findall(r"\w+", str(name or "").casefold())))
+
+
+def _joint_reports(g: _Graph):
+    """A joint Schedule 13D/G speaks for every party it names (findings item 385): the one holding of a 13G states its
+    largest line, and what a party had reported by itself before is over."""
+    reports = collections.defaultdict(list)
+    for e in g.rows("OWNS"):
+        if str(e.get("filing_type") or "")[:3] in ("13D", "13G"):
+            reports[e["@in"]].append(e)
+    for held in reports.values():
+        for e in held:
+            a, _, who = g.ends(e)
+            signed = [r for r in json.loads(e.get("co_filers") or "[]") if r.get("name")]
+            stated = e.get("filed_stake_percent") or e.get("stake_percent") or 0
+            more = [f"{r['name']} {r['percent']} %" for r in signed if (r.get("percent") or 0) > stated + 0.05]
+            if more:
+                yield "co-filer that states more than the joint holding", who, f"{more[0]}, not {stated} of {e.get('source_date')}"
+            parties = {_in_any_order(r["name"]) for r in signed}
+            if a.get("kind") == "joint_filing":
+                parties |= {p if p.isdigit() else _in_any_order(p) for p in _parties(a)}
+            for old in held:
+                b, _, whose = g.ends(old)
+                called = {b.get("sec_cik"), *map(_in_any_order, (b.get("name"), b.get("full_name"), *(b.get("aliases") or [])))}
+                if not old.get("until") and _before(old.get("source_date"), e.get("source_date")) and parties & (called - {""}):
+                    yield "open holding of a party to a newer joint report", whose, f"{old['source_date']}, {_say(a)} {e['source_date']}"
 
 
 def _seats(g: _Graph):
@@ -304,7 +335,7 @@ def find(records: dict, today: str) -> dict:
     """{rule: [[who, what], ...]} for the records of `records.read`, read on the day `today`; a rule
     without a case is left out."""
     g, found = _Graph(records, today), collections.defaultdict(list)
-    for part in (_holdings, _groups, _seats, _ids, _names, _searched, _companies, _persons, _references, _loose):
+    for part in (_holdings, _groups, _joint_reports, _seats, _ids, _names, _searched, _companies, _persons, _references, _loose):
         for rule, who, what in part(g):
             found[rule].append([who, what])
     return {rule: sorted(rows) for rule, rows in sorted(found.items())}

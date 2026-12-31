@@ -334,37 +334,39 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
     named fields; None when it is about another issuer."""
     st = _Statement()
     xml, person = inv["xml"], inv["person"]
+    # what a joint 13G holds may be another party's line than the filer's (item 385)
+    line = sec_13d_group.line_of(xml, person)
     st.read_from = READ_FIELD
     if not sec_13dg_xml._xml_issuer_matches(xml, company_cik, known_names):
         log.info("SEC EDGAR: dropping filing by %r — its issuer is %r (CIK %s), not %r",
                  inv["investor_name"], xml.get("issuer_name"),
                  xml.get("issuer_cik"), company_name)
         return None
-    st.reported = person.get("percent")
+    st.reported = line.get("percent")
     st.cover_cusip = xml.get("issuer_cusip")
-    st.pct, st.voting = sec_13dg_xml._stake_from_person(xml, person)
+    st.pct, st.voting = sec_13dg_xml._stake_from_person(xml, line)
     st.share_class = xml.get("class_title")
     st.event_date = xml.get("event_date")
     st.final = xml.get("final_report")
-    rows = {k: person[k] for k in
+    rows = {k: line[k] for k in
                      ("sole_voting", "shared_voting",
                       "sole_dispositive", "shared_dispositive")
-                     if person.get(k) is not None}
+                     if line.get(k) is not None}
     # alone or in a bloc decides what the shared rows are (see _shares_held)
     alone = not sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D",
                                                len(xml.get("persons") or []))
     st.names = [o["name"] for o in xml.get("persons") or [] if o.get("name")]
     st.signatures = list(xml.get("signatures") or [])
     st.passive = alone
-    st.shares = sec_13dg_xml._shares_held(rows, person.get("aggregate"), in_group=not alone,
-                                          percent=person.get("percent"),
+    st.shares = sec_13dg_xml._shares_held(rows, line.get("aggregate"), in_group=not alone,
+                                          percent=line.get("percent"),
                                           stated_totals=sec_13dg_text._stated_totals(xml.get("comment_text")))
     st.shares_total = (sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
-                     or class_total(person.get("aggregate"), person.get("percent")))
-    read_count_makeup(st, xml, person, inv)
-    st.total_stated = sec_13dg_text.states_total_of(xml.get("comment_text"), person.get("aggregate"),
-                                                       person.get("percent"))
-    st.voting_shares = sec_13dg_xml._shares_voted(person.get("aggregate"), st.voting)
+                     or class_total(line.get("aggregate"), line.get("percent")))
+    read_count_makeup(st, xml, line, inv)
+    st.total_stated = sec_13dg_text.states_total_of(xml.get("comment_text"), line.get("aggregate"),
+                                                       line.get("percent"))
+    st.voting_shares = sec_13dg_xml._shares_voted(line.get("aggregate"), st.voting)
     st.together = None if alone else sec_13d_group.together(xml.get("persons") or [], xml.get("raw_text"))
     st.is_individual = sec_13dg_text._individual_by_code(person.get("type_code"))
     st.group_members = [_group_member(o) for o in xml["persons"] if o is not person]
@@ -432,35 +434,37 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         # Per-reporter fields come from THIS filer's cover page — a
         # joint filing has one per reporting person, and the first
         # page's numbers belong to someone else.
+        # But for a joint 13G, whose holding is the report's: its figures can
+        # stand on another person's page (`line`, findings item 385).
         cover = sec_13dg_text._cover_page_for(text, inv["investor_name"])
+        line = sec_13d_group.line_on_covers(text, cover, inv["form_type"])
         st.read_from = READ_FORM
-        st.pct = sec_13dg_text._parse_percent_from_text(cover)
-        st.reported = st.pct
+        st.reported = line["percent"]
         bloc = sec_13dg_text._co_filers_form_a_bloc(inv["form_type"], sec_13dg_text._cover_page_count(text))
         st.names = sec_13dg_text._cover_page_names(text) or [inv["investor_name"]]
         st.passive = not bloc
         st.voting_pact = sec_13dg_text._is_voting_pact(inv["form_type"], sec_13dg_text._cover_page_count(text), text)
         st.continues = sec_13dg_text.continued_days(inv["form_type"], text)
         st.amendment_no = sec_13dg_text.amendment_number(inv["form_type"], text)
-        st.pct, st.voting = sec_13dg_text._own_stake_and_voting(cover, st.pct, document=text, in_group=bloc)
+        st.pct, st.voting = sec_13dg_text._own_stake_and_voting(line["page"], st.reported, document=text, in_group=bloc)
         # a ceiling only where the stake IS the row's figure (a stake split off
         # the power rows is a division of counts, no bound)
-        st.upper_bound = st.pct == st.reported and sec_13dg_text.percent_is_upper_bound(cover)
+        st.upper_bound = st.pct == st.reported and bool(line.get("ceiling"))
         st.is_individual = sec_13dg_text._parse_reporter_type_from_text(cover)
         st.share_class = sec_13dg_text.security_reported_on(text, known_names)
         st.event_date = sec_13dg_text._parse_event_date_from_text(text)
         st.final = sec_last_report.of_typed(inv["form_type"], text)
         st.cover_cusip = sec_13dg_text._parse_cusip_from_text(text)
-        aggregate = sec_13dg_text._parse_aggregate_from_text(cover)
-        st.shares = sec_13dg_xml._shares_held(sec_13dg_text._parse_power_rows(cover), aggregate, in_group=bloc,
+        aggregate = line["aggregate"]
+        st.shares = sec_13dg_xml._shares_held(sec_13dg_text._parse_power_rows(line["page"]), aggregate, in_group=bloc,
                                               percent=st.reported, stated_totals=sec_13dg_text._stated_totals(text))
         st.shares_total, st.total_stated = total_on_paper(
             text, aggregate, None if st.upper_bound else st.reported, inv["form_type"], inv.get("file_date"), st.final)
-        explained = sec_13dg_text.explained_on_paper(text, cover, inv["form_type"])
+        explained = sec_13dg_text.explained_on_paper(text, line["page"] or cover, inv["form_type"])
         st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, aggregate, st.reported)
         st.unissued = sec_13dg_text.counts_unissued_shares(explained)
         st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)
-        st.co_filers = sec_13dg_text._co_filers_from_covers(text, inv["investor_name"], inv["form_type"])
+        st.co_filers = sec_13dg_text._co_filers_from_covers(text, inv["investor_name"], inv["form_type"], line)
         st.together = sec_13d_group.together_on_covers(text) if bloc else None
         if (st.voting or (not st.pct and st.parties_hold())) and inv.get("accession"):
             # A bloc without an XML membership list: the SGML header
@@ -637,16 +641,21 @@ def co_filers_of_schedule(xml: dict, person: dict | None) -> list[dict]:
     """The other reporting persons of a structured joint 13G, as the holding
     keeps them (`app.co_filers`, findings item 241): every block but the
     filer's own, named as a group member is (`_member_name`), with the type
-    code of its Item 12 and — where its count is not the filer's — its own
+    code of its Item 12 and — where its count is not the holding's — its own
     aggregate and percent of class. Both sides of a statement read it here,
-    so the issuer's scrape and the filer's write the same words.
+    so the issuer's scrape and the filer's write the same words. Where the
+    holding states more than the filer's own block (`sec_13d_group.line_of`),
+    that one opens the list (item 385).
 
     Empty for a statement filed alone and for a 13D's co-filers, who form a
     group (`_co_filers_form_a_bloc`) and are named on the group node."""
     persons = xml.get("persons") or []
     if person is None or sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D", len(persons)):
         return []
+    line = sec_13d_group.line_of(xml, person)
     rows, seen = [], {" ".join(sec_13dg_text._all_words(person.get("name") or ""))}
+    if line is not person:
+        rows.append(co_filers.own(person.get("aggregate"), person.get("percent")))
     for o in persons:
         key = " ".join(sec_13dg_text._all_words(o.get("name") or ""))
         if not key or key in seen:
@@ -654,7 +663,7 @@ def co_filers_of_schedule(xml: dict, person: dict | None) -> list[dict]:
         seen.add(key)
         rows.append(co_filers.row(sec_13dg_text.shown_member_name(_member_name(o), _type_code(o)),
                                   o.get("type_code"), o.get("aggregate"), o.get("percent"),
-                                  person.get("aggregate")))
+                                  line.get("aggregate")))
     return rows
 
 

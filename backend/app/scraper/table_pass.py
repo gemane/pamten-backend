@@ -49,7 +49,8 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
     on the way (`mark_counted_in`; counted `counted_in`) — from the answers a
     model gave earlier (`manage.py proxy-footnotes`); nobody is asked here.
     A subsidiary's statement its parent's newer one replaces is closed on the
-    way (`close_reported_by_parent`, findings item 211): counted `by_parent`.
+    way (`close_reported_by_parent`, findings item 211), as is one a newer joint
+    report speaks for (item 385): counted `by_parent`.
     Where `write_table_statements` read an issuer's statements earlier in the
     same finishing run — before the securities bridge, which links through
     their covers (findings item 249) — they are not read again
@@ -97,7 +98,8 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
             replaced = res.get("by_parent") or 0
             if replaced:
                 out["by_parent"] += replaced
-                out["lines"].append(f"{name}: {replaced} closed — reported by the holder's parent in a newer 13D/G")
+                out["lines"].append(f"{name}: {replaced} closed — reported by the holder's parent, or in a joint report, in a "
+                                    "newer 13D/G")
             left = (res.get("written") or {}).get("exited") or 0
             if left:
                 out["exited"] += left
@@ -536,7 +538,7 @@ def _write_statements_around(owned_id: str, name: str, cik: str, filing: dict, t
     since = write_statements_since(owned_id, name, cik, min(day, table.get("as_of") or day),
                                    source_id, submissions, as_filed=newer, left=left)
     older = write_older_statements(owned_id, name, cik, filing, table, source_id, beside=newer, left_before=left)
-    sec_writer.settle_ends(owned_id, ended, {sec_writer.NOT_IN_TABLE, sec_writer.REPORTED_BY_PARENT})
+    sec_writer.settle_ends(owned_id, ended, {sec_writer.NOT_IN_TABLE, *sec_writer.REPORTED_ELSEWHERE})
     return since, older, ended
 
 
@@ -789,7 +791,7 @@ def read_table_and_close(owned_id: str, cik: str, submissions: dict | None = Non
     out = {"filing": filing, "rows": len(rows), "written": written, "statements": since, "older": older,
            "by_parent": by_parent, "heard": heard,
            "closed": close_absent_from_table(owned_id, filing, rows + second_reader.named(second), insiders, heard)}
-    sec_writer.settle_ends(owned_id, ended, {sec_writer.REPORTED_BY_PARENT}, out)
+    sec_writer.settle_ends(owned_id, ended, sec_writer.REPORTED_ELSEWHERE, out)
     return out
 
 
