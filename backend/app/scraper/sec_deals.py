@@ -70,6 +70,12 @@ def parties(index_html: str) -> list[tuple[str, str]]:
     return list(out.items())
 
 
+def filers(index_html: str) -> set[str]:
+    """10-digit CIKs of those who filed what an index page shows — not of the
+    company it is about, unless that filed it itself."""
+    return {cik.zfill(10) for _, role, cik in _PARTY.findall(index_html) if role.lower() != "subject"}
+
+
 def name_pattern(name: str | None) -> re.Pattern | None:
     """What a text must hold to name this company: its first two words, or
     its first alone where a legal form follows ("PACIFIC PREMIER BANCORP INC"

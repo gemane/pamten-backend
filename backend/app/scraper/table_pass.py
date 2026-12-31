@@ -1,6 +1,6 @@
 """The issuer's own ownership table against the graph.
 
-A proxy statement (DEF 14A, or a 10-K/A in its place) lists who holds 5 % or more. For
+A proxy statement (DEF 14A or DEFC14A, or a 10-K/A in its place) lists who holds 5 % or more. For
 one company (`read_table_and_close`) or for every company with open SEC holdings
 (`write_table_statements`, `close_absent_from_tables`), this module
 
@@ -1530,7 +1530,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
                         unasked: bool = False, holders: dict[str, str] | None = None) -> dict:
     """Write the issuer's 5 % holders its own ownership table states and no
     Schedule 13D/G covers (findings item 86): an SEC OWNS edge per holder —
-    `filing_type` the table's form (DEF 14A / 10-K/A), `read_from` table, the
+    `filing_type` the table's form (`TABLE_FORMS`), `read_from` table, the
     largest stated class percent as the stake with its class, a voting-power
     column as the voting power, the table's record date as "held since at
     least" (`since_basis` first_reported) and as the event date.

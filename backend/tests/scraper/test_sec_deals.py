@@ -55,6 +55,12 @@ class TestTheIndexPage:
     def test_a_company_named_twice_is_one(self):
         assert sec_deals.parties(SELF) == [(SKYWORKS, "SKYWORKS SOLUTIONS, INC.")]
 
+    def test_who_filed_it_is_not_the_company_it_is_about(self):
+        assert sec_deals.filers(BOTH) == {SKYWORKS}
+        assert sec_deals.filers(SELF) == {SKYWORKS}                  # about itself
+        assert sec_deals.filers(_index(("Qorvo, Inc.", "Filer", "1604778"))) == {QORVO[0]}
+        assert sec_deals.filers(_index(("Qorvo, Inc.", "Subject", QORVO[0]))) == sec_deals.filers("") == set()
+
 
 class TestWhatNamesACompany:
     @pytest.mark.parametrize("name, text, named", [

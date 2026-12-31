@@ -675,7 +675,7 @@ below.
 - **`source_url`**, **`source_date`**, **`credibility_score`**, **`first_seen_at`**,
   **`last_seen_at`**.
 - **`filing_type`** — which KIND of record asserted it: "13F", "13G/A", "RR", "PSC",
-  "10-Q XBRL", "DEF 14A", and on a seat claim "Form 4", "Form 3", "Form D" or, for a
+  "10-Q XBRL", "DEF 14A", "DEFC14A", and on a seat claim "Form 4", "Form 3", "Form D" or, for a
   departure, "8-K". The Sources panel shows it beside the source name. The SEC seat
   claims carried none until 2026-10-25 — 208 on dev; the next scrape of a company
   rewrites its claims with the form.
@@ -1030,7 +1030,7 @@ the seat as held.
   | `gleif_inactive`, `gleif_dropped`, `ceased`, `withdrawn` | the source's own end |
   | `reported_by_parent` | the filer's parent reports the same company in a newer 13D/G of its own — or the issuer's ownership table names the parent by the name the filer gave up to it (`sec_writer.close_reported_by_parent`, findings items 34 and 469 — docs/sec_edgar_scraper.md) |
   | `class_ended` | the shares a 13D/G statement, a row of the issuer's ownership table or an insider's Form 4 is about ceased to exist — a merger's Form 25-NSE under Rule 12d2-2(a), a takeover's Form 15 with at most two holders of record — then with `until_source_url` citing that form (`sec_writer.close_at_class_end`, findings item 99). Where the issuer is held on through its other classes, the holdings that name the ended one (findings item 351) |
-  | `not_in_issuer_table` | the issuer's newest proxy table (DEF 14A / 10-K/A) no longer names the holder among its 5 % holders — the date is the table's filing, an upper bound. Never somebody in office at the issuer, nor a person where neither the table's rows nor their own filings say who the issuer's people are (`table_pass.close_absent_from_table`, findings items 99 and 386) |
+  | `not_in_issuer_table` | the issuer's newest proxy table (DEF 14A / DEFC14A / 10-K/A) no longer names the holder among its 5 % holders — the date is the table's filing, an upper bound. Never somebody in office at the issuer, nor a person where neither the table's rows nor their own filings say who the issuer's people are (`table_pass.close_absent_from_table`, findings items 99 and 386) |
   | `holder_is_subsidiary` | the holder has become the issuer's own subsidiary, by its Exhibit 21 or GLEIF's record — the relation's stated start, else the list's day, an upper bound, with `until_source_url` citing the list (`sec_writer.close_held_by_subsidiary`, findings item 99) |
   | `passed_to_estate` | the holder died and their estate, filing under the number that was theirs, reports the shares since — the date is the one its first statement gives, then with `until_source_url` citing it (`sec_writer.close_passed_to_estate`, findings item 341) |
   | `dissolution` / `merged` / `split` | no source said so and either company's `dissolved_on` ended it (`app.dissolution`; the company's `end_kind` picks the word), then with `until_source_url` citing the record that stated the dissolution when the rule knows it |
@@ -1265,7 +1265,7 @@ text, so no other source's key changed):
 | `13f` | 13F |
 | `ex21`, `ex81` | EX-21, EX-8.1 |
 | `acquisition` | the acquirer's XBRL acquisition facts |
-| the ownership table | DEF 14A or the 10-K/A that stands in for it: the proxy's voting power (findings item 46) and its 5 % holders (item 86) |
+| the ownership table | DEF 14A, a contested election's DEFC14A, or the 10-K/A that stands in for it: the proxy's voting power (findings item 46) and its 5 % holders (item 86) |
 
 - Since 2026-10-26 (the acquisition since 2026-10-12). Before, one claim per (pair,
   source) held whichever filing was read last, and the Sources panel showed one "SEC

@@ -801,6 +801,12 @@ a file to point at.
       newest such filing was a 10-K/A had one without a table. Where a form is only
       sometimes the document, read it before it replaces an older one that is, and fall
       back to that one (findings item 298).
+- [ ] **A form has sisters, and a paper on a company's list need not be the company's.**
+      In a contested board election the proxy is a DEFC14A, not a DEF 14A. Eight companies'
+      own tables were never read for it, and lululemon stood with one large holder of five.
+      The opponent files the same form, and EDGAR lists it with the company too.
+      Look which forms the filers of one document really use, and ask the index page who
+      filed it (findings item 482).
 
 - [ ] **A box on a joint statement is not every holder's box — check it against what that
       holder's own page states.** A 13G has one Item 5 tick ("5 percent or less") for the

@@ -244,6 +244,23 @@ def test_a_newer_table_that_leaves_the_holder_out_ends_it(it_db):
         assert close_absent_from_table(ISSUER, LATER, rows) == 0
 
 
+def test_a_contested_elections_proxy_is_a_table_like_any_other(it_db):
+    """Findings item 482: its row takes the place of the last table's, with one
+    claim, and the next proxy ends whom it no longer names."""
+    from app.scraper.table_pass import close_absent_from_table
+    contested = {"form": "DEFC14A", "date": "2026-11-18", "url": "https://www.sec.gov/defc14a.htm"}
+    _seed(it_db)
+    _write({"as_of": "2026-02-20", "rows": [_row("Harbor Lights Entertainment, Inc.", 100.0, "Class A")]})
+    _write({"as_of": "2026-10-30", "rows": [_row("Harbor Lights Entertainment, Inc.", 91.2, "Class A")]}, filing=contested)
+    e = _edges(it_db)[HARBOR]
+    assert (e["pct"], e["ft"], e["url"], str(e["ev"])[:10]) == (91.2, "DEFC14A", contested["url"], "2026-10-30")
+    claims = it_db.run_command(f"MATCH (c:Claim) WHERE c.to_id = '{ISSUER}' RETURN c.filing_type AS t, c.stake_percent AS p")
+    assert [(c["t"], c["p"]) for c in claims] == [("DEFC14A", 91.2)]
+    with patch("app.scraper.table_pass.statement_persons", return_value=[]):
+        assert close_absent_from_table(ISSUER, LATER, [{"name": "BlackRock, Inc.", "percents": [7.0]}]) == 1
+    assert _edges(it_db)[HARBOR]["why"] == "not_in_issuer_table"
+
+
 def test_re_reading_the_same_table_keeps_one_edge(it_db):
     _seed(it_db)
     table = {"as_of": "2026-02-20", "rows": [_row("Harbor Lights Entertainment, Inc.", 100.0, "Class A")]}

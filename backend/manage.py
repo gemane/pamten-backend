@@ -1031,7 +1031,7 @@ def _args_close_absent_from_table(subparsers):
     p_cat = subparsers.add_parser(
         'close-absent-from-table',
         help="End every Schedule 13D/G holding of 5 %% or more that the issuer's newest ownership "
-             "table (DEF 14A / 10-K/A, at most 18 months old) no longer names "
+             "table (DEF 14A / DEFC14A / 10-K/A, at most 18 months old) no longer names "
              "(until_reason not_in_issuer_table), write the 13D/G statements filed since the table, "
              "and the table's 5 %% holders no 13D/G covers and that reported no exit since. "
              "Reads EDGAR: needs the scraper flags on")

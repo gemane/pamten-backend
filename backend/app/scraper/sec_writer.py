@@ -484,8 +484,9 @@ def stated_by_13dg(owner_id: str, owned_id: str, source_id: str) -> bool:
 
 
 #: the filing types of a holding read from the issuer's ownership table — its
-#: proxy, or a 10-K/A whose Part III stands in for it (= `proxy_statement.TABLE_FORMS`)
-TABLE_FILING_TYPES = frozenset({"DEF 14A", "10-K/A"})
+#: proxy, that of a contested election, or a 10-K/A whose Part III stands in for
+#: it (= `proxy_statement.TABLE_FORMS`)
+TABLE_FILING_TYPES = frozenset({"DEF 14A", "DEFC14A", "10-K/A"})
 
 
 def is_table_filing(filing_type: str | None) -> bool:

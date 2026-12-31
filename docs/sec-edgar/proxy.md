@@ -537,8 +537,8 @@ the reader. Of 14,733 name cells in 915 proxies, 281 gave other names after the 
   of the votes*).
 - The table's **day** (next section) is the start, as a lower bound (`since_basis`
   first_reported) and `event_date`.
-- The edge carries `filing_type` "DEF 14A" or "10-K/A", `read_from` table, the filing as
-  `source_url`.
+- The edge carries `filing_type` "DEF 14A", "DEFC14A" (a contested election's proxy) or
+  "10-K/A", `read_from` table, the filing as `source_url`.
 
 A data row's figure has a digit. Why: Skydance's header row ("Name of Beneficial Owner |
 Shares | % | Shares | %") was once taken for the first data row — "%" looked like a

@@ -154,6 +154,32 @@ class TestTheFilingThatCarriesTheTable:
         found, asked = self._latest(subs, {"a2.htm": self.WITHOUT})
         assert found is None and asked == ["a2.htm"]
 
+    # lululemon's list of 2026: two proxies of one contested election, and the proxy of the year before
+    CONTESTED = [("DEFC14A", "2026-05-18", "0001213900-26-058095", "own.htm"),
+                 ("DEFC14A", "2026-04-10", "0001193125-26-151437", "wilson.htm"),
+                 ("DEF 14A", "2025-08-29", "0001397187-25-000032", "lastyear.htm")]
+    BLOCK = ('<div class="companyInfo"><span class="companyName">{} ({}) <acronym title="Central Index Key">CIK</acronym>: '
+             '<a href="/cgi-bin/browse-edgar?CIK={}&amp;action=getcompany">{} (see all company filings)</a></span></div>')
+    LULULEMON, WILSON = ("lululemon athletica inc.", "0001397187"), ("Wilson Dennis J.", "0001407029")
+
+    def _index(self, filer, subject=LULULEMON):
+        return "".join(self.BLOCK.format(name, role, cik, cik) for (name, cik), role in ((filer, "Filed by"), (subject, "Subject")))
+
+    def test_the_proxy_of_a_contested_election_is_the_table_when_the_company_filed_it(self):
+        """Findings item 482. EDGAR lists the opponent's paper with the company it is about."""
+        pages = {"0001213900-26-058095-index.htm": self._index(self.LULULEMON), "own.htm": self.WITH}
+        (filing, html), asked = self._latest(_subs(self.CONTESTED, cik="1397187"), pages)
+        assert (filing["form"], filing["date"], html) == ("DEFC14A", "2026-05-18", self.WITH)
+        assert asked == ["0001213900-26-058095-index.htm", "own.htm"]
+
+    def test_the_opponents_gives_way_to_the_filing_before_it(self):
+        # whatever it holds: the table of an opponent's paper is a copy, and as often there is none
+        pages = {"0001193125-26-151437-index.htm": self._index(self.WILSON), "lastyear.htm": self.WITH}
+        (filing, _), asked = self._latest(_subs(self.CONTESTED[1:], cik="1397187"), pages)
+        assert (filing["form"], filing["date"]) == ("DEF 14A", "2025-08-29")
+        assert asked == ["0001193125-26-151437-index.htm", "lastyear.htm"]
+        assert self._latest(_subs(self.CONTESTED[1:2], cik="1397187"), pages) == (None, ["0001193125-26-151437-index.htm"])
+
     def test_nothing_filed_asks_nothing(self):
         assert self._latest(_subs([("10-Q", "2026-10-29", "1-26-1", "q.htm")]), {}) == (None, [])
 

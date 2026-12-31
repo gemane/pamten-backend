@@ -1359,9 +1359,13 @@ def _shared_blocks(rows: list[dict]) -> set[str]:
     return skip
 
 
-#: the forms that carry the ownership table: the proxy, and a 10-K/A whose
-#: Part III stands in for it (Skydance, 2026)
-TABLE_FORMS = ("DEF 14A", "10-K/A")
+#: the form that carries the table of a company whose board election is
+#: contested, in place of the proxy (findings item 482)
+_CONTESTED_PROXY = "DEFC14A"
+
+#: the forms that carry the ownership table: the proxy, that of a contested
+#: election, and a 10-K/A whose Part III stands in for it (Skydance, 2026)
+TABLE_FORMS = ("DEF 14A", _CONTESTED_PROXY, "10-K/A")
 #: a table older than this says nothing about today's holders
 TABLE_MAX_AGE_DAYS = 550
 
@@ -1376,7 +1380,7 @@ _IN_THE_SUBMISSION = re.compile(r"^(\d{4}\.txt)?$")
 
 
 def table_filings(submissions: dict, today: date | None = None) -> list[dict]:
-    """Every DEF 14A and 10-K/A on a submissions document filed within
+    """Every filing of the TABLE_FORMS on a submissions document filed within
     TABLE_MAX_AGE_DAYS, newest first: [{"form", "date", "url"}]."""
     from datetime import timedelta
     from app.scraper.sec_f6 import submission_url
@@ -1392,9 +1396,9 @@ def table_filings(submissions: dict, today: date | None = None) -> list[dict]:
 
 
 def latest_table_filing(submissions: dict, today: date | None = None) -> dict | None:
-    """The newest DEF 14A (or 10-K/A) on a submissions document filed within
-    TABLE_MAX_AGE_DAYS: {"form", "date", "url"} or None — by its form alone;
-    whether it carries the table is `latest_table`'s to say."""
+    """The newest filing of the TABLE_FORMS on a submissions document filed
+    within TABLE_MAX_AGE_DAYS: {"form", "date", "url"} or None — by its form
+    alone; whether it carries the table is `latest_table`'s to say."""
     return next(iter(table_filings(submissions, today)), None)
 
 
@@ -1418,32 +1422,54 @@ def latest_table(submissions: dict, today: date | None = None) -> tuple[dict, st
     (Cadiz, Adicet Bio, Albemarle, Altria, Biglari Holdings, Planet Labs,
     Satellogic). So a 10-K/A counts only when the table readers find a holder
     in it; else the next older filing is asked, and with none there is no
-    table."""
-    from app.scraper import sec_client
+    table. The proxy of a contested election counts when it is the company's
+    own (`_filed_by_the_company`)."""
     first = latest_table_filing(submissions, today)
     if not first:
         return None
-    html = sec_client._get_text(first["url"])
-    if _carries_the_table(first, html):
+    html = _with_its_table(first)
+    if html is not None:
         return first, html
     older = table_filings(submissions, today)
     for filing in older[older.index(first) + 1:] if first in older else older:
-        html = sec_client._get_text(filing["url"])
-        if _carries_the_table(filing, html):
-            log.info("SEC: the %s of %s carries no ownership table — the %s of %s is read",
+        html = _with_its_table(filing)
+        if html is not None:
+            log.info("SEC: the %s of %s carries no ownership table of the company's — the %s of %s is read",
                      first["form"], first["date"], filing["form"], filing["date"])
             return filing, html
-    log.info("SEC: the %s of %s carries no ownership table, and no older filing does", first["form"], first["date"])
+    log.info("SEC: the %s of %s carries no ownership table of the company's, and no older filing does",
+             first["form"], first["date"])
     return None
 
 
-def _carries_the_table(filing: dict, html: str) -> bool:
-    """A proxy does, by its form; an amended annual report when a holder is
-    read from it (either reader: the rows the closing rule compares, or the
-    table the writer takes its holders from)."""
-    if filing.get("form") != _AMENDED_ANNUAL_REPORT:
-        return True
-    return bool(read_holder_rows(html) or read_holder_table(html).get("rows"))
+def _with_its_table(filing: dict) -> str | None:
+    """The document of a filing that carries the company's own ownership
+    table; None for one that does not. A proxy does, by its form; an amended
+    annual report when a holder is read from it (either reader: the rows the
+    closing rule compares, or the table the writer takes its holders from)."""
+    from app.scraper import sec_client
+    if filing.get("form") == _CONTESTED_PROXY and not _filed_by_the_company(filing["url"]):
+        return None
+    html = sec_client._get_text(filing["url"])
+    if filing.get("form") == _AMENDED_ANNUAL_REPORT and not (
+            read_holder_rows(html) or read_holder_table(html).get("rows")):
+        return None
+    return html
+
+
+def _filed_by_the_company(url: str) -> bool:
+    """Is a contested election's proxy, standing on the company's list, the
+    company's own paper (findings item 482)?
+
+    Whoever runs against the board files one too, and EDGAR lists it with the
+    company it is about: of 19 such papers of ten companies eight were the
+    company's. lululemon's of 2026-05-18 names its holders, Dennis J. Wilson
+    with 8.7 % first; that of 2026-04-10 is Wilson's, and has no table. The
+    index page says who filed it."""
+    from app.scraper import sec_client, sec_deals
+    cik, *accession = re.search(r"/data/(\d+)/(\d{10})(\d{2})(\d{6})/", url).groups()
+    index = sec_client._get_text(sec_client._filing_index_url(cik, "-".join(accession)))
+    return cik.zfill(10) in sec_deals.filers(index)
 
 
 # ── Public API ─────────────────────────────────────────────────────────────────

@@ -60,7 +60,7 @@ class TestCatalogueMetadata:
         from app.scraper.sec_writer import _SUBSIDIARY_STATEMENTS
 
         table = ("13D/G and proxy statements", "directors and executives (proxy statements")   # it names both
-        words = {"DEF 14A": table, "10-K/A": table,   # the Part III of a 10-K/A stands in for a proxy
+        words = {"DEF 14A": table, "DEFC14A": table, "10-K/A": table,   # the Part III of a 10-K/A stands in for a proxy
                  **dict.fromkeys(("3", "4", "5"), ("Forms 3, 4 and 5",)),
                  "EX-21": ("Exhibits 21",), "EX-8.1": ("and 8.1)",),
                  **dict.fromkeys(("10-K XBRL", "10-Q XBRL"), ("acquisitions",))}

@@ -353,9 +353,11 @@ def test_the_form4_reader_yields_to_a_table_stake(claims, stated):
         assert stated_by_13dg("o", "i", "s") is stated
 
 
-def test_a_10ka_table_claim_shares_the_proxy_family():
+def test_the_claims_of_every_table_are_one_family():
+    # a company's own proxy of a contested election replaces last year's (findings item 482)
     from app.claims import filing_family
-    assert filing_family("10-K/A") == filing_family("DEF 14A") == "def14a"
+    from app.scraper.proxy_statement import TABLE_FORMS
+    assert {filing_family(form) for form in TABLE_FORMS} == {"def14a"} and "DEFC14A" in TABLE_FORMS
     assert filing_family("10-K XBRL") != "def14a"
 
 
