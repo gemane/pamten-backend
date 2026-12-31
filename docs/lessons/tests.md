@@ -94,6 +94,15 @@ a file to point at.
       `tests/conftest.py` now leaves the file out before it loads any other module of the app. A
       test that needs a setting sets it itself.
 
+- [ ] **The date is test state too: a test whose answer depends on today names its day.** Two
+      posts in `test_departure_reader_it.py` end on 2026-12-31, and the page shows a post only
+      until its end. The test was green on 30 December; the next morning it was red on every
+      branch, without a change to the code. A share count of 2026-06-30 in `test_sec_13f.py`
+      would have turned fifteen months old on 2027-09-24. Set the day where the rule asks for it
+      (`monkeypatch.setattr(edge_filters, "today", lambda: "2026-11-02")`), hand it to a function
+      that takes one (`on="2026-08-12"`), or take an end no run reaches (2999-02-11). To find such
+      tests, run the suites with the computer's clock set ahead.
+
 - [ ] **A module cache is test state — fix its start in `tests/conftest.py`.** A
       writer that reads a cached lookup through `db.get_session` (the source data-mode
       cache behind `edge_writes_suppressed`, 60 s) reads it through the test's mock when

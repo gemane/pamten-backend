@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
+from app.db import edge_filters
 from tests.scraper.departure_reader_cases import GOMEZ, MODEL, TOAST, answered, leaves
 
 pytestmark = pytest.mark.integration
@@ -18,8 +19,10 @@ SUBMISSIONS = {"name": "Toast, Inc.", "filings": {"recent": {
 
 
 @pytest.fixture
-def toast(it_db, bucket):
-    """Gomez as Form 4 has them: three seats, one of them without a name of its own."""
+def toast(it_db, bucket, monkeypatch):
+    """Gomez as Form 4 has them: three seats, one of them without a name of its own. The day is one between the announcement and the
+    ends it names: by the real date the page leaves the seats out from 2026-12-31 on, since an end is reached on its own day."""
+    monkeypatch.setattr(edge_filters, "today", lambda: "2026-11-02")
     it_db.run_command(f"CREATE (:Source {{id: '{SEC}', name: 'SEC EDGAR'}})")
     it_db.run_command(f"CREATE (:Entity {{id: '{TST}', name: 'Toast, Inc.', type: 'company', name_normalized: 'toast', sec_cik: '{CIK}'}})")
     it_db.run_command("CREATE (:Person {id: 'gomez', full_name: 'Elena Gomez'})")

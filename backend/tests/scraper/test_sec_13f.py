@@ -935,8 +935,8 @@ class TestSharesFromTheCoverPage:
 
     def test_the_concept_api_still_wins_when_it_answers(self):
         g, t = self._serve(["10-Q"], concept_404=False)
-        with g, t as text_mock:
-            out = sec_shares.unbundled_total(sec_shares.fetch_shares_outstanding_detail("0000320193"))
+        with g, t as text_mock:                # the count is of 2026-06-30, and one fifteen months old is none
+            out = sec_shares.unbundled_total(sec_shares.fetch_shares_outstanding_detail("0000320193", on="2026-08-12"))
         assert out == 999
         assert not text_mock.called, "no cover fetch when the cheap endpoint answers"
 
