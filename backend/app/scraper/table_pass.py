@@ -27,15 +27,14 @@ log = logging.getLogger(__name__)
 
 
 def close_absent_from_tables(limit: int | None = None) -> dict:
-    """`read_table_and_close` for every company with an SEC CIK that open
-    13D/G or table holdings point at — the whole graph (see
-    `close_ended_classes` for why) — writing each table's holders as well as
-    closing those it no longer names (findings item 113): a table's holder is
-    found among the nodes the graph holds, so the issuer's own scrape misses
-    one whose node a later scrape writes (Security Benefit Life, 100 % of
-    Franklin BSP's Series H, written 21 minutes after Franklin BSP), and a
-    company known only as some holder's 13D/G issuer never had its table
-    written at all (user, 2026-11-13: every company with a table).
+    """`read_table_and_close` for every company of `_table_issuers` — the
+    whole graph (see `close_ended_classes` for why) — writing each table's
+    holders as well as closing those it no longer names (findings item 113):
+    a table's holder is found among the nodes the graph holds, so the issuer's
+    own scrape misses one whose node a later scrape writes (Security Benefit
+    Life, 100 % of Franklin BSP's Series H, written 21 minutes after Franklin
+    BSP), and a company known only as some holder's 13D/G issuer never had its
+    table written at all (user, 2026-11-13: every company with a table).
     For each, the 13D/G statements filed since its table are read and
     written first, and a holder that reported no position since is not written
     from the table (findings item 116, `write_statements_since`).
@@ -564,15 +563,25 @@ def _last_table(cik: str, submissions: dict) -> tuple[dict, str] | None:
 
 
 def _table_issuers(limit: int | None = None) -> list[tuple]:
-    """(id, CIK, name) of every company with an SEC CIK that open 13D/G or
-    table holdings point at — whose ownership table the whole-graph passes
-    read."""
+    """(id, CIK, name) of every company with an SEC CIK whose ownership table
+    the whole-graph passes read: each that a 13D/G or table holding points at,
+    open or ended.
+
+    Until 2026-12-31 the open ones alone (findings item 483). A company the
+    graph knows from a holder that has left was never asked then, and showed
+    nobody else: Microsoft was Comcast's one shareholder, until 2008.
+
+    Not asked is a company with no holding left open where the end of the class
+    ended one. It is gone, its last table has been read (`_last_table`), and
+    what that states ended with the class too."""
     from app.db.arcadedb import run_sql
     from app.scraper.maintenance import restatement_family
-    rows = run_sql("SELECT @in.id AS id, @in.sec_cik AS cik, @in.name AS name, filing_type FROM OWNS "
-                   "WHERE until IS NULL AND source_id = 'sec-edgar' AND @in.sec_cik IS NOT NULL") or []
-    issuers = sorted({(r["id"], r["cik"], r.get("name")) for r in rows
-                      if restatement_family(r.get("filing_type")) or sec_writer.is_table_filing(r.get("filing_type"))})
+    rows = [r for r in run_sql("SELECT @in.id AS id, @in.sec_cik AS cik, @in.name AS name, filing_type, until, until_reason "
+                               "FROM OWNS WHERE source_id = 'sec-edgar' AND @in.sec_cik IS NOT NULL") or []
+            if restatement_family(r.get("filing_type")) or sec_writer.is_table_filing(r.get("filing_type"))]
+    held = {r["id"] for r in rows if not r.get("until")}
+    gone = {r["id"] for r in rows if r.get("until_reason") == sec_writer.CLASS_ENDED} - held
+    issuers = sorted({(r["id"], r["cik"], r.get("name")) for r in rows if r["id"] not in gone})
     return issuers[:limit] if limit else issuers
 
 

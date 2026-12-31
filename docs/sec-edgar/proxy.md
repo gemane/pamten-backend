@@ -211,11 +211,17 @@ minutes after Franklin BSP's scrape, which found nobody — a guard on the popul
 database had counted the edge.
 
 The pass over the finished graph does not depend on the order. It reads the table of
-every company an open 13D/G or table holding points at, not only the scrape targets
+every company a 13D/G or table holding points at, not only the scrape targets
 (user, 2026-11-13): a company known only as some holder's 13D/G issuer has few
 statements in the graph, and its table names the rest. For a company that is gone it is
 the last one of its time ([*The last table of a company that is
 gone*](13dg.md#the-last-table-of-a-company-that-is-gone)).
+
+A holding that has ended points at its company like an open one (`_table_issuers`, findings
+item 483). Until 2026-12-31 only the open ones did, and Comcast showed Microsoft until 2008
+and nobody since, Klaviyo and Chewy the Lone Pine Capital of years ago: 48 companies whose
+own table of that year named their holders, and 45 that are gone. A company is not asked
+again once the end of its shares has ended its holdings and none is left open.
 
 Measured on dev (2026-11-13, read-only): 956 companies, 654 with a table, about 1,100
 holdings written (BlackRock about 310, Vanguard about 180), about 450 rows covered by a

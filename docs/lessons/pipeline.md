@@ -179,11 +179,15 @@ a file to point at.
       company read once kept the wrong end (findings item 386).
 
 - [ ] **A pass that selects its work by "what is still open" must run before the pass
-      that closes it.** The ownership-table pass reads only companies with an open
-      holding; the class-end pass ran first, closed Personalis's last holding the day its
-      25-NSE came, and the table pass never wrote the eight holders a rebuild had written
-      the day before — they vanished instead of closing (findings item 194). Write the
-      order as a rule (`app/finishing.py` RULES), not as a list that happens to be right.
+      that closes it, and never sees what has nothing open.** The ownership-table pass read
+      only companies with an open holding; the class-end pass ran first, closed Personalis's
+      last holding the day its 25-NSE came, and the table pass never wrote the eight holders a
+      rebuild had written the day before — they vanished instead of closing (findings item
+      194). Write the order as a rule (`app/finishing.py` RULES), not as a list that happens to
+      be right. And a company whose one known holder had left was never asked at all: Comcast
+      showed Microsoft until 2008 and nobody since, one of 48 whose own table of that year
+      names its holders (findings item 483). Select by what the pass is about, a company with a
+      statement, and leave out only what it has finished.
 
 - [ ] **A rule that needs facts from two imports runs after each of them.** The GLEIF
       registration-day rule compares an edge (relationship import) with a company's

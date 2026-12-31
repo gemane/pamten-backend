@@ -74,6 +74,18 @@ def test_the_holders_of_its_last_table_end_with_its_shares(twitter):
     assert _holders(twitter) == holders
 
 
+def test_a_company_known_by_a_former_holder_is_asked_once(twitter):
+    # findings item 483: the one holder the page knew had left the day before the shares ended
+    twitter.run_command(f"MATCH (:Entity {{id: '{BLACKROCK}'}})-[r:OWNS]->(:Entity) SET r.until = '2022-10-27'")
+    statements, _, ended, _ = _load([GIVEN_UP, STRUCK, REPORT, TABLE])
+    assert (statements["companies"], statements["tables"], ended["closed"]) == (1, 1, 1)
+    holders = _holders(twitter)
+    assert {a: (h["until"], h["why"]) for a, h in holders.items()} == {
+        VANGUARD: ("2022-10-28", "class_ended"), BLACKROCK: ("2022-10-27", None)}
+    statements, table, _, _ = _load([GIVEN_UP, STRUCK, REPORT, TABLE])
+    assert (statements["companies"], table["companies"]) == (0, 0) and _holders(twitter) == holders
+
+
 def test_without_a_proof_they_are_dimmed_not_ended(twitter):
     # struck off for the listing rules (12d2-2(b)), as a bankrupt company is: its shares may live on
     _, table, ended, old = _load([STRUCK, REPORT, TABLE], form25="rule_b_25nse.xml")
