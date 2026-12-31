@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 import httpx
 
 from app.scraper import sec_13dg_text, sec_client, sec_last_report
+from app.stake_figures import class_total
 from app.scraper.mapper import legal_form_of
 from app.scraper.names import without_shorthand, without_titles
 
@@ -101,7 +102,7 @@ def _stake_from_person(xml: dict, person: dict) -> tuple:
             if person.get(k) is not None}
     total = sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
     if not total:
-        total = _derive_total(person.get("aggregate"), person.get("percent"))
+        total = class_total(person.get("aggregate"), person.get("percent"))
         if total:
             log.info("SEC EDGAR: derived %s shares outstanding for %r from %s at %s%%",
                      total, person["name"], person.get("aggregate"), person.get("percent"))
@@ -209,17 +210,6 @@ def _is_the_percent(value: int | None, percent: float | None, aggregate: int | N
     if not value or percent is None or not aggregate:
         return False
     return value in (int(percent), round(percent)) and aggregate > 100 * value
-
-
-def _derive_total(aggregate: int | None, percent: float | None) -> int | None:
-    """Shares outstanding implied by "this many shares are that percent".
-
-    `percent > 0` is not defensive dressing: a 13G/A amending to 0% — the
-    filer announcing it has exited — is common, and would divide by zero.
-    """
-    if not aggregate or not percent or percent <= 0:
-        return None
-    return round(aggregate / (percent / 100))
 
 
 def _sgml_group_members(subject_cik: str, accession: str) -> list[dict] | None:

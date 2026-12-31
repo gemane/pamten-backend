@@ -114,6 +114,17 @@ a file to point at.
       gone, too old now or did not arrive is no reason to open what it had ended: ask what
       it was that ended the holding, and whether this run has looked at it.
 
+- [ ] **What is worked out by today's numbers stops at a thing's end.** A holder's count
+      divided by the newest share total is a better figure for a holding of today and a wrong
+      one for a holding that is over: the old BlackRock's 16.2 % of MasterBrand, reported by
+      its new parent since March 2025, read 10.1 % by the total of November 2026, and so did
+      293 others. The calculation left out what had ended, as it should, but ran before the
+      rules that end a holding. Where one step works a figure out and a later one ends the
+      thing, the later one puts the figure right, in every place it was written: the edge, the
+      claim, the history, and what the run has still to write (findings item 480). A thing's
+      next statement ends the calculation as well. No rebuild shows that, because it reads
+      every statement once: ask what the second and the third reading of a live server find.
+
 - [ ] **A guard's answer about the whole is no answer about a part.** "Somebody still
       reports holding this company" rightly keeps an ended class from closing everything —
       and was taken as the answer for the ended class too. Liberty Media's Liberty Live

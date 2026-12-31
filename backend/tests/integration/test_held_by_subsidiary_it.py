@@ -26,6 +26,9 @@ def test_the_subsidiary_s_old_statement_ends_on_the_list_s_date(it_db):
     # a 13F position is another rulebook: kept
     it_db.run_command("MATCH (a:Entity {id:'tx'}), (b:Entity {id:'cvx'}) CREATE (a)-[:OWNS {stake_percent: 0.1, "
                       "filing_type: '13F', source_id: 'sec-edgar', source_date: '2000-11-14', until: null}]->(b)")
+    # … and so is what a holder reported on the same form who is no subsidiary
+    it_db.run_command("MATCH (a:Entity {id:'pf'}), (b:Entity {id:'cvx'}) CREATE (a)-[:OWNS {stake_percent: 6.0, "
+                      "filing_type: '13D', source_id: 'sec-edgar', source_date: '2000-01-01', until: null}]->(b)")
     lines = close_held_by_subsidiary()
     assert len(lines) == 1 and "Texaco Inc" in lines[0]
     r = it_db.run_command("MATCH (:Entity {id:'tx'})-[r:OWNS {filing_type:'13D'}]->(:Entity {id:'cvx'}) "
@@ -33,6 +36,7 @@ def test_the_subsidiary_s_old_statement_ends_on_the_list_s_date(it_db):
     assert (r["u"], r["why"], r["url"], r["st"]) == ("2026-02-24", HOLDER_IS_SUBSIDIARY, LIST, False)
     assert it_db.run_command("MATCH (:Entity {id:'tx'})-[r:OWNS {filing_type:'13F'}]->(:Entity {id:'cvx'}) "
                              "RETURN r.until AS u")[0]["u"] is None
+    assert it_db.run_command("MATCH (:Entity {id:'pf'})-[r:OWNS]->(:Entity {id:'cvx'}) RETURN r.until AS u")[0]["u"] is None
     # the subsidiary edge itself stays; a second pass changes nothing
     assert it_db.run_command("MATCH (:Entity {id:'cvx'})-[r:OWNS]->(:Entity {id:'tx'}) RETURN r.until AS u")[0]["u"] is None
     assert close_held_by_subsidiary() == []

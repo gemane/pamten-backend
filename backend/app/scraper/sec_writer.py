@@ -32,6 +32,7 @@ from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
 from app.scraper.statement_overlaps import accession_of
 from app.share_class import of_another_class
+from app.stake_history import settle_ended, settle_pair
 
 log = logging.getLogger(__name__)
 
@@ -1008,6 +1009,10 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         if existing:
             bag.update(_kept_marks(held, bag, same))
             _refresh_own_edge(session, owner_label, owner_id, owned_id, active_only, held, bag)
+            if bag["until"]:
+                # the holder's exit is read on its own side, onto the edge the issuer's
+                # scrape had divided by a total of after it (findings item 480)
+                settle_pair(owner_id, owned_id, bag["until"])
             return not same
         # Another source already holds this pair: take over ITS edge rather than
         # drawing a second one beside it (see app.scraper.owns_merge).
@@ -1192,6 +1197,16 @@ _OF_A_STATEMENT = (REPORTED_BY_PARENT, CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN
 _SHOWN_AGAIN = (REPORTED_BY_PARENT, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE)
 
 
+def end_holding(rid: str, day: str, why: str, url: str | None = None) -> None:
+    """End the SEC holding ``rid`` on ``day`` for one of the reasons above;
+    ``url`` is the record that says so. What has ended is not dimmed as well,
+    and it states the figure of its last day (`stake_history.settle_ended`)."""
+    from app.db.arcadedb import run_sql
+    run_sql(f"UPDATE {rid} SET until = :d, until_reason = :why, until_source_url = :u, " + STALE_CLEAR_SQL,
+            {"d": day, "why": why, "u": url})
+    settle_ended(rid, day)
+
+
 def _statement_day(edge: dict) -> str:
     """The day a 13D/G statement was made: its filing date."""
     return str(edge.get("source_date") or "")[:10]
@@ -1261,9 +1276,7 @@ def settle_ends(owned_id: str, before: list[dict], judged: Collection[str], tabl
             later = (e.get("until_reason") in _OF_A_STATEMENT and str(e["until"])[:10] > str(was["until"])[:10]
                      and (was["until_reason"] in _SHOWN_AGAIN or not looked_at))
             if undone or later:
-                run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
-                        + STALE_CLEAR_SQL,
-                        {"d": was["until"], "why": was["until_reason"], "u": was.get("until_source_url")})
+                end_holding(e["rid"], was["until"], was["until_reason"], was.get("until_source_url"))
                 back += 1
     if back:
         log.info("SEC: %d holding(s) of %s end as they did before this run", back, owned_id)
@@ -1402,8 +1415,7 @@ def close_reported_by_parent(owned_id: str | None = None, parent_id: str | None 
                     end = start if start and start > _statement_day(mine) else _statement_day(theirs)
                     if mine.get("until") and str(mine["until"])[:10] <= end:
                         continue
-                    run_sql(f"UPDATE {mine['rid']} SET until = :d, until_reason = :why, until_source_url = null, "
-                            + STALE_CLEAR_SQL, {"d": end, "why": REPORTED_BY_PARENT})
+                    end_holding(mine["rid"], end, REPORTED_BY_PARENT)
                     log.info("SEC: %s's 13D/G holding of %s ends %s — reported by its parent since",
                              s_id, x, end)
                     closed += 1
@@ -1467,9 +1479,7 @@ def close_at_class_end(owned_id: str, ends: list[dict], refused: list[dict] | No
                     and (not one_class or its_class_ended(e.get("share_class"), x))), None)
         if end is None:
             continue
-        run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
-                + STALE_CLEAR_SQL,
-                {"d": end["date"], "why": CLASS_ENDED, "u": end["url"]})
+        end_holding(e["rid"], end["date"], CLASS_ENDED, end["url"])
         log.info("SEC: a %s holding of %s ends %s — its class ended (%s)", e.get("filing_type"), owned_id,
                  end["date"], end["form"])
         closed += 1
@@ -1499,8 +1509,7 @@ def close_passed_to_estate(owned_id: str, person_cik: str, took_over: dict) -> i
                    "AND source_id = 'sec-edgar' AND @out.@type = 'Person' AND @out.sec_cik = :cik",
                    {"id": owned_id, "cik": cik}) or []
     for e in rows:
-        run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
-                + STALE_CLEAR_SQL, {"d": day, "why": PASSED_TO_ESTATE, "u": took_over.get("url")})
+        end_holding(e["rid"], day, PASSED_TO_ESTATE, took_over.get("url"))
         log.info("SEC: the %s holding of %s by the person of CIK %s ends %s — their estate reports it since",
                  e.get("filing_type"), owned_id, cik, day)
     return len(rows)
@@ -1519,7 +1528,7 @@ def close_held_by_subsidiary(issuer_id: str | None = None) -> list[str]:
     list (a subsidiary that holds its parent's shares now) is kept, so is a 13F
     (another rulebook). ``issuer_id`` scopes the pass to one company; without it
     the whole graph. Returns a line per closed holding. Dates compared in Python."""
-    from app.db.arcadedb import run_command, run_query
+    from app.db.arcadedb import run_query, run_sql
     from app.scraper.maintenance import restatement_family
     rows = run_query(
         ("MATCH (c:Entity {id: $cid})<-[r:OWNS]-(h:Entity)<-[s:OWNS]-(c) " if issuer_id
@@ -1539,12 +1548,9 @@ def close_held_by_subsidiary(issuer_id: str | None = None) -> list[str]:
         end = str(e.get("sub_since") or e.get("list_day") or "")[:10]
         if not day or not end or day >= end:
             continue
-        run_command(
-            "MATCH (h:Entity {id: $h})-[r:OWNS]->(c:Entity {id: $c}) "
-            "WHERE r.until IS NULL AND r.source_id = 'sec-edgar' AND r.filing_type = $ft "
-            "SET r.until = $end, r.until_reason = $why, r.until_source_url = $url, " + STALE_CLEAR_CYPHER,
-            {"h": e["h"], "c": e["c"], "ft": e["ft"], "end": end, "why": HOLDER_IS_SUBSIDIARY,
-             "url": e.get("list_url")})
+        for held in run_sql(f"SELECT @rid AS rid FROM {edges_sql('OWNS', 'in')} WHERE @out.id = :h AND until IS NULL "
+                            "AND source_id = 'sec-edgar' AND filing_type = :ft", {"id": e["c"], "h": e["h"], "ft": e["ft"]}) or []:
+            end_holding(held["rid"], end, HOLDER_IS_SUBSIDIARY, e.get("list_url"))
         lines.append(f"{e.get('hn')} → {e.get('cn')} ({e['ft']} {day}) ends {end}: "
                      f"{e.get('cn')}'s {e.get('list_ft')} names it a subsidiary")
         log.info("SEC: %s", lines[-1])

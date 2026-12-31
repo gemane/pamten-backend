@@ -1439,6 +1439,13 @@ an October total) writes no replaced-statement row: the series must not carry a
 later-dated number the claim no longer states. Its `previous_percent` still says what
 the claim held.
 
+For the same reason a recalculation goes when the holder's next 13D/G is of an earlier
+day than its total (`_make_room`, findings item 480): a report on 30 September, filed in
+November, follows a total of 30 October that the last report had been divided by, and time
+travel showed that number for every day since. So it does when an older total is the one that
+counts again. A row of the same day and number is not written twice: a statement stands as it
+was filed again, or an amendment corrects something else.
+
 #### `as_of` is when the source stated it
 
 - `as_of` is the filing's date of event, else its filing date; a 13D/G stake re-divided
@@ -1477,6 +1484,12 @@ figure on days before that total existed.
 the next statement's crossing is measured from the last one filed. State Street "dropped
 below 5 %" of United States Antimony on the day of a share issue, having filed nothing —
 9 of the 10 crossings on dev.
+
+**No recalculated row is dated after the holding's end** (findings item 480). Which
+holdings are over is found out after the statements were divided by the newest total, so
+whatever ends one takes such rows out again (`stake_history.settle_ended`) and puts the
+edge and the claim back to the figure of the last day
+([13D/G notes](sec-edgar/13dg.md#the-figure-of-a-holding-that-has-ended)).
 
 **The company's timeline tells the new total once** (`share_total`:
 `stake_history.share_totals`, one entry per day and class, however many holders it

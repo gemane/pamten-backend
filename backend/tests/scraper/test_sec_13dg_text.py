@@ -614,25 +614,25 @@ class TestANegligibleHoldingIsNotZero:
     indistinguishable from a filer who has actually exited."""
 
     def test_a_real_but_tiny_holding_has_no_percentage(self):
-        from app.scraper.sec_13dg_text import _pct_of
-        assert _pct_of(1139, 14_935_826_000) is None
-        assert _pct_of(250, 734_000_000) is None
+        from app.stake_figures import pct_of
+        assert pct_of(1139, 14_935_826_000) is None
+        assert pct_of(250, 734_000_000) is None
 
     def test_a_holding_above_the_floor_keeps_its_number(self):
-        from app.scraper.sec_13dg_text import _pct_of
-        assert _pct_of(159121937, 1965328900) == 8.0965
-        assert _pct_of(1, 1_000_000) == 0.0001      # exactly at four decimals
+        from app.stake_figures import pct_of
+        assert pct_of(159121937, 1965328900) == 8.0965
+        assert pct_of(1, 1_000_000) == 0.0001      # exactly at four decimals
 
     def test_holding_nothing_really_is_zero(self):
         """The exit rule reads a zero as "has left"; a genuine zero must stay 0.0
         or `not pct and not voting` stops firing and exits go unrecorded."""
-        from app.scraper.sec_13dg_text import _pct_of
-        assert _pct_of(0, 1_000_000) == 0.0
+        from app.stake_figures import pct_of
+        assert pct_of(0, 1_000_000) == 0.0
 
     def test_no_denominator_no_percentage(self):
-        from app.scraper.sec_13dg_text import _pct_of
-        assert _pct_of(1139, None) is None
-        assert _pct_of(None, 1_000_000) is None
+        from app.stake_figures import pct_of
+        assert pct_of(1139, None) is None
+        assert pct_of(None, 1_000_000) is None
 
     def test_every_stake_computation_goes_through_it(self):
         """Three sites divided shares by shares-outstanding, each rounding to 4
@@ -640,20 +640,21 @@ class TestANegligibleHoldingIsNotZero:
         for. They share the helper now, so the floor rule cannot drift apart."""
         import inspect
         import re
+        from app import stake_figures
         from app.scraper import (sec_13dg, sec_13dg_text, sec_13dg_xml, sec_13f, sec_edgar, sec_holdings,
                                  sec_insiders, sec_shares)
         # every module that reads a stake (sec_edgar.py was one file until 2026-11-25)
         src = "".join(inspect.getsource(m) for m in (sec_13dg, sec_13dg_text, sec_13dg_xml, sec_13f, sec_edgar,
-                                                      sec_holdings, sec_insiders, sec_shares))
-        helper = inspect.getsource(sec_13dg_text._pct_of)
+                                                      sec_holdings, sec_insiders, sec_shares, stake_figures))
+        helper = inspect.getsource(stake_figures.pct_of)
         elsewhere = src.replace(helper, "")
         assert not re.search(r"round\([^)]*/[^)]*\*\s*100,\s*4\)", elsewhere), \
-            "a stake is rounded outside _pct_of — the floor rule will drift"
+            "a stake is rounded outside pct_of — the floor rule will drift"
         # the call sites: the two 13D/G cover rules, the newest-denominator
         # restatement, the same on a statement's own basis (`_on_own_basis`,
-        # findings item 253), the held shares among a count (`_held_percent`, the
+        # findings item 253), the held shares among a count (`held_percent`, the
         # same item's option B), and `stake_for`, which every Form 4 holding goes through
-        assert elsewhere.count("_pct_of(") == 6
+        assert elsewhere.count("pct_of(") == 6
 
 
 class TestJointFilingCoverPages:

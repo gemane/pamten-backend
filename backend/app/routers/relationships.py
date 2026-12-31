@@ -17,6 +17,7 @@ from app.pins import load_pins, apply_pin
 from app.claims import KIND_OWNS, record_claim
 from app.db.edge_filters import _NOT_A_SHORTCUT, not_ended
 from app.source_names import _source_names
+from app.stake_history import settle_pair
 from app.subsidiary_tree import SUBTREE_DEFAULT_NODES, SUBTREE_MAX_NODES, subsidiary_tree_of
 from app.timeline import HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT, ownership_history_of
 from app.turns import LARGE_ANSWER
@@ -111,7 +112,8 @@ def close_owns_relationship(owner_id: str, owned_id: str, until: str, _: dict = 
         )
         if not result.single():
             raise HTTPException(status_code=404, detail="Active relationship not found")
-        return {"message": "Ownership relationship closed"}
+    settle_pair(owner_id, owned_id, until)
+    return {"message": "Ownership relationship closed"}
 
 
 @router.post("/roles")

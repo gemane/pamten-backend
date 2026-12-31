@@ -767,7 +767,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
     Enriches, does not discover: the company must already be in the graph (any
     source), because the write needs a node to point at and the matching needs
     its names. Percentages are computed, never transcribed — 13F reports counts
-    and dollars, and stake = shares / shares outstanding via `_pct_of`, with its
+    and dollars, and stake = shares / shares outstanding via `pct_of`, with its
     precision floor (a real but tiny position gets no percentage rather than a
     false 0.0%). votingAuthority is deliberately NOT written: it states the
     manager's authority over its own held shares, not a bloc's share of the
@@ -785,7 +785,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
 
     from app.name_search import resolve_best_entity
     from app.scraper.run_log import record_run
-    from app.scraper.sec_13dg_text import _pct_of
+    from app.stake_figures import pct_of
     from app.scraper.sec_13f import (_13F_WINDOW_DAYS, fetch_13f_holders, latest_13f_deadline,
                                      next_13f_deadline)
     from app.scraper.sec_client import _cik10, filer_records_for_a_pass
@@ -898,7 +898,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
             if not filer_id:
                 continue
             held_of = sec_shares.total_for_13f(detail, h)
-            pct = _pct_of(h["shares"], held_of)
+            pct = pct_of(h["shares"], held_of)
             sec_writer._upsert_owns_sec(
                 owner_id=filer_id, owned_id=company_id, source_id=source_id, owner_label=label,
                 read_from=edge_schema.READ_FIELD,  # the 13F information table's XML

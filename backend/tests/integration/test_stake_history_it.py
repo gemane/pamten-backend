@@ -193,3 +193,62 @@ def test_one_run_writing_a_claim_twice_states_only_its_last_value(it_db):
         record_claim(kind=KIND_OWNS, from_id="em", to_id="tsla", source_id="sec",
                      stake_percent=28.4188, filing_type="Form 4", denominator_date="2026-10-15")
     assert len(_rows()) == 2
+
+
+# ── A statement, a total, the next statement ─────────────────────────────────
+
+def _states(pct, day, filed=None, total=None, form="13G/A"):
+    """The 13G/A about ``day``; ``filed``: its percentage, where ``pct`` is that by the ``total`` (number, day) of later."""
+    accession = f"0000000020-{day[2:4]}-{day[5:7]}{day[8:]}00"
+    record_claim(kind=KIND_OWNS, from_id="br", to_id="ms", source_id="sec-edgar", stake_percent=pct, event_date=day,
+                 filing_type=form, source_url=f"https://www.sec.gov/Archives/edgar/data/10/{accession.replace('-', '')}/{accession}-index.htm",
+                 share_class="Common Stock", filed_stake_percent=filed, shares_outstanding=total[0] if total else None,
+                 denominator_date=total[1] if total else None)
+
+
+def _series() -> list[tuple]:
+    return [(r["as_of"], r["stake_percent"], bool(r["restated"])) for r in history_for_entity("ms")]
+
+
+@pytest.mark.parametrize("in_a_run", [True, False])
+@pytest.mark.parametrize("divided", [False, True])
+def test_a_recalculation_ends_with_the_holders_next_statement(it_db, in_a_run, divided):
+    """A report on 30 September arrives in November. The one before had been divided by the total of 30 October, and time
+    travel showed that number for every day after it."""
+    from contextlib import nullcontext
+
+    from app.stake_history import one_statement_per_run, share_totals, stakes_as_of
+    _states(10.11, "2024-12-31", filed=12.0, total=(128_000_000, "2026-10-30"))
+    assert _series() == [("2024-12-31", 12.0, False), ("2026-10-30", 10.11, True)]
+    with one_statement_per_run() if in_a_run else nullcontext():
+        if divided:
+            _states(13.8, "2026-09-30", filed=14.0, total=(128_000_000, "2026-10-30"))
+        else:
+            _states(14.0, "2026-09-30")
+    assert _series() == [("2024-12-31", 12.0, False), ("2026-09-30", 14.0, False), *([("2026-10-30", 13.8, True)] if divided else [])]
+    rows = history_for_entity("ms")
+    assert stakes_as_of(rows, "2026-12-01")[("br", "ms", "sec-edgar")]["stake_percent"] == (13.8 if divided else 14.0)
+    assert len(share_totals(rows, "ms")) == divided              # a total nobody's percentage is by any more is no news
+
+
+def test_a_recalculation_of_before_the_next_statement_stays(it_db):
+    _states(10.11, "2024-12-31", filed=12.0, total=(128_000_000, "2026-04-30"))
+    _states(9.5, "2026-09-30", form="13F-HR")                    # another list of the holder's: no word about its statement
+    _states(14.0, "2026-06-30")
+    assert _series() == [("2024-12-31", 12.0, False), ("2026-04-30", 10.11, True), ("2026-06-30", 14.0, False)]
+
+
+def test_only_a_statement_of_its_kind_ends_a_recalculation(it_db):
+    _states(10.11, "2024-12-31", filed=12.0, total=(128_000_000, "2026-10-30"))
+    for pct, day in ((28.4, "2026-05-01"), (30.1, "2026-06-17")):
+        _states(pct, day, form="Form 4")                         # of record, a claim of its own: the 13G/A goes on speaking
+    assert [r for r in _series() if r[2]] == [("2026-10-30", 10.11, True)]
+
+
+@pytest.mark.parametrize("before, left", [((), []), (((8.0, "2023-12-31"),), [("2023-12-31", 8.0, False), ("2024-12-31", 12.0, False)])])
+def test_a_statement_back_at_what_it_filed_is_told_once(it_db, before, left):
+    for pct, day in before:
+        _states(pct, day)
+    _states(10.11, "2024-12-31", filed=12.0, total=(128_000_000, "2026-10-30"))
+    _states(12.0, "2024-12-31")
+    assert _series() == left

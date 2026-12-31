@@ -1905,21 +1905,21 @@ class TestTheHeldShares:
     percent of the class — what a company's holders are added up with."""
 
     def test_of_the_class_the_statements_own_percent_is_of(self):
-        from app.scraper import sec_13dg
+        from app.stake_figures import held_percent
         # 18,745,855 = 39.9 % of (45,088,610 + 1,893,483): the class is 45.09 M, the held shares 37.4 % of it
-        assert sec_13dg._held_percent(18_745_855, 39.9, 16_852_372) == pytest.approx(37.38, abs=0.02)
-        assert sec_13dg._held_percent(18_745_855, 39.9, 16_852_372, 53_581_878) == pytest.approx(31.4516, abs=0.0001)
+        assert held_percent(18_745_855, 39.9, 16_852_372) == pytest.approx(37.38, abs=0.02)
+        assert held_percent(18_745_855, 39.9, 16_852_372, 53_581_878) == pytest.approx(31.4516, abs=0.0001)
 
     @pytest.mark.parametrize("count, pct, held", [
         (18_745_855, 39.9, None),            # no checked split
         (1_831_822, 3.4, 0),                 # Capital Research on Wolfspeed: all of it notes
-        (3_036_553, 5.91, 2),                # two shares of 48 million are no percent (`_pct_of`)
+        (3_036_553, 5.91, 2),                # two shares of 48 million are no percent (`pct_of`)
         (18_745_855, 39.9, 18_745_856),      # more held than counted
         (18_745_855, None, 16_852_372), (None, 39.9, 16_852_372),
     ])
     def test_no_percent_where_there_is_none_to_state(self, count, pct, held):
-        from app.scraper import sec_13dg
-        assert sec_13dg._held_percent(count, pct, held) is None
+        from app.stake_figures import held_percent
+        assert held_percent(count, pct, held) is None
 
     def _filings(self, **renesas):
         f = lambda name, day, pct, shares, total, **more: {                     # noqa: E731

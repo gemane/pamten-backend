@@ -19,6 +19,7 @@ import httpx
 from app.scraper.mapper import (_form_plain, fold_apostrophes, join_dotted_letters, normalize_entity_name,
                                 states_legal_form, strip_partnership_form)
 from app import co_filers
+from app.stake_figures import pct_of
 from app.scraper import sec_client, sec_lookup
 from app.scraper.names import without_footnote_marks, without_shorthand, without_titles
 
@@ -409,36 +410,6 @@ def explained_on_paper(text: str, cover: str, form_type: str | None) -> str:
     return _FORM_ON_RIGHTS.sub(" ", " ".join([cover[:items.start()] if items else cover, *said]))
 
 
-def _pct_of(part: float | None, whole: int | float | None) -> float | None:
-    """`part` as a percentage of `whole`, or None when no percentage can be stated.
-
-    A holding can be entirely real and still round to 0.0 at four decimals: six
-    Apple directors hold 1,139 shares each, which is 0.0000076% of ~15bn shares.
-    Storing that as `0.0` says "owns nothing" — the opposite of the truth, and
-    indistinguishable from a filer who has actually exited. None says "we know
-    the share count, not a meaningful percentage", and the count is on the edge
-    to say the rest; `unknown_owners` in the ownership summary already accounts
-    for owners whose share cannot be put in a number.
-
-    Same reasoning as `_split_stake`'s sole-dispositive-of-nothing branch, which
-    returns None for exactly this reason.
-    """
-    if part is None or not whole:
-        return None
-    pct = round(part / whole * 100, 4)
-    if pct == 0 and part:
-        return None                 # real, but below the precision floor
-    if pct > 100:
-        # More shares than the class has: the denominator is wrong (a scaled
-        # cover read as written — Toast's 514 for 514 million gave 693.77 %),
-        # never the holding. No percentage beats a confidently wrong one, and
-        # the database refuses a stake above 100, failing the whole scrape.
-        log.warning("SEC EDGAR: %s shares of %s outstanding is %s%% — no percentage stated",
-                    part, whole, pct)
-        return None
-    return pct
-
-
 def _own_stake_and_voting(text: str, reported_pct: float | None,
                           document: str | None = None,
                           in_group: bool = True) -> tuple:
@@ -629,8 +600,8 @@ def _split_stake(rows: dict, total: int | None, reported_pct: float | None,
         # bloc, and as Altria's stake it made Altria AB InBev's majority
         # owner; its own shares are 8.1%. The excess vote is somebody else's
         # shares, so it is the voting power, never the stake. (No denominator:
-        # _pct_of states no stake; the bloc stands.)
-        return _pct_of(sole_disp + shared_disp, total), reported_pct
+        # pct_of states no stake; the bloc stands.)
+        return pct_of(sole_disp + shared_disp, total), reported_pct
 
     if sole_disp == 0:
         # Everything this filer holds, it holds jointly — BRC S.à.r.l. can
@@ -646,7 +617,7 @@ def _split_stake(rows: dict, total: int | None, reported_pct: float | None,
         # figure as the stake is exactly what produced the >100% sums, so
         # state only what is certain.
         return None, reported_pct
-    return _pct_of(sole_disp, total), reported_pct
+    return pct_of(sole_disp, total), reported_pct
 
 
 #: Fidelity's cover, as FMR filed its 13Gs until the structured schedules of

@@ -12,8 +12,9 @@ from unittest.mock import patch
 
 import pytest
 
+from app import stake_history
 from app.stake_history import (
-    MATERIAL_PCT, changed, create_statements, crossings, material, rows_for,
+    MATERIAL_PCT, changed, create_statements, crossings, figure_at_end, material, rows_for,
     rows_for_batch, stakes_as_of, statement_date,
 )
 
@@ -255,7 +256,8 @@ class TestRecordClaimHook:
                          stake_percent=7.3, source_date="2025-02-13", filing_type="13G/A")
         verbs = [c[0].split()[0] + (" claim" if "FROM Claim WHERE claim_key IN" in c[0] else
                                     " history" if "StakeHistory" in c[0] else "") for c in calls]
-        assert verbs == ["SELECT claim", "SELECT history", "UPDATE", "CREATE history", "CREATE history"]
+        # … each statement's row after a look at what is there (`_make_room`)
+        assert verbs == ["SELECT claim", "SELECT history", "UPDATE", *["SELECT history", "CREATE history"] * 2]
         creates = [c[1] for c in calls if c[0].startswith("CREATE VERTEX StakeHistory")]
         assert [(p["sh_stake_percent__0"], p["sh_previous_percent__0"]) for p in creates] == [(4.8, None), (7.3, 4.8)]
 
@@ -814,3 +816,101 @@ class TestShareTotals:
                             lambda eid: pytest.fail("no rise, nothing to read"))
         (total,) = [e for e in client.get("/v1/relationships/history/ms").json() if e["kind"] == "share_total"]
         assert (total["rise_percent"], total["deals"]) == (None, [])
+
+
+# ── A holding that has ended (findings item 480) ──────────
+
+class TestTheFigureOfAHoldingThatHasEnded:
+    END = "2025-03-31"
+
+    @staticmethod
+    def holding(**over):
+        # 16.2 % of 128,000,000 shares as filed; there are 205,100,000 since a merger
+        return {"stake_percent": 10.11, "filed_stake_percent": 16.2, "shares": 20_736_000.0, "shares_outstanding": 205_100_000.0,
+                "denominator_date": "2026-11-02", "ownership_type": "minority", **over}
+
+    def test_it_is_the_percentage_filed(self):
+        assert figure_at_end(self.holding(), self.END) == {
+            "stake_percent": 16.2, "filed_stake_percent": None, "denominator_date": None,
+            "shares_outstanding": 128_000_000, "ownership_type": "minority"}
+
+    def test_its_kind_goes_by_that_percentage(self):
+        found = figure_at_end(self.holding(stake_percent=18.9, filed_stake_percent=20.4), self.END)
+        assert (found["stake_percent"], found["ownership_type"]) == (20.4, "controlling")
+
+    @pytest.mark.parametrize("total", ["2025-03-31", "2024-02-13"])
+    def test_a_total_of_that_day_or_before_stands(self, total):
+        assert figure_at_end(self.holding(denominator_date=total), self.END) == {}
+
+    @pytest.mark.parametrize("as_filed", [dict(filed_stake_percent=None, denominator_date=None),
+                                          dict(filed_stake_percent=None)])
+    def test_a_figure_nobody_recalculated_stands(self, as_filed):
+        assert figure_at_end(self.holding(**as_filed), self.END) == {}
+
+    def test_the_newest_total_of_before_the_end_does(self):
+        def was(day, pct, total):
+            return {"denominator_date": day, "stake_percent": pct, "shares_outstanding": total}
+        earlier = [was("2024-05-06", 16.0, 129_600_000.0), was("2025-02-10", 15.9, 130_400_000.0), was("2025-08-04", 15.7, 132_000_000.0),
+                   was(None, 16.2, 128_000_000.0), {**was("2025-03-01", None, 131_000_000.0), "bloc_percent": 15.8}]
+        assert figure_at_end(self.holding(), self.END, earlier) == {
+            "stake_percent": 15.9, "filed_stake_percent": 16.2, "denominator_date": "2025-02-10",
+            "shares_outstanding": 130_400_000.0, "ownership_type": "minority"}
+
+    def test_a_filing_groups_figure_is_its_blocs(self):
+        group = self.holding(stake_percent=None, bloc_percent=27.5, filed_stake_percent=35.7, shares=None, voting_shares=35_700_000.0,
+                             ownership_type="controlling")
+        assert figure_at_end(group, self.END) == {
+            "bloc_percent": 35.7, "filed_stake_percent": None, "denominator_date": None, "shares_outstanding": 100_000_000,
+            "ownership_type": "controlling"}
+        # … and its kind that of its votes, where the issuer's table states them
+        assert "ownership_type" not in figure_at_end({**group, "voting_power_pct": 61.0, "ownership_type": "majority"}, self.END)
+
+    def test_the_shares_held_are_a_part_of_the_class_by_the_same_total(self):
+        # 18,745,855 filed as 39.9 %, 16,852,372 of them held: 37.38 % of a class of 45,088,610
+        split = self.holding(stake_percent=33.7915, filed_stake_percent=39.9, shares=18_745_855.0, shares_outstanding=55_475_361.0,
+                             held_shares=16_852_372.0, held_percent=31.4516)
+        found = figure_at_end(split, self.END)
+        assert (found["stake_percent"], found["held_percent"]) == (39.9, 37.3761)
+        # behind a cap the percentage stays as filed, and nothing says of which day the held part is
+        capped = {**split, "stake_percent": 39.9, "filed_stake_percent": None, "denominator_date": None}
+        assert figure_at_end(capped, self.END) == {"held_percent": 37.3761}
+        assert figure_at_end({**capped, "held_percent": 37.3761}, self.END) == {}
+
+
+def _url(n):
+    return f"https://www.sec.gov/Archives/edgar/data/10/{n:018d}/{n // 10**8:010d}-{n // 10**6 % 100:02d}-{n % 10**6:06d}-index.htm"
+
+
+class TestWhichRowsGo:
+    """`_strike`: the rows that say nothing of the holding any more, and the
+    statement's own when it is the last one: the claim holds it."""
+    OWN, OTHER, NONE = {"source_url": _url(20_24_000007)}, {"source_url": _url(20_26_000009)}, {"source_url": None}
+
+    @pytest.mark.parametrize("left, statement, deleted", [
+        ([OWN], OWN, ["#1:0", "#1:1"]),
+        ([OTHER], OWN, ["#1:1"]),
+        ([OWN, OTHER], OWN, ["#1:2"]),              # others stand beside it
+        ([], OWN, ["#1:0"]),
+        ([OWN], None, ["#1:1"]),                    # a total's row is written: nothing stands as filed
+        ([NONE], NONE, ["#1:1"]),                   # without an address nothing says they are one
+    ])
+    def test_beside_the_one_that_goes(self, left, statement, deleted):
+        series = [{**r, "rid": f"#1:{n}"} for n, r in enumerate([*left, self.OTHER])]
+        assert self._strike(series, series[-1:], statement) == deleted
+
+    def test_where_none_goes_the_last_one_stays(self):
+        assert self._strike([{**self.OWN, "rid": "#1:0"}], [], self.OWN) == []
+
+    @staticmethod
+    def _strike(series, gone, statement):
+        with patch("app.db.arcadedb.run_sql") as sql:
+            stake_history._strike(series, gone, statement)
+        assert all(c.args[0].startswith("DELETE FROM ") for c in sql.call_args_list)
+        return sorted(c.args[0].removeprefix("DELETE FROM ") for c in sql.call_args_list)
+
+
+@pytest.mark.parametrize("held", [[], [{"from_id": "a", "to_id": "b", "source_id": "gleif", "source_url": None, "stake_percent": 100.0}]])
+def test_a_holding_that_cites_no_filing_has_nothing_to_settle(held):
+    with patch("app.db.arcadedb.run_sql", return_value=held) as sql:
+        assert stake_history.settle_ended("#1:0", "2025-03-31") == {}
+    assert sql.call_count == 1                          # the edge alone was looked at

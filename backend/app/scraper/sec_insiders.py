@@ -18,6 +18,7 @@ from app.scraper import departure_reader, sec_13dg_text, sec_client, sec_filer, 
 from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
 from app.scraper.who_leaves import leavers
 from app.share_class import series_letter
+from app.stake_figures import pct_of
 
 log = logging.getLogger(__name__)
 MAX_FORM4_FETCH  = 60     # max unique insiders listed from Form 3/4
@@ -1059,7 +1060,7 @@ def stake_for(holdings: dict[str, float],
                 denom = _receipts_outstanding(title, detail, on)
             if _names_the_preferred(title):
                 denom = None
-        pct = sec_13dg_text._pct_of(shares, denom)
+        pct = pct_of(shares, denom)
         rank = (pct if pct is not None else -1.0, shares)
         if best is None or rank > best[0]:
             best = (rank, {"shares_owned": shares, "share_class": title or None,

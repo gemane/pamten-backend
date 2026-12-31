@@ -100,6 +100,9 @@ def _holdings(g: _Graph):
                 yield "shares by the total are not the percentage", who, f"{100 * shares / total:.2f} %; {what}"
         if stake is not None and (e.get("held_percent") or 0) > stake + 0.01:
             yield "more held than the percentage says", who, f"{e['held_percent']} % held; {what}"
+        if _before(until, e.get("denominator_date")):
+            # its figure is that of its last day, never by a total of afterwards (findings item 480)
+            yield "ended holding by a later share total", who, f"total of {e['denominator_date']}; {what}"
         if e.get("stale") and until:
             yield "ended and marked as outdated", who, f"{e.get('stale_reason')}; {what}"
         if e.get("stale") and not e.get("stale_reason"):

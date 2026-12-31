@@ -19,7 +19,6 @@ from app.claims import KIND_OWNS, record_claim
 from app.database import db
 from app.db.anchors import edges_sql, label_or_entity
 from app.scraper import sec_writer
-from app.scraper.edge_schema import STALE_CLEAR_SQL
 from app.scraper.mapper import normalize_entity_name
 from app.scraper.names import without_affiliates
 from app.scraper.proxy_statement import TABLE_HOLDER_MIN_PCT, votes_by_class
@@ -462,8 +461,7 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
             # table that no longer names it ends it — no statement to read
             earlier = str(e.get("source_date") or "")[:10]
             if earlier < table_day and not is_named(_holder_names(e["owner"], e.get("olabel"), earlier)):
-                run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
-                        + STALE_CLEAR_SQL, {"d": table_day, "why": sec_writer.NOT_IN_TABLE, "u": filing["url"]})
+                sec_writer.end_holding(e["rid"], table_day, sec_writer.NOT_IN_TABLE, filing["url"])
                 log.info("SEC: %s's table holding of %s ends %s — not in the newer table", e["owner"], owned_id, table_day)
                 closed += 1
             continue
@@ -504,8 +502,7 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
         if not persons or is_named(_HolderNames(persons, [])):
             heard[e["owner"]] = bool(persons)
             continue
-        run_sql(f"UPDATE {e['rid']} SET until = :d, until_reason = :why, until_source_url = :u, "
-                + STALE_CLEAR_SQL, {"d": table_day, "why": sec_writer.NOT_IN_TABLE, "u": filing["url"]})
+        sec_writer.end_holding(e["rid"], table_day, sec_writer.NOT_IN_TABLE, filing["url"])
         log.info("SEC: %s's 13D/G holding of %s ends %s — not in the issuer's table", e["owner"], owned_id, table_day)
         closed += 1
     return closed

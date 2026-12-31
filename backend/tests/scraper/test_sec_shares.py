@@ -80,10 +80,10 @@ class TestTheDenominatorIsDatedAndPerClass:
         assert pick["stake_percent"] == 0.0007 and pick["shares_outstanding"] == 514_000_000.0
 
     def test_more_shares_than_the_class_has_is_no_percentage(self):
-        from app.scraper.sec_13dg_text import _pct_of
+        from app.stake_figures import pct_of
         from app.scraper.sec_insiders import stake_for
-        assert _pct_of(3566.0, 514.0) is None
-        assert _pct_of(514.0, 514.0) == 100.0
+        assert pct_of(3566.0, 514.0) is None
+        assert pct_of(514.0, 514.0) == 100.0
         pick = stake_for({"Class A Common Stock": 3566.0}, {"total": 578.0, "as_of": "2026-07-30",
                                                              "by_class": {"A": 514.0, "B": 64.0}})
         assert pick["stake_percent"] is None and pick["shares_owned"] == 3566.0

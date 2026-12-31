@@ -59,8 +59,9 @@ import logging
 from collections.abc import Iterable
 
 from app.db.anchors import edges_sql
-from app.scraper import sec_13dg_text, sec_shares
+from app.scraper import sec_shares
 from app.share_class import _LETTER, class_letter, names_a_class
+from app.stake_figures import pct_of
 
 log = logging.getLogger(__name__)
 
@@ -114,7 +115,7 @@ def company_percent(shares: float | None, filed_percent: float | None, filed_tot
     low = (own_class or min(classes.values())) / DRIFT
     if not low <= base <= total * DRIFT:
         return None                          # a split lies between the statement and today's count
-    return sec_13dg_text._pct_of(shares, total)      # None above 100 %, and for a share too small to state
+    return pct_of(shares, total)      # None above 100 %, and for a share too small to state
 
 
 def unequal_classes(holdings: list[dict]) -> bool:

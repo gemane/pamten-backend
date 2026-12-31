@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 import httpx
 from app import co_filers, former_names, share_deals
 from app.share_class import _class_key, class_letter, names_a_class
+from app.stake_figures import class_total, held_percent, pct_of
 from app.scraper.edge_schema import PASSED_TO_ESTATE, READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix, is_person_name, normalize_cik
 from app.scraper.names import without_titles
@@ -332,9 +333,9 @@ def makeup_fields(st: "_Statement") -> dict:
         "unissued_shares": st.unissued,
         "unissued_count": st.unissued_count,
         # the issued shares among the count, and what they are of the class
-        # by the statement's own numbers (`_held_percent`)
+        # by the statement's own numbers (`held_percent`)
         "held_shares": st.held_count,
-        "held_percent": _held_percent(st.shares, st.pct, st.held_count),
+        "held_percent": held_percent(st.shares, st.pct, st.held_count),
     }
 
 
@@ -369,7 +370,7 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
                                           percent=person.get("percent"),
                                           stated_totals=sec_13dg_text._stated_totals(xml.get("comment_text")))
     st.shares_total = (sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
-                     or sec_13dg_xml._derive_total(person.get("aggregate"), person.get("percent")))
+                     or class_total(person.get("aggregate"), person.get("percent")))
     read_count_makeup(st, xml, person, inv)
     st.total_stated = sec_13dg_text.states_total_of(xml.get("comment_text"), person.get("aggregate"),
                                                        person.get("percent"))
@@ -419,7 +420,7 @@ def total_on_paper(text: str, aggregate: int | None, percent: float | None, form
     in_other_words = sec_13dg_text.stated_total_of(text, aggregate, percent)
     if in_other_words:
         return in_other_words, True
-    return sec_13dg_xml._derive_total(aggregate, percent), False
+    return class_total(aggregate, percent), False
 
 
 def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: list[str]) -> "_Statement | None":
@@ -1594,22 +1595,6 @@ def _count_contradicts_percent(f: dict, plain: list[dict], count_on, lettered: b
     return any(c and _times_off(g, c) <= _DENOMINATOR_DRIFT for g in others for c in [known(g)])
 
 
-def _held_percent(count, pct, held, total: int | None = None) -> float | None:
-    """The shares a holder HOLDS as a percent of its class — of ``total``, or
-    of the class total the statement's own percent is of: count ÷ percent less
-    the unissued shares the percent counts on both sides (Rule 13d-3(d)(1)).
-    Renesas on Wolfspeed files 18,745,855 = 39.9 %, of which 16,852,372 are
-    held and 1,893,483 come from its notes: the class is 45,088,610 and the
-    held shares 37.4 % of it — 31.5 % of the 53,581,878 the issuer counts
-    since. None without a split, and for a part too small for a percent
-    (`_pct_of`): the count on the edge says the rest."""
-    if held is None or not count or not pct or held > count:
-        return None
-    if total is None:
-        total = count / pct * 100 - (count - held)
-    return sec_13dg_text._pct_of(held, total) if held and total > 0 else None
-
-
 def _held_against(f: dict, day: str, total: int, by_issuer: bool, split_day: str | None = None) -> float | None:
     """The held shares of a statement against the class's newest total — on the
     terms a split is restated on (`_on_own_basis`): the statement is older than
@@ -1623,7 +1608,7 @@ def _held_against(f: dict, day: str, total: int, by_issuer: bool, split_day: str
         return None
     if split_day and own_day < split_day:
         return None                    # a reverse split may stand between them (item 332)
-    return _held_percent(count, pct, held, total)
+    return held_percent(count, pct, held, total)
 
 
 def _on_own_basis(f: dict, day: str, total: int, by_issuer: bool, split_day: str | None = None) -> tuple[float, int] | None:
@@ -1649,7 +1634,7 @@ def _on_own_basis(f: dict, day: str, total: int, by_issuer: bool, split_day: str
         return None
     if split_day and own_day < split_day:
         return None                    # a reverse split may stand between them (item 332)
-    return sec_13dg_text._pct_of(count, total + unissued), total + unissued
+    return pct_of(count, total + unissued), total + unissued
 
 
 def _group_as_a_statement(f: dict) -> dict | None:
@@ -1840,7 +1825,7 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
             log.info("SEC EDGAR: %r's statement is from before the 8-K of %s; not restating across what may "
                      "be a reverse split", f.get("investor_name"), split_day_of(k))
             continue
-        changes.append((f, sec_13dg_text._pct_of(f["shares"], total), total, day))
+        changes.append((f, pct_of(f["shares"], total), total, day))
     # every decision above is taken on the numbers as filed; only then are they changed
     for f, against in held:
         f["held_percent"] = against

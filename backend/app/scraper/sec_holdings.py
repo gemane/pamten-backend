@@ -10,6 +10,7 @@ import logging
 
 import httpx
 from app import former_names
+from app.stake_figures import class_total
 from app.scraper.edge_schema import READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type
 from app.scraper import sec_13dg, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, sec_last_report
@@ -90,7 +91,7 @@ def _parse_holding_filing(filer_cik: str, accession: str) -> dict | None:
     shares, total = _counts(
         person or {}, aggregate, percent,
         sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
-        or sec_13dg_xml._derive_total(aggregate, percent),
+        or class_total(aggregate, percent),
         sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D", len(xml.get("persons") or [])),
         stated=sec_13dg_text._stated_totals(xml.get("comment_text")))
 

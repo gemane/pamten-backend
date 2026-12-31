@@ -95,6 +95,7 @@ CASES = [
     ("holding older than the company held", {OWNS: {"since": "1999-12-31"}}, ()),
     ("shares by the total are not the percentage", {OWNS: {"stake_percent": 2.3}}, ()),
     ("more held than the percentage says", {OWNS: {"held_percent": 10.4}}, ()),
+    ("ended holding by a later share total", {OWNS: {**ENDED, "denominator_date": "2021-06-30"}}, ()),
     ("ended and marked as outdated", {OWNS: {**ENDED, "stale": True, "stale_reason": "final_report"}}, ()),
     ("outdated without a reason", {OWNS: {"stale": True}}, ()),
     ("holding without a source", {OWNS: {"source_id": None}}, ()),
@@ -176,6 +177,9 @@ class TestTheRules:
         ({OWNS: {"stake_percent": 10.9}}, ()),                      # a rounded percentage
         ({OWNS: {"stake_percent": 2.3, "count_contradicts_percent": True}}, ()),    # said already
         ({OWNS: {"held_percent": 10.0}}, ()),
+        ({OWNS: {"denominator_date": "2021-06-30"}}, ()),           # a holding of today
+        ({OWNS: {**ENDED, "denominator_date": "2021-01-01"}}, ()),  # a total of its last day, and one of before
+        ({OWNS: {**ENDED, "denominator_date": "2020-06-30"}}, ()),
         ({OWNS: {"stale": True, "stale_reason": "final_report"}}, ()),
         ({ROLE: {**ENDED, "until": "2027-03-31"}}, ()),             # a departure that is announced (item 415)
         ({ROLE: ENDED}, [("HAS_ROLE", {**SEAT, **ENDED, "@rid": "#4:1", "since": "2001", "until": "2005-05-01"})]),

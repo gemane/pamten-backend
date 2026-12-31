@@ -245,10 +245,10 @@ class TestStakeFromStructuredFilings:
 
     def test_a_zero_percent_amendment_does_not_divide_by_zero(self):
         # A 13G/A reporting 0% is a filer announcing it has exited; common.
-        from app.scraper.sec_13dg_xml import _derive_total
-        assert _derive_total(0, 0.0) is None
-        assert _derive_total(1000, 0.0) is None
-        assert _derive_total(None, 5.0) is None
+        from app.stake_figures import class_total
+        assert class_total(0, 0.0) is None
+        assert class_total(1000, 0.0) is None
+        assert class_total(None, 5.0) is None
 
     def test_a_lone_filer_keeps_its_reported_percentage(self):
         from app.scraper.sec_13dg_xml import _parse_13dg_xml, _stake_from_person
