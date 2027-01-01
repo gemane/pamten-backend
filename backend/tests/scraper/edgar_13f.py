@@ -16,10 +16,13 @@ class Edgar13F:
     index's order of relevance; ``first`` ranks one search's filers itself:
     {query: [cik, …]}. ``fail`` maps a query to how often its search is down,
     ``lost`` a filer's document ("index.json", "infotable.xml", "primary_doc.xml")
-    to how often it does not come; ``answer`` is what comes instead."""
+    to how often it does not come; ``answer`` is what comes instead. A filing may
+    name its quarter and the kind of amendment it is behind its rows:
+    (…, rows, "2026-06-30", "RESTATEMENT")."""
 
     def __init__(self, filings, first=None, fail=None, lost=None, answer=503):
-        self.filings = [(cik, f"{int(cik):010d}-26-{i:06d}", day, rows) for i, (cik, day, rows) in enumerate(filings)]
+        self.filings = [(cik, f"{int(cik):010d}-26-{i:06d}", day, rows) for i, (cik, day, rows, *_) in enumerate(filings)]
+        self.of = {f[1]: given[3:] or (QUARTER,) for f, given in zip(self.filings, filings)}     # (quarter, kind of amendment)
         self.first, self.fail = first or {}, dict(fail or {})
         self.lost, self.answer = dict(lost or {}), answer
         self.searched, self.fetched = [], []
@@ -53,7 +56,7 @@ class Edgar13F:
             hits.sort(key=lambda f: order.index(f[0]) if f[0] in order else len(order))
             at = int(params.get("from", 0))
             return {"hits": {"total": {"value": len(hits)}, "hits": [
-                {"_id": f"{acc}:infotable.xml", "_source": {"ciks": [f"{int(cik):010d}"], "file_date": day,
+                {"_id": f"{acc}:infotable.xml", "_source": {"ciks": [f"{int(cik):010d}"], "file_date": day, "period_ending": self.of[acc][0],
                                                             "display_names": [f"Manager {cik}  (CIK {int(cik):010d})"]}}
                 for cik, acc, day, _rows in hits[at:at + 100]]}}
         if url.endswith("/index.json"):
@@ -68,8 +71,10 @@ class Edgar13F:
             if acc.replace("-", "") in url and url.endswith("infotable.xml"):
                 return self._table(rows)
             if acc.replace("-", "") in url and url.endswith("primary_doc.xml"):
-                return (f"<edgarSubmission><periodOfReport>09-30-2026</periodOfReport><filingManager><name>Manager {cik}</name>"
-                        "</filingManager></edgarSubmission>")
+                quarter, *kind = self.of[acc]
+                return (f"<edgarSubmission><periodOfReport>{quarter[5:]}-{quarter[:4]}</periodOfReport>"
+                        + "".join(f"<amendmentInfo><amendmentType>{k}</amendmentType></amendmentInfo>" for k in kind)
+                        + f"<filingManager><name>Manager {cik}</name></filingManager></edgarSubmission>")
         raise httpx.ConnectError(f"unexpected text fetch: {url}")
 
     @contextmanager
@@ -85,7 +90,7 @@ BRK = "BERKSHIRE HATHAWAY INC"
 CLASS_A, CLASS_B = ("BERKSHIRE HATHAWAY INC DEL", "CL A", A), ("BERKSHIRE HATHAWAY INC DEL", "CL B NEW", B)
 ODD_B = ("BERKSHIRE HATH-B", "Equities", B)
 SOLAR = ("FIRST SOLAR INC", "COM", "336433107", 5)
-DAY = "2026-11-10"
+DAY, QUARTER = "2026-11-10", "2026-09-30"
 
 
 def berkshire(**kw):

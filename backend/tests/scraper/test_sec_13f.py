@@ -12,7 +12,7 @@ import pytest
 
 from app.scraper import sec_13dg_xml, sec_13f, sec_client, sec_shares
 from app.scraper.sec_13f import fetch_13f_holders
-from tests.scraper.edgar_13f import A, B, BRK, CLASS_A, CLASS_B, DAY, ODD_B, Edgar13F, berkshire
+from tests.scraper.edgar_13f import A, B, BRK, CLASS_A, CLASS_B, DAY, ODD_B, QUARTER, SOLAR, Edgar13F, berkshire
 
 FIX = pathlib.Path(__file__).parent / "fixtures"
 
@@ -795,6 +795,71 @@ class TestAnyStart:
         with edgar.serve():
             out = fetch_13f_holders("WELLS FARGO & COMPANY/MN")
         assert len(out["holders"]) == 3 and edgar.searched[0][0] == "WELLS FARGO & COMPANY"
+
+
+class TestTheListOfAQuarter:
+    """A manager's holdings are read in the list of its newest quarter, as its
+    amendments leave it (`sec_13f._newest`, `_13f_list`)."""
+
+    JUNE, LIST, LATE = "2026-06-30", "2026-11-16", "2026-11-18"
+
+    @staticmethod
+    def _read(*filings):
+        """({(shares, quarter, which of the filings it cites), …}, the run's answer, the EDGAR asked)"""
+        edgar = Edgar13F([("301", *f) for f in filings])
+        with edgar.serve():
+            out = fetch_13f_holders(BRK, known_names=[BRK], cusips=[A, B])
+        cited = {f[1]: i for i, f in enumerate(edgar.filings)}
+        return {(h["shares"], h["period"], cited[h["source_url"].split("/")[-1][:20]]) for h in out["holders"]}, out, edgar
+
+    @pytest.mark.parametrize("turn", [1, -1])
+    def test_a_late_correction_of_june_is_not_the_newest_list(self, turn):
+        """Royal Bank of Canada at Berkshire, 2026-12-30."""
+        september, june = (self.LIST, [(*CLASS_A, 5)]), (self.LATE, [(*CLASS_A, 4)], self.JUNE, "RESTATEMENT")
+        held, out, _ = self._read(*[september, june][::turn])
+        assert held == {(5, "2026-09-30", 0 if turn == 1 else 1)} and out["filings_fetched"] == 1
+
+    def test_the_quarter_decides_between_two_searches_too(self):
+        held, _, _ = self._read((self.LATE, [(*CLASS_A, 4)], self.JUNE, "RESTATEMENT"), (self.LIST, [(*CLASS_B, 5)]))
+        assert held == {(5, "2026-09-30", 1)}
+
+    def test_an_amendment_that_restates_the_list_replaces_it(self):
+        held, _, edgar = self._read((self.LIST, [(*CLASS_A, 5), (*CLASS_B, 9)]), (self.LATE, [(*CLASS_A, 6)], QUARTER, "RESTATEMENT"))
+        assert held == {(6, QUARTER, 1)} and len(edgar.fetched) == 1
+
+    def test_one_that_adds_holdings_leaves_it_standing(self):
+        held, _, _ = self._read((self.LIST, [(*CLASS_A, 5), SOLAR, ("ACME", "COM", "000360206", 1)]),
+                                (self.LATE, [(*CLASS_B, 9)], QUARTER, "NEW HOLDINGS"))
+        assert held == {(5, QUARTER, 0), (9, QUARTER, 1)}
+
+    def test_what_it_adds_to_a_position_is_added(self):
+        """Invesco's of 31 March 2026: 101 rows, each of a security its list has."""
+        held, _, _ = self._read((self.LIST, [(*CLASS_A, 5), SOLAR, ("ACME", "COM", "000360206", 1)]),
+                                (self.LATE, [(*CLASS_A, 2)], QUARTER, "NEW HOLDINGS"))
+        assert held == {(7, QUARTER, 1)}
+
+    def test_one_after_the_other(self):
+        """Davidson Kempner's: five amendments to one list, each naming what was confidential till then."""
+        held, _, _ = self._read((self.LIST, [(*CLASS_A, 5), SOLAR, ("ACME", "COM", "000360206", 1)]),
+                                ("2026-11-17", [(*CLASS_A, 2)], QUARTER, "NEW HOLDINGS"), (self.LATE, [(*CLASS_A, 1)], QUARTER, "NEW HOLDINGS"))
+        assert held == {(8, QUARTER, 2)}
+
+    @pytest.mark.parametrize("named, shares", [([(*CLASS_A, 6), SOLAR], 6),                                    # two of four: the list again
+                                               ([(*CLASS_A, 6)], 11)])
+    def test_one_that_names_half_of_the_list_is_the_list_again(self, named, shares):
+        """T. Rowe Price Investment Management's of 31 December 2025 is marked as adding and states every position anew."""
+        rest = [("ACME", "COM", "000360206", 1), ("ROE", "COM", "000361105", 1)]
+        held, _, _ = self._read((self.LIST, [(*CLASS_A, 5), SOLAR, *rest]), (self.LATE, named, QUARTER, "NEW HOLDINGS"))
+        assert held == {(shares, QUARTER, 1)}
+
+    @pytest.mark.parametrize("answer, failed, shares", [(503, 1, []),         # lost: a holder is missing, and counted
+                                                        (404, 0, [5])])       # an amendment without a table changes none
+    def test_an_amendment_whose_table_does_not_come(self, answer, failed, shares):
+        edgar = Edgar13F([("301", self.LIST, [(*CLASS_A, 5), SOLAR]), ("301", self.LATE, [(*CLASS_B, 9)], QUARTER, "RESTATEMENT")],
+                         lost={("301", "infotable.xml"): 1}, answer=answer)
+        with edgar.serve():
+            out = fetch_13f_holders(BRK, known_names=[BRK], cusips=[A, B])
+        assert (out["tables_failed"], [h["shares"] for h in out["holders"]]) == (failed, shares)
 
 
 class TestQuarterlyDeadlines:

@@ -158,14 +158,14 @@ def _13f_base_params(window_days: int) -> dict:
 
 
 def _13f_entry(hit: dict) -> dict | None:
-    """One EFTS hit as {accession, filer_cik, file_date, display_name}."""
+    """One EFTS hit as {accession, filer_cik, period, file_date, display_name}."""
     src = hit.get("_source", {})
     accession = (hit.get("_id") or "").split(":")[0]
     ciks = src.get("ciks") or []
     if not accession or not ciks:
         return None
     return {"accession": accession, "filer_cik": ciks[0].lstrip("0") or "0",
-            "file_date": src.get("file_date") or "",
+            "period": src.get("period_ending") or "", "file_date": src.get("file_date") or "",
             "display_name": (src.get("display_names") or [""])[0]}
 
 
@@ -173,11 +173,22 @@ def _cik10(cik) -> str:
     return sec_client._cik_int(cik).zfill(10)
 
 
-def _newer(entry: dict, held: dict | None) -> bool:
-    """Whether `entry` was filed after `held`, the same filer's; of one day, the
-    higher accession number — an amendment restates the table it follows, and
-    which of the two a search ranks first must not decide."""
-    return held is None or (entry["file_date"], entry["accession"]) > (held["file_date"], held["accession"])
+def _newest(entry: dict, held: dict | None) -> dict:
+    """Which of a filer's two filings its holdings are read in: that of the later
+    quarter, and of one quarter the one filed last — of one day, the higher
+    accession number; which of them a search ranks first must not decide. The
+    others of that quarter stay beside it under "before", the newest first, for
+    an amendment may only add to the list it follows (`_13f_list`).
+
+    The quarter comes first because managers correct lists of long ago. Royal Bank
+    of Canada filed its list of 30 September 2026 and, two days later, a correction
+    of the one of June: by the day of filing alone June's was read, and its holding
+    of Berkshire stood dimmed as not confirmed, as three others did."""
+    if held is None or entry["period"] != held["period"]:
+        return entry if held is None or entry["period"] > held["period"] else held
+    of_quarter = {e["accession"]: e for f in (held, entry) for e in (f, *f.get("before", ()))}
+    newest, *before = sorted(of_quarter.values(), key=lambda e: (e["file_date"], e["accession"]), reverse=True)
+    return {**newest, "before": [{k: v for k, v in e.items() if k != "before"} for e in before]} if before else newest
 
 
 def _13f_priority_filings(query: str, window_days: int, priority: list[str]) -> tuple[dict[str, dict], int]:
@@ -215,8 +226,8 @@ def _13f_priority_filings(query: str, window_days: int, priority: list[str]) -> 
                 cik = entry and _cik10(entry["filer_cik"])
                 # only the filers asked for: a co-filer on the same
                 # filing is not a graph-known holder
-                if entry and cik in wanted and _newer(entry, found.get(cik)):
-                    found[cik] = entry
+                if entry and cik in wanted:
+                    found[cik] = _newest(entry, found.get(cik))
             offset += max(len(hits), _13F_PAGE)
             if not hits or offset >= qtotal:
                 break
@@ -235,9 +246,8 @@ def _13f_filings_for(query: str, limit: int, window_days: int = _13F_WINDOW_DAYS
     position from years ago is not a current holding, however relevant the
     document. Within the window, for a rarely-held issuer (SpaceX: 91 filings)
     `limit` covers everything; for a mega-cap it is a sample — the caller
-    reports fetched-vs-total so nobody mistakes one for the other. Amendments
-    (13F-HR/A) restate the whole table, so per filer only the newest accession
-    survives.
+    reports fetched-vs-total so nobody mistakes one for the other. Per filer only
+    the filings of its newest quarter survive (`_newest`).
     """
     base_params = _13f_base_params(window_days)
     seen_acc: set[str] = set()
@@ -287,8 +297,7 @@ def _13f_filings_for(query: str, limit: int, window_days: int = _13F_WINDOW_DAYS
             if not entry or entry["accession"] in seen_acc:
                 continue
             seen_acc.add(entry["accession"])
-            if _newer(entry, by_filer.get(entry["filer_cik"])):
-                by_filer[entry["filer_cik"]] = entry
+            by_filer[entry["filer_cik"]] = _newest(entry, by_filer.get(entry["filer_cik"]))
         offset += max(len(hits), _13F_PAGE)
         if offset >= total or len(seen_acc) >= discover_cap:
             break
@@ -319,8 +328,7 @@ def _13f_selection(searches: list[dict], known: set[str], limit: int) -> tuple[l
     sample: dict[str, None] = {}
     for s in searches:
         for f in [*s["filings"], *s["by_cik"].values()]:
-            if _newer(f, newest.get(_cik10(f["filer_cik"]))):
-                newest[_cik10(f["filer_cik"])] = f
+            newest[_cik10(f["filer_cik"])] = _newest(f, newest.get(_cik10(f["filer_cik"])))
         others = (c for f in s["filings"] if (c := _cik10(f["filer_cik"])) not in known)
         sample.update(dict.fromkeys(islice(others, limit)))
     of_known = [c for c in newest if c in known]
@@ -505,20 +513,30 @@ def _issuer_code(cusip: str | None) -> str | None:
     return valid[:6] if valid else None
 
 
+def _packed(rows: list[dict]) -> bytes:
+    return zlib.compress(json.dumps(rows).encode())
+
+
+def _unpacked(table: dict) -> list[dict]:
+    return json.loads(zlib.decompress(table["rows"]))
+
+
 def _13f_table(filing: dict) -> dict | None:
-    """One filing as {rows: its information table's (`_13f_rows`), packed — a big
-    manager's has ten thousand, and a run keeps some hundreds of tables until it
-    knows every identifier —, period, manager, signed: the name under it}; None
-    when it has no table. Raises when a request was lost (`_13f_documents`)."""
+    """One filing as {accession, rows: its information table's (`_13f_rows`), packed —
+    a big manager's has ten thousand, and a run keeps some hundreds of tables until
+    it knows every identifier —, period, manager, signed: the name under it, adds:
+    whether its cover calls it an amendment that adds holdings}; None when it has no
+    table. Raises when a request was lost (`_13f_documents`)."""
     info, primary = _13f_documents(filing["filer_cik"], filing["accession"])
     if not info:
         return None
-    period = manager = signed = None
+    period = manager = signed = amends = None
     if primary:
         try:
             proot = ET.fromstring(primary)
             period = sec_client._iso_date(sec_13dg_xml._xml_child(proot, "periodOfReport"))
             manager = sec_13dg_xml._xml_child(proot, "name")
+            amends = sec_13dg_xml._xml_child(proot, "amendmentType")
             block = proot.find(".//{*}signatureBlock")
             signed = sec_13dg_xml._xml_child(block, "name") if block is not None else None
         except ET.ParseError:
@@ -526,8 +544,32 @@ def _13f_table(filing: dict) -> dict | None:
     if not manager:
         # "Gigafund Management Company, LLC  (CIK 0001713833)" → the name
         manager = re.sub(r"\s*\(CIK[^)]*\)\s*$", "", filing["display_name"]).strip()
-    return {"rows": zlib.compress(json.dumps(_13f_rows(info)).encode()), "period": period,
-            "manager": manager, "signed": signed}
+    return {"accession": filing["accession"], "rows": _packed(_13f_rows(info)), "period": period,
+            "manager": manager, "signed": signed, "adds": (amends or "").upper() == "NEW HOLDINGS"}
+
+
+def _13f_list(filing: dict) -> dict | None:
+    """A manager's list of one quarter as its filings leave it (`_newest`): the
+    table of the newest one, and the rows of the one before it too when the newest
+    is an amendment that adds holdings. A row added names its own ``accession``.
+
+    Only one marked "NEW HOLDINGS" adds: Berkshire's of 15 May 2024 names the one
+    position it had kept confidential. But 9 of 44 marked so state the whole list
+    again, with figures corrected — T. Rowe Price Investment Management's for the
+    end of 2025 has all 873 securities of the first, 602 of them with another count
+    or value —, and adding those would double the list: one that names half of the
+    securities before it is the list."""
+    read, older = _13f_table(filing), filing.get("before")
+    if not older or (read and not read["adds"]):
+        return read
+    under = _13f_list({**older[0], "before": older[1:]})
+    if not read or not under:
+        return read or under
+    held, new = _unpacked(under), _unpacked(read)
+    listed = {r["cusip"] for r in held}
+    if 2 * len(listed & {r["cusip"] for r in new}) >= len(listed):
+        return read
+    return {**under, "rows": _packed([*held, *({**r, "accession": read["accession"]} for r in new)])}
 
 
 def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str], cusips: list[str]) -> dict:
@@ -553,7 +595,7 @@ def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str
         if not read:
             continue
         by_class: dict[str, dict] = {}
-        for row in json.loads(zlib.decompress(read["rows"])):
+        for row in _unpacked(read):
             if _issuer_code(row["cusip"]) not in issuer_codes and not _13f_issuer_matches(names, row["issuer"]):
                 continue
             if row["cusip"]:
@@ -567,6 +609,7 @@ def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str
             agg = by_class.setdefault(row["class"] or "", {"shares": 0, "value": 0, "cusips": set()})
             agg["shares"] += row["shares"] or 0
             agg["value"] += row["value"] or 0
+            agg["accession"] = row.get("accession") or read["accession"]
             if row["cusip"]:
                 agg["cusips"].add(row["cusip"])
         for share_class, agg in by_class.items():
@@ -581,7 +624,7 @@ def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str
                 "share_class": share_class or None,
                 "_cusips":     agg["cusips"],
                 "period":      read["period"] or f["file_date"],
-                "source_url":  sec_client._filing_index_url(f["filer_cik"], f["accession"]),
+                "source_url":  sec_client._filing_index_url(f["filer_cik"], agg["accession"]),
             })
             period_seen = period_seen or read["period"]
     # Which positions are in depositary receipts, not shares (findings item
@@ -673,7 +716,7 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
             if f["accession"] in tables:
                 continue
             try:
-                read = _13f_table(f)
+                read = _13f_list(f)
             except httpx.HTTPError as exc:       # logged and counted by the client
                 log.warning("SEC EDGAR 13F: the filing %s of %s could not be read (%s)",
                             f["accession"], f["display_name"], type(exc).__name__)

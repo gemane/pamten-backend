@@ -240,6 +240,13 @@ a file to point at.
       and 8-Ks said Nevada (findings item 23, 2026-10-31). A joint filing carries one cover
       per registrant: pick the one tagged with the filer's id, not the first.
 
+- [ ] **The newest statement is the one of the newest day it speaks of, not the one filed last.** Sources
+      correct old periods late. Royal Bank of Canada filed its 13F of September 2026 and two days
+      later a correction of June's; by the day of filing June's was read, and the holding stood as "not
+      confirmed" (2027-01-01; so did three more of Berkshire's 303 managers). Sort by the period first and the filing day
+      second. And ask what a correction does to what it corrects, in the real ones: of 44 13F amendments
+      marked "new holdings" 35 add a few rows to the list and nine state all of it again.
+
 - [ ] **A rule "as of a day" must work for today.** The Exhibit 21 "of the fiscal year
       containing D" exists for no D that is today, so the subsidiary evidence of
       `legal_identity` never fired for a maintained GLEIF record (findings item 19). Test a
