@@ -27,7 +27,9 @@ Written only where it can be trusted (`company_percent`):
 
 * the issuer states at least two classes of ordinary shares — one class, and
   the filed percentage already is the share of the company;
-* the holding has a count;
+* the holding has a count, or is a row of the company's own ownership table,
+  which states a percentage of a class: 84.7 % of Okta's Class B are as many
+  of the shares the class had on that day (`_of_its_class`);
 * preferred shares and other classes with rights of their own are no part of
   the denominator (Pagaya's Series A preferred). A foreign company's are where
   they share in it like the others (`stated_classes`): Inter & Co's listed
@@ -82,7 +84,8 @@ from datetime import date
 
 from app.db.anchors import edges_sql
 from app.scraper import sec_client, sec_shares
-from app.share_class import _LETTER, class_letter, names_a_certificate, names_a_class, names_a_receipt
+from app.scraper.edge_schema import is_table_filing
+from app.share_class import _LETTER, class_letter, names_a_certificate, names_a_class, names_a_receipt, series_letter
 from app.stake_figures import owned_together, pct_of
 
 log = logging.getLogger(__name__)
@@ -202,6 +205,21 @@ def _in_own_shares(shares: float | None, filed_percent: float | None, filed_tota
     return shares * unit, base * unit
 
 
+def _of_its_class(row: dict, classes: dict[str, float], counts: "sec_shares.SharesOverTime | None") -> float | None:
+    """How many shares a holding read from the company's own ownership table
+    stands for. Of the row the graph keeps the percentage of its class alone; it
+    was of the shares the class had then, which the cover of that time states,
+    else it is taken of today's. None where the row names no class of the
+    company's. The table's reader writes "Series A" of ordinary shares, and "Series A
+    Preferred Stock" of the others; on the cover of a 13D/G the first may be either."""
+    title, filed = row.get("share_class"), row.get("stake_percent")
+    letter = series_letter(f"{title} shares") if class_letter(title) is None else class_letter(title)
+    if not filed or letter not in classes:
+        return None
+    then = counts.classes_at((row.get("event_date") or row.get("source_date") or "")[:10]) if counts is not None else None
+    return ordinary_classes(then).get(letter, classes[letter]) * filed / 100
+
+
 #: How far a statement's total may lie above the issuer's own count and still be
 #: the same shares on another day.
 _SAME_TOTAL = 0.01
@@ -308,7 +326,8 @@ def _classes_of(cik: str, several: bool, fetch_detail=None, fetch_cover=None,
 
 def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.SharesOutstanding | None",
                 dry_run: bool = False, counts: "sec_shares.SharesOverTime | None" = None) -> dict:
-    """Set the value on the issuer's open SEC holdings that have a count, and
+    """Set the value on the issuer's open SEC holdings that have a count, or a
+    percentage of a class from the issuer's own table (`_of_its_class`), and
     clear it where it no longer holds. What the parties of a 13D filing group
     hold together is the count and the percentage of the group's own holding
     (findings item 394). ``detail``: the count ``classes`` are
@@ -319,7 +338,7 @@ def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.Sh
     from app.db.arcadedb import run_sql
     out = {"set": 0, "cleared": 0, "kept": 0, "unequal": False}
     as_of = detail.as_of if detail is not None else None
-    edges = run_sql(f"SELECT @rid AS rid, @out.@type AS olabel, shares, stake_percent, voting_shares, bloc_percent, "
+    edges = run_sql(f"SELECT @rid AS rid, @out.@type AS olabel, filing_type, shares, stake_percent, voting_shares, bloc_percent, "
                     f"shares_outstanding, filed_stake_percent, held_shares, share_class, until, stale, "
                     f"count_contradicts_percent, value_usd, event_date, source_date, own_list_shares, {', '.join(PROPS)} "
                     f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar'", {"id": owned_id})
@@ -330,6 +349,8 @@ def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.Sh
         ratio = (detail.ads_ratio(e.get("event_date") or e.get("source_date")) or (None,))[0] if detail is not None else None
         shares, filed = (owned_together(e) if e.get("olabel") == "VotingGroup"
                          else (e.get("shares"), e.get("stake_percent")))
+        if shares is None and is_table_filing(e.get("filing_type")):
+            shares = _of_its_class(e, classes, counts)
         # a count its own percent contradicts is no count to divide (findings item 289)
         own = (None if e.get("until") or e.get("stale") or e.get("count_contradicts_percent") or e.get("own_list_shares") is not None
                else _in_own_shares(shares, filed, e.get("shares_outstanding"), e.get("share_class"), classes, ratio))

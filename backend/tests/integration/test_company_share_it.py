@@ -3,6 +3,7 @@
 founders whose 13Gs state 81.2 % and 32.4 % of the Class A stock, each assuming
 his own conversion, beside ordinary Class A holders. Only EDGAR is mocked —
 the issuer's share counts."""
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -58,6 +59,18 @@ def test_the_holders_with_a_count_get_their_share_of_the_whole_company(it_db):
     assert e["sec:left"] == (5.6, None, None, None)                           # a closed holding has no share
     # the three add up to what they hold of it — the filed ones to 128.6 %
     assert sum(e[o][1] for o in ("sec:bradbury", "sec:bennett", "sec:conifer")) == pytest.approx(86.18, abs=0.05)
+
+
+def test_a_row_of_the_companys_own_table_gets_it_from_its_percentage_of_the_class(it_db):
+    """Of the count of its day, over the shares there are today; the form says that it is such a row."""
+    from app.scraper.company_share import mark_issuer
+    _seed(it_db)
+    it_db.run_command("MATCH (o {id: 'sec:nocount'})-[r:OWNS]->() SET r.filing_type = 'DEF 14A', r.share_class = 'Class B', "
+                      "r.stake_percent = 50.0, r.event_date = '2026-03-31'")
+    counts = SimpleNamespace(classes_at=lambda day: SharesOutstanding(5.2e7, day, {"A": 1.2e7, "B": 4.0e7}), at=lambda day: None)
+    assert mark_issuer(SDH, CLASSES, COVER, counts=counts)["set"] == 4
+    assert _edges(it_db)["sec:nocount"] == (50.0, pytest.approx(2.0e7 / 50808158.0 * 100, abs=0.001), 50808158.0, "2026-10-30")
+    assert mark_issuer(SDH, CLASSES, COVER, counts=counts) == {"set": 0, "cleared": 0, "kept": 4, "unequal": False}
 
 
 def test_a_second_run_writes_nothing_and_a_dry_run_never_does(it_db):
@@ -266,8 +279,10 @@ def test_the_companys_own_table_says_that_there_are_classes_to_ask_for(it_db, fo
     cover = SharesOutstanding(118574304.0, "2026-10-30", {"": 113050852.0, "B": 5523452.0})
     assert _mark(cover)["issuers"] == 0                                   # nobody names a class, nobody knows of one
     it_db.run_command("MATCH (e:Entity {id: 'sec:expedia'}) SET e.votes_by_class = true")
-    assert _mark(cover)["set"] == 1 and _classes(it_db, "sec:expedia") == 2 and forms["asked"] == []
-    assert _edges(it_db, "sec:expedia") == {"sec:street": (5.0818, 4.8451, 118574304.0, "2026-10-30"), "sec:row": (8.7, None, None, None)}
+    forms["0001324424"] = []                                              # its reports are asked for the count on the day of the row
+    assert _mark(cover)["set"] == 2 and _classes(it_db, "sec:expedia") == 2 and forms["asked"] == ["0001324424"]
+    assert _edges(it_db, "sec:expedia") == {"sec:street": (5.0818, 4.8451, 118574304.0, "2026-10-30"),
+                                            "sec:row": (8.7, 8.2947, 118574304.0, "2026-10-30")}
 
 
 def test_a_company_whose_record_is_not_read_keeps_what_it_has(it_db, forms):

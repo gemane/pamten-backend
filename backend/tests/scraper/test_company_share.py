@@ -4,6 +4,7 @@ founders on their 13Gs for September 2024 (81.2 % and 32.4 % of Class A, each
 assuming his own conversion), the issuer's cover of October 2026 (8,372,261
 Class A + 42,435,897 Class B), Pagaya's founders before its reverse split."""
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -347,6 +348,43 @@ class TestSharesNotIssuedYet:
         # a count of 2,000 shares in 1,000 receipts, 600 of them held
         holding = {"shares": 1000, "held_shares": 600, "event_date": "2026-09-30"}
         assert cs._not_issued_yet(holding, (2000, 50000), 4.0, 50000.0, "2026-10-30", None) == 800
+
+
+class TestARowOfTheCompanysOwnTable:
+    """Okta's proxy of 2026 gives Todd McKinnon 84.7 % of Class B, and the graph keeps no count of the row."""
+    NOW = {"A": 170_000_000.0, "B": 7_500_000.0}
+
+    def _counts(self, then):
+        return SimpleNamespace(classes_at=lambda day: self.asked.append(day) or then)
+
+    def setup_method(self):
+        self.asked = []
+
+    def test_it_is_of_the_shares_the_class_had_on_its_day(self):
+        row = {"stake_percent": 84.7, "share_class": "Class B", "event_date": "2026-04-20", "source_date": "2026-05-05"}
+        then = _detail({"A": 168_000_000.0, "B": 7_688_470.0})
+        assert cs._of_its_class(row, self.NOW, self._counts(then)) == pytest.approx(6_512_134, abs=1)
+        assert self.asked == ["2026-04-20"]
+        del row["event_date"]                                       # a table that does not say of which day it is
+        cs._of_its_class(row, self.NOW, self._counts(then))
+        assert self.asked[1:] == ["2026-05-05"]
+
+    @pytest.mark.parametrize("then", [None, _detail({}), _detail({"A": 168_000_000.0, "C": 5.0e6})])
+    def test_else_of_todays(self, then):
+        row = {"stake_percent": 50.0, "share_class": "Class B", "event_date": "2026-04-20"}
+        assert cs._of_its_class(row, self.NOW, self._counts(then)) == 3_750_000
+        assert cs._of_its_class(row, self.NOW, None) == 3_750_000
+
+    @pytest.mark.parametrize("row", [{"share_class": "Class C"}, {"share_class": None}, {"share_class": "Common Stock"},
+                                     {"share_class": "Class B", "stake_percent": None}, {"share_class": "Series A Preferred Stock"}])
+    def test_a_row_of_no_class_the_company_has(self, row):
+        assert cs._of_its_class({"stake_percent": 50.0, "event_date": "2026-04-20", **row}, self.NOW, None) is None
+        assert cs._of_its_class({"stake_percent": 50.0, "share_class": "Common Stock"}, {"": 1e6, "B": 1e5}, None) == 500_000
+
+    def test_a_series_is_the_class_of_its_letter(self):
+        """Linonia's row in Liberty Media's table of 2026: 8.8 % of "Series A"."""
+        liberty = {"A": 23_991_058.0, "B": 2_381_188.0, "C": 224_427_510.0}
+        assert cs._of_its_class({"stake_percent": 8.8, "share_class": "Series A"}, liberty, None) == pytest.approx(2_111_213, abs=1)
 
 
 class TestTheShareOfAForeignCompany:
