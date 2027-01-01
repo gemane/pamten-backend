@@ -31,6 +31,11 @@ Never a sum. Biglari's three parties report the same shares three times
 "sole power" are no better, though no two should hold them of one share: each
 company of a chain reports them (BrightSpring: 437 %).
 
+**What they own of it** is less where they vote shares of others
+(`Together.owned`, findings item 394): 52.3 % of AB InBev are voted by its nine
+parties, and 39.0 % are theirs to sell. The rest is Altria's and Bevco's, bound
+by a voting agreement, and each of them files a statement of its own.
+
 **A joint 13G** is one holding, of the party that files it, and stated that
 party's own line. A fund family files through any of its companies, though:
 ICONIQ Strategic Partners III signs with 23 others, and its 0.7 % of Procore
@@ -50,7 +55,7 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
-from app.scraper import sec_13dg_text
+from app.scraper import sec_13dg_text, sec_13dg_xml
 
 
 class Together(NamedTuple):
@@ -58,6 +63,8 @@ class Together(NamedTuple):
     shares: int | None
     #: the statement says the total itself (False: the largest party's row)
     stated: bool
+    #: how many of these the parties can dispose of: all, but in a bloc that votes others' too
+    owned: int | None = None
 
 
 _COUNT = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{5,})(?![\d,]*\d)")
@@ -91,14 +98,41 @@ _LATER = 1_000
 
 def together(parties: list[dict], text: str | None) -> Together | None:
     """The group's part of the class. ``parties``: [{"percent", "aggregate"}],
-    a cover's rows 13 and 11 per reporting person; ``text``: the statement.
-    0 % when every party reports nothing; None when none states a percentage."""
-    rows = [(p["percent"], p.get("aggregate")) for p in parties if p.get("percent") is not None]
-    if not rows:
+    a cover's rows 13 and 11 per reporting person, with its power rows;
+    ``text``: the statement. 0 % when every party reports nothing; None when
+    none states a percentage."""
+    counted = [p for p in parties if p.get("percent") is not None]
+    if not counted:
         return None
-    percent, shares = max(rows, key=lambda r: (r[0], r[1] or 0))
-    stated = _stated_total(rows, text or "")
-    return stated if stated and stated.percent >= percent else Together(percent, shares, False)
+    speaks = max(counted, key=lambda p: (p["percent"], p.get("aggregate") or 0))
+    stated = _stated_total([(p["percent"], p.get("aggregate")) for p in counted], text or "")
+    if stated and stated.percent >= speaks["percent"]:
+        return stated
+    return Together(speaks["percent"], speaks.get("aggregate"), False, _owned(parties, speaks))
+
+
+#: From this part of the bloc on it is all the parties': what is missing is a
+#: smaller block two of them share, which the rows do not tell apart.
+_ALL_OF_IT = 0.95
+
+
+def _owned(parties: list[dict], speaks: dict) -> int | None:
+    """How many of the shares ``speaks`` reports, the party whose row is the
+    group's, its parties can dispose of.
+
+    All of them, unless it votes more than it can sell
+    (`sec_13dg_xml._votes_others_shares`). Then the excess is another party's
+    or an outsider's. Nelson Peltz votes 30,946,510 shares of Wendy's and can
+    sell 9,959,519; Peter W. May's and the Trian funds' are the rest, all of
+    them parties. AB InBev's nine are told apart from Altria and Bevco by the
+    same sum: what each party can dispose of alone, and the largest block they
+    share, 259,000 + 769,317,631 of 1,031,561,286."""
+    bloc = speaks.get("aggregate")
+    if not bloc or not sec_13dg_xml._votes_others_shares(speaks):
+        return bloc
+    theirs = (sum(p.get("sole_dispositive") or 0 for p in parties)
+              + max(p.get("shared_dispositive") or 0 for p in parties))
+    return theirs if 0 < theirs < _ALL_OF_IT * bloc else bloc
 
 
 def together_on_covers(text: str) -> Together | None:
@@ -108,7 +142,7 @@ def together_on_covers(text: str) -> Together | None:
     pages = sec_13dg_text._cover_pages(plain)
     if len(pages) < 2:
         return None
-    return together([{"percent": sec_13dg_text._parse_percent_from_text(page),
+    return together([{**sec_13dg_text._parse_power_rows(page), "percent": sec_13dg_text._parse_percent_from_text(page),
                       "aggregate": sec_13dg_text._parse_aggregate_from_text(page)} for page in pages], text)
 
 
@@ -203,5 +237,5 @@ def _stated_total(rows: list[tuple], text: str) -> Together | None:
         if percent is not None and (_RELATES_TO.search(sentence) or (
                 _PARTIES.search(sentence) and _IN_ALL.search(sentence) and not _ANOTHER_FIGURE.search(sentence)
                 and not _OVERTAKEN.search(plain[m.end():m.end() + _LATER]))):
-            best = Together(percent, count, True)
+            best = Together(percent, count, True, count)
     return best

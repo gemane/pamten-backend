@@ -183,8 +183,10 @@ def take(q, cy) -> dict:
               # company has several classes, or its own table says that a percentage of one is
               # no share of the votes (items 378, 398 and 489)
               "o.bloc_percent AS bp, labels(a)[0] AS al, a.sec_cik AS ac, a.member_keys AS mk, "
-              "b.share_classes AS sc, b.votes_by_class AS vc")
-    snap["over_100"] = over_100(live)
+              "b.share_classes AS sc, b.votes_by_class AS vc, "
+              # the group's count, its statement and its kind: a joint filing is one line (item 394)
+              "o.voting_shares AS vs, o.source_url AS su, a.kind AS kd")
+    snap["over_100"] = over_100(live, parties=parties)
     # … and in the reading of the votes, which nobody looked at: Bio-Rad's 115 %, TKO's 133 %
     # and Symbotic's 126 % were found by hand (findings item 378)
     snap["over_100_votes"] = over_100(live, "voting", parties)
@@ -227,11 +229,13 @@ def over_100(rows: list, view: str = "ownership", parties: dict | None = None) -
     item 176): a holding with a share of the whole company counts with that,
     not with its filed percentage of one class — until 2026-12-03 the filed
     ones were added, and four companies stood here for that alone.
-    ``view`` "voting": as its VOTING POWER reading does (findings item 378),
-    ``parties`` the node ids of each filing group's members (item 399)."""
+    ``view`` "voting": as its VOTING POWER reading does (findings item 378).
+    ``parties``: the node ids of each filing group's members (item 399), who
+    are counted in their group in both (item 394)."""
     from app import stake_views
-    from app.ownership_summary import _looked_through, _ownership_summary
+    from app.ownership_summary import _looked_through, _ownership_summary, one_line_per_report
     from app.stake_views import controls
+    parties = parties or {}
     by: dict = {}
     controlled: dict = {}            # controlled id → its controllers (findings item 102)
     for r in rows:
@@ -245,9 +249,9 @@ def over_100(rows: list, view: str = "ownership", parties: dict | None = None) -
             controlled.setdefault(r["b"], set()).add(r["a"])
     out = []
     for issuer, owners in by.items():
-        listed = list(owners.values())
-        rel = [{"owner": {"id": o["a"], "name": o.get("an"), "sec_cik": o.get("ac"), "member_keys": o.get("mk"),
-                          "type": "voting_group" if o.get("al") == "VotingGroup" else None},
+        rel = [{"row": o,
+                "owner": {"id": o["a"], "name": o.get("an"), "sec_cik": o.get("ac"), "member_keys": o.get("mk"),
+                          "type": "voting_group" if o.get("al") == "VotingGroup" else None, "kind": o.get("kd")},
                 "relationship": {"stake_percent": o.get("p"), "share_class": o.get("c"),
                                  "voting_power_pct": o.get("v"), "bloc_percent": o.get("bp"),
                                  # an indirect holding beside a direct owner (item 101) and
@@ -259,14 +263,19 @@ def over_100(rows: list, view: str = "ownership", parties: dict | None = None) -
                                  "stale": o.get("st"), "company_percent": o.get("cp"),
                                  "merger_percent": o.get("mp"),
                                  "held_shares": o.get("hs"), "held_percent": o.get("hp"), "shares": o.get("sh"),
+                                 "voting_shares": o.get("vs"), "source_url": o.get("su"),
                                  "security_kind": o.get("sk"), "stake_is_upper_bound": o.get("ub"),
                                  "count_contradicts_percent": o.get("ccp")}}
-               for o in listed]
+               for o in owners.values()]
         one = next(iter(owners.values()))
         classes = {"share_classes": one.get("sc"), "votes_by_class": one.get("vc")}
-        rel = stake_views.as_read(rel, view, stake_views.is_multi_class(classes, [r["relationship"] for r in rel]), parties)
-        listed = [{**o, "p": r["relationship"]["stake_percent"]} for o, r in zip(listed, rel)]
-        among = {k: v & set(owners) for k, v in controlled.items() if k in owners}
+        multi_class, counted = stake_views.classes_of(classes, [r["relationship"] for r in rel])
+        for r in rel:
+            stake_views.attach(r["relationship"], multi_class, counted, group=stake_views.is_group(r))
+        holders = set(owners).union(*(parties.get(g, ()) for g in stake_views.filing_groups(rel)))
+        among = {k: v & holders for k, v in controlled.items() if k in owners}
+        rel = stake_views.as_read(one_line_per_report(rel), view, multi_class, parties, among)
+        listed = [{**r["row"], "p": r["relationship"]["stake_percent"]} for r in rel]
         summary = _ownership_summary(rel, among)
         if summary.get("exceeds_100"):
             # as the summary does: the stale holdings out first, the rules over what stands

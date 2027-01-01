@@ -570,7 +570,9 @@ def test_the_panel_shows_the_class_percentage_and_adds_the_votes_once(it_db):
     after = prof["ownership"]["views"]["voting"]
     assert (after["disclosed_pct"], after["exceeds_100"], after["unknown_owners"]) == (72.3, False, 0)
     b = next(o["relationship"] for o in prof["owners"] if o["owner"]["id"] == "g-b")
-    assert (b["bloc_percent"], b["views"]["voting"]["pct"], b["views"]["ownership"]["pct"]) == (97.2, 72.3, None)
+    # … and as shares the line has the percentage of its class, which adds up to no total (findings item 394)
+    assert (b["bloc_percent"], b["views"]["voting"]["pct"], b["views"]["ownership"]["pct"]) == (97.2, 72.3, 97.2)
+    assert prof["ownership"]["views"]["ownership"]["disclosed_pct"] is None
 
 
 def test_a_party_with_a_second_record_is_known_by_the_groups_roster(it_db):

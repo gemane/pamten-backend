@@ -329,7 +329,7 @@ def test_the_group_edge_carries_the_blocs_count(graph):
                                  r.bloc_percent AS vp"""))[0]
     assert r["vs"] == 1033081237
     assert r["vp"] == 52.3
-    # Still no stake and no holding: the members own the shares, the group votes them.
+    # how many of them are its parties' own is for the statement to say
     assert r["sh"] is None
 
 
@@ -337,6 +337,8 @@ def test_the_bloc_does_not_enter_the_disclosed_total(graph):
     # The reason the group's OWNS edge carries a null stake: its members hold the
     # shares individually, and adding a bloc percentage to theirs would put the
     # company over 100% of itself — the bug this whole line of work started from.
+    # The readings count its parties in it (`test_group_line_it.py`); the sum of
+    # the filings, which older clients read, knows nothing of them.
     from app.scraper.sec_writer import _upsert_voting_group, _upsert_owns_sec
     from app.routers.search import get_full_profile
 
@@ -956,16 +958,28 @@ class TestTheWholeScrapeWritesTheGroup:
 
     def test_the_group_edge_carries_voting_but_never_a_stake(self, graph):
         # A bloc percentage written as a stake would sum with the members' own
-        # holdings and put the company over 100% of itself.
+        # holdings and put the company over 100% of itself: who reads it has to
+        # see whose it is.
         self._scrape(graph, self.FILING)
         rows = graph.run_command(
             "MATCH (g:VotingGroup)-[r:OWNS]->(b:Entity) "
             "RETURN r.stake_percent AS stake, r.bloc_percent AS vote, "
-            "r.voting_shares AS vshares")
+            "r.voting_shares AS vshares, r.shares AS own")
         assert len(rows) == 1
         assert rows[0]["stake"] is None
         assert rows[0]["vote"] == 52.3
-        assert rows[0]["vshares"] == 1033081237, "the bloc's count never reached the group"
+        assert rows[0]["vshares"] == rows[0]["own"] == 1033081237, "the bloc's count never reached the group"
+
+    def test_a_reading_that_tells_whose_the_shares_are_corrects_the_last_one(self, graph):
+        """769,576,631 of the 1,031,561,286 are its nine parties' own (findings item 394)."""
+        def own():
+            [e] = graph.run_command("MATCH (:VotingGroup)-[r:OWNS]->(:Entity {id:'abi'}) RETURN r.voting_shares AS n, r.shares AS own")
+            return e["n"], e["own"]
+        together = dict(self.FILING, group_percent=52.3, group_shares=1031561286)
+        self._scrape(graph, dict(together, group_owned=1031561286))
+        assert own() == (1031561286, 1031561286)
+        self._scrape(graph, dict(together, group_owned=769576631))
+        assert own() == (1031561286, 769576631)
 
     def test_an_individual_member_becomes_a_person(self, graph):
         # Item 8's "IN" code says so; nothing has to guess from the name.

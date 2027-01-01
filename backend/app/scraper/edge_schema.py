@@ -80,8 +80,11 @@ OWNS_PROPS: tuple = (
     "co_filers",
     # The percentage of its SHARE CLASS a 13D filing group's statement reports —
     # or the statement of one party to a voting agreement, which repeats the
-    # bloc's — with the bloc's own count (`voting_shares`). No stake, the
-    # parties hold the shares; and no share of the votes: TPG's founders report
+    # bloc's — with the bloc's own count (`voting_shares`). On the group's
+    # holding `shares` says how many of these are its parties' own (findings
+    # item 394), which is fewer where they vote others' too
+    # (`stake_figures.owned_together`). No stake, which is one holder's;
+    # and no share of the votes: TPG's founders report
     # 54 % of the Class A stock and cast 93.7 % of the votes. It stood in
     # `voting_power_pct` until findings item 378, and every reader took it for
     # that. With one class of shares the two are the same number, which is the

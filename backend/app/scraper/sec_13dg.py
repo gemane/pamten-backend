@@ -814,9 +814,11 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         # What the parties of a joint 13D hold together, for the group's own
         # holding: the total the statement states, else the largest party's
         # row (`sec_13d_group`, findings item 376) — `bloc_percent` is the
-        # filer's row, one party's.
+        # filer's row, one party's. And how many of these shares are theirs,
+        # where they vote others' too (item 394).
         "group_percent":    st.together.percent if st.together else None,
         "group_shares":     st.together.shares if st.together else None,
+        "group_owned":      st.together.owned if st.together else None,
         "ownership_type":   derive_ownership_type(st.pct, inv["form_type"]),
         # The security this percentage is a percentage OF.
         "share_class":      st.share_class,

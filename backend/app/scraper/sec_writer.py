@@ -17,6 +17,7 @@ from typing import NamedTuple
 from app import voting_groups
 from app.roles import canonical_role, combined_start, end_seats_at_death, is_founder_role
 from app.co_filers import encode as co_filers_text
+from app.accession import accession_of
 from app.claims import KIND_OWNS, KIND_ROLE, claims_for, close_role_claim, filing_family, record_claim
 from app.database import db
 from app.db.anchors import edges_sql, label_or_entity
@@ -31,7 +32,6 @@ from app.scraper.joint_reports import taken_over
 from app.scraper.mapper import coherent_ownership_type, normalize_cik
 from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, gives_up, named_offices
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
-from app.scraper.statement_overlaps import accession_of
 from app.share_class import of_another_class
 from app.stake_history import settle_ended, settle_pair
 
@@ -677,10 +677,11 @@ _MARKS = (*COUNTED_IN, *COMPANY_SHARE, *MERGER_ESTIMATE)
 
 def _same_statement(held: dict, source_url: str | None, shares) -> bool:
     """Whether the pair's edge (``held``) carries this very statement and count.
-    A write without a count of its own has none to compare."""
+    A write without a count of its own has none to compare, nor has an edge:
+    a filing group's had none until findings item 394."""
     acc = statement_accession(source_url)
     return (acc is not None and statement_accession(held.get("source_url")) == acc
-            and (shares is None or _same_count(held.get("shares"), shares)))
+            and (shares is None or held.get("shares") is None or _same_count(held.get("shares"), shares)))
 
 
 def _kept_restatement(held: dict) -> dict | None:

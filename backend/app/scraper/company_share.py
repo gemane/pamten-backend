@@ -73,7 +73,7 @@ from collections.abc import Iterable
 from app.db.anchors import edges_sql
 from app.scraper import sec_client, sec_shares
 from app.share_class import _LETTER, class_letter, names_a_certificate, names_a_class, names_a_receipt
-from app.stake_figures import pct_of
+from app.stake_figures import owned_together, pct_of
 
 log = logging.getLogger(__name__)
 
@@ -224,14 +224,17 @@ def _classes_of(cik: str, several: bool, fetch_detail=None, fetch_cover=None,
 def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.SharesOutstanding | None",
                 dry_run: bool = False) -> dict:
     """Set the value on the issuer's open SEC holdings that have a count, and
-    clear it where it no longer holds. ``detail``: the count ``classes`` are
+    clear it where it no longer holds. What the parties of a 13D filing group
+    hold together is the count and the percentage of the group's own holding
+    (findings item 394). ``detail``: the count ``classes`` are
     from, for its day and what a depositary share stands for. Returns {"set",
     "cleared", "kept", "unequal"} — the last when the classes' prices say they
     are not one share (`unequal_classes`) and nothing is set."""
     from app.db.arcadedb import run_sql
     out = {"set": 0, "cleared": 0, "kept": 0, "unequal": False}
     as_of = detail.as_of if detail is not None else None
-    edges = run_sql(f"SELECT @rid AS rid, shares, stake_percent, shares_outstanding, share_class, until, stale, "
+    edges = run_sql(f"SELECT @rid AS rid, @out.@type AS olabel, shares, stake_percent, voting_shares, bloc_percent, "
+                    f"shares_outstanding, share_class, until, stale, "
                     f"count_contradicts_percent, value_usd, event_date, source_date, {', '.join(PROPS)} "
                     f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar'", {"id": owned_id})
     if classes and unequal_classes([e for e in edges if not e.get("until")]):
@@ -239,9 +242,11 @@ def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.Sh
     total = sum(classes.values()) if classes else None
     for e in edges:
         ratio = (detail.ads_ratio(e.get("event_date") or e.get("source_date")) or (None,))[0] if detail is not None else None
+        shares, filed = (owned_together(e) if e.get("olabel") == "VotingGroup"
+                         else (e.get("shares"), e.get("stake_percent")))
         # a count its own percent contradicts is no count to divide (findings item 289)
         pct = None if e.get("until") or e.get("stale") or e.get("count_contradicts_percent") else company_percent(
-            e.get("shares"), e.get("stake_percent"), e.get("shares_outstanding"), e.get("share_class"), classes, ratio)
+            shares, filed, e.get("shares_outstanding"), e.get("share_class"), classes, ratio)
         new = ({"company_percent": pct, "company_shares": total, "company_as_of": as_of} if pct is not None
                else dict.fromkeys(PROPS))
         if all(e.get(k) == new[k] for k in PROPS):

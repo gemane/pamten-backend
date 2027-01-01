@@ -2,12 +2,12 @@
 crossed a mark, deals reported and closed, and what became of the company itself."""
 import logging
 
-from app import legal_events, share_deals, suppressions
+from app import legal_events, share_deals, stake_views, suppressions
 from app.claims import ACQUISITION_FILING_TYPES
 from app.database import db, public_props
 from app.db.edge_filters import has_ended
 from app.former_names import of_node, rename_events
-
+from app.ownership_summary import one_line_per_report
 
 log = logging.getLogger(__name__)
 
@@ -53,16 +53,17 @@ def _end(r) -> dict:
             "source_url": r.get("source_url")}
 
 
-def _nodes_by_id(ids: set[str]) -> dict[str, dict]:
-    """Entity or Person records for these ids — the counterparties of stake
-    rows, which carry ids only. Two indexed lookups, never an unlabelled scan."""
+def nodes_by_id(ids: set[str]) -> dict[str, dict]:
+    """The records of these ids — the counterparties of claims and stake rows,
+    which carry ids only: companies, people and filing groups. An indexed lookup
+    for each kind while there is one left to find, never an unlabelled scan."""
     from app.db.arcadedb import run_sql
     out: dict[str, dict] = {}
-    ids = {i for i in ids if i}
-    if not ids:
-        return out
-    for label in ("Entity", "Person"):
-        for r in run_sql(f"SELECT FROM {label} WHERE id IN :ids", {"ids": sorted(ids)}):
+    for label in ("Entity", "Person", "VotingGroup"):
+        left = sorted({i for i in ids if i} - out.keys())
+        if not left:
+            break
+        for r in run_sql(f"SELECT FROM {label} WHERE id IN :ids", {"ids": left}):
             out[r["id"]] = public_props(r)
     return out
 
@@ -120,7 +121,7 @@ def _stake_crossing_events(entity_id: str) -> list[dict]:
     rows = crossings(history)
     if not rows:
         return events
-    nodes = _nodes_by_id({r["from_id"] for r in rows} | {r["to_id"] for r in rows})
+    nodes = nodes_by_id({r["from_id"] for r in rows} | {r["to_id"] for r in rows})
     for r in rows:
         inbound = r["to_id"] == entity_id
         party_id = r["from_id"] if inbound else r["to_id"]
@@ -143,9 +144,27 @@ def _stake_crossing_events(entity_id: str) -> list[dict]:
     return events
 
 
-def _history_pass(session, label: str, entity_id: str, limit: int) -> tuple[list[dict], bool, bool]:
+def _once(lines: list[dict]) -> list[dict]:
+    """The holdings in a company with every joint 13D once, as its page lists
+    them (`one_line_per_report`) — among those in force and among those of the
+    past, for one of the two lines may have ended without the other."""
+    in_force: list[dict] = []
+    past: list[dict] = []
+    for line in lines:
+        (past if has_ended(line["relationship"].get("until")) else in_force).append(line)
+    return one_line_per_report(in_force) + one_line_per_report(past)
+
+
+def _stated(rel: dict, group: bool) -> dict:
+    """The percentage and the kind of holding a line shows; a 13D filing group's
+    is what its parties hold together (findings item 394)."""
+    return dict(zip(("stake_percent", "ownership_type"), stake_views.as_stated(rel, group)))
+
+
+def _history_pass(session, label: str, entity_id: str, limit: int, shown) -> tuple[list[dict], bool, bool]:
     """The timeline of one node under one label: (events, truncated, found) —
-    `found` says the node itself answered (the rename/dissolution read)."""
+    `found` says the node itself answered (the rename/dissolution read).
+    ``shown``: what is suppressed, for the line a hidden one would stand for."""
     events: list[dict] = []
     truncated = False
     # Who owns / owned this entity
@@ -158,21 +177,22 @@ def _history_pass(session, label: str, entity_id: str, limit: int) -> tuple[list
         id=entity_id,
     ))
     truncated = truncated or len(rows) > limit
-    for rec in rows[:limit]:
+    lines = [{"owner": dict(rec["owner"]), "relationship": dict(rec["r"])} for rec in rows[:limit]]
+    for line in _once([x for x in lines if not shown.edge("owns", x["owner"].get("id"), entity_id)]):
+        rel = line["relationship"]
         events.append({
             "kind":          "ownership_in",
-            "party":         dict(rec["owner"]),
-            "since":         rec["r"].get("since"),
+            "party":         line["owner"],
+            "since":         rel.get("since"),
             # "first_listed": since is a LOWER bound (oldest annual subsidiary
             # list naming it), not the start of the holding
-            "since_basis":   rec["r"].get("since_basis"),
-            "until":         rec["r"].get("until"),
-            "active":        not has_ended(rec["r"].get("until")),
-            "stake_percent": rec["r"].get("stake_percent"),
-            "ownership_type": rec["r"].get("ownership_type"),
-            **_staleness(rec["r"]),
-            **_start(rec["r"]),
-            **_end(rec["r"]),
+            "since_basis":   rel.get("since_basis"),
+            "until":         rel.get("until"),
+            "active":        not has_ended(rel.get("until")),
+            **_stated(rel, stake_views.is_group(line)),
+            **_staleness(rel),
+            **_start(rel),
+            **_end(rel),
         })
 
     # What this entity owns / owned
@@ -195,8 +215,7 @@ def _history_pass(session, label: str, entity_id: str, limit: int) -> tuple[list
             "since_basis":   rec["r"].get("since_basis"),
             "until":         rec["r"].get("until"),
             "active":        not has_ended(rec["r"].get("until")),
-            "stake_percent": rec["r"].get("stake_percent"),
-            "ownership_type": rec["r"].get("ownership_type"),
+            **_stated(rec["r"], label == "VotingGroup"),
             **_staleness(rec["r"]),
             **_start(rec["r"]),
             **_end(rec["r"]),
@@ -325,9 +344,15 @@ def ownership_history_of(
     the common case, no unlabelled scan ever — app/db/anchors.py).
     """
     with db.get_session() as session:
-        events, truncated, found = _history_pass(session, "Entity", entity_id, limit)
+        # the timeline is a public read like the profile: nothing of a suppressed
+        # company, and no event that names a suppressed person, company, holding
+        # or seat (findings item 130 — it showed all four)
+        shown = suppressions.guard(session)
+        if shown.node(entity_id):
+            return [], False
+        events, truncated, found = _history_pass(session, "Entity", entity_id, limit, shown)
         if not found and not events:
-            events2, truncated2, found2 = _history_pass(session, "VotingGroup", entity_id, limit)
+            events2, truncated2, found2 = _history_pass(session, "VotingGroup", entity_id, limit, shown)
             if found2:
                 events, truncated = events2, truncated2
 
@@ -335,13 +360,6 @@ def ownership_history_of(
     # stake movement the timeline tells; the quarterly drift between stays in
     # the holding's own history (app.stake_history), where it cannot flood this.
     events.extend(_stake_crossing_events(entity_id))
-    with db.get_session() as session:
-        shown = suppressions.guard(session)
-    # the timeline is a public read like the profile: nothing of a suppressed
-    # company, and no event that names a suppressed person, company, holding
-    # or seat (findings item 130 — it showed all four)
-    if shown.node(entity_id):
-        return [], False
     events = [e for e in events if not _event_hidden(shown, entity_id, e)]
 
     # Dated events first (desc), undated at bottom

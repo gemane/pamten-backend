@@ -23,6 +23,12 @@ def test_the_same_statement_is_the_filing_and_its_count(url, shares, same):
     assert w._same_statement({"source_url": OURS, "shares": 1000}, url, shares) is same
 
 
+def test_a_holding_that_had_no_count_yet_is_the_same_one_with_it():
+    """Every filing group's, before its edge said how many of the shares are its parties' own (findings item 394)."""
+    assert w._same_statement({"source_url": OURS, "shares": None}, OURS, 1000)
+    assert w._same_statement({"source_url": OURS}, SAME, 1000) and not w._same_statement({"source_url": OURS}, OTHER, 1000)
+
+
 def test_a_statement_without_an_address_is_no_other_ones_twin():
     assert not w._same_statement({"source_url": None, "shares": 1000}, None, 1000)
     assert not w._same_statement({}, OURS, 1000)

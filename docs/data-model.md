@@ -914,7 +914,8 @@ the seat as held.
 
 - **`stake_percent`** — the economic holding; for SEC 13D/G re-divided by the issuer's
   newest stated total of the same class, see `denominator_date`.
-- **`shares`** / **`shares_outstanding`** — the counts behind it.
+- **`shares`** / **`shares_outstanding`** — the counts behind it. For a 13D filing group `shares`
+  is how many its parties own, `voting_shares` how many they vote (findings item 394).
 - **`denominator_date`** — the filing date `shares_outstanding` comes from when it is
   newer than the holder's own filing; unset otherwise. For a Form 4 holding, the date of
   the issuer's cover whose per-class count the stake is of.
@@ -1000,11 +1001,14 @@ the seat as held.
     (`sec-edgar/13dg.md`, *What a group votes*).
 - **`bloc_percent`** — what the parties of a 13D filing group hold together by their
   statement (`sec_13d_group`), or what one party to a voting agreement reports of the
-  bloc: a percentage of ONE share class, with its count in `voting_shares`. No stake (the parties hold the shares) and no share of
-  the votes: TPG's founders report 54 % of the Class A stock and cast 93.7 % of the
-  votes. With one class of shares the two are the same number, which the voting reading
-  says (`stake_views`, basis `bloc`). It stood in `voting_power_pct` until findings item
-  378.
+  bloc: a percentage of ONE share class, with its count in `voting_shares`. No share of the
+  votes: TPG's founders report 54 % of the Class A stock and cast 93.7 % of the votes. With
+  one class of shares the two are the same number, which the voting reading says
+  (`stake_views`, basis `bloc`). It stood in `voting_power_pct` until findings item 378.
+  - On the group's own holding it is also what the group owns, less the shares of others the
+    parties only vote (`stake_figures.owned_together`): AB InBev's nine vote 52.3 % and own
+    39.0. `stake_percent` stays empty there (`sec-edgar/13dg.md`, *A group's line on the page*).
+  - On a party's holding it says nothing of what the party owns.
 - **`interest_types[]`** — BODS interest kinds behind the edge:
   shareholding/votingRights/appointmentOfBoard/….
 - **`ownership_type`** — see *The `ownership_type` vocabulary* below.
@@ -1824,9 +1828,10 @@ S.à r.l. for exactly that reason, when nine parties vote it and BRC merely file
 - **Membership is `MEMBER_OF`**, its own edge type since 2026-10-26. It was
   `RELATED_TO {relation:'group_member'}` beside the 13F affiliates, which kept a `relation` filter
   in every membership read. Membership is not ownership.
-- **The group's OWNS edge carries a null stake.** Its members hold the shares
-  individually; adding a bloc percentage to theirs is what put companies over 100% of
-  themselves. The edge is written with `owner_label="VotingGroup"`.
+- **The group's OWNS edge carries a null stake**, for a stake is one holder's. Its percentage
+  is the bloc's, and the page's sums count its members' own holdings in it: added to theirs it
+  put companies over 100% of themselves (`sec-edgar/13dg.md`, *A group's line on the page*).
+  The edge is written with `owner_label="VotingGroup"`.
 - **A newer filing's roster replaces the old one.** The name follows the count, and a
   party it no longer names has left: its membership line is ENDED on the filing's day
   (`_settle_group_membership`, findings item 339 — until 2026-12-22 the line was removed;

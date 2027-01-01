@@ -6,8 +6,9 @@ and 10 % of the vote. Conifer: 15.0 % of Class A, 2.66 % of the company."""
 import pytest
 
 from app import stake_views as sv
-from app.ownership_summary import _ownership_summary, _summary_with_views
+from app.ownership_summary import _ownership_summary, _summary_with_views, one_line_per_report
 from app.scraper.group_members import _member_key
+from app.stake_figures import owned_together
 
 
 def _rel(filed=None, company=None, votes=None, cls="Class A Common Stock", otype="minority", bloc=None, **kw):
@@ -341,9 +342,10 @@ class TestTheSums:
         v = self._views(owners, multi=False)["views"][sv.VOTING]
         assert (v["disclosed_pct"], v["unknown_owners"]) == (58.3, 0)
         assert v["counted_in"] == [{"owner": "altria", "in": "grp"}, {"owner": "brc", "in": "grp"}]
-        # … in the ownership reading it holds what it holds
+        # … and so it is where the shares are added: what the group reports is its parties' together
         o = self._views(owners, multi=False)["views"][sv.OWNERSHIP]
-        assert o["disclosed_pct"] == 14.1 and o["counted_in"] == []
+        assert (o["disclosed_pct"], o["unknown_owners"], o["free_float_pct"]) == (58.3, 0, 41.7)
+        assert o["counted_in"] == v["counted_in"]
 
     #: América Móvil: the family's group, whose cover has "Patrick Slim Domit", and a holding of
     #: the same person's own under the name EDGAR's record made, with the family's 51 % on it
@@ -369,11 +371,12 @@ class TestTheSums:
         apart = {"b": {"norman", "raven"}, "a": {"somebody"}}
         assert _summary_with_views(owners, None, True, apart)["views"][sv.VOTING]["disclosed_pct"] == 60.0
 
-    def test_the_parties_change_no_other_reading_and_are_not_in_the_answer(self):
+    def test_the_parties_change_the_readings_alone_and_are_not_in_the_answer(self):
         with_them = _summary_with_views(self.SLIM, None, False, {"grp": {"carlos", "patrick"}})
         without = _summary_with_views(self.SLIM, None, False)
         assert {**with_them, "views": None} == {**without, "views": None}
-        assert with_them["views"][sv.OWNERSHIP] == without["views"][sv.OWNERSHIP]
+        # a party nobody states a figure for is in its group's, and else an owner of an unknown part
+        assert [s["views"][sv.OWNERSHIP]["unknown_owners"] for s in (with_them, without)] == [0, 1]
         assert "carlos" not in str(with_them)
 
     def test_the_groups_whose_parties_are_asked_for(self):
@@ -434,6 +437,158 @@ class TestTheSums:
     def test_the_readings_carry_no_class_buckets(self):
         v = self._views([_owner("b", dict(BRADBURY))])["views"]
         assert all("by_class" not in v[k] for k in sv.VIEWS)
+
+
+class TestAFilingGroupsHolding:
+    """Findings item 394: what the parties of a joint 13D report together is a holding like another."""
+
+    def test_it_is_what_the_parties_hold_together(self):
+        """Eve Holding: Embraer's 71.9 %, which stood in the reading of the votes alone."""
+        rel = _rel(None, bloc=71.9, otype="majority")
+        assert sv.views(rel, False, group=True) == {
+            sv.OWNERSHIP: {"pct": 71.9, "basis": "filed", "type": "majority"}, sv.VOTING: {"pct": 71.9, "basis": "bloc", "type": "majority"}}
+        # on the holding of a party it says nothing of what the party owns
+        assert sv.views(rel, False)[sv.OWNERSHIP] == {"pct": None, "basis": None, "type": "majority"}
+
+    def test_shares_of_others_it_votes_are_not_its_own(self):
+        """AB InBev's nine vote 1,031,561,286 shares and can sell 769,576,631: the rest is Altria's and Bevco's."""
+        v = sv.views(_rel(None, bloc=52.3, otype="majority", voting_shares=1_031_561_286.0, shares=769_576_631.0), False, group=True)
+        assert (v[sv.OWNERSHIP]["pct"], v[sv.OWNERSHIP]["type"]) == (39.0174, "controlling")
+        assert (v[sv.VOTING]["pct"], v[sv.VOTING]["type"]) == (52.3, "majority")
+        # what its parties can sell beyond the bloc is in nobody's percentage
+        assert owned_together({"bloc_percent": 10.0, "voting_shares": 100.0, "shares": 120.0}) == (100.0, 10.0)
+
+    def test_who_is_no_party_has_its_own_stake_beside_it(self):
+        """Altria signs no statement with AB InBev's nine: its 8.1 % are its own, and the bloc it votes with is theirs."""
+        owners = [_group("grp", _rel(None, bloc=52.3, voting_shares=1000.0, shares=750.0), "Alpha LP"), _owner("altria", _rel(8.1, bloc=51.9))]
+        v = self._read(owners)
+        assert [v[view]["disclosed_pct"] for view in (sv.OWNERSHIP, sv.VOTING)] == [47.325, 52.3]
+
+    def test_its_share_of_the_whole_company_stands_before_its_part_of_one_class(self):
+        rel = _rel(None, 17.6, bloc=97.2, votes=72.3, cls="Class B Common Stock")
+        v = sv.views(rel, True, True, group=True)
+        assert (v[sv.OWNERSHIP]["pct"], v[sv.OWNERSHIP]["basis"], v[sv.VOTING]["pct"]) == (17.6, "company", 72.3)
+        # … and where nobody could divide its count, the class is named
+        v = sv.views({**rel, "company_percent": None, "filing_type": "13D/A"}, True, True, group=True)[sv.OWNERSHIP]
+        assert (v["pct"], v["basis"], v["of_class"]) == (97.2, "filed", {"name": "Class B"})
+
+    def test_on_a_past_date_it_is_what_the_statement_said(self):
+        v = sv.views({**_rel(None, 17.6, bloc=97.2), "stake_as_of": "2026-05-01"}, True, group=True)[sv.OWNERSHIP]
+        assert (v["pct"], v["basis"]) == (97.2, "filed")
+
+    def test_the_readings_on_its_relationship_are_the_same(self):
+        rel = _rel(None, bloc=30.0)
+        assert sv.attach(rel, False, group=True)["views"] == sv.views(_rel(None, bloc=30.0), False, group=True)
+
+    # ── its parties beside it ───────────────────────────────────────────────
+
+    def _read(self, owners, controlled=None, multi=False, parties=None):
+        return _summary_with_views(owners, controlled, multi, parties)["views"]
+
+    def test_a_company_one_of_its_parties_controls_is_counted_in_it(self):
+        """Innovex: Amberjack's group reports what its companies hold, each with a line of its own."""
+        owners = [_group("grp", _rel(None, bloc=44.3, cls=None)), _owner("vehicle", _rel(12.0, cls=None)), _owner("f", _rel(6.0, cls=None))]
+        parties = {"grp": {"parent"}}
+        for view in sv.VIEWS:
+            assert self._read(owners, {"vehicle": {"parent"}}, parties=parties)[view]["disclosed_pct"] == 50.3
+            for stranger in ({"vehicle": {"somebody"}}, {"f2": {"parent"}}, {}):
+                assert self._read(owners, stranger, parties=parties)[view]["disclosed_pct"] == 62.3
+
+    def test_a_party_without_a_figure_hides_no_part_of_the_company(self):
+        """Lachlan Murdoch beside Cruden's group at News Corp: nothing is unknown, the group's line says it."""
+        owners = [_group("grp", _rel(None, bloc=34.0), "Lachlan K. Murdoch"), _owner("lachlan", _rel(None, cls=None), full_name="Lachlan K. Murdoch")]
+        v = self._read(owners)[sv.OWNERSHIP]
+        assert (v["unknown_owners"], v["free_float_pct"]) == (0, 66.0) and v["counted_in"] == [{"owner": "lachlan", "in": "grp"}]
+
+    def test_a_party_whose_list_calls_the_shares_by_another_name_is_in_it(self):
+        """"COM" in a manager's 13F, "Common Stock" on the group's cover — and another letter's shares are others."""
+        def read(title, cover):
+            return self._read([_group("grp", _rel(None, bloc=20.0, cls=cover), "Alpha LP"),
+                               _owner("alpha", _rel(19.0, cls=title), name="Alpha LP")], multi=True)[sv.OWNERSHIP]
+        v = read("COM", "Common Stock")
+        assert (v["disclosed_pct"], v["counted_in"]) == (20.0, [{"owner": "alpha", "in": "grp"}])
+        v = read("Class B Common Stock", "Class A Common Stock")
+        assert (v["disclosed_pct"], v["counted_in"]) == (None, [])
+
+    def test_a_dimmed_groups_class_leaves_the_total_as_it_is(self):
+        """The New York Times: a family agreement of 2018 is in no sum any more, and a party's share of the whole
+        company took the class on its cover. Two securities then, and the company had no total."""
+        owners = [_group("grp", {**_rel(None, bloc=4.9), "stale": True}, "Alex Example"),
+                  _owner("alex", _rel(0.99, 0.98), full_name="Alex Example"), _owner("f", _rel(9.5, 9.4))]
+        v = self._read(owners, multi=True)[sv.OWNERSHIP]
+        assert (v["disclosed_pct"], v["multi_class"], v["stale_owners"]) == (10.38, False, 1)
+
+    def test_what_a_party_holds_beyond_the_group_is_added(self):
+        owners = [_group("grp", _rel(None, bloc=8.0), "Alpha LP"), _owner("alpha", _rel(11.0), name="Alpha LP")]
+        v = self._read(owners)[sv.OWNERSHIP]
+        assert (v["disclosed_pct"], v["counted_in"]) == (19.0, [])
+
+    def test_a_partys_line_leaves_the_rest_of_the_company_known(self):
+        """A holder seen through another owner hides what it has of its own, so the rest is unknown. A group's
+        line speaks for all its parties, and nothing is hidden."""
+        through = [_owner("parent", {**_rel(30.0), "filing_type": "13D"}), _owner("vehicle", _rel(10.0))]
+        assert self._read(through, {"vehicle": {"parent"}})[sv.OWNERSHIP]["free_float_pct"] is None
+        owners = [_group("grp", _rel(None, bloc=30.0), "Parent LLC"), _owner("parent", {**_rel(30.0), "filing_type": "13D"}, name="Parent LLC"),
+                  _owner("vehicle", _rel(10.0))]
+        v = self._read(owners, {"vehicle": {"parent"}}, parties={"grp": {"parent"}})[sv.OWNERSHIP]
+        assert (v["disclosed_pct"], v["free_float_pct"]) == (30.0, 70.0)
+
+    def test_two_statements_of_one_count_are_one_block(self):
+        """TKO: 122,142,162 shares in Endeavor's statement and in Silver Lake's, 62.6 and 61.7 % of the class
+        as each was filed."""
+        def groups(second, **kw):
+            return [_group("edr", _rel(None, bloc=62.6, voting_shares=122_142_162.0), "Endeavor Group Holdings, Inc."),
+                    _group("sl", _rel(None, bloc=61.7, voting_shares=second), "Silver Lake West VoteCo, L.L.C.", **kw)]
+        v = self._read(groups(122_142_162.0))[sv.OWNERSHIP]
+        assert (v["disclosed_pct"], v["counted_in"]) == (62.6, [{"owner": "sl", "in": "edr"}])
+        assert self._read(groups(120_000_000.0))[sv.OWNERSHIP]["exceeds_100"] is True
+
+    def test_two_groups_whose_counts_nobody_read_are_two(self):
+        owners = [_group(g, _rel(None, bloc=pct), "Alpha LP") for g, pct in (("a", 10.0), ("b", 20.0))]
+        assert self._read(owners)[sv.OWNERSHIP]["disclosed_pct"] == 30.0
+
+    def test_the_block_stands_on_the_statement_of_today(self):
+        """Of two groups with one block the dimmed one is counted in the other, whichever reports the more."""
+        old = _group("old", {**_rel(None, bloc=60.0, voting_shares=6_000.0), "stale": True}, "Alpha LP")
+        now = _group("now", _rel(None, bloc=55.0, voting_shares=6_000.0), "Alpha LP")
+        for owners in ([old, now], [now, old]):
+            v = self._read(owners)[sv.OWNERSHIP]
+            assert (v["disclosed_pct"], v["free_float_pct"]) == (55.0, 45.0)
+
+    # ── one line per report ─────────────────────────────────────────────────
+
+    URL = "https://www.sec.gov/Archives/edgar/data/%s/000119312526100001/0001193125-26-100001-index.htm"
+
+    def _joint(self, kind, bloc, url):
+        return {"owner": {"id": "grp", "type": "voting_group", "kind": kind}, "relationship": _rel(None, bloc=bloc, source_url=url)}
+
+    def _filed(self, kind="joint_filing", bloc=45.0, url=URL % "927066", own=45.0):
+        owners = [self._joint(kind, bloc, url), _owner("brk", _rel(own, source_url=self.URL % "1067983")), _owner("f", _rel(6.0, source_url=None)), _owner("g", _rel(5.0))]
+        for o in owners:
+            sv.attach(o["relationship"], False, group=sv.is_group(o))
+        return [o["owner"]["id"] for o in one_line_per_report(owners)]
+
+    def test_a_joint_filing_is_one_line(self):
+        """DaVita: Berkshire's own line and its group's are the same statement, read on either side."""
+        assert self._filed() == ["grp", "f", "g"]
+
+    def test_who_agreed_on_their_votes_keeps_a_line_of_its_own(self):
+        assert self._filed(kind="voting_pact") == ["grp", "brk", "f", "g"]
+
+    def test_another_statement_of_the_same_holder_is_a_line(self):
+        assert self._filed(url=(self.URL % "927066").replace("100001", "100002")) == ["grp", "brk", "f", "g"]
+        assert self._filed(url=None) == ["grp", "brk", "f", "g"]
+
+    def test_a_group_without_a_figure_takes_nobodys_line(self):
+        assert self._filed(bloc=None) == ["grp", "brk", "f", "g"]
+
+    def test_the_readings_add_up_the_lines_of_the_page(self):
+        """A filer no group names as its party — its roster is another statement's — would be added beside it."""
+        owners = [self._joint("joint_filing", 45.0, self.URL % "1"), _owner("brk", _rel(45.0, source_url=self.URL % "2"))]
+        for o in owners:
+            sv.attach(o["relationship"], False, group=sv.is_group(o))
+        s = _summary_with_views(owners, None, False)
+        assert [s["views"][v]["disclosed_pct"] for v in sv.VIEWS] == [45.0, 45.0]
 
 
 class TestTheHeldSharesOfABeneficialCount:

@@ -323,6 +323,51 @@ class TestTheWorkbook:
         _, data = build_workbook("ms", ExportOptions(min_stake=5))
         assert column(sheets_of(data)["Owners"], "Owner") == [("string", "BlackRock")]
 
+    def test_a_filing_group_has_a_stake_to_filter_by(self, readers, monkeypatch):
+        """Findings item 394: on the page its line has the percentage, and the graph's filter goes by it."""
+        group = {"owner": {"id": "g", "name": "Joint filing", "type": "voting_group"}, "relationship": {"bloc_percent": 6.0, "source_id": "sec"}}
+        party = {"owner": {"id": "p", "name": "A party"}, "relationship": {"bloc_percent": 6.0, "source_id": "sec"}}
+        monkeypatch.setattr("app.profile.of_company", lambda *a, **kw: {**PROFILE, "owners": [*PROFILE["owners"], group, party]})
+
+        def listed(floor):
+            rows = sheets_of(build_workbook("ms", ExportOptions(min_stake=floor))[1])["Owners"]
+            return dict(zip([c[1] for c in column(rows, "Owner")], [c[1] for c in column(rows, "Stake")]))
+        assert listed(5) == {"BlackRock": "7.3 %", "Joint filing": "6 %", "A party": ""}
+        assert listed(7) == {"BlackRock": "7.3 %", "A party": ""}
+
+    @pytest.mark.parametrize("options", [ExportOptions(min_stake=5), ExportOptions(min_stake=5, all_levels=True)])
+    def test_so_has_what_a_group_holds(self, readers, monkeypatch, options):
+        """The workbook of the group itself: the company under it, and none of a company's further down."""
+        def held(pct):
+            tree = {"root_id": "g", "truncated": False, "nodes": [{"entity": {"id": "li", "name": "LinkedIn"}, "parent_id": "g", "depth": 1},
+                                                                 {"entity": {"id": "x", "name": "X"}, "parent_id": "li", "depth": 2}],
+                    "edges": [{"from_id": "g", "to_id": "li", "relationship": {"bloc_percent": pct}},
+                              {"from_id": "li", "to_id": "x", "relationship": {"bloc_percent": 9.0}}]}
+            monkeypatch.setattr("app.subsidiary_tree.subsidiary_tree_of", lambda *a: tree)
+            monkeypatch.setattr("app.profile.of_company", lambda *a, **kw: {
+                **PROFILE, "entity": {"id": "g", "name": "Joint filing", "type": "voting_group"}, "owners": [],
+                "subsidiaries": [{"entity": tree["nodes"][0]["entity"], "relationship": {"bloc_percent": pct}}]})
+            monkeypatch.setattr("app.timeline.nodes_by_id", lambda ids: {})
+            rows = sheets_of(build_workbook("g", options)[1])["Subsidiaries"]
+            return {c[1]: p[1] for c, p in zip(column(rows, "Company"), column(rows, "Stake"))}
+        below = {"X": ""} if options.all_levels else {}
+        assert held(6.0) == {"LinkedIn": "6 %", **below} and held(4.0) == below
+
+    def test_who_is_in_no_list_has_a_name_too(self, readers, monkeypatch):
+        """A former holder stood as its id in the claims, and so would who files a joint statement,
+        whose line is its group's (findings item 394)."""
+        asked = []
+        monkeypatch.setattr("app.timeline.nodes_by_id", lambda ids: asked.append(ids) or {
+            "old": {"id": "old", "full_name": "A former holder"}, "brk": {"id": "brk", "name": "Berkshire"}})
+        monkeypatch.setattr("app.claims.claims_for", lambda from_id=None, to_id=None, kind=None: [
+            {"kind": "owns", "from_id": "old", "to_id": "ms"}, *CLAIMS_TO] if to_id else [{"kind": "owns", "from_id": "ms", "to_id": "gone"}])
+        monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: [{**STAKE_ROWS[0], "from_id": "brk"}, *STAKE_ROWS])
+        s = sheets_of(build_workbook("ms", ExportOptions())[1])
+        assert asked == [{"old", "brk", "gone"}]
+        assert [c[1] for c in column(s["Claims"], "From")] == ["A former holder", "BlackRock", "MICROSOFT CORPORATION"]
+        assert column(s["Claims"], "To")[-1][1] == "gone"                                  # nobody knows it
+        assert [c[1] for c in column(s["Stake history"], "Owner")] == ["Berkshire", "BlackRock", "BlackRock"]
+
     def test_direct_subsidiaries_keep_an_unstated_stake_under_any_filter(self, readers):
         _, data = build_workbook("ms", ExportOptions(min_stake=50))
         rows = sheets_of(data)["Subsidiaries"]
@@ -506,13 +551,22 @@ class TestTheVotesOfAFilingGroup:
     """Findings item 378: a 13D group states a percentage of one class; what it votes is another number."""
     HEAD = mod.REL_COLUMNS
 
-    def _cells(self, **rel):
-        cells = mod._rel_cells(rel, {})
+    def _cells(self, group=False, **rel):
+        cells = mod._rel_cells(rel, {}, group)
         return {h: (c.value if hasattr(c, "value") else c) for h, c in zip(self.HEAD, cells)}, len(cells)
 
     def test_the_class_percentage_and_the_votes_have_a_column_each(self):
         row, n = self._cells(bloc_percent=54.0, voting_power_pct=93.7, views={"voting": {"pct": 93.7, "basis": "stated"}})
         assert (row["Voting power"], row["Group's share of the class"], row["Stake"], n) == (93.7, 54.0, None, len(self.HEAD))
+
+    def test_a_groups_stake_is_what_its_parties_own(self):
+        """AB InBev's nine vote 52.3 % and own 39.02, as its page says (findings item 394)."""
+        row, _ = self._cells(True, bloc_percent=52.3, voting_shares=1031561286.0, shares=769576631.0, ownership_type="majority",
+                             views={"voting": {"pct": 52.3, "basis": "bloc"}})
+        assert (row["Stake"], row["Ownership type"], row["Voting power"], row["Group's share of the class"]) == (39.0174, "controlling", 52.3, 52.3)
+        # … and a party's line that repeats the bloc's figure says nothing of its own
+        row, _ = self._cells(bloc_percent=52.3, ownership_type="majority")
+        assert (row["Stake"], row["Ownership type"]) == (None, "majority")
 
     def test_with_one_class_the_groups_part_of_it_is_its_vote(self):
         assert self._cells(bloc_percent=52.3, views={"voting": {"pct": 52.3, "basis": "bloc"}})[0]["Voting power"] == 52.3

@@ -24,20 +24,25 @@ def _rows(*rows) -> list[dict]:
     return [{"percent": p, "aggregate": n} for p, n in rows]
 
 
+def _all_theirs(percent, shares, stated) -> tuple:
+    """A group that owns what it reports: its parties vote no shares of others."""
+    return percent, shares, stated, shares
+
+
 # ── the real statements ─────────────────────────────────────────────────────
 
 def test_the_total_a_familys_statement_states():
     """First Citizens, Class B: six rows from 5.14 to 17.78 %, "in the aggregate … 672,184 shares … 66.87%"."""
     x = _xml(HOLDINGS)
     assert max(p["percent"] for p in x["persons"]) == 17.78
-    assert together(x["persons"], x["raw_text"]) == (66.87, 672184, True)
+    assert together(x["persons"], x["raw_text"]) == _all_theirs(66.87, 672184, True)
 
 
 def test_the_number_of_securities_the_schedule_relates_to_is_the_groups():
     """Every 13D of the Gabelli family: the filer's own row is empty, the text says 20.98 % of Tredegar."""
     x = _xml(GABELLI)
     assert (x["persons"][0]["percent"], x["persons"][0]["aggregate"]) == (0.0, 0)
-    assert together(x["persons"], x["raw_text"]) == (20.98, 7332244, True)
+    assert together(x["persons"], x["raw_text"]) == _all_theirs(20.98, 7332244, True)
 
 
 def test_the_parties_of_a_pact_all_state_the_bloc():
@@ -52,12 +57,12 @@ FAMILY = _rows((5.0, 5_000_000), (3.0, 3_000_000), (2.0, 2_000_000))          # 
 
 
 def test_without_a_stated_total_it_is_the_largest_row():
-    assert together(FAMILY, "Each of them holds what the cover says.") == (5.0, 5_000_000, False)
-    assert together(FAMILY, None) == (5.0, 5_000_000, False)
+    assert together(FAMILY, "Each of them holds what the cover says.") == _all_theirs(5.0, 5_000_000, False)
+    assert together(FAMILY, None) == _all_theirs(5.0, 5_000_000, False)
 
 
 def test_a_party_that_states_no_percentage_is_passed_over_and_none_at_all_is_nothing_read():
-    assert together(_rows((None, 1_000), (4.0, 4_000_000)), "") == (4.0, 4_000_000, False)
+    assert together(_rows((None, 1_000), (4.0, 4_000_000)), "") == _all_theirs(4.0, 4_000_000, False)
     assert together(_rows((None, None), (None, 10)), "") is None
     assert together(_rows((0.0, 0), (0.0, 0)), "").percent == 0.0
 
@@ -72,7 +77,7 @@ def test_a_party_that_states_no_percentage_is_passed_over_and_none_at_all_is_not
     "The aggregate number of shares to which this Statement relates is 9,000,000, representing 9.0% of the class",
 ])
 def test_the_wordings_that_state_a_total(sentence):
-    assert together(FAMILY, f"Item 5. {sentence}. Item 6.") == (pytest.approx(9.0, abs=0.03), 9_000_000, True)
+    assert together(FAMILY, f"Item 5. {sentence}. Item 6.") == _all_theirs(pytest.approx(9.0, abs=0.03), 9_000_000, True)
 
 
 @pytest.mark.parametrize("sentence", [
@@ -91,17 +96,56 @@ def test_the_wordings_that_state_a_total(sentence):
     "In the aggregate the Reporting Persons beneficially own 9,000,000 shares. Another 9.0% are options",          # of the next sentence
 ])
 def test_a_number_that_is_not_the_groups(sentence):
-    assert together(FAMILY, f"Item 5. {sentence}. Item 6.") == (5.0, 5_000_000, False)
+    assert together(FAMILY, f"Item 5. {sentence}. Item 6.") == _all_theirs(5.0, 5_000_000, False)
 
 
 def test_a_total_below_the_largest_row_is_no_total_though_its_percentage_rounds_to_it():
-    assert together(FAMILY, "In the aggregate the Reporting Persons beneficially own 4,990,000 shares, or 5.0%.") == (5.0, 5_000_000, False)
+    assert together(FAMILY, "In the aggregate the Reporting Persons beneficially own 4,990,000 shares, or 5.0%.") == _all_theirs(5.0, 5_000_000, False)
 
 
 def test_of_two_totals_the_larger_stands_and_a_block_reported_by_all_needs_none():
     two = "In the aggregate the Reporting Persons own 7,000,000 shares, or 7.0%. In the aggregate the Reporting Persons own 9,000,000 shares, or 9.0%"
     assert together(FAMILY, two).shares == 9_000_000
-    assert together(_rows((5.0, 5_000_000), (5.0, 5_000_000)), two) == (5.0, 5_000_000, False)
+    assert together(_rows((5.0, 5_000_000), (5.0, 5_000_000)), two) == _all_theirs(5.0, 5_000_000, False)
+
+
+# ── whose the shares are (findings item 394) ────────────────────────────────
+
+def _bloc(votes: int, *blocks) -> list[dict]:
+    """The rows of a voting agreement's parties: each votes all of it and can sell (alone, with others)."""
+    return [{"percent": 50.0, "aggregate": votes, "sole_voting": 0, "shared_voting": votes, "sole_dispositive": sole, "shared_dispositive": shared}
+            for sole, shared in blocks]
+
+
+def test_the_votes_of_others_are_not_the_parties_own():
+    """AB InBev's nine vote with Altria and Bevco, who file for themselves."""
+    x = _xml(ABI)
+    g = together(x["persons"], x["raw_text"])
+    assert (g.shares, g.owned) == (1_031_561_286, 769_576_631)
+    # one side of Molson Coors' agreement on its Class A stock, the other side's half in its votes
+    assert together(_bloc(5_044_534, (0, 2_524_534), (0, 2_524_534)), None).owned == 2_524_534
+
+
+def test_a_bloc_of_its_parties_own_blocks_is_all_theirs():
+    """Vale until 2020: four parties with a block each, and a fifth it holds with the bank above it."""
+    vale = _bloc(1_363_316_161, (0, 188_496_276), (0, 188_496_276), (293_907_266, 0), (74_832_355, 0), (519_733_209, 0), (286_347_055, 0))
+    assert together(vale, None).owned == 1_363_316_161
+    # Wendy's: Nelson Peltz votes for all, and a small block two of the others share is in nobody's sole rows
+    wendys = _bloc(30_946_510, (0, 9_959_519), (12_000_000, 0), (8_600_000, 0))
+    assert together(wendys, None).owned == 30_946_510
+
+
+@pytest.mark.parametrize("rows", [
+    {"sole_voting": 9_000_000, "sole_dispositive": 9_000_000},                                        # its own, all of it
+    {"shared_voting": 9_000_000, "shared_dispositive": 9_000_000},                                    # through its companies
+    {"sole_voting": 0, "shared_voting": 9_000_000, "shared_dispositive": 9_000_000, "sole_dispositive": 400_000},
+    {"shared_voting": 9_000_000},                                                                     # who can sell them is not said
+    {"sole_voting": 5_000_000, "sole_dispositive": 5_000_000},                                        # its options are in the total alone
+    {},
+])
+def test_who_votes_no_more_than_it_can_sell_owns_it(rows):
+    smaller = {"percent": 1.0, "aggregate": 1_000_000, "shared_voting": 1_000_000}
+    assert together([smaller, {"percent": 9.0, "aggregate": 9_000_000, **rows}], None) == _all_theirs(9.0, 9_000_000, False)
 
 
 # ── an older schedule, off its cover pages ──────────────────────────────────
@@ -114,9 +158,18 @@ def _cover(name: str, count: str, percent: str) -> str:
 def test_a_typed_schedules_parties_are_read_off_their_pages():
     """Ridgemont on Forward Air: the L.P.'s page says 2.3 %, the LLC's, which controls it, 16.5 %."""
     doc = _cover("Ridgemont Equity Management III, L.P.", "703,466", "2.3%") + _cover("Ridgemont Equity Management III, LLC", "5,096,414", "16.5%")
-    assert together_on_covers(doc) == (16.5, 5_096_414, False)
+    assert together_on_covers(doc) == _all_theirs(16.5, 5_096_414, False)
     total = doc + "<p>As a group, the Reporting Persons would hold 5,600,000 shares, or 18.1% of the class.</p>"
-    assert together_on_covers(total) == (18.1, 5_600_000, True)
+    assert together_on_covers(total) == _all_theirs(18.1, 5_600_000, True)
+
+
+def test_a_typed_schedules_power_rows_say_whose_the_shares_are():
+    """One side of a voting agreement, on covers of before December 2024."""
+    def page(name):
+        powers = "7. SOLE VOTING POWER 0 8. SHARED VOTING POWER 5,044,534 9. SOLE DISPOSITIVE POWER 0 10. SHARED DISPOSITIVE POWER 2,524,534"
+        return _cover(name, "5,044,534", "95.4%").replace("<p>11.", f"<p>{powers}</p><p>11.")
+    g = together_on_covers(page("Alpha Securities Inc.") + page("Beta Holdings Limited"))
+    assert (g.percent, g.shares, g.owned) == (95.4, 5_044_534, 2_524_534)
 
 
 def test_one_page_is_no_group():
@@ -138,7 +191,14 @@ def test_a_group_whose_filer_reports_nothing_has_not_left():
     [filing] = _fetch(GABELLI, "Tredegar Corp", "0000850429", "0000807249-26-000074", exits)
     assert exits == [] and filing["until"] is None
     assert (filing["group_percent"], filing["group_shares"], filing["stake_percent"] or 0) == (20.98, 7332244, 0)
+    assert filing["group_owned"] == 7332244
     assert len(filing["group_members"]) == 8
+
+
+def test_a_statement_says_how_many_of_the_shares_its_parties_own():
+    """The bloc is the votes of AB InBev's nine, with Altria's and Bevco's among them (findings item 394)."""
+    [filing] = _fetch(ABI, "Anheuser-Busch InBev SA/NV", "0001668717", "0000950103-26-000001")
+    assert (filing["group_percent"], filing["group_shares"], filing["group_owned"]) == (52.3, 1_031_561_286, 769_576_631)
 
 
 def test_a_group_all_of_whose_parties_report_nothing_has():
@@ -244,7 +304,7 @@ def test_an_older_statement_whose_filer_reports_nothing_is_the_groups():
            + _cover("Gabelli Funds LLC", "900,000", "1.35%")
            + "<p>The aggregate number of Securities to which this Schedule 13D relates is 2,893,596 shares, representing 4.34% of the shares outstanding.</p>")
     st, asked = _typed(doc, "GAMCO INVESTORS, INC. ET AL")
-    assert st.holds() and st.together == (4.34, 2893596, True)
+    assert st.holds() and st.together == _all_theirs(4.34, 2893596, True)
     assert [m["name"] for m in st.group_members] == ["GAMCO Asset Management Inc."] and asked     # its parties are read, as for a bloc
 
 
@@ -349,6 +409,8 @@ def test_a_statement_filed_alone_has_no_group_figure():
     inv = {"xml": x, "person": x["persons"][0], "investor_name": "Frank B. Holding, Jr."}
     st = sec_13dg._read_structured(inv, "First Citizens BancShares, Inc.", "0000798941", ["First Citizens BancShares, Inc."])
     assert st.together is None and st.holds()
+    alone = sec_13dg._holding({**inv, "investor_cik": "0000000001", "form_type": "SCHEDULE 13D/A", "file_date": "2026-08-24"}, st, None, None, None)
+    assert alone["group_shares"] is None and alone["group_owned"] is None
     assert sec_13d_group.together(x["persons"], "").percent == 16.08
 
 

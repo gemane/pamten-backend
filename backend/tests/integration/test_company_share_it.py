@@ -277,18 +277,18 @@ def test_a_company_whose_record_is_not_read_keeps_what_it_has(it_db, forms):
 
 def test_a_class_only_a_filing_group_names_is_a_class_of_the_company(it_db, forms):
     """Findings item 400: Tradeweb's single holders say "Common Stock", its
-    13D group "Class A Common Stock", with a count of votes and none of shares.
-    Nobody asked for the classes, and the company counted as one of a single
-    class: the group's percentage of Class A was shown as its votes."""
+    13D group "Class A Common Stock". Nobody asked for the classes, and the
+    company counted as one of a single class: the group's percentage of Class
+    A was shown as its votes."""
     from app.scraper import company_share
     from app.scraper.sec_writer import _upsert_owns_sec, _upsert_voting_group
     _seed(it_db, holders={"sec:price": ("Entity", 16832836, 15.01, None, "COMMON STOCK", None),
                           "sec:gone": ("Entity", 1000000, 0.9, None, "Class A Common Stock", "2026-03-31")})
-    counts = {"A": 112143000.0, "B": 96933000.0}
+    counts = {"A": 112144146.0, "B": 96933192.0, "C": 18000000.0, "D": 5056868.0}
 
     def mark():
         with patch("app.scraper.sec_shares.fetch_shares_outstanding_detail",
-                   return_value=SharesOutstanding(sum(counts.values()), "2026-10-23", counts)):
+                   return_value=SharesOutstanding(sum(counts.values()), "2026-10-22", counts)):
             company_share.mark_all()
         return it_db.run_command(f"MATCH (e:Entity {{id: '{SDH}'}}) RETURN e.share_classes AS n")[0]["n"]
     assert mark() is None                       # only a holding that has ended names one
@@ -297,9 +297,31 @@ def test_a_class_only_a_filing_group_names_is_a_class_of_the_company(it_db, form
     _upsert_owns_sec(owner_id=gid, owned_id=SDH, source_id=SID, owner_label="VotingGroup", ownership_type="controlling",
                      file_date="2026-11-14", stake_percent=None, bloc_percent=50.8, voting_shares=119921521,
                      share_class="Class A Common Stock", filing_type="13D/A", source_url="https://www.sec.gov/x-index.htm")
-    assert mark() == 2
-    assert _edges(it_db)["sec:price"][:2] == (15.01, pytest.approx(8.05, abs=0.01))
-    assert _edges(it_db)[gid] == (None, None, None, None)      # the group's own count is of votes: nothing to divide
+    assert mark() == 4
+    assert _edges(it_db)["sec:price"][:2] == (15.01, pytest.approx(7.25, abs=0.01))
+    # what its parties hold together is a part of the company like another holder's (findings item 394)
+    assert _edges(it_db)[gid] == (None, pytest.approx(51.66, abs=0.01), 232134206.0, "2026-10-22")
+
+
+def test_a_filing_groups_share_of_the_company_is_what_its_parties_own(it_db):
+    """Findings item 394. The shares of others it votes are theirs, and a party's line that repeats the
+    bloc's percentage has no count of its own to divide."""
+    from app.scraper import company_share
+    from app.scraper.sec_writer import _upsert_owns_sec, _upsert_voting_group
+    _seed(it_db, holders={"sec:party": ("Person", None, None, None, CLASS_A, None)})
+    it_db.run_command("MATCH (:Person {id: 'sec:party'})-[r:OWNS]->(:Entity) SET r.bloc_percent = 47.8, r.voting_shares = 4000000")
+    gid = _upsert_voting_group(subject_id=SDH, subject_name="Smith Douglas Homes Corp", roster=["One plc", "Two Ltd"],
+                               source_id=SID, filer="One plc")
+
+    def share(**kw):
+        _upsert_owns_sec(owner_id=gid, owned_id=SDH, source_id=SID, owner_label="VotingGroup", ownership_type="controlling",
+                         file_date="2026-11-14", stake_percent=None, share_class=CLASS_A, filing_type="13D/A", **kw)
+        company_share.mark_issuer(SDH, CLASSES, COVER)
+        return _edges(it_db)[gid][1]
+    assert share(bloc_percent=47.8, voting_shares=4000000) == pytest.approx(7.87, abs=0.01)            # written before it said whose
+    assert share(bloc_percent=47.8, voting_shares=4000000, shares=4000000) == pytest.approx(7.87, abs=0.01)
+    assert share(bloc_percent=47.8, voting_shares=4000000, shares=3000000) == pytest.approx(5.9, abs=0.01)
+    assert _edges(it_db)["sec:party"] == (None, None, None, None)
 
 
 def test_an_issuer_edgar_does_not_answer_for_keeps_what_it_has_and_the_pass_goes_on(it_db):

@@ -512,18 +512,19 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             sec_writer._settle_group_membership(group_id, day, joined)
 
             figure = _group_figure(filing)
+            bloc = filing.get("group_shares") or filing.get("voting_shares")
             sec_writer._upsert_owns_sec(
                 owner_id=group_id, owned_id=target_id, source_id=source_id,
                 owner_label="VotingGroup",
                 read_from=filing.get("read_from"),
                 ownership_type=group_ownership_type(figure["bloc_percent"], filing.get("ownership_type")),
                 file_date=filing.get("file_date"),
-                # No stake: the group's members hold the shares individually, and
-                # a bloc percentage summed with theirs would exceed the company.
-                # A joint filing's figure is one holding, but a controller's own
-                # statement may already hold its vehicle's block (Lennar: Stuart
-                # Miller 60.4 % beside MP Alpha's 58.6 %) — counting it waits for
-                # those to be merged (findings item 107); the label is item 103's.
+                # No stake, which is one holder's: what the parties report
+                # together is the bloc's, and a sum has to know it from theirs.
+                # The ownership reading shows it and counts its parties' own
+                # holdings in it (`stake_views._count_blocs_once`, findings
+                # item 394). Until then the group's line had votes only (item
+                # 107): added to its parties' it made 119 % of Lennar.
                 stake_percent=None,
                 # … and it is a percentage of ONE share class: what the group
                 # votes at a company with several is the issuer's to state
@@ -531,7 +532,12 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 **figure,
                 # The bloc's count belongs on the group's edge above all: this
                 # is the one place it is not a number repeated by nine parties.
-                voting_shares=filing.get("group_shares") or filing.get("voting_shares"),
+                voting_shares=bloc,
+                # … and how many of them are the parties' own, as a holder's is
+                # what it can dispose of: 769,576,631 of the 1,031,561,286
+                # AB InBev's nine vote. All of them, where the statement does not
+                # tell. Always beside the bloc's: a count left out keeps the last one
+                shares=filing.get("group_owned") or bloc,
                 share_class=filing.get("share_class"),
                 filing_type=filing.get("filing_type"),
                 source_url=filing.get("source_url"),

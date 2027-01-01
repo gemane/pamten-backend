@@ -33,6 +33,18 @@ a file to point at.
       shown it, a sum over 100 %, was run for ownership only — run a plausibility check on
       every reading a user can switch to.
 
+- [ ] **A number left out because it would count twice comes back when something can count it
+      once: write down what that would be, and look again when it is built.** A filing group
+      had no percentage in the ownership reading, because beside its parties' own holdings the
+      same shares made 119 % of Lennar (findings item 107). Six weeks later the votes got a rule
+      that counts a group once (item 378), and nobody asked whether it does the same for the
+      shares. So Eve's page named Embraer's group and not its 71.9 %, and 139 companies had no
+      free float, for one holder was without a number. The rule was taken over as it stood
+      (findings item 394, 2027-01-01). Two things it had not needed for the votes: one report
+      can stand in the list twice, as its filer's line and as the group's, and a bloc votes
+      shares that belong to none of its parties. AB InBev's nine vote 52.3 % and own 39.0, so
+      take what each can sell, not what they vote.
+
 - [ ] **"One share, one vote" is an assumption: list everybody who could say that it is
       false, and ask them all.** Where nobody stated a holder's votes the app showed its
       percentage as votes, unless the cover of the issuer's 10-Q counted two classes. Three

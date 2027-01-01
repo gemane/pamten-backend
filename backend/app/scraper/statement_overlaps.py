@@ -53,6 +53,7 @@ import re
 from datetime import datetime, timezone
 
 from app import objectstore
+from app.accession import accession_of
 from app.config import settings
 from app.db.anchors import edges_sql
 from app.scraper.proxy_footnotes import BASES, EXTENTS, WHOLLY, _squash, meets_minimum, model_rank
@@ -138,21 +139,12 @@ stays empty unless a name in the list is plainly no holder.
 # ── a statement as text ───────────────────────────────────────────────────────
 
 _INDEX_URL = re.compile(r"-index\.html?$")
-_ACCESSION = re.compile(r"(?<!\d)(\d{10})-?(\d{2})-?(\d{6})(?!\d)")
 #: subtrees and fields of a structured filing that say nothing about who owns
 #: what and name people's homes and phone numbers
 _SKIP = re.compile(r"address|street|city$|zipcode|phone|credential|^ccc$|signature|authorizedpersons|notificationinfo"
                    r"|statedescription|ownercountry|stateorcountry|^email|contact", re.IGNORECASE)
 #: a leaf called this takes its parent's name ("sharesOwnedFollowingTransaction: 57174804")
 _BARE = ("value",)
-
-
-def accession_of(url: str | None) -> str | None:
-    """The accession number in a filing URL: "0001140361-26-010293"."""
-    m = None
-    for m in _ACCESSION.finditer(url or ""):
-        pass                                  # the last one: the path's CIK folder can be ten digits too
-    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
 
 
 def submission_url(url: str | None) -> str | None:

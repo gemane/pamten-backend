@@ -3,7 +3,9 @@
 A Schedule 13D/G states a count and a percentage; the total of the class follows. The issuer states the total, and
 the percentage of an insider's count follows, or a new one of a holder's. The same three lines of arithmetic are
 needed where a statement is read, where a newer total divides it again and where a holding ends and has to state
-what it came to on its last day (`stake_history.figure_at_end`), so they stand here, below all of them."""
+what it came to on its last day (`stake_history.figure_at_end`), so they stand here, below all of them. So does what
+a filing group's holding says its parties own (`owned_together`), which the page's reading and the share of the
+whole company both start from."""
 import logging
 
 log = logging.getLogger(__name__)
@@ -48,6 +50,19 @@ def class_total(aggregate: int | None, percent: float | None) -> int | None:
     if not aggregate or not percent or percent <= 0:
         return None
     return round(aggregate / (percent / 100))
+
+
+def owned_together(holding: dict) -> tuple[float | None, float | None]:
+    """(count, percentage of its class) of what the parties of a 13D filing
+    group own together, from the group's holding: the bloc they report
+    (`voting_shares`, `bloc_percent`), less the shares of others they only vote
+    (`shares`, where that is fewer): AB InBev's nine vote 52.3 % of it and own
+    39.02 (findings item 394). A holding written before the two were told apart
+    has the bloc's count alone."""
+    pct, bloc, own = (holding.get(k) for k in ("bloc_percent", "voting_shares", "shares"))
+    if not pct or not bloc or not own or own >= bloc:
+        return bloc, pct
+    return own, round(pct * own / bloc, 4)
 
 
 def held_percent(count, pct, held, total: int | None = None) -> float | None:

@@ -576,6 +576,52 @@ class TestOver100:
         until = "2026-12-01T00:00:00"                                      # no longer of the group: a holding of its own
         assert snapshot.take(_fake_sql, cy)["over_100_votes"] == [["amx", "AMX", 151.49, ANY]]
 
+    def _joint(self, a, b, bloc, url=None, kind="joint_filing", **more):
+        """A filing group's holding, which the ownership reading shows too (findings item 394)."""
+        return {**_o(a, b, None), "bp": bloc, "al": "VotingGroup", "kd": kind, "su": url, **more}
+
+    def test_what_a_group_reports_is_added_once(self):
+        """… with what its parties hold in their own names, and a company one of them controls."""
+        rows = [self._joint("g", "co", 60.0), _o("p", "co", 55.0, f="Form 4"), _o("sub", "co", 12.0, f="Form 4"), _o("p", "sub", 80.0),
+                _o("x", "co", 39.0)]
+        assert snapshot.over_100(rows, parties={"g": {"p"}}) == []
+        assert snapshot.over_100([*rows, _o("y", "co", 7.0)], parties={"g": {"p"}}) == [
+            ["co", "CO", 106.0, [["g", "G", 60.0, "13D/A", False], ["x", "X", 39.0, "13D/A", False], ["y", "Y", 7.0, "13D/A", False]]]]
+        assert [r[2] for r in snapshot.over_100(rows, parties={"g": {"q"}})] == [166.0]       # nobody of it
+        assert [r[2] for r in snapshot.over_100(rows[:2] + rows[3:], parties={})] == [154.0]
+        # … nor what is controlled by a party that no line of its own names
+        unnamed = [r for r in rows if (r["a"], r["b"]) != ("p", "co")]
+        assert snapshot.over_100(unnamed, parties={"g": {"p"}}) == [] and snapshot.over_100(unnamed)[0][2] == 111.0
+
+    def test_a_joint_filing_is_one_line(self):
+        """DaVita, whose page listed Berkshire's own line beside its group's: one statement, read on either side."""
+        url = "https://www.sec.gov/Archives/edgar/data/%s/000119312526100001/0001193125-26-100001-index.htm"
+        own = {**_o("filer", "co", 60.0), "su": url % 1067983}
+        assert snapshot.over_100([self._joint("g", "co", 60.0, url % 927066), own]) == []
+        assert snapshot.over_100([self._joint("g", "co", 60.0, url % 927066, "voting_pact"), own])[0][2] == 120.0
+
+    def test_shares_a_group_only_votes_are_in_its_votes_alone(self):
+        """AB InBev's nine, and Altria, whose shares they vote: 52.3 % of the votes, 39.0 of the shares."""
+        rows = [self._joint("g", "abi", 52.3, sh=769_576_631, vs=1_031_561_286), _o("x", "abi", 55.0)]
+        assert snapshot.over_100(rows) == [] and snapshot.over_100(rows, "voting")[0][2] == 107.3
+
+    def test_the_snapshot_asks_for_what_these_rules_need(self):
+        asked = []
+
+        def cy(q):
+            asked.append(q)
+            if "[o:OWNS]" in q and "o.until IS NULL" in q:
+                return [self._joint("grp", "co", 60.0), _o("p", "co", 55.0)]
+            if "[r:MEMBER_OF]" in q:
+                return [{"id": "grp", "node": "p", "member": "P", "until": until}]
+            return _fake_cypher(q)
+        until = None
+        assert snapshot.take(_fake_sql, cy)["over_100"] == []
+        until = "2026-12-01T00:00:00"                                      # no longer of the group: added beside it
+        assert snapshot.take(_fake_sql, cy)["over_100"] == [["co", "CO", 115.0, ANY]]
+        live = next(q for q in asked if "[o:OWNS]" in q)
+        assert all(f in live for f in ("o.voting_shares AS vs", "o.source_url AS su", "a.kind AS kd", "o.shares AS sh"))
+
     def test_a_group_that_controls_an_owner_by_its_part_of_the_class_is_looked_through(self):
         rows = [_o("brc", "ambev", 71.9), _o("abi", "ambev", 61.73, f="EX-8.1"), {**_o("brc", "abi", None), "bp": 52.3}]
         assert snapshot.over_100(rows) == []

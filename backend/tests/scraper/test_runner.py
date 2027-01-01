@@ -2802,6 +2802,14 @@ class TestTheGroupsEdgeIsTypedByItsBloc:
         assert (edge["bloc_percent"], edge["voting_shares"], edge["stake_percent"]) == (66.87, 672184, None)
         assert edge["ownership_type"] == "majority"
 
+    def test_how_many_of_the_shares_are_the_parties_own(self):
+        """AB InBev: its nine vote 1,031,561,286 and can sell 769,576,631 (findings item 394)."""
+        edge = self._group_edge(dict(self.FILING, group_percent=52.3, group_shares=1031561286, group_owned=769576631))
+        assert (edge["voting_shares"], edge["shares"]) == (1031561286, 769576631)
+        # the two counts go together: one left out would leave the last statement's beside this one's
+        edge = self._group_edge(dict(self.FILING, voting_shares=4929036))
+        assert edge["voting_shares"] == edge["shares"] == 4929036
+
     def test_the_filers_stake_stands_in_for_a_missing_voting_power(self):
         edge = self._group_edge(dict(self.FILING, bloc_percent=None, stake_percent=26.7))
         assert edge["bloc_percent"] == 26.7

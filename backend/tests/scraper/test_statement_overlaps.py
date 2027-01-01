@@ -100,6 +100,7 @@ class TestAStatementAsText:
     @pytest.mark.parametrize("url, accession, submission", [
         (U_HAJJ, "0001140361-26-010293", f"{BASE}/000114036126010293/0001140361-26-010293.txt"),
         (f"{BASE}/000114036126010293/form3.xml", "0001140361-26-010293", None),       # no index page, no submission file
+        ("https://www.sec.gov/Archives/edgar/data/1726445/000119312526197354/ck0001726445-20251231.htm", "0001193125-26-197354", None),
         ("https://www.sec.gov/cgi-bin/browse-edgar?CIK=0001129137", None, None),      # a ten-digit CIK is no accession
         (None, None, None),
     ])

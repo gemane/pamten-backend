@@ -14,7 +14,7 @@ import pytest
 
 from app import stake_history
 from app.stake_history import (
-    MATERIAL_PCT, changed, create_statements, crossings, figure_at_end, material, rows_for,
+    MATERIAL_PCT, changed, create_statements, crossings, figure_at_end, figure_on, material, rows_for,
     rows_for_batch, stakes_as_of, statement_date,
 )
 
@@ -314,7 +314,7 @@ class TestTimelineCrossings:
     def test_only_the_crossings_reach_the_timeline_with_their_party(self, client, fake_db, monkeypatch):
         fake_db.queue([], [], [])
         monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: self.ROWS)
-        monkeypatch.setattr("app.timeline._nodes_by_id",
+        monkeypatch.setattr("app.timeline.nodes_by_id",
                             lambda ids: {"br": {"id": "br", "name": "BlackRock"}})
         events = client.get("/v1/relationships/history/ms").json()
         stakes = [e for e in events if e["kind"].startswith("stake_")]
@@ -328,7 +328,7 @@ class TestTimelineCrossings:
         fake_db.queue([], [], [])
         monkeypatch.setattr("app.stake_history.history_for_entity",
                             lambda eid: [row(3.0, 7.0, "2025-01-01", frm="ms", to="li")])
-        monkeypatch.setattr("app.timeline._nodes_by_id", lambda ids: {})
+        monkeypatch.setattr("app.timeline.nodes_by_id", lambda ids: {})
         e = [e for e in client.get("/v1/relationships/history/ms").json() if e["kind"].startswith("stake_")][0]
         assert e["kind"] == "stake_dropped" and e["direction"] == "out" and e["party"] == {"id": "li"}
 
@@ -864,6 +864,21 @@ class TestTheFigureOfAHoldingThatHasEnded:
             "ownership_type": "controlling"}
         # … and its kind that of its votes, where the issuer's table states them
         assert "ownership_type" not in figure_at_end({**group, "voting_power_pct": 61.0, "ownership_type": "majority"}, self.END)
+
+    def test_a_filing_groups_figure_on_a_day(self):
+        """It has no series, and its line stands in the readings of a past date (findings item 394)."""
+        group = self.holding(stake_percent=None, bloc_percent=27.5, filed_stake_percent=35.7, shares=35_700_000.0, voting_shares=35_700_000.0,
+                             company_percent=20.1, event_date="2025-01-10", source_date="2025-01-14")
+        # by a total of after that day it is the percentage filed, as of the statement
+        found = figure_on(group, self.END)
+        assert (found["bloc_percent"], found["filed_stake_percent"], found["stake_as_of"]) == (35.7, None, "2025-01-10")
+        # … by one of before, what the edge says, as of that total
+        assert figure_on(group, "2026-12-01") == {"stake_as_of": "2026-11-02"}
+        # nothing is known of a day before its newest statement, and a later share of the company is none of then
+        for dated in (group, {**group, "event_date": None}):
+            assert set(figure_on(dated, "2025-01-09").values()) == {None}
+            assert {"bloc_percent", "voting_shares", "shares", "company_percent"} <= figure_on(dated, "2025-01-09").keys()
+        assert figure_on({**group, "event_date": None}, "2025-01-12")["bloc_percent"] is None        # filed two days later
 
     def test_the_shares_held_are_a_part_of_the_class_by_the_same_total(self):
         # 18,745,855 filed as 39.9 %, 16,852,372 of them held: 37.38 % of a class of 45,088,610

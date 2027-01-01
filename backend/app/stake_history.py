@@ -620,6 +620,21 @@ def figure_at_end(holding: dict, day: str, earlier: list[dict] | tuple = ()) -> 
     return out
 
 
+def figure_on(holding: dict, day: str) -> dict:
+    """What a filing group's holding stated on ``day``, by field, instead of what
+    its edge does today, with the day it stated that (`stake_as_of`, as a single
+    holder's on a past date). A group has no series (`_as_filed`): the graph
+    keeps its newest statement alone. Before a newer share total that is the
+    percentage filed; what an older statement said nobody knows any more, and
+    there is no figure then."""
+    stated = _day(holding.get("event_date")) or _day(holding.get("source_date"))
+    if _later(stated, day):
+        return dict.fromkeys(("bloc_percent", "voting_shares", "shares", "company_percent",
+                              "filed_stake_percent", "shares_outstanding", "denominator_date"))
+    then = figure_at_end(holding, day)
+    return {**then, "stake_as_of": _day({**holding, **then}.get("denominator_date")) or stated}
+
+
 def settle_ended(rid: str, day: str) -> dict:
     """Put a holding (its edge ``rid``) that has ended on ``day`` right: the
     edge, the claim of the same statement and what the run has still to write

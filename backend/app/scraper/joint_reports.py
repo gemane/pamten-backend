@@ -32,9 +32,9 @@ the one filed by the party whose line it states.
 from typing import NamedTuple
 
 from app import co_filers, former_names
+from app.accession import accession_of
 from app.scraper.group_members import _member_key, _split_member_key
 from app.scraper.mapper import normalize_entity_name
-from app.scraper.statement_overlaps import accession_of
 from app.share_class import of_another_class
 from app.voting_groups import JOINT_FILING
 
