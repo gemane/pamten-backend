@@ -490,6 +490,13 @@ a file to point at.
       lost and re-read, none in the next — findings item 213). When two paths write
       one fact in two forms, the later form carries the earlier one with it
       (`filed_stake_percent`), and a test writes both orders and compares the rows.
+      It goes for the figure too: a pass that leaves out what the graph holds already left
+      92 holdings as their holder's scrape had written them, beside holders divided by
+      today's total (findings item 480). "We have it" is not "we have read it our way".
+      Reading it again has to give what the first writer gave, in every shape of it. A joint
+      report read from the issuer's side is its group's, and four holders lost their percentage.
+      The test had shown it: it passed only with "sole power" in place of the usual shared one,
+      and that was taken for the test's own matter. An odd setting a test needs is a case.
       And a number we derived is marked as such (`restated`): the timeline told 9
       "reached / dropped below 5 %" events no holder had filed.
       Group what is shown by the key the calculation used, not by the source's

@@ -904,8 +904,9 @@ What the code does: before the table's rows are written, `write_older_statements
   co-filer's row with it.
 - Not asked by the issuer's own scrape, which has read its statements.
 - A statement filed after the table stays `write_statements_since`'s, and one the graph
-  holds (by the filer's CIK) is not read again. Nor is one of a party to a filing group the
-  graph holds, see [below](#the-parties-of-a-filing-group-are-held-too).
+  holds (by the filer's CIK) is not read again, save
+  [as its holder's own scrape read it](#one-its-holders-own-scrape-has-written). Nor is one of
+  a party to a filing group the graph holds, see [below](#the-parties-of-a-filing-group-are-held-too).
 
 ##### Which older statements are read
 
@@ -957,6 +958,33 @@ An older 13G that names no row is not read: it was due again every February, and
 that was not filed again is no holder's word.
 
 The index is now asked for every table (before: only when a row was uncovered).
+
+##### One its holder's own scrape has written
+
+`_as_its_holder_read_it`, findings item 480.
+
+A holder's scrape reads the statement and nothing of the issuer, so the percentage stands as
+filed. The issuer's side divides every statement by [the newest share total](13dg.md#older-holdings-are-restated-against-the-newest-total). At a company nobody scraped the two met:
+Berkshire's 26.5 % of Kraft Heinz, as filed, beside the others' parts of today's shares, of
+which Berkshire's are 27.5 %.
+
+- Such a statement is read here once more and divided with the others. It is one whose address
+  lies in its holder's folder at EDGAR, and that no newer total has been applied to.
+- Not one that has ended or speaks for today no more: a last report says what its holder
+  [reported](13dg.md#the-figure-of-a-statement-that-speaks-for-today-no-more).
+- A joint 13D stays its filer's line, and is read as that scrape reads it
+  (`sec_13dg._as_its_filer_has_it`): what the filer shares the power over with companies of its
+  own is its stake. The issuer's side writes [the group](13dg.md#a-voting-group-or-a-joint-filing) for it, and has the
+  figure as the votes of all. Without that Naspers' 43.2 % of Skillsoft, Occidental's 72.9 % of NET
+  Power, Altria's 41.0 % of Cronos and Nestlé's 14.3 % of Seres stood without a percentage in the
+  normal view, seen in a comparison of two whole runs. The filer's scrape has written the group
+  where the report says more than that line.
+- One that no newer total changes is read again at the next pass, one or two requests that are
+  answered from the disk.
+
+On a copy of dev 208 holdings stood as their holders had filed them, 92 of them at companies
+with a table, and 38 of these changed with today's total. At the companies of the other 116
+nobody is divided, and they agree among themselves.
 
 ##### The parties of a filing group are held too
 

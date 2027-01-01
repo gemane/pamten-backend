@@ -11,6 +11,7 @@ one company (`read_table_and_close`) or for every company with open SEC holdings
 * puts the votes the table states (`write_table_voting_power`) and the shares its
   footnotes count twice (`mark_counted_in`) on the holders' edges."""
 import logging
+import re
 from datetime import date, datetime, timezone
 from typing import NamedTuple
 
@@ -1195,14 +1196,30 @@ def _statements_held(owned_id: str, day: str) -> list[dict]:
     2026-03-26 filing. One that ended before says nothing about the table's
     holders — save one the holder's own quarterly lists ended (`own_lists`): that
     one has nothing, whenever the table was written.
-    [{owner, olabel, ocik, filing_type, source_url, source_date, until, share_class, last_report}]."""
+    [{owner, olabel, ocik, filing_type, source_url, source_date, until, share_class, last_report, past, divided}]."""
     from app.db.arcadedb import run_sql
-    return [{**e, "last_report": FINAL_REPORT in (e.get("stale_reason"), e.get("own_list_why"))} for e in run_sql(
+    return [{**e, "last_report": FINAL_REPORT in (e.get("stale_reason"), e.get("own_list_why")),
+             "past": bool(e.get("until") or e.get("stale_reason") or e.get("own_list_why")), "divided": e.get("denominator_date") is not None}
+            for e in run_sql(
         "SELECT @out.id AS owner, @out.@type AS olabel, @out.sec_cik AS ocik, filing_type, source_url, source_date, until, until_reason, "
-        "share_class, stale_reason, own_list_why, @out.kind AS kind "
+        "share_class, stale_reason, own_list_why, denominator_date, @out.kind AS kind "
         f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar'", {"id": owned_id}) or []
         if sec_writer.is_beneficial_ownership_filing(e.get("filing_type"))
         and (not e.get("until") or str(e["until"])[:10] >= day or e.get("until_reason") == sec_writer.NOT_IN_OWN_LIST)]
+
+
+_FOLDER = re.compile(r"/data/0*(\d+)/")
+
+
+def _as_its_holder_read_it(e: dict, cik: str) -> bool:
+    """Whether a statement the graph holds (`_statements_held`) was read by its
+    holder's own scrape, out of the holder's folder at EDGAR, and stands as filed.
+    That scrape reads the statement and not the issuer's share counts, so beside
+    the others, which the issuer's side divides by the newest, it stood at another
+    day's percentage: Berkshire at 26.5 % of Kraft Heinz, 27.5 of today's shares
+    (findings item 480)."""
+    folder = _FOLDER.search(e.get("source_url") or "")
+    return bool(folder) and int(folder[1]) != int(cik) and e.get("olabel") != "VotingGroup" and not (e["past"] or e["divided"])
 
 
 def _rows_held(owned_id: str) -> list[dict]:
@@ -1461,6 +1478,10 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     `write_statements_since`'s, and one the graph holds (by the filer's CIK)
     is not read again — nor one of a party to a filing group the graph holds,
     unless it is newer than the group's (`_parties_held`, findings item 395).
+    Save one the graph has as its holder's own scrape read it
+    (`_as_its_holder_read_it`): it is divided here like the others. A joint 13D
+    among them stays its filer's line, for that scrape writes the group where the
+    group says more (findings item 394).
 
     An exit among them is the holder's last word, though filed before the
     table (findings item 159): a proxy's 5 % row quotes the holder's own
@@ -1519,10 +1540,13 @@ def write_older_statements(owned_id: str, name: str, cik: str, filing: dict, tab
     # filed under, however old: that statement does not answer for its row
     # (`_passed_on`, findings item 469)
     entries += [f for f in filers if f["cik"] in heirs - known and f["file_date"] <= table_day and f not in entries]
+    as_filed = {sec_writer.statement_accession(e["source_url"]) for e in held if _as_its_holder_read_it(e, cik)}
+    entries += [f for f in filers if f["accession"] in as_filed and f not in entries]
     if not entries:
         return out
     exits: list[tuple[str, str]] = []
-    filings = sec_13dg.fetch_ownership_filings(name, cik, limit=max(20, len(entries)), entries=entries,
+    filings = sec_13dg.fetch_ownership_filings(name, cik, limit=max(20, len(entries)),
+                                                entries=[{**f, "own_line": f["accession"] in as_filed} for f in entries],
                                                 exit_days=exits, beside=beside, left_before=left_before)
     filings = _older_statements_to_write(filings, by_cover, [r["names"] for r in open_rows])
     _write_ownership_filings(owned_id, name, filings, source_id, [])

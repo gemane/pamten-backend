@@ -1443,11 +1443,76 @@ def test_an_older_statement_is_divided_by_the_total_of_one_filed_since(it_db, fi
     assert pct == pytest.approx(5.9624, abs=0.001) and (total, day) == (53212855, "2026-06-01")   # not 6.16 % of 51.5 M
 
 
+SCULPTOR = "sec:0001054587"
+
+
+def _sculptor_was_scraped(it_db, cik="0001054587", accession=SCULPTOR_13G, **more):
+    """Sculptor's own scrape has read the 13G in Sculptor's folder, and no share count of Newmark's."""
+    from app.scraper.sec_writer import upsert_filer_holding
+    it_db.run_command(f"CREATE (:Entity {{id: 'sec:{cik}', name: 'Sculptor Capital LP', type: 'company', "
+                      f"name_normalized: 'sculptor capital', sec_cik: '{cik}'}})")
+    upsert_filer_holding(f"sec:{cik}", "sec:0001690680", SID, {
+        "stake_percent": 6.16, "shares": 3172783, "share_class": "Class A Common Stock, par value $0.01 per share",
+        "filing_type": "13G", "file_date": "2026-02-13", "event_date": "2025-12-31", "source_url":
+        f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/{accession}-index.htm", **more})
+
+
+def test_so_is_one_its_holders_own_scrape_has_written(it_db, filer_index):
+    """Berkshire on Kraft Heinz (findings item 480): the graph held the statement, so it was never read beside the others."""
+    table, subs, statements = _two_batches(it_db, filer_index)
+    _sculptor_was_scraped(it_db)
+    _, opened = _read_newmark(table, subs, persons=(), statements=statements)
+    assert opened == [CITADEL_13G, SCULPTOR_13G]
+    [(pct, total, day)] = [v for k, v in _newmark_stakes(it_db).items() if k.startswith("Sculptor")]
+    assert pct == pytest.approx(5.9624, abs=0.001) and (total, day) == (53212855, "2026-06-01")
+    # … once: the next pass has nothing left to divide
+    _, opened = _read_newmark(table, subs, persons=(), statements=statements)
+    assert opened == [CITADEL_13G]
+
+
+def test_one_report_of_two_signers_is_read_once(it_db, filer_index):
+    """The index names the one, and the other's own scrape has read it."""
+    table, subs, statements = _two_batches(it_db, filer_index)
+    _sculptor_was_scraped(it_db, cik="0001054588")
+    assert _read_newmark(table, subs, persons=(), statements=statements)[1] == [CITADEL_13G, SCULPTOR_13G]
+
+
+def test_and_one_filed_since_the_table_with_those(it_db, filer_index):
+    table, subs, statements = _two_batches(it_db, filer_index)
+    filer_index.return_value.insert(0, _index_entry(day="2026-06-01", name="Citadel Securities GP LLC", cik="0001721695",
+                                                    accession=CITADEL_13G))
+    _sculptor_was_scraped(it_db, cik="0001721695", accession=CITADEL_13G, file_date="2026-06-01", event_date="2026-05-28")
+    assert _read_newmark(table, subs, persons=(), statements=statements)[1] == [CITADEL_13G, SCULPTOR_13G]
+
+
+def test_a_last_report_its_holder_has_written_is_not_read_again(it_db, filer_index):
+    table, subs, statements = _two_batches(it_db, filer_index)
+    _sculptor_was_scraped(it_db, final_report="2025-12-31")
+    assert _read_newmark(table, subs, persons=(), statements=statements)[1] == [CITADEL_13G]
+
+
 def _joint_13d(as_of, *persons, filer):
     one = _one_holder_13g("x", filer, 0, 0, as_of)
     return {**one, "schedule": "13D", "filer_cik": filer, "persons": [
         {"name": n, "cik": c, "percent": pct, "aggregate": shares, "sole_voting": 0, "shared_voting": shares,
          "sole_dispositive": 0, "shared_dispositive": shares, "type_code": "PN"} for n, c, shares, pct in persons]}
+
+
+@pytest.mark.parametrize("sole", [3172783, 0], ids=["it alone may sell", "it shares that with the other"])
+def test_a_joint_13d_its_filer_has_written_stays_the_filers_line(it_db, filer_index, sole):
+    """The filer's own scrape writes the group where that says more than its line (findings item 394). Here it does
+    not, and the line is the filer's stake, as Naspers' 43.2 % of Skillsoft, held through its subsidiaries."""
+    table, subs, statements = _two_batches(it_db, filer_index)
+    _sculptor_was_scraped(it_db, filing_type="13D")
+    filer_index.return_value[0]["form_type"] = "SCHEDULE 13D"
+    both = _joint_13d("2025-12-31", ("Sculptor Capital LP", "0001054587", 3172783, 6.16),
+                      ("Sculptor Two LP", "0001054588", 3172783, 6.16), filer="0001054587")
+    both["persons"][0].update(sole_voting=sole, shared_voting=3172783 - sole, sole_dispositive=sole, shared_dispositive=3172783 - sole)
+    statements[SCULPTOR_13G] = both
+    _, opened = _read_newmark(table, subs, persons=(), statements=statements)
+    assert opened == [CITADEL_13G, SCULPTOR_13G]
+    assert it_db.run_command("MATCH (g:VotingGroup) RETURN g.name AS n") == []
+    assert _newmark_stakes(it_db)["Sculptor Capital LP"][0] == pytest.approx(5.9624, abs=0.001)
 
 
 @pytest.mark.parametrize("left", [True, False])

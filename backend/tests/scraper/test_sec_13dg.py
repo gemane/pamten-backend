@@ -701,6 +701,18 @@ class TestRestatementNeedsACountThatIsTheStake:
         assert fs[1]["stake_percent"] == pytest.approx(3.154, abs=0.001)
         assert fs[1]["denominator_date"] == "2026-05-15"
 
+    @pytest.mark.parametrize("today, stake", [(95_000_000, 94.2666), (80_000_000, 72.9)])
+    def test_more_shares_than_there_are_today_are_no_part_of_them(self, today, stake):
+        # the count of a report of 2023, of 122.8 million shares then: no percentage of 80 million, and not none either
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = [{"investor_name": "Newer Filer", "file_date": "2026-08-17", "stake_percent": 6.0, "shares": today * 0.06,
+               "shares_outstanding": today, "total_stated": True, "share_class": "Class A", "until": None, "form_type": "SCHEDULE 13G"},
+              {"investor_name": "Occidental", "file_date": "2023-06-20", "stake_percent": 72.9, "shares": 89_553_242,
+               "shares_outstanding": 122_843_953, "total_stated": True, "share_class": "Class A", "until": None, "form_type": "SC 13D"}]
+        _restate_against_newest_denominator(fs)
+        assert fs[1]["stake_percent"] == pytest.approx(stake, abs=0.001)
+        assert fs[1]["denominator_date"] == (None if stake == 72.9 else "2026-08-17")
+
     def test_rounding_in_the_filed_percentage_is_no_mismatch(self):
         # Bevco: 102,862,718 / 1,730,242,027 = 5.945 %, filed as "5.9"
         from app.scraper.sec_13dg import _restate_against_newest_denominator

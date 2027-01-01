@@ -329,6 +329,17 @@ def makeup_fields(st: "_Statement") -> dict:
     }
 
 
+def _as_its_filer_has_it(st: "_Statement", line: dict) -> None:
+    """Make of a joint 13D what its filer's own scrape writes of it (`sec_holdings`,
+    findings item 98): the filer's ``line``, whose row 13 is its stake, and no group.
+    Only what votes others' shares stays split into a stake and a bloc. Read as the
+    issuer's side reads one, Naspers' 43.2 % of Skillsoft is a bloc's alone, for
+    Naspers shares the power over them with its subsidiaries."""
+    if not sec_13dg_xml._votes_others_shares(line):
+        st.pct, st.voting, st.voting_shares = st.reported, None, None
+    st.together, st.group_members = None, []
+
+
 def _read_structured(inv: dict, company_name: str, company_cik: str, known_names: list[str]) -> "_Statement | None":
     """A structured schedule (the XML filed since December 2024) read from its
     named fields; None when it is about another issuer."""
@@ -377,6 +388,8 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
                                     xml.get("raw_text"))
     st.continues = sec_13dg_text.continued_days(inv.get("form_type"), xml.get("raw_text"))
     st.amendment_no = xml.get("amendment_no")
+    if inv.get("own_line"):
+        _as_its_filer_has_it(st, line)
     return st
 
 
@@ -457,7 +470,9 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         # line (findings item 394), as long as the statement stands for today
         more = sec_13d_group.says_more_on_covers(text, cover) if bloc else None
         told = more and still_speaks(inv["form_type"], inv.get("file_date"), st.final, st.together and st.together.percent)
-        if (st.voting or told or (not st.pct and st.parties_hold())) and inv.get("accession"):
+        if inv.get("own_line"):
+            _as_its_filer_has_it(st, sec_13dg_text._parse_power_rows(line["page"]))
+        elif (st.voting or told or (not st.pct and st.parties_hold())) and inv.get("accession"):
             # A bloc without an XML membership list: the SGML header
             # names the co-filers. Only fetched for the few filings that
             # actually report one — 3 of AB InBev's 40, not all 40.
@@ -913,7 +928,8 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     ``entries``: read these filings instead of the feed — the same rows, newest
     first ({index_url, form_type, file_date, accession}); the whole-graph table
     pass gives the statements filed since an issuer's ownership table
-    (`table_pass.write_statements_since`, findings item 116).
+    (`table_pass.write_statements_since`, findings item 116). ``own_line`` on one
+    says that the graph has it from its filer's scrape (`_as_its_filer_has_it`).
     ``exits``: a list that receives the reporting persons of every statement
     that reports no position — the caller that reads only the newest filings
     never reaches the older holding an exit closes, and must still know who
@@ -1028,7 +1044,7 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
         if known_names is None:
             known_names = [company_name] + former_names.names(sec_filer.fetch_former_names(company_cik))
 
-        inv.update(form_type=raw["form_type"], file_date=raw["file_date"], accession=raw.get("accession"))
+        inv.update(form_type=raw["form_type"], file_date=raw["file_date"], accession=raw.get("accession"), own_line=raw.get("own_line"))
 
         # How the numbers were read — a structured schedule's named XML fields, or
         # an older cover page's numbered rows found in its text — is the reader's
@@ -1856,7 +1872,12 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
             log.info("SEC EDGAR: %r's statement is from before the 8-K of %s; not restating across what may "
                      "be a reverse split", f.get("investor_name"), split_day_of(k))
             continue
-        changes.append((f, pct_of(f["shares"], total), total, day))
+        pct = pct_of(f["shares"], total)
+        if pct is None:
+            log.info("SEC EDGAR: %r's %s shares are more than the %s there are on %s; not restating",
+                     f.get("investor_name"), f["shares"], total, day)
+            continue
+        changes.append((f, pct, total, day))
     # every decision above is taken on the numbers as filed; only then are they changed
     for f, against in held:
         f["held_percent"] = against

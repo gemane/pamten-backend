@@ -100,9 +100,9 @@ def _sources(doc=DEERE, header=HEADER, asked=None, form="SC 13D/A", newer=None):
     return text
 
 
-def _deere(form="SC 13D/A", filed="2022-07-22", **sources) -> list[dict]:
+def _deere(form="SC 13D/A", filed="2022-07-22", own_line=False, **sources) -> list[dict]:
     entry = {"index_url": sec_client._filing_index_url("0000315189", ACCESSION), "form_type": form,
-             "file_date": filed, "accession": ACCESSION}
+             "file_date": filed, "accession": ACCESSION, "own_line": own_line}
     with patch.object(sec_client, "_get_text", side_effect=_sources(form=form, **sources)), \
          patch.object(sec_filer, "fetch_former_names", return_value=[]), \
          patch.object(sec_13dg, "_issuer_counts", return_value=None), patch.object(sec_13dg, "_rights_changes", return_value=None):
@@ -277,6 +277,46 @@ def test_a_filer_that_holds_nothing_itself_hands_it_on_too():
     assert rows == []
     assert [(j["subject_name"], j["entry"]["accession"], j["entry"]["form_type"]) for j in joint] == [
         ("TREDEGAR CORP", "0000807249-26-000074", "SCHEDULE 13D/A")]
+
+
+# ── … and read on the company's side where the graph has it from there (findings item 480) ──
+
+OTHERS_VOTES = FAMILY.replace("Shared Dispositive Power 19,771,964 (1)", "Shared Dispositive Power 9,000,000")
+
+
+@pytest.mark.parametrize("doc, line", [
+    (DEERE, (6.5, None, 19_771_964)),                     # the sole power over what it holds
+    (FAMILY, (6.5, None, 19_771_964)),                    # shared with a company of its own, as Naspers' over Skillsoft's shares
+    (PERSON, (6.5, None, 19_771_964)),
+    (OTHERS_VOTES, (None, 6.5, 9_000_000)),
+], ids=["alone", "a family", "a person behind it", "others' votes"])
+def test_its_filers_line_is_one_on_both_sides(doc, line):
+    """The filer's scrape has written the line, and the group where that says more: nobody is looked for."""
+    [theirs], _ = _filers([STATEMENT], _sources(doc=doc))
+    asked: list = []
+    [ours] = _deere(doc=doc, asked=asked, own_line=True)
+    for held in (theirs, ours):
+        assert (held["stake_percent"], held["bloc_percent"], held["shares"]) == line
+    assert (ours["group_members"], ours["group_percent"], ours["voting_shares"]) == ([], None, 19_771_964 if line[1] else None)
+    assert not [u for u in asked if "index-headers" in u]
+
+
+@pytest.mark.parametrize("name, accession, filer, cik, issuer, issuer_cik, line", [
+    ("13da_satellogic_last_report_2026.xml", "0001213900-26-058986", "CFAC Holdings V, LLC", "0001828762", "Satellogic Inc.", "0001874315",
+     (4.7, None, 6_443_736)),
+    ("13da_brc_abinbev_2026.xml", "0001193125-26-226626", "BRC S.a.R.L.", "0001301486", "Anheuser-Busch InBev SA/NV", "0001668717",
+     (None, 52.3, 769_317_631)),
+])
+def test_so_is_that_of_a_structured_one(name, accession, filer, cik, issuer, issuer_cik, line):
+    [theirs], _ = _structured(name, "SCHEDULE 13D/A", accession, "2026-05-19", filer=filer, cik=cik)
+    entry = {"index_url": None, "form_type": "SCHEDULE 13D/A", "file_date": "2026-05-19", "accession": accession, "own_line": True}
+    with patch.object(sec_client, "_get_text", return_value=(FIXTURES / name).read_text()), \
+         patch.object(sec_filer, "names_since", return_value=[filer]), patch.object(sec_filer, "fetch_former_names", return_value=[]), \
+         patch.object(sec_13dg, "_issuer_counts", return_value=None), patch.object(sec_13dg, "_rights_changes", return_value=None):
+        [ours] = sec_13dg.fetch_ownership_filings(issuer, issuer_cik, entries=[entry])
+    for held in (theirs, ours):
+        assert (held["stake_percent"], held["bloc_percent"], held["shares"]) == line
+    assert ours["group_members"] == [] and ours["group_percent"] is None and bool(ours["voting_shares"]) == bool(line[1])
 
 
 def test_a_companys_scrape_hands_them_on():
