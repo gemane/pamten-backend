@@ -307,7 +307,12 @@ a file to point at.
       exchangeable units over the Class A shares plus those units. Divided by a newer Class A
       count it read 51.3 % (findings item 169). Read the statement's own explanation of its
       percent — the words, or the arithmetic (count ÷ (total + count)) — and leave such a stake
-      as filed; keep its total away from other holders' counts.
+      as filed; keep its total away from other holders' counts. Where what is missing can be
+      worked out, put it into the new total too. Cox counts 46 million units of Charter's
+      holding company, and over the shares there are they read 40.3 % where Cox files 28.7
+      (findings item 394, 2027-01-01). The missing part is the old total less the issuer's own
+      count of THAT day, and no more than the holder's count: a total is larger for other
+      reasons too, such as shares bought back since.
 
 - [ ] **A sum adds only what still stands.** A total over a company's holders leaves out the
       holdings marked stale — listed, dimmed, not added: their percent is the last one stated,

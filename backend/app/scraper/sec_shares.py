@@ -255,6 +255,11 @@ class SharesOverTime:
                 continue
         return self._cover(day, floor)
 
+    def classes_at(self, day: str) -> "SharesOutstanding | None":
+        """The count per class on ``day``: the cover of the report filed last
+        before it. `at` asks the plain-tag series first, which names no class."""
+        return self._cover(day, _freshness_floor(day))
+
     def _cover(self, day: str, floor: str) -> "SharesOutstanding | None":
         """The counts on the cover of the report filed last before ``day``,
         where they are dated from ``floor`` to that day."""

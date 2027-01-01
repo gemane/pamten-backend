@@ -928,7 +928,8 @@ the seat as held.
   class's own count, never of another class's.
 - **`company_percent`** / **`company_shares`** / **`company_as_of`** — for an issuer
   with several classes of ordinary shares, a foreign one too: `shares` as a percentage of
-  ALL of them, the denominator and the day the issuer counted it. Derived by the finishing step
+  ALL of them, the denominator (with the shares this holder counts and nobody has issued
+  yet) and the day the issuer counted it. Derived by the finishing step
   `mark-company-shares` and at the end of a scrape, beside the filed `stake_percent`
   which stays a percentage of one class; cleared by the SEC writer with another
   statement. Unset for a one-class issuer, a holding without a count, a stale one, a

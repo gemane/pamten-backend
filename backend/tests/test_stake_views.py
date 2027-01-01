@@ -643,9 +643,13 @@ class TestTheHeldSharesOfABeneficialCount:
         assert s["views"][sv.VOTING]["held_owners"] == 0 and s["views"][sv.OWNERSHIP]["held_owners"] == 1
 
     def test_a_share_of_the_whole_company_counts_for_its_held_part(self):
+        # a million of 4,750,000 issued shares and 250,000 still to come; 750,000 of those issued
         rel = _rel(40.0, company=20.0, shares=1_000_000, held_shares=750_000, held_percent=31.0)
         [o] = sv.as_read([_owner("a", rel)], sv.OWNERSHIP, True)
-        assert o["relationship"]["stake_percent"] == 15.0 and o["relationship"]["share_class"] == sv.WHOLE_COMPANY
+        assert o["relationship"]["stake_percent"] == 15.7895 and o["relationship"]["share_class"] == sv.WHOLE_COMPANY
+        none = dict(rel, held_shares=0, held_percent=None)
+        assert sv.as_read([_owner("a", none)], sv.OWNERSHIP, True)[0]["relationship"]["stake_percent"] == 0.0
+        assert sv.as_read([_owner("a", dict(rel, held_shares=1_000_000))], sv.OWNERSHIP, True)[0]["relationship"]["stake_percent"] == 20.0
 
     def test_on_a_past_date_nothing_is_known_of_them(self):
         rel = dict(self.RENESAS, stake_as_of="2026-06-30")

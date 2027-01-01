@@ -227,14 +227,19 @@ def _held(rel: dict) -> dict | None:
 def _held_for_sum(rel: dict, v: dict) -> float | None:
     """What a holding with known held shares adds to a reading's sum: the
     held shares over the class, or — where the reading is the share of the
-    whole company — that share for the held part of the count. 0 for a part
-    too small for a percent: it is known, and next to nothing."""
+    whole company — over the company's issued shares, without this holder's
+    others, which the reading's denominator counts
+    (`company_share._not_issued_yet`). 0 for a part too small for a percent: it
+    is known, and next to nothing."""
     held = v.get("held")           # only beside a percentage (`views`)
     if not held:
         return None
     if v["basis"] == "company":
         count = _num(rel.get("shares"))
-        return round(v["pct"] * held["shares"] / count, 4) if count else None
+        if not count:
+            return None
+        part = v["pct"] * held["shares"] / count                    # of the issued shares and its own others
+        return round(part / (1 - (v["pct"] - part) / 100), 4)
     return held["pct"] or 0.0
 
 

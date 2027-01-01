@@ -7,6 +7,7 @@ import pytest
 
 from app.scraper import company_share as cs
 from app.scraper.sec_shares import SharesOutstanding
+from app.stake_figures import pct_of
 from app.share_class import class_letter, classes_named, names_a_bundle, names_a_certificate, names_a_class, names_a_receipt
 
 SDH = {"A": 8372261.0, "B": 42435897.0}                 # Smith Douglas Homes, 2026-10-30
@@ -208,6 +209,122 @@ class TestTheShareOfTheWholeCompany:
 
     def test_more_shares_than_the_company_has_gets_none(self):
         assert cs.company_percent(60000000, 70.0, 85000000, CLASS_A, SDH) is None
+
+
+class _Covers:
+    """`SharesOverTime.classes_at` with one cover for every day; ``asked``: the days."""
+    def __init__(self, cover):
+        self.cover, self.asked = cover, []
+
+    def classes_at(self, day):
+        self.asked.append(day)
+        return self.cover
+
+
+class TestSharesNotIssuedYet:
+    """Findings item 394: a holder's count may hold shares nobody has issued, and
+    no cover counts them. The holdings are those of the rebuild of 2026-12-30:
+    (count, filed percentage, day), the issuer's shares of all classes now, and
+    those of the cover before the statement."""
+
+    def _added(self, holding, now, then=None, **kw):
+        count, filed, day = holding
+        covers = _Covers(then and SharesOutstanding(then[0], then[1], {"A": then[0] - 1, "B": 1.0}))
+        total, as_of = now
+        own = (count, kw.pop("base", None) or count / filed * 100)
+        added = cs._not_issued_yet({"event_date": day, **kw}, own, filed, total, as_of, covers)
+        return added, pct_of(count, total + added), covers.asked
+
+    CHARTER, IN_JUNE = (114454222.0, "2026-09-30"), (119277493.0, "2026-06-30")
+
+    @pytest.mark.parametrize("holding, now, then, added, whole", [
+        # Cox on Charter: every share it counts is a unit of Charter's holding company
+        ((46153885, 28.7, "2026-09-28"), CHARTER, IN_JUNE, 46153885, 28.737),
+        # Advance/Newhouse: 15,511,283 such units beside 3,136,511 shares
+        ((18647794, 14.35, "2026-08-19"), CHARTER, IN_JUNE, 15495562, 14.35),
+        # Cantor on Newmark: the count of the statement's own time is the nearer one
+        ((44026050, 22.3, "2025-10-06"), (179494519.0, "2026-11-03"), (176707889.0, "2025-08-05"), 20718344, 21.9896),
+        ((32500000, 20.3, "2026-05-26"), (154092763.0, "2026-11-04"), (148244097.0, "2026-05-04"), 11854425, 19.5845),
+    ])
+    def test_what_the_statements_total_has_over_all_the_shares_there_are(self, holding, now, then, added, whole):
+        got, pct, asked = self._added(holding, now, then)
+        assert (got, pct) == (pytest.approx(added, abs=1), pytest.approx(whole, abs=0.0001)) and asked == [holding[2]]
+
+    def test_a_count_no_older_than_the_statement_is_the_one_of_its_day(self):
+        # Infinity Natural Resources' preferred stock, which converts into Class A
+        got, pct, asked = self._added((12959327, 16.97, "2026-12-01"), (63423196.0, "2026-11-05"))
+        assert (round(got), pct) == (12942903, 16.97) and asked == []
+        assert self._added((12959327, 16.97, "2026-11-05"), (63423196.0, "2026-11-05"))[::2] == (got, [])
+
+    @pytest.mark.parametrize("holding, now, then, asked", [
+        # LSEG on Tradeweb, Duffield on Workday: the company has bought shares back since
+        ((119921521, 50.8, "2025-03-06"), (232134206.0, "2026-10-22"), (236170693.0, "2025-01-31"), True),
+        ((49350689, 19.01, "2025-12-31"), (238000000.0, "2026-11-20"), (263000000.0, "2025-11-24"), True),
+        # … and nobody knows how many there were
+        ((119921521, 50.8, "2025-03-06"), (232134206.0, "2026-10-22"), None, True),
+        # Azcárraga on Televisa: 43 billion over the 311 billion there are, and a count of 31
+        ((30971938087, 8.741, "2026-06-03"), (311114767314.0, "2025-12-31"), None, False),
+        # Occidental on NET Power, whose last cover before the merger counts the shell's shares
+        ((89553242, 72.9, "2023-06-08"), (225102040.0, "2026-11-10"), (43127500.0, "2023-05-12"), False),
+        # a total less than a hundredth above today's: the same shares on another day
+        ((3500000, 11.5, "2026-10-01"), (30150000.0, "2026-09-30"), None, False),
+    ])
+    def test_a_total_that_says_something_else(self, holding, now, then, asked):
+        assert self._added(holding, now, then)[::2] == (0.0, [holding[2]] if asked else [])
+
+    @pytest.mark.parametrize("by_class, there_were", [
+        ({"A": 90e6, "B": 10e6, "SeriesAPreferredStockMember": 3e6}, 100e6),       # preferred shares are no part of the company
+        ({}, 103e6),                                                              # one class then: the shares there were
+    ])
+    def test_the_shares_there_were_are_the_ordinary_ones(self, by_class, there_were):
+        then = _Covers(SharesOutstanding(103e6, "2026-06-30", by_class))
+        got = cs._not_issued_yet({"event_date": "2026-07-01"}, (20e6, 110e6), 18.1818, 104e6, "2026-10-30", then)
+        assert got == 110e6 - there_were
+
+    def test_a_small_percentage_tells_its_total_roughly(self):
+        # 0.9 % as filed may be 0.85 %, and the total 111 million or 100
+        now = (100000000.0, "2026-09-30")
+        assert self._added((945000, 0.9, "2026-10-01"), now)[0] == 0.0
+        assert self._added((945000, 0.9, "2026-10-01"), now, base=101500000)[0] == 0.0
+        assert self._added((9450000, 9.0, "2026-10-01"), now)[0] == pytest.approx(5000000)
+        # 2 % may be 1.95: 97 to 103 million, and 98.2 is among them
+        assert self._added((2000000, 2.0, "2026-10-01"), (98200000.0, "2026-09-30"))[0] == 0.0
+
+    def test_a_total_a_statement_types_without_a_percentage(self):
+        assert cs._not_issued_yet({"event_date": "2026-10-01"}, (20e6, 120e6), None, 104e6, "2026-09-30", None) == 16e6
+
+    def test_a_count_divided_again_is_of_the_issuers_own_total(self):
+        cox = (46153885, 28.7, "2026-09-28")
+        assert self._added(cox, self.CHARTER, self.IN_JUNE, filed_stake_percent=30.1)[::2] == (0.0, [])
+
+    @pytest.mark.parametrize("kw", [{"event_date": None}, {"event_date": ""}])
+    def test_a_statement_without_a_day(self, kw):
+        cox = (46153885, 28.7, None)
+        assert self._added(cox, self.CHARTER, self.IN_JUNE, **kw)[::2] == (0.0, [])
+        assert self._added(cox, self.CHARTER, self.IN_JUNE, **kw, source_date="2026-09-28T00:00:00")[2] == ["2026-09-28"]
+
+    def test_its_day_is_the_one_it_speaks_of(self):
+        cox = (46153885, 28.7, "2026-09-28")
+        assert self._added(cox, self.CHARTER, self.IN_JUNE, source_date="2026-10-02")[2] == ["2026-09-28"]     # … not the one of its filing
+
+    def test_without_a_count_of_the_day(self):
+        own, holding = (46153885, 160814930), {"event_date": "2026-09-28"}
+        assert cs._not_issued_yet(holding, own, 28.7, self.CHARTER[0], None, _Covers(None)) == 0.0
+        assert cs._not_issued_yet(holding, own, 28.7, *self.CHARTER, None) == 0.0
+
+    @pytest.mark.parametrize("held, added, whole", [
+        # Jane Street on Strive, whose explanation says what it has; the same with none of them, and with all
+        (5180671, 1555555, 5.2265), (0, 6736226, 5.0245), (6736226, 0, 5.2903),
+    ])
+    def test_the_split_a_statement_explains(self, held, added, whole):
+        got, pct, asked = self._added((6736226, 5.6289, "2026-09-30"), (127331109.0, "2026-10-30"), shares=6736226, held_shares=held,
+                                      filed_stake_percent=7.5)
+        assert (round(got), pct, asked) == (added, pytest.approx(whole, abs=0.0001), [])
+
+    def test_the_split_of_a_count_in_depositary_shares(self):
+        # a count of 2,000 shares in 1,000 receipts, 600 of them held
+        holding = {"shares": 1000, "held_shares": 600, "event_date": "2026-09-30"}
+        assert cs._not_issued_yet(holding, (2000, 50000), 4.0, 50000.0, "2026-10-30", None) == 800
 
 
 class TestTheShareOfAForeignCompany:

@@ -17,6 +17,12 @@ filed percentage — `company_percent`, with `company_shares` (the denominator)
 and `company_as_of` (the day the issuer counted). The filed percentage is the
 source's statement and stays what it says.
 
+A holder counts what it may still receive as well, and the rule has it divide
+by the issued shares plus these (Rule 13d-3(d)(1)). No cover counts them, so
+they are added to the denominator here too (`_not_issued_yet`, findings item
+394): Cox's 46,153,885 shares of Charter are units of its holding company, 28.7 %
+as Cox files it and 40.3 % of the 114 million there are.
+
 Written only where it can be trusted (`company_percent`):
 
 * the issuer states at least two classes of ordinary shares — one class, and
@@ -69,6 +75,7 @@ import logging
 import math
 import re
 from collections.abc import Iterable
+from datetime import date
 
 from app.db.anchors import edges_sql
 from app.scraper import sec_client, sec_shares
@@ -145,12 +152,21 @@ def ordinary_classes(detail: "sec_shares.SharesOutstanding | None") -> dict[str,
 def company_percent(shares: float | None, filed_percent: float | None, filed_total: float | None,
                     title: str | None, classes: dict[str, float], ratio: float | None = None) -> float | None:
     """`shares` as a percentage of all ordinary shares (`classes`, from
-    `ordinary_classes`), or None where it cannot be said (module docstring).
+    `ordinary_classes`), or None where it cannot be said (module docstring)."""
+    own = _in_own_shares(shares, filed_percent, filed_total, title, classes, ratio)
+    return pct_of(own[0], sum(classes.values())) if own else None      # None above 100 %, and for a share too small to state
 
-    ``filed_total`` is the total the holding's own percentage was of
-    (`shares_outstanding` on the edge); where the statement gave none it is
-    what the count and the percentage imply. ``ratio``: how many shares one of
-    the issuer's depositary shares stands for, where it states that."""
+
+def _in_own_shares(shares: float | None, filed_percent: float | None, filed_total: float | None,
+                   title: str | None, classes: dict[str, float], ratio: float | None = None) -> tuple[float, float] | None:
+    """(count, base) of a holding, both in the issuer's own shares: what it
+    counts, and the total its percentage was of. None where the two cannot be
+    put over ``classes``.
+
+    ``filed_total`` is that total (`shares_outstanding` on the edge); where the
+    statement gave none it is what the count and the percentage imply.
+    ``ratio``: how many shares one of the issuer's depositary shares stands
+    for, where it states that."""
     if not shares or shares <= 0 or not classes:
         return None
     total = sum(classes.values())
@@ -163,7 +179,56 @@ def company_percent(shares: float | None, filed_percent: float | None, filed_tot
     low = (own_class or min(classes.values())) / DRIFT
     if not unit or not low <= base * unit <= total * DRIFT:
         return None                          # a split lies between the statement and today's count
-    return pct_of(shares * unit, total)      # None above 100 %, and for a share too small to state
+    return shares * unit, base * unit
+
+
+#: How far a statement's total may lie above the issuer's own count and still be
+#: the same shares on another day.
+_SAME_TOTAL = 0.01
+
+
+def _not_issued_yet(holding: dict, own: tuple[float, float], filed_percent: float | None, total: float,
+                    as_of: str | None, counts: "sec_shares.SharesOverTime | None") -> float:
+    """How many of the shares ``holding`` counts nobody has issued yet: units of
+    the company's partnership, convertible notes, options. ``own``: its count and
+    the total its percentage is of (`_in_own_shares`); ``total``: all the issuer's
+    classes, as of ``as_of``.
+
+    Known where the statement's own explanation was read (`held_shares`). Else
+    it is what the statement's total has over all the classes of its day: the
+    holder added its own to them. Over ALL classes, for a founder's units that
+    each come with a Class B share are on the cover and counted already. Cox:
+    160,814,930 over Charter's 114,454,222, and the difference is the whole count.
+
+    0 where that says something else: the total is the issuer's own (a count
+    divided again), its count of that day is as high, or nobody knows it, or the
+    difference is more than the holder has. Above today's classes too: the last
+    cover before NET Power's merger counts the shell's 43 million shares, and the
+    123 million of Occidental's statement had been issued by the day it speaks of."""
+    count, base = own
+    if (held := holding.get("held_shares")) is not None:
+        return count * (1 - held / holding["shares"])
+    slack = max(_SAME_TOTAL * total, base * 0.06 / filed_percent if filed_percent else 0)     # a percentage of one decimal
+    day = (holding.get("event_date") or holding.get("source_date") or "")[:10]
+    if holding.get("filed_stake_percent") is not None or base - total <= slack or not day or not as_of:
+        return 0.0
+    issued = total
+    if day < as_of[:10]:
+        then = counts.classes_at(day) if counts is not None else None
+        there_were = (sum(ordinary_classes(then).values()) or then.total) if then is not None else None
+        if not there_were or base - there_were <= slack:
+            return 0.0
+        if _days_between(then.as_of, day) < _days_between(day, as_of):
+            issued = there_were
+    over = base - issued
+    return min(over, count) if over <= count * 1.05 else 0.0
+
+
+def _days_between(one: str | None, other: str | None) -> float:
+    try:
+        return abs((date.fromisoformat(one[:10]) - date.fromisoformat(other[:10])).days)
+    except (TypeError, ValueError):
+        return math.inf
 
 
 def _shares_per_unit(base: float, title: str | None, counts: list[float], ratio: float | None) -> float | None:
@@ -222,19 +287,20 @@ def _classes_of(cik: str, several: bool, fetch_detail=None, fetch_cover=None,
 
 
 def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.SharesOutstanding | None",
-                dry_run: bool = False) -> dict:
+                dry_run: bool = False, counts: "sec_shares.SharesOverTime | None" = None) -> dict:
     """Set the value on the issuer's open SEC holdings that have a count, and
     clear it where it no longer holds. What the parties of a 13D filing group
     hold together is the count and the percentage of the group's own holding
     (findings item 394). ``detail``: the count ``classes`` are
-    from, for its day and what a depositary share stands for. Returns {"set",
+    from, for its day and what a depositary share stands for; ``counts``: the
+    issuer's own of other days (`_not_issued_yet`). Returns {"set",
     "cleared", "kept", "unequal"} — the last when the classes' prices say they
     are not one share (`unequal_classes`) and nothing is set."""
     from app.db.arcadedb import run_sql
     out = {"set": 0, "cleared": 0, "kept": 0, "unequal": False}
     as_of = detail.as_of if detail is not None else None
     edges = run_sql(f"SELECT @rid AS rid, @out.@type AS olabel, shares, stake_percent, voting_shares, bloc_percent, "
-                    f"shares_outstanding, share_class, until, stale, "
+                    f"shares_outstanding, filed_stake_percent, held_shares, share_class, until, stale, "
                     f"count_contradicts_percent, value_usd, event_date, source_date, {', '.join(PROPS)} "
                     f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar'", {"id": owned_id})
     if classes and unequal_classes([e for e in edges if not e.get("until")]):
@@ -245,9 +311,11 @@ def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.Sh
         shares, filed = (owned_together(e) if e.get("olabel") == "VotingGroup"
                          else (e.get("shares"), e.get("stake_percent")))
         # a count its own percent contradicts is no count to divide (findings item 289)
-        pct = None if e.get("until") or e.get("stale") or e.get("count_contradicts_percent") else company_percent(
+        own = None if e.get("until") or e.get("stale") or e.get("count_contradicts_percent") else _in_own_shares(
             shares, filed, e.get("shares_outstanding"), e.get("share_class"), classes, ratio)
-        new = ({"company_percent": pct, "company_shares": total, "company_as_of": as_of} if pct is not None
+        whole = round(total + _not_issued_yet(e, own, filed, total, as_of, counts)) if own else None
+        pct = pct_of(own[0], whole) if own else None
+        new = ({"company_percent": pct, "company_shares": whole, "company_as_of": as_of} if pct is not None
                else dict.fromkeys(PROPS))
         if all(e.get(k) == new[k] for k in PROPS):
             out["kept"] += pct is not None
@@ -308,14 +376,14 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
                 if not several and not row.get("marked"):
                     continue
                 classes, stated, detail = _classes_of(cik, several) if several else ({}, None, None)
+                _note_classes(row["id"], row.get("known"), stated, dry_run)
+                done = mark_issuer(row["id"], classes, detail, dry_run=dry_run, counts=sec_shares.SharesOverTime(cik))
             except Exception as exc:  # noqa: BLE001 - one issuer's lost request must not end the pass
                 log.warning("company share: %s (%s) not read: %s", row.get("name"), row["id"], exc)
                 res["issuers"] += 1
                 res["failed"] += 1
                 continue
             res["issuers"] += 1
-            _note_classes(row["id"], row.get("known"), stated, dry_run)
-            done = mark_issuer(row["id"], classes, detail, dry_run=dry_run)
             res["multi_class"] += bool(stated)
             res["unequal"] += done["unequal"] or bool(detail is not None and detail.unequal)
             for k in ("set", "cleared", "kept"):

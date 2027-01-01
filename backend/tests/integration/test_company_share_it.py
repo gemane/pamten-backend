@@ -287,15 +287,18 @@ def test_a_class_only_a_filing_group_names_is_a_class_of_the_company(it_db, form
     counts = {"A": 112144146.0, "B": 96933192.0, "C": 18000000.0, "D": 5056868.0}
 
     def mark():
+        # LSEG's count is of the 236,170,693 shares there were in January 2025
         with patch("app.scraper.sec_shares.fetch_shares_outstanding_detail",
-                   return_value=SharesOutstanding(sum(counts.values()), "2026-10-22", counts)):
+                   return_value=SharesOutstanding(sum(counts.values()), "2026-10-22", counts)), \
+             patch("app.scraper.sec_shares.SharesOverTime.classes_at",
+                   return_value=SharesOutstanding(236170693.0, "2025-01-31", {"A": 116163963.0, "B": 96933192.0, "C": 18000000.0, "D": 5073538.0})):
             company_share.mark_all()
         return it_db.run_command(f"MATCH (e:Entity {{id: '{SDH}'}}) RETURN e.share_classes AS n")[0]["n"]
     assert mark() is None                       # only a holding that has ended names one
     gid = _upsert_voting_group(subject_id=SDH, subject_name="Smith Douglas Homes Corp", roster=["One plc", "Two Ltd"],
                                source_id=SID, filer="One plc")
     _upsert_owns_sec(owner_id=gid, owned_id=SDH, source_id=SID, owner_label="VotingGroup", ownership_type="controlling",
-                     file_date="2026-11-14", stake_percent=None, bloc_percent=50.8, voting_shares=119921521,
+                     file_date="2025-03-10", stake_percent=None, bloc_percent=50.8, voting_shares=119921521,
                      share_class="Class A Common Stock", filing_type="13D/A", source_url="https://www.sec.gov/x-index.htm")
     assert mark() == 4
     assert _edges(it_db)["sec:price"][:2] == (15.01, pytest.approx(7.25, abs=0.01))
@@ -322,6 +325,43 @@ def test_a_filing_groups_share_of_the_company_is_what_its_parties_own(it_db):
     assert share(bloc_percent=47.8, voting_shares=4000000, shares=4000000) == pytest.approx(7.87, abs=0.01)
     assert share(bloc_percent=47.8, voting_shares=4000000, shares=3000000) == pytest.approx(5.9, abs=0.01)
     assert _edges(it_db)["sec:party"] == (None, None, None, None)
+
+
+def test_shares_nobody_has_issued_yet_are_in_their_holders_denominator_alone(it_db):
+    """Findings item 394. Cox's count on Charter is units of Charter's holding company: in the total of its own 28.7 %, on
+    no cover. Dodge & Cox counts shares there are, and Charter has bought some back since."""
+    from app.scraper import company_share
+    from app.scraper.sec_writer import _upsert_owns_sec, _upsert_voting_group
+    a = "Class A Common Stock, $.001 par value"
+    it_db.run_command(f"CREATE (:Source {{id: '{SID}', name: 'SEC EDGAR'}})")
+    _held(it_db, "sec:charter", "Charter Communications, Inc.", "0001091667", [
+        ("sec:dodge", "13G/A", 15032214, 12.6, 119303286, a), ("sec:explains", "13G/A", 6736226, 5.9, None, a),
+        ("sec:again", "13G/A", 10000000, 8.1, 123456790, a), ("sec:advance", "13D/A", 18647794, 14.35, None, a)], country="US")
+    it_db.run_command("MATCH (:Entity {id: 'sec:dodge'})-[r:OWNS]->(:Entity) SET r.event_date = '2026-06-30'")
+    it_db.run_command("MATCH (:Entity {id: 'sec:advance'})-[r:OWNS]->(:Entity) SET r.event_date = '2026-08-19'")
+    it_db.run_command("MATCH (:Entity {id: 'sec:explains'})-[r:OWNS]->(:Entity) SET r.held_shares = 5180671, r.held_percent = 4.5")
+    it_db.run_command("MATCH (:Entity {id: 'sec:again'})-[r:OWNS]->(:Entity) SET r.filed_stake_percent = 7.9")
+    cox = _upsert_voting_group(subject_id="sec:charter", subject_name="Charter Communications, Inc.", source_id=SID,
+                               roster=["Cox Enterprises, Inc.", "Cox Family Voting Trust"], filer="Cox Enterprises, Inc.")
+    _upsert_owns_sec(owner_id=cox, owned_id="sec:charter", source_id=SID, owner_label="VotingGroup", ownership_type="controlling",
+                     file_date="2026-09-30", event_date="2026-09-28", stake_percent=None, bloc_percent=28.7, voting_shares=46153885,
+                     shares=46153885, share_class=a, filing_type="13D/A", source_url="https://www.sec.gov/x-index.htm")
+    now = SharesOutstanding(114454222.0, "2026-09-30", {"A": 114454221.0, "B": 1.0})
+    june = SharesOutstanding(119277493.0, "2026-06-30", {"A": 119277492.0, "B": 1.0})
+
+    def mark(**then):
+        with patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", return_value=now), \
+             patch("app.scraper.sec_shares.SharesOverTime.classes_at", **then) as classes_at:
+            done = company_share.mark_all()
+        return (done["set"], done["kept"], done["failed"]), sorted(c.args[0] for c in classes_at.call_args_list)
+    # one explains its count and one is divided by the issuer's own total: nobody is asked for these
+    assert mark(return_value=june) == ((5, 0, 0), ["2026-06-30", "2026-08-19", "2026-09-28"])
+    marked = _edges(it_db, "sec:charter")
+    assert marked == {cox: (None, 28.737, 160608107.0, "2026-09-30"), "sec:dodge": (12.6, 13.1338, 114454222.0, "2026-09-30"),
+                      "sec:advance": (14.35, 14.35, 129949784.0, "2026-09-30"),      # counted in whole shares
+                      "sec:explains": (5.9, 5.8066, 116009777.0, "2026-09-30"), "sec:again": (8.1, 8.7371, 114454222.0, "2026-09-30")}
+    assert mark(return_value=june)[0] == (0, 5, 0)
+    assert mark(side_effect=RuntimeError("503"))[0] == (0, 0, 1) and _edges(it_db, "sec:charter") == marked
 
 
 def test_an_issuer_edgar_does_not_answer_for_keeps_what_it_has_and_the_pass_goes_on(it_db):

@@ -867,6 +867,19 @@ class TestTheCountAsOfADay:
         assert read == ["q3.htm"]
         assert d.by_class == {"A": 118_117_620.0, "B": 9_213_489.0} and d.as_of == "2026-10-30"
 
+    def test_the_classes_of_a_day_are_on_the_cover_whatever_the_series_says(self):
+        # findings item 394: the plain-tag series answers `at`, and names no class
+        from app.scraper import sec_client, sec_shares
+        counts = sec_shares.SharesOverTime("0001920406")
+        with patch.object(sec_client, "_get", return_value=self.SERIES) as series, \
+             patch.object(sec_client, "_submissions", return_value=self.RECORD), \
+             patch.object(sec_client, "_get_text", return_value=self.COVER):
+            assert counts.at("2026-11-16").by_class == {}
+            asked = series.call_count
+            assert counts.classes_at("2026-11-16").by_class == {"A": 118_117_620.0, "B": 9_213_489.0}
+            assert counts.classes_at("2026-10-29") is None                     # the cover counts a later day's
+        assert series.call_count == asked
+
     def test_a_report_filed_after_the_day_is_not_read(self):
         old = self.COVER.replace("2026-10-30", "2026-07-31")
         (d, same), read = self._cover(["2026-11-04", "2026-08-06"], docs={"q2.htm": old})
