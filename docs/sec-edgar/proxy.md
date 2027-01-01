@@ -332,6 +332,11 @@ Stock").
   Vanguard on Class A).
 - A "Title of Class" heading that spans the percent columns is a heading over a column
   per class, not a class column (Universal Health Services, LENSAR).
+- Liberty Media and its sister companies name the classes by their trading symbols, under
+  "Title of Series". The proxy's first page says what each stands for: "Series A Liberty
+  Formula One common stock, par value $0.01 per share (FWONA)". The table is read as if it
+  said that itself (`_by_class`). Before, the 8.8 % of Linonia Partnership, of Liberty
+  Media's Series A, read as 8.8 % of the company.
 
 Why: before, Liberty Global read as "c/o Liberty Global Ltd." 67.8 %, "Clarendon House"
 13.6 % and "Chairman, Chief Executive Officer &" 22.2 %; now John C. Malone holds 67.8 %

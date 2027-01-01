@@ -216,8 +216,9 @@ def _is_percent_header(text: str) -> bool:
     return bool(_PERCENT.search(_FIGURE_PERCENT.sub(" ", text))) and not _NOT_A_STAKE.search(text)
 
 
-#: the column that names each row's class: "Title of Class", "Class of Stock"
-_CLASS_COLUMN = re.compile(r"\btitle\s+of\s+(class|securit)|\bclass\s+of\s+(stock|shares|securities)\b",
+#: the column that names each row's class: "Title of Class", "Class of Stock",
+#: "Title of Series" (Liberty Media)
+_CLASS_COLUMN = re.compile(r"\btitle\s+of\s+(class|securit|series)|\bclass\s+of\s+(stock|shares|securities)\b",
                            re.IGNORECASE)
 #: what a name cell is when it continues the holder above it instead of naming
 #: a new one: "c/o Liberty Global Ltd.", "Clarendon House, 2 Church Street",
@@ -1265,6 +1266,31 @@ def holder_stake(columns: list[tuple[str, float]], several_classes: bool = False
             "voting_power_pct": max(voting) if voting else None}
 
 
+#: a class under the symbol it trades by: "our Series A Liberty Formula One common
+#: stock, par value $0.01 per share (FWONA)"
+_SYMBOL = re.compile(r"[A-Z]{3,5}")
+_SYMBOL_OF = re.compile(r"\b((?:class|series)\s+[A-Z]\b(?:(?!\b(?:stock|shares|and|or)\b)[^(),;.]){0,80}\b(?:stock|shares))\b"
+                        r"(?:,?\s*(?:(?:\$[\d.]+|no|without)\s+)?par\s+value[^();]{0,60})?"
+                        r"\s*\(\s*[“\"]?\s*([A-Z]{3,5})\s*[”\"]?\s*\)", re.IGNORECASE)
+
+
+def _by_class(table, soup) -> bool:
+    """Write its class over each trading symbol in the ``table``, as the proxy
+    defines them; whether there was one. The Liberty companies' tables state a
+    holding of "FWONA", "FWONB" or "FWONK", and the 8.8 % of Linonia Partnership,
+    of Liberty Media's Series A, read as 8.8 % of the company."""
+    cells = [(c, _cell_text(c)) for c in table.find_all(["td", "th"])]
+    symbols = {text for _, text in cells if _SYMBOL.fullmatch(text)}
+    if not symbols:
+        return False
+    text = re.sub(r"\s+", " ", soup.get_text(" "))
+    named = {m.group(2): m.group(1) for m in _SYMBOL_OF.finditer(text) if m.group(2) in symbols}
+    for cell, symbol in cells:
+        if symbol in named:
+            cell.string = named[symbol]
+    return bool(named)
+
+
 def read_holder_table(html: str, filed: str | None = None) -> dict:
     """The holders an ownership table states a percent for, with what the
     graph needs to write them: {"as_of", "rows": [{"name", "names", "group",
@@ -1279,6 +1305,8 @@ def read_holder_table(html: str, filed: str | None = None) -> dict:
     out: dict[str, dict] = {}
     for table in soup.find_all("table"):
         rows = _holder_rows(table)
+        if rows and _by_class(table, soup):
+            rows = _holder_rows(table)
         if not rows:
             continue
         if as_of is None:

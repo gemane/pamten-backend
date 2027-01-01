@@ -23,6 +23,31 @@ def _big(table: dict) -> dict:
 
 # ── the reader ──────────────────────────────────────────────────────────────
 
+def test_a_table_that_names_the_series_by_their_trading_symbols():
+    """Liberty Media's has "FWONA", "FWONB" and "FWONK" under "Title of Series", which its
+    first page defines. Linonia's 8.8 % is of the Series A, and read as 8.8 % of the company."""
+    table = _table("liberty_media_def14a_2026.html")
+    assert {r["name"]: (r["stake_pct"], r["share_class"], r["percents"], r["voting_power_pct"]) for r in table["rows"]} == {
+        "John C. Malone": (97.3, "Series B", [1.0, 97.3, 1.1], 49.0), "Linonia Partnership LP": (8.8, "Series A", [8.8], 4.4),
+        "Vanguard Group Inc.": (9.4, "Series C", [8.8, 9.4], 4.4)}
+    assert table["as_of"] == "2026-01-31"
+
+
+@pytest.mark.parametrize("sentence, read", [
+    ("our Class B common stock (EXMB)", "Class B"), ("the Class B Common Shares, $0.001 par value per share (“EXMB”)", "Class B"),
+    ('our Class B common stock, no par value ( "EXMB" )', "Class B"), ("Class B ordinary shares, par value £0.10 (EXMB)", "Class B"),
+    ("shares of Class B common stock, as a Schedule 13G of Example Management LLC (EXMB) says", None),       # a holder's abbreviation
+    ("our Class B common stock and our preferred stock (EXMB)", None), ("the Class B plan (EXMB)", None),
+    ("our Class B common stock (EXMA)", None), ("our Class B common stock (exmb)", None),
+])
+def test_what_a_symbol_stands_for_the_proxy_says(sentence, read):
+    html = _html(["Name of Beneficial Owner", "Title of Class", "Shares Beneficially Owned", "Percent of Class"],
+                 ["Jane Doe", "EXMB", "1,200,000", "12.0%"], ["Richard Roe", "Class A", "900,000", "9.0%"],
+                 ["Example Partners LP", "EXMZ", "800,000", "8.0%"])
+    rows = read_holder_table(html.replace("<table>", f"<p>We ask the holders of {sentence} for their votes.</p><table>", 1))["rows"]
+    assert [(r["name"], r["share_class"]) for r in rows] == [
+        ("Jane Doe", read or "EXMB"), ("Richard Roe", "Class A"), ("Example Partners LP", "EXMZ")]
+
 def test_skydance_10ka_names_harbor_lights_with_all_of_class_a():
     """Its header row "Name of Beneficial Owner | Shares | % | Shares | %" was
     taken for the first data row ("%" looked like a figure), so the table read
