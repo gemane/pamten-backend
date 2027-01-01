@@ -453,6 +453,17 @@ class TestFetch13FHolders:
             docs = docs.replace("<titleOfClass>None</titleOfClass>", "")
         assert [r["shares"] for r in sec_13f._13f_rows(docs)] == [545524, *([682000] if counted else [])]
 
+    @pytest.mark.parametrize("title, cusip, counted", [
+        ("NOTE 3.750% 3/1", "531229AP7", False), ("OTHER", "531229AP7", False),
+        ("CMN", "531229AP7", False),                 # the number tells, not the title
+        ("COM", "012621E10", True),                  # CNO's 12621E103 behind a zero: the check digit does not fit
+        ("COMMON STOCK - FOREIGN", "00BYYHL23", True),        # AB InBev's number in London behind two zeros
+        ("COM SER A", "531229771", True), ("COM SER A", "N/A", True)])
+    def test_a_bond_counted_as_shares(self, title, cusip, counted):
+        """The State of Wisconsin states 4,000,000 "SH" of Liberty Media's convertible notes."""
+        rows = sec_13f._13f_rows(_table(("LIBERTY MEDIA CORP DEL", title, cusip, 4_000_000)))
+        assert [r["shares"] for r in rows] == ([4_000_000] if counted else [])
+
     def test_namespaced_tables_parse_like_plain_ones(self):
         # BNP's agent writes ns1:-prefixed XML; Gigafund's writes bare tags.
         # The {*} wildcard must serve both or half the filings silently vanish.
@@ -1149,14 +1160,16 @@ class TestOtherSecurities:
 
     @pytest.mark.parametrize("title", [
         "PERP PFD CNV A", "PREF CONV", "PRF", "Preferred", "9.250% FXD PFD I", "SERIES A PERP PF",
-        "SER A MAND CNV", "6.25 CON SER D", "CONV", "*W EXP 08/03/202", "WT", "WTS", "WARR", "Warrant", "RIGHTS"])
+        "SER A MAND CNV", "6.25 CON SER D", "CONV", "*W EXP 08/03/202", "WT", "WTS", "WARR", "Warrant", "RIGHTS",
+        "6.5 DEP CUM SR D", "7 DEP CM SR A WI", "7.25% DEP SHS A", "7.25 CV SR NT 24", "NT LKD 38", "MEDIUM TERM NTS", "NOTE 12/1"])
     def test_no_share(self, title):
         from app.scraper.sec_13f import names_other_security
         assert names_other_security(title) is True
 
     @pytest.mark.parametrize("title", [
         "COM", "CL A", "CL B NEW", "CAP STK CL C", "COM UT LTD PTN", "COM SER C", "SER A GCI GROUP", "CMN", "Equity",
-        "SPONSORED ADS", "SHS", "ORD", "CL B CONV", "UNIT", "WTW COM", "", None])
+        "SPONSORED ADS", "SHS", "ORD", "CL B CONV", "UNIT", "WTW COM", "", None,
+        "AMERICAN DEP SHS", "FLTG RATE NT ETF", "US TREAS 5 YR NT"])
     def test_a_share_or_not_told(self, title):
         from app.scraper.sec_13f import names_other_security
         assert names_other_security(title) is False
@@ -1188,6 +1201,22 @@ class TestOtherSecurities:
     def test_a_tie_stays_a_share(self):
         got = self._holders({"1111111": [("PFD", "949746101", 10)], "2222222": [("COM", "949746101", 20)]})
         assert set(got.values()) == {False}
+
+    @pytest.mark.parametrize("unit, price, no_share", [
+        ("UNIT 02/15/2029", 46.6, True), ("UNIT 02/01/2029", 9.0, True),              # PPL's at 1.3 times its share, VSE's at a quarter
+        ("UNIT 01/30/2031", 36.5, False), ("UNIT 99/99/9999", 35.7, False),           # a blank-check company's, Carnival's
+        ("UNIT", 46.6, False), ("COM UNIT", 46.6, False)])
+    def test_a_unit_is_a_share_where_it_costs_what_one_does(self, unit, price, no_share):
+        rows = [{"cusip": "69351T106", "class": "COM", "shares": 1000, "value": 35_700},
+                {"cusip": "69351T866", "class": unit, "shares": 10, "value": price * 10},
+                {"cusip": "69351T866", "class": unit, "shares": 20, "value": None}]
+        assert sec_13f._no_shares(rows) == ({"69351T866"} if no_share else set())
+
+    def test_a_unit_beside_no_share_or_without_a_price_is_not_told(self):
+        unit = {"cusip": "69351T866", "class": "UNIT 02/15/2029", "shares": 10, "value": 466}
+        pfd = {"cusip": "69351T700", "class": "PFD", "shares": 10, "value": 250}
+        assert sec_13f._no_shares([unit, pfd]) == {"69351T700"}
+        assert sec_13f._no_shares([{**unit, "value": None}, {"cusip": "69351T106", "class": "COM", "shares": 10, "value": 357}]) == set()
 
     def test_without_a_cusip_the_own_title_decides(self):
         got = self._holders({"1111111": [("PFD", "N/A", 10)], "2222222": [("COM", "N/A", 20)]})

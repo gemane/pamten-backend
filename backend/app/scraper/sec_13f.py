@@ -8,14 +8,17 @@ Source, rate limits and licence: see `sec_edgar`.
 import json
 import re
 import zlib
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from itertools import islice
 import logging
+from statistics import median
 import xml.etree.ElementTree as ET
 
 import httpx
 from app.scraper import sec_13dg_xml, sec_client
+from app.scraper.cusip import PLACEHOLDER_CUSIP, cusip_valid
 from app.scraper.mapper import _US_STATE_CODES, NAME_FORMS, name_words, strip_edgar_tag
 
 log = logging.getLogger(__name__)
@@ -372,7 +375,6 @@ def _valid_cusip(raw: str | None) -> str | None:
     c = (raw or "").strip().upper()
     # ... and nine zeros stand for "no CUSIP" (findings item 227): a node that
     # knew them would be given every filer's placeholder rows
-    from app.scraper.cusip import PLACEHOLDER_CUSIP
     return c if len(c) == 9 and c.isalnum() and c != PLACEHOLDER_CUSIP else None
 
 
@@ -384,10 +386,14 @@ _RECEIPT_TITLE = re.compile(r"\b(?:ADS|ADR|GDS|GDR)S?\b|\bSPON|DEPOSIT[AO]R|\bDE
 
 
 #: A `titleOfClass` that names something else than the issuer's shares:
-#: preferred stock ("PERP PFD CNV A", "PREF CONV", "PRF"), warrants ("*W EXP
-#: 08/03/202", "WTS", "WARR"), rights. All carry the issuer's name, so the
-#: name match takes them for its shares (findings item 340).
-_OTHER_SECURITY = re.compile(r"\bpfd\b|\bprf\b|\bpref\b|prefer|\bwarr|\bwts?\b|\*w\b|\brights?\b|\brts\b", re.I)
+#: preferred stock ("PERP PFD CNV A", "PREF CONV", "PRF", "6.5 DEP CUM SR D"),
+#: warrants ("*W EXP 08/03/202", "WTS", "WARR"), rights, notes that trade like
+#: shares ("7.25 CV SR NT 24", "NT LKD 38"; but "FLTG RATE NT ETF" and "US TREAS
+#: 5 YR NT" are funds). All carry the issuer's name, so the name match takes them
+#: for its shares (findings item 340).
+_OTHER_SECURITY = re.compile(
+    r"\bpfd\b|\bprf\b|\bpref\b|prefer|\d%?\s+dep\b|\bwarr|\bwts?\b|\*w\b|\brights?\b|\brts\b"
+    r"|(?<!yr )(?<!rate )\b(?:nts?|notes?)\b", re.I)
 #: … and the wordings that name a convertible or perpetual preferred issue
 #: ("SERIES A PERP PF", "SER A MAND CNV", "6.25 CON SER D", "CONV") only where
 #: nothing in the title names a share.
@@ -396,8 +402,8 @@ _SHARE_TITLE = re.compile(r"\bcom\b|common|\bcl\b|\bclass\b|\bord\b|ordinary|\bc
 
 
 def names_other_security(title: str | None) -> bool:
-    """Does a 13F row's title name preferred stock, a warrant or a right
-    rather than a share of the issuer?"""
+    """Does a 13F row's title name preferred stock, a warrant, a right or a
+    note rather than a share of the issuer?"""
     t = title or ""
     return bool(_OTHER_SECURITY.search(t) or (_CONVERTIBLE.search(t) and not _SHARE_TITLE.search(t)))
 
@@ -410,6 +416,17 @@ def names_other_security(title: str | None) -> bool:
 #: and an option's number, a CUSIP with 90 or 95 for the class, decides nothing:
 #: New Jersey's police pension fund writes 91 of its shareholdings so.
 _OPTION_TITLE = re.compile(r"(?:put|call)s?", re.I)
+
+
+def _is_a_bond(cusip: str | None) -> bool:
+    """Whether a security's number is that of a bond: it has a letter in the
+    seventh place, where a share's has a digit. 4,206 rows in 182 of 3,324 lists
+    count a bond's principal as shares: the State of Wisconsin 4,000,000 of Liberty
+    Media (531229AP7, "NOTE 3.750% 3/1"), others under "CMN". (So do iShares' bond
+    funds, whose holders nobody asks for.) Two numbers that look like one are none:
+    a share's with a slip, whose check digit does not fit ("012621E10" for CNO's
+    12621E103), and a London number behind two zeros (AB InBev, "00BYYHL23")."""
+    return bool(cusip) and cusip[:3].isdigit() and cusip[6].isalpha() and cusip_valid(cusip)
 
 
 def _13f_rows(info_xml: str) -> list[dict]:
@@ -429,10 +446,13 @@ def _13f_rows(info_xml: str) -> list[dict]:
         title = sec_13dg_xml._xml_child(t, "titleOfClass")
         if sec_13dg_xml._xml_child(t, "putCall") or _OPTION_TITLE.fullmatch(title or ""):
             continue
+        cusip = _valid_cusip(sec_13dg_xml._xml_child(t, "cusip"))
+        if _is_a_bond(cusip):
+            continue
         rows.append({
             "issuer":  sec_13dg_xml._xml_child(t, "nameOfIssuer"),
             "class":   title,
-            "cusip":   _valid_cusip(sec_13dg_xml._xml_child(t, "cusip")),
+            "cusip":   cusip,
             "value":   sec_13dg_xml._xml_num(t, "value"),
             "shares":  sec_13dg_xml._xml_num(t, "sshPrnamt"),
         })
@@ -513,6 +533,12 @@ def _issuer_code(cusip: str | None) -> str | None:
     return valid[:6] if valid else None
 
 
+def _is_of(row: dict, codes: set[str], names: list[str]) -> bool:
+    """Whether a row is about the issuer with these ``codes`` (`_issuer_code`)
+    that goes by these ``names``: by the one or the other."""
+    return _issuer_code(row["cusip"]) in codes or _13f_issuer_matches(names, row["issuer"])
+
+
 def _packed(rows: list[dict]) -> bytes:
     return zlib.compress(json.dumps(rows).encode())
 
@@ -572,6 +598,81 @@ def _13f_list(filing: dict) -> dict | None:
     return {**under, "rows": _packed([*held, *({**r, "accession": read["accession"]} for r in new)])}
 
 
+def _per_title(filing: dict, read: dict, rows: list[dict]) -> list[dict]:
+    """One manager's ``rows`` about an issuer as its positions, one per title, the
+    counts and values of a title's rows added up; ``read``: the list they stand in
+    (`_13f_list`). `_cusips` are the numbers a position's rows give, for
+    `_tell_apart`."""
+    by_class: dict[str, dict] = {}
+    for row in rows:
+        agg = by_class.setdefault(row["class"] or "", {"shares": 0, "value": 0, "cusips": set()})
+        agg["shares"] += row["shares"] or 0
+        agg["value"] += row["value"] or 0
+        agg["accession"] = row.get("accession") or read["accession"]
+        if row["cusip"]:
+            agg["cusips"].add(row["cusip"])
+    return [{
+        "filer_cik":   filing["filer_cik"],
+        "filer_name":  read["manager"],
+        "signed":      read["signed"],
+        "shares":      agg["shares"],
+        "value_usd":   agg["value"] or None,
+        "share_class": share_class or None,
+        "_cusips":     agg["cusips"],
+        "period":      read["period"] or filing["file_date"],
+        "source_url":  sec_client._filing_index_url(filing["filer_cik"], agg["accession"]),
+    } for share_class, agg in by_class.items() if agg["shares"]]
+
+
+def _tell_apart(positions: list[dict], rows: list[dict]) -> None:
+    """Put on each of the ``positions`` in one issuer (`_per_title`), which are
+    of its ``rows``, whether it is in depositary receipts (`receipt`), and
+    whether it is no share of the issuer (`other_security`).
+
+    Which positions are in depositary receipts, not shares (findings item
+    179): the caller divides those by a count of receipts. TSMC's filers hold
+    the ADS (874039100, five shares each) and, one of them, the Taiwan share
+    itself (Y84629107, "COM") — so it is told per position, by the CUSIP any
+    filer titles as a receipt, else by the position's own title.
+    Likewise which are no shares of the issuer at all (findings item 340):
+    Wells Fargo's convertible preferred (949746804) is "PERP PFD CNV A" for 32
+    of 36 filers and "CMN" for one. Here most of a CUSIP's rows decide — one
+    filer's slip over the common stock's CUSIP must not take every holder's
+    shares away — and the position's own title where it has no CUSIP."""
+    receipts = {r["cusip"] for r in rows if r["cusip"] and _RECEIPT_TITLE.search(r["class"] or "")}
+    others = _no_shares(rows)
+    for p in positions:
+        cs = p.pop("_cusips")
+        p["receipt"] = bool(cs & receipts) or bool(_RECEIPT_TITLE.search(p["share_class"] or ""))
+        p["other_security"] = cs <= others if cs else names_other_security(p["share_class"])
+
+
+#: A unit as the SEC's list of 13F securities titles it: "UNIT 02/15/2029", "UNIT
+#: 99/99/9999". A blank-check company's is one share and a part of a warrant,
+#: Carnival's is its share, and each costs about what a share does. PPL's is a
+#: contract to buy shares in 2029, paid for with a bond, and no share yet.
+_UNIT_TITLE = re.compile(r"\bunits?\b.*\d\d/\d\d/\d{4}", re.I)
+#: How far a unit's price may lie from a share's where it is one: a quarter. In
+#: 3,324 lists 838 issuers' units lie within it, four of them such contracts all
+#: the same (Dominion, Black Hills, Tyson, Essential Utilities), and 77 do not.
+_LIKE_A_SHARE = 0.25
+
+
+def _no_shares(rows: list[dict]) -> set[str]:
+    """The CUSIPs that most of ``rows``, those about one issuer, title as another
+    security than the share, and those of the units that cost something else than
+    the shares beside them (`_UNIT_TITLE`)."""
+    of: dict[str, list[dict]] = {}
+    for r in rows:
+        if r["cusip"]:
+            of.setdefault(r["cusip"], []).append(r)
+    price = {c: median(each) for c, its in of.items() if (each := [r["value"] / r["shares"] for r in its if r["value"] and r["shares"]])}
+    others = {c for c, its in of.items() if 2 * sum(names_other_security(r["class"]) for r in its) > len(its)}
+    units = {c for c, its in of.items() if c in price and any(_UNIT_TITLE.search(r["class"] or "") for r in its)}
+    shares = [price[c] for c in price.keys() - others - units]
+    return others | {c for c in units if shares and not any(abs(price[c] / p - 1) < _LIKE_A_SHARE for p in shares)}
+
+
 def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str], cusips: list[str]) -> dict:
     """The positions in the issuer the read tables state — one per filer and
     share class — and the CUSIPs they carry: {holders, period, reported: {CUSIP:
@@ -586,62 +687,23 @@ def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str
     issuer_codes = {code for c in cusips if (code := _issuer_code(c))}
     holders: list[dict] = []
     period_seen = None
-    cusip_counts: dict[str, int] = {}
+    its_rows: list[dict] = []
     cusip_filers: dict[str, set] = {}
-    receipt_cusips: set[str] = set()
-    other_titles: dict[str, list[int]] = {}       # cusip → [rows titled as another security, rows]
     for f in filings:
         read = tables.get(f["accession"])
         if not read:
             continue
-        by_class: dict[str, dict] = {}
-        for row in _unpacked(read):
-            if _issuer_code(row["cusip"]) not in issuer_codes and not _13f_issuer_matches(names, row["issuer"]):
-                continue
+        rows = [row for row in _unpacked(read) if _is_of(row, issuer_codes, names)]
+        its_rows += rows
+        for row in rows:
             if row["cusip"]:
-                cusip_counts[row["cusip"]] = cusip_counts.get(row["cusip"], 0) + 1
                 cusip_filers.setdefault(row["cusip"], set()).add(f["filer_cik"])
-                if _RECEIPT_TITLE.search(row["class"] or ""):
-                    receipt_cusips.add(row["cusip"])
-                said = other_titles.setdefault(row["cusip"], [0, 0])
-                said[0] += names_other_security(row["class"])
-                said[1] += 1
-            agg = by_class.setdefault(row["class"] or "", {"shares": 0, "value": 0, "cusips": set()})
-            agg["shares"] += row["shares"] or 0
-            agg["value"] += row["value"] or 0
-            agg["accession"] = row.get("accession") or read["accession"]
-            if row["cusip"]:
-                agg["cusips"].add(row["cusip"])
-        for share_class, agg in by_class.items():
-            if not agg["shares"]:
-                continue
-            holders.append({
-                "filer_cik":   f["filer_cik"],
-                "filer_name":  read["manager"],
-                "signed":      read["signed"],
-                "shares":      agg["shares"],
-                "value_usd":   agg["value"] or None,
-                "share_class": share_class or None,
-                "_cusips":     agg["cusips"],
-                "period":      read["period"] or f["file_date"],
-                "source_url":  sec_client._filing_index_url(f["filer_cik"], agg["accession"]),
-            })
-            period_seen = period_seen or read["period"]
-    # Which positions are in depositary receipts, not shares (findings item
-    # 179): the caller divides those by a count of receipts. TSMC's filers hold
-    # the ADS (874039100, five shares each) and, one of them, the Taiwan share
-    # itself (Y84629107, "COM") — so it is told per position, by the CUSIP any
-    # filer titles as a receipt, else by the position's own title.
-    # Likewise which are no shares of the issuer at all (findings item 340):
-    # Wells Fargo's convertible preferred (949746804) is "PERP PFD CNV A" for 32
-    # of 36 filers and "CMN" for one. Here most of a CUSIP's rows decide — one
-    # filer's slip over the common stock's CUSIP must not take every holder's
-    # shares away — and the position's own title where it has no CUSIP.
-    other_cusips = {c for c, (other, rows) in other_titles.items() if other * 2 > rows}
-    for h in holders:
-        cs = h.pop("_cusips")
-        h["receipt"] = bool(cs & receipt_cusips) or bool(_RECEIPT_TITLE.search(h["share_class"] or ""))
-        h["other_security"] = cs <= other_cusips if cs else names_other_security(h["share_class"])
+        held = _per_title(f, read, rows)
+        holders += held
+        period_seen = period_seen or (read["period"] if held else None)
+    _tell_apart(holders, its_rows)
+    cusip_counts = Counter(row["cusip"] for row in its_rows if row["cusip"])
+    other_cusips = _no_shares(its_rows)
     # A cusip is believed only when INDEPENDENT filers corroborate it: three
     # distinct managers labelling the same security with the company's name.
     # One filer's typo (a mislabelled Zebra row) must not join the union —

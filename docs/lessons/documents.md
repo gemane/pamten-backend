@@ -273,6 +273,13 @@ a file to point at.
       is the ADR" was the plan until one of TSMC's eight sampled filers turned out to
       hold the Taiwan share itself — so the rule goes by each row's CUSIP and title.
 
+- [ ] **A code can tell what its label hides; then look who else has such a code.** Managers
+      count bonds as shares on their lists, one of them under "CMN", and the title says nothing.
+      The number does: a bond's has a letter in the seventh place. So have iShares' bond funds,
+      and a London number behind two zeros, whose check digit fits one time in ten; only a list
+      of every row such a rule would drop showed them. Count the rows as well, not one example
+      for each title: that had made 4,859 out of 4,206.
+
 - [ ] **A coded field may be written out in words on older documents — read both before a
       fallback guesses.** The 13D/G cover's "type of reporting person" is a code (IA, CO, IN)
       on most filings and the code's meaning ("Investment Adviser") on some; the reader knew
