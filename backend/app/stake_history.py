@@ -83,7 +83,9 @@ one of 294. Whatever ends a holding of the SEC's calls `settle_ended`: the edge
 and the claim state the figure of the day it ended, and no row is dated after.
 Nor does it say anything after the holder's next statement: a report on
 30 September, filed in November, follows a total of 30 October that the last one
-had been divided by (`_make_room`).
+had been divided by (`_make_room`). Nor about a statement that speaks for today
+no more, its holder's last one or one older than its form's time: that states
+what it filed (`maintenance.mark_not_restated`).
 """
 from __future__ import annotations
 
@@ -639,7 +641,8 @@ def settle_ended(rid: str, day: str) -> dict:
     """Put a holding (its edge ``rid``) that has ended on ``day`` right: the
     edge, the claim of the same statement and what the run has still to write
     state the figure of its end (`figure_at_end`), and the rows dated after it
-    go. Returns what changed on the edge."""
+    go. For an open one whose statement speaks for today no more, ``day`` is that
+    of the statement: it states what was filed. Returns what changed on the edge."""
     from app.db.arcadedb import run_sql
     held = next(iter(run_sql(
         "SELECT @out.id AS from_id, @in.id AS to_id, source_id, source_url, voting_power_pct, filed_stake_percent, shares, "

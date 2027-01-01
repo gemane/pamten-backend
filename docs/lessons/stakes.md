@@ -595,3 +595,10 @@ a file to point at.
       a better reader's output is used, run it through the writer on a copy of the graph and
       look at every holding that changes; count each new rule over all stored answers, where it
       has to hit the rows it was made for and no other (findings item 487, 2026-12-31).
+- [ ] **Bring a figure up to date only as long as somebody vouches for its other half.** A
+      holder's count over today's share total is today's stake only while the holder would
+      have had to correct the count. The rule for 13D/Gs went over every statement with a
+      count, last reports and ten-year-old ones too: 4.6 % of Verisign, reported for 2013 by
+      a holder long gone, stood as 7.07 %, a number in no filing. Dimming such a holding was
+      no help, for the page still showed the wrong number in grey. Where nobody vouches any
+      more, show what was stated, and when (2027-01-01).

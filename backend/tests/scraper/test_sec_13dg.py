@@ -7,8 +7,16 @@ import json
 
 import pytest
 
+from app.scraper import sec_13dg
 from tests.scraper.filer_records import company, person
 from tests.scraper.sec_statement_fakes import _fixture, _serve
+from tests.scraper.test_total_on_paper import _Day
+
+
+@pytest.fixture(autouse=True)
+def the_day(monkeypatch):
+    """What a statement stands for is measured from today."""
+    monkeypatch.setattr(sec_13dg, "date", _Day)
 
 
 class TestStructuredScrapeEndToEnd:
@@ -488,7 +496,8 @@ class TestNewestDenominator:
             {"investor_name": "Altria Group, Inc.", "file_date": "2025-02-07", "form_type": "SCHEDULE 13D/A",
              "stake_percent": 8.0965, "bloc_percent": 51.9, "shares": 159121937,
              "shares_outstanding": 1965328900, "share_class": self.ORD, "until": None},
-            {"investor_name": "Bevco Lux S.A.R.L.", "file_date": "2020-03-10", "form_type": "SC 13D/A",
+            # filed in March 2020, which is too long ago to speak for today: moved by two years
+            {"investor_name": "Bevco Lux S.A.R.L.", "file_date": "2022-03-10", "form_type": "SC 13D/A",
              "stake_percent": 5.9, "bloc_percent": None, "shares": 102862718,
              "shares_outstanding": 1730242027, "share_class": self.ORD, "until": None},
         ]
@@ -618,6 +627,24 @@ class TestNewestDenominator:
         # the newest filing is its own denominator; a bloc-only row has no stake to restate
         assert brc["stake_percent"] is None and brc["denominator_date"] is None
 
+    @pytest.mark.parametrize("says", [{"file_date": "2020-03-10"},            # as Bevco did: a 13D speaks for five years
+                                      {"final_report": "2022-03-08"},         # … and a last report for no longer than its day
+                                      {"form_type": "SC 13G/A", "file_date": "2023-02-10"}])
+    def test_a_statement_that_speaks_for_today_no_more_says_what_it_said(self, says):
+        fs = self.filings()
+        fs[2].update(says)
+        sec_13dg._restate_against_newest_denominator(fs)
+        assert fs[2]["stake_percent"] == 5.9 and fs[2]["shares_outstanding"] == 1730242027
+        assert fs[2]["denominator_date"] is None and "filed_stake_percent" not in fs[2]
+        assert fs[1]["denominator_date"] == "2026-05-15"                      # the others are divided as ever
+
+    def test_its_total_is_still_the_class_s(self):
+        """The newest statement gives the total, whether it is its holder's last or not."""
+        fs = self.filings()
+        fs[0].update(stake_percent=4.9, shares=96_634_520, bloc_percent=None, final_report="2026-05-13")
+        sec_13dg._restate_against_newest_denominator(fs)
+        assert fs[0]["stake_percent"] == 4.9 and fs[2]["shares_outstanding"] == 1972133054
+
     def test_what_is_left_alone(self):
         from app.scraper.sec_13dg import _restate_against_newest_denominator
         fs = self.filings()
@@ -680,7 +707,7 @@ class TestRestatementNeedsACountThatIsTheStake:
         fs = [{"investor_name": "New", "file_date": "2026-05-15", "stake_percent": None,
                "bloc_percent": 52.3, "shares": 1, "shares_outstanding": 1972133054, "total_stated": True,
                "share_class": "Ordinary Shares", "until": None, "form_type": "SCHEDULE 13D/A"},
-              {"investor_name": "Bevco", "file_date": "2020-03-10", "stake_percent": 5.9,
+              {"investor_name": "Bevco", "file_date": "2022-03-10", "stake_percent": 5.9,     # 2020, moved as above
                "shares": 102862718, "shares_outstanding": 1730242027,
                "share_class": "Ordinary Shares", "until": None, "form_type": "SC 13D/A"}]
         _restate_against_newest_denominator(fs)
@@ -2124,8 +2151,9 @@ class TestTheIssuersOwnCount:
         fs = [_st("Ameriprise Financial, Inc.", "2026-11-16", 8.6, 739538, 8599279)]
         assert self._run(fs, ("2026-11-03", 9_000_000))["Ameriprise"] == (8.6, None)
 
-    def test_it_is_asked_for_as_of_the_newest_statement_not_today(self):
+    def test_it_is_asked_for_as_of_the_newest_statement_not_today(self, monkeypatch):
         # nobody has reported on the class since 2022: the count of 2022
+        monkeypatch.setattr(_Day, "today", classmethod(lambda cls: cls(2022, 4, 1)))
         fs = [_st("Great Point Partners LLC", "2022-02-14", 6.0, 600000, 10000000, "2021-12-31", total_stated=True),
               _st("Vivo Capital VIII, LLC", "2021-06-11", 5.0, 450000, 9000000, "2021-06-09", total_stated=True)]
         asked = []

@@ -450,8 +450,8 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
 
     closed = 0
     for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, filing_type, source_date, "
-                     "since, stake_percent, filed_stake_percent, bloc_percent, stake_is_upper_bound, share_class, source_url "
-                     f"FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL AND source_id = 'sec-edgar'",
+                     "since, stake_percent, filed_stake_percent, bloc_percent, stake_is_upper_bound, share_class, source_url, "
+                     f"stale_reason FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL AND source_id = 'sec-edgar'",
                      {"id": owned_id}) or []:
         if _share_class(e.get("share_class")) in unlisted:
             continue
@@ -484,8 +484,9 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
         if any(isinstance(p, (int, float)) and p < 5
                for p in (e.get("filed_stake_percent"), e.get("stake_percent"), e.get("bloc_percent"))):
             continue
-        if e.get("stake_is_upper_bound") and (e.get("stake_percent") or 0) <= 5:
-            # "Less than 5 %" is under 5 % as filed (findings item 291)
+        if e.get("stake_is_upper_bound") and (e.get("stake_percent") or 0) <= 5 or e.get("stale_reason") == sec_writer.FINAL_REPORT:
+            # "Less than 5 %" is under 5 % as filed (findings item 291), and a last
+            # report says "5 percent or less", also of a holding of 5.0
             continue
         day = sec_writer._day_filed(e)
         if not day or day >= cutoff:

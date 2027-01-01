@@ -1679,16 +1679,25 @@ def _group_as_a_statement(f: dict) -> dict | None:
     return g
 
 
+def _for_today(f: dict) -> bool:
+    """Whether a statement as read stands for the holding today: neither the
+    holder's last report nor older than its form's time (`still_speaks` says the
+    same of one that is still being read)."""
+    from app.scraper.maintenance import restated
+    return not f.get("final_report") and restated(
+        sec_client._short_form(f.get("form_type")), f.get("file_date"), date.today().isoformat()) is not False
+
+
 def _restate_against_newest_denominator(filings: list[dict], count_at=None, issuer: str | None = None,
                                         rights_changed=None) -> None:
     """Re-divide each holder's count by the newest total its class has.
 
     A stake is `shares / shares_outstanding`, and only the first of the two is
-    the holder's: the second moves with every issue and buy-back. Bevco's last
-    13D/A on AB InBev is from 2020 — 102,862,718 shares of 1,730,242,027, "5.9%" —
-    and a 13D must be amended for any change of 1% or more, so the count still
-    stands; the total does not. The company's newest schedule (BRC, May 2026)
-    states 1,972,133,054, which makes Bevco's 102,862,718 5.2%.
+    the holder's: the second moves with every issue and buy-back. Bevco's 13D/A
+    on AB InBev of 2020 said 102,862,718 shares of 1,730,242,027, "5.9%" — and a
+    13D must be amended for any change of 1% or more, so for five years the count
+    stood; the total did not. By 1,972,133,054, which the company's newest
+    schedule (BRC, May 2026) states, the same shares are 5.2%.
 
     In place, on the filings of ONE issuer as read in one scrape: for each
     share class the newest total that IS the class's wins (`_is_class_total`);
@@ -1727,6 +1736,12 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
     What the parties of a joint 13D hold together (`group_percent`) is divided
     again on the same terms (`_group_as_a_statement`), also where the filer
     itself reports nothing.
+
+    Nor is a statement divided again that speaks for today no more (`_for_today`):
+    nobody owes a correction of its count, so a newer total makes no newer figure
+    of it, only one nobody ever stated. Lone Pine's last report on Verisign, 4.6 %
+    for 2013, read 7.07 % by the total of 2026, and it had sold long since. It says
+    what it said, with its date; its total is still one of the class's.
     """
     plain = [f for f in filings
              if f.get("shares_outstanding") and f.get("file_date")
@@ -1788,7 +1803,7 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
     for f in [*filings, *(g for _, g in groups)]:
         f.setdefault("denominator_date", None)
         k = _class_key(f.get("share_class"))
-        if k not in newest or f.get("until") or f.get("stake_percent") is None or not f.get("shares"):
+        if k not in newest or f.get("until") or f.get("stake_percent") is None or not f.get("shares") or not _for_today(f):
             continue
         day, total = newest[k]
         if f.get("held_shares") is not None:

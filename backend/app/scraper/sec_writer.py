@@ -23,9 +23,9 @@ from app.database import db
 from app.db.anchors import edges_sql, label_or_entity
 from app.db.edge_filters import has_ended, not_ended, today
 from app.searchable import searchable
-from app.scraper.edge_schema import (COMPANY_SHARE, COUNTED_IN, MERGER_ESTIMATE, OWNS_PROPS, PASSED_TO_ESTATE,
-                                     READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL, edge_create_clause,
-                                     owns_props)
+from app.scraper.edge_schema import (COMPANY_SHARE, COUNTED_IN, FINAL_REPORT, MERGER_ESTIMATE, OWNS_PROPS,
+                                     PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL,
+                                     edge_create_clause, owns_props)
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _same_seat, _take_over_if_more_credible
 from app.scraper.group_members import _member_key, _same_member, _split_member_key
 from app.scraper.joint_reports import taken_over
@@ -941,9 +941,12 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         log.warning("SEC: refusing a self-owning edge on %s (stake %s) — the filer "
                     "and the issuer resolved to the same node", owner_id, stake_percent)
         return
+    from app.scraper.maintenance import outlived
     from app.scraper.mapper import derive_ownership_type
     from app.scraper.sources import edge_writes_suppressed
     owner_label = label_or_entity(owner_label)        # Entity, Person or VotingGroup
+    # a statement too old to speak for today is written dimmed, and as it was filed
+    too_old = outlived(filing_type, file_date, today())
     if since_date:
         since, basis = since_date, since_basis
     else:
@@ -959,7 +962,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
     same = _same_statement(held, source_url, shares)
     if same and shares and stake_percent is not None:
         if filed_figure_only and denominator_date is None:
-            kept = _kept_restatement(held)
+            kept = None if too_old and not held.get("until") else _kept_restatement(held)
             if kept:
                 if ownership_type == derive_ownership_type(stake_percent):
                     ownership_type = derive_ownership_type(kept["stake_percent"])
@@ -1029,9 +1032,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
     if _stays_ended(held, bag, same, filed_figure_only):
         bag["until"] = held.get("until")
     if not bag["until"]:
-        # dimmed from the start where the statement is too old to speak for today
-        from app.scraper.maintenance import outlived
-        bag.update(outlived(filing_type, file_date, today()))
+        bag.update(too_old)
     create_clause = edge_create_clause(OWNS_PROPS)
     with db.get_session() as session:
         if existing:
@@ -1096,9 +1097,6 @@ def _dissolution_closed(session, owner_label: str, owner_id: str, owned_id: str,
                 or row["r"].get("until_reason") == PASSED_TO_ESTATE:
             return row
     return None
-
-
-FINAL_REPORT = "final_report"
 
 
 def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: dict, owner_label: str = "Entity"):

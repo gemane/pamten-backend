@@ -1499,7 +1499,9 @@ below 5 %" of United States Antimony on the day of a share issue, having filed n
 holdings are over is found out after the statements were divided by the newest total, so
 whatever ends one takes such rows out again (`stake_history.settle_ended`) and puts the
 edge and the claim back to the figure of the last day
-([13D/G notes](sec-edgar/13dg.md#the-figure-of-a-holding-that-has-ended)).
+([13D/G notes](sec-edgar/13dg.md#the-figure-of-a-holding-that-has-ended)). Nor does one stand
+behind a holder's last report or a statement older than its form's window: those state what
+they filed ([why](sec-edgar/13dg.md#the-figure-of-a-statement-that-speaks-for-today-no-more)).
 
 **The company's timeline tells the new total once** (`share_total`:
 `stake_history.share_totals`, one entry per day and class, however many holders it
@@ -1692,7 +1694,7 @@ years, and since the 2024 rules a 13G filed from 2024-01-01 likewise
 (`MATERIAL_CHANGE_13G_SINCE`, findings item 33). The windows are
 `maintenance.RESTATEMENT_WINDOW_DAYS`. The SEC writer dims a statement that is past its
 window when it writes it (`maintenance.outlived`); the second pass of `mark-stale` is for
-those that have grown old since.
+those that have grown old since, and gives them back the percentage their holder reported.
 
 **`table_outdated`** (findings item 444) is the same for a holding read from the company's
 own ownership table. A proxy comes every year, so once the table is too old to be read

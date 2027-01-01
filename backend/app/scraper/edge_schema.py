@@ -309,6 +309,8 @@ READ_GRADES: tuple = (READ_FIELD, READ_TABLE, READ_FORM, READ_LAYOUT, READ_PROSE
 #: the number that was theirs. The reader says so (`sec_13dg.fetch_ownership_filings`),
 #: the writer ends it (`sec_writer.close_passed_to_estate`, findings item 341).
 PASSED_TO_ESTATE = "passed_to_estate"
+#: `stale_reason` of a holder's last report (STALE_REASONS, findings item 35)
+FINAL_REPORT = "final_report"
 
 
 def read_rank(grade: str | None) -> int:

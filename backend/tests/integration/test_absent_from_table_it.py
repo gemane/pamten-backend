@@ -208,6 +208,24 @@ def test_less_than_5_percent_is_under_5_percent_as_filed(it_db):
     assert (owners[figure]["until"], owners[figure]["why"]) == ("2026-04-10", "not_in_issuer_table")
 
 
+def test_a_last_report_is_not_ended_by_the_table(it_db):
+    """It says "5 percent or less", and the table lists who holds more: Dodge & Cox's last one on Incyte states 5.0."""
+    from app.scraper.sec_writer import _upsert_owns_sec
+    _seed(it_db)
+    last = "sec:0000000883"
+    it_db.run_command(f"CREATE (:Entity {{id: '{last}', name: 'Example Value Partners', type: 'company'}})")
+    _upsert_owns_sec(owner_id=last, owned_id=SIRIUS, source_id=SID, ownership_type="minority", file_date="2025-02-10",
+                     stake_percent=5.0, filing_type="13G/A", since_date="2024-12-31", since_basis="first_reported",
+                     source_url=_url(last), final_report="2024-12-31")
+    PERSONS[last] = ["Example Value Partners"]
+    try:
+        _close()
+        owner = _owners(it_db)[last]
+    finally:
+        PERSONS.pop(last)
+    assert owner["until"] is None and owner["stale"]
+
+
 def test_a_filing_group_under_5_percent_is_not_ended_by_the_table(it_db):
     """Findings item 397: a 13D group states no stake of its own, only the
     percentage of its bloc. JAB's last report on Keurig Dr Pepper says 4.4 %:

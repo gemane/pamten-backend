@@ -18,7 +18,7 @@ from app import addresses
 from app.db.paging import iter_id_pages
 from app.merged_ids import record_merge_sql
 from app.searchable import asked_for, of_company
-from app.scraper.edge_schema import OWNS_PROPS, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL
+from app.scraper.edge_schema import FINAL_REPORT, OWNS_PROPS, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL
 from app.scraper.owns_merge import fold as _fold_edges
 
 log = logging.getLogger(__name__)
@@ -912,14 +912,20 @@ def mark_not_restated(today: str | None = None) -> dict:
     replaces it (sec_writer) — so `stale_since` is that filing date. An
     edge dimmed for another reason is left to that reason. Never closes. The
     writer dims a statement that is too old when it writes it (`outlived`); this
-    pass is for the ones that have grown old since."""
+    pass is for the ones that have grown old since.
+
+    Whatever is dimmed here, and a holder's last report, states the percentage
+    its holder reported: what it had been recalculated to while it stood for the
+    holding goes, since a total of today says nothing about a count of then
+    (`sec_13dg._for_today`)."""
     from datetime import datetime, timezone
+    from app.stake_history import settle_ended
     today = today or datetime.now(timezone.utc).date().isoformat()
     rows = run_sql(
-        "SELECT @rid AS rid, filing_type, source_date, stale, stale_reason FROM OWNS "
+        "SELECT @rid AS rid, filing_type, source_date, event_date, filed_stake_percent, stale, stale_reason FROM OWNS "
         "WHERE until IS NULL AND source_id = :sid AND filing_type IS NOT NULL",
         {"sid": "sec-edgar"})
-    marked = cleared = 0
+    marked = cleared = as_filed = 0
     judged = 0
     for r in rows:
         fresh = restated(r.get("filing_type"), r.get("source_date"), today)
@@ -933,7 +939,10 @@ def mark_not_restated(today: str | None = None) -> dict:
         elif fresh and r.get("stale") and r.get("stale_reason") in (NOT_RESTATED, TABLE_OUTDATED):
             run_sql(f"UPDATE {r['rid']} SET {STALE_CLEAR_SQL}")
             cleared += 1
-    return {"today": today, "judged": judged, "marked": marked, "cleared": cleared,
+        if r.get("filed_stake_percent") is not None and (not fresh or r.get("stale_reason") == FINAL_REPORT):
+            settle_ended(r["rid"], str(r.get("event_date") or r["source_date"])[:10])
+            as_filed += 1
+    return {"today": today, "judged": judged, "marked": marked, "cleared": cleared, "as_filed": as_filed,
             "windows": {**RESTATEMENT_WINDOW_DAYS,
                         f"13G since {MATERIAL_CHANGE_13G_SINCE}": restatement_window("13G", MATERIAL_CHANGE_13G_SINCE),
                         "ownership table": _window("DEF 14A", today)}}

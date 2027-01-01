@@ -850,7 +850,8 @@ def cmd_mark_stale(args):
           f"(of {res['community_edges']} community-tier edges; cutoff {res['cutoff'][:10]})")
     res = mark_not_restated()
     print(f"Schedule 13D/G not restated, or an ownership table outdated: marked {res['marked']}, cleared {res['cleared']} "
-          f"(of {res['judged']} open holdings of either; windows {res['windows']} days from the filing date)")
+          f"(of {res['judged']} open holdings of either; windows {res['windows']} days from the filing date); "
+          f"{res['as_filed']} state the percentage reported then, no longer one of a newer share total")
 
 
 def _args_mark_stale(subparsers):
