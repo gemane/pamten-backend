@@ -252,6 +252,8 @@ def test_classes_that_share_unequally_are_counted_and_divide_nothing(it_db, form
     forms["0002021938"] = ["20-F"]
     res = _mark(SharesOutstanding(95914000.0, "2025-12-31", {"A": 70108614.0, "B": 25805386.0}, underlying=True, foreign=True, unequal=True))
     assert (res["set"], res["cleared"], res["unequal"], res["multi_class"]) == (0, 1, 1, 1)
+    assert res["lines"] == ["Sunrise Communications AG: a share of one class is a part of another's by its own report, no share of the "
+                            "whole company is stated (A 70,108,614 + B 25,805,386); 1 cleared"]
     assert _edges(it_db, "sec:sunrise") == {"sec:ubs": (5.0, None, None, None)} and _classes(it_db, "sec:sunrise") == 2
 
 

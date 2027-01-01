@@ -438,6 +438,28 @@ class TestAForeignIssuersCover:
         assert sec_shares._as_detail(asdict(d)) == d
 
     @pytest.mark.parametrize("text, unequal", [
+        # the words of Berkshire Hathaway's and Biglari Holdings' reports of November 2026
+        ("* Net earnings per average equivalent Class B share outstanding is equal to one-fifteen-hundredth of the "
+         "equivalent Class A amount.&nbsp;See Note 18.", True),
+        ("*Net earnings (loss) per average equivalent Class&#160;B share\n outstanding are <i>one-fifth</i> of the equivalent Class A share or "
+         "$ 0.78 and $ 20.63 for the third quarter", True),
+        ("Each Class B common share possesses voting rights equal to one-ten-thousandth (1/10,000) of the voting rights of a Class A share", False),
+        ("Net earnings per average equivalent Class B share outstanding is equal to the Class A amount", False),
+        ("Class B units are economically equivalent to shares of Class A common stock on a one-for-one basis", False),
+        ("dividends equal to 35 times the value of those of a common share", False)])
+    def test_a_us_company_says_so_beside_its_earnings_per_share(self, text, unequal):
+        assert self._cover("10-Q", f"{self.TWO_CLASSES}<p>{text}</p>").unequal is unequal
+
+    def test_its_receipts_are_not_asked_for(self):
+        from app.scraper import sec_shares
+        with patch.object(sec_shares, "_with_ads_ratios", side_effect=AssertionError("a request for nothing")):
+            assert self._cover("10-Q", self.TWO_CLASSES).by_class == {"A": 1_025_164_562.0, "B": 204_338_749.0}
+
+    def test_one_class_alone_is_no_part_of_another(self):
+        one = _ctx("a", "us-gaap:CommonClassAMember", "2025-12-31") + _fact("a", "1,025,164,562")
+        assert not self._cover("10-Q", one + "<p>equivalent Class B share outstanding is equal to one-fifth of the equivalent Class A amount</p>").unequal
+
+    @pytest.mark.parametrize("text, unequal", [
         # the words of the 20-Fs for 2025: Sunrise, Wise, Grifols, Nebius, Lilium
         ("“Sunrise Class A Common Shares” Class A common shares of Sunrise, par value CHF 0.10 per share “Sunrise Class B Shares” "
          "Class B shares with privileged voting rights of Sunrise, par value CHF 0.01 per share", True),

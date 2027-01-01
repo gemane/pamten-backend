@@ -45,7 +45,7 @@ class SharesOutstanding:
     (`ads_ratio`).
 
     `unequal` says that a share of one class is worth a part of another's by the
-    company's 20-F (`classes_share_unequally`): the counts of the two make no
+    company's own report (`classes_share_unequally`): the counts of the two make no
     whole."""
     total: float
     as_of: str | None
@@ -476,14 +476,15 @@ def _shares_outstanding_from_cover(cik: str, on: str | None = None,
     must be (`DENOMINATOR_MAX_AGE_DAYS` before `on`)."""
     report = _newest_report(cik, _COVER_FORMS)
     detail = _on_the_cover(report)
-    if detail is None or not detail.foreign:
-        return detail
+    if detail is None:
+        return None
     _, filed, html = report
-    if not detail.as_of or detail.as_of < _freshness_floor(on):
+    if detail.foreign and (not detail.as_of or detail.as_of < _freshness_floor(on)):
         log.info("SEC EDGAR: the 20-F cover of CIK %s counts shares as of %s — not current", cik, detail.as_of)
         return None
-    unequal = len(detail.by_class) > 1 and classes_share_unequally(html)
-    return _with_ads_ratios(replace(detail, unequal=unequal), cik, f6, (filed, html))
+    if len(detail.by_class) > 1 and classes_share_unequally(html, detail.foreign):
+        detail = replace(detail, unequal=True)
+    return _with_ads_ratios(detail, cik, f6, (filed, html)) if detail.foreign else detail
 
 
 def newest_cover(cik: str) -> "SharesOutstanding | None":
@@ -563,10 +564,18 @@ _NOMINAL_VALUE = re.compile(
 _TIMES_THE_DIVIDEND = re.compile(r"\bdividends?\b.{0,80}?\btimes\s+the\s+(?:value|amount)\b", re.I)
 
 
-def classes_share_unequally(report_html: str) -> bool:
-    """Is a share of one of a foreign company's classes a part of another's, by
-    the text of its 20-F: does it get a multiple of the other's dividend, or have
-    two lettered classes no nominal value in common? (findings item 330)
+#: Under the income statement of the two US companies whose classes are no equal parts of them: "Net earnings per
+#: average equivalent Class B share outstanding is equal to one-fifteen-hundredth of the equivalent Class A amount"
+#: (Berkshire Hathaway), "… are one-fifth of the equivalent Class A share" (Biglari Holdings).
+_A_PART_OF_THE_OTHER = re.compile(r"\bequivalent class [a-z] share outstanding (?:is|are) (?:equal to )?one-", re.I)
+
+
+def classes_share_unequally(report_html: str, abroad: bool = True) -> bool:
+    """Is a share of one of a company's classes a part of another's, by the text of
+    its report? A US company says so beside its earnings per share: of 171 with
+    several classes Berkshire Hathaway and Biglari Holdings. By a foreign one's
+    20-F (``abroad``) it is where it gets a multiple of the other's dividend, or two
+    lettered classes have no nominal value in common (findings item 330).
 
     A share abroad is a part of the capital by its nominal value, and the cover
     states the counts alone. Sunrise's Class B has a tenth of Class A's (CHF
@@ -577,6 +586,8 @@ def classes_share_unequally(report_html: str) -> bool:
     nothing is said about them either."""
     from app.scraper import sec_ads
     plain = sec_ads.plain_text(report_html)
+    if not abroad:
+        return bool(_A_PART_OF_THE_OTHER.search(plain))
     if _TIMES_THE_DIVIDEND.search(plain):
         return True
     stated: dict[str, set[float]] = {}

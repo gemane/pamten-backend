@@ -50,13 +50,12 @@ Written only where it can be trusted (`company_percent`):
   today, over the same shares;
 * the classes are worth the same per share. Berkshire Hathaway's Class A is
   1,500 Class B: adding the two counts gives a company of 1.4 billion shares
-  where there are 2.1 billion Class B equivalents. Nothing on a cover says
-  so; the 13F holders' positions do — a count and its market value per class
-  — and where two classes' prices lie more than `PRICE_GAP` apart no holding
-  of the issuer gets a value (`unequal_classes`). An issuer without such
-  positions in the graph is taken to have equal classes, unless it is a
-  foreign one whose report says otherwise (`sec_shares.classes_share_unequally`:
-  Wise's Class B casts nine votes a share and gets nothing else).
+  where there are 2.1 billion Class B equivalents. No cover says so, the
+  report behind it does (`sec_shares.classes_share_unequally`: Biglari
+  Holdings' Class B is a fifth of its Class A, Wise's casts nine votes a share
+  and gets nothing else), and so do the positions of 13F holders, a count and its
+  market value per class: where two classes' prices lie more than `PRICE_GAP`
+  apart no holding of the issuer gets a value either (`unequal_classes`).
 
 Where a foreign company's share cannot be said, the page names the class a
 percentage is of (`app.stake_views`, findings item 330).
@@ -425,14 +424,15 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
                 res["failed"] += 1
                 continue
             res["issuers"] += 1
+            by_report = detail is not None and detail.unequal
             res["multi_class"] += bool(stated)
-            res["unequal"] += done["unequal"] or bool(detail is not None and detail.unequal)
+            res["unequal"] += done["unequal"] or by_report
             for k in ("set", "cleared", "kept"):
                 res[k] += done[k]
-            said = " + ".join(f"{k or 'common'} {int(v):,}" for k, v in sorted(classes.items())) or "one class now"
-            if done["unequal"]:
-                res["lines"].append(f"{row.get('name')}: its classes trade at different prices, no share of the "
-                                    f"whole company is stated ({said}); {done['cleared']} cleared")
+            said = " + ".join(f"{k or 'common'} {int(v):,}" for k, v in sorted((detail.by_class if by_report else classes).items())) or "one class now"
+            if done["unequal"] or by_report:
+                why = "a share of one class is a part of another's by its own report" if by_report else "its classes trade at different prices"
+                res["lines"].append(f"{row.get('name')}: {why}, no share of the whole company is stated ({said}); {done['cleared']} cleared")
             elif done["set"] or done["cleared"]:
                 res["lines"].append(f"{row.get('name')}: {done['set']} set, {done['cleared']} cleared ({said})")
     return res
