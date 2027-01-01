@@ -23,7 +23,7 @@ from app.database import db
 from app.db.anchors import edges_sql, label_or_entity
 from app.db.edge_filters import has_ended, not_ended, today
 from app.searchable import searchable
-from app.scraper.edge_schema import (COMPANY_SHARE, COUNTED_IN, MERGER_ESTIMATE, OWN_LIST, OWNS_PROPS,
+from app.scraper.edge_schema import (COMPANY_SHARE, COUNTED_IN, MERGER_ESTIMATE, OTHER_CLASSES, OWN_LIST, OWNS_PROPS,
                                      PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL,
                                      edge_create_clause, is_table_filing, owns_props)
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _same_seat, _take_over_if_more_credible
@@ -32,7 +32,7 @@ from app.scraper.joint_reports import taken_over
 from app.scraper.mapper import coherent_ownership_type, normalize_cik
 from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, gives_up, named_offices
 from app.scraper.owns_merge import ANSWER_FIELDS, SINCE_FIELDS, combine_since, outranks
-from app.share_class import of_another_class
+from app.share_class import _class_key, of_another_class
 from app.stake_history import settle_ended, settle_pair
 
 log = logging.getLogger(__name__)
@@ -690,7 +690,7 @@ def statement_accession(url: str | None) -> str | None:
 _COUNTS = ("shares", "shares_outstanding", "voting_shares", "value_usd")
 
 #: … and the marks this is about: put on the edge by a pass of their own
-_MARKS = (*COUNTED_IN, *COMPANY_SHARE, *MERGER_ESTIMATE, *OWN_LIST)
+_MARKS = (*COUNTED_IN, *COMPANY_SHARE, *OTHER_CLASSES, *MERGER_ESTIMATE, *OWN_LIST)
 
 
 def _same_statement(held: dict, source_url: str | None, shares) -> bool:
@@ -754,6 +754,9 @@ def _kept_marks(held: dict, bag: dict, same: bool) -> dict:
       get none. The issuer's scrape works both out again when it is through;
     - what the holder's own quarterly list says beside this very statement
       (`own_lists`). Another one has to be held against the lists first;
+    - what that list names of the issuer's other classes (`app.other_classes`),
+      from one statement in force to the next on the same class: it speaks of
+      those alone;
     - a count of the same statement that this reading of it has missed. Beside
       another one it is a former day's: the company's table gives Exor 29.6 % of
       CNH in 2026, and no count; that of Exor's report of 2016 is none of it."""
@@ -762,6 +765,8 @@ def _kept_marks(held: dict, bag: dict, same: bool) -> dict:
         kept.update({f: held.get(f) for f in COUNTED_IN})
     if same:
         kept.update({f: held.get(f) for f in OWN_LIST})
+    if not (held.get("until") or bag["until"] or bag["stale"]) and _class_key(held.get("share_class")) == _class_key(bag["share_class"]):
+        kept.update({f: held.get(f) for f in OTHER_CLASSES})
     if not same or bag["until"] or bag["stale"] or bag["count_contradicts_percent"]:
         return kept
     if held.get("share_class") == bag["share_class"]:

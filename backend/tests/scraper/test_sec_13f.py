@@ -1229,6 +1229,15 @@ class TestOtherSecurities:
         assert sec_13f._no_shares([unit, pfd]) == {"69351T700"}
         assert sec_13f._no_shares([{**unit, "value": None}, {"cusip": "69351T106", "class": "COM", "shares": 10, "value": 357}]) == set()
 
+    def test_the_shares_of_each_number(self):
+        """What tells the classes of a company apart (findings item 474): the title most of its shares bear, no receipt,
+        no preferred stock, no row without a number or a count."""
+        rows = [{"cusip": c, "class": t, "shares": n, "value": v} for c, t, n, v in (
+            ("98954M101", "COM", 10, 500), ("98954M101", "CL A", 90, 4500), ("98954M200", "CL C CAP STK", 7, None),
+            ("98954M309", "SPONSORED ADS", 4, 200), ("98954M408", "PFD SER A", 5, 250), (None, "CL A", 6, 300), ("98954M507", "CL D", None, 1))]
+        assert sec_13f.shares_by_number(rows) == {"98954M101": {"shares": 100, "value_usd": 5000, "class": "CL A"},
+                                                  "98954M200": {"shares": 7, "value_usd": 0, "class": "CL C CAP STK"}}
+
     def test_without_a_cusip_the_own_title_decides(self):
         got = self._holders({"1111111": [("PFD", "N/A", 10)], "2222222": [("COM", "N/A", 20)]})
         assert got == {("1111111", 10): True, ("2222222", 20): False}

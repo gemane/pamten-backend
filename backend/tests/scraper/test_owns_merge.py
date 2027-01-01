@@ -112,9 +112,10 @@ class TestFold:
         # survivor it stands beside that count, or it is not there at all
         gleif = dict(GLEIF, last_scraped_at="2026-09-01")
         sec = dict(SEC_EX21, shares=38192307, company_percent=75.17, company_shares=50808158,
-                   company_as_of="2026-10-30", last_scraped_at="2026-09-20")
+                   company_as_of="2026-10-30", company_partial=True, other_classes="[]", last_scraped_at="2026-09-20")
         out = fold([gleif, sec], gleif)
         assert (out["company_percent"], out["company_shares"], out["company_as_of"]) == (75.17, 50808158, "2026-10-30")
+        assert (out["company_partial"], out["other_classes"]) == (True, "[]")           # … nor are the classes beside it
         # ... and a value on the edge whose answer loses does not stay behind
         assert fold([dict(gleif, company_percent=1.0), sec], dict(gleif, company_percent=1.0))["company_percent"] == 75.17
 

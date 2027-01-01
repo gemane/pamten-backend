@@ -59,6 +59,14 @@ with several classes, it says which class that is of (`"of_class": {"name"}`,
 `_of_class`): Brandes' 24.3 % is of Grifols' Class B, and nobody can say of
 what part of the company (findings item 330).
 
+A statement is about one class. Where the holder's own quarterly list names
+shares of another one, the reading says what it has of each (`"classes"`: the
+statement's class first, `_classes`; findings item 474), and the share of the company
+is of both: Capital World has 13.0 % of Zillow's Class A and 7.2 % of its Class C,
+together 8.1 % of the company. Where nobody says how much of the other class a holder
+has, or its list is known to carry only a part of what it reports, the reading is
+`"partial"`: at least that.
+
 `summaries(owners, …)` adds up each reading with the rules the filed sum has
 always had (`ownership_summary._ownership_summary`: stale holdings, an owner
 looked through, shares counted in another's row, no free float beside an
@@ -114,10 +122,11 @@ The holder's own list counts from its day on (`on_day`).
 """
 from __future__ import annotations
 
+from app import other_classes
 from app.claims import filing_family
 from app.scraper.edge_schema import OWN_LIST
 from app.scraper.mapper import derive_ownership_type
-from app.share_class import classes_named, names_a_certificate, of_another_class
+from app.share_class import classes_named, in_short, names_a_certificate, of_another_class
 from app.stake_figures import owned_together
 
 OWNERSHIP, VOTING = "ownership", "voting"
@@ -189,15 +198,33 @@ def views(rel: dict, multi_class: bool, counted: bool = False, group: bool = Fal
     held = None if listed else _held(rel)     # a list has no shares still to be issued
     if held is not None and own is not None:
         beside["held"] = held
+    if rel.get({"listed": "own_list_partial", "company": "company_partial"}.get(own_basis, "")):
+        beside["partial"] = True
     if merger is not None:
         # what the estimate stands on, for the row that shows it
         beside["merger"] = {"recalculated": filed, "target_pct": _num(rel.get("merger_target_percent")),
                             "target_name": rel.get("merger_target_name"), "day": rel.get("merger_day"),
                             "source_url": rel.get("merger_source_url")}
     of_class = _of_class(rel, counted) if own_basis == "filed" and multi_class else {}
-    return {OWNERSHIP: {"pct": own, "basis": own_basis, "type": _type_for(rel, own), **beside, **of_class},
+    classes = {} if listed else _classes(rel, filed)
+    return {OWNERSHIP: {"pct": own, "basis": own_basis, "type": _type_for(rel, own), **beside, **of_class, **classes},
             VOTING: {"pct": vote, "basis": vote_basis, "type": _type_for(rel, vote),
                      **(beside if vote_basis == "ownership" else {})}}
+
+
+def _classes(rel: dict, filed: float | None) -> dict:
+    """{"classes": [{"name", "pct", "shares"}, …]} — the class the statement is
+    about, and behind it what the holder has of the company's others by its own
+    list, with the list's "day" and "url" (`app.other_classes`). {} where it has
+    none, and on a past date."""
+    said = None if rel.get("stake_as_of") else rel.get(other_classes.PROP)
+    others = [r for r in other_classes.told(said) if r["shares"]]
+    if not others:
+        return {}
+    return {"classes": [
+        {"name": in_short(other_classes.own_class(said) or rel.get("share_class")), "pct": filed, "shares": _num(rel.get("shares"))},
+        *({"name": in_short(r["class"]), "pct": r.get("percent"), "shares": r["shares"], "day": r.get("day"), "url": r.get("url")}
+          for r in others)]}
 
 
 def _of_class(rel: dict, counted: bool) -> dict:
@@ -216,6 +243,8 @@ def _of_class(rel: dict, counted: bool) -> dict:
     (`_OF_ITS_CLASS`); another security (`security_kind`), which the page has
     a word for already."""
     title = rel.get("share_class")
+    if not rel.get("stake_as_of"):            # the holder's own list may tell it by the security's number
+        title = other_classes.own_class(rel.get(other_classes.PROP)) or title
     if (not title or rel.get("security_kind") or names_a_certificate(title)
             or filing_family(rel.get("filing_type")) not in _OF_ITS_CLASS):
         return {}
@@ -266,7 +295,8 @@ def _held(rel: dict) -> dict | None:
 def _held_for_sum(rel: dict, v: dict) -> float | None:
     """What a holding with known held shares adds to a reading's sum: the
     held shares over the class, or — where the reading is the share of the
-    whole company — over the company's issued shares, without this holder's
+    whole company, those of its other classes with them (`_classes`) — over the
+    company's issued shares, without this holder's
     others, which the reading's denominator counts
     (`company_share._not_issued_yet`). 0 for a part too small for a percent: it
     is known, and next to nothing."""
@@ -277,7 +307,8 @@ def _held_for_sum(rel: dict, v: dict) -> float | None:
         count = _num(rel.get("shares"))
         if not count:
             return None
-        part = v["pct"] * held["shares"] / count                    # of the issued shares and its own others
+        beside = sum(c["shares"] for c in v.get("classes", ())[1:])
+        part = v["pct"] * (held["shares"] + beside) / (count + beside)      # of the issued shares and its own others
         return round(part / (1 - (v["pct"] - part) / 100), 4)
     return held["pct"] or 0.0
 
@@ -302,8 +333,10 @@ def classes_of(entity: dict | None, relationships: list[dict] = ()) -> tuple[boo
 
 
 def attach(rel: dict, multi_class: bool, counted: bool = False, group: bool = False) -> dict:
-    """Put the two readings on a relationship, in place (`views`)."""
+    """Put the two readings on a relationship, in place (`views`). What the edge
+    keeps of the company's other classes, one JSON text, they say in full."""
     rel["views"] = views(rel, multi_class, counted, group)
+    rel.pop(other_classes.PROP, None)
     return rel
 
 
@@ -466,6 +499,8 @@ def summaries(owners: list[dict], controlled: dict | None, multi_class: bool, su
         s["merger_owners"] = sum("merger" in v for v in read)
         # how many holders the sum counts with their held shares, not the filed percentage
         s["held_owners"] = sum(_held_for_sum(o["relationship"], v) is not None for o, v in zip(owners, read))
+        # how many holders have at least what is shown (item 474)
+        s["partial_owners"] = sum(bool(v.get("partial")) for v in read)
         out[view] = s
     return out
 

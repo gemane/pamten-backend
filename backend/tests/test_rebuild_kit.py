@@ -469,6 +469,14 @@ class TestOver100:
         as_filed = [{k: v for k, v in r.items() if k not in ("hs", "hp", "sh")} for r in rows]
         assert snapshot.over_100(as_filed)[0][2] == pytest.approx(107.81)
 
+    def test_the_held_shares_of_a_holder_of_two_classes_are_added_with_the_others(self):
+        """Findings item 474: of its 5,379,613 Class A 4,000,000 are issued, and its list names 12,853,905 Class C: 7.52 %, not 1.80."""
+        other = '[{"class":"Class C Capital Stock","shares":12853905,"percent":7.2252,"day":"2026-09-30","url":"https://www.sec.gov/list"}]'
+        rows = [{**_o("world", "z", 13.0, "Class A", "13G/A"), "cp": 8.0851, "hs": 4_000_000, "hp": 9.6622, "sh": 5_379_613, "oc": other},
+                {**_o("x", "z", 93.0), "cp": 93.0}]
+        assert snapshot.over_100(rows)[0][2] == pytest.approx(100.52, abs=0.01)
+        assert snapshot.over_100([{**rows[0], "oc": None}, rows[1]]) == []
+
     def test_a_percentage_of_another_security_is_not_added(self):
         # findings item 239: 76.84 % of the fund's preferred shares beside its common holders
         rows = [_o("x", "fund", 60.0, None, "13G"), {**_o("wells", "fund", 76.84, "Preferred Shares", "13G"), "sk": "preferred"}]

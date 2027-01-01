@@ -5,7 +5,7 @@ own conversion; they own 75.17 % and 8.35 % of the company and control 88 %
 and 10 % of the vote. Conifer: 15.0 % of Class A, 2.66 % of the company."""
 import pytest
 
-from app import stake_views as sv
+from app import other_classes, stake_views as sv
 from app.ownership_summary import _ownership_summary, _summary_with_views, one_line_per_report
 from app.scraper.group_members import _member_key
 from app.stake_figures import owned_together
@@ -183,8 +183,10 @@ class TestTheHoldersOwnList:
         assert v == {"ownership": {"pct": 21.0, "basis": "listed", "type": "controlling"}, "voting": {"pct": None, "basis": None, "type": "minority"}}
 
     def test_what_was_said_beside_the_old_statement_is_older(self):
-        """Votes the company's table of then states, the shares held among that count, an estimate, a pact's percentage."""
-        old = dict(votes=12.0, bloc=9.0, held_shares=10, held_percent=1.0, merger_percent=6.0, company_percent=3.0)
+        """Votes the company's table of then states, the shares held among that count, an estimate, a pact's percentage,
+        what it had of another class."""
+        old = dict(votes=12.0, bloc=9.0, held_shares=10, held_percent=1.0, merger_percent=6.0, company_percent=3.0,
+                   other_classes=other_classes.encode([{"class": "Class C", "shares": 5, "percent": 1.0, "day": "2026-06-30", "url": None}]))
         assert sv.views(_listed(**old), False) == sv.views(_listed(), False)
         assert sv.views(_listed(**old), True)[sv.VOTING]["pct"] is None
 
@@ -240,6 +242,74 @@ class TestTheHoldersOwnList:
         s = _summary_with_views([_owner("s", _listed(None, 12)), _owner("b", _rel(7.0, cls="Common Stock"))], None, False)
         for reading in (s, *s["views"].values()):
             assert (reading["disclosed_pct"], reading["unknown_owners"], reading["free_float_pct"]) == (7.0, 0, 93.0)
+
+
+CLASS_C = {"class": "Class C Capital Stock, par value $0.0001 per share", "shares": 12853905, "percent": 7.2252,
+           "day": "2026-09-30", "url": "https://www.sec.gov/list"}
+
+
+def _beside(*rows, filed=13.0, company=8.0851, shares=5379613, cls="Class A Common Stock", **kw):
+    """Capital World on Zillow: 5,379,613 Class A by its statement, and by its list 12,853,905 Class C."""
+    return _rel(filed, company, cls=cls, shares=shares, other_classes=other_classes.encode([*(rows or [CLASS_C])]), **kw)
+
+
+class TestTheOtherClassesOfShares:
+    """Findings item 474: a statement is about one class, and the holder's own list names what it has of another."""
+    BOTH = [{"name": "Class A", "pct": 13.0, "shares": 5379613},
+            {"name": "Class C", "pct": 7.2252, "shares": 12853905, "day": "2026-09-30", "url": "https://www.sec.gov/list"}]
+
+    def test_the_share_of_the_company_says_what_it_is_made_of(self):
+        v = sv.views(_beside(), True, True)
+        assert v[sv.OWNERSHIP] == {"pct": 8.0851, "basis": "company", "type": "minority", "classes": self.BOTH}
+        assert v[sv.VOTING] == {"pct": None, "basis": None, "type": "minority"}
+
+    def test_both_are_named_where_they_make_no_share_of_the_company(self):
+        """Biglari's two are not worth the same a share."""
+        v = sv.views(_beside(company=None), True, True)[sv.OWNERSHIP]
+        assert (v["pct"], v["basis"], v["of_class"], v["classes"]) == (13.0, "filed", {"name": "Class A"}, self.BOTH)
+
+    def test_the_list_tells_which_class_the_statement_is_about(self):
+        """Vanguard writes "Common Stock" of Alphabet's Class A."""
+        own = {"class": "Class A Common Stock, $0.001 par value", "own": True}
+        v = sv.views(_beside(own, CLASS_C, cls="Common Stock", company=None), True, True)[sv.OWNERSHIP]
+        assert v["of_class"] == {"name": "Class A"} and [c["name"] for c in v["classes"]] == ["Class A", "Class C"]
+        assert sv.views(_beside(own, cls=None, company=None), True, True)[sv.OWNERSHIP]["of_class"] == {"name": "Class A"}
+
+    def test_a_list_that_names_none_of_another_class_adds_no_line(self):
+        v = sv.views(_beside({**CLASS_C, "shares": 0, "percent": None}, company=2.3854), True, True)[sv.OWNERSHIP]
+        assert v == {"pct": 2.3854, "basis": "company", "type": "minority"}
+
+    @pytest.mark.parametrize("rel, at_least", [
+        (_rel(13.0, 2.3854, company_partial=True), True), (_rel(13.0, 2.3854), False),
+        (_rel(13.0, None, company_partial=True), False),                                     # of one class it is what was filed
+        (_listed(own_list_partial=True), True), (_listed(company_partial=True), False),
+        (_rel(13.0, 2.3854, own_list_partial=True), False)])
+    def test_at_least(self, rel, at_least):
+        v = sv.views(rel, True, True)
+        assert v[sv.OWNERSHIP].get("partial", False) is at_least and "partial" not in v[sv.VOTING]
+        total = _summary_with_views([_owner("a", rel), _owner("b", dict(CONIFER))], None, True)["views"]
+        assert (total[sv.OWNERSHIP]["partial_owners"], total[sv.VOTING]["partial_owners"]) == (int(at_least), 0)
+
+    def test_so_are_the_votes_where_they_are_the_same_figure(self):
+        assert sv.views(_listed(own_list_partial=True), False)[sv.VOTING]["partial"] is True
+
+    def test_on_a_past_date_nothing_is_known_of_them(self):
+        v = sv.views(_beside({"class": "Class A Common Stock", "own": True}, CLASS_C, cls="Common Stock", stake_as_of="2026-06-30",
+                             company_partial=True), True, True)[sv.OWNERSHIP]
+        assert v == {"pct": 13.0, "basis": "filed", "type": "minority"}
+
+    def test_the_sum_takes_the_held_shares_of_all_of_them(self):
+        """4,000,000 of its 5,379,613 Class A are issued: with its Class C 16,853,905 of the 225,520,654 there are, less the
+        1,379,613 that are to come."""
+        rel = _beside(held_shares=4_000_000, held_percent=9.6622)
+        [o] = sv.as_read([_owner("a", rel)], sv.OWNERSHIP, True)
+        assert o["relationship"]["stake_percent"] == pytest.approx(100 * 16_853_905 / (225_520_654 - 1_379_613), abs=0.001)
+
+    def test_the_text_of_the_edge_does_not_reach_the_reader(self):
+        rel = sv.attach(_beside(), True, True)
+        assert other_classes.PROP not in rel and rel["views"][sv.OWNERSHIP]["classes"] == self.BOTH
+        s = _summary_with_views([_owner("a", rel), _owner("b", dict(CONIFER))], None, True)["views"][sv.OWNERSHIP]
+        assert s["disclosed_pct"] == pytest.approx(8.0851 + 2.66)
 
 
 class TestSeveralClasses:

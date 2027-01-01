@@ -61,6 +61,13 @@ Written only where it can be trusted (`company_percent`):
   market value per class: where two classes' prices lie more than `PRICE_GAP`
   apart no holding of the issuer gets a value either (`unequal_classes`).
 
+A statement is about one class, and where two are traded a holder may have both.
+What its quarterly list names of the other one (`app.other_classes`) is added to
+its count (`_beside`, findings item 474): the 5,379,613 Class A shares of Zillow that
+Capital World reports are 2.4 % of the company, with its 12,853,905 of Class C 8.1.
+Where nobody says how many of the other class a holder has, its share of the company
+is an "at least" (`company_partial`, `_leaves_out`).
+
 Where a foreign company's share cannot be said, the page names the class a
 percentage is of (`app.stake_views`, findings item 330).
 
@@ -85,16 +92,18 @@ from collections.abc import Iterable
 from dataclasses import replace
 from datetime import date
 
+from app import other_classes
 from app.db.anchors import edges_sql
 from app.scraper import sec_13dg, sec_client, sec_shares
-from app.scraper.edge_schema import is_table_filing
-from app.share_class import _LETTER, class_letter, names_a_certificate, names_a_class, names_a_receipt, series_letter
+from app.scraper.edge_schema import COMPANY_SHARE, is_table_filing
+from app.share_class import (_LETTER, class_letter, classes_by_number, classes_meant, names_a_certificate, names_a_class,
+                             names_a_receipt, series_letter)
 from app.stake_figures import owned_together, pct_of
 
 log = logging.getLogger(__name__)
 
-#: The three properties, set and cleared together.
-PROPS: tuple = ("company_percent", "company_shares", "company_as_of")
+#: The properties, set and cleared together.
+PROPS: tuple = COMPANY_SHARE
 
 #: How far a holding's own base may lie outside what the issuer states today
 #: and still be the same shares — `sec_13dg._DENOMINATOR_DRIFT`'s reading of a
@@ -111,6 +120,11 @@ PRICE_GAP = 1.5
 #: of its own one of its classes: Vale's twelve golden shares and AstraZeneca's
 #: 50,000 redeemable preference shares are none.
 NAMED_CLASS_MIN = 0.01
+
+#: The least part of the company the classes nobody speaks of have to make for a
+#: holder's share to be an "at least": Molson Coors' Class A, traded as well, is 1.5 %
+#: of its shares, and a holder of 10.5 % of the company has little more by it.
+LEFT_OUT_MIN = 0.05
 
 #: How near a foreign company's count without a name is to a class's when it
 #: counts the same shares again: Cemex's 14,507,429,244 certificates, each on
@@ -334,22 +348,66 @@ def unequal_classes(holdings: list[dict]) -> bool:
     return len(mid) >= 2 and max(mid) / min(mid) > PRICE_GAP
 
 
+def newest_count(cik: str, several: bool, fetch_detail=None, fetch_cover=None) -> "sec_shares.SharesOutstanding | None":
+    """The issuer's newest count. The concept API answers first and names no
+    class: where there may be ``several``, the cover is read for the count per
+    class (`sec_shares._shares_outstanding_from_cover`)."""
+    detail = (fetch_detail or sec_shares.fetch_shares_outstanding_detail)(cik)
+    if detail is not None and not detail.by_class and several:
+        detail = (fetch_cover or sec_shares._shares_outstanding_from_cover)(cik) or detail
+    return detail
+
+
 def _classes_of(cik: str, several: bool, fetch_detail=None, fetch_cover=None,
                 fetch_last=None) -> tuple[dict[str, float], int | None, "sec_shares.SharesOutstanding | None"]:
     """The issuer's ordinary classes a count can be divided by, how many the
-    cover states, divisible or not (None: one), and the count itself. The
-    concept API answers first and names no class: where there may be
-    ``several``, the cover is read for the count per class
-    (`sec_shares._shares_outstanding_from_cover`). A company without a current
-    count has as many classes as its last cover states
-    (`sec_shares.newest_cover`)."""
-    fetch_detail = fetch_detail or sec_shares.fetch_shares_outstanding_detail
-    fetch_cover = fetch_cover or sec_shares._shares_outstanding_from_cover
-    detail = fetch_detail(cik)
-    if detail is not None and not detail.by_class and several:
-        detail = fetch_cover(cik) or detail
+    cover states, divisible or not (None: one), and the count itself
+    (`newest_count`). A company without a current count has as many classes as
+    its last cover states (`sec_shares.newest_cover`)."""
+    detail = newest_count(cik, several, fetch_detail, fetch_cover)
     last = (fetch_last or sec_shares.newest_cover)(cik) if detail is None and several else detail
     return ordinary_classes(detail), len(stated_classes(last)) or None, detail
+
+
+def _meant(e: dict, numbers: dict[str, str], classes: dict[str, float]) -> set[str]:
+    """The letters of the classes the statement of a holding is about
+    (`share_class.classes_meant`), by its holder's list where nothing else says it."""
+    return (classes_meant(e.get("share_class"), e.get("cover_cusip"), numbers, classes)
+            or {class_letter(other_classes.own_class(e.get(other_classes.PROP)))} - {None})
+
+
+def _beside(e: dict, meant: set[str], classes: dict[str, float]) -> float:
+    """How many shares of the issuer's other classes the holder has, by its own
+    quarterly list (`app.other_classes`)."""
+    return sum(r["shares"] for r in other_classes.told(e.get(other_classes.PROP))
+               if (letter := class_letter(r["class"])) in classes and letter not in meant)
+
+
+def _sisters(e: dict, standing: list[dict], about: dict[str, set[str]]) -> set[str]:
+    """The classes the other filing groups with a party of this one are about: the
+    Schwartz family has a line for Bio-Rad's Class A and one for its Class B."""
+    parties = set(e.get("parties") or [])
+    return {k for o in standing if parties & set(o.get("parties") or []) and o["rid"] != e["rid"] and not o.get("stale")
+            for k in about[o["rid"]]}
+
+
+def _leaves_out(e: dict, meant: set[str], detail: "sec_shares.SharesOutstanding | None", classes: dict[str, float],
+                beside: set[str] = frozenset()) -> bool:
+    """Whether a holding says nothing of shares its holder may well have: of a
+    class that is traded and that its statement is not about, where nobody tells
+    how many of it there are (`app.other_classes`), or only of a part of them.
+    Where a statement does not say which class it is about, it is the largest of
+    them. ``beside``: the classes another line of the same holder is about.
+
+    Not where these classes together are next to nothing (`LEFT_OUT_MIN`), nor for
+    the founders' class, which nobody can buy: a fund that reports Class A has none
+    of it."""
+    traded = {k for k, _ in (detail.listed if detail is not None else ()) if k in classes}
+    if len(traded) < 2 or e.get("filing_type") == "13F":          # a position on a list is of all the classes it names
+        return False
+    told = {class_letter(r["class"]) for r in other_classes.told(e.get(other_classes.PROP)) if not r.get("partial")}
+    silent = sorted(traded - meant - told - beside, key=lambda k: classes[k])
+    return sum(classes[k] for k in (silent if meant else silent[:-1])) >= LEFT_OUT_MIN * sum(classes.values())
 
 
 def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.SharesOutstanding | None",
@@ -358,21 +416,27 @@ def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.Sh
     percentage of a class from the issuer's own table (`_of_its_class`), and
     clear it where it no longer holds. What the parties of a 13D filing group
     hold together is the count and the percentage of the group's own holding
-    (findings item 394). ``detail``: the count ``classes`` are
-    from, for its day and what a depositary share stands for; ``counts``: the
-    issuer's own of other days (`_not_issued_yet`). Returns {"set",
-    "cleared", "kept", "unequal"} — the last when the classes' prices say they
-    are not one share (`unequal_classes`) and nothing is set."""
+    (findings item 394). What a holder's own list says of the other classes is
+    added (`_beside`), and where nobody says it the value is an "at least"
+    (`_leaves_out`). ``detail``: the count ``classes`` are
+    from, for its day, what a depositary share stands for and which classes are
+    traded; ``counts``: the issuer's own of other days (`_not_issued_yet`). Returns
+    {"set", "cleared", "kept", "unequal"} — the last when the classes' prices say
+    they are not one share (`unequal_classes`) and nothing is set."""
     from app.db.arcadedb import run_sql
     out = {"set": 0, "cleared": 0, "kept": 0, "unequal": False}
     as_of = detail.as_of if detail is not None else None
-    edges = run_sql(f"SELECT @rid AS rid, @out.@type AS olabel, filing_type, shares, stake_percent, voting_shares, bloc_percent, "
-                    f"shares_outstanding, filed_stake_percent, held_shares, share_class, until, stale, "
-                    f"count_contradicts_percent, security_kind, value_usd, event_date, source_date, own_list_shares, {', '.join(PROPS)} "
+    edges = run_sql(f"SELECT @rid AS rid, @out.@type AS olabel, @out.member_keys AS parties, filing_type, shares, stake_percent, "
+                    f"voting_shares, bloc_percent, shares_outstanding, filed_stake_percent, held_shares, share_class, cover_cusip, "
+                    f"until, stale, count_contradicts_percent, security_kind, value_usd, event_date, source_date, own_list_shares, "
+                    f"{other_classes.PROP}, {', '.join(PROPS)} "
                     f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar'", {"id": owned_id})
-    if classes and unequal_classes([e for e in edges if not e.get("until")]):
+    standing = [e for e in edges if not e.get("until")]
+    if classes and unequal_classes(standing):
         out["unequal"], classes = True, {}
     total = sum(classes.values()) if classes else None
+    numbers = classes_by_number((e.get("cover_cusip"), e.get("share_class")) for e in edges)
+    about = {e["rid"]: _meant(e, numbers, classes) for e in standing}
     for e in edges:
         ratio = (detail.ads_ratio(e.get("event_date") or e.get("source_date")) or (None,))[0] if detail is not None else None
         shares, filed = (owned_together(e) if e.get("olabel") == "VotingGroup"
@@ -386,9 +450,10 @@ def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.Sh
         if own and _split_since(e, own[1], classes, as_of, counts):
             own = None
         whole = round(total + _not_issued_yet(e, own, filed, total, as_of, counts)) if own else None
-        pct = pct_of(own[0], whole) if own else None
-        new = ({"company_percent": pct, "company_shares": whole, "company_as_of": as_of} if pct is not None
-               else dict.fromkeys(PROPS))
+        pct = pct_of(own[0] + _beside(e, about[e["rid"]], classes), whole) if own else None
+        new = dict.fromkeys(PROPS) if pct is None else {
+            "company_percent": pct, "company_shares": whole, "company_as_of": as_of,
+            "company_partial": _leaves_out(e, about[e["rid"]], detail, classes, _sisters(e, standing, about)) or None}
         if all(e.get(k) == new[k] for k in PROPS):
             out["kept"] += pct is not None
             continue
@@ -415,20 +480,11 @@ def _note_classes(owned_id: str, known, count: int | None, dry_run: bool) -> Non
     run_sql("UPDATE Entity SET share_classes = :n WHERE id = :id", {"n": count, "id": owned_id})
 
 
-def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
-    """The finishing step: every issuer with an SEC number one of whose open
-    holdings names a lettered class, whose own table knows several, or that is a
-    foreign company — and every issuer that carries a value from an earlier run,
-    so it is cleared when the class is gone. Reads EDGAR (the issuer's share
-    counts, and the filer record of one not known to be of the US); writes nothing else than the three
-    properties and the issuer's number of classes. ``only``: one issuer id, for
-    the scrape that has just written its holders' statements.
-
-    Every open holding's title counts, whether or not its own count can be
-    divided: at Tradeweb and Biglari Holdings the only one to name a class is a
-    13D filing group's, whose count is `voting_shares`. Asked for holdings with
-    `shares`, both passed for companies with one class, and 50.8 % of Class A
-    was shown as 50.8 % of the votes (findings item 400)."""
+def issuers(only: str | None = None) -> list[dict]:
+    """The issuers with an SEC number that have an open SEC holding, or a value from
+    an earlier run, with what tells whether they have several classes
+    (`says_several`): {id, name, cik, known, country, votes_by_class, titles,
+    marked}, by id. ``only``: one of them."""
     from app.db.arcadedb import run_query
     rows = [dict(r) for r in run_query(
         ("MATCH (e:Entity {id: $only})<-[r:OWNS]-() " if only else "MATCH ()-[r:OWNS]->(e:Entity) ")
@@ -438,13 +494,35 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
           "e.votes_by_class AS votes_by_class, "
           "collect(DISTINCT r.share_class) AS titles, "
           "sum(CASE WHEN r.company_percent IS NOT NULL THEN 1 ELSE 0 END) AS marked", {"only": only})]
+    return sorted(rows, key=lambda r: r["id"])
+
+
+def says_several(issuer: dict) -> bool:
+    """Whether the holders' titles or the company's own table say that it has more
+    than one class of shares."""
+    return any(names_a_class(t) for t in issuer.get("titles") or []) or bool(issuer.get("votes_by_class"))
+
+
+def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
+    """The finishing step: every issuer with an SEC number one of whose open
+    holdings names a lettered class, whose own table knows several, or that is a
+    foreign company — and every issuer that carries a value from an earlier run,
+    so it is cleared when the class is gone. Reads EDGAR (the issuer's share
+    counts, and the filer record of one not known to be of the US); writes nothing else than these
+    properties and the issuer's number of classes. ``only``: one issuer id, for
+    the scrape that has just written its holders' statements.
+
+    Every open holding's title counts, whether or not its own count can be
+    divided: at Tradeweb and Biglari Holdings the only one to name a class is a
+    13D filing group's, whose count is `voting_shares`. Asked for holdings with
+    `shares`, both passed for companies with one class, and 50.8 % of Class A
+    was shown as 50.8 % of the votes (findings item 400)."""
     res = {"issuers": 0, "multi_class": 0, "unequal": 0, "set": 0, "cleared": 0, "kept": 0, "failed": 0, "lines": []}
     with sec_client.filer_records_for_a_pass():
-        for row in sorted(rows, key=lambda r: r["id"]):
+        for row in issuers(only):
             cik = str(row["cik"]).zfill(10)
             try:
-                several = (any(names_a_class(t) for t in row.get("titles") or []) or bool(row.get("votes_by_class"))
-                           or (row.get("country") != "US" and sec_shares.files_20f(cik)))
+                several = says_several(row) or (row.get("country") != "US" and sec_shares.files_20f(cik))
                 if not several and not row.get("marked"):
                     continue
                 classes, stated, detail = _classes_of(cik, several) if several else ({}, None, None)

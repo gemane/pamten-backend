@@ -65,8 +65,9 @@ ANSWER_FIELDS: tuple = (
     "stake_percent", "voting_power_pct", "bloc_percent", "ownership_type",
     "share_class", "shares", "shares_outstanding", "denominator_date", "filed_stake_percent", "event_date", "cover_cusip", "co_filers", "voting_shares", "value_usd",
     # that count over every ordinary share of the issuer (edge_schema.COMPANY_SHARE):
-    # computed from this answer's `shares`, so it goes where the answer goes
-    "company_percent", "company_shares", "company_as_of",
+    # computed from this answer's `shares`, so it goes where the answer goes, and with
+    # it what the holder has of the classes it does not speak of (OTHER_CLASSES)
+    "company_percent", "company_shares", "company_as_of", "company_partial", "other_classes",
     # the estimate across a share merger (edge_schema.MERGER_ESTIMATE): computed from this
     # answer's statement and total, so it goes where the answer goes
     "merger_percent", "merger_target_percent", "merger_target_name", "merger_day", "merger_source_url",

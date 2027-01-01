@@ -349,15 +349,20 @@ def _type(node: dict) -> str:
 
 def _rel_cells(rel: dict, sources: dict[str, str], group: bool = False) -> list[Cell]:
     """The columns every holding shares: type, stake, votes, the percentage of
-    its class a filing group reports, dates, source, and what the holder's own
-    quarterly list says where its report is too old for today. ``group``: the
-    holder is such a group, and its stake what its parties hold together."""
+    its class a filing group reports, the share of the whole company where that has
+    several classes, what the holder has of the others, whether it may have more,
+    dates, source, and what the holder's own quarterly list says where its report is
+    too old for today. ``group``: the holder is such a group, and its stake what its
+    parties hold together."""
     stake, kind = stake_views.as_stated(rel, group)
     votes = rel.get("voting_power_pct")
-    reading = (rel.get("views") or {}).get("voting") or {}
+    views = rel.get("views") or {}
+    reading, own = views.get("voting") or {}, views.get("ownership") or {}
     if votes is None and reading.get("basis") == "bloc":
         votes = reading["pct"]            # one class of shares: the group's part of it is its vote
+    others = (f"{c['name']}: {c['shares']:,.0f}" + (f" ({c['pct']:g} %)" if c.get("pct") is not None else "") for c in own.get("classes", ())[1:])
     return [kind, _pct(stake), _pct(votes), _pct(rel.get("bloc_percent")),
+            _pct(rel.get("company_percent")), "; ".join(others) or None, own.get("partial"),
             rel.get("since"), rel.get("since_basis"), rel.get("until"), rel.get("until_reason"),
             rel.get("direct_or_indirect"), _source(rel.get("source_id"), sources),
             Link(rel["source_url"]) if rel.get("source_url") else None, rel.get("source_date"),
@@ -379,7 +384,8 @@ def source_names() -> dict[str, str]:
                 if r.get("id") and r.get("name")}
 
 
-REL_COLUMNS = ["Ownership type", "Stake", "Voting power", "Group's share of the class", "Since", "Since basis", "Until", "Until reason",
+REL_COLUMNS = ["Ownership type", "Stake", "Voting power", "Group's share of the class",
+               "Share of the whole company", "Other classes of shares", "At least", "Since", "Since basis", "Until", "Until reason",
                "Direct / indirect", "Source", "Source URL", "Source date", "Also asserted by",
                "By the holder's own list", "List as of", "List URL"]
 ENTITY_COLUMNS = ["Type", "Country", "LEI", "Register id", "Companies House", "SEC CIK", "Wikidata"]

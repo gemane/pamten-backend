@@ -286,6 +286,8 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("Entity", "votes_by_class",     "BOOLEAN"),
     ("OWNS", "company_percent",    "DOUBLE"),
     ("OWNS", "company_shares",     "DOUBLE"),
+    # … which leaves shares of another class out (item 474)
+    ("OWNS", "company_partial",    "BOOLEAN"),
     # an estimate of a holding across a share merger, for a holder of both companies (item 309)
     ("OWNS", "merger_percent",        "DOUBLE"),
     ("OWNS", "merger_target_percent", "DOUBLE"),
@@ -441,8 +443,9 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         "counted_in", "counted_in_extent", "counted_in_basis", "counted_in_quote",
         "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from",
         # the day the issuer counted the shares `company_percent` is of
-        # (edge_schema.COMPANY_SHARE; the two numbers are typed above)
-        "company_as_of",
+        # (edge_schema.COMPANY_SHARE; the numbers are typed above), and what it
+        # counts of the classes the statement does not speak of (OTHER_CLASSES)
+        "company_as_of", "other_classes",
         # the list's day, its address, the titles on it and what the statement
         # lacks (edge_schema.OWN_LIST; the numbers are typed above)
         "own_list_day", "own_list_url", "own_list_class", "own_list_why",

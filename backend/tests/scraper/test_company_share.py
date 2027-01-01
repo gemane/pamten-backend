@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app import other_classes
 from app.scraper import company_share as cs
 from app.scraper.sec_shares import SharesOutstanding
 from app.stake_figures import pct_of
@@ -148,6 +149,7 @@ def test_what_a_title_counts(title, receipt, certificate, bundle):
     ("Series A", None), ("Series H", None), ("Global Medium Term Notes Series A", None), ("Series A Preferred Stock", None),
     ("Series B Junior Participating Preferred Stock", None), ("Series C Depositary Shares", None), ("iShares Series A Fund Shares", None),
     ("Series A Common Stock Warrants", ""),
+    ("COM SER C", "C"), ("COM SHS SER A", "A"),                                                     # a manager's list (item 474)
     ("Warrants", None),
     (None, None),
 ])
@@ -158,6 +160,8 @@ def test_the_class_a_title_names(title, letter):
 @pytest.mark.parametrize("title, named", [
     ("Class A Common Stock", True), ("class b", True), ("CL A", True), ("Common Stock", False),
     ("Classic Common Stock", False), (None, False),
+    # the Liberty companies (findings item 363)
+    ("Series C Liberty Live Common Stock, par value $0.01", True), ("COM SER A", True), ("Series A Preferred Stock", False),
 ])
 def test_a_title_that_names_a_lettered_class(title, named):
     assert names_a_class(title) is named
@@ -168,7 +172,7 @@ def test_a_title_that_names_a_lettered_class(title, named):
     ("Common Stock SH CL A", ["Class A"]), ("CLA", ["Class A"]), ("Class 1 shares", ["Class 1"]),
     ("Series C Liberty Live Group common stock, par value $0.01 per share", ["Series C"]),
     ("Class A ordinary shares, par value $0.00001 per share Class B ordinary shares, par value $0.00001 per share", ["Class A", "Class B"]),
-    ("Class A Common Stock, CL A", ["Class A"]),
+    ("Class A Common Stock, CL A", ["Class A"]), ("COM SER C", ["Series C"]), ("Common Stock, Series A Warrants", ["Series A"]),
     ("CLASS Common Stock COMMON STOCK", []), ("Common Stock", []), ("", []), (None, []),
 ])
 def test_the_classes_a_title_names_in_words(title, named):
@@ -605,3 +609,72 @@ class TestWhereTheCountsComeFrom:
         def last(cik):
             raise AssertionError("not asked")
         assert cs._classes_of("1", True, lambda c: ONE, lambda c: None, last) == ({}, None, ONE)    # a current count of one class
+
+
+ZILLOW = {"A": 41398278.0, "B": 6217447.0, "C": 177904929.0}                  # its cover of October 2026; Class B is the founders'
+A, C = "Class A Common Stock, par value $0.0001 per share", "Class C Capital Stock, par value $0.0001 per share"
+
+
+def _told(*rows):
+    return other_classes.encode([{"class": title, "shares": shares, **more} for title, shares, more in rows])
+
+
+class TestWhatAHolderHasOfTheOtherClasses:
+    """Findings item 474: Capital World reports 5,379,613 Class A of Zillow, and its list names 12,853,905 Class C."""
+    DETAIL = _detail(ZILLOW, listed=(("A", A), ("C", C)))
+
+    @pytest.mark.parametrize("title, number, said, meant", [
+        (A, None, None, {"A"}), ("Common Stock", "98954M200", None, {"C"}), ("Common Stock", "1", None, set()),
+        ("Common Stock", None, other_classes.encode([{"class": A, "own": True}]), {"A"}),                      # by the holder's own list
+        ("Common Stock", "98954M200", other_classes.encode([{"class": A, "own": True}]), {"C"})])
+    def test_which_class_its_statement_is_about(self, title, number, said, meant):
+        e = {"share_class": title, "cover_cusip": number, other_classes.PROP: said}
+        assert cs._meant(e, {"98954M200": "C"}, ZILLOW) == meant
+
+    @pytest.mark.parametrize("said, meant, beside", [
+        (None, {"A"}, 0), (_told((C, 12853905, {})), {"A"}, 12853905), (_told((C, 0, {})), {"A"}, 0),
+        (_told((C, 12853905, {}), ("Class B Common Stock", 5, {})), {"A"}, 12853910),
+        (_told((C, 12853905, {})), {"C"}, 0),                       # the statement is about that one by now
+        (_told((C, 12853905, {})), {"A", "C"}, 0),
+        (_told(("Class K Common Stock", 7, {})), {"A"}, 0),         # a class the cover counts no more
+    ])
+    def test_what_the_list_names_of_them_is_added(self, said, meant, beside):
+        assert cs._beside({other_classes.PROP: said}, meant, ZILLOW) == beside
+
+    @pytest.mark.parametrize("said, meant, at_least", [
+        (None, {"A"}, True), (None, {"C"}, True), (None, {"A", "C"}, False),
+        (_told((C, 12853905, {})), {"A"}, False), (_told((C, 0, {})), {"A"}, False),
+        (_told((C, 12853905, {"partial": True})), {"A"}, True),
+        (None, set(), True), (_told((C, 5, {})), set(), False),      # about one of the two, and C is the largest
+    ])
+    def test_what_nobody_says_makes_it_an_at_least(self, said, meant, at_least):
+        """The founders' Class B cannot be bought, and is asked for nowhere."""
+        assert cs._leaves_out({"filing_type": "13G/A", other_classes.PROP: said}, meant, self.DETAIL, ZILLOW) is at_least
+
+    def test_where_there_is_nothing_to_leave_out(self):
+        e = {"filing_type": "13G"}
+        assert cs._leaves_out(e, {"A"}, _detail(ZILLOW, listed=(("A", A),)), ZILLOW) is False              # one class that is traded
+        assert cs._leaves_out(e, {"A"}, _detail(ZILLOW), ZILLOW) is False and cs._leaves_out(e, {"A"}, None, {}) is False
+        assert cs._leaves_out({"filing_type": "13F"}, {"A"}, self.DETAIL, ZILLOW) is False                 # a list names them all
+        assert cs._leaves_out(e, {"A"}, self.DETAIL, ZILLOW, {"C"}) is False                               # another line of its own has it
+
+    def test_a_class_that_is_next_to_nothing_is_left_out_without_a_word(self):
+        """Molson Coors' Class A trades, and is 1.5 % of the company."""
+        coors = {"A": 2563034.0, "B": 173017657.0}
+        detail = _detail(coors, listed=(("A", "Class A Common Stock"), ("B", "Class B Common Stock")))
+        assert cs._leaves_out({"filing_type": "13G"}, {"B"}, detail, coors) is False
+        assert cs._leaves_out({"filing_type": "13G"}, {"A"}, detail, coors) is True
+        assert cs._leaves_out({"filing_type": "13G"}, set(), detail, coors) is False
+
+    def test_two_groups_of_one_family_speak_for_each_other(self):
+        """Bio-Rad: a line for the Schwartz family's Class A and one for its Class B."""
+        a, b, other, old = ({"rid": r, "parties": p} for r, p in (("#1", ["1|DOE"], ), ("#2", ["2|ROE", "1|DOE"]), ("#3", ["3|POE"]),
+                                                                  ("#4", ["3|POE"])))
+        standing, about = [a, b, other, {**old, "stale": True}, {"rid": "#5"}], {"#1": {"A"}, "#2": {"B"}, "#3": {"A"}, "#4": {"B"}, "#5": {"B"}}
+        assert [cs._sisters(e, standing, about) for e in standing] == [{"B"}, {"A"}, set(), {"A"}, set()]
+
+    def test_the_newest_count_is_asked_per_class_where_there_may_be_several(self):
+        one = SharesOutstanding(2.2e8, "2026-10-31", {})
+        assert cs.newest_count("1", False, lambda c: one, lambda c: self.DETAIL) is one
+        assert cs.newest_count("1", True, lambda c: one, lambda c: self.DETAIL) is self.DETAIL
+        assert cs.newest_count("1", True, lambda c: one, lambda c: None) is one and cs.newest_count("1", True, lambda c: None, None) is None

@@ -178,7 +178,10 @@ def test_claim_props_knows_every_fact_a_claim_should_record():
         "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from",
         # our division of the holder's count by the ISSUER's cover counts, not
         # the holder's statement (edge_schema.COMPANY_SHARE)
-        "company_percent", "company_shares", "company_as_of",
+        "company_percent", "company_shares", "company_as_of", "company_partial",
+        # … nor what ANOTHER document of the holder's, its quarterly list, says of
+        # the issuer's other classes (edge_schema.OTHER_CLASSES)
+        "other_classes",
         # our estimate from this statement, the ISSUER's counts and the holder's
         # statement about ANOTHER company — no assertion of this one's
         # (edge_schema.MERGER_ESTIMATE)

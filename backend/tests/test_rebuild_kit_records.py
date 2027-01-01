@@ -4,6 +4,7 @@ The rules ran once by hand and found what nobody had seen. They run with every r
 each needs its case here: a rule that asks for a field no record has never finds anything, and
 nothing would say so."""
 import importlib.util
+import json
 import pathlib
 
 import pytest
@@ -62,6 +63,7 @@ HOLDING, SEAT = SOUND["OWNS"][0], SOUND["HAS_ROLE"][0]
 OWNS, ROLE, E0, E1, P0 = ("OWNS", 0), ("HAS_ROLE", 0), ("Entity", 0), ("Entity", 1), ("Person", 0)
 FORM = "https://www.sec.gov/Archives/edgar/data/2/000000000221000001/0000000002-21-000001-index.htm"
 ENDED = {"until": "2021-01-01", "until_source_url": FORM}
+OTHER_CLASS = {"class": "Class C Capital Stock", "shares": 300, "percent": 3.0, "day": "2026-09-30", "url": FORM}
 OFFICERS = "https://find-and-update.company-information.service.gov.uk/company/00000001/officers"
 JANES = (("OWNS", {**HOLDING, "@rid": "#3:1", "@out": "#2:0"}), ("Claim", {"kind": "owns", "from_id": JANE, "to_id": ISSUER}))
 
@@ -126,6 +128,9 @@ CASES = [
      {OWNS: {"stale": True, "stale_reason": "final_report", "own_list_day": "2026-09-30", "own_list_url": FORM, "own_list_why": "final_report"}}, ()),
     ("figure of a holder's list without the list", {OWNS: {"own_list_percent": 2.0, "own_list_day": "2026-09-30", "own_list_url": FORM}}, ()),
     ("figure of a holder's list without the list", {OWNS: {"own_list_why": "final_report"}}, ()),
+    ("at least a share that is not stated", {OWNS: {"company_partial": True}}, ()),
+    *(("shares of another class without the list that names them", {OWNS: {"other_classes": json.dumps([{**OTHER_CLASS, gone: None}])}}, ())
+      for gone in ("class", "day", "url")),
     ("holding without a source", {OWNS: {"source_id": None}}, ()),
     ("seat ends before it begins", {ROLE: {**ENDED, "until": "2009-01-01"}}, ()),
     ("seat begins in the future", {ROLE: {"since": "2027-01-01"}}, ()),
@@ -209,6 +214,8 @@ class TestTheRules:
         ({OWNS: {**ENDED, "denominator_date": "2021-01-01"}}, ()),  # a total of its last day, and one of before
         ({OWNS: {**ENDED, "denominator_date": "2020-06-30"}}, ()),
         ({OWNS: {"stale": True, "stale_reason": "final_report"}}, ()),
+        ({OWNS: {"company_percent": 2.4, "company_partial": True, "other_classes": json.dumps(      # item 474
+            [{"class": "Class A Common Stock", "own": True}, {**OTHER_CLASS, "shares": 0}, {"unequal": True}])}}, ()),
         ({ROLE: {**ENDED, "until": "2027-03-31"}}, ()),             # a departure that is announced (item 415)
         ({ROLE: ENDED}, [("HAS_ROLE", {**SEAT, **ENDED, "@rid": "#4:1", "since": "2001", "until": "2005-05-01"})]),
         ({ROLE: {"source_id": "wikidata", "until": "2021-01-01"}}, ()),     # an item states an end, no record of it

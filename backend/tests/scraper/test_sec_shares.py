@@ -1,12 +1,13 @@
 """Shares outstanding (app/scraper/sec_shares.py): the denominator is dated and per class.
 
 Part of test_sec_edgar.py until 2026-11-25, when sec_edgar.py was split into modules."""
+import dataclasses
 import re
 from unittest.mock import patch
 
 import pytest
 
-
+from app.scraper import sec_shares
 
 
 class TestTheDenominatorIsDatedAndPerClass:
@@ -1145,3 +1146,58 @@ class TestOneHoldingPerFiler:
         from app.scraper import sec_shares
         assert sec_shares.total_for_13f(self._detail(), self._pos("PFD", 1, other_security=True)) is None
         assert sec_shares.total_for_13f(self._detail(), self._pos("CL A", 1)) == 1_404_286_070.0
+
+
+def _registered(*rows):
+    """A cover's table of registered securities: (title, trading symbol) of each, None where it has none."""
+    return "".join(
+        f'<td><ix:nonNumeric contextRef="c-{i}" name="dei:Security12bTitle" id="t{i}">{title}</ix:nonNumeric></td>'
+        + (f'<td><ix:nonNumeric contextRef="c-{i}" name="dei:TradingSymbol" id="s{i}">{symbol}</ix:nonNumeric></td>' if symbol
+           else f'<td><ix:nonNumeric contextRef="c-{i}" name="dei:NoTradingSymbolFlag" format="ixt:fixed-true" id="n{i}">&#8212;</ix:nonNumeric></td>')
+        for i, (title, symbol) in enumerate(rows))
+
+
+class TestTheClassesAnybodyCanBuy:
+    """`listed_classes`, from the table of registered securities on a 10-Q's cover (findings item 474)."""
+
+    def test_two_classes_with_a_symbol_each(self):
+        """Zillow's: Class B is its founders', and not registered."""
+        cover = _registered(("Class A Common Stock, par value $0.0001 per share", "ZG"),
+                            ("Class C Capital Stock, par value $0.0001 per share", "Z"))
+        assert sec_shares.listed_classes(cover) == (("A", "Class A Common Stock, par value $0.0001 per share"),
+                                                    ("C", "Class C Capital Stock, par value $0.0001 per share"))
+
+    def test_what_is_no_class_of_shares_is_left_out(self):
+        """Alphabet's preferred stock and notes, a blank-check company's warrants and units."""
+        cover = _registered(
+            ("Class&#160;A Common <b>Stock</b>, $0.001 par value", "GOOGL"), ("Class C Capital Stock, $0.001 par value", "GOOG"),
+            ("Depositary Shares, each representing a 1/20th interest in a share of 6.25% of Series A Mandatory Convertible Preferred "
+             "Stock, par value $0.001", "GOOGM"), ("2.375% Senior Notes due 2028", None),
+            ("Warrants, each exercisable for one share of Class D Common Stock", "ACMW"), ("Units, each of one Class E ordinary share", "ACMU"),
+            ("Rights to purchase Class F Common Stock", "ACMR"), ("Series G Preferred Stock", "ACMP"), ("Income Securities due 2067", "ACMI"))
+        assert sec_shares.listed_classes(cover) == (("A", "Class A Common Stock, $0.001 par value"), ("C", "Class C Capital Stock, $0.001 par value"))
+
+    @pytest.mark.parametrize("symbol", [None, "None", "N/A", "NA", ""])
+    def test_a_class_without_a_symbol_does_not_trade(self, symbol):
+        cover = _registered(("Class A Common Stock", "ACME"), ("Class B Common Stock", symbol))
+        assert sec_shares.listed_classes(cover) == (("A", "Class A Common Stock"),)
+
+    def test_common_shares_without_a_letter(self):
+        assert sec_shares.listed_classes(_registered(("Common Stock, $0.01 par value", "MOG.A"))) == (("", "Common Stock, $0.01 par value"),)
+        assert sec_shares.listed_classes("<p>nothing</p>") == ()
+
+    def test_they_come_with_the_count_of_a_company_at_home(self):
+        counts = ('<xbrli:context id="a"><xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">us-gaap:CommonClassAMember'
+                  '</xbrldi:explicitMember><xbrli:instant>2026-10-31</xbrli:instant></xbrli:context>'
+                  '<xbrli:context id="b"><xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">us-gaap:CommonClassBMember'
+                  '</xbrldi:explicitMember><xbrli:instant>2026-10-31</xbrli:instant></xbrli:context>'
+                  '<ix:nonFraction name="dei:EntityCommonStockSharesOutstanding" contextRef="a">207,876,222</ix:nonFraction>'
+                  '<ix:nonFraction name="dei:EntityCommonStockSharesOutstanding" contextRef="b">30,024,017</ix:nonFraction>')
+        cover = counts + _registered(("Class A Common Stock", "LEN"), ("Class B Common Stock", "LEN.B"))
+        at_home, abroad = (sec_shares._on_the_cover((form, "2026-12-20", cover)) for form in ("10-Q", "20-F"))
+        assert at_home.by_class == abroad.by_class == {"A": 207876222.0, "B": 30024017.0}
+        assert at_home.listed == (("A", "Class A Common Stock"), ("B", "Class B Common Stock")) and abroad.listed == ()
+
+    def test_they_survive_the_way_through_a_dict(self):
+        detail = sec_shares.SharesOutstanding(3.0, None, {"A": 1.0, "B": 2.0}, listed=(("A", "Class A"), ("B", "Class B")))
+        assert sec_shares._as_detail(dataclasses.asdict(detail)) == detail

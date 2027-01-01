@@ -463,3 +463,134 @@ class TestWhatIsCounted:
     def test_a_tiny_rest_has_a_count_and_no_percentage(self):
         huge = SharesOutstanding(9e9, "2026-10-31", {})
         assert _said(_ask(_holding(), a_list(DEC, (*ACME, 1000)), a_list(SEP, (*ACME, 1)), total=huge, then=huge)) == (SEP, 1, None, None)
+
+
+# ── the other class of a company that has two ────────────────────────────────
+
+#: Zillow's shape: a Class A with votes, a Class C without, and the founders' Class B, which nobody can buy
+CLASSES = {"A": 10_000.0, "B": 2_000.0, "C": 30_000.0}
+TITLES = {"A": "Class A Common Stock, $0.0001 par value", "C": "Class C Capital Stock, $0.0001 par value"}
+TWO = own_lists._Company(SharesOutstanding(42_000, "2026-10-31", CLASSES, listed=tuple(TITLES.items())), TITLES, {ACME[2]: "A"})
+CL_A, CL_C = ("ACME CORP", "CL A", ACME[2]), ("ACME CORP", "CL C CAP STK", "000360305")
+COM_A, COM_C = ("ACME CORP", "COM", ACME[2]), ("ACME CORP", "COM", "000360305")
+THIRD = "000360404"
+HERE = "https://www.sec.gov/Archives/edgar/data/301/000000030126000000/0000000301-26-000000-index.htm"
+
+
+def _usd(*row, at=50):
+    """A row of a list with its shares valued at ``at`` dollars each."""
+    *what, shares = row
+    return (*what, (shares, shares * at))
+
+
+def _of_a(**kw):
+    """A statement in force: 1,000 of Acme's 10,000 Class A shares on 30 September 2026."""
+    return _holding(**{"share_class": "Class A Common Stock", "event_date": SEP, "source_date": "2026-11-10", "shares_outstanding": 10_000,
+                       "stake_percent": 10.0, "stale_reason": None, **kw})
+
+
+def _told(e, *filings, company=TWO, then="not asked", recent=JUN):
+    def share_count(cik, on=None):
+        assert then != "not asked"
+        return then
+    with Edgar13F([*filings]).serve():
+        return own_lists._told(e, own_lists._Lists(e["cik"], [e]), recent, company, SimpleNamespace(share_count=share_count))
+
+
+def _rows_of(told):
+    """[(a class's letter, shares, percent, whether it is a part)], "own" for the statement's."""
+    return told and [(own_lists.class_letter(r["class"]), *(("own",) if r.get("own") else (r["shares"], r["percent"], r.get("partial")))) for r in told]
+
+
+class TestTheOtherClass:
+    """Findings item 474: what a statement in force leaves out."""
+
+    def test_what_the_newest_list_has_of_it(self):
+        assert _told(_of_a(), a_list(SEP, _usd(*CL_A, 1000), _usd(*CL_C, 3000))) == [
+            {"class": TITLES["C"], "shares": 3000, "percent": 10.0, "day": SEP, "url": HERE}]
+
+    def test_that_it_has_none_is_an_answer(self):
+        assert _rows_of(_told(_of_a(), a_list(SEP, _usd(*CL_A, 1000)))) == [("C", 0, 0.0, None)]
+
+    def test_a_statement_about_both_leaves_nothing_out(self):
+        assert _told(_of_a(share_class="Class A and Class C Common Stock", shares=4000), a_list(SEP, _usd(*CL_A, 1000), _usd(*CL_C, 3000))) == []
+
+    @pytest.mark.parametrize("rows, said", [
+        ([(*COM_A, 1000), (*COM_C, 3000)], [("C", 3000, 10.0, None)]),                        # "COM" for both: one number is known
+        ([(*CL_A, 1000), ("ACME CORP", "COM", "000360305", 3000)], [("C", 3000, 10.0, None)]),
+        ([(*COM_A, 1000), (*COM_C, 3000), ("ACME CORP", "COM", THIRD, 5)], None),             # two that nobody knows
+        ([(*CL_A, 600), ("ACME CORP", "CL A", THIRD, 400), (*CL_C, 3000)], [("C", 3000, 10.0, None)]),       # one class, two numbers
+        ([(*CL_A, 1000), ("ACME CORP", "CL C", "000360115", 9), ("ACME CORP", "PFD SER A", THIRD, 7), (*CL_C, 3000)], [("C", 3009, 10.03, None)]),
+        ([("ACME CORP", "CL A", THIRD, 1000), ("ACME CORP", "CL C", ACME[2], 3000)], [("C", 3000, 10.0, None)]),     # the title goes first
+        ([(*CL_A, 1000), ("ACME CORP", "CL D", "000360305", 3000)], [("C", 3000, 10.0, None)]),       # no class of the company's: the one left
+        ([("ACME CORP", "COM", THIRD, 3000)], None),                                                  # and two are left
+    ])
+    def test_by_its_title_else_by_its_number(self, rows, said):
+        assert _rows_of(_told(_of_a(), a_list(SEP, *(_usd(*r) for r in rows)))) == said
+
+    def test_which_class_the_statement_is_about(self):
+        """Vanguard writes "Common Stock" of Alphabet's Class A, and the other statements know the number."""
+        lists = a_list(SEP, _usd(*CL_A, 1000), _usd(*CL_C, 3000))
+        untitled = _of_a(share_class="Common Stock", cover_cusip=ACME[2])
+        assert _rows_of(_told(untitled, lists)) == [("A", "own"), ("C", 3000, 10.0, None)]
+        assert _rows_of(_told(untitled, lists, company=TWO._replace(numbers={}))) == [("A", "own"), ("C", 3000, 10.0, None)]   # … or the list
+        assert _rows_of(_told(_of_a(share_class="Common Stock", cover_cusip="000360305", shares=3000), lists)) == [("C", "own"), ("A", 1000, 10.0, None)]
+        for number in (None, "77000R109"):
+            assert _told(_of_a(share_class="Common Stock", cover_cusip=number), lists) is None
+
+    def test_the_common_shares_without_a_letter_need_no_word(self):
+        classes, titles = {"": 10_000.0, "B": 30_000.0}, {"": "Common Stock", "B": "Class B Common Stock"}
+        two = own_lists._Company(SharesOutstanding(40_000, "2026-10-31", classes), titles, {})
+        lists = a_list(SEP, _usd("ACME CORP", "COMMON STOCK", ACME[2], 1000), _usd("ACME CORP", "CL B", "000360305", 3000))
+        assert _rows_of(_told(_of_a(share_class="Common Stock"), lists, company=two)) == [("B", 3000, 10.0, None)]
+
+    @pytest.mark.parametrize("of_a, said", [(1000, None), (950, None), (940, True), (800, True), (790, "nothing"), (0, "nothing")])
+    def test_a_list_that_has_little_of_the_one_it_reports_says_nothing_of_the_other(self, of_a, said):
+        """Zazove reports 752,693 shares of Urban One with its convertible notes, and lists 15,202."""
+        told = _told(_of_a(), a_list(SEP, *([_usd(*CL_A, of_a)] if of_a else []), _usd(*CL_C, 3000)))
+        assert (told[0].get("partial") if told else "nothing") == said
+
+    def test_the_list_of_its_own_day_may_have_had_it(self):
+        """Since sold, and the newest list has less: what it names of the other class is of today."""
+        e = _of_a(event_date=MAR, source_date="2026-05-10")
+        assert _rows_of(_told(e, a_list(MAR, _usd(*CL_A, 1000)), a_list(SEP, _usd(*CL_A, 100), _usd(*CL_C, 3000)))) == [("C", 3000, 10.0, None)]
+        assert _told(e, a_list(MAR, _usd(*CL_A, 500)), a_list(SEP, _usd(*CL_A, 100), _usd(*CL_C, 3000))) is None
+        now = a_list(SEP, _usd(*CL_A, 1000), _usd(*CL_C, 3000))               # or the newest one has it
+        assert _rows_of(_told(e, a_list(MAR, _usd(*CL_A, 500)), now)) == [("C", 3000, 10.0, True)]
+        assert _rows_of(_told(e, now)) == [("C", 3000, 10.0, None)]           # no list of its time: nothing says that they leave something out
+        between = _of_a(event_date="2026-02-17", source_date="2026-02-20")
+        assert _rows_of(_told(between, a_list(DEC, _usd(*CL_A, 850)), a_list(MAR, SOLAR), a_list(SEP, _usd(*CL_C, 3000)))) == [("C", 3000, 10.0, None)]
+
+    def test_the_shares_held_are_compared_and_a_row_of_the_table_has_none(self):
+        lists = a_list(SEP, _usd(*CL_A, 600), _usd(*CL_C, 3000))
+        assert _told(_of_a(), lists) is None and _rows_of(_told(_of_a(held_shares=600), lists)) == [("C", 3000, 10.0, None)]
+        assert _rows_of(_told(_of_a(shares=None, filing_type="DEF 14A"), lists)) == [("C", 3000, 10.0, None)]
+
+    def test_no_list_of_today(self):
+        assert _told(_of_a(event_date=MAR), a_list(MAR, _usd(*CL_A, 1000), _usd(*CL_C, 3000))) is None
+        assert _told(_of_a()) is None and _told(_of_a(), a_list(SEP, SOLAR)) is None
+
+    def test_a_row_of_the_table_has_no_count_to_hold_against_the_list(self):
+        """Then it is the company's name on the list, and the class of the row, that have to be there."""
+        row, lists = {"shares": None, "filing_type": "DEF 14A"}, a_list(SEP, _usd(*CL_A, 600), _usd(*CL_C, 3000))
+        assert _told(_of_a(**row), a_list(SEP, SOLAR)) is None
+        assert _told(_of_a(share_class="Common Stock", **row), lists) is None
+
+    def test_a_split_since_the_list(self):
+        """The list counts the old shares, the cover the new ones."""
+        e, lists = _of_a(shares_outstanding=300_000), a_list(SEP, _usd(*CL_A, 1000), _usd(*CL_C, 3000))
+        assert _told(e, lists, then=SharesOutstanding(1_260_000, SEP, {})) is None
+        assert _rows_of(_told(e, lists, then=SharesOutstanding(42_000, SEP, {}))) == [("C", 3000, 10.0, None)]
+
+    def test_a_split_since_the_count(self):
+        """The cover is of July, and the manager's list of June has a tenth of the shares, worth the same."""
+        july = TWO._replace(count=SharesOutstanding(TWO.count.total, "2026-07-31", TWO.count.by_class))
+        e, now = _of_a(event_date=JUN, source_date="2026-08-10", shares=100), a_list(SEP, _usd(*CL_A, 1000), _usd(*CL_C, 3000))
+        assert _told(e, a_list(JUN, _usd(*CL_A, 100, at=500), _usd(*CL_C, 300, at=500)), now, company=july) is None
+        assert _rows_of(_told(e, a_list(JUN, _usd(*CL_A, 1000), _usd(*CL_C, 3000)), now, company=july)) == [("C", 3000, 10.0, None)]
+
+    def test_what_an_included_manager_states_itself_is_that_managers(self):
+        """`_without_anothers`, which asks the graph."""
+        lists = a_list(SEP, _usd(*CL_A, 1000), _usd(*CL_C, 3000), (*CL_C, (500, 25_000), "2"), includes={2: "77"})
+        with patch.object(own_lists, "_without_anothers", lambda e, listed, rows: [r for r in rows if not r.get("managers")]):
+            assert _rows_of(_told(_of_a(), lists)) == [("C", 3000, 10.0, None)]

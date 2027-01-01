@@ -8,10 +8,12 @@ Source, rate limits and licence: see `sec_edgar`.
 import re
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
+from html import unescape
 import logging
 
 import httpx
 from app.scraper import sec_client
+from app.share_class import class_letter
 
 log = logging.getLogger(__name__)
 
@@ -46,7 +48,11 @@ class SharesOutstanding:
 
     `unequal` says that a share of one class is worth a part of another's by the
     company's own report (`classes_share_unequally`): the counts of the two make no
-    whole."""
+    whole.
+
+    `listed` are the classes of a company at home that anybody can buy, `(letter,
+    title)` as its cover registers them (`listed_classes`): Zillow's A and C, not
+    the B its founders have. Empty where the count names no class."""
     total: float
     as_of: str | None
     by_class: dict[str, float]
@@ -54,6 +60,7 @@ class SharesOutstanding:
     foreign: bool = False
     ads_ratios: tuple[tuple[str, float, str], ...] = ()
     unequal: bool = False
+    listed: tuple[tuple[str, str], ...] = ()
 
     def ads_ratio(self, on: str | None = None) -> tuple[float, str] | None:
         """`(shares per depositary share, class letter)` in force on `on`: the
@@ -90,7 +97,7 @@ def _as_detail(x: "SharesOutstanding | dict | float | int | None") -> "SharesOut
         return SharesOutstanding(float(x["total"]), x.get("as_of"), dict(x.get("by_class") or {}),
                                  bool(x.get("underlying")), bool(x.get("foreign")),
                                  tuple((str(d), float(r), str(c)) for d, r, c in x.get("ads_ratios") or ()),
-                                 bool(x.get("unequal")))
+                                 bool(x.get("unequal")), tuple((str(k), str(t)) for k, t in x.get("listed") or ()))
     return SharesOutstanding(float(x), None, {})
 
 
@@ -498,12 +505,46 @@ def newest_cover(cik: str) -> "SharesOutstanding | None":
 
 def _on_the_cover(report: tuple[str, str, str] | None) -> "SharesOutstanding | None":
     """What the cover of a report (`_newest_report`) counts, a 20-F's marked
-    as the underlying shares."""
+    as the underlying shares, and which of a domestic company's classes trade."""
     if report is None:
         return None
     form, _, html = report
     detail = cover_counts(cover_facts(html), html, foreign=form == "20-F")
-    return replace(detail, underlying=True, foreign=True) if detail is not None and form == "20-F" else detail
+    if detail is not None and form == "20-F":
+        return replace(detail, underlying=True, foreign=True)
+    return replace(detail, listed=listed_classes(html)) if detail is not None and detail.by_class else detail
+
+
+#: The cover's table of the securities registered on an exchange: each row's title
+#: and trading symbol are facts of one context.
+_REGISTERED = re.compile(r'<ix:nonNumeric\b([^>]*\bname="dei:(TradingSymbol|Security12bTitle)"[^>]*)>(.*?)</ix:nonNumeric>', re.S)
+_SYMBOL = re.compile(r"(?!NONE$|N/?A$)[A-Z][A-Z0-9.\-/ ]{0,9}")
+#: … which lists more than shares: "Warrants, each exercisable for one share of Class A
+#: Common Stock", "Rights to purchase Series A Junior Participating Preferred Stock".
+_NO_CLASS_OF_SHARES = re.compile(r"warrant|\bunits?\b|\brights?\b|\bnotes?\b|debenture|prefer|depositary", re.I)
+
+
+def listed_classes(html: str) -> tuple[tuple[str, str], ...]:
+    """The classes of shares with a trading symbol of their own on a report's
+    cover, each `(its letter, its title there)`, "" for common shares without a
+    letter. Pure.
+
+    Only eleven of the hundred or so companies on dev whose holdings are measured
+    against the whole company have two (Alphabet, Fox, News Corp, Zillow, Lennar
+    …): there a manager holds both, and a statement about one is not all it has
+    (findings item 474). Elsewhere the other class is the founders'."""
+    rows: dict[str | None, dict[str, str]] = {}
+    for attributes, fact, said in _REGISTERED.findall(html):
+        context = re.search(r'contextRef="([^"]+)"', attributes)
+        words = " ".join(unescape(re.sub(r"<[^>]+>", " ", said)).split()).replace(" ,", ",")
+        rows.setdefault(context and context.group(1), {}).setdefault(fact, words)
+    out: dict[str, str] = {}
+    for row in rows.values():
+        title = row.get("Security12bTitle") or ""
+        letter = class_letter(title)
+        if letter is not None and _SYMBOL.fullmatch(row.get("TradingSymbol") or "") and not _NO_CLASS_OF_SHARES.search(title):
+            out.setdefault(letter, title)
+    return tuple(sorted(out.items()))
 
 
 def _with_ads_ratios(detail: SharesOutstanding, cik: str, f6: dict | None = None,

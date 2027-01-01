@@ -7,10 +7,11 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+from app import other_classes
 from app.scraper import own_lists, sec_shares
 from app.scraper.sec_shares import SharesOutstanding
 from tests.scraper.edgar_13f import Edgar13F
-from tests.scraper.test_own_lists import ACME, DEC, JUN, ME, SEP, SOLAR, a_list, others
+from tests.scraper.test_own_lists import ACME, CL_A, CL_C, CLASSES, DEC, JUN, ME, SEP, SOLAR, TITLES, _usd, a_list, others
 
 pytestmark = pytest.mark.integration
 
@@ -218,6 +219,117 @@ class TestTheStep:
             sec_client._request_lost("https://data.sec.gov/x", None, httpx.ConnectError("down"), False)
             return SharesOutstanding(1000, None, {})
         assert _counts(_mark(*THERE, total=half)) == ({"failed": 1}, {})
+
+
+def _two_classes(*listed):
+    """A company's count with the classes that trade, as its cover has them (`sec_shares.listed_classes`)."""
+    return lambda cik, *a: SharesOutstanding(42_000, "2026-10-31", CLASSES, listed=tuple((k, TITLES[k]) for k in listed or TITLES))
+
+
+BOTH = a_list(SEP, _usd(*CL_A, 1000), _usd(*CL_C, 3000))
+
+
+class TestTheOtherClassOfACompanyWithTwo:
+    """Findings item 474: a statement is about Class A, and the holder's list names its Class C as well."""
+
+    @staticmethod
+    def _of_a(owner="m", **kw):
+        """1,000 of the 10,000 Class A shares, by a statement in force."""
+        _report(owner, **{"final_report": None, "event_date": SEP, "file_date": "2026-11-10", "stake_percent": 10.0, "share_class": "Class A Common Stock",
+                          "source_url": URL.replace("-000009", "-000010"), **kw})
+
+    @staticmethod
+    def _said(db, *owners):
+        """What each holding says of the other classes: [(a class's letter, shares)]; None where nothing is said."""
+        said = {r["o"]: r["said"] for r in db.run_command("MATCH (a)-[r:OWNS]->() RETURN a.id AS o, r.other_classes AS said")}
+        out = [said[o] and [(own_lists.class_letter(r["class"]), r.get("shares")) for r in other_classes.decode(said[o])]
+               for o in owners or ("m",)]
+        return out if owners else out[0]
+
+    @staticmethod
+    def _told(res):
+        return tuple(res[k] for k in ("two_classes", "holders", "asked", "beside", "changed", "failed"))
+
+    def test_the_list_says_what_the_statement_leaves_out(self, graph):
+        from app.routers.search import get_full_profile
+        from app.scraper import company_share
+        self._of_a()
+        was = _edges(graph)["m"]
+        assert self._told(_mark(BOTH, total=_two_classes(), dry_run=True)) == (1, 1, 0, 1, 1, 0) and self._said(graph) is None
+        assert self._told(_mark(BOTH, total=_two_classes())) == (1, 1, 0, 1, 1, 0)
+        assert self._said(graph) == [("C", 3000)] and _edges(graph)["m"] == was       # the statement stands as it is
+        assert self._told(_mark(BOTH, total=_two_classes())) == (1, 1, 0, 1, 0, 0)
+        company_share.mark_issuer("acme", CLASSES, _two_classes()(None))
+        graph.run_command("MATCH (e:Entity {id: 'acme'}) SET e.share_classes = 3")
+        rel = get_full_profile("acme")["owners"][0]["relationship"]
+        assert rel["views"]["ownership"] == {"pct": 9.5238, "basis": "company", "type": "minority", "classes": [
+            {"name": "Class A", "pct": 10.0, "shares": 1000},
+            {"name": "Class C", "pct": 10.0, "shares": 3000, "day": SEP, "url": own_lists.other_classes.told(graph.run_command(
+                "MATCH ()-[r:OWNS]->() RETURN r.other_classes AS s")[0]["s"])[0]["url"]}]}
+        assert other_classes.PROP not in rel
+
+    def test_a_company_with_one_class_that_trades_is_not_asked_about(self, graph):
+        self._of_a()
+        assert self._told(_mark(BOTH, total=_two_classes("A"))) == (0, 0, 0, 0, 0, 0) and self._said(graph) is None
+
+        def of_another_it_gives_no_count(cik, *a):
+            return SharesOutstanding(42_000, "2026-10-31", CLASSES, listed=(("A", TITLES["A"]), ("D", "Class D Common Stock")))
+        assert self._told(_mark(BOTH, total=of_another_it_gives_no_count)) == (0, 0, 0, 0, 0, 0)
+        _mark(BOTH, total=_two_classes())
+        assert self._told(_mark(BOTH, total=_two_classes("A"))) == (0, 1, 0, 0, 1, 0) and self._said(graph) is None       # … nor says any more
+
+    def test_a_company_that_states_no_count_of_its_shares_does_not_end_the_step(self, graph):
+        self._of_a()
+        with patch.object(sec_shares, "_shares_outstanding_from_cover", lambda cik, *a: None):
+            assert self._told(_mark(BOTH, total=lambda cik, *a: None)) == (0, 0, 0, 0, 0, 0)
+
+    @pytest.mark.parametrize("lost", ["cover", "record", "list"])
+    def test_what_could_not_be_read_keeps_what_it_had(self, graph, lost):
+        self._of_a()
+        _mark(BOTH, total=_two_classes())
+
+        def down(cik, *a):
+            raise httpx.ConnectError("down")
+        res = _mark(BOTH, total=down if lost == "cover" else _two_classes(),
+                    lost={"record": {(ME, "record"): 1}, "list": {(ME, "infotable.xml"): 9}}.get(lost, {}))
+        assert (res["failed"], res["changed"]) == (int(lost != "cover"), 0) and self._said(graph) == [("C", 3000)]
+
+    def test_a_list_that_tells_no_more_takes_its_word_back(self, graph):
+        self._of_a()
+        _mark(BOTH, total=_two_classes())
+        assert self._told(_mark(a_list(SEP, SOLAR), total=_two_classes()))[3:] == (0, 1, 0) and self._said(graph) is None
+
+    def test_which_statements_are_asked_about(self, graph):
+        """A 13D/G in force and a row of the company's own table; not an insider's form, a manager's list, one that has ended
+        or is dimmed for another reason, nor one of another security."""
+        kinds = {"13D/A": {}, "DEF 14A": {"shares": None}, "Form 4": {}, "13F": {}, "ended": {"filing_type": "13G", "until": "2026-10-01"},
+                 "preferred": {"share_class": "Class A Preferred Stock"}, "dimmed": {"filing_type": "13G"}}
+        for i, (kind, kw) in enumerate(kinds.items()):
+            graph.run_command("CREATE (:Entity {id: $i, name: $i, type: 'company', sec_cik: $c})", {"i": kind, "c": f"{400 + i:010d}"})
+            self._of_a(kind, **{"filing_type": kind, "source_url": URL.replace("-000009", f"-0001{i:02d}"), **kw})
+        graph.run_command("MATCH (:Entity {id: 'dimmed'})-[r:OWNS]->() SET r.stale = true, r.stale_reason = '13f_not_confirmed'")
+        asked = {e["owner"] for held in own_lists._holdings(two_classes={"acme"}).values() for e in held}
+        assert asked == {"13D/A", "DEF 14A"} and own_lists._holdings() == {}
+        assert set(own_lists._holdings("0000000400", {"acme"})) == {"0000000400"}
+
+    def test_beside_a_last_report_that_stands_with_its_own_figure(self, graph):
+        """One as new as the list. An older one gets the count of the list, which is of both classes already."""
+        self._of_a(final_report=SEP)
+        res = _mark(BOTH, total=_two_classes())
+        assert (res["there"], res["beside"]) == (1, 1) and self._said(graph) == [("C", 3000)]
+        older = a_list(DEC, _usd(*CL_A, 1000)), BOTH
+        graph.run_command("MATCH ()-[r:OWNS]->() SET r.own_list_day = null, r.own_list_why = null, r.stale = true, r.stale_reason = 'final_report', "
+                          f"r.event_date = '{DEC}', r.source_date = '2026-02-10'")
+        assert self._told(_mark(*older, total=_two_classes()))[2:] == (1, 0, 1, 0)
+        assert self._said(graph) is None and _block(_edges(graph)["m"])[:3] == (SEP, 4000, 9.5238)
+
+    def test_the_numbers_come_from_all_statements_about_the_company(self, graph):
+        """The list writes "COM" for both, and another holder's cover names the class of one number."""
+        self._of_a()
+        self._of_a("other", source_url=URL.replace("-000009", "-000302"))
+        graph.run_command(f"MATCH (:Entity {{id: 'other'}})-[r:OWNS]->() SET r.cover_cusip = '{ACME[2]}'")
+        _mark(a_list(SEP, _usd(*ACME, 1000), _usd(ACME[0], "COM", CL_C[2], 3000)), total=_two_classes())
+        assert self._said(graph, "m", "other") == [[("C", 3000)], None]
 
 
 class TestTheWritersAfterIt:

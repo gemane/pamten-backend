@@ -583,6 +583,17 @@ class TestTheVotesOfAFilingGroup:
         row, _ = self._cells(stake_percent=5.0)
         assert [row[h] for h in self.HEAD[-3:]] == [None] * 3
 
+    def test_a_share_of_the_whole_company_and_what_it_is_made_of(self):
+        """Findings item 474: 13.0 % of Zillow's Class A, and by the holder's list 12,853,905 Class C."""
+        classes = [{"name": "Class A", "pct": 13.0, "shares": 5379613}, {"name": "Class C", "pct": 7.2252, "shares": 12853905, "day": "2026-09-30"},
+                   {"name": "Class D", "pct": None, "shares": 3}]
+        row, _ = self._cells(stake_percent=13.0, company_percent=8.0851, views={"ownership": {"pct": 8.0851, "basis": "company", "classes": classes}})
+        columns = "Stake", "Share of the whole company", "Other classes of shares", "At least"
+        assert [row[c] for c in columns] == [13.0, 8.0851, "Class C: 12,853,905 (7.2252 %); Class D: 3", None]
+        row, _ = self._cells(stake_percent=13.0, company_percent=2.3854, views={"ownership": {"pct": 2.3854, "basis": "company", "partial": True}})
+        assert [row[c] for c in columns] == [13.0, 2.3854, None, True]
+        assert [self._cells(stake_percent=5.0)[0][c] for c in columns] == [5.0, None, None, None]
+
     def test_with_one_class_the_groups_part_of_it_is_its_vote(self):
         assert self._cells(bloc_percent=52.3, views={"voting": {"pct": 52.3, "basis": "bloc"}})[0]["Voting power"] == 52.3
 

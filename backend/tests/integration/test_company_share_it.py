@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
+from app import other_classes
 from app.scraper.sec_shares import SharesOutstanding
 
 pytestmark = pytest.mark.integration
@@ -139,6 +140,73 @@ def test_classes_at_different_prices_get_no_share_of_the_whole_company(it_db):
             {"shares": shares, "usd": usd, "title": title})
     assert mark_issuer(SDH, CLASSES, COVER) == {"set": 0, "cleared": 3, "kept": 0, "unequal": True}
     assert all(v[1] is None for v in _edges(it_db).values())
+
+
+ZILLOW = {"A": 41398278.0, "B": 6217447.0, "C": 177904929.0}                  # its cover of October 2026
+Z_A, Z_C = "Class A Common Stock, par value $0.0001 per share", "Class C Capital Stock, par value $0.0001 per share"
+Z_COVER = SharesOutstanding(sum(ZILLOW.values()), "2026-10-30", ZILLOW, listed=(("A", Z_A), ("C", Z_C)))
+
+
+def _shares_of(it_db):
+    return {r["o"]: (r["cp"], r["partial"]) for r in it_db.run_command(
+        f"MATCH (o)-[r:OWNS]->(:Entity {{id: '{SDH}'}}) RETURN o.id AS o, r.company_percent AS cp, r.company_partial AS partial")}
+
+
+def _says(it_db, owner, *rows):
+    it_db.run_command(f"MATCH (o {{id: '{owner}'}})-[r:OWNS]->() SET r.other_classes = $said", {"said": other_classes.encode(list(rows))})
+
+
+def test_the_shares_a_holder_has_of_another_class_are_added(it_db):
+    """Findings item 474. Capital World reports 13.0 % of Zillow's Class A, which is 2.4 % of the company; the page said so, and
+    its list names 12,853,905 of Class C beside them."""
+    from app.scraper.company_share import mark_issuer
+    _seed(it_db, holders={"sec:world": ("Entity", 5379613, 13.0, 41398278, Z_A, None),
+                          "sec:none": ("Entity", 5379613, 13.0, 41398278, Z_A, None),
+                          "sec:silent": ("Person", 5379613, 13.0, 41398278, Z_A, None),
+                          "sec:some": ("Entity", 5379613, 13.0, 41398278, Z_A, None)})
+    c = {"class": Z_C, "shares": 12853905, "percent": 7.2252, "day": "2026-09-30"}
+    _says(it_db, "sec:world", c)
+    _says(it_db, "sec:none", {**c, "shares": 0, "percent": None})
+    _says(it_db, "sec:some", {**c, "partial": True})
+    assert mark_issuer(SDH, ZILLOW, Z_COVER) == {"set": 4, "cleared": 0, "kept": 0, "unequal": False}
+    alone, both = (pytest.approx(pct, abs=0.0001) for pct in (2.3854, 8.0851))
+    assert _shares_of(it_db) == {"sec:world": (both, None), "sec:none": (alone, None), "sec:silent": (alone, True), "sec:some": (both, True)}
+    assert mark_issuer(SDH, ZILLOW, Z_COVER) == {"set": 0, "cleared": 0, "kept": 4, "unequal": False}
+    it_db.run_command("MATCH (o {id: 'sec:world'})-[r:OWNS]->() SET r.other_classes = null")          # its next list could not be told apart
+    assert mark_issuer(SDH, ZILLOW, Z_COVER)["set"] == 1 and _shares_of(it_db)["sec:world"] == (alone, True)
+    mark_issuer(SDH, {}, None)
+    assert set(_shares_of(it_db).values()) == {(None, None)}
+
+
+def test_the_number_of_the_security_tells_the_class_where_the_title_does_not(it_db):
+    """Vanguard writes "Common Stock" of Alphabet's Class A: with its list's Class C that is both, with its Class A one and the same."""
+    from app.scraper.company_share import mark_issuer
+    _seed(it_db, holders={"sec:titled": ("Entity", 5379613, 13.0, 41398278, Z_A, None),
+                          "sec:untitled": ("Entity", 5379613, 13.0, 41398278, "Common Stock", None)})
+    it_db.run_command("MATCH ()-[r:OWNS]->() SET r.cover_cusip = '98954M101'")
+    for owner in ("sec:titled", "sec:untitled"):
+        _says(it_db, owner, {"class": Z_A, "shares": 5379613}, {"class": Z_C, "shares": 0})
+    mark_issuer(SDH, ZILLOW, Z_COVER)
+    assert _shares_of(it_db) == {o: (pytest.approx(2.3854, abs=0.0001), None) for o in ("sec:titled", "sec:untitled")}
+
+
+def test_a_familys_two_groups_speak_for_each_others_class(it_db):
+    """Bio-Rad's: one 13D for the Class A, one for the Class B."""
+    from app.scraper.company_share import mark_issuer
+    _seed(it_db, holders={})
+    biorad = {"A": 21832130.0, "B": 5060815.0}
+    cover = SharesOutstanding(sum(biorad.values()), "2026-10-30", biorad, listed=(("A", "Class A Common Stock"), ("B", "Class B Common Stock")))
+    for gid, title, votes, pct, parties in (("g1", "Class A Common Stock", 2292374, 10.5, ["1|DOE", "2|ROE"]),
+                                            ("g2", "Class B Common Stock", 4919113, 97.2, ["1|DOE"]), ("g3", "Class A Common Stock", 1200000, 5.5, ["3|POE"])):
+        it_db.run_command(f"CREATE (:VotingGroup {{id: '{gid}', member_keys: $parties}})", {"parties": parties})
+        it_db.run_command(f"MATCH (g:VotingGroup {{id: '{gid}'}}), (e:Entity {{id: '{SDH}'}}) CREATE (g)-[:OWNS {{source_id: '{SID}', filing_type: '13D/A', "
+                          "voting_shares: $votes, shares: $votes, bloc_percent: $pct, share_class: $title}]->(e)",
+                          {"votes": votes, "pct": pct, "title": title})
+    assert mark_issuer(SDH, biorad, cover)["set"] == 3
+    assert {o: partial for o, (_, partial) in _shares_of(it_db).items()} == {"g1": None, "g2": None, "g3": True}
+    it_db.run_command("MATCH ({id: 'g2'})-[r:OWNS]->() SET r.until = '2026-12-16'")                   # … as long as both stand
+    mark_issuer(SDH, biorad, cover)
+    assert {o: partial for o, (_, partial) in _shares_of(it_db).items()} == {"g1": True, "g2": None, "g3": True}
 
 
 def test_the_sec_writer_clears_it_with_the_next_statement(it_db):

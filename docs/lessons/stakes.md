@@ -45,6 +45,17 @@ a file to point at.
       shares that belong to none of its parties. AB InBev's nine vote 52.3 % and own 39.0, so
       take what each can sell, not what they vote.
 
+- [ ] **A form says nothing of what it does not ask for: before its number stands for a whole,
+      look for what is outside of its question.** A 13D/G asks about one class of shares, and
+      only about one that votes. Divided by all the shares of the company its count was shown
+      as the holder's share of Zillow: 2.4 %, while the same holder's quarterly list had
+      12.9 million of the class without votes, and made it 8.1 (findings item 474, 2027-01-01).
+      The sum had looked better than before, since it was too small, and a check for totals
+      over 100 % finds no total that is too low. Three answers have to be kept apart then: so
+      many, none ("its list names none" is a 0), and nobody was asked, which is an "at least".
+      And a second document may add to the first only where the two agree on what both count:
+      Zazove's report on Urban One counts shares its notes may become, and its list does not.
+
 - [ ] **"One share, one vote" is an assumption: list everybody who could say that it is
       false, and ask them all.** Where nobody stated a holder's votes the app showed its
       percentage as votes, unless the cover of the issuer's 10-Q counted two classes. Three

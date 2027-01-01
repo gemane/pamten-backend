@@ -206,6 +206,16 @@ OWNS_PROPS: tuple = (
     "company_percent",
     "company_shares",
     "company_as_of",
+    # … and True where that share is known to leave shares out ("at least"): the
+    # statement is about one class, another one trades as well, and nobody says how
+    # many of it the holder has (`company_share._leaves_out`, findings item 474)
+    "company_partial",
+    # What the holder has of the issuer's OTHER classes, as its own quarterly list
+    # names them beside the class the statement is about (`app/other_classes.py`):
+    # one JSON text, counted in `company_percent`. Unset where nobody could be asked.
+    # Set by the finishing step `mark-own-lists`, kept by the SEC writer as long as
+    # the holder's statement is about the same class.
+    "other_classes",
     # An ESTIMATE of what a holder of both companies of a share merger holds of
     # the merged one, where its 13D/G statement is from before the closing
     # (findings item 309, app/scraper/merger_share.py): the recalculated
@@ -291,7 +301,9 @@ COUNTED_IN: tuple = ("counted_in", "counted_in_extent", "counted_in_basis", "cou
 HELD: tuple = ("held_shares", "held_percent")
 
 #: The holding as a share of the whole company — one unit (company_share.PROPS).
-COMPANY_SHARE: tuple = ("company_percent", "company_shares", "company_as_of")
+COMPANY_SHARE: tuple = ("company_percent", "company_shares", "company_as_of", "company_partial")
+#: … and what it counts of the classes the statement does not speak of (app.other_classes).
+OTHER_CLASSES: tuple = ("other_classes",)
 
 #: The estimate across a share merger — one unit (merger_share.PROPS).
 MERGER_ESTIMATE: tuple = ("merger_percent", "merger_target_percent", "merger_target_name", "merger_day",

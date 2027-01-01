@@ -737,6 +737,28 @@ def positions_in(listed: dict, rows: list[dict], receipts: set[str] = frozenset(
     return positions
 
 
+def shares_by_number(rows: list[dict]) -> dict[str, dict]:
+    """{a security's number (CUSIP): {"shares", "value_usd", "class"}} of one
+    manager's ``rows`` about an issuer, as far as they are of its shares: no
+    preferred stock, no warrant, no depositary receipt (`_tell_apart`). For who has to
+    tell the issuer's classes apart, which many a list calls "COM" alike; the title
+    is the one that names the most shares."""
+    receipts = {r["cusip"] for r in rows if r["cusip"] and _RECEIPT_TITLE.search(r["class"] or "")}
+    none = receipts | _no_shares(rows)
+    said: dict[str, Counter] = {}
+    out: dict[str, dict] = {}
+    for r in rows:
+        if not r["cusip"] or r["cusip"] in none or not r["shares"]:
+            continue
+        held = out.setdefault(r["cusip"], {"shares": 0, "value_usd": 0})
+        held["shares"] += r["shares"]
+        held["value_usd"] += r["value"] or 0
+        said.setdefault(r["cusip"], Counter())[r["class"] or ""] += r["shares"]
+    for number, titles in said.items():
+        out[number]["class"] = max(titles, key=lambda t: (titles[t], t))
+    return out
+
+
 #: The first quarter whose lists are XML documents; those before it are text.
 _FIRST_XML_QUARTER = "2013-06-30"
 
