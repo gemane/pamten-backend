@@ -29,6 +29,7 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — voting power,
     - [A row under 5 %](#a-row-under-5-)
     - [A registered fund's table](#a-registered-funds-table)
     - [A block several rows share](#a-block-several-rows-share)
+    - [A part of another security than the company's shares](#a-part-of-another-security-than-the-companys-shares)
     - [A pair a 13D/G statement speaks for](#a-pair-a-13dg-statement-speaks-for)
     - [A holder those statements name otherwise](#a-holder-those-statements-name-otherwise)
     - [A holder that left after the table](#a-holder-that-left-after-the-table)
@@ -715,6 +716,30 @@ than 100 %.
 - Molson Coors lists four rows at 96.2 % of Class A (the Coors and Pentland sides of the
   voting trust) — written on none; the table does not say which holds it (the item-111
   rule: one block, one owner).
+
+#### A part of another security than the company's shares
+
+`_is_part_of`.
+
+A row says how many shares it is and what percentage, and so of how many. Where that is far
+more than the company has, the row speaks of something else. AllianceBernstein Holding L.P. has
+92,284,367 units on the exchange and about a third of the partnership that does the business,
+and its annual report prints who holds the units of that one: Equitable Holdings with
+202,370,757, "68.3 %".
+
+- The company's own count is the last one before the table's day or the first after it, the
+  larger of the two (`sec_shares.SharesOverTime`): a table is set in the new shares where a split
+  lies between them (Booking's of April 2026, where one share became 25). Up to twice that passes
+  (`company_share.DRIFT`).
+- Of several counts in a row the smallest decides. RealLoys prints Gust Kepler's preferred
+  shares beside the common ones, and by the larger number the right 13.9 % would be refused.
+- A row that names a lettered class is not asked, for its base is one class. Nor is one a model
+  has read, which brings no count.
+- A company that states no count refuses nobody. One whose count was lost to the network has the
+  row left out and its table read again, as [a lost name search](#a-holder-nobody-looked-up-is-not-a-holder-edgar-does-not-know) has.
+
+Of 485 rows of 5 % or more with a count and without a class, at 172 companies of a copy of dev,
+it refuses this one.
 
 #### A pair a 13D/G statement speaks for
 

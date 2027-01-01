@@ -71,7 +71,7 @@ def test_the_controlling_holder_is_written_once_from_the_table(it_db):
     assert (str(e["since"])[:10], e["basis"], str(e["ev"])[:10]) == ("2026-02-20", "first_reported", "2026-02-20")
     assert e["url"] == FILING["url"]
     assert out == {"written": 1, "taken_over": 0, "overtaken": 0, "covered": 0, "unresolved": 1, "lost": 0, "shared": 1,
-                   "exited": 0, "fund": False}
+                   "exited": 0, "other_security": 0, "fund": False}
     assert it_db.run_command("MATCH (p:Person) RETURN count(p) AS n")[0]["n"] == 1
     claim = it_db.run_command(f"MATCH (c:Claim) WHERE c.to_id = '{ISSUER}' RETURN c.filing_type AS filing_type, "
                               "c.stake_percent AS stake_percent, c.read_from AS read_from")
@@ -344,6 +344,62 @@ def test_the_table_that_wrote_a_holding_never_ends_it(it_db):
     with patch("app.scraper.table_pass.statement_persons", return_value=[]):
         assert close_absent_from_table(ISSUER, LATER, [{"name": "BlackRock, Inc.", "percents": [7.0]}]) == 0
     assert _edges(it_db)[HARBOR]["until"] is None
+
+
+def _reported_since(it_db):
+    """Another holder's 13G, newer than the table, for which the pass looks at the company."""
+    from app.scraper.sec_writer import _upsert_owns_sec
+    _upsert_owns_sec(HARBOR, ISSUER, SID, ownership_type="minority", file_date="2026-06-01", stake_percent=6.0,
+                     filing_type="13G", source_url="https://www.sec.gov/harbor-index.htm")
+
+
+def _count_of(total, later=None):
+    """The issuer's own counts of its shares (`sec_shares.SharesOverTime`): ``total`` before the table's day, ``later`` after."""
+    from types import SimpleNamespace
+
+    def one(n):
+        return None if n is None else SimpleNamespace(total=n)
+    return patch("app.scraper.sec_shares.SharesOverTime",
+                 return_value=SimpleNamespace(at=lambda day: one(total), first_from=lambda day: one(later)))
+
+
+@pytest.mark.parametrize("row, counts, written", [
+    # AllianceBernstein Holding has 92 million units and prints who holds the 296 million of its operating partnership
+    ({"stake_pct": 68.3, "count": 202_370_757}, (92_284_367,), 0),
+    ({"stake_pct": 68.3, "count": 62_370_757}, (92_284_367,), 1),
+    # … and has bought back a fifth of them since the holder's report
+    ({"stake_pct": 10.0, "count": 11_000_000}, (92_284_367,), 1),
+    # a split between the table's day and its print: the newer count bears it out
+    ({"stake_pct": 10.0, "count": 78_000_000}, (31_000_000, 780_000_000), 1),
+    # one class of several, which the row names
+    ({"stake_pct": 100.0, "count": 300_000_000, "share_class": "Class B"}, (92_284_367,), 1),
+    # … a count of nobody knows what, and a row without one
+    ({"stake_pct": 68.3, "count": 202_370_757}, (None,), 1),
+    ({"stake_pct": 68.3, "count": None}, (92_284_367,), 1),
+])
+def test_a_part_of_something_else_than_the_companys_shares_is_not_written(it_db, row, counts, written):
+    _seed(it_db)
+    _reported_since(it_db)
+    with _count_of(*counts):
+        res = _pass({"as_of": "2026-02-20", "rows": [{**_row("BlackRock, Inc.", 0), **row}]})
+    assert (res["written"], set(_edges(it_db)) - {HARBOR}) == (written, {BLK} if written else set())
+    assert [line for line in res["lines"] if "another security" in line] == ([] if written else [
+        "Skydance Corp: 1 not written — its 10-K/A of 2026-04-24 gives their part of another security than its own shares"])
+
+
+def test_a_lost_share_count_lets_nothing_through(it_db):
+    import httpx
+
+    from app.scraper import sec_client
+    _seed(it_db)
+    _reported_since(it_db)
+
+    def stalls(cik, day):
+        sec_client._request_lost("https://data.sec.gov/api", {}, httpx.ReadTimeout("stalled"), True)
+        return []
+    with patch("app.scraper.table_pass._shares_there_were", side_effect=stalls):
+        res = _pass({"as_of": "2026-02-20", "rows": [{**_row("BlackRock, Inc.", 68.3), "count": 202_370_757}]})
+    assert (res["written"], res["lost"]) == (0, 1) and set(_edges(it_db)) == {HARBOR}
 
 
 def test_a_row_under_five_percent_is_not_written(it_db):

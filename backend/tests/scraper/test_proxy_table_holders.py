@@ -768,6 +768,20 @@ def test_a_voting_power_column_of_vote_counts_is_no_percent_column():
         ("Alpha Holdings LLC", 12.5, None), ("Beta Partners LP", 6.3, None)]
 
 
+@pytest.mark.parametrize("cells, count", [
+    ("202,370,757(1)|68.3%", 202_370_757),
+    ("1000000|12.5%", 1_000_000),
+    # two classes, each with its number: the smaller one
+    ("9,681,997|4.3%|20,569,882|12.1%", 9_681_997),
+    # a footnote's mark, a percentage, a small number, an amount of money are none
+    ("(3)|12.5%|10", None), ("—|12.5%", None), ("12.50|12.5%", None),
+])
+def test_a_row_says_how_many_shares_it_speaks_of(cells, count):
+    heads = "Name of Beneficial Owner" + "|Shares Beneficially Owned|Percent of Class" * (1 + cells.count("%") // 2)
+    row = read_holder_table(_rows_html(heads, f"Alpha Holdings LLC|{cells}"))["rows"][0]
+    assert row["count"] == count
+
+
 def test_whirlpool_a_table_that_opens_each_row_with_a_date():
     """findings item 143: "Schedule 13G Filed On | Name and Address of
     Beneficial Owner | Shares Beneficially Owned | Percent of Class" — the

@@ -162,6 +162,8 @@ _ZERO_WIDTH = ("\u200b", "\ufeff")
 _SUPERSCRIPTS = "¹²³⁴⁵⁶⁷⁸⁹⁰"
 
 _VALUE = re.compile(r"^[\s\d.,%*—–\-/()" + _SUPERSCRIPTS + r"]+$")
+#: … and one that is a number of shares
+_COUNT = re.compile(r"^\s*(\d{1,3}(?:,\d{3})+|\d{4,})(?![\d.,%])")
 # "beneficial owner" but not "Beneficial Ownership": Microsoft's director table
 # spans that heading over its figures, and as the name column it hid them all
 _NAME_HEADER = re.compile(r"\bname\b|beneficial owner\b", re.IGNORECASE)
@@ -938,6 +940,8 @@ def _holder_rows(table) -> list[dict] | None:
         if current is not None:
             if here:
                 current["classes"].add(here)
+            counts = [float(m.group(1).replace(",", "")) for c in row if c[0] >= name_col[1] for m in [_COUNT.match(c[2])] if m]
+            current["count"] = min([*counts, *([current["count"]] if current.get("count") else [])], default=None)
             for col in percents:
                 cells = [c[2] for c in row if c[0] >= name_col[1] and _overlaps(c, col)]
                 pct = _parse_pct(" ".join(cells))[0] if cells else None
@@ -1264,10 +1268,11 @@ def holder_stake(columns: list[tuple[str, float]], several_classes: bool = False
 def read_holder_table(html: str, filed: str | None = None) -> dict:
     """The holders an ownership table states a percent for, with what the
     graph needs to write them: {"as_of", "rows": [{"name", "names", "group",
-    "percents", "stake_pct", "share_class", "voting_power_pct"}], "voting_class"} —
+    "percents", "count", "stake_pct", "share_class", "voting_power_pct"}], "voting_class"} —
     a name listed twice kept once (its first row). "as_of": the day the table
     speaks for (`table_day.table_as_of`), never one after ``filed``, the
-    filing's own. "voting_class": the class that votes alone ("Class B"), where
+    filing's own. "count": the smallest number of shares the row states, of
+    whatever class. "voting_class": the class that votes alone ("Class B"), where
     the heading calls every other one non-voting (`_only_voting_class`)."""
     soup = BeautifulSoup(html, "lxml")
     as_of = voting_class = None
@@ -1294,6 +1299,7 @@ def read_holder_table(html: str, filed: str | None = None) -> dict:
                               # every class percentage of the row, the stake being the largest
                               # (`table_pass._group_votes`)
                               "percents": [p for h, p in r["columns"] if not _VOTING.search(h)],
+                              "count": r.get("count"),
                               **holder_stake(r["columns"], r.get("several_classes", False), r.get("only_vote"))}
     return {"as_of": as_of, "rows": list(out.values()), "voting_class": voting_class}
 

@@ -435,6 +435,14 @@ a file to point at.
       states the same fact twice (rows and aggregate, count and percent), a value
       that equals ANOTHER field and contradicts its twin is the typo, not the fact.
 
+- [ ] **A count beside a percentage says of how many: hold that against what there is.** A
+      table in a company's report need not be about the company's own shares.
+      AllianceBernstein Holding's prints who owns the partnership it has a third of, and
+      Equitable's "68.3 %" reads like any other row. Its 202 million units give it away: 68.3 %
+      of 296 million, and the company has 92. Let the smallest count of a row speak, for a
+      larger one may be of a second class, and see which right rows the check refuses before it
+      goes in: the first version took the largest and refused one.
+
 - [ ] **A number derived from two documents is stored beside the source's, with its own
       conditions — and the guard is the whole database, read by hand where it surprises.**
       The share of the whole company (findings item 176) divides a holder's count by the

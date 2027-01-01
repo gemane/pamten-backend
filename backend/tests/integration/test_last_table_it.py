@@ -50,6 +50,7 @@ def _load(rows, form25="sprint_25nse_2020.xml"):
          patch("app.scraper.sec_client._get_text", side_effect=lambda url, *a, **k: pages[url.rsplit("/", 1)[-1]]), \
          patch("app.scraper.sec_lookup._browse_index", return_value=[]), \
          patch("app.scraper.table_pass._statement_filers", return_value=[]), \
+         patch("app.scraper.table_pass._shares_there_were", return_value=[763_577_530.0]), \
          patch("app.scraper.table_pass.statement_persons", return_value=[]):
         return write_table_statements(), close_absent_from_tables(), close_ended_classes(), mark_not_restated()
 

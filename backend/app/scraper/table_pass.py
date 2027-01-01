@@ -123,6 +123,10 @@ def close_absent_from_tables(limit: int | None = None) -> dict:
                 out["written"] += written
                 out["lines"].append(f"{name}: {written} written — named in its {res['filing']['form']} "
                                     f"of {res['filing']['date']}, in no 13D/G")
+            other = (res.get("written") or {}).get("other_security") or 0
+            if other:
+                out["lines"].append(f"{name}: {other} not written — its {res['filing']['form']} of {res['filing']['date']} "
+                                    "gives their part of another security than its own shares")
             over = (res.get("written") or {}).get("taken_over") or 0
             if over:
                 out["taken_over"] += over
@@ -1653,14 +1657,16 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     whole name — `_same_holder`, not the generous `named_in_table`: this map
     decides whose stake a sum leaves out, `mark_counted_in`).
 
-    Returns {"written", "taken_over", "overtaken", "covered", "unresolved", "lost", "shared", "exited", "fund"}."""
+    Returns {"written", "taken_over", "overtaken", "covered", "unresolved", "lost", "shared", "exited",
+    "other_security", "fund"}."""
     from app.scraper import sec_client
+    from app.share_class import class_letter
     from app.scraper.edge_schema import READ_TABLE
     from app.scraper.graph_writer import _upsert_entity_by_name
     from app.scraper.mapper import derive_ownership_type
     from app.scraper.proxy_statement import _shared_blocks
     out = {"written": 0, "taken_over": 0, "overtaken": 0, "covered": 0, "unresolved": 0, "lost": 0, "shared": 0,
-           "exited": 0, "fund": False}
+           "exited": 0, "other_security": 0, "fund": False}
     holders = {} if holders is None else holders
     if is_registered_fund(submissions):
         out["fund"] = True
@@ -1684,6 +1690,7 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
     people = {e["owner"] for e in statements if e.get("olabel") == "Person"}
     heirs = _passed_on(statements, table_day)
     persons: dict[str, list[str]] | None = None   # by holder; read once, only when needed
+    there_were: list[float] | None = None         # the issuer's shares, for a row that names no class: the same
     past = _overtaken_by(filing, rows, statements, day)
     # … and those whose row has stood in its place since a table before this one, or an earlier reading
     rows_held = _rows_held(owned_id)
@@ -1754,6 +1761,21 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
         if covers_row([p for o, named in persons.items() if o not in left | past[r["name"]] for p in named], r["names"]):
             out["covered"] += 1
             continue
+        if r.get("count") and not class_letter(r.get("share_class")):
+            if there_were is None:
+                with sec_client.collect_lost_requests() as lost:
+                    counted = _shares_there_were((submissions or {}).get("cik"), day)
+                if lost:
+                    out["lost"] += 1
+                    log.warning("SEC: %r (%s %% of %s) in %s's table — the share count was lost to the network; not written",
+                                r["name"], r["stake_pct"], owned_id, filing["form"])
+                    continue
+                there_were = counted
+            if not _is_part_of(r, there_were):
+                out["other_security"] += 1
+                log.info("SEC: %r in %s's %s of %s: %s are no %s %% of its shares — of another security, not written",
+                         r["name"], owned_id, filing["form"], filing["date"], f"{r['count']:,.0f}", r["stake_pct"])
+                continue
         if any(_same_holder(x, n) for x in exited or [] for n in r["names"]):
             out["exited"] += 1
             log.info("SEC: %r (%s %% of %s in its %s of %s) reported no position since — not written",
@@ -1789,6 +1811,26 @@ def write_table_holders(owned_id: str, filing: dict, table: dict, source_id: str
         log.info("SEC: %r holds %s %% of %s (%s, its %s of %s)", r["name"], r["stake_pct"], owned_id,
                  r.get("share_class") or "the class", filing["form"], filing["date"])
     return out
+
+
+def _shares_there_were(cik: str | None, day: str) -> list[float]:
+    """How many shares the issuer counted last before ``day`` and first after it: a
+    split lies between the two sometimes, and a table is set in the new shares
+    (Booking's of April 2026: one became 25). [] where it states none."""
+    from app.scraper import sec_client, sec_shares
+    counts = sec_shares.SharesOverTime(sec_client._cik10(cik)) if cik else None
+    return [d.total for d in (counts.at(day), counts.first_from(day)) if d is not None] if counts else []
+
+
+def _is_part_of(row: dict, there_were: list[float]) -> bool:
+    """Whether the percentage of a row can be one of the issuer's shares. The row
+    states how many they are, and so of how many: no more than about the issuer's
+    own total. AllianceBernstein Holding L.P., 92 million units on the exchange,
+    prints who holds the units of the partnership it has a third of: Equitable with
+    202,370,757, "68.3 %". The smallest number of the row decides, for the larger
+    ones may be of another class."""
+    from app.scraper import company_share
+    return not there_were or row["count"] / row["stake_pct"] * 100 <= company_share.DRIFT * max(there_were)
 
 
 def _keep_the_step(owner_id: str, owned_id: str, rows: list[dict]) -> None:
