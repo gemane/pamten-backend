@@ -450,7 +450,9 @@ a file to point at.
       built for; the dry run over dev then showed what no fixture had: Berkshire's Class A
       is 1,500 Class B (adding share counts is only right for equal classes), a 2021
       statement about a shell company slipped through the split test by coincidence
-      (stale holdings are left out now), and three companies whose cover "looked wrong"
+      (stale holdings are left out now; a statement in force did the same after Urban One
+      had made one share of ten, until the issuer's count of its day was asked where a
+      base fits none of today's), and three companies whose cover "looked wrong"
       against old statements had a share count that had moved five-fold or more since. List every value above the filed one and every holding
       left without a value, and explain each before the PR.
 

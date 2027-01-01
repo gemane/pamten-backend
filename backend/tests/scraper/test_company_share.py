@@ -244,6 +244,57 @@ class _Covers:
         return self.cover
 
 
+class TestASplitSince:
+    """A statement's total that is none of today's counts: shares to come, or an old count."""
+    URBAN_ONE = {"A": 615000.0, "B": 286183.0, "C": 204501.0, "D": 3544448.0}
+    BEFORE = SharesOutstanding(45667919.0, "2025-05-08", {"A": 6498676.0, "B": 2861843.0, "C": 2045016.0, "D": 34262384.0})
+
+    def _split(self, title, base, then, classes=None, as_of="2026-11-12", day="2025-05-01"):
+        covers = _Covers(then)
+        return cs._split_since({"share_class": title, "event_date": day}, base, classes or self.URBAN_ONE, as_of, covers), covers.asked
+
+    @pytest.mark.parametrize("title, base", [
+        ("Common Stock", 6545157), ("Class A Common Stock", 6545157),          # Zazove's, of 6.5 million Class A shares then
+        ("Class A Common Stock", 250000)])                                     # … that there are as many of Class B today says nothing
+    def test_ten_shares_have_become_one(self, title, base):
+        assert self._split(title, base, self.BEFORE) == (True, ["2025-05-01"])
+
+    @pytest.mark.parametrize("title, base, classes", [
+        ("Common Stock", 3600000, None), ("Class A Common Stock", 4600000, None), ("Class A Common Stock", 450000, None),
+        ("Common Stock", 800000, None), ("Common Stock", 5000000, {"": 4e6, "B": 9e6})])
+    def test_one_of_todays_counts_needs_no_question(self, title, base, classes):
+        assert self._split(title, base, self.BEFORE, classes) == (False, [])
+
+    @pytest.mark.parametrize("title, base, then, classes", [
+        # Walmart on Symbotic, a family on Levi Strauss: with the shares of their own that are to come
+        ("Class A Common Stock, par value $0.0001", 191355446, (600e6, "2026-07-29", {"A": 115e6, "V": 485e6}), {"A": 130791113.0, "V": 474912327.0}),
+        ("Class A Common Stock", 140897689, (390e6, "2026-01-22", {"A": 104e6, "B": 286e6}), {"A": 99502081.0, "B": 283967658.0})])
+    def test_shares_to_come_are_no_split(self, title, base, then, classes):
+        assert self._split(title, base, SharesOutstanding(*then), classes) == (False, ["2025-05-01"])
+
+    def test_by_the_ordinary_shares_there_were(self):
+        now = {"A": 50e6, "B": 1e6}
+        then = {"A": 45e6, "B": 1e6, "SeriesAPreferredStockMember": 80e6}
+        assert self._split("Class A Common Stock", 9e6, SharesOutstanding(126e6, "2025-04-30", then), now)[0] is False
+        for one_class, split in ((126e6, True), (46e6, False)):
+            assert self._split("Class A Common Stock", 9e6, SharesOutstanding(one_class, "2025-04-30", {}), now)[0] is split
+
+    def test_nobody_knows(self):
+        holding = {"share_class": "Common Stock", "source_date": "2025-05-06"}
+        assert self._split("Common Stock", 6545157, None) == (False, ["2025-05-01"])
+        assert cs._split_since(holding, 6545157, self.URBAN_ONE, "2026-11-12", None) is False
+        for as_of, day in ((None, "2025-05-01"), ("2025-05-01", "2025-05-01"), ("2026-11-12", None)):
+            assert self._split("Common Stock", 6545157, self.BEFORE, as_of=as_of, day=day) == (False, [])
+        for event, day in ((None, "2025-05-06"), ("2025-05-01", "2025-05-01")):                  # … where it names none, the day it was filed
+            covers = _Covers(self.BEFORE)
+            assert cs._split_since({**holding, "event_date": event}, 6545157, self.URBAN_ONE, "2026-11-12T00:00:00", covers) is True
+            assert covers.asked == [day]
+
+    @pytest.mark.parametrize("now, same", [(750, False), (751, True), (1999, True), (2000, False)])
+    def test_what_issues_and_buy_backs_do_to_a_count(self, now, same):
+        assert cs.same_shares(1000, now) is same
+
+
 class TestSharesNotIssuedYet:
     """Findings item 394: a holder's count may hold shares nobody has issued, and
     no cover counts them. The holdings are those of the rebuild of 2026-12-30:

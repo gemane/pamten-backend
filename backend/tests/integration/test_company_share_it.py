@@ -73,6 +73,21 @@ def test_a_row_of_the_companys_own_table_gets_it_from_its_percentage_of_the_clas
     assert mark_issuer(SDH, CLASSES, COVER, counts=counts) == {"set": 0, "cleared": 0, "kept": 4, "unequal": False}
 
 
+@pytest.mark.parametrize("change, then", [
+    ("r.share_class = 'Common Stock', r.shares = 1500000, r.shares_outstanding = 90000000, r.event_date = '2025-05-01'",
+     {"A": 90e6, "B": 410e6}),                                                                   # ten shares have become one
+    ("r.security_kind = 'preferred'", None)])
+def test_an_old_count_and_one_of_preferred_shares_get_none(it_db, change, then):
+    from app.scraper.company_share import mark_issuer
+    _seed(it_db)
+    counts = SimpleNamespace(classes_at=lambda day: then and SharesOutstanding(sum(then.values()), day, then))
+    assert mark_issuer(SDH, CLASSES, COVER, counts=counts)["set"] == 3
+    it_db.run_command(f"MATCH (o {{id: 'sec:conifer'}})-[r:OWNS]->() SET {change}")
+    assert mark_issuer(SDH, CLASSES, COVER) == {"set": int(bool(then)), "cleared": int(not then), "kept": 2, "unequal": False}
+    mark_issuer(SDH, CLASSES, COVER, counts=counts)
+    assert _edges(it_db)["sec:conifer"] == (15.0, None, None, None)
+
+
 def test_a_second_run_writes_nothing_and_a_dry_run_never_does(it_db):
     from app.scraper.company_share import mark_issuer
     _seed(it_db)
@@ -372,7 +387,7 @@ def test_shares_nobody_has_issued_yet_are_in_their_holders_denominator_alone(it_
         with patch("app.scraper.sec_shares.fetch_shares_outstanding_detail", return_value=now), \
              patch("app.scraper.sec_shares.SharesOverTime.classes_at", **then) as classes_at:
             done = company_share.mark_all()
-        return (done["set"], done["kept"], done["failed"]), sorted(c.args[0] for c in classes_at.call_args_list)
+        return (done["set"], done["kept"], done["failed"]), sorted({c.args[0] for c in classes_at.call_args_list})
     # one explains its count and one is divided by the issuer's own total: nobody is asked for these
     assert mark(return_value=june) == ((5, 0, 0), ["2026-06-30", "2026-08-19", "2026-09-28"])
     marked = _edges(it_db, "sec:charter")

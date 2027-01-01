@@ -41,7 +41,11 @@ Written only where it can be trusted (`company_percent`):
   lies between the count of its class and the count of all classes, give or
   take `DRIFT`. A statement older than a split does not: Pagaya's founders
   filed in 2022 and 2023 on a base of some 680 million shares, and their old counts
-  over today's shares read 152 to 179 %;
+  over today's shares read 152 to 179 %. It may lie there by chance, so where it is
+  neither of the two the issuer's own count of its day has to be the same shares
+  as today's (`_split_since`);
+* it is a holding of ordinary shares: 474,976 shares of Charter's preferred stock
+  are no part of the 114 million (`security_kind`);
 * the holding is not stale (`mark-stale`): a statement nobody restated in its
   window is where a split hides that the base does not show — SB Management's
   2,700,000 shares of the shell Better Home merged into, 9.71 % in 2021, read
@@ -82,7 +86,7 @@ from dataclasses import replace
 from datetime import date
 
 from app.db.anchors import edges_sql
-from app.scraper import sec_client, sec_shares
+from app.scraper import sec_13dg, sec_client, sec_shares
 from app.scraper.edge_schema import is_table_filing
 from app.share_class import _LETTER, class_letter, names_a_certificate, names_a_class, names_a_receipt, series_letter
 from app.stake_figures import owned_together, pct_of
@@ -202,6 +206,31 @@ def _in_own_shares(shares: float | None, filed_percent: float | None, filed_tota
     if not unit or not low <= base * unit <= total * DRIFT:
         return None                          # a split lies between the statement and today's count
     return shares * unit, base * unit
+
+
+def same_shares(then: float, now: float) -> bool:
+    """Whether a share count of ``then`` can have become ``now`` by issues and buy-backs.
+    A split makes it twice as many or more (`DRIFT`), a reverse one takes a quarter of
+    them at the least (`sec_13dg._REVERSE_SPLIT_FALL`)."""
+    return then * (1 - sec_13dg._REVERSE_SPLIT_FALL) < now < then * DRIFT
+
+
+def _split_since(holding: dict, base: float, classes: dict[str, float], as_of: str | None,
+                 counts: "sec_shares.SharesOverTime | None") -> bool:
+    """Whether the issuer's shares were split, or put together, since the day the
+    statement of ``holding`` speaks of. Its total (``base``) as a rule says that they
+    were not: it is today's count of its class or of all ``classes`` (`same_shares`).
+    Where it is neither, it counts shares nobody has issued yet, or it is an old
+    count that lies among today's by chance, and the issuer's own count of that day
+    tells. 752,693 shares of Urban One were 11.5 % of its Class A in May 2025. Ten
+    shares have become one since, and over today's 4.65 million of all classes they
+    read 16.2 % of the company, where it is 1.6."""
+    total, own_class = sum(classes.values()), classes.get(class_letter(holding.get("share_class")))
+    if any(same_shares(base, now) for now in (total, *([own_class] if own_class else classes.values()))):
+        return False
+    day = (holding.get("event_date") or holding.get("source_date") or "")[:10]
+    then = counts.classes_at(day) if counts is not None and day and as_of and day < as_of[:10] else None
+    return then is not None and not same_shares(sum(ordinary_classes(then).values()) or then.total, total)
 
 
 def _of_its_class(row: dict, classes: dict[str, float], counts: "sec_shares.SharesOverTime | None") -> float | None:
@@ -339,7 +368,7 @@ def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.Sh
     as_of = detail.as_of if detail is not None else None
     edges = run_sql(f"SELECT @rid AS rid, @out.@type AS olabel, filing_type, shares, stake_percent, voting_shares, bloc_percent, "
                     f"shares_outstanding, filed_stake_percent, held_shares, share_class, until, stale, "
-                    f"count_contradicts_percent, value_usd, event_date, source_date, own_list_shares, {', '.join(PROPS)} "
+                    f"count_contradicts_percent, security_kind, value_usd, event_date, source_date, own_list_shares, {', '.join(PROPS)} "
                     f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar'", {"id": owned_id})
     if classes and unequal_classes([e for e in edges if not e.get("until")]):
         out["unequal"], classes = True, {}
@@ -350,9 +379,12 @@ def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.Sh
                          else (e.get("shares"), e.get("stake_percent")))
         if shares is None and is_table_filing(e.get("filing_type")):
             shares = _of_its_class(e, classes, counts)
-        # a count its own percent contradicts is no count to divide (findings item 289)
-        own = (None if e.get("until") or e.get("stale") or e.get("count_contradicts_percent") or e.get("own_list_shares") is not None
+        # a count its own percent contradicts is no count to divide (findings item 289), nor is one of preferred shares
+        own = (None if e.get("until") or e.get("stale") or e.get("count_contradicts_percent") or e.get("security_kind")
+               or e.get("own_list_shares") is not None
                else _in_own_shares(shares, filed, e.get("shares_outstanding"), e.get("share_class"), classes, ratio))
+        if own and _split_since(e, own[1], classes, as_of, counts):
+            own = None
         whole = round(total + _not_issued_yet(e, own, filed, total, as_of, counts)) if own else None
         pct = pct_of(own[0], whole) if own else None
         new = ({"company_percent": pct, "company_shares": whole, "company_as_of": as_of} if pct is not None

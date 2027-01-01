@@ -60,7 +60,7 @@ import httpx
 from app import former_names
 from app.db.anchors import edges_sql
 from app.db.edge_filters import today as _today
-from app.scraper import company_share, sec_13dg, sec_13f, sec_client, sec_shares, sec_writer
+from app.scraper import company_share, sec_13f, sec_client, sec_shares, sec_writer
 from app.scraper.edge_schema import FINAL_REPORT, OWN_LIST, STALE_CLEAR
 from app.scraper.maintenance import NOT_RESTATED, TABLE_OUTDATED, last_report, outlived
 from app.share_class import class_letter
@@ -256,19 +256,16 @@ def _split_between(e: dict, day: str, detail, lists: _Lists, edgar: _Edgar) -> b
     Until the company's next report the list is the newer of the two, for one from
     abroad most of the year. Then no count tells, but the manager's own lists do
     (`_looks_split`), or a statement about a day after the count."""
-    def moved(then: float, now: float) -> bool:
-        return not then * (1 - sec_13dg._REVERSE_SPLIT_FALL) < now < then * company_share.DRIFT
-
     counts = [detail.total, *detail.by_class.values()]
     counts += [n / ratio for n in counts for _, ratio, _ in detail.ads_ratios]                   # … in receipts
     base = _base(e)
-    apart = not base or all(moved(base, now) for now in counts)
+    apart = not base or not any(company_share.same_shares(base, now) for now in counts)
     if detail.as_of and detail.as_of < day:
         return bool(base and apart and sec_writer._day_spoken_of(e) > detail.as_of) or _looks_split(e, lists, detail.as_of, day)
     if not apart:
         return False
     then = edgar.share_count(e["issuer_sec_cik"], day)
-    return then is not None and moved(then.total, detail.total)
+    return then is not None and not company_share.same_shares(then.total, detail.total)
 
 
 def _looks_split(e: dict, lists: _Lists, then: str, day: str) -> bool:
