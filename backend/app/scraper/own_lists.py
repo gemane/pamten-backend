@@ -54,6 +54,13 @@ it says of the other class is kept on the holding (`app.other_classes`). Each li
 tells the classes apart by its titles ("CL A"), and where it writes "COM" for both by
 their numbers, as the statements about the company have them.
 
+**What a statement counts that is not issued yet** (`_issued`, findings item 252). A
+13D/G counts the shares its holder may still receive, and where it does not say how
+many they are, nobody could add it up: Slate Path's 9.99 % of Wolfspeed holds warrants
+and notes, and the company's holders made 103.5 %. No list names those as shares. So
+where a statement in force may count some (`counts_unissued`), the newest list says how
+many shares the holder has (`edge_schema.HELD`), beside the percentage it reported.
+
 The finishing step `mark-own-lists` (`mark_all`) asks the lists, for every holding
 that is dimmed and again for those that carry a list's word, which the next quarter's
 list may take back. No page view does: a big manager's list has fifty thousand rows.
@@ -71,7 +78,7 @@ from app import former_names, other_classes
 from app.db.anchors import edges_sql
 from app.db.edge_filters import today as _today
 from app.scraper import company_share, sec_13f, sec_client, sec_shares, sec_writer
-from app.scraper.edge_schema import FINAL_REPORT, OWN_LIST, STALE_CLEAR, is_table_filing
+from app.scraper.edge_schema import FINAL_REPORT, HELD, OWN_LIST, STALE_CLEAR, is_table_filing
 from app.scraper.maintenance import NOT_RESTATED, TABLE_OUTDATED, last_report, outlived
 from app.share_class import class_letter, classes_by_number, classes_meant
 from app.stake_figures import pct_of
@@ -111,8 +118,8 @@ SPLIT = "the company's shares may have been split between the list and its newes
 ANOTHERS = "another holder's statement counts them"
 
 _ISSUER = ("name", "other_names", "former_names", "gleif_former_names", "cusip", "cusips", "sec_cik")
-_STATEMENT = ("filing_type", "source_url", "source_date", "event_date", "share_class", "shares", "held_shares", "stake_percent",
-              "filed_stake_percent", "shares_outstanding", "cover_cusip", "security_kind", "stale_reason")
+_STATEMENT = ("filing_type", "source_url", "source_date", "event_date", "share_class", "shares", "stake_percent",
+              "filed_stake_percent", "shares_outstanding", "cover_cusip", "security_kind", "stale_reason", "counts_unissued")
 
 
 class _Company(NamedTuple):
@@ -253,6 +260,12 @@ def _positions(listed: dict, rows: list[dict], detail) -> list[dict]:
             if not p["other_security"] and not (p["receipt"] and _at_home(detail))]
 
 
+def _said(e: dict) -> float | None:
+    """How many shares the statement of ``e`` says the holder has: those that are
+    issued, where it tells them apart (HELD; not where a list has), else its count."""
+    return (None if e.get("held_day") else e.get("held_shares")) or e.get("shares")
+
+
 def _base(e: dict) -> float | None:
     """The total the percentage in the statement of ``e`` was one of."""
     filed = e.get("filed_stake_percent") or e.get("stake_percent")
@@ -311,7 +324,7 @@ def _part(e: dict, listed: dict, detail, day: str, every_class: bool = False) ->
     A title that names no class is about the common stock that has no letter,
     where there is one, else about the class reported: most lists call Class A
     "COM"."""
-    count, letter = e.get("held_shares") or e["shares"], class_letter(e.get("share_class"))
+    count, letter = _said(e), class_letter(e.get("share_class"))
     plain = "" if detail and "" in detail.by_class else letter
     ratio = ((detail.ads_ratio(day) if detail else None) or (1.0,))[0]
     unit = 1.0
@@ -329,7 +342,7 @@ def _had(e: dict, lists: _Lists, detail, later: "list[str] | tuple" = ()) -> flo
     where nothing can be compared: the statement gives no count, or its time has no
     list."""
     its_time = [q for q in _of_its_time(e) if lists.on(q)]
-    if not its_time or not (e.get("held_shares") or e.get("shares")):
+    if not its_time or not _said(e):
         return None
     return max(_part(e, lists.on(q), detail, q) for q in (*its_time, *later))
 
@@ -404,6 +417,47 @@ def _ask(e: dict, lists: _Lists, recent: str, edgar: _Edgar) -> _Word:
                   "own_list_class": held["share_class"], "own_list_partial": a_part or None})
 
 
+def _issued(e: dict, lists: _Lists, recent: str, edgar: _Edgar) -> dict | None:
+    """The values of HELD by the manager's newest list, for the holding ``e`` whose
+    statement may count shares still to be issued and does not say how many. None
+    where the statement says it, or the list does not:
+
+    * it is older than the statement's day, or of no quarter that counts for today;
+    * it is not all the manager holds, or the company's shares are listed elsewhere
+      too: what it lacks may be there (so may what the lists of a manager lack that
+      leave out some of most holdings it reports, see `mark_all`);
+    * the company has several classes of shares. What the count adds may be another
+      one, which is issued: 605 of the 655 million shares Intel reports of
+      Mobileye's Class A are its Class B;
+    * it does not name the company, and nothing shows that it would if there were
+      shares to name: then `WITNESSES` others list them, by one of the numbers the
+      company has;
+    * it leaves the holder no less than it reported, in per cent as they are shown.
+      Then there is nothing to take off."""
+    newest, stake = lists.newest(), e.get("stake_percent")
+    if not e.get("counts_unissued") or (e.get("held_shares") is not None and not e.get("held_day")):
+        return None
+    if not stake or not newest or newest < max(recent, sec_writer._day_spoken_of(e)):
+        return None
+    listed, detail = lists.on(newest), edgar.share_count(e.get("issuer_sec_cik"))
+    if not listed["whole"] or not _at_home(detail) or len(detail.by_class) > 1:
+        return None
+    if _share_rows(e, listed):
+        positions = _positions(listed, _without_anothers(e, listed, _rows(e, listed)), detail)
+        held = next(iter(sec_shares.one_holding_per_filer(detail, positions)), None)
+        if not held or _split_between(e, newest, detail, lists, edgar):
+            return None
+        shares, url = held["shares"], held["source_url"]
+    elif any(len(edgar.managers_listing(number, newest) - {lists.cik}) >= WITNESSES for number in _known_as(e, newest)[0]):
+        shares, url = 0, listed["source_url"]
+    else:
+        return None
+    pct = pct_of(shares, detail.total)
+    if round(pct or 0, 2) >= round(stake, 2):
+        return None
+    return {"held_shares": shares, "held_percent": pct, "held_day": newest, "held_url": url}
+
+
 def _per_class(rows: list[dict], company: _Company) -> dict[str, dict]:
     """{a class of the company: what ``rows`` of a list say of it}
     (`sec_13f.shares_by_number`). Which class a number is of says the list's title,
@@ -449,7 +503,7 @@ def _told(e: dict, lists: _Lists, recent: str, company: _Company, edgar: _Edgar)
         return sum(there[k]["shares"] for k in mine & there.keys()) / count
 
     a_part = {}
-    if count := e.get("held_shares") or e.get("shares"):
+    if count := _said(e):
         its_time = _of_its_time(e)
         if max(part(q) for q in {*its_time, newest} if lists.on(q)) < COVERED:
             return None
@@ -464,11 +518,14 @@ def _told(e: dict, lists: _Lists, recent: str, company: _Company, edgar: _Edgar)
     return rows
 
 
-def _of_two_classes(edgar: _Edgar) -> tuple[dict[str, _Company], set[str]]:
+def _of_several_classes(edgar: _Edgar) -> tuple[dict[str, _Company], set[str], set[str]]:
     """({a company's id: what has to be known of it} for those with two classes of
-    shares that are traded, the ids of those whose cover could not be read)."""
+    shares that are traded, the ids of all that have several, and of those whose cover
+    could not be read). The company's own ownership table says it too, by its votes:
+    Mobileye's cover counts the 252 million of its Class A alone, and no word of the
+    598 million of Class B."""
     from app.db.arcadedb import run_sql
-    out, unread = {}, set()
+    out, several, unread = {}, set(), set()
     for row in filter(company_share.says_several, company_share.issuers()):
         try:
             count = edgar.share_count(row["cik"], per_class=True)
@@ -476,11 +533,13 @@ def _of_two_classes(edgar: _Edgar) -> tuple[dict[str, _Company], set[str]]:
             log.warning("own lists: the share classes of %s were not read: %s", row.get("name"), exc)
             unread.add(row["id"])
             continue
+        if row.get("votes_by_class") or (count is not None and len(count.by_class) > 1):
+            several.add(row["id"])
         traded = {k: title for k, title in (count.listed if count is not None else ()) if count.by_class.get(k)}
         if len(traded) > 1:
             out[row["id"]] = _Company(count, traded, classes_by_number((s.get("cover_cusip"), s.get("share_class")) for s in run_sql(
                 f"SELECT cover_cusip, share_class FROM {edges_sql('OWNS', 'in')} WHERE cover_cusip IS NOT NULL", {"id": row["id"]})))
-    return out, unread
+    return out, several, unread
 
 
 def _write(e: dict, word: _Word, dry_run: bool) -> str:
@@ -506,6 +565,19 @@ def _write(e: dict, word: _Word, dry_run: bool) -> str:
     return done
 
 
+def _write_issued(e: dict, held: dict | None, dry_run: bool) -> bool:
+    """Put on the holding ``e`` how many issued shares its holder's list names
+    (`_issued`), or take off what a list had said; whether that changed it. What the
+    statement says itself stays."""
+    from app.db.arcadedb import run_sql
+    if (held is None and not e.get("held_day")) or (held and all(e.get(f) == held[f] for f in HELD)):
+        return False
+    if not dry_run:
+        fields = held or dict.fromkeys(HELD)
+        run_sql(f"UPDATE {e['rid']} SET " + ", ".join(f"{f} = :{f}" for f in fields), fields)
+    return True
+
+
 def _has_run_out(e: dict) -> bool:
     """Whether the statement of ``e`` speaks for today no more, or did not when a list
     was asked."""
@@ -514,17 +586,19 @@ def _has_run_out(e: dict) -> bool:
 
 def _holdings(holder: str | None = None, two_classes: Iterable[str] = ()) -> dict[str, list[dict]]:
     """{a holder's SEC number: its holdings whose statement has run out, and those
-    that carry a list's word since; and in the companies ``two_classes`` those that
-    stand by a statement about one class, a 13D/G or the company's own table}.
+    that carry a list's word since; in the companies ``two_classes`` those that
+    stand by a statement about one class, a 13D/G or the company's own table; and
+    those by a 13D/G that may count shares still to be issued}.
     ``holder``: one of them, by its number or its node's id. Without the filing
     groups, which file no list, and the holdings of another security than the
     company's shares (`security_kind`)."""
     from app.db.arcadedb import run_sql
     select = ("SELECT @rid AS rid, @out.@type AS olabel, @out.id AS owner, @out.sec_cik AS cik, @out.name AS company, @out.full_name AS person, "
               f"@in.id AS issuer, {', '.join(f'@in.{f} AS issuer_{f}' for f in _ISSUER)}, stale, "
-              f"{', '.join((*_STATEMENT, *OWN_LIST, other_classes.PROP))} FROM ")
+              f"{', '.join((*_STATEMENT, *HELD, *OWN_LIST, other_classes.PROP))} FROM ")
     open_ones = " WHERE until IS NULL AND source_id = 'sec-edgar'"
-    found = run_sql(f"{select}OWNS{open_ones} AND (stale = true OR own_list_day IS NOT NULL OR {other_classes.PROP} IS NOT NULL)")
+    found = run_sql(f"{select}OWNS{open_ones} AND (stale = true OR own_list_day IS NOT NULL OR {other_classes.PROP} IS NOT NULL "
+                    "OR counts_unissued = true OR held_day IS NOT NULL)")
     if ids := sorted(two_classes):
         found += run_sql(f"{select}{edges_sql('OWNS', 'in', where='id IN :ids')}{open_ones}", {"ids": ids})
     out: dict[str, list[dict]] = {}
@@ -551,8 +625,9 @@ def _write_other_classes(e: dict, rows: list[dict] | None, dry_run: bool) -> boo
 
 def mark_all(dry_run: bool = False, holder: str | None = None) -> dict:
     """The finishing step: ask the lists of every holder with an SEC number about
-    its holdings whose statement has run out, and about the other class of a
-    company that has two (`_holdings`), and write what they say. Reads EDGAR: the
+    its holdings whose statement has run out, about the other class of a company
+    that has two, and about how many of the shares a 13D/G counts are issued
+    (`_holdings`), and write what they say. Reads EDGAR: the
     cover of every company that may have several classes, a filer record per holder,
     three requests a list that is not in the store yet, the share count of every
     company concerned. A holder or a company that could not be read keeps what it
@@ -561,18 +636,18 @@ def mark_all(dry_run: bool = False, holder: str | None = None) -> dict:
     Returns {holders, asked, set, kept, ended, cleared, left: {why: holdings},
     there: how many stand with their own figure, failed, two_classes: how many
     companies have two, beside: how many holdings in them a list spoke of, changed,
-    lines}."""
+    issued: of how many holdings a list tells the issued shares, issued_changed, lines}."""
     due = sec_13f.latest_13f_deadline(date.fromisoformat(_today())) - timedelta(days=45)
     recent = sec_13f.quarter_before(due.isoformat())
     edgar = _Edgar()
-    companies, unread = _of_two_classes(edgar)
+    companies, several, unread = _of_several_classes(edgar)
     held_by = _holdings(holder, companies)
     res: dict = {"holders": len(held_by), "asked": sum(_has_run_out(e) for held in held_by.values() for e in held),
                  "set": 0, "kept": 0, "ended": 0, "cleared": 0, "there": 0, "failed": 0, "left": Counter(),
-                 "two_classes": len(companies), "beside": 0, "changed": 0, "lines": []}
+                 "two_classes": len(companies), "beside": 0, "changed": 0, "issued": 0, "issued_changed": 0, "lines": []}
     with sec_client.filer_records_for_a_pass(keep=2):
         for cik, holdings in sorted(held_by.items()):
-            name, did = holdings[0].get("company") or holdings[0].get("person") or cik, Counter()
+            name, did, parts = holdings[0].get("company") or holdings[0].get("person") or cik, Counter(), Counter()
             try:
                 lists = _Lists(cik, holdings)
                 newest = lists.newest()
@@ -580,16 +655,23 @@ def mark_all(dry_run: bool = False, holder: str | None = None) -> dict:
                 log.warning("own lists: %s (CIK %s) not read: %s", name, cik, exc)
                 res["failed"] += len(holdings)
                 continue
-            for e in sorted(holdings, key=lambda e: str(e.get("issuer_name"))):
+            # … those that may count shares still to be issued last: whether its lists leave some out tell the others
+            for e in sorted(holdings, key=lambda e: (bool(e.get("counts_unissued")), str(e.get("issuer_name")))):
                 company = companies.get(e["issuer"])
                 try:
                     word = _ask(e, lists, recent, edgar) if _has_run_out(e) else None
                     done = _write(e, word, dry_run) if word else None
                     by_itself = word is None or (bool(word.block) and word.block.get("own_list_shares") is None)
+                    if not by_itself and word.block and not e.get("counts_unissued"):
+                        parts[bool(word.block["own_list_partial"])] += 1
                     if e["issuer"] not in unread:
                         rows = _told(e, lists, recent, company, edgar) if company and by_itself else None
                         res["beside"] += rows is not None
                         res["changed"] += _write_other_classes(e, rows, dry_run)
+                        issued = (_issued(e, lists, recent, edgar)
+                                  if by_itself and e["issuer"] not in several and parts[True] <= parts[False] else None)
+                        res["issued"] += issued is not None
+                        res["issued_changed"] += _write_issued(e, issued, dry_run)
                 except Exception as exc:  # noqa: BLE001 - nor a list, or a company's share count
                     log.warning("own lists: %s → %s not judged: %s", name, e.get("issuer_name"), exc)
                     res["failed"] += 1

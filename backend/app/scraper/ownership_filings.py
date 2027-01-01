@@ -539,6 +539,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 # AB InBev's nine vote. All of them, where the statement does not
                 # tell. Always beside the bloc's: a count left out keeps the last one
                 shares=filing.get("group_owned") or bloc,
+                counts_unissued=bool(filing.get("counts_unissued")),
                 share_class=filing.get("share_class"),
                 filing_type=filing.get("filing_type"),
                 source_url=filing.get("source_url"),
@@ -584,6 +585,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             event_date=filing.get("event_date"),
             filed_stake_percent=filing.get("filed_stake_percent"),
             held_shares=filing.get("held_shares"), held_percent=filing.get("held_percent"),
+            counts_unissued=bool(filing.get("counts_unissued")),      # … or may hold others (item 252)
             since_date=filing.get("since"), since_basis=filing.get("since_basis"),
             voting_shares=filing.get("voting_shares"),
             source_url=filing.get("source_url"),

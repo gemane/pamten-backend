@@ -1852,7 +1852,7 @@ class TestTheExplanationAsReadAndChecked:
         from app.scraper import sec_holdings
         parsed = {"subject_cik": "0000000222", "subject_name": "Example", "percent": 39.9, "stake": 39.9, "voting": None,
                   "accession": "a-1", "event_date": "2026-05-01", "read_from": "field", "shares": 18_745_855,
-                  "own_conversion": False, "unissued_shares": True, "unissued_count": 1_893_483,
+                  "own_conversion": False, "unissued_shares": True, "counts_unissued": True, "unissued_count": 1_893_483,
                   "held_shares": 16_852_372, "held_percent": 37.3761}
         with patch.object(sec_holdings, "_iter_filing_pages",
                           return_value=iter([[{"form": "SCHEDULE 13G", "accession": "a-1", "date": "2026-05-11"}]])), \
@@ -1861,6 +1861,12 @@ class TestTheExplanationAsReadAndChecked:
         assert {k: row[k] for k in sec_holdings.MAKEUP_KEYS} == {k: parsed[k] for k in sec_holdings.MAKEUP_KEYS}
         from app.scraper import sec_13dg
         assert set(sec_holdings.MAKEUP_KEYS) == set(sec_13dg.makeup_fields(sec_13dg._Statement()))
+
+    @pytest.mark.parametrize("own, unissued, may", [(False, False, False), (True, False, True), (False, True, True)])
+    def test_whether_the_count_may_hold_shares_still_to_be_issued(self, own, unissued, may):
+        # findings item 252: a percentage that assumes the holder's own conversion counts them as well
+        from app.scraper import sec_13dg
+        assert sec_13dg.makeup_fields(sec_13dg._Statement(own_conversion=own, unissued=unissued))["counts_unissued"] is may
 
     def test_unasked_the_statement_is_held_back_and_its_case_kept(self, monkeypatch):
         st, store = self._read(monkeypatch)

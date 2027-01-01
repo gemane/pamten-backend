@@ -38,7 +38,8 @@ def _write(owner=REA, pct=39.9, shares=18_745_855, url=URL, filed="2026-05-11", 
 def _edge(it_db, owner=REA):
     [row] = it_db.run_command(
         "MATCH (:Entity {id: $a})-[r:OWNS]->(:Entity {id: $b}) RETURN r.stake_percent AS pct, r.shares AS shares, "
-        "r.held_shares AS held, r.held_percent AS held_pct", {"a": owner, "b": WOLF})
+        "r.held_shares AS held, r.held_percent AS held_pct, r.held_day AS day, r.held_url AS url, r.counts_unissued AS unissued",
+        {"a": owner, "b": WOLF})
     return row
 
 
@@ -58,6 +59,51 @@ def test_a_first_write_carries_them_too(it_db):
     _write(held_shares=0, held_percent=None)                      # all of the count is still to be issued
     e = _edge(it_db)
     assert (e["held"], e["held_pct"]) == (0, None)
+
+
+def test_whether_the_count_may_hold_shares_still_to_be_issued_goes_with_the_statement(it_db):
+    """Findings item 252: written on both sides, and gone with the next statement that says nothing of the kind."""
+    from app.scraper.sec_writer import upsert_filer_holding
+    _seed(it_db)
+    _write(counts_unissued=True)
+    assert _edge(it_db)["unissued"] is True
+    holding = {"ownership_type": "controlling", "file_date": "2026-05-11", "stake_percent": 39.9, "shares": 18_745_855,
+               "share_class": "Common Stock", "filing_type": "13G/A", "source_url": URL}
+    upsert_filer_holding(REA, WOLF, SID, {**holding, "counts_unissued": True})
+    assert _edge(it_db)["unissued"] is True
+    newer = {**holding, "source_url": URL.replace("054624", "060001"), "file_date": "2026-08-11"}
+    upsert_filer_holding(REA, WOLF, SID, newer)
+    assert _edge(it_db)["unissued"] is None
+    _write(url=newer["source_url"], filed="2026-08-11")
+    assert _edge(it_db)["unissued"] is None
+
+
+def test_what_the_holders_list_says_stays_beside_the_same_statement(it_db):
+    """`own_lists` puts it there once a night at most, and a company is read whenever somebody asks for it."""
+    from app.scraper.sec_writer import upsert_filer_holding
+    _seed(it_db)
+    _write(counts_unissued=True)
+    by_list = (16_000_000, 29.86, "2026-09-30", "https://www.sec.gov/list")
+
+    def listed():
+        it_db.run_command("MATCH ()-[r:OWNS]->() SET r.held_shares = $s, r.held_percent = $p, r.held_day = $d, r.held_url = $u", dict(zip("spdu", by_list)))
+
+    def held():
+        e = _edge(it_db)
+        return e["held"], e["held_pct"], e["day"], e["url"]
+
+    listed()
+    _write(counts_unissued=True)
+    assert held() == by_list
+    upsert_filer_holding(REA, WOLF, SID, {
+        "ownership_type": "controlling", "file_date": "2026-05-11", "stake_percent": 39.9, "shares": 18_745_855, "share_class": "Common Stock",
+        "filing_type": "13G/A", "source_url": URL, "counts_unissued": True})
+    assert held() == by_list
+    _write(counts_unissued=True, held_shares=16_852_372, held_percent=31.4516)        # the statement's own words have been read since
+    assert held() == (16_852_372, 31.4516, None, None)
+    listed()
+    _write(pct=38.0, shares=18_000_000, url=URL.replace("054624", "060001"), filed="2026-08-11", counts_unissued=True)
+    assert held() == (None,) * 4
 
 
 def test_the_filer_side_keeps_the_percent_against_the_newest_total(it_db):

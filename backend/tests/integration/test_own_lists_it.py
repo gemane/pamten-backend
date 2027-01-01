@@ -332,6 +332,133 @@ class TestTheOtherClassOfACompanyWithTwo:
         assert self._said(graph, "m", "other") == [[("C", 3000)], None]
 
 
+LESS = a_list(SEP, (*ACME, 600))
+
+
+class TestHowManyOfTheSharesAreIssued:
+    """Findings item 252: a statement in force counts shares its holder may still receive, and does not say how many."""
+
+    @staticmethod
+    def _in_force(owner="m", **kw):
+        """5 %, 1,000 shares on 31 August 2026."""
+        _report(owner, **{"final_report": None, "event_date": "2026-08-31", "file_date": "2026-09-08", "counts_unissued": True, **kw})
+
+    @staticmethod
+    def _held(db, owner="m"):
+        """(the issued shares, their percentage, the day of the list); the address is there where the day is."""
+        [r] = db.run_command("MATCH (:Entity {id: $o})-[r:OWNS]->() RETURN r.held_shares AS n, r.held_percent AS pct, r.held_day AS day, r.held_url AS url",
+                             {"o": owner})
+        assert bool(r["day"]) == bool(r["url"])
+        return r["n"], r["pct"], r["day"]
+
+    @staticmethod
+    def _told(res):
+        return tuple(res[k] for k in ("holders", "asked", "issued", "issued_changed", "failed"))
+
+    def test_the_newest_list_says_it(self, graph):
+        self._in_force()
+        was = _edges(graph)["m"]
+        assert self._told(_mark(LESS, dry_run=True)) == (1, 0, 1, 1, 0) and self._held(graph) == (None,) * 3
+        assert self._told(_mark(LESS)) == (1, 0, 1, 1, 0)
+        assert self._held(graph) == (600, 3.0, SEP) and _edges(graph)["m"] == was       # the statement stands as it is
+        assert self._told(_mark(LESS)) == (1, 0, 1, 0, 0)
+        assert self._told(_mark(LESS, total=24_000)) == (1, 0, 1, 1, 0) and self._held(graph)[:2] == (600, 2.5)
+
+    def test_what_it_says_no_longer_goes(self, graph):
+        """A newer list has all that was reported; or the statement has run out, and the list's figure stands for it."""
+        self._in_force()
+        _mark(LESS)
+        assert self._told(_mark(a_list(SEP, (*ACME, 1000)))) == (1, 0, 0, 1, 0) and self._held(graph) == (None,) * 3
+        _mark(LESS)
+        graph.run_command("MATCH ()-[r:OWNS]->() SET r.stale = true, r.stale_reason = 'not_restated'")
+        assert self._told(_mark(a_list(JUN, (*ACME, 1000)), LESS)) == (1, 1, 0, 1, 0)
+        assert self._held(graph) == (None,) * 3 and _block(_edges(graph)["m"])[:3] == (SEP, 600, 3.0)
+
+    def test_what_the_statement_says_itself_stands(self, graph):
+        self._in_force(held_shares=700, held_percent=3.5)
+        assert self._told(_mark(LESS)) == (1, 0, 0, 0, 0) and self._held(graph) == (700, 3.5, None)
+
+    def test_who_is_asked(self, graph):
+        """Every holder with a number whose statement counts such shares; no filing group, which files no list."""
+        graph.run_command("CREATE (:VotingGroup {id: 'g', sec_cik: '0000000306'})")
+        graph.run_command("MATCH (a:VotingGroup {id: 'g'}), (b:Entity {id: 'acme'}) CREATE (a)-[:OWNS {source_id: 'sec-edgar', filing_type: '13D', "
+                          "until: null, source_date: '2026-09-08', counts_unissued: true}]->(b)")
+        self._in_force()
+        self._in_force("other", counts_unissued=False)
+        self._in_force("sub", until="2026-10-01")
+        assert set(own_lists._holdings()) == {"0000000301"}
+        graph.run_command("MATCH (:Entity {id: 'other'})-[r:OWNS]->() SET r.held_day = '2026-06-30'")       # a word of before is taken back
+        assert set(own_lists._holdings()) == {"0000000301", "0000000302"}
+
+    def test_a_company_with_several_classes_is_none_to_ask_about(self, graph):
+        """What the count adds may be another class of it, which is issued. That its second class trades is not needed."""
+        self._in_force(share_class="Class A Common Stock")
+        lists = a_list(SEP, _usd(*CL_A, 600))
+        assert self._told(_mark(lists, total=_two_classes("A"))) == (1, 0, 0, 0, 0)
+        graph.run_command("MATCH ()-[r:OWNS]->() SET r.held_shares = 600, r.held_percent = 3.0, r.held_day = '2026-06-30', r.held_url = 'x'")
+        assert self._told(_mark(lists, total=_two_classes("A"))) == (1, 0, 0, 1, 0) and self._held(graph) == (None,) * 3
+
+    @pytest.mark.parametrize("classes, table, issued", [(("A",), None, 0), ((), None, 1), ((), True, 0)])
+    def test_its_cover_tells_the_classes_where_edgars_count_names_none(self, graph, classes, table, issued):
+        """A statement on "Class A" of a company that has no other class is on its shares. The company's own
+        ``table`` knows one its cover does not count: Mobileye's."""
+        self._in_force(share_class="Class A Common Stock")
+        graph.run_command("MATCH (e:Entity {id: 'acme'}) SET e.votes_by_class = $v", {"v": table})
+        cover = _two_classes("A")(None) if classes else SharesOutstanding(20_000, "2026-10-31", {"A": 20_000.0})
+        with patch.object(sec_shares, "_shares_outstanding_from_cover", lambda cik, *a: cover):
+            assert self._told(_mark(a_list(SEP, _usd(*CL_A, 600)))) == (1, 0, issued, issued, 0)
+
+    @pytest.mark.parametrize("lost", ["cover", "count", "record", "list"])
+    def test_what_could_not_be_read_keeps_what_it_had(self, graph, lost):
+        self._in_force(share_class="Class A Common Stock" if lost == "cover" else "Common Stock")
+        graph.run_command("MATCH ()-[r:OWNS]->() SET r.held_shares = 500, r.held_percent = 2.5, r.held_day = '2026-06-30', r.held_url = 'x'")
+
+        def down(cik, *a):
+            raise httpx.ConnectError("down")
+        res = _mark(LESS, total=down if lost in ("cover", "count") else 20_000,
+                    lost={"record": {(ME, "record"): 1}, "list": {(ME, "infotable.xml"): 9}}.get(lost, {}))
+        assert res["failed"] == int(lost != "cover") and self._held(graph) == (500, 2.5, JUN)
+
+    def test_a_manager_whose_lists_leave_some_out_of_most_holdings(self, graph):
+        """Vanguard Capital Management's have about 85 % of what it reports: what one of them lacks is no warrant."""
+        self._in_force()
+        _report(company="solar", event_date=JUN, file_date="2026-08-10", source_url=URL.replace("-000009", "-000010"))
+        rows = a_list(JUN, (*SOLAR[:3], 850), (*ACME, 600)), a_list(SEP, (*SOLAR[:3], 850), (*ACME, 600))
+        res = _mark(*rows)
+        assert _block(_edges(graph, "solar")["m"])[4] is True and self._told(res) == (1, 1, 0, 0, 0)
+        whole = a_list(JUN, (*SOLAR[:3], 1000), (*ACME, 600)), rows[1]
+        assert self._told(_mark(*whole)) == (1, 1, 1, 1, 0)
+        # … which another count with shares still to be issued does not show: the list has less than it for that reason
+        graph.run_command("MATCH ()-[r:OWNS]->(:Entity {id: 'solar'}) SET r.counts_unissued = true")
+        graph.run_command("MATCH (e:Entity {id: 'acme'}) SET e.name = 'acme corp'")            # asked after the other one
+        assert self._told(_mark(*rows)) == (1, 1, 1, 0, 0) and _block(_edges(graph, "solar")["m"])[4] is True
+
+    def test_one_part_beside_as_many_wholes_is_no_such_manager(self, graph):
+        """Morgan Stanley's lists lack some of two holdings of sixteen."""
+        self._in_force()
+        third = ("MICROSOFT CORP", "COM", "594918104")
+        graph.run_command("CREATE (:Entity {id: 'third', name: 'Microsoft Corp', type: 'company', sec_cik: '0000000500', cusip: $u})", {"u": third[2]})
+        for company, accession in (("solar", "-000010"), ("third", "-000011")):
+            _report(company=company, event_date=JUN, file_date="2026-08-10", source_url=URL.replace("-000009", accession))
+        rows = [a_list(day, (*SOLAR[:3], 850), (*third, 1000), (*ACME, 600)) for day in (JUN, SEP)]
+        graph.run_command("MATCH (e:Entity {id: 'acme'}) SET e.name = 'zacme corp'")           # asked last in any case
+        assert self._told(_mark(*rows)) == (1, 2, 1, 1, 0)
+        assert [_block(_edges(graph, company)["m"])[4] for company in ("solar", "third")] == [True, None]
+
+    def test_the_company_adds_what_is_issued(self, graph):
+        """And says of how many holders nobody knows it."""
+        from app.routers.search import get_full_profile
+        self._in_force()
+        self._in_force("other", source_url=URL.replace("-000009", "-000302"))
+        _mark(LESS)
+        p = get_full_profile("acme")
+        rel = next(o for o in p["owners"] if o["owner"]["id"] == "m")["relationship"]
+        assert rel["views"]["ownership"]["held"] == {"pct": 3.0, "shares": 600, "day": SEP, "url": rel["held_url"]} and rel["stake_percent"] == 5.0
+        assert rel["held_url"].endswith("0000000301-26-000000-index.htm")
+        own = p["ownership"]["views"]["ownership"]
+        assert (own["disclosed_pct"], own["held_owners"], own["unissued_owners"]) == (8.0, 1, 1)
+
+
 class TestTheWritersAfterIt:
     def test_the_same_report_read_again_keeps_it_and_another_does_not(self, graph):
         _report()

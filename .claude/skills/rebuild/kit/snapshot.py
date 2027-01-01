@@ -63,6 +63,11 @@ def take(q, cy) -> dict:
     # them, those with a figure of the list, and those of a list known to leave some of the shares out
     snap["owns_own_list"] = {what: q(f"SELECT count(*) AS n FROM OWNS WHERE {where}")[0]["n"] for what, where in (
         ("named", "own_list_day IS NOT NULL"), ("with a figure", "own_list_shares IS NOT NULL"), ("at least", "own_list_partial = true"))}
+    # holdings in force whose count may hold shares still to be issued (findings item 252): all of them, and those
+    # where the statement itself or the holder's own list says how many are issued
+    snap["owns_counts_unissued"] = {what: q(f"SELECT count(*) AS n FROM OWNS WHERE until IS NULL AND counts_unissued = true{also}")[0]["n"]
+                                    for what, also in (("set", ""), ("issued by the statement", " AND held_shares IS NOT NULL AND held_day IS NULL"),
+                                                       ("issued by a list", " AND held_day IS NOT NULL"))}
     # holdings whose count and percent cannot both be true, by the issuer's own count (findings item 289)
     snap["owns_count_contradicts"] = {"set": q("SELECT count(*) AS n FROM OWNS WHERE count_contradicts_percent = true")[0]["n"]}
     snap["role_by_source"] = by("SELECT source_id AS s, count(*) AS n FROM HAS_ROLE GROUP BY source_id", "s")

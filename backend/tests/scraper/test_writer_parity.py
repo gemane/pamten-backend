@@ -191,9 +191,10 @@ def test_claim_props_knows_every_fact_a_claim_should_record():
         "own_list_day", "own_list_url", "own_list_shares", "own_list_percent", "own_list_class", "own_list_partial",
         "own_list_why",
         # a checked reading of the statement's explanation, kept with its case
-        # in the bucket (`statement_explanations`), not the cover's own number
-        # (edge_schema.HELD)
-        "held_shares", "held_percent",
+        # in the bucket (`statement_explanations`), or the holder's own quarterly
+        # list (`own_lists`), not the cover's own number (edge_schema.HELD) — and
+        # that its words leave the question open
+        "held_shares", "held_percent", "held_day", "held_url", "counts_unissued",
         # our reading of the class title the claim records (`share_class`) and
         # of the issuer's name — not a second statement (item 239)
         "security_kind",

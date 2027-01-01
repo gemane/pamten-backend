@@ -790,6 +790,38 @@ class TestTheHeldSharesOfABeneficialCount:
             read = s["views"][view]
             assert read["disclosed_pct"] == pytest.approx(31.4516 + 0 + 11.38) and read["held_owners"] == 2, view
 
+    def test_what_the_holders_own_list_says_is_counted_alike(self):
+        """Slate Path files 9.99 % of Wolfspeed and lists 5,245,956 shares a month later (findings item 252)."""
+        listed = dict(held_shares=5_245_956, held_percent=9.79, held_day="2026-09-30", held_url="https://www.sec.gov/list")
+        rel = _rel(9.99, cls="Common Stock", shares=6_438_156, counts_unissued=True, **listed)
+        said = {"pct": 9.79, "shares": 5_245_956, "day": "2026-09-30", "url": "https://www.sec.gov/list"}
+        assert all(sv.views(rel, False)[view]["held"] == said for view in sv.VIEWS)
+        s = _summary_with_views([_owner("slate", rel)], None, False)["views"][sv.OWNERSHIP]
+        assert (s["disclosed_pct"], s["held_owners"], s["unissued_owners"]) == (9.79, 1, 0)
+        gone = {**rel, "held_shares": 0, "held_percent": 0.0}
+        assert _summary_with_views([_owner("janus", gone)], None, False)["views"][sv.OWNERSHIP]["disclosed_pct"] == 0
+
+    @pytest.mark.parametrize("more, counted", [
+        ({}, {sv.OWNERSHIP: 1, sv.VOTING: 1}),
+        ({"voting_power_pct": 9.0}, {sv.OWNERSHIP: 1, sv.VOTING: 0}),                                # the company states the votes
+        ({"stale": True}, {sv.OWNERSHIP: 0, sv.VOTING: 0}),                                          # in nobody's sum
+        ({"own_list_day": "2026-09-30", "own_list_shares": 50, "own_list_percent": 0.1}, {sv.OWNERSHIP: 0, sv.VOTING: 0}),
+        ({"counts_unissued": None}, {sv.OWNERSHIP: 0, sv.VOTING: 0}), ({"held_shares": 50}, {sv.OWNERSHIP: 0, sv.VOTING: 0})])
+    def test_how_many_more_figures_may_count_shares_still_to_be_issued(self, more, counted):
+        """What can lift a sum over 100 % is said where it is there (findings item 252)."""
+        rel = _rel(9.99, cls="Common Stock", shares=6_438_156, **{"counts_unissued": True, **more})
+        views = _summary_with_views([_owner("a", rel), *self._owners()], None, False)["views"]
+        assert {view: s["unissued_owners"] for view, s in views.items()} == counted
+
+    def test_a_filing_groups_figure_may_too(self):
+        group = _group("g", _rel(None, cls="Common Stock", bloc=12.0, counts_unissued=True), ("Example One", "0000000001"))
+        views = _summary_with_views([group], None, False)["views"]
+        assert {view: (s["disclosed_pct"], s["unissued_owners"]) for view, s in views.items()} == {view: (12.0, 1) for view in sv.VIEWS}
+
+    def test_a_dimmed_holding_is_none_of_those_added_as_held(self):
+        s = _summary_with_views([_owner("renesas", {**self.RENESAS, "stale": True}), _owner("css", dict(self.CSS))], None, False)
+        assert [s["views"][view]["held_owners"] for view in sv.VIEWS] == [1, 1]
+
     def test_over_100_as_filed_and_under_it_as_held(self):
         owners = self._owners() + [_owner("x", _rel(45.0, cls="Common Stock"))]
         s = _summary_with_views(owners, None, False)

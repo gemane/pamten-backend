@@ -100,8 +100,11 @@ shares nobody holds, and Wolfspeed's holders made 108 %. Where a checked
 reading of the statement tells the two apart (`held_shares`, `held_percent`,
 findings item 253), the ownership reading carries them beside the filed
 figure (`"held": {"pct", "shares"}`) and the SUM takes the held shares:
-Renesas is shown with its filed 39.9 % and added with 31.5 %. The summary
-says how many holders it counted so (`held_owners`). The voting reading does
+Renesas is shown with its filed 39.9 % and added with 31.5 %. Where the
+statement does not say it, the holder's own quarterly list may (`"held"` then has
+its `"day"` and `"url"`; findings item 252). The summary says how many holders it
+counted so (`held_owners`), and of how many nobody knows how much of their figure
+is issued (`unissued_owners`). The voting reading does
 the same where that figure is what it shows as the votes (basis "ownership"):
 a share nobody has issued casts none (findings item 398).
 
@@ -284,13 +287,22 @@ def as_listed(owner: dict) -> dict:
 
 def _held(rel: dict) -> dict | None:
     """The issued shares among a holding's count, as the edge states them:
-    {"pct", "shares"} — None where no checked reading split the count, and on
+    {"pct", "shares"}, with the "day" and the "url" of the holder's own list
+    where that says it — None where nobody has split the count, and on
     a past date (they are today's knowledge of today's statement). A part too
     small for a percent has "pct" None and its shares."""
     shares = _num(rel.get("held_shares"))
     if shares is None or rel.get("stake_as_of"):
         return None
-    return {"pct": _num(rel.get("held_percent")), "shares": shares}
+    by_list = {"day": rel["held_day"], "url": rel.get("held_url")} if rel.get("held_day") else {}
+    return {"pct": _num(rel.get("held_percent")), "shares": shares, **by_list}
+
+
+def _may_count_unissued(rel: dict, v: dict) -> bool:
+    """Whether a reading's figure for a holding in force may hold shares still to be
+    issued, and nobody says how many: a sum of over 100 % can come from there."""
+    return bool(rel.get("counts_unissued") and not rel.get("stale") and not _listed(rel)
+                and v["basis"] not in (None, "stated") and not v.get("held"))
 
 
 def _held_for_sum(rel: dict, v: dict) -> float | None:
@@ -498,8 +510,11 @@ def summaries(owners: list[dict], controlled: dict | None, multi_class: bool, su
         read = [_read(o, multi_class)[view] for o in owners]
         # how many holders the sum counts with an estimate across a share merger (item 309)
         s["merger_owners"] = sum("merger" in v for v in read)
-        # how many holders the sum counts with their held shares, not the filed percentage
-        s["held_owners"] = sum(_held_for_sum(o["relationship"], v) is not None for o, v in zip(owners, read))
+        # how many holders the sum counts with their held shares, not the filed percentage …
+        s["held_owners"] = sum(_held_for_sum(o["relationship"], v) is not None and not o["relationship"].get("stale")
+                               for o, v in zip(owners, read))
+        # … and how many others may count some that are not issued yet (item 252)
+        s["unissued_owners"] = sum(_may_count_unissued(o["relationship"], v) for o, v in zip(owners, read))
         # how many holders have at least what is shown (item 474)
         s["partial_owners"] = sum(bool(v.get("partial")) for v in read)
         out[view] = s

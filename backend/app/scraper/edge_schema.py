@@ -266,8 +266,21 @@ OWNS_PROPS: tuple = (
     # added up with these (`stake_views`), because shares still to be issued
     # are in nobody's total — Wolfspeed's holders made 108 % with them. Set
     # by the SEC writer with the statement and cleared by its next one.
+    # Where no reading tells the two apart, the holder's own quarterly list does
+    # (findings item 252): `held_shares` is then the count on the list of
+    # `held_day`, whose address is `held_url`. The finishing step
+    # `mark-own-lists` sets and clears these four.
     "held_shares",
     "held_percent",
+    "held_day",
+    "held_url",
+    # The count behind the percentage may hold shares still to be issued: the
+    # statement's explanation speaks of warrants, options or notes to convert, and
+    # no checked reading says that it counts none (`sec_13dg.makeup_fields`,
+    # findings item 252). True or unset; the statement's word, written and replaced
+    # with it. Whom `mark-own-lists` asks about, and a reason why a company's
+    # holders can make more than 100 %.
+    "counts_unissued",
     # What the percentage is a percentage OF, where it is not the company's
     # own shares (findings item 239, app/scraper/security_kind.py):
     # `fund_series` (one fund of an umbrella trust), `preferred`, `debt`.
@@ -298,7 +311,7 @@ COUNTED_IN: tuple = ("counted_in", "counted_in_extent", "counted_in_basis", "cou
                      "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from")
 
 #: The issued shares among a 13D/G's count — one unit.
-HELD: tuple = ("held_shares", "held_percent")
+HELD: tuple = ("held_shares", "held_percent", "held_day", "held_url")
 
 #: The holding as a share of the whole company — one unit (company_share.PROPS).
 COMPANY_SHARE: tuple = ("company_percent", "company_shares", "company_as_of", "company_partial")

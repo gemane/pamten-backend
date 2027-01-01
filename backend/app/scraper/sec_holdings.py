@@ -44,9 +44,8 @@ HOLDINGS_MAX_ARCHIVE_PAGES = 4
 
 _HOLDING_FORMS = ("SCHEDULE 13G", "SCHEDULE 13D", "SC 13G", "SC 13D")
 
-#: What a holding says its count is made of (`sec_13dg.makeup_fields`); an old
-#: cover page read as text says none of it.
-MAKEUP_KEYS = ("own_conversion", "unissued_shares", "unissued_count", "held_shares", "held_percent")
+#: What a holding says its count is made of (`sec_13dg.makeup_fields`).
+MAKEUP_KEYS = ("own_conversion", "unissued_shares", "counts_unissued", "unissued_count", "held_shares", "held_percent")
 
 
 def _parse_holding_filing(filer_cik: str, accession: str) -> dict | None:
@@ -230,6 +229,9 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
                             sec_13dg.total_on_paper(text, aggregate, None if ceiling else percent,
                                                     form_type or "13D", filed, final)[0],
                             bloc, stated=sec_13dg_text._stated_totals(text))
+    st = sec_13dg._Statement(pct=stake, shares=shares)
+    sec_13dg.read_makeup_on_paper(st, text, line["page"] or cover, form_type, aggregate, percent)
+    row.update(**sec_13dg.makeup_fields(st))
     row.update(percent=percent, stake=stake, voting=voting, shares=shares, shares_outstanding=total,
                event_date=sec_13dg_text._parse_event_date_from_text(text),
                final_report=final,

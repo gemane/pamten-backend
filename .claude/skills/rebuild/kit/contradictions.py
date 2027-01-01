@@ -114,6 +114,10 @@ def _holdings(g: _Graph):
             yield "outdated though its holder's own list names the shares", who, f"{e.get('stale_reason')}, list of {e['own_list_day']}; {what}"
         if any(e.get(f) is not None for f in LIST_FIELDS) and not all(e.get(f) for f in ("own_list_day", "own_list_url", "own_list_why")):
             yield "figure of a holder's list without the list", who, f"{[f for f in LIST_FIELDS if e.get(f) is not None]}; {what}"
+        if e.get("held_day") and not (e.get("held_url") and e.get("held_shares") is not None and e.get("counts_unissued")):
+            yield "issued shares by a list without the list or the count they are of", who, f"list of {e['held_day']}; {what}"
+        if e.get("held_day") and e.get("stale"):
+            yield "issued shares by a list beside a statement that has run out", who, f"list of {e['held_day']}; {what}"
         if e.get("company_partial") and e.get("company_percent") is None:
             yield "at least a share that is not stated", who, what
         if any(r.get("shares") is not None and not (r.get("class") and r.get("day") and r.get("url")) for r in json.loads(e.get("other_classes") or "[]")):

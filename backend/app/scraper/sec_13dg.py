@@ -315,12 +315,25 @@ def read_count_makeup(st: "_Statement", xml: dict, person: dict, inv: dict) -> N
         _read_explanation(st, xml, person, inv)
 
 
+def read_makeup_on_paper(st: "_Statement", text: str, page: str, form_type: str | None,
+                         aggregate: int | None, percent: float | None) -> None:
+    """The same of a typed statement (``text``), whose filer's cover is ``page``:
+    its words alone, for no model reads those. For both sides again: the holder's
+    said nothing of it, and a holding would have lost the mark with the holder's
+    own scrape (findings item 252)."""
+    explained = sec_13dg_text.explained_on_paper(text, page, form_type)
+    st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, aggregate, percent)
+    st.unissued = sec_13dg_text.counts_unissued_shares(explained)
+
+
 def makeup_fields(st: "_Statement") -> dict:
     """The fields of a holding that say what its count is made of, as both
     sides hand them to the writer (`read_count_makeup`)."""
     return {
         "own_conversion": st.own_conversion,
         "unissued_shares": st.unissued,
+        # … either way the count may hold shares that are still to be issued
+        "counts_unissued": st.own_conversion or st.unissued,
         "unissued_count": st.unissued_count,
         # the issued shares among the count, and what they are of the class
         # by the statement's own numbers (`held_percent`)
@@ -504,9 +517,7 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
                                               percent=st.reported, stated_totals=sec_13dg_text._stated_totals(text))
         st.shares_total, st.total_stated = total_on_paper(
             text, aggregate, None if st.upper_bound else st.reported, inv["form_type"], inv.get("file_date"), st.final)
-        explained = sec_13dg_text.explained_on_paper(text, line["page"] or cover, inv["form_type"])
-        st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, aggregate, st.reported)
-        st.unissued = sec_13dg_text.counts_unissued_shares(explained)
+        read_makeup_on_paper(st, text, line["page"] or cover, inv["form_type"], aggregate, st.reported)
         st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)
         st.co_filers = sec_13dg_text._co_filers_from_covers(text, inv["investor_name"], inv["form_type"], line)
     except httpx.HTTPError:

@@ -984,9 +984,17 @@ the seat as held.
 - **`held_shares`** / **`held_percent`** — of a Schedule 13D/G's count, the shares the
   holder holds (issued shares, without the warrants, options and notes its beneficial
   ownership counts as well), and them over the class's total. From a checked reading of
-  the statement's explanation (`statement_explanations`), never estimated; unset where
-  nobody read it or the check refused. The ownership reading adds a company's holders
-  up with these ([13dg.md](sec-edgar/13dg.md#the-shares-that-are-held)).
+  the statement's explanation (`statement_explanations`), or by the holder's own quarterly
+  list, never estimated; unset where nobody knows. The ownership reading adds a company's
+  holders up with these ([13dg.md](sec-edgar/13dg.md#the-shares-that-are-held)).
+- **`held_day`** / **`held_url`** — set where the two above are those of the holder's newest
+  quarterly list (its Form 13F): the last day of its quarter, and the list. Written and taken
+  off with them by the finishing step `mark-own-lists`, kept by the SEC writer with the same
+  statement only ([13f.md](sec-edgar/13f.md#how-many-of-the-shares-a-statement-counts-are-issued)).
+- **`counts_unissued`** — true where the words of a Schedule 13D/G say that its count may hold
+  shares still to be issued, from warrants, options or notes, a filing group's as well. True or
+  unset; written by the SEC writer with the statement, and gone with the next one. Whether any
+  are in it, and how many, say `held_shares`.
 - **`security_kind`** — what the percentage is a percentage OF, where it is not the
   company's own shares: `fund_series` (one fund of an umbrella trust), `preferred`,
   `debt`. Read off `share_class` (on a typed cover the name on the issuer's line, where the

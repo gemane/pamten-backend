@@ -107,6 +107,20 @@ def test_what_the_list_names_of_the_other_classes_stays_beside_a_statement_on_th
     assert "other classes" not in _kept(held={**HELD, "until": "2026-04-30"}, same=False)      # bought again: the list is of before
 
 
+@pytest.mark.parametrize("held, bag, same, stays", [
+    ({}, {}, True, True),
+    ({}, {}, False, False),                                                # another statement, another count
+    ({"held_day": None}, {}, True, False),                                 # what the statement says itself every reading of it says
+    ({}, {"held_shares": 700, "held_percent": 3.5}, True, False),          # … and that comes first
+    ({}, {"until": "2026-11-30"}, True, False), ({}, {"stale": True}, True, False),
+])
+def test_how_many_of_the_shares_are_issued_by_the_holders_list(held, bag, same, stays):
+    """The next reading of Slate Path's statement on Wolfspeed says as little of it as the last (findings item 252)."""
+    by_list = {"held_shares": 600, "held_percent": 3.0, "held_day": "2026-09-30", "held_url": OTHER}
+    kept = w._kept_marks({**HELD, **by_list, **held}, {**SAID, "held_shares": None, **bag}, same)
+    assert {f: kept[f] for f in by_list if f in kept} == (by_list if stays else {})
+
+
 def test_what_was_worked_out_stands_on_what_it_was_worked_out_from():
     assert _kept(share_class="Class B") == {"counted in", "merger", "own list"}       # which class the count is of
     assert _kept(stake_percent=6.4) == {"counted in", "company", "own list", "other classes"}      # the estimate starts from the percent

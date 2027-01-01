@@ -23,7 +23,7 @@ from app.database import db
 from app.db.anchors import edges_sql, label_or_entity
 from app.db.edge_filters import has_ended, not_ended, today
 from app.searchable import searchable
-from app.scraper.edge_schema import (COMPANY_SHARE, COUNTED_IN, MERGER_ESTIMATE, OTHER_CLASSES, OWN_LIST, OWNS_PROPS,
+from app.scraper.edge_schema import (COMPANY_SHARE, COUNTED_IN, HELD, MERGER_ESTIMATE, OTHER_CLASSES, OWN_LIST, OWNS_PROPS,
                                      PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL,
                                      edge_create_clause, is_table_filing, owns_props)
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _same_seat, _take_over_if_more_credible
@@ -623,9 +623,8 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             r.event_date         = $edate,
             // the statement's other reporting persons: this write's, or none
             r.co_filers          = $cof,
-            // the issued shares among the count: this statement's, or none
-            r.held_shares        = $held,
-            r.held_percent       = $heldp,
+            // may the count hold shares still to be issued? this statement's word, or none
+            r.counts_unissued    = $unissued,
             r.voting_shares    = $vshares,
             r.value_usd        = $vusd,
             r.filing_type      = COALESCE($ftype, r.filing_type),
@@ -652,7 +651,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
         shares=bag["shares"], shtotal=bag["shares_outstanding"], vshares=bag["voting_shares"],
         ddate=bag["denominator_date"], edate=bag["event_date"], cof=bag["co_filers"],
         filed=bag["filed_stake_percent"],
-        held=bag["held_shares"], heldp=bag["held_percent"],
+        unissued=bag["counts_unissued"],
         vusd=bag["value_usd"], ftype=bag["filing_type"], rfrom=bag["read_from"], rmodel=bag["read_by_model"],
         doi=bag["direct_or_indirect"], sbasis=bag["structure_basis"],
         csince=started["since"], cbasis=started["since_basis"],
@@ -689,8 +688,9 @@ def statement_accession(url: str | None) -> str | None:
 #: what a statement counts, and one reading of it may miss
 _COUNTS = ("shares", "shares_outstanding", "voting_shares", "value_usd")
 
-#: … and the marks this is about: put on the edge by a pass of their own
-_MARKS = (*COUNTED_IN, *COMPANY_SHARE, *OTHER_CLASSES, *MERGER_ESTIMATE, *OWN_LIST)
+#: … and the marks this is about: put on the edge by a pass of their own, and the
+#: issued shares among the count, where a pass has found them
+_MARKS = (*HELD, *COUNTED_IN, *COMPANY_SHARE, *OTHER_CLASSES, *MERGER_ESTIMATE, *OWN_LIST)
 
 
 def _same_statement(held: dict, source_url: str | None, shares) -> bool:
@@ -757,6 +757,8 @@ def _kept_marks(held: dict, bag: dict, same: bool) -> dict:
     - what that list names of the issuer's other classes (`app.other_classes`),
       from one statement in force to the next on the same class: it speaks of
       those alone;
+    - the issued shares among the count of this very statement, where the list has
+      said how many they are, and the statement's own reading does not (HELD);
     - a count of the same statement that this reading of it has missed. Beside
       another one it is a former day's: the company's table gives Exor 29.6 % of
       CNH in 2026, and no count; that of Exor's report of 2016 is none of it."""
@@ -767,6 +769,8 @@ def _kept_marks(held: dict, bag: dict, same: bool) -> dict:
         kept.update({f: held.get(f) for f in OWN_LIST})
     if not (held.get("until") or bag["until"] or bag["stale"]) and _class_key(held.get("share_class")) == _class_key(bag["share_class"]):
         kept.update({f: held.get(f) for f in OTHER_CLASSES})
+    if same and held.get("held_day") and bag["held_shares"] is None and not (bag["until"] or bag["stale"]):
+        kept.update({f: held.get(f) for f in HELD})
     if not same or bag["until"] or bag["stale"] or bag["count_contradicts_percent"]:
         return kept
     if held.get("share_class") == bag["share_class"]:
@@ -878,6 +882,7 @@ def _upsert_owns_sec(owner_id: str, owned_id: str, source_id: str,
                      co_filers: list | None = None,
                      held_shares: int | None = None,
                      held_percent: float | None = None,
+                     counts_unissued: bool = False,
                      stake_is_upper_bound: bool = False,
                      count_contradicts_percent: bool = False,
                      final_report: str | None = None):
@@ -907,6 +912,11 @@ def _upsert_owns_sec(owner_id: str, owned_id: str, source_id: str,
     and one that has none (a later statement with a figure, a Form 4, the
     issuer's table) clears it. Never beside a recalculated stake — a count
     divided by a total is a figure.
+
+    ``counts_unissued``: the statement's count may hold shares still to be issued
+    (`edge_schema`, findings item 252). Its word about its count, so it is written
+    with it and goes with it; ``held_shares`` says how many of them are issued,
+    where the statement does.
 
     ``co_filers``: the other reporting persons of a joint 13G
     (`app.co_filers`, findings item 241) — the statement's own words about
@@ -1071,6 +1081,7 @@ def _upsert_owns_sec(owner_id: str, owned_id: str, source_id: str,
         stake_is_upper_bound=upper_bound,
         count_contradicts_percent=contradicts,
         held_shares=held_shares, held_percent=held_percent if held_shares is not None else None,
+        counts_unissued=True if counts_unissued else None,
         security_kind=_security_kind(share_class, owned_id),
     )
     if voting_power_pct is None and until is None and not is_table_filing(filing_type):
@@ -1176,6 +1187,7 @@ def upsert_filer_holding(owner_id: str, owned_id: str, source_id: str, holding: 
         shares=holding.get("shares"), shares_outstanding=holding.get("shares_outstanding"),
         # the issued shares among the count, where the statement says (items 253, 261)
         held_shares=holding.get("held_shares"), held_percent=holding.get("held_percent"),
+        counts_unissued=bool(holding.get("counts_unissued")),     # … or may hold others (item 252)
         # one statement read on the filer side: an issuer-side restatement of
         # the same count stays (findings item 208)
         filed_figure_only=True,

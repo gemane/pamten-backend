@@ -50,6 +50,17 @@ def test_the_snapshot_reads_every_owns_edge_with_its_filing_type(it_db):
     assert sum(c["churn_gone"].values()) == 1 and not c["gone"]
 
 
+def test_the_snapshot_counts_whose_shares_may_not_be_issued_yet(it_db):
+    """Findings item 252: of the holdings in force, and by whom the issued ones are told."""
+    it_db.run_command("CREATE (:Entity {id: 'c', name: 'Acme Corp', type: 'company', name_normalized: 'acme'})")
+    for i, props in enumerate(("counts_unissued: true", "counts_unissued: true, held_shares: 5", "counts_unissued: true, held_shares: 0, held_day: '2026-09-30'",
+                               "counts_unissued: true, until: '2026-10-01'", "held_shares: 5")):
+        it_db.run_command(f"CREATE (:Entity {{id: 'o{i}', name: 'Owner {i}', type: 'company', name_normalized: 'owner {i}'}})")
+        it_db.run_command(f"MATCH (a:Entity {{id: 'o{i}'}}), (b:Entity {{id: 'c'}}) CREATE (a)-[:OWNS {{source_id: 'sec-edgar', {props}}}]->(b)")
+    snap = _load("snapshot").take(run_sql, run_query)
+    assert snap["owns_counts_unissued"] == {"set": 3, "issued by the statement": 1, "issued by a list": 1}
+
+
 def test_the_snapshot_lists_every_succession_and_the_lei_list_names_every_lei_node(it_db, capsys):
     """Findings item 89: the SUCCEEDED_BY edges go into the snapshot as a list
     (the 11-08b verify had a count alone), the diff tells one gone and one new

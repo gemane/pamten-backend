@@ -868,7 +868,8 @@ def _args_mark_stale(subparsers):
 
 def cmd_mark_own_lists(args):
     """Ask the holders' own quarterly lists (Form 13F) about each holding whose statement speaks for today no
-    more: the newest count beside it, or its end (app/scraper/own_lists.py). Reads EDGAR."""
+    more: the newest count beside it, or its end; and about what a statement in force leaves out or counts too much
+    (app/scraper/own_lists.py). Reads EDGAR."""
     _apply_direct_db_url(args)
     from app.config import settings
     if not (settings.SCRAPER_ENABLED and settings.SCRAPER_SEC_EDGAR_ENABLED):
@@ -885,6 +886,8 @@ def cmd_mark_own_lists(args):
           + f"{res['failed']} not read{' — dry run, nothing written' if args.dry_run else ''}")
     print(f"{res['two_classes']} companies have more than one class of shares that is traded: the lists say what {res['beside']} "
           f"holding(s) there have of the others ({res['changed']} changed)")
+    print(f"{res['issued']} holding(s) whose Schedule 13D/G may count shares still to be issued have fewer on their holders' "
+          f"lists ({res['issued_changed']} changed)")
 
 
 def _args_mark_own_lists(subparsers):
@@ -894,7 +897,8 @@ def _args_mark_own_lists(subparsers):
         help="Ask each holder's own quarterly list (Form 13F) about its dimmed Schedule 13D/G holdings: store the "
              "newest count and percentage beside the old report (own_list_*), or end the holding by the day of the "
              "first list without it (until_reason not_in_own_list). At a company with more than one class of shares that "
-             "is traded also store what the list has of those a statement in force is not about (other_classes). Reads "
+             "is traded also store what the list has of those a statement in force is not about (other_classes), and "
+             "where a statement may count shares still to be issued, how many the list names (held_*). Reads "
              "EDGAR: needs the scraper flags on")
     p_ol.add_argument('--dry-run', action='store_true', help='Say what would be stored and ended; write nothing')
     p_ol.add_argument('--holder', help='One holder, by its SEC number (0001364742) or its id')

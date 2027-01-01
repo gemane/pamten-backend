@@ -300,9 +300,10 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("OWNS", "own_list_partial",   "BOOLEAN"),
     # what a recalculated 13D/G statement filed (item 250)
     ("OWNS", "filed_stake_percent", "DOUBLE"),
-    # the issued shares among a 13D/G's count (item 253, option B)
+    # the issued shares among a 13D/G's count (item 253, option B), and whether it may hold others (item 252)
     ("OWNS", "held_shares",        "DOUBLE"),
     ("OWNS", "held_percent",       "DOUBLE"),
+    ("OWNS", "counts_unissued",    "BOOLEAN"),
     # what the percentage is of, where not the company's own shares (item 239)
     ("OWNS", "security_kind",      "STRING"),
     ("OWNS", "credibility_score",  "INTEGER"),
@@ -449,6 +450,8 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         # the list's day, its address, the titles on it and what the statement
         # lacks (edge_schema.OWN_LIST; the numbers are typed above)
         "own_list_day", "own_list_url", "own_list_class", "own_list_why",
+        # the list that says how many of a 13D/G's shares are issued (edge_schema.HELD)
+        "held_day", "held_url",
         # the record that stated the dissolution which ended the holding
         # (`app.dissolution`); the ledger lacked it until 2026-10-29
         "until_source_url",

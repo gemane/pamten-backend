@@ -465,6 +465,101 @@ class TestWhatIsCounted:
         assert _said(_ask(_holding(), a_list(DEC, (*ACME, 1000)), a_list(SEP, (*ACME, 1)), total=huge, then=huge)) == (SEP, 1, None, None)
 
 
+# ── what a statement counts that is not issued yet ───────────────────────────
+
+def _with_warrants(**kw):
+    """A statement in force: 1,000 of Acme's 20,000 shares on 31 August 2026, its warrants among them."""
+    return _holding(**{"event_date": "2026-08-31", "source_date": "2026-09-08", "stale_reason": None, "counts_unissued": True, **kw})
+
+
+def _issued(e, *filings, total=NOW, then="not asked", recent=JUN):
+    def share_count(cik, on=None):
+        assert on is None or then != "not asked"
+        return then if on else total
+    with Edgar13F([*filings]).serve():
+        return own_lists._issued(e, own_lists._Lists(e["cik"], [e]), recent,
+                                 SimpleNamespace(share_count=share_count, managers_listing=sec_13f.managers_listing))
+
+
+class TestWhatIsIssued:
+    """Findings item 252: a 13D/G counts the shares its holder may still receive."""
+
+    def test_how_many_shares_the_newest_list_has(self):
+        held = _issued(_with_warrants(), a_list(SEP, (*ACME, 600), (*ACME, 50), SOLAR))
+        assert held == {"held_shares": 650, "held_percent": 3.25, "held_day": SEP,
+                        "held_url": "https://www.sec.gov/Archives/edgar/data/301/000000030126000000/0000000301-26-000000-index.htm"}
+
+    def test_only_of_a_statement_that_may_count_others_and_does_not_say_how_many(self):
+        lists = a_list(SEP, (*ACME, 600))
+        assert _issued(_with_warrants(counts_unissued=None), lists) is None and _issued(_with_warrants(stake_percent=None), lists) is None
+        assert _issued(_with_warrants(held_shares=700, held_percent=3.5), lists) is None and _issued(_with_warrants(held_shares=0), lists) is None
+        assert _issued(_with_warrants(held_shares=700, held_percent=3.5, held_day=JUN), lists)["held_shares"] == 600       # a list of before
+
+    @pytest.mark.parametrize("day, quarter, recent, said", [
+        ("2026-09-30", SEP, JUN, 600), ("2026-10-01", SEP, JUN, None), ("2026-03-15", MAR, MAR, 600), ("2026-03-15", MAR, JUN, None)])
+    def test_by_a_list_as_new_as_the_statement_and_of_today(self, day, quarter, recent, said):
+        held = _issued(_with_warrants(event_date=day, source_date=day), a_list(quarter, (*ACME, 600)), recent=recent)
+        assert (held and held["held_shares"]) == said
+
+    def test_by_the_day_it_was_filed_where_it_names_none(self):
+        assert _issued(_with_warrants(event_date=None, source_date="2026-10-05"), a_list(SEP, (*ACME, 600))) is None
+
+    @pytest.mark.parametrize("cover", [{"confidential": "true"}, {"reportType": "13F COMBINATION REPORT"}])
+    def test_a_list_of_a_part_says_nothing(self, cover):
+        assert _issued(_with_warrants(), a_list(SEP, (*ACME, 600), **cover)) is None
+
+    @pytest.mark.parametrize("total", [
+        None, SharesOutstanding(20_000, "2026-10-31", {}, foreign=True), SharesOutstanding(20_000, "2026-10-31", {"A": 15_000, "B": 5_000})])
+    def test_nor_any_about_a_company_from_abroad_or_with_two_classes(self, total):
+        assert _issued(_with_warrants(), a_list(SEP, (*ACME, 600)), total=total) is None
+
+    @pytest.mark.parametrize("witnesses, said", [(3, (0, 0.0)), (2, None)])
+    def test_none_of_its_shares_on_a_list_that_would_name_them(self, witnesses, said):
+        held = _issued(_with_warrants(cover_cusip="000360999"), a_list(SEP, SOLAR), *others(SEP, n=witnesses))
+        assert (held and (held["held_shares"], held["held_percent"])) == said
+        assert held is None or held["held_url"].endswith("0000000301-26-000000-index.htm")
+
+    def test_the_manager_itself_is_no_witness(self):
+        """Its own warrants are on the list under the company's number, and are no shares."""
+        warrants = a_list(SEP, ("ACME CORP", "WTS", ACME[2], 600))
+        assert _issued(_with_warrants(), warrants, *others(SEP, n=2)) is None
+        assert _issued(_with_warrants(), warrants, *others(SEP, n=3))["held_shares"] == 0
+
+    @pytest.mark.parametrize("shares, total, said", [(1000, 20_000, None), (1200, 20_000, None), (999, 20_000, None), (998, 20_000, 998),
+                                                     (1000, 20_010, None), (1000, 21_000, 1000)])
+    def test_nothing_where_the_holder_has_no_less_than_it_reported(self, shares, total, said):
+        """By the percentages as they are shown: 4.998 % is 5.0, and a total that grew makes the same count a smaller part."""
+        e = _with_warrants(stake_percent=4.995 if total == 20_000 else 5.0)
+        held = _issued(e, a_list(SEP, (*ACME, shares)), total=SharesOutstanding(total, "2026-10-31", {}))
+        assert (held and held["held_shares"]) == said
+
+    def test_a_split_since_the_list_leaves_nothing_to_divide_by(self):
+        e, lists, now = _with_warrants(shares_outstanding=200_000, shares=10_000), a_list(SEP, (*ACME, 600)), SharesOutstanding(20_000, "2026-10-31", {})
+        assert _issued(e, lists, total=now, then=SharesOutstanding(200_000, SEP, {})) is None
+        assert _issued(e, lists, total=now, then=SharesOutstanding(20_500, SEP, {}))["held_percent"] == 3.0
+        none = a_list(SEP, SOLAR), *others(SEP)
+        assert _issued(e, *none, total=now, then=SharesOutstanding(200_000, SEP, {}))["held_shares"] == 0                     # nothing is nothing
+
+    def test_nor_does_one_since_the_count(self):
+        """The cover is of July, and the manager's list of June has ten times the shares, worth the same."""
+        e, july = _with_warrants(event_date=JUN, source_date="2026-07-08"), SharesOutstanding(20_000, "2026-07-31", {})
+        now = a_list(SEP, (*ACME, (60, 3000)))
+        assert _issued(e, a_list(JUN, (*ACME, (600, 3000))), now, total=july) is None
+        assert _issued(e, a_list(JUN, (*ACME, (60, 3000))), now, total=july)["held_shares"] == 60
+
+    def test_what_an_included_manager_states_itself_is_that_managers(self):
+        lists = a_list(SEP, (*ACME, 600), (*ACME, 100, "2"), includes={2: "77"})
+        with patch.object(own_lists, "_without_anothers", lambda e, listed, rows: [r for r in rows if not r.get("managers")]):
+            assert _issued(_with_warrants(), lists)["held_shares"] == 600
+        with patch.object(own_lists, "_without_anothers", lambda *a: []):
+            assert _issued(_with_warrants(), lists) is None
+
+
+def test_a_lists_word_about_the_issued_shares_is_not_the_statements():
+    """Else what the step says would hang on what it had said the quarter before."""
+    assert [own_lists._said(_holding(**kw)) for kw in ({}, {"held_shares": 700}, {"held_shares": 0}, {"held_shares": 700, "held_day": SEP})] == [1000, 700, 1000, 1000]
+
+
 # ── the other class of a company that has two ────────────────────────────────
 
 #: Zillow's shape: a Class A with votes, a Class C without, and the founders' Class B, which nobody can buy

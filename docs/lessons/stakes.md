@@ -379,6 +379,20 @@ a file to point at.
       'minority' (findings item 204). When an edge drops or replaces a number, derive
       everything that depends on it again from what the edge keeps.
 
+- [ ] **What a reader notices about a number goes onto the record with it.** The 13D/G reader
+      saw in a statement's words that its count may hold warrants or notes, left the percentage
+      as filed for it, and kept the remark to itself. So the holding looked like any other,
+      Wolfspeed's holders made 103.5 %, and the source that knows how many shares are held, the
+      manager's own quarterly list, could not be asked: nobody knew about which holdings
+      (findings item 252). Keep the doubt as a field, written and replaced with the number it is
+      about.
+      **And that a second source has less does not say why.** A list has fewer shares than the
+      statement where some are not issued yet or were sold since, and then the holder has what
+      the list says. It has fewer, too, where the rest is another class or where others report
+      them, and then it does not. Rule those out (one class of shares, a whole list, a
+      manager whose lists carry what it reports elsewhere), and let the page say what the list
+      shows, not the reason somebody would suppose.
+
 ## Units, scaling and conversion
 
 - [ ] **A conversion factor is a dated fact of its own: find where the issuer states it,

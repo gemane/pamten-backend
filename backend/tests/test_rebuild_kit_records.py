@@ -64,6 +64,7 @@ OWNS, ROLE, E0, E1, P0 = ("OWNS", 0), ("HAS_ROLE", 0), ("Entity", 0), ("Entity",
 FORM = "https://www.sec.gov/Archives/edgar/data/2/000000000221000001/0000000002-21-000001-index.htm"
 ENDED = {"until": "2021-01-01", "until_source_url": FORM}
 OTHER_CLASS = {"class": "Class C Capital Stock", "shares": 300, "percent": 3.0, "day": "2026-09-30", "url": FORM}
+BY_LIST = {"counts_unissued": True, "held_shares": 60, "held_percent": 6.0, "held_day": "2026-09-30", "held_url": FORM}
 OFFICERS = "https://find-and-update.company-information.service.gov.uk/company/00000001/officers"
 JANES = (("OWNS", {**HOLDING, "@rid": "#3:1", "@out": "#2:0"}), ("Claim", {"kind": "owns", "from_id": JANE, "to_id": ISSUER}))
 
@@ -128,6 +129,9 @@ CASES = [
      {OWNS: {"stale": True, "stale_reason": "final_report", "own_list_day": "2026-09-30", "own_list_url": FORM, "own_list_why": "final_report"}}, ()),
     ("figure of a holder's list without the list", {OWNS: {"own_list_percent": 2.0, "own_list_day": "2026-09-30", "own_list_url": FORM}}, ()),
     ("figure of a holder's list without the list", {OWNS: {"own_list_why": "final_report"}}, ()),
+    *(("issued shares by a list without the list or the count they are of", {OWNS: {**BY_LIST, gone: None}}, ())      # item 252
+      for gone in ("held_url", "held_shares", "counts_unissued")),
+    ("issued shares by a list beside a statement that has run out", {OWNS: {**BY_LIST, "stale": True, "stale_reason": "final_report"}}, ()),
     ("at least a share that is not stated", {OWNS: {"company_partial": True}}, ()),
     *(("shares of another class without the list or the statement that names them", {OWNS: {"other_classes": json.dumps([{**OTHER_CLASS, gone: None}])}}, ())
       for gone in ("class", "day", "url")),
@@ -210,6 +214,7 @@ class TestTheRules:
         ({OWNS: {"stake_percent": 10.9}}, ()),                      # a rounded percentage
         ({OWNS: {"stake_percent": 2.3, "count_contradicts_percent": True}}, ()),    # said already
         ({OWNS: {"held_percent": 10.0}}, ()),
+        ({OWNS: BY_LIST}, ()), ({OWNS: {**BY_LIST, "held_shares": 0, "held_percent": 0.0}}, ()), ({OWNS: {"counts_unissued": True}}, ()),
         ({OWNS: {"denominator_date": "2021-06-30"}}, ()),           # a holding of today
         ({OWNS: {**ENDED, "denominator_date": "2021-01-01"}}, ()),  # a total of its last day, and one of before
         ({OWNS: {**ENDED, "denominator_date": "2020-06-30"}}, ()),
