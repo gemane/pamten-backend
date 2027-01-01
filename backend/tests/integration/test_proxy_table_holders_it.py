@@ -4,6 +4,7 @@
 and EDGAR holds no statement of it: the graph showed nobody owning Skydance.
 The table rows are written where the holder is a node the graph has (or an
 EDGAR registrant of exactly that name) and no 13D/G speaks for the pair."""
+from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -16,6 +17,19 @@ HARBOR, ELLISON, BLK, BRK, CARD = ("harbor", "sec:ellison", "lei:blk", "lei:brk"
 FILING = {"form": "10-K/A", "date": "2026-04-24",
           "url": "https://www.sec.gov/Archives/edgar/data/2041610/000114036126016758/ef20071103_10ka.htm"}
 LATER = {"form": "DEF 14A", "date": "2027-04-20", "url": "https://www.sec.gov/later-def14a.htm"}
+
+
+class _Day(date):
+    @classmethod
+    def today(cls):
+        return cls(2027, 1, 1)
+
+
+@pytest.fixture(autouse=True)
+def the_day(monkeypatch):
+    """Each test on one day: which statements and tables speak for today still goes by it."""
+    monkeypatch.setattr("app.scraper.sec_writer.today", lambda: _Day.today().isoformat())
+    monkeypatch.setattr("app.scraper.proxy_statement.date", _Day)
 
 
 @pytest.fixture(autouse=True)

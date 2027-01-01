@@ -10,7 +10,7 @@ BlackRock; since then The Vanguard Group's 13G/A states 0 % and Cox
 Enterprises filed a 13D."""
 import json
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,6 +33,19 @@ COX = {"schedule": "13D", "issuer_cik": GCI, "issuer_name": "GCI Liberty Inc", "
        "comment_text": "", "persons": [{"name": "Cox Enterprises, Inc.", "cik": "0000000042", "percent": 28.7,
                                         "aggregate": 2870.0, "sole_voting": 2870.0, "shared_voting": 0.0,
                                         "sole_dispositive": 2870.0, "shared_dispositive": 0.0, "type_code": "CO"}]}
+
+
+class _Day(date):
+    @classmethod
+    def today(cls):
+        return cls(2027, 1, 1)
+
+
+@pytest.fixture(autouse=True)
+def the_day(monkeypatch):
+    """Each test on one day: which statements and tables speak for today still goes by it."""
+    monkeypatch.setattr("app.scraper.sec_writer.today", lambda: _Day.today().isoformat())
+    monkeypatch.setattr("app.scraper.proxy_statement.date", _Day)
 
 
 def _row(name, pct):
