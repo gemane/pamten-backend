@@ -568,6 +568,14 @@ class TestTheVotesOfAFilingGroup:
         row, _ = self._cells(bloc_percent=52.3, ownership_type="majority")
         assert (row["Stake"], row["Ownership type"]) == (None, "majority")
 
+    def test_what_the_holders_own_list_says_stands_beside_its_report(self):
+        row, n = self._cells(stake_percent=5.0, source_url="https://www.sec.gov/report", source_date="2026-02-10", own_list_percent=2.0,
+                             own_list_day="2026-09-30", own_list_url="https://www.sec.gov/list")
+        assert n == len(self.HEAD) and (row["Stake"], row["Source date"]) == (5.0, "2026-02-10")
+        assert (row["By the holder's own list"], row["List as of"]) == (2.0, "2026-09-30")
+        row, _ = self._cells(stake_percent=5.0)
+        assert [row[h] for h in self.HEAD[-3:]] == [None] * 3
+
     def test_with_one_class_the_groups_part_of_it_is_its_vote(self):
         assert self._cells(bloc_percent=52.3, views={"voting": {"pct": 52.3, "basis": "bloc"}})[0]["Voting power"] == 52.3
 

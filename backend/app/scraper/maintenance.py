@@ -895,12 +895,19 @@ def outlived(filing_type: str | None, filed: str | None, today: str) -> dict:
     """The mark of a 13D/G statement or a table's row whose window has passed
     (`restated`), as the edge's stale fields — {} where it still speaks for the
     holding, or is neither. Put on by whoever writes the record
-    (`sec_writer._write_owns_sec`, findings item 478) and, as the days pass, by
+    (`sec_writer._upsert_owns_sec`, findings item 478) and, as the days pass, by
     `mark_not_restated`."""
     if restated(filing_type, filed, today) is not False:
         return {}
     return {**STALE_CLEAR, "stale": True, "stale_reason": NOT_RESTATED if restatement_family(filing_type) else TABLE_OUTDATED,
             "stale_since": str(filed)[:10]}
+
+
+def last_report(day: str, source_url: str | None) -> dict:
+    """The mark of a holding whose holder has said that it reports it for the last
+    time ("5 percent or less"), as the edge's stale fields. ``day``: the one the
+    report speaks of."""
+    return {"stale": True, "stale_reason": FINAL_REPORT, "stale_since": str(day)[:10], "stale_source_url": source_url}
 
 
 def mark_not_restated(today: str | None = None) -> dict:
@@ -910,9 +917,10 @@ def mark_not_restated(today: str | None = None) -> dict:
     clear the mark where a newer filing has since refreshed the edge. The
     holding's `source_date` is its last restatement — each newer amendment
     replaces it (sec_writer) — so `stale_since` is that filing date. An
-    edge dimmed for another reason is left to that reason. Never closes. The
-    writer dims a statement that is too old when it writes it (`outlived`); this
-    pass is for the ones that have grown old since.
+    edge dimmed for another reason is left to that reason, and one whose holder's
+    own quarterly list names the shares since is not dimmed (`own_lists`). Never
+    closes. The writer dims a statement that is too old when it writes it
+    (`outlived`); this pass is for the ones that have grown old since.
 
     Whatever is dimmed here, and a holder's last report, states the percentage
     its holder reported: what it had been recalculated to while it stood for the
@@ -922,8 +930,8 @@ def mark_not_restated(today: str | None = None) -> dict:
     from app.stake_history import settle_ended
     today = today or datetime.now(timezone.utc).date().isoformat()
     rows = run_sql(
-        "SELECT @rid AS rid, filing_type, source_date, event_date, filed_stake_percent, stale, stale_reason FROM OWNS "
-        "WHERE until IS NULL AND source_id = :sid AND filing_type IS NOT NULL",
+        "SELECT @rid AS rid, filing_type, source_date, event_date, filed_stake_percent, stale, stale_reason, own_list_day, own_list_why "
+        "FROM OWNS WHERE until IS NULL AND source_id = :sid AND filing_type IS NOT NULL",
         {"sid": "sec-edgar"})
     marked = cleared = as_filed = 0
     judged = 0
@@ -932,14 +940,14 @@ def mark_not_restated(today: str | None = None) -> dict:
         if fresh is None:
             continue
         judged += 1
-        if not fresh and not r.get("stale"):
+        if not fresh and not r.get("stale") and not r.get("own_list_day"):
             mark = outlived(r.get("filing_type"), r.get("source_date"), today)
             run_sql(f"UPDATE {r['rid']} SET " + ", ".join(f"{k} = :{k}" for k in mark), mark)
             marked += 1
         elif fresh and r.get("stale") and r.get("stale_reason") in (NOT_RESTATED, TABLE_OUTDATED):
             run_sql(f"UPDATE {r['rid']} SET {STALE_CLEAR_SQL}")
             cleared += 1
-        if r.get("filed_stake_percent") is not None and (not fresh or r.get("stale_reason") == FINAL_REPORT):
+        if r.get("filed_stake_percent") is not None and (not fresh or FINAL_REPORT in (r.get("stale_reason"), r.get("own_list_why"))):
             settle_ended(r["rid"], str(r.get("event_date") or r["source_date"])[:10])
             as_filed += 1
     return {"today": today, "judged": judged, "marked": marked, "cleared": cleared, "as_filed": as_filed,

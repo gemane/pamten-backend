@@ -53,6 +53,8 @@ _SAMPLE = {
     "held_shares": 16852372, "held_percent": 31.4516, "filed_stake_percent": 39.9, "security_kind": "preferred",
     "stake_is_upper_bound": True,
     "count_contradicts_percent": True,
+    "own_list_day": "2026-09-30", "own_list_url": "https://sec.example.test/13f", "own_list_shares": 19436683,
+    "own_list_percent": 3.512, "own_list_class": "SPONSORED ADS", "own_list_partial": True, "own_list_why": "final_report",
     "validation_sources": "FULLY_CORROBORATED", "validation_documents": "ACCOUNTS_FILING",
     "role": "CEO", "relation": "group_member",
     "until_source_url": "https://sec.example.test/8k-item-502",

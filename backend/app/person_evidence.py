@@ -143,16 +143,12 @@ class CompanySide:
         consolidation parent, a filer's own subsidiary list, a stated or
         counted majority — never a 13F/13G minority stake), open edges only."""
         if company not in self._parents:
-            from app.stake_views import controls
+            from app.stake_views import CONTROL_FIELDS, controls
             self._parents[company] = {
                 r.get("id") for r in self.session.run(
                     f"MATCH (o:Entity)-[r:OWNS]->(e:Entity {{id: $id}}) WHERE {not_ended('r')} "
-                    "RETURN o.id AS id, r.source_id AS source_id, r.filing_type AS filing_type, "
-                    "r.ownership_type AS ownership_type, r.stake_percent AS stake_percent, "
-                    f"r.voting_power_pct AS voting_power_pct, r.bloc_percent AS bloc_percent LIMIT {COMPANY_MAX_TIES}", id=company)
-                if r.get("id") and r.get("id") != company and controls(
-                    {k: r.get(k) for k in ("source_id", "filing_type", "ownership_type", "stake_percent",
-                                           "voting_power_pct", "bloc_percent")})}
+                    f"RETURN o.id AS id, {', '.join(f'r.{f} AS {f}' for f in CONTROL_FIELDS)} LIMIT {COMPANY_MAX_TIES}", id=company)
+                if r.get("id") and r.get("id") != company and controls({f: r.get(f) for f in CONTROL_FIELDS})}
         return self._parents[company]
 
     def one_group(self, companies_a: set, companies_b: set) -> bool:

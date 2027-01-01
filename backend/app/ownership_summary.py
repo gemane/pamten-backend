@@ -15,7 +15,7 @@ from app.db.arcadedb import run_sql
 from app.db.edge_filters import _active_clause, _as_of_params, ended, not_ended
 from app.share_class import same_security_words, without_par_value
 from app.stake_figures import owned_together
-from app.stake_views import controls
+from app.stake_views import CONTROL_FIELDS, controls
 
 
 _FREE_FLOAT_MIN = 0.5    # don't surface a residual smaller than this (rounding noise)
@@ -214,8 +214,7 @@ def _controls_among(ids: list[str], parties: Iterable[str] = ()) -> dict[str, se
         return {}
     out: dict[str, set[str]] = {}
     for rec in run_sql(
-            "SELECT @out.id AS a, @in.id AS b, source_id, filing_type, ownership_type, stake_percent, "
-            f"voting_power_pct, bloc_percent FROM {edges_sql('OWNS', 'in', where='id IN :ids')} "
+            f"SELECT @out.id AS a, @in.id AS b, {', '.join(CONTROL_FIELDS)} FROM {edges_sql('OWNS', 'in', where='id IN :ids')} "
             f"WHERE @out.id IN :holders AND {not_ended()} AND (shortcut IS NULL OR shortcut <> true)",
             {"ids": ids, "holders": holders}):
         if rec["a"] and rec["b"] and rec["a"] != rec["b"] and controls(rec):
@@ -411,15 +410,16 @@ def _upper_bound_stake(owner: dict) -> bool:
 
 
 def _summary_with_views(owners: list[dict], controlled: dict[str, set[str]] | None, multi_class: bool,
-                        parties: dict[str, set[str]] | None = None) -> dict:
+                        parties: dict[str, set[str]] | None = None, counted: bool = True) -> dict:
     """The filed summary, and under `views` the same summary of each reading
     the switch offers — ownership and voting power (`app.stake_views`). The
-    top level stays what the filings add up to: every client before the
-    switch reads it, and the readings say where they differ. ``parties``: who
-    is in each filing group among the owners (`parties_of`). The readings add
-    up the lines the page lists (`one_line_per_report`)."""
-    return {**_ownership_summary(owners, controlled),
-            "views": stake_views.summaries(one_line_per_report(owners), controlled, multi_class, _ownership_summary, parties)}
+    top level stays what the filings add up to, a holder's own list among them:
+    every client before the switch reads it, and the readings say where they differ. ``parties``: who
+    is in each filing group among the owners (`parties_of`); ``counted``: does
+    the issuer's own cover count several classes (`stake_views.classes_of`)?
+    The readings add up the lines the page lists (`one_line_per_report`)."""
+    return {**_ownership_summary([stake_views.as_listed(o) for o in owners], controlled),
+            "views": stake_views.summaries(one_line_per_report(owners), controlled, multi_class, _ownership_summary, parties, counted)}
 
 
 def _sum_owners(owners: list[dict], controlled: dict[str, set[str]] | None = None) -> dict:

@@ -292,6 +292,10 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("OWNS", "merger_target_name",    "STRING"),
     ("OWNS", "merger_day",            "STRING"),
     ("OWNS", "merger_source_url",     "STRING"),
+    # the holder's own quarterly list, beside a statement that speaks for today no more (edge_schema.OWN_LIST)
+    ("OWNS", "own_list_shares",    "DOUBLE"),
+    ("OWNS", "own_list_percent",   "DOUBLE"),
+    ("OWNS", "own_list_partial",   "BOOLEAN"),
     # what a recalculated 13D/G statement filed (item 250)
     ("OWNS", "filed_stake_percent", "DOUBLE"),
     # the issued shares among a 13D/G's count (item 253, option B)
@@ -439,6 +443,9 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         # the day the issuer counted the shares `company_percent` is of
         # (edge_schema.COMPANY_SHARE; the two numbers are typed above)
         "company_as_of",
+        # the list's day, its address, the titles on it and what the statement
+        # lacks (edge_schema.OWN_LIST; the numbers are typed above)
+        "own_list_day", "own_list_url", "own_list_class", "own_list_why",
         # the record that stated the dissolution which ended the holding
         # (`app.dissolution`); the ledger lacked it until 2026-10-29
         "until_source_url",

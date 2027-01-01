@@ -25,6 +25,8 @@ SEARCHED = {"Entity": ("name", "description", "aliases", "other_names", "gleif_t
 #: whose records are at an address: a link there belongs under no other source's name
 RECORDS_AT = {"www.sec.gov": ("sec-edgar",), "www.wikidata.org": ("wikidata",), "search.gleif.org": ("gleif",),
               "find-and-update.company-information.service.gov.uk": ("uk-psc", "ch-officers")}
+#: what a holder's own quarterly list says beside a statement that has run out: together or not at all
+LIST_FIELDS = ("own_list_day", "own_list_url", "own_list_shares", "own_list_percent", "own_list_class", "own_list_partial", "own_list_why")
 _COMPANY_WORD = re.compile(r"\b(LLC|LP|L\.P\.|Inc|Corp|Ltd|Fund|Trust|Partners|Capital|Holdings|Foundation"
                            r"|Company|GmbH|S\.A\.)\b", re.I)
 
@@ -108,6 +110,10 @@ def _holdings(g: _Graph):
             yield "ended and marked as outdated", who, f"{e.get('stale_reason')}; {what}"
         if e.get("stale") and not e.get("stale_reason"):
             yield "outdated without a reason", who, what
+        if e.get("own_list_day") and e.get("stale"):
+            yield "outdated though its holder's own list names the shares", who, f"{e.get('stale_reason')}, list of {e['own_list_day']}; {what}"
+        if any(e.get(f) is not None for f in LIST_FIELDS) and not all(e.get(f) for f in ("own_list_day", "own_list_url", "own_list_why")):
+            yield "figure of a holder's list without the list", who, f"{[f for f in LIST_FIELDS if e.get(f) is not None]}; {what}"
         if not e.get("source_id"):
             yield "holding without a source", who, what
         if _cites_another(e):

@@ -108,6 +108,17 @@ def taken_after(entries: list[str] | None, current_name: str | None, day: str) -
     return {key for key in map(normalize_entity_name, later) if key and key.replace(" ", "") not in before}
 
 
+def borne_on(entries: list[str] | None, current_name: str | None, day: str) -> list[str]:
+    """The names the company bore on a ``day``, as far as the entries say: the
+    present one and each dated former one that had not ended by then, less those
+    it took only afterwards (`taken_after`). An undated former name is left out,
+    for nobody knows whether it was in force."""
+    from app.scraper.mapper import normalize_entity_name
+    later = taken_after(entries, current_name, day)
+    in_force = [name for name, until in map(parse, entries or []) if name and until and until >= day]
+    return [n for n in dict.fromkeys([current_name or "", *in_force]) if n and normalize_entity_name(n) not in later]
+
+
 def gave_up(node: dict | None, name: str | None, after: str, by: str) -> bool:
     """True when ``name`` stopped being the company's own between the days
     ``after`` and ``by``: what it signed on the first day may bear the name,

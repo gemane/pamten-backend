@@ -222,6 +222,30 @@ OWNS_PROPS: tuple = (
     "merger_target_name",
     "merger_day",
     "merger_source_url",
+    # What the holder's OWN quarterly list (its Form 13F) says of a holding whose
+    # statement speaks for today no more: its last report, one nobody restated
+    # in its window, a row of an ownership table of years ago
+    # (app/scraper/own_lists.py; the user, 2026-12-31). The statement stays what
+    # it is in every field of its own. Beside it `own_list_shares` are the
+    # issuer's shares, of all classes, on the list of the quarter that ended on
+    # `own_list_day`, `own_list_percent` is that count over all the issuer's
+    # shares (none where it rounds to 0.0), `own_list_class` the titles the list
+    # gives them and `own_list_url` the list. Neither count nor percentage where
+    # the statement is as new as the list: it stands with its own, and the list
+    # says no more than that the shares are still there. `own_list_partial` is
+    # True where the list is known to carry only a part of what the holder
+    # reports ("at least"), `own_list_why` the mark of `STALE_REASONS` the
+    # holding would have without the list. Set and cleared together (OWN_LIST) by
+    # the finishing step `mark-own-lists`, kept by the SEC writer as long as the
+    # edge carries the same statement (`sec_writer._kept_marks`); a holding that
+    # has them is not dimmed.
+    "own_list_day",
+    "own_list_url",
+    "own_list_shares",
+    "own_list_percent",
+    "own_list_class",
+    "own_list_partial",
+    "own_list_why",
     # Of a 13D/G's count, the shares the holder HOLDS — issued shares, without
     # the warrants, options and notes its beneficial ownership counts as well
     # (findings item 253, option B): `held_shares`, and `held_percent` — them
@@ -272,6 +296,10 @@ COMPANY_SHARE: tuple = ("company_percent", "company_shares", "company_as_of")
 #: The estimate across a share merger — one unit (merger_share.PROPS).
 MERGER_ESTIMATE: tuple = ("merger_percent", "merger_target_percent", "merger_target_name", "merger_day",
                           "merger_source_url")
+
+#: What the holder's own quarterly list says of the holding — one unit (own_lists).
+OWN_LIST: tuple = ("own_list_day", "own_list_url", "own_list_shares", "own_list_percent", "own_list_class",
+                   "own_list_partial", "own_list_why")
 
 ROLE_PROPS: tuple = (
     "role",

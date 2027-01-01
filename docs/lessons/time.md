@@ -110,6 +110,16 @@ a file to point at.
       the issuer's table, and three insiders stayed holders of LinkedIn, NV Energy and
       AuthenTec by a Form 4 of years before.
 
+- [ ] **Silence says something only where there would have been speech.** A manager's quarterly list
+      names every position it has, so a list without one looks like a sale. It is one only if that
+      list would have named it. Of 314 old 13D/G holdings on dev missing from their holder's newest
+      list, 95 had never been shown to stand on one: the report counted options, notes or shares
+      listed abroad. Others were missing because a part is kept confidential or reported by another
+      manager, or because the security had left the exchange and stood on nobody's list. So ask
+      for the same paper when it did speak, and for somebody else's that still does
+      (`own_lists`; the user, 2026-12-31). The same holds the other way round: a list's figure
+      replaces a report's only where the list had carried what the report counts.
+
 - [ ] **An end known only "by then" keeps the first paper's day.** A holder the ownership
       table of 2026 leaves out has left by then; the table of 2027 leaves it out as well. A
       rule that ends the holding afresh at every reading dates it by the newest paper, and

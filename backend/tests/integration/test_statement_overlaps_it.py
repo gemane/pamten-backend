@@ -85,6 +85,7 @@ def test_the_holders_of_a_case_are_the_open_stated_statement_holdings(it_db):
     _seed(it_db)
     for oid, props in (("x:13f", "filing_type: '13F', stake_percent: 4.0"), ("x:table", "filing_type: 'DEF 14A', stake_percent: 7.0"),
                        ("x:stale", "filing_type: '13G', stake_percent: 6.0, stale: true"),
+                       ("x:listed", "filing_type: '13G', stake_percent: 4.9, own_list_shares: 400"),
                        ("x:short", "filing_type: '13G', stake_percent: 6.0, shortcut: true"),
                        ("x:ended", "filing_type: '13D', stake_percent: 6.0, until: '2026-01-01'"),
                        ("x:nopct", "filing_type: 'Form 4', shares: 500"), ("x:13g", "filing_type: '13G/A', stake_percent: 5.5")):

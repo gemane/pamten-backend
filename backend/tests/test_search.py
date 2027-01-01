@@ -587,6 +587,10 @@ class TestAControllersBeneficialStake:
     # a filing group's part of its class stands for its votes — until somebody states them (findings item 378)
     ({"bloc_percent": 52.3, "ownership_type": "minority"}, True), ({"bloc_percent": 36.0, "voting_power_pct": 83.4}, True),
     ({"bloc_percent": 52.6, "voting_power_pct": 3.3, "ownership_type": "minority"}, False),
+    # a report of years ago, and what the holder's own quarterly list says since (app/scraper/own_lists.py)
+    ({"stake_percent": 68.1, "ownership_type": "majority", "own_list_shares": 900.0, "own_list_percent": 30.0}, False),
+    ({"stake_percent": 68.1, "ownership_type": "majority", "own_list_shares": 1.0}, False),
+    ({"stake_percent": 49.0, "ownership_type": "controlling", "own_list_shares": 900.0, "own_list_percent": 50.1}, True),
     ({"stake_percent": 50.0}, False), ({"stake_percent": 7.0, "filing_type": "13G"}, False), ({}, False)])
 def test_what_control_is(edge, yes):
     from app.stake_views import controls

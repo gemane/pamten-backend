@@ -183,6 +183,10 @@ def test_claim_props_knows_every_fact_a_claim_should_record():
         # statement about ANOTHER company — no assertion of this one's
         # (edge_schema.MERGER_ESTIMATE)
         "merger_percent", "merger_target_percent", "merger_target_name", "merger_day", "merger_source_url",
+        # what ANOTHER document of the holder's, its quarterly list, says beside
+        # this statement — put on by a finishing step (edge_schema.OWN_LIST)
+        "own_list_day", "own_list_url", "own_list_shares", "own_list_percent", "own_list_class", "own_list_partial",
+        "own_list_why",
         # a checked reading of the statement's explanation, kept with its case
         # in the bucket (`statement_explanations`), not the cover's own number
         # (edge_schema.HELD)

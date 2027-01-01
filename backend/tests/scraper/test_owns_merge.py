@@ -118,6 +118,16 @@ class TestFold:
         # ... and a value on the edge whose answer loses does not stay behind
         assert fold([dict(gleif, company_percent=1.0), sec], dict(gleif, company_percent=1.0))["company_percent"] == 75.17
 
+    def test_what_the_holders_own_list_says_goes_where_its_statement_goes(self):
+        from app.scraper.edge_schema import OWN_LIST
+        block = dict(own_list_day="2026-09-30", own_list_url="https://www.sec.gov/x", own_list_shares=400.0, own_list_percent=2.0,
+                     own_list_class="COM", own_list_partial=True, own_list_why="final_report")
+        assert set(block) == set(OWN_LIST)
+        gleif, sec = dict(GLEIF, last_scraped_at="2026-09-01"), dict(SEC_EX21, filing_type="13G/A", stake_percent=5.0, **block)
+        assert {f: fold([gleif, sec], gleif)[f] for f in OWN_LIST} == block
+        old, new = dict(sec, source_date="2026-02-10"), dict(SEC_EX21, filing_type="13G/A", stake_percent=6.0, source_date="2026-11-12")
+        assert {f: fold([old, new], old)[f] for f in OWN_LIST} == dict.fromkeys(OWN_LIST)
+
     def test_a_survivor_that_already_holds_the_answer_only_gains_what_it_lacks(self):
         psc = dict(PSC, since="2016-04-06")
         sec = dict(SEC_EX21, direct_or_indirect="direct", since=None)

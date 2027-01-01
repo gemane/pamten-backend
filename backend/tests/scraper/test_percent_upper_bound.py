@@ -131,16 +131,16 @@ class TestTheFilerSide:
 
 
 class TestTheWriter:
-    """What `_write_owns_sec` hands the claim and the edge."""
+    """What `_upsert_owns_sec` hands the claim and the edge."""
 
     @staticmethod
     def _write(**kw):
         seen = {}
         with patch("app.scraper.sec_writer.record_claim", side_effect=lambda **c: seen.update(claim=c)), \
              patch("app.scraper.sources.edge_writes_suppressed", return_value=True):
-            sec_writer._write_owns_sec(owner_id="sec:1", owned_id="sec:2", source_id="sec-edgar", ownership_type="minority",
-                                       file_date="2009-02-13", filing_type="13G/A",
-                                       source_url="https://www.sec.gov/x-index.htm", **kw)
+            sec_writer._upsert_owns_sec(owner_id="sec:1", owned_id="sec:2", source_id="sec-edgar", ownership_type="minority",
+                                        file_date="2009-02-13", filing_type="13G/A",
+                                        source_url="https://www.sec.gov/x-index.htm", **kw)
         return seen["claim"]["stake_is_upper_bound"]
 
     def test_a_ceiling_is_true_and_a_figure_is_unset(self):

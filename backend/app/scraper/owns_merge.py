@@ -70,6 +70,9 @@ ANSWER_FIELDS: tuple = (
     # the estimate across a share merger (edge_schema.MERGER_ESTIMATE): computed from this
     # answer's statement and total, so it goes where the answer goes
     "merger_percent", "merger_target_percent", "merger_target_name", "merger_day", "merger_source_url",
+    # the holder's own list beside a statement too old for today (edge_schema.OWN_LIST):
+    # it stands for that statement, so it goes where the statement goes
+    "own_list_day", "own_list_url", "own_list_shares", "own_list_percent", "own_list_class", "own_list_partial", "own_list_why",
     # the issued shares among that count (edge_schema.HELD): part of the same statement
     "held_shares", "held_percent",
     # what that answer's percentage is of (item 239): read off its `share_class`

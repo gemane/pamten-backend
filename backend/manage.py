@@ -866,6 +866,39 @@ def _args_mark_stale(subparsers):
     p_ms.set_defaults(func=cmd_mark_stale)
 
 
+def cmd_mark_own_lists(args):
+    """Ask the holders' own quarterly lists (Form 13F) about each holding whose statement speaks for today no
+    more: the newest count beside it, or its end (app/scraper/own_lists.py). Reads EDGAR."""
+    _apply_direct_db_url(args)
+    from app.config import settings
+    if not (settings.SCRAPER_ENABLED and settings.SCRAPER_SEC_EDGAR_ENABLED):
+        print("The SEC EDGAR scraper is disabled (SCRAPER_ENABLED, SCRAPER_SEC_EDGAR_ENABLED): nothing read, nothing changed")
+        return
+    from app.scraper import own_lists
+    res = own_lists.mark_all(dry_run=args.dry_run, holder=args.holder)
+    for line in res["lines"]:
+        print(f"  {line}")
+    print(f"Asked the quarterly lists of {res['holders']} holder(s) about {res['asked']} holding(s): "
+          f"{res['set'] + res['kept']} named there ({res['kept']} as before, {res['there']} with a report as new as the list), "
+          f"{res['ended']} ended, {res['cleared']} dimmed again; "
+          + "".join(f"{n} {why}, " for why, n in res["left"].most_common())
+          + f"{res['failed']} not read{' — dry run, nothing written' if args.dry_run else ''}")
+
+
+def _args_mark_own_lists(subparsers):
+    """The arguments of `manage.py mark-own-lists`."""
+    p_ol = subparsers.add_parser(
+        'mark-own-lists',
+        help="Ask each holder's own quarterly list (Form 13F) about its dimmed Schedule 13D/G holdings: store the "
+             "newest count and percentage beside the old report (own_list_*), or end the holding by the day of the "
+             "first list without it (until_reason not_in_own_list). Reads EDGAR: needs the scraper flags on")
+    p_ol.add_argument('--dry-run', action='store_true', help='Say what would be stored and ended; write nothing')
+    p_ol.add_argument('--holder', help='One holder, by its SEC number (0001364742) or its id')
+    p_ol.add_argument('--db-url',
+                      help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
+    p_ol.set_defaults(func=cmd_mark_own_lists)
+
+
 def cmd_close_ended_classes(args):
     """End every 13D/G holding whose shares ceased to exist (findings item 99)."""
     _apply_direct_db_url(args)
@@ -2615,6 +2648,7 @@ COMMANDS = (
     _args_mark_statement_overlaps,
     _args_close_held_by_subsidiary,
     _args_mark_stale,
+    _args_mark_own_lists,
     _args_mark_company_shares,
     _args_mark_share_deals,
     _args_mark_merger_estimates,

@@ -31,15 +31,22 @@ An edge states several numbers and none of them is "the" stake everywhere:
   the closing (`app/scraper/merger_share.py`, findings item 309): the
   recalculated percentage plus its part of the shares issued for the target.
 
+* `own_list_shares` and `own_list_percent` are what the holder has by its own
+  quarterly list, over every share of the company, where its statement speaks
+  for today no more (`app/scraper/own_lists.py`): the last thing it said.
+
 `views(rel, multi_class)` gives one percentage per reading, with what it
 stands on and the ownership type that percentage makes:
 
-    ownership  company_percent, else the merger estimate,        basis company | merger | filed
-               else the filed percentage (a filing group's:
-               the bloc's, as far as it is its parties')
+    ownership  the holder's own list, else company_percent,      basis listed | company |
+               else the merger estimate, else the filed                merger | filed
+               percentage (a filing group's: the bloc's,
+               as far as it is its parties')
     voting     the stated voting power; for an issuer with ONE   basis stated | bloc |
                class a filing group's percentage of it, else           ownership
-               the ownership percentage (one share, one vote);
+               the ownership percentage (one share, one vote,
+               and the only one of a holder's own list, which is
+               later than the votes stated beside its statement);
                for an issuer with several classes
                (`is_multi_class`), or a percentage of another
                security (`security_kind`: a preferred, one
@@ -103,10 +110,12 @@ estimate is shown as the votes too, it says so there as well.
 On a past date (`stake_as_of`, time travel) the edge's filed percentage is the
 one that source stated that day, and `company_percent` — today's count over
 today's shares — says nothing about it: the ownership reading is the filed one.
+The holder's own list counts from its day on (`on_day`).
 """
 from __future__ import annotations
 
 from app.claims import filing_family
+from app.scraper.edge_schema import OWN_LIST
 from app.scraper.mapper import derive_ownership_type
 from app.share_class import classes_named, names_a_certificate, of_another_class
 from app.stake_figures import owned_together
@@ -119,6 +128,8 @@ VIEWS = (OWNERSHIP, VOTING)
 WHOLE_COMPANY = "the whole company"
 ALL_VOTES = "all votes"
 AS_FILED = "as filed"
+#: … and what a percentage of the whole company stands on
+_OF_THE_COMPANY = ("listed", "company")
 
 
 #: The statements that give a percentage of the class they are about: a 13D/G,
@@ -155,12 +166,14 @@ def views(rel: dict, multi_class: bool, counted: bool = False, group: bool = Fal
     votes? ``counted``: does its own cover count several classes? (`classes_of`)
     ``group``: is the holder a 13D filing group? (`as_stated`)"""
     filed, _ = as_stated(rel, group)
-    company = None if rel.get("stake_as_of") else _num(rel.get("company_percent"))
-    merger = None if rel.get("stake_as_of") or company is not None or filed is None else _num(rel.get("merger_percent"))
-    own = company if company is not None else merger if merger is not None else filed
-    own_basis = ("company" if company is not None else "merger" if merger is not None
+    listed = _listed(rel)
+    company = None if rel.get("stake_as_of") or listed else _num(rel.get("company_percent"))
+    merger = None if rel.get("stake_as_of") or listed or company is not None or filed is None else _num(rel.get("merger_percent"))
+    own = (_num(rel.get("own_list_percent")) if listed else company if company is not None
+           else merger if merger is not None else filed)
+    own_basis = ("listed" if listed else "company" if company is not None else "merger" if merger is not None
                  else "filed" if filed is not None else None)
-    stated, bloc = _num(rel.get("voting_power_pct")), _num(rel.get("bloc_percent"))
+    stated, bloc = (None if listed else _num(rel.get(f)) for f in ("voting_power_pct", "bloc_percent"))
     # one share, one vote: of the company's only class, and of no other security —
     # 100 % of Franklin BSP Realty's Series H preferred stood as 100 % of its votes
     one_vote_each = not multi_class and not rel.get("security_kind")
@@ -168,12 +181,12 @@ def views(rel: dict, multi_class: bool, counted: bool = False, group: bool = Fal
         vote, vote_basis = stated, "stated"
     elif bloc is not None and one_vote_each:
         vote, vote_basis = bloc, "bloc"
-    elif own is not None and one_vote_each:
+    elif (own is not None or listed) and one_vote_each:
         vote, vote_basis = own, "ownership"
     else:
         vote, vote_basis = None, None
     beside: dict = {}                         # what the ownership percentage counts or stands on
-    held = _held(rel)
+    held = None if listed else _held(rel)     # a list has no shares still to be issued
     if held is not None and own is not None:
         beside["held"] = held
     if merger is not None:
@@ -211,6 +224,32 @@ def _of_class(rel: dict, counted: bool) -> dict:
         return {"of_class": {"name": named[0]}}
     in_force = not (rel.get("stale") or rel.get("until") or rel.get("stake_as_of"))
     return {"of_class": {"name": None}} if counted and in_force and not named else {}
+
+
+def on_day(rel: dict, day: str | None) -> dict:
+    """A relationship as it stood on ``day`` (None: today), in place: what the
+    holder's own list says counts from the list's day on."""
+    if day and str(rel.get("own_list_day") or "")[:10] > day:
+        rel.update(dict.fromkeys(OWN_LIST))
+    return rel
+
+
+def _listed(rel: dict) -> bool:
+    """Does the holder's own quarterly list give the figure? Where the statement
+    is as new as the list it stands with its own, and the list states no count
+    (`edge_schema.OWN_LIST`)."""
+    return _num(rel.get("own_list_shares")) is not None
+
+
+def as_listed(owner: dict) -> dict:
+    """An owner with the figure of its own quarterly list in the place of the one
+    it reported, where there is one, for a sum: a figure, whatever the report had
+    said of its own ("Less than 5 %", a count against its percent). 0 for a part
+    too small for a percentage: it is known, and next to nothing."""
+    rel = owner["relationship"]
+    return owner if not _listed(rel) else {**owner, "relationship": {
+        **rel, "stake_percent": _num(rel.get("own_list_percent")) or 0.0, "stake_is_upper_bound": None,
+        "count_contradicts_percent": None}}
 
 
 def _held(rel: dict) -> dict | None:
@@ -274,27 +313,32 @@ def _read(owner: dict, multi_class: bool) -> dict:
     return rel.get("views") or views(rel, multi_class, group=is_group(owner))
 
 
-def _for_sum(owner: dict, view: str, multi_class: bool, mixed: bool, lettered: set[str]) -> dict:
+def _for_sum(owner: dict, view: str, multi_class: bool, counted: bool, mixed: bool, lettered: set[str]) -> dict:
     """One owner as the filed summary reads an owner, with the reading's
     percentage as its stake and the reading's denominator as its class.
     ``lettered``: the titles of the owners whose statements stand that name a
     class by its letter."""
-    rel = owner["relationship"]
     v = _read(owner, multi_class)[view]
+    rel = as_listed(owner)["relationship"]
     pct, title = v["pct"], rel.get("share_class")
     held = _held_for_sum(rel, v)
     if held is not None:
         pct = held                        # shares still to be issued are in nobody's total
+    elif pct is None and _listed(rel) and v["basis"]:
+        pct = 0.0                         # … and a part too small for a percentage is no unknown (`as_listed`)
     if view == OWNERSHIP:
-        if v["basis"] == "company":
+        if v["basis"] in _OF_THE_COMPANY:
             title = WHOLE_COMPANY
-        elif mixed and pct is not None:
-            # a filed class percentage beside company-wide shares: another
-            # denominator, named or not
-            title = title or AS_FILED
-        elif not multi_class and not any(of_another_class(title, t) for t in lettered):
+        elif multi_class and (counted or classes_named(title)):
+            if mixed and pct is not None:
+                # a filed class percentage beside company-wide shares: another
+                # denominator, named or not
+                title = title or AS_FILED
+        elif not any(of_another_class(title, t) for t in lettered):
             # one class of shares, so this is a share of the company too. Two
-            # letters among the titles are a class nobody has counted yet
+            # letters among the titles are a class nobody has counted yet. (And
+            # where the company's table alone knows of a second: Restaurant
+            # Brands' one share with votes, beside the "Common Shares" it counts.)
             title = WHOLE_COMPANY
     else:
         title = ALL_VOTES if pct is not None else title
@@ -390,28 +434,30 @@ def filing_groups(owners: list[dict]) -> list[str]:
 
 
 def as_read(owners: list[dict], view: str, multi_class: bool, parties: dict[str, set[str]] | None = None,
-            controlled: dict[str, set[str]] | None = None) -> list[dict]:
+            controlled: dict[str, set[str]] | None = None, counted: bool = True) -> list[dict]:
     """The owners as one reading sees them: copies whose `stake_percent` is
     the reading's percentage and whose `share_class` names its denominator —
     what the filed sum (`_ownership_summary`) and the rebuild kit's over-100
     check add up. ``parties``: the node ids of each filing group's members
     (`ownership_summary.parties_of`); ``controlled``: each owner's controllers
-    (`ownership_summary._controls_among`)."""
-    mixed = view == OWNERSHIP and any(_read(o, multi_class)[OWNERSHIP]["basis"] == "company" for o in owners)
+    (`ownership_summary._controls_among`); ``multi_class``, ``counted``: what
+    `classes_of` says of the issuer."""
+    mixed = (view == OWNERSHIP and multi_class
+             and any(_read(o, multi_class)[OWNERSHIP]["basis"] in _OF_THE_COMPANY for o in owners))
     lettered = {r["share_class"] for r in (o["relationship"] for o in owners)
                 if not r.get("stale") and not r.get("security_kind") and classes_named(r.get("share_class"))}
-    read = [_for_sum(o, view, multi_class, mixed, lettered) for o in owners]
+    read = [_for_sum(o, view, multi_class, counted, mixed, lettered) for o in owners]
     _count_blocs_once(read, parties or {}, controlled or {}, view)
     return read
 
 
 def summaries(owners: list[dict], controlled: dict | None, multi_class: bool, summarise,
-              parties: dict[str, set[str]] | None = None) -> dict:
+              parties: dict[str, set[str]] | None = None, counted: bool = True) -> dict:
     """The summary of each reading — `summarise` is the filed sum
     (`_ownership_summary`), run over the owners as that reading sees them."""
     out = {}
     for view in VIEWS:
-        s = summarise(as_read(owners, view, multi_class, parties, controlled), controlled)
+        s = summarise(as_read(owners, view, multi_class, parties, controlled, counted), controlled)
         if s.get("exceeds_class") in (WHOLE_COMPANY, ALL_VOTES):
             s["exceeds_class"] = None     # the reading's own total, not one security's
         s.pop("by_class", None)
@@ -436,14 +482,19 @@ _CONTROL_TYPES = frozenset({"full", "majority"})
 #: 50 % of the shares or of the votes. BRC holds no stated stake in AB InBev but
 #: votes in a bloc of 52.3 % (`bloc_percent`): it controls AB InBev.
 CONTROL_THRESHOLD = 50.0
+#: … and the fields of an edge that say so
+CONTROL_FIELDS = ("source_id", "filing_type", "ownership_type", "stake_percent", "voting_power_pct", "bloc_percent",
+                  "own_list_shares", "own_list_percent")
 
 
 def controls(edge: dict) -> bool:
-    """Whether one OWNS edge (`source_id`, `filing_type`, `ownership_type`,
-    `stake_percent`, `voting_power_pct`, `bloc_percent`) makes its holder the
-    controller of the company held. The one definition `_controls_among` and
-    the rebuild kit's over-100 % check read. A filing group's percentage of its
-    class stands for its votes where nobody states them (findings item 378)."""
+    """Whether one OWNS edge (`CONTROL_FIELDS`) makes its holder the controller
+    of the company held. The one definition `_controls_among` and the rebuild
+    kit's over-100 % check read. A filing group's percentage of its class stands
+    for its votes where nobody states them (findings item 378). Where the
+    holder's own list gives the figure, the old statement says nothing of today."""
+    if _listed(edge):
+        return (_num(edge.get("own_list_percent")) or 0) > CONTROL_THRESHOLD
     if (edge.get("source_id") == "gleif" or edge.get("filing_type") in _SUBSIDIARY_FILINGS
             or edge.get("ownership_type") in _CONTROL_TYPES):
         return True

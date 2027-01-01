@@ -165,6 +165,83 @@ class TestTheClassAPercentageIsOf:
         assert "of_class" not in sv.attach(rel, True)["views"][sv.OWNERSHIP]
 
 
+def _listed(pct=4.9729, count=33_000_000, day="2026-09-30", filed=5.0, **kw):
+    """A last report with what its holder's own quarterly list says since: State Street on Kroger."""
+    return _rel(filed, cls="Common Stock", own_list_shares=count, own_list_percent=pct, own_list_day=day,
+                own_list_why="final_report", **kw)
+
+
+class TestTheHoldersOwnList:
+    """`app/scraper/own_lists.py`: the last thing a holder said, where its statement speaks for today no more."""
+
+    def test_it_is_the_figure_of_both_readings_at_a_company_with_one_class(self):
+        assert sv.views(_listed(), False) == {"ownership": {"pct": 4.9729, "basis": "listed", "type": "minority"},
+                                              "voting": {"pct": 4.9729, "basis": "ownership", "type": "minority"}}
+
+    def test_it_is_of_the_whole_company_and_says_nothing_of_the_votes_where_there_are_several(self):
+        v = sv.views(_listed(21.0, company_percent=3.0), True, counted=True)
+        assert v == {"ownership": {"pct": 21.0, "basis": "listed", "type": "controlling"}, "voting": {"pct": None, "basis": None, "type": "minority"}}
+
+    def test_what_was_said_beside_the_old_statement_is_older(self):
+        """Votes the company's table of then states, the shares held among that count, an estimate, a pact's percentage."""
+        old = dict(votes=12.0, bloc=9.0, held_shares=10, held_percent=1.0, merger_percent=6.0, company_percent=3.0)
+        assert sv.views(_listed(**old), False) == sv.views(_listed(), False)
+        assert sv.views(_listed(**old), True)[sv.VOTING]["pct"] is None
+
+    def test_a_statement_as_new_as_the_list_stands_with_its_own_figure(self):
+        rel = _listed(None, None, filed=1.4, votes=2.0)
+        assert sv.views(rel, False) == {"ownership": {"pct": 1.4, "basis": "filed", "type": "minority"},
+                                        "voting": {"pct": 2.0, "basis": "stated", "type": "minority"}}
+
+    def test_a_part_too_small_for_a_percentage_is_known_and_no_old_figure(self):
+        v = sv.views(_listed(None, 12), False)
+        assert [(v[k]["pct"], v[k]["basis"]) for k in sv.VIEWS] == [(None, "listed"), (None, "ownership")]
+
+    @pytest.mark.parametrize("day, there", [(None, True), ("2026-09-30", True), ("2026-09-29", False)])
+    def test_it_counts_from_its_day_on(self, day, there):
+        rel = _listed()
+        assert sv.on_day(rel, day) is rel and (rel["own_list_shares"] is not None) is there
+        assert sv.views(rel, False)[sv.OWNERSHIP]["pct"] == (4.9729 if there else 5.0)
+        assert rel["stake_percent"] == 5.0
+
+    def test_the_sums_add_the_lists_figure(self):
+        owners = [_owner("s", _listed()), _owner("b", _rel(7.0, cls="Common Stock"))]
+        s = _summary_with_views(owners, None, False)
+        assert [s["disclosed_pct"]] + [s["views"][v]["disclosed_pct"] for v in sv.VIEWS] == [pytest.approx(11.9729)] * 3
+        assert s["views"][sv.OWNERSHIP]["free_float_pct"] == pytest.approx(88.0271) and owners[0]["relationship"]["stake_percent"] == 5.0
+
+    def test_beside_a_percentage_of_one_class_there_is_no_total(self):
+        owners = [_owner("s", _listed()), _owner("t", _rel(33.3, cls="Class B"))]
+        v = _summary_with_views(owners, None, True)["views"]
+        assert (v[sv.OWNERSHIP]["disclosed_pct"], v[sv.OWNERSHIP]["multi_class"]) == (None, True)
+        both = _summary_with_views([_owner("s", _listed()), _owner("g", dict(BENNETT))], None, True)["views"]
+        assert (both[sv.OWNERSHIP]["disclosed_pct"], both[sv.VOTING]["unknown_owners"]) == (pytest.approx(13.3229), 1)
+
+    def test_the_one_class_the_company_counts_is_the_company(self):
+        """Restaurant Brands: its table knows one share with votes beside the "Common Shares", its cover counts these
+        alone. A list's figure there and a filed one are of the same shares, where a letter names a part of them."""
+        def total(cls, counted):
+            owners = [_owner("s", _listed()), _owner("t", _rel(21.3, cls=cls)), _owner("old", {**_rel(4.0, cls=cls), "stale": True})]
+            v = _summary_with_views(owners, None, True, counted=counted)["views"][sv.OWNERSHIP]
+            return v["disclosed_pct"], v["free_float_pct"], v["multi_class"]
+        for cls in ("Common Shares, without par value", "COMMON-STOCK", None):
+            assert total(cls, False) == (pytest.approx(26.2729), pytest.approx(69.7271), False)
+            assert total(cls, True) == (None, None, True)
+        assert total("Class A Common Stock", False) == (None, None, True)
+
+    def test_what_the_old_report_said_of_its_own_figure_is_not_said_of_the_lists(self):
+        """"Less than 5 %" is no number, and a count against its own percent is in no sum; the list's count is one."""
+        for mark in ("stake_is_upper_bound", "count_contradicts_percent"):
+            s = _summary_with_views([_owner("s", _listed(**{mark: True}))], None, False)
+            assert (s["disclosed_pct"], s["views"][sv.OWNERSHIP]["disclosed_pct"]) == (4.9729, 4.9729)
+            assert _summary_with_views([_owner("s", _rel(5.0, **{mark: True}))], None, False)["disclosed_pct"] != 5.0
+
+    def test_a_part_too_small_for_a_percentage_hides_nothing(self):
+        s = _summary_with_views([_owner("s", _listed(None, 12)), _owner("b", _rel(7.0, cls="Common Stock"))], None, False)
+        for reading in (s, *s["views"].values()):
+            assert (reading["disclosed_pct"], reading["unknown_owners"], reading["free_float_pct"]) == (7.0, 0, 93.0)
+
+
 class TestSeveralClasses:
     def test_the_node_says_so(self):
         assert sv.is_multi_class({"share_classes": 2}) is True

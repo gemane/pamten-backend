@@ -60,6 +60,7 @@ class TestTheProfiles:
             "manage.py close-held-by-subsidiary",
             "manage.py mark-shortcuts",
             "manage.py mark-stale",
+            sec + "manage.py mark-own-lists",                 # after it: about the holdings it dims
             "manage.py mark-statement-overlaps",
             sec + "manage.py mark-company-shares",
             sec + "manage.py mark-share-deals",
@@ -183,6 +184,7 @@ class TestARun:
                            "prove-persons": sorted(finishing.SEC),
                            "close-ended-classes": sorted(finishing.SEC),
                            "close-absent-from-table": sorted(finishing.SEC),
+                           "mark-own-lists": sorted(finishing.SEC),
                            "mark-company-shares": sorted(finishing.SEC),
                            "mark-share-deals": sorted(finishing.SEC),
                            "mark-merger-estimates": sorted(finishing.SEC)}
@@ -283,6 +285,16 @@ def test_the_table_pass_runs_before_the_class_ends():
     assert order.index("close-absent-from-table") < order.index("close-ended-classes")
     broken = finishing.broken_rules({"x": (finishing.Use("close-ended-classes"), finishing.Use("close-absent-from-table"))})
     assert any("close-absent-from-table" in b and "close-ended-classes" in b for b in broken)
+
+
+def test_the_holders_lists_are_asked_between_the_marks_they_stand_on_and_those_that_go_by_them():
+    """What a list says of a holding takes it out of the cases of overlap, the shares of the whole company and the
+    estimates across a merger, so it is there before them."""
+    after = ("mark-stale", "securities-bridge", "entity-dedup", "close-reported-by-parent", "close-ended-classes")
+    before = ("mark-statement-overlaps", "mark-company-shares", "mark-merger-estimates")
+    for first, then in [(s, "mark-own-lists") for s in after] + [("mark-own-lists", s) for s in before]:
+        broken = finishing.broken_rules({"x": (finishing.Use(then), finishing.Use(first))})
+        assert any(first in b and then in b for b in broken), (first, then)
 
 
 def test_the_statements_around_the_tables_are_written_before_the_bridge():

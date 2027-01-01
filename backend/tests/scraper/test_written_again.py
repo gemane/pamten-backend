@@ -58,41 +58,42 @@ HELD = {"stake_percent": 6.1, "denominator_date": None, "share_class": "Class A"
         "company_percent": 2.4, "company_shares": 5e7, "company_as_of": "2026-10-30",
         "merger_percent": 7.7, "merger_target_percent": 5.2, "merger_target_name": "Example Target Corp",
         "merger_day": "2026-05-28", "merger_source_url": OTHER,
-        **{f: f"value of {f}" for f in edge_schema.COUNTED_IN}, "counted_in_read_from": "table"}
+        **{f: f"value of {f}" for f in (*edge_schema.COUNTED_IN, *edge_schema.OWN_LIST)}, "counted_in_read_from": "table"}
 SAID = {"stake_percent": 6.1, "denominator_date": None, "share_class": "Class A", "until": None, "stale": False,
         "count_contradicts_percent": None}
 
 
 def _kept(held=HELD, same=True, **bag) -> set:
-    """Which of the three marks a write leaves on the holding."""
+    """Which of the four marks a write leaves on the holding."""
     kept = w._kept_marks(held, {**SAID, **bag}, same)
     out = {name for name, fields in (("counted in", edge_schema.COUNTED_IN), ("company", edge_schema.COMPANY_SHARE),
-                                     ("merger", edge_schema.MERGER_ESTIMATE)) if set(fields) <= set(kept)}
+                                     ("merger", edge_schema.MERGER_ESTIMATE), ("own list", edge_schema.OWN_LIST))
+           if set(fields) <= set(kept)}
     assert all(kept[f] == held[f] for f in kept)
     return out
 
 
-def test_the_same_statement_keeps_all_three():
-    assert _kept() == {"counted in", "company", "merger"}
+def test_the_same_statement_keeps_all_four():
+    assert _kept() == {"counted in", "company", "merger", "own list"}
 
 
 @pytest.mark.parametrize("bag", [{"until": "2026-04-30"}, {"stale": True}, {"count_contradicts_percent": True}])
 def test_an_ended_a_dimmed_and_a_contradicted_holding_have_no_worked_out_share(bag):
-    # … and neither of the two passes would give them one
-    assert _kept(**bag) == {"counted in"}
+    # … and neither of the two passes would give them one; the list stays what the holder said on its day
+    assert _kept(**bag) == {"counted in", "own list"}
 
 
 def test_what_was_worked_out_stands_on_what_it_was_worked_out_from():
-    assert _kept(share_class="Class B") == {"counted in", "merger"}                   # which class the count is of
-    assert _kept(stake_percent=6.4) == {"counted in", "company"}                      # the estimate starts from the percent
-    assert _kept(denominator_date="2026-10-30") == {"counted in", "company"}
+    assert _kept(share_class="Class B") == {"counted in", "merger", "own list"}       # which class the count is of
+    assert _kept(stake_percent=6.4) == {"counted in", "company", "own list"}          # the estimate starts from the percent
+    assert _kept(denominator_date="2026-10-30") == {"counted in", "company", "own list"}
 
 
 def test_another_statement_keeps_what_the_issuers_table_says_of_the_holder_alone():
     assert _kept(same=False) == {"counted in"}
     # what a model read in the holder's own statement it read in the one that is replaced
     assert _kept(held={**HELD, "counted_in_read_from": "statement"}, same=False) == set()
-    assert _kept(held={**HELD, "counted_in_read_from": "statement"}) == {"counted in", "company", "merger"}
+    assert _kept(held={**HELD, "counted_in_read_from": "statement"}) == {"counted in", "company", "merger", "own list"}
 
 
 # ── the ends a rule has set ──────────────────────────────────────────────────

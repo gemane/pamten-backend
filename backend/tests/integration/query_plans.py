@@ -88,6 +88,7 @@ WHOLE_TABLE: dict[str, tuple[str, ...]] = {
         "app.scraper.maintenance:mark_stale_ownership",
         "app.scraper.maintenance:wipe_source",
         "app.scraper.merger_share:mark_all",
+        "app.scraper.own_lists:_holdings",
         "app.scraper.proxy_footnotes:tables_in_graph",
         "app.scraper.register_history:backfill_former_registers",
         "app.scraper.sec_deals:_holding_windows",

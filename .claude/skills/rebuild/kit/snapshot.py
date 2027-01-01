@@ -55,6 +55,10 @@ def take(q, cy) -> dict:
     snap["owns_security_kind"] = by("SELECT security_kind AS r, count(*) AS n FROM OWNS GROUP BY security_kind", "r")
     # holdings whose percent the statement gives as a ceiling, "Less than 5 %" (findings item 291)
     snap["owns_upper_bound"] = {"set": q("SELECT count(*) AS n FROM OWNS WHERE stake_is_upper_bound = true")[0]["n"]}
+    # holdings whose statement has run out and whose holder's own quarterly list names them (`own_lists`): all of
+    # them, those with a figure of the list, and those of a list known to leave some of the shares out
+    snap["owns_own_list"] = {what: q(f"SELECT count(*) AS n FROM OWNS WHERE {where}")[0]["n"] for what, where in (
+        ("named", "own_list_day IS NOT NULL"), ("with a figure", "own_list_shares IS NOT NULL"), ("at least", "own_list_partial = true"))}
     # holdings whose count and percent cannot both be true, by the issuer's own count (findings item 289)
     snap["owns_count_contradicts"] = {"set": q("SELECT count(*) AS n FROM OWNS WHERE count_contradicts_percent = true")[0]["n"]}
     snap["role_by_source"] = by("SELECT source_id AS s, count(*) AS n FROM HAS_ROLE GROUP BY source_id", "s")
@@ -171,6 +175,8 @@ def take(q, cy) -> dict:
               "o.merger_percent AS mp, "
               # the issued shares among a 13D/G's count: what the sum takes (item 253, option B)
               "o.held_shares AS hs, o.held_percent AS hp, o.shares AS sh, "
+              # the figure of the holder's own list, in the place of a report too old for today
+              "o.own_list_shares AS ols, o.own_list_percent AS olp, "
               # a percentage of a fund series, a preferred issue or a note series: in no sum (item 239)
               "o.security_kind AS sk, "
               # a percent stated as a ceiling, "Less than 5 %": in no sum (item 291)
@@ -245,7 +251,8 @@ def over_100(rows: list, view: str = "ownership", parties: dict | None = None) -
         if cur is None or (r.get("p") or -1) > (cur.get("p") or -1):
             by[r["b"]][r["a"]] = r
         if controls({"source_id": r.get("s"), "filing_type": r.get("f"), "ownership_type": r.get("ot"),
-                     "stake_percent": r.get("p"), "voting_power_pct": r.get("v"), "bloc_percent": r.get("bp")}):
+                     "stake_percent": r.get("p"), "voting_power_pct": r.get("v"), "bloc_percent": r.get("bp"),
+                     "own_list_shares": r.get("ols"), "own_list_percent": r.get("olp")}):
             controlled.setdefault(r["b"], set()).add(r["a"])
     out = []
     for issuer, owners in by.items():
@@ -263,6 +270,7 @@ def over_100(rows: list, view: str = "ownership", parties: dict | None = None) -
                                  "stale": o.get("st"), "company_percent": o.get("cp"),
                                  "merger_percent": o.get("mp"),
                                  "held_shares": o.get("hs"), "held_percent": o.get("hp"), "shares": o.get("sh"),
+                                 "own_list_shares": o.get("ols"), "own_list_percent": o.get("olp"),
                                  "voting_shares": o.get("vs"), "source_url": o.get("su"),
                                  "security_kind": o.get("sk"), "stake_is_upper_bound": o.get("ub"),
                                  "count_contradicts_percent": o.get("ccp")}}
@@ -274,8 +282,10 @@ def over_100(rows: list, view: str = "ownership", parties: dict | None = None) -
             stake_views.attach(r["relationship"], multi_class, counted, group=stake_views.is_group(r))
         holders = set(owners).union(*(parties.get(g, ()) for g in stake_views.filing_groups(rel)))
         among = {k: v & holders for k, v in controlled.items() if k in owners}
-        rel = stake_views.as_read(one_line_per_report(rel), view, multi_class, parties, among)
-        listed = [{**r["row"], "p": r["relationship"]["stake_percent"]} for r in rel]
+        rel = stake_views.as_read(one_line_per_report(rel), view, multi_class, parties, among, counted)
+        listed = [{**r["row"], "p": r["relationship"]["stake_percent"],        # … and what is said of that figure
+                   "ub": r["relationship"].get("stake_is_upper_bound"), "ccp": r["relationship"].get("count_contradicts_percent")}
+                  for r in rel]
         summary = _ownership_summary(rel, among)
         if summary.get("exceeds_100"):
             # as the summary does: the stale holdings out first, the rules over what stands

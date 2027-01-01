@@ -1,0 +1,478 @@
+"""What a holder's own quarterly list says where its statement speaks for today no more.
+
+A statement speaks for a holding for a while: a Schedule 13G until its yearly
+amendment is overdue, a last one ("5 percent or less") for its own day alone, a
+row of a company's ownership table for a year and a half
+(`maintenance.mark_not_restated`). After that the holding stood dimmed, and nobody
+could say whether the shares were still there: 1,967 of them on dev in December
+2026, twelve at Tesla. But a manager of more than $100 million states every
+position it has four times a year, those under 5 % too, on its Form 13F
+(`sec_13f`). So its own list is asked (the user, 2026-12-31), and says one of
+three things:
+
+* **it names the shares.** The holding gets what the list says BESIDE its
+  statement (`edge_schema.OWN_LIST`): the count on the newest list, its percentage
+  of all the company's shares, the day and the address. It is dimmed no more. The
+  statement keeps every field it had, for the rules that end, replace and compare
+  statements go by the form each of them is;
+* **it names them no longer.** The holding has ended, by the day of the first list
+  without them (`sec_writer.NOT_IN_OWN_LIST`);
+* **nothing**, where there is no list or it does not answer for the statement. The
+  holding stays the earlier report it is.
+
+**When a list answers** (`_had`, `_answers`). The two count different things: a
+13D/G options, notes and shares on a foreign exchange too, a 13F only what is on
+the SEC's list of securities. Of the 186 million shares of Infosys BlackRock
+reported, its list of the same day has 17 million, and a figure of the list would
+read as a sale that never was. So the list of the statement's own time, or a later
+one, has to have carried at least `COVERED` of what the statement counts. Where
+that of the statement's own day had less than `WHOLE`, the figure is an "at least"
+(`own_list_partial`).
+
+**When its silence is an end** (`_Lists.gone`). The lists have to have carried the
+shares in the same way: of General Atlantic's 14.2 million of Royalty Pharma a
+tenth stood on one, and when that was gone the class B behind the rest was not. And
+a list leaves out what the manager keeps confidential, what another manager reports
+for it, and every security that has left the exchange. So only the silence of a
+whole list, after one that had named the shares, and while `WITNESSES` other
+managers list that security still.
+
+**A statement as new as the list**, or newer, stands with its own figure, and the
+list says no more of it than that the shares are there: FMR's last report on
+Upstream Bio, 1.4 % as of 30 November, knows more than a list of September.
+
+**Nothing is counted twice.** A row whose shares an included manager states itself,
+by a statement in force, is that manager's: Fortress lists the NextNav shares FIG
+Buyer GP reports as its 12.7 %.
+
+The finishing step `mark-own-lists` (`mark_all`) asks the lists, for every holding
+that is dimmed and again for those that carry a list's word, which the next quarter's
+list may take back. No page view does: a big manager's list has fifty thousand rows.
+"""
+import logging
+from collections import Counter
+from datetime import date, timedelta
+from functools import cache
+from typing import NamedTuple
+
+import httpx
+
+from app import former_names
+from app.db.anchors import edges_sql
+from app.db.edge_filters import today as _today
+from app.scraper import company_share, sec_13dg, sec_13f, sec_client, sec_shares, sec_writer
+from app.scraper.edge_schema import FINAL_REPORT, OWN_LIST, STALE_CLEAR
+from app.scraper.maintenance import NOT_RESTATED, TABLE_OUTDATED, last_report, outlived
+from app.share_class import class_letter
+from app.stake_figures import pct_of
+
+log = logging.getLogger(__name__)
+
+#: The part of what a statement counts that the holder's list of its time has to
+#: carry to speak for the holding. Of 741 dimmed holdings on dev whose statement is
+#: about the last day of a quarter the list had 95 % or more at 630, 80 to 95 at 60,
+#: and less at 51: options, convertible notes, shares listed abroad.
+COVERED = 0.8
+#: … and the part below which, on the statement's own day, it is known to leave
+#: some out. Vanguard Capital Management's has 84 to 88 % of what it reports.
+WHOLE = 0.95
+
+#: How many other managers have to list a security for its absence from one list
+#: to mean that the shares are gone.
+WITNESSES = 3
+
+#: How many times as many shares, each worth as many times less, look like a split
+#: between two lists. The smallest that is usual makes three shares of two. On the
+#: lists of 254 managers (2025 and 2026) this finds four of five positions of fifty
+#: million dollars and more in the 50 securities that were split, and takes one in two
+#: hundred of the others for one.
+SPLIT_STEP = 1.5
+
+#: The marks of a holding whose statement has run out, which a list can lift.
+ASKED = (FINAL_REPORT, NOT_RESTATED, TABLE_OUTDATED)
+
+#: Why the lists say nothing of a holding, as the step prints it.
+NO_LIST = "no list"
+OF_ITS_DAY = "not on a list as old as the statement"
+NOT_PROVED = "not on the list, and nothing shows that it was sold"
+A_PART = "the list leaves out most of what was reported"
+NO_TOTAL = "no share count to divide by"
+SPLIT = "the company's shares may have been split between the list and its newest count"
+ANOTHERS = "another holder's statement counts them"
+
+_ISSUER = ("name", "other_names", "former_names", "gleif_former_names", "cusip", "cusips", "sec_cik")
+_STATEMENT = ("filing_type", "source_url", "source_date", "event_date", "share_class", "shares", "held_shares", "stake_percent",
+              "filed_stake_percent", "shares_outstanding", "cover_cusip", "security_kind", "stale_reason")
+
+
+class _Word(NamedTuple):
+    """What a holder's lists say of one of its holdings."""
+    block: dict | None = None                  # the list names the shares: the values of OWN_LIST
+    end: tuple[str, str | None] | None = None  # it does no longer: (the day, the list's address)
+    nothing: str = ""                          # … and why it says neither
+
+
+class _Lists:
+    """One manager's lists, each read once, when it is first asked for, with its
+    rows about the companies the manager's ``holdings`` are in."""
+
+    def __init__(self, cik: str, holdings: list[dict]):
+        self.cik = cik
+        self.holdings = holdings
+        self.filings = sec_13f.fetch_13f_filings(cik, since=min(_of_its_time(e)[0] for e in holdings))
+        self._read: dict[str, dict | None] = {}
+
+    def on(self, quarter: str) -> dict | None:
+        """The list of the ``quarter`` that ends on this day, None where the
+        manager filed none: no report, or one without a table."""
+        if quarter not in self._read:
+            filing = self.filings.get(quarter)
+            self._read[quarter] = filing and sec_13f.fetch_13f_list(
+                filing, {e["issuer"]: _known_as(e, quarter) for e in self.holdings})
+        return self._read[quarter]
+
+    def newest(self) -> str | None:
+        return next((q for q in sorted(self.filings, reverse=True) if self.on(q)), None)
+
+    def gone(self, e: dict, edgar: "_Edgar") -> tuple[str, str | None] | None:
+        """(the day, the address) of the first list that shows the shares of ``e``
+        gone; None where none does.
+
+        Read forward from the statement, or from the list that named them last
+        time: first one that has them, then the next whole one without. Its day is
+        not before the statement was filed, for a holding ends after what is said of
+        it."""
+        begins, filed = str(e.get("own_list_day") or "")[:10] or _of_its_time(e)[0], str(e.get("source_date") or "")[:10]
+        quarters = sorted(q for q in self.filings if q >= begins)
+        named, number = [], None
+        for i, quarter in enumerate(quarters):
+            listed = self.on(quarter)
+            if shares := _share_rows(e, listed):
+                named.append(quarter)
+                number = max(shares, key=lambda r: r["shares"])["cusip"]
+            elif not number:
+                if i >= len(_of_its_time(e)) - 1:
+                    return None                # it never was on them
+            elif listed and listed["whole"] and quarter >= filed:
+                if len(edgar.managers_listing(number, quarter) - {self.cik}) < WITNESSES:
+                    return None
+                detail = edgar.share_count(e.get("issuer_sec_cik"))
+                had = _had(e, self, detail, named)
+                carried = _at_home(detail) if had is None else had >= COVERED
+                return (quarter, listed["source_url"]) if carried else None
+        return None
+
+
+class _Edgar:
+    """What a pass asks about the companies and their securities, each thing once."""
+
+    def __init__(self):
+        self.share_count = cache(_share_count)
+        self.managers_listing = cache(sec_13f.managers_listing)
+
+
+def _share_count(cik: str | None, on: str | None = None) -> "sec_shares.SharesOutstanding | None":
+    """The company's shares outstanding now, or by the day ``on``, of all the
+    classes that make it (`company_share.whole_company`); None where it states
+    none. Raises when EDGAR did not answer: a count nobody read is not a company
+    without one."""
+    if not cik:
+        return None
+    cik = sec_client._cik10(cik)
+    with sec_client.collect_lost_requests() as lost:
+        detail = sec_shares.SharesOverTime(cik).at(on) if on else sec_shares.fetch_shares_outstanding_detail(cik)
+    if lost:
+        raise httpx.RequestError(f"the share count of CIK {cik} was not read: {lost[0]}")
+    return company_share.whole_company(detail)
+
+
+def _of_its_time(e: dict) -> list[str]:
+    """The quarters whose lists can show what the statement of ``e`` counts: the
+    one its day ends, or the two its day lies between. A quarter ends on its last
+    three days: a Friday the 29th is the day many a report of the 31st names."""
+    day = sec_writer._day_spoken_of(e)
+    end = sec_13f.quarter_end(day)
+    if date.fromisoformat(end) - date.fromisoformat(day) <= timedelta(days=2):
+        return [end]
+    return [sec_13f.quarter_before(day), end]
+
+
+def _known_as(e: dict, day: str) -> tuple[list[str], list[str]]:
+    """(the CUSIPs, the names) a list of ``day`` knows the company of ``e`` by. The
+    names are its own, as in `runner_sec_filings.run_sec_13f`, those it had then:
+    on a list of 2018 "MATCH GROUP INC" is another company than the one called so
+    today, which was IAC."""
+    node = {f: e.get(f"issuer_{f}") for f in _ISSUER}
+    names = former_names.borne_on(former_names.of_node(node), node["name"], day)
+    if node["name"] in names:
+        names += node["other_names"] or []
+    return [c for c in (e.get("cover_cusip"), node["cusip"], *(node["cusips"] or [])) if c], names
+
+
+def _rows(e: dict, listed: dict | None) -> list[dict]:
+    """What the list says about the company of ``e``, its preferred stock and warrants too."""
+    return listed["about"].get(e["issuer"], []) if listed else []
+
+
+def _share_rows(e: dict, listed: dict | None) -> list[dict]:
+    """… and what it says of its shares."""
+    return [r for r in _rows(e, listed) if r["shares"] and not sec_13f.names_other_security(r["class"])]
+
+
+def _at_home(detail) -> bool:
+    """Whether the company files as one of the United States."""
+    return detail is not None and not (detail.foreign or detail.underlying)
+
+
+def _positions(listed: dict, rows: list[dict], detail) -> list[dict]:
+    """The manager's positions in the company's shares, one per title. Where a
+    company has depositary shares, a number that begins with a digit is theirs,
+    whatever the title says: the share itself, listed abroad, has one that begins
+    with a letter. Of Toyota's (892331307, ten shares each) one list says "COM".
+    Those of a company at home are left out: they stand for its preferred stock, or
+    for a number of shares nobody has told us."""
+    ads = {r["cusip"] for r in rows if r["cusip"] and r["cusip"][0].isdigit()} if detail and detail.ads_ratios else set()
+    return [p for p in sec_13f.positions_in(listed, rows, receipts=ads)
+            if not p["other_security"] and not (p["receipt"] and _at_home(detail))]
+
+
+def _base(e: dict) -> float | None:
+    """The total the percentage in the statement of ``e`` was one of."""
+    filed = e.get("filed_stake_percent") or e.get("stake_percent")
+    if e.get("shares_outstanding") and not e.get("filed_stake_percent"):
+        return e["shares_outstanding"]
+    return e["shares"] / filed * 100 if filed and e.get("shares") else None
+
+
+def _split_between(e: dict, day: str, detail, lists: _Lists, edgar: _Edgar) -> bool:
+    """Whether the company's shares may have been split between ``day``, that of a
+    list, and its newest count. One of the two is then a count of the old shares,
+    and a percentage made of both many times too large or too small: Jasper
+    Therapeutics made one share of thirty on 2 November 2026, and the 2,997 shares
+    Morgan Stanley had in September are 0.009 % of it, not 0.27. A split multiplies a
+    count, which issues and buy-backs do not do within a quarter or two. Only
+    asked where the statement's own total is no longer near today's either.
+
+    Until the company's next report the list is the newer of the two, for one from
+    abroad most of the year. Then no count tells, but the manager's own lists do
+    (`_looks_split`), or a statement about a day after the count."""
+    def moved(then: float, now: float) -> bool:
+        return not then * (1 - sec_13dg._REVERSE_SPLIT_FALL) < now < then * company_share.DRIFT
+
+    counts = [detail.total, *detail.by_class.values()]
+    counts += [n / ratio for n in counts for _, ratio, _ in detail.ads_ratios]                   # … in receipts
+    base = _base(e)
+    apart = not base or all(moved(base, now) for now in counts)
+    if detail.as_of and detail.as_of < day:
+        return bool(base and apart and sec_writer._day_spoken_of(e) > detail.as_of) or _looks_split(e, lists, detail.as_of, day)
+    if not apart:
+        return False
+    then = edgar.share_count(e["issuer_sec_cik"], day)
+    return then is not None and moved(then.total, detail.total)
+
+
+def _looks_split(e: dict, lists: _Lists, then: str, day: str) -> bool:
+    """Whether the manager's position looks split between its last list up to
+    ``then`` and that of ``day``: many times the shares, each worth as many times
+    less, or the other way round, while the whole is worth about the same. Who buys
+    of a share that fell has more in it: Morgan Stanley's position in Baidu grew
+    by 1.6, for 2.4 times the shares at two thirds of the price."""
+    def held(quarter: str) -> tuple[float, float]:
+        rows = _share_rows(e, lists.on(quarter))
+        return sum(r["shares"] for r in rows), sum(r["value"] or 0 for r in rows)
+
+    (was, worth), (now, worth_now) = held(max((q for q in lists.filings if q <= then), default="")), held(day)
+    if not worth or not worth_now:
+        return False
+    more, dearer = now / was, worth_now / now / (worth / was)
+    step = min(max(more, 1 / more), max(dearer, 1 / dearer))
+    return step >= SPLIT_STEP and 1 / step < worth_now / worth < step
+
+
+def _part(e: dict, listed: dict, detail, day: str, every_class: bool = False) -> float:
+    """How much of what the statement of ``e`` counts the list of ``day`` has, of
+    the same class or of ``every_class``, both in the company's own shares. 0
+    where the two cannot be compared.
+
+    A title that names no class is about the common stock that has no letter,
+    where there is one, else about the class reported: most lists call Class A
+    "COM"."""
+    count, letter = e.get("held_shares") or e["shares"], class_letter(e.get("share_class"))
+    plain = "" if detail and "" in detail.by_class else letter
+    ratio = ((detail.ads_ratio(day) if detail else None) or (1.0,))[0]
+    unit = 1.0
+    if ratio != 1:
+        base = _base(e)
+        unit = base and company_share._shares_per_unit(base, e.get("share_class"), [detail.total, *detail.by_class.values()], ratio)
+    there = sum(p["shares"] * (ratio if p["receipt"] else 1) for p in _positions(listed, _rows(e, listed), detail)
+                if every_class or not letter or (class_letter(p["share_class"]) or plain) == letter)
+    return there / (count * unit) if unit else 0.0
+
+
+def _had(e: dict, lists: _Lists, detail, later: "list[str] | tuple" = ()) -> float | None:
+    """How much of what the statement of ``e`` counts a list had (`_part`): the one
+    with the most of it, of those of its time and of the quarters ``later``. None
+    where nothing can be compared: the statement gives no count, or its time has no
+    list."""
+    its_time = [q for q in _of_its_time(e) if lists.on(q)]
+    if not its_time or not (e.get("held_shares") or e.get("shares")):
+        return None
+    return max(_part(e, lists.on(q), detail, q) for q in (*its_time, *later))
+
+
+def _answers(e: dict, lists: _Lists, newest: str, detail, pct: float | None) -> tuple[bool, bool]:
+    """(Does the list of ``newest`` speak for the statement of ``e``? Does it have
+    only a part of what the holder reports?) See the module docstring.
+
+    Where nothing can be compared, a company at home is taken at the list's word,
+    for there its shares are on the SEC's list. Of a foreign one the list has to
+    have as large a part of the company as the statement had: by the percentages,
+    for a count of 2007 and one of today are a split or two apart. ``pct``: the
+    list's.
+
+    A list with more shares of the company than the statement counts speaks for it
+    whatever their class: BlackRock's last report on Astronics is of 82,314 Class B,
+    which no list names, and its list has 3,200,608 of the common stock."""
+    had = _had(e, lists, detail)
+    if had is None:
+        filed = e.get("filed_stake_percent") or e.get("stake_percent")
+        return _at_home(detail) or bool(filed and pct and pct >= COVERED * filed), False
+    if _had(e, lists, detail, [newest]) >= COVERED:
+        return True, len(_of_its_time(e)) == 1 and had < WHOLE
+    more = _part(e, lists.on(newest), detail, newest, every_class=True) >= 1
+    return more, more
+
+
+def _without_anothers(e: dict, listed: dict, rows: list[dict]) -> list[dict]:
+    """The ``rows`` less those with the shares of a manager the list includes that
+    holds the company by a statement of its own in force."""
+    from app.db.arcadedb import run_sql
+    numbers = listed["includes"]
+    if not any(n in numbers for r in rows for n in r.get("managers", ())):
+        return rows
+    stated = {sec_client._cik10(h["cik"]) for h in run_sql(
+        f"SELECT @out.sec_cik AS cik FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL AND source_id = 'sec-edgar' "
+        "AND own_list_day IS NULL AND (stale IS NULL OR stale = false)", {"id": e["issuer"]}) if h.get("cik")}
+    return [r for r in rows if not any(numbers.get(n) in stated for n in r.get("managers", ()))]
+
+
+def _ask(e: dict, lists: _Lists, recent: str, edgar: _Edgar) -> _Word:
+    """What the manager's lists say of the holding ``e``. ``recent``: the oldest
+    quarter whose list may give a figure of today."""
+    newest, day = lists.newest(), sec_writer._day_spoken_of(e)
+    if not newest:
+        return _Word(nothing=NO_LIST)
+    listed = lists.on(newest)
+    if not _share_rows(e, listed):
+        if day >= newest:
+            return _Word(nothing=OF_ITS_DAY)
+        end = lists.gone(e, edgar)
+        return _Word(end=end) if end else _Word(nothing=NOT_PROVED)
+    if newest < recent:
+        return _Word(nothing=NO_LIST)
+    if not (rows := _without_anothers(e, listed, _rows(e, listed))):
+        return _Word(nothing=ANOTHERS)
+    block = {"own_list_day": newest, "own_list_url": listed["source_url"], "own_list_why": e.get("own_list_why") or e["stale_reason"]}
+    if day >= newest:
+        return _Word(block)                    # the statement's own figure stands
+    detail = edgar.share_count(e.get("issuer_sec_cik"))
+    held = next(iter(sec_shares.one_holding_per_filer(detail, _positions(listed, rows, detail))), None)
+    total = sec_shares.total_for_13f(detail, held) if held else None
+    if not total or held["shares"] > total or detail.unequal:
+        return _Word(nothing=NO_TOTAL)
+    if _split_between(e, newest, detail, lists, edgar):
+        return _Word(nothing=SPLIT)
+    pct = pct_of(held["shares"], total)
+    answers, a_part = _answers(e, lists, newest, detail, pct)
+    if not answers:
+        return _Word(nothing=A_PART)
+    return _Word({**block, "own_list_url": held["source_url"], "own_list_shares": held["shares"], "own_list_percent": pct,
+                  "own_list_class": held["share_class"], "own_list_partial": a_part or None})
+
+
+def _write(e: dict, word: _Word, dry_run: bool) -> str:
+    """Put the lists' word on the holding ``e``; what that did: "set", "kept",
+    "ended", "cleared" (the mark is back) or "left"."""
+    from app.db.arcadedb import run_sql
+    if word.end:
+        if not dry_run:
+            sec_writer.end_holding(e["rid"], word.end[0], sec_writer.NOT_IN_OWN_LIST, word.end[1])
+        return "ended"
+    if word.block:
+        fields, done = {**dict.fromkeys(OWN_LIST), **word.block, **STALE_CLEAR}, "set"
+        if all(e.get(f) == fields[f] for f in OWN_LIST) and not e.get("stale_reason"):
+            return "kept"
+    elif e.get("own_list_day"):
+        past = (last_report(sec_writer._day_spoken_of(e), e.get("source_url")) if e.get("own_list_why") == FINAL_REPORT
+                else outlived(e.get("filing_type"), e.get("source_date"), _today()))
+        fields, done = {**dict.fromkeys(OWN_LIST), **STALE_CLEAR, **past}, "cleared"
+    else:
+        return "left"
+    if not dry_run:
+        run_sql(f"UPDATE {e['rid']} SET " + ", ".join(f"{f} = :{f}" for f in fields), fields)
+    return done
+
+
+def _holdings(holder: str | None = None) -> dict[str, list[dict]]:
+    """{a holder's SEC number: its holdings whose statement has run out, and those
+    that carry a list's word since}. ``holder``: one of them, by its number or its
+    node's id. Without the filing groups, which file no list, and the holdings of
+    another security than the company's shares (`security_kind`)."""
+    from app.db.arcadedb import run_sql
+    out: dict[str, list[dict]] = {}
+    for e in run_sql(
+            "SELECT @rid AS rid, @out.@type AS olabel, @out.id AS owner, @out.sec_cik AS cik, @out.name AS company, @out.full_name AS person, "
+            f"@in.id AS issuer, {', '.join(f'@in.{f} AS issuer_{f}' for f in _ISSUER)}, {', '.join((*_STATEMENT, *OWN_LIST))} "
+            "FROM OWNS WHERE until IS NULL AND source_id = 'sec-edgar' AND (stale = true OR own_list_day IS NOT NULL)") or []:
+        if (e.get("cik") and e["olabel"] != "VotingGroup" and not e.get("security_kind") and sec_writer._day_spoken_of(e)
+                and (e.get("own_list_why") or e.get("stale_reason") in ASKED)
+                and holder in (None, e["cik"], e["owner"])):
+            out.setdefault(e["cik"], []).append(e)
+    return out
+
+
+def mark_all(dry_run: bool = False, holder: str | None = None) -> dict:
+    """The finishing step: ask the lists of every holder with an SEC number about
+    its holdings whose statement has run out (`_holdings`), and write what they
+    say. Reads EDGAR: a filer record per holder, three requests a list that is not
+    in the store yet, the share count of every company concerned. A holder or a
+    company that could not be read keeps what it had.
+
+    Returns {holders, asked, set, kept, ended, cleared, left: {why: holdings},
+    there: how many stand with their own figure, failed, lines}."""
+    due = sec_13f.latest_13f_deadline(date.fromisoformat(_today())) - timedelta(days=45)
+    recent = sec_13f.quarter_before(due.isoformat())
+    held_by = _holdings(holder)
+    edgar = _Edgar()
+    res: dict = {"holders": len(held_by), "asked": sum(map(len, held_by.values())), "set": 0, "kept": 0, "ended": 0,
+                 "cleared": 0, "there": 0, "failed": 0, "left": Counter(), "lines": []}
+    with sec_client.filer_records_for_a_pass(keep=2):
+        for cik, holdings in sorted(held_by.items()):
+            name, did = holdings[0].get("company") or holdings[0].get("person") or cik, Counter()
+            try:
+                lists = _Lists(cik, holdings)
+                newest = lists.newest()
+            except Exception as exc:  # noqa: BLE001 - one holder's lost record must not end the pass
+                log.warning("own lists: %s (CIK %s) not read: %s", name, cik, exc)
+                res["failed"] += len(holdings)
+                continue
+            for e in sorted(holdings, key=lambda e: str(e.get("issuer_name"))):
+                try:
+                    word = _ask(e, lists, recent, edgar)
+                    done = _write(e, word, dry_run)
+                except Exception as exc:  # noqa: BLE001 - nor a list, or a company's share count
+                    log.warning("own lists: %s → %s not judged: %s", name, e.get("issuer_name"), exc)
+                    res["failed"] += 1
+                    continue
+                did[done] += 1
+                res["there"] += bool(word.block) and word.block.get("own_list_shares") is None
+                if word.nothing:
+                    res["left"][word.nothing] += 1
+                if done in ("ended", "cleared"):
+                    res["lines"].append(f"{name} → {e.get('issuer_name')}: "
+                                        + (f"ended by {word.end[0]}, the first list without it" if word.end else f"dimmed again, {word.nothing}"))
+            for k in ("set", "kept", "ended", "cleared"):
+                res[k] += did[k]
+            if did["set"]:
+                res["lines"].append(f"{name}: {did['set']} of {len(holdings)} by its list of {newest}")
+    return res

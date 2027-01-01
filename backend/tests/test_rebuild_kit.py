@@ -494,6 +494,20 @@ class TestOver100:
         rows = [_o("x", "co", 60.0), _o("y", "co", 55.0), {**_o("link", "co", 10.0), "ccp": True}]
         assert [o[0] for o in snapshot.over_100(rows)[0][3]] == ["x", "y"]
 
+    def test_a_holders_own_list_is_added_in_the_place_of_its_old_report(self):
+        """`app/scraper/own_lists.py`: 9 % by a last report, 2 by the list of today; "less than 5 %", and 0.5."""
+        rows = [_o("x", "co", 95.0), {**_o("old", "co", 9.0, None, "13G/A"), "ols": 400.0, "olp": 2.0},
+                {**_o("ubs", "co", 5.0, None, "13G/A"), "ub": True, "ols": 100.0, "olp": 0.5}]
+        assert snapshot.over_100(rows) == [] and snapshot.over_100(rows, "voting") == []
+        rows[0]["p"] = 99.0
+        assert snapshot.over_100(rows) == [["co", "CO", 101.5, [["x", "X", 99.0, "13D/A", False], ["old", "OLD", 2.0, "13G/A", False],
+                                                                 ["ubs", "UBS", 0.5, "13G/A", False]]]]
+
+    def test_who_controls_another_owner_by_an_old_report_alone_does_not(self):
+        rows = [_o("parent", "co", 60.0), _o("sub", "co", 50.0), {**_o("parent", "sub", 68.0), "ot": "majority"}]
+        assert snapshot.over_100(rows) == []                                        # the parent's 60 counts the other's 50
+        assert snapshot.over_100([*rows[:2], {**rows[2], "ols": 400.0, "olp": 2.0}])[0][2] == 110.0
+
     def test_company_wide_shares_over_100_are_listed_with_those_numbers(self):
         rows = [{**_o("x", "co", 90.0, "Class A"), "cp": 70.0}, {**_o("y", "co", 80.0, "Class A"), "cp": 45.0}]
         assert snapshot.over_100(rows) == [["co", "CO", 115.0, [["x", "X", 70.0, "13D/A", False],
@@ -502,9 +516,9 @@ class TestOver100:
     def test_the_company_says_how_many_classes_its_holders_titles_are_of(self):
         """Findings item 489: two names for one class hid a company over 100 %."""
         rows = [_o("x", "co", 60.0, "Common Stock"), _o("y", "co", 55.0, "COM")]
-        assert snapshot.over_100(rows)[0][2] == 115.0
-        for several in ({"sc": 2}, {"vc": True}):
-            assert snapshot.over_100([{**r, **several} for r in rows]) == []
+        for one in ({}, {"vc": True}):                # its table knows votes by class, its cover counts one
+            assert snapshot.over_100([{**r, **one} for r in rows])[0][2] == 115.0
+        assert snapshot.over_100([{**r, "sc": 2} for r in rows]) == []
 
     def _g(self, a, b, bloc, votes=None, keys=()):
         """A 13D filing group's holding: a percentage of its class, no stake (findings item 378)."""
@@ -547,6 +561,12 @@ class TestOver100:
                 _o("rest", "wolf", 67.0, None, "13G/A")]
         assert snapshot.over_100(wolf) == snapshot.over_100(wolf, "voting") == []           # 98.45, not 106.9
         assert snapshot.over_100([*wolf, _o("more", "wolf", 5.0)], "voting")[0][2] == 103.45
+
+    def test_shares_of_the_one_class_a_cover_counts_are_added_beside_a_lists(self):
+        """Restaurant Brands, whose table knows one share with votes besides: one total, as the page has it."""
+        rows = [{**_o("edge", "rbi", 4.95, "Common Shares"), "ols": 21_000_000, "olp": 4.83, "vc": True}, _o("x", "rbi", 99.0, "Common Stock")]
+        assert snapshot.over_100(rows)[0][2] == 103.83
+        assert snapshot.over_100([{**r, "sc": 2} for r in rows]) == []
 
     def test_the_snapshot_reads_what_the_companys_table_says_of_its_votes(self):
         asked = []

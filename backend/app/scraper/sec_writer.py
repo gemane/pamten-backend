@@ -23,7 +23,7 @@ from app.database import db
 from app.db.anchors import edges_sql, label_or_entity
 from app.db.edge_filters import has_ended, not_ended, today
 from app.searchable import searchable
-from app.scraper.edge_schema import (COMPANY_SHARE, COUNTED_IN, FINAL_REPORT, MERGER_ESTIMATE, OWNS_PROPS,
+from app.scraper.edge_schema import (COMPANY_SHARE, COUNTED_IN, MERGER_ESTIMATE, OWN_LIST, OWNS_PROPS,
                                      PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL,
                                      edge_create_clause, owns_props)
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _same_seat, _take_over_if_more_credible
@@ -574,7 +574,7 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
                       held, bag: dict) -> None:
     """Write a filing onto the edge this source already drew for the pair
     (``held``, found again by ``active_only``): the values of ``bag`` — the
-    full property bag `_write_owns_sec` built from its arguments — with the
+    full property bag `_upsert_owns_sec` built from its arguments — with the
     start combined with the one the edge has."""
     # The start: combined with what the edge has, earliest wins (an
     # amendment's lower bound never replaces an original's stated day).
@@ -697,7 +697,7 @@ def statement_accession(url: str | None) -> str | None:
 # one statement, leaves what is there.
 
 #: … and the marks this is about: put on the edge by a pass of their own
-_MARKS = (*COUNTED_IN, *COMPANY_SHARE, *MERGER_ESTIMATE)
+_MARKS = (*COUNTED_IN, *COMPANY_SHARE, *MERGER_ESTIMATE, *OWN_LIST)
 
 
 def _same_statement(held: dict, source_url: str | None, shares) -> bool:
@@ -758,10 +758,14 @@ def _kept_marks(held: dict, bag: dict, same: bool) -> dict:
       company (`company_share`) and the estimate across a share merger
       (`merger_share`), which stands on the percentage too. Neither for a
       holding that has ended, is dimmed or has a count nobody believes: those
-      get none. The issuer's scrape works both out again when it is through."""
+      get none. The issuer's scrape works both out again when it is through;
+    - what the holder's own quarterly list says beside this very statement
+      (`own_lists`). Another one has to be held against the lists first."""
     kept: dict = {}
     if same or held.get("counted_in_read_from") != "statement":
         kept.update({f: held.get(f) for f in COUNTED_IN})
+    if same:
+        kept.update({f: held.get(f) for f in OWN_LIST})
     if not same or bag["until"] or bag["stale"] or bag["count_contradicts_percent"]:
         return kept
     if held.get("share_class") == bag["share_class"]:
@@ -785,13 +789,21 @@ def _stays_ended(held: dict, statement: dict, same: bool, holders_side: bool) ->
     report said of one statement says nothing about another. A statement that names the day
     the holding ended is the holder's own word and stands, on either side.
 
+    An end the holder's own quarterly lists showed is no scrape's to judge, on
+    either side: none of them reads the lists. It stands for every statement
+    about a day up to it; a later one begins another spell.
+
     The remaining rules (`_RULE_CLOSED`) hang on the company, not on a
     statement: it has an end of its own, and every scrape that touches it
     applies that again (`graph_writer._end_dissolved_after_scrape`)."""
     why, end = held.get("until_reason"), str(held.get("until") or "")[:10]
     if why == PASSED_TO_ESTATE:
         return True                  # the one rule nothing filed later can undo, also in a run that lost the estate's
-    if statement.get("until") or not holders_side or not end or why not in _OF_A_STATEMENT:
+    if statement.get("until"):
+        return False
+    if why == NOT_IN_OWN_LIST:
+        return _day_spoken_of(statement) <= end
+    if not holders_side or not end or why not in _OF_A_STATEMENT:
         return False
     if same:
         return True
@@ -814,7 +826,7 @@ def _security_kind(share_class: str | None, owned_id: str) -> str | None:
     return security_kind.kind(share_class, rows[0].get("name") if rows else None)
 
 
-def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
+def _upsert_owns_sec(owner_id: str, owned_id: str, source_id: str,
                      ownership_type: str, file_date: str | None,
                      stake_percent: float | None, source_url: str | None = None,
                      owner_label: str = "Entity", credibility_score: int = 98,
@@ -842,8 +854,17 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
                      held_shares: int | None = None,
                      held_percent: float | None = None,
                      stake_is_upper_bound: bool = False,
-                     count_contradicts_percent: bool = False):
+                     count_contradicts_percent: bool = False,
+                     final_report: str | None = None):
     """Create or update an OWNS edge with SEC EDGAR attribution.
+
+    ``final_report``: the day a 13D/G that is the filer's LAST report speaks
+    for (Item 5 ticked, "5 percent or less" — findings item 35). The holding
+    stays open with its stake, as the filing states it, but is dimmed from that
+    day with `stale_reason = final_report`: the filer reports no more, and
+    nothing says it sold. BlackRock, Inc.'s 13G/A on Tesla of 2026-10-27 (4.96 %,
+    as of 2026-09-30) stood as a current holding. A later report that is not
+    final clears the mark with the rest of the stale fields.
 
     ``count_contradicts_percent``: the statement's count and its percent
     cannot both be true, by the issuer's own count of the class
@@ -941,12 +962,12 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
         log.warning("SEC: refusing a self-owning edge on %s (stake %s) — the filer "
                     "and the issuer resolved to the same node", owner_id, stake_percent)
         return
-    from app.scraper.maintenance import outlived
+    from app.scraper.maintenance import last_report, outlived
     from app.scraper.mapper import derive_ownership_type
     from app.scraper.sources import edge_writes_suppressed
     owner_label = label_or_entity(owner_label)        # Entity, Person or VotingGroup
-    # a statement too old to speak for today is written dimmed, and as it was filed
-    too_old = outlived(filing_type, file_date, today())
+    # a holder's last report, and one too old to speak for today, is written dimmed, and as it was filed
+    past = last_report(final_report, source_url) if final_report else outlived(filing_type, file_date, today())
     if since_date:
         since, basis = since_date, since_basis
     else:
@@ -962,7 +983,7 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
     same = _same_statement(held, source_url, shares)
     if same and shares and stake_percent is not None:
         if filed_figure_only and denominator_date is None:
-            kept = None if too_old and not held.get("until") else _kept_restatement(held)
+            kept = None if past and not held.get("until") else _kept_restatement(held)
             if kept:
                 if ownership_type == derive_ownership_type(stake_percent):
                     ownership_type = derive_ownership_type(kept["stake_percent"])
@@ -1031,8 +1052,8 @@ def _write_owns_sec(owner_id: str, owned_id: str, source_id: str,
             bag["ownership_type"] = derive_ownership_type(bag["voting_power_pct"])
     if _stays_ended(held, bag, same, filed_figure_only):
         bag["until"] = held.get("until")
-    if not bag["until"]:
-        bag.update(too_old)
+    if not bag["until"] and not (same and held.get("own_list_day")):
+        bag.update(past)             # … unless the holder's own list says since that it has the shares still
     create_clause = edge_create_clause(OWNS_PROPS)
     with db.get_session() as session:
         if existing:
@@ -1144,50 +1165,6 @@ def _same_count(a, b) -> bool:
         return False
 
 
-def _upsert_owns_sec(*args, final_report: str | None = None, **kwargs):
-    """Create or update an OWNS edge with SEC EDGAR attribution — see
-    `_write_owns_sec`, which takes the same arguments.
-
-    ``final_report``: the day a 13D/G that is the filer's LAST report speaks
-    for (Item 5 ticked, "5 percent or less" — findings item 35). The holding
-    stays open with its stake, as the filing states it, but is dimmed from that
-    day with `stale_reason = final_report`: the filer reports no more, and
-    nothing says it sold. BlackRock, Inc.'s 13G/A on Tesla of 2026-10-27 (4.96 %,
-    as of 2026-09-30) stood as a current holding. A later report that is not
-    final clears the mark with the rest of the stale fields."""
-    result = _write_owns_sec(*args, **kwargs)
-    if final_report:
-        import inspect
-        bound = inspect.signature(_write_owns_sec).bind(*args, **kwargs)
-        bound.apply_defaults()
-        a = bound.arguments
-        _mark_final_report(a["owner_id"], a["owned_id"], a["source_id"],
-                           label_or_entity(a["owner_label"]), final_report,
-                           a["file_date"], a["source_url"])
-    return result
-
-
-def _mark_final_report(owner_id: str, owned_id: str, source_id: str, owner_label: str,
-                       day: str, file_date: str | None, source_url: str | None) -> None:
-    """Dim the pair's open SEC edge as the filer's final report — only when
-    the edge carries THIS filing (its `source_date`); a newer statement already
-    on it is the current word. Dates are compared in Python."""
-    with db.get_session() as session:
-        for row in session.run(
-                f"""MATCH (a:{owner_label} {{id: $oid}})-[r:OWNS]->(b:Entity {{id: $nid}})
-                    WHERE r.source_id = $sid AND r.until IS NULL RETURN r.source_date AS sd""",
-                oid=owner_id, nid=owned_id, sid=source_id):
-            if file_date and str(row.get("sd") or "")[:10] != str(file_date)[:10]:
-                return
-        session.run(
-            f"""MATCH (a:{owner_label} {{id: $oid}})-[r:OWNS]->(b:Entity {{id: $nid}})
-                WHERE r.source_id = $sid AND r.until IS NULL
-                SET r.stale = true, r.stale_reason = $why, r.stale_since = $day,
-                    r.stale_source_url = $url""",
-            oid=owner_id, nid=owned_id, sid=source_id, why=FINAL_REPORT,
-            day=str(day)[:10], url=source_url)
-
-
 #: why a holding's spell ended because its parent's statement took over
 #: (`close_reported_by_parent`)
 REPORTED_BY_PARENT = "reported_by_parent"
@@ -1212,18 +1189,22 @@ WHOLE_CLASS_PCT = 99.5
 #: inside one updates it instead of drawing a new open edge beside it, and the
 #: rule closes it again after the scrape (app.dissolution, the parent rule and
 #: that of the joint reports, the class end, the holder that became a
-#: subsidiary, the issuer's table)
+#: subsidiary, the issuer's table, the holder's own list)
 #: why a holding's spell ended because the issuer's own ownership table no
 #: longer names the holder (`close_absent_from_table`, findings item 99)
 NOT_IN_TABLE = "not_in_issuer_table"
+#: why a holding's spell ended because the holder's own quarterly list, which
+#: had named the shares, does no longer (`own_lists`; the user, 2026-12-31)
+NOT_IN_OWN_LIST = "not_in_own_list"
 _RULE_CLOSED = ("dissolution", "merged", "split", *REPORTED_ELSEWHERE, CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE,
-                PASSED_TO_ESTATE)
+                NOT_IN_OWN_LIST, PASSED_TO_ESTATE)
 #: … and those whose day says no more than "by then": the holding may have
 #: ended before, and does where the holder's parent, or a later joint report,
 #: had reported by that day (`close_reported_by_parent`, findings item 392)
-_BY_THEN = (CLASS_ENDED, NOT_IN_TABLE)
-#: the rules that end one holder's statement; the others hang on the company
-#: (`_stays_ended`, `settle_ends`)
+_BY_THEN = (CLASS_ENDED, NOT_IN_TABLE, NOT_IN_OWN_LIST)
+#: the rules that end one holder's statement and that a scrape judges anew; the
+#: others hang on the company, or on the holder's own lists (`_stays_ended`,
+#: `settle_ends`)
 _OF_A_STATEMENT = (*REPORTED_ELSEWHERE, CLASS_ENDED, HOLDER_IS_SUBSIDIARY, NOT_IN_TABLE)
 #: … whose day is that of the paper that showed it, and the next paper shows it
 #: too: next year's table does not name the holder either

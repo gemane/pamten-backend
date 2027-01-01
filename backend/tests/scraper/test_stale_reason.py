@@ -148,8 +148,11 @@ class TestTheMergeAndTheHistory:
         assert _end({"until": "2024-02-13", "until_reason": None, "filing_type": "13G/A",
                      "source_url": "https://www.sec.gov/Archives/edgar/data/1/0001/x.xml"}) == {
             "until_reason": None, "filing_type": "13G/A",
-            "source_url": "https://www.sec.gov/Archives/edgar/data/1/0001/x.xml"}
+            "source_url": "https://www.sec.gov/Archives/edgar/data/1/0001/x.xml", "until_source_url": None}
         assert _end({"until": "2021-03-31", "until_reason": "ceased", "filing_type": "PSC"})["until_reason"] == "ceased"
+        # … and the record that showed it, where it is another than the statement's own
+        assert _end({"until": "2026-06-30", "until_reason": "not_in_own_list", "until_source_url": "https://x.test/list",
+                     "source_url": "https://x.test/13g"})["until_source_url"] == "https://x.test/list"
         assert _end({"until": None, "until_reason": "ceased"}) == {}       # not ended: nothing to say
 
     def test_the_history_hands_the_timeline_why_and_since_when(self):

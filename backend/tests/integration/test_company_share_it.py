@@ -86,12 +86,14 @@ def test_a_newer_count_of_the_issuer_replaces_the_value(it_db):
     assert _edges(it_db)["sec:bradbury"][1:] == (pytest.approx(74.25, abs=0.01), 51435897.0, "2027-01-30")
 
 
-def test_a_stale_holding_gets_none_and_loses_the_one_it_had(it_db):
-    # nobody restated it in its window: the count may predate a split the base does not show
+@pytest.mark.parametrize("now", ["r.stale = true", "r.own_list_shares = 400"])
+def test_a_holding_its_statement_speaks_for_no_more_gets_none_and_loses_the_one_it_had(it_db, now):
+    # nobody restated it in its window: the count may predate a split the base does not show; or its holder's own
+    # quarterly list gives a count of today, which is a share of the whole company as it is
     from app.scraper.company_share import mark_issuer
     _seed(it_db)
     mark_issuer(SDH, CLASSES, COVER)
-    it_db.run_command(f"MATCH (o {{id: 'sec:conifer'}})-[r:OWNS]->(e:Entity {{id: '{SDH}'}}) SET r.stale = true")
+    it_db.run_command(f"MATCH (o {{id: 'sec:conifer'}})-[r:OWNS]->(e:Entity {{id: '{SDH}'}}) SET {now}")
     assert mark_issuer(SDH, CLASSES, COVER) == {"set": 0, "cleared": 1, "kept": 2, "unequal": False}
     assert _edges(it_db)["sec:conifer"] == (15.0, None, None, None)
 

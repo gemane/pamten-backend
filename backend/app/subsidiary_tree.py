@@ -112,6 +112,7 @@ def subsidiary_tree_of(entity_id: str, max_nodes: int = SUBTREE_DEFAULT_NODES,
     # … and the two readings of the holding (app.stake_views, item 176)
     issuers = {n["entity"].get("id"): n["entity"] for n in nodes}
     for e in edges:
+        stake_views.on_day(e["relationship"], as_of)
         stake_views.attach(e["relationship"], *stake_views.classes_of(issuers.get(e["to_id"]), [e["relationship"]]),
                            group=from_a_group and e["from_id"] == entity_id)
         co_filers.attach(e["relationship"])     # a joint 13G's other reporting persons, as a list (item 241)

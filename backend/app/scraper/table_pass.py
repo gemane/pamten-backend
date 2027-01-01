@@ -19,6 +19,7 @@ from app.claims import KIND_OWNS, record_claim
 from app.database import db
 from app.db.anchors import edges_sql, label_or_entity
 from app.scraper import sec_writer
+from app.scraper.edge_schema import FINAL_REPORT
 from app.scraper.mapper import normalize_entity_name
 from app.scraper.names import without_affiliates
 from app.scraper.proxy_statement import TABLE_HOLDER_MIN_PCT, votes_by_class
@@ -407,7 +408,9 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
       there. The New York Times' is read the same way, but its board is known,
       and Carlos Slim Helú, 9.87 % in 2019, is none of it.
 
-    Kept too: a statement filed later, one under 5 % as filed or as its
+    Kept too: one whose holder's own quarterly list names the shares since
+    (`own_lists`): under 5 % by then, it has no place in the table and is there
+    all the same; a statement filed later, one under 5 % as filed or as its
     count stands against the newest share total (the table cannot
     contradict it) — a filing group's percentage likewise —, a 13F, and a
     holding of a class the table's heading calls
@@ -451,9 +454,9 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
     closed = 0
     for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, filing_type, source_date, "
                      "since, stake_percent, filed_stake_percent, bloc_percent, stake_is_upper_bound, share_class, source_url, "
-                     f"stale_reason FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL AND source_id = 'sec-edgar'",
+                     f"stale_reason, own_list_day FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL AND source_id = 'sec-edgar'",
                      {"id": owned_id}) or []:
-        if _share_class(e.get("share_class")) in unlisted:
+        if e.get("own_list_day") or _share_class(e.get("share_class")) in unlisted:
             continue
         if not people_known and e.get("olabel") != "Entity":
             continue
@@ -484,7 +487,7 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
         if any(isinstance(p, (int, float)) and p < 5
                for p in (e.get("filed_stake_percent"), e.get("stake_percent"), e.get("bloc_percent"))):
             continue
-        if e.get("stake_is_upper_bound") and (e.get("stake_percent") or 0) <= 5 or e.get("stale_reason") == sec_writer.FINAL_REPORT:
+        if e.get("stake_is_upper_bound") and (e.get("stake_percent") or 0) <= 5 or e.get("stale_reason") == FINAL_REPORT:
             # "Less than 5 %" is under 5 % as filed (findings item 291), and a last
             # report says "5 percent or less", also of a holding of 5.0
             continue

@@ -102,6 +102,13 @@ def test_the_holders_the_table_no_longer_names_end_on_its_date(it_db):
     assert _close()[0] == 0                       # idempotent
 
 
+def test_a_holding_its_holders_own_list_names_is_not_gone(it_db):
+    """`app/scraper/own_lists.py`: under 5 % by then it has no place in the table, and the shares are there."""
+    _seed(it_db)
+    it_db.run_command(f"MATCH (:Entity {{id: '{APOLLO}'}})-[r:OWNS]->(:Entity {{id: '{SIRIUS}'}}) SET r.own_list_day = '2026-03-31'")
+    assert _close()[0] == 1 and _owners(it_db)[APOLLO]["until"] is None
+
+
 def test_a_holder_with_a_name_of_common_words_is_found_in_the_table(it_db):
     """Findings item 467: Compass Minerals' proxy lists M Partners Fund LP with
     5.47 %, and the table pass ended its holding on that proxy's day. "Fund" and

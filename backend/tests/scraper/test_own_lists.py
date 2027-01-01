@@ -1,0 +1,465 @@
+"""What a holder's own quarterly list says of a holding whose statement speaks for
+today no more (`app/scraper/own_lists.py`), and how one manager's lists are read
+(`sec_13f.fetch_13f_filings`, `fetch_13f_list`, `managers_listing`)."""
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+import pytest
+
+from app import former_names
+from app.scraper import own_lists, sec_13f
+from app.scraper.sec_shares import SharesOutstanding
+from tests.scraper.edgar_13f import Edgar13F
+
+ACME, SOLAR = ("ACME CORP", "COM", "000360206"), ("FIRST SOLAR INC", "COM", "336433107", 5)
+ME, DEC, MAR, JUN, SEP = "301", "2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30"
+FILED = {"2013-03-31": "2013-05-10", "2025-09-30": "2025-11-12", DEC: "2026-02-10", MAR: "2026-05-12", JUN: "2026-08-12", SEP: "2026-11-12"}
+
+
+def a_list(quarter, *rows, cik=ME, **cover):
+    """One manager's list of a quarter: (cik, filing day, rows, quarter, what its cover says)."""
+    return cik, FILED[quarter], [*rows], quarter, cover
+
+
+def others(*quarters, row=(*ACME, 7), n=3):
+    """The lists of ``n`` other managers that name the security."""
+    return [a_list(q, row, cik=str(900 + i)) for q in quarters for i in range(n)]
+
+
+class TestTheListsOfOneManager:
+    def test_the_newest_filing_of_each_quarter(self):
+        edgar = Edgar13F([a_list(SEP, (*ACME, 5)), a_list(JUN, (*ACME, 4)), (ME, "2026-11-20", [(*ACME, 3)], JUN, "RESTATEMENT"),
+                          a_list(SEP, (*ACME, 9), cik="302")])
+        with edgar.serve():
+            found = sec_13f.fetch_13f_filings("0000000301")
+        assert {q: (f["accession"][-1], f["filer_cik"], len(f.get("before", ()))) for q, f in found.items()} == {SEP: ("0", ME, 0), JUN: ("2", ME, 1)}
+
+    def test_from_a_quarter_on_and_no_list_that_is_text(self):
+        filings = [a_list(q, (*ACME, 5)) for q in (SEP, JUN, MAR, "2013-03-31")]
+        with Edgar13F(filings).serve():
+            assert set(sec_13f.fetch_13f_filings(ME, since=JUN)) == {SEP, JUN}
+            assert set(sec_13f.fetch_13f_filings(ME)) == {SEP, JUN, MAR}
+
+    def test_a_notice_is_no_list(self):
+        """Another manager reports for this one, and it says so: a 13F-NT has no table."""
+        with Edgar13F([a_list(SEP, form="13F-NT"), a_list(JUN, (*ACME, 4))]).serve():
+            assert set(sec_13f.fetch_13f_filings(ME)) == {JUN}
+
+    def test_they_are_asked_for_from_the_oldest_statement_on(self):
+        filings = [a_list(q, (*ACME, 5)) for q in (SEP, JUN, MAR, DEC)]
+        with Edgar13F(filings).serve():
+            assert min(own_lists._Lists(ME, [_holding(event_date=SEP), _holding(event_date=MAR)]).filings) == MAR
+
+    def test_the_newest_is_the_last_that_has_a_table(self):
+        lost = {(ME, "infotable.xml"): 9}
+        with Edgar13F([(ME, FILED[SEP], [], SEP, {}), (ME, FILED[JUN], [(*ACME, 4)], JUN, {})], lost=lost, answer=404).serve():
+            assert own_lists._Lists(ME, [_holding()]).newest() is None
+        with Edgar13F([a_list(SEP, (*ACME, 5)), a_list(JUN, (*ACME, 4))]).serve(), \
+             patch.object(sec_13f, "fetch_13f_list", side_effect=lambda f, _: None if f["file_date"] == FILED[SEP] else {"about": {}}):
+            assert own_lists._Lists(ME, [_holding()]).newest() == JUN
+
+    @pytest.mark.parametrize("since, asked", [(MAR, ["record", "page"]), (SEP, ["record"])])
+    def test_an_older_page_of_the_record_is_asked_for_where_it_reaches_so_far(self, since, asked):
+        edgar = Edgar13F([a_list(q, (*ACME, 5)) for q in (SEP, JUN, MAR)], inline=1)
+        with edgar.serve():
+            found = sec_13f.fetch_13f_filings(ME, since=since)
+        assert edgar.fetched == asked and set(found) == ({SEP, JUN, MAR} if since == MAR else {SEP})
+
+    @pytest.mark.parametrize("what", ["record", "page"])
+    def test_a_record_that_does_not_come_is_not_a_manager_without_lists(self, what):
+        with Edgar13F([a_list(SEP, SOLAR), a_list(MAR, SOLAR)], inline=1, lost={(ME, what): 1}).serve(), pytest.raises(httpx.HTTPError):
+            sec_13f.fetch_13f_filings(ME)
+
+    def test_a_number_edgar_does_not_know_files_none(self):
+        with Edgar13F([], lost={(ME, "record"): 1}, answer=404).serve():
+            assert sec_13f.fetch_13f_filings(ME) == {}
+
+    @pytest.mark.parametrize("cover, whole", [({}, True), ({"confidential": "false"}, True), ({"confidential": "true"}, False),
+                                              ({"reportType": "13F COMBINATION REPORT"}, False)])
+    def test_what_the_cover_says_of_the_list(self, cover, whole):
+        listed = self._read(a_list(SEP, (*ACME, 5, "1, 2"), SOLAR, **cover, includes={1: "77", 2: "0000000078"}))
+        assert listed["whole"] is whole and listed["includes"] == {1: "0000000077", 2: "0000000078"}
+        assert [(r["shares"], r["managers"]) for r in listed["about"]["acme"]] == [(5, [1, 2])]
+        assert listed["source_url"].endswith("0000000301-26-000000-index.htm")
+
+    @staticmethod
+    def _read(filing, issuers=None):
+        edgar = Edgar13F([filing])
+        with edgar.serve():
+            found = sec_13f.fetch_13f_filings(filing[0])
+            return sec_13f.fetch_13f_list(found[filing[3]], issuers or {"acme": ([ACME[2]], ["Acme Corporation"])})
+
+    def test_the_rows_about_many_companies_are_those_of_each(self):
+        """By the code of a number it knows, by a name, and nobody else's."""
+        rows = [(*ACME, 1), ("ACME CORP", "WTS", "000360115", 2), ("ACME HLDGS CORP", "COM", "00400X103", 3), SOLAR,
+                ("THE ROE GROUP INC", "COM", "77000R109", 4), ("ROE GROUP INC", "COM", "77000R109", 6)]
+        about = self._read(a_list(SEP, *rows), {
+            "by number": ([ACME[2]], ["Something Else Inc"]), "by name": ([], ["Acme Corp"]), "nobody": ([], ["Poe Inc"]),
+            "solar": (["336433107"], []), "roe": ([], ["The Roe Group, Inc."])})["about"]
+        assert {k: [r["shares"] for r in v] for k, v in about.items()} == {"by number": [1, 2], "by name": [1, 2], "solar": [5], "roe": [4, 6]}
+
+    def test_who_else_lists_a_security_in_a_quarter(self):
+        """Late corrections of other quarters are filed in the same weeks."""
+        edgar = Edgar13F([*others(SEP), a_list(JUN, (*ACME, 7), cik="950"), ("951", FILED[SEP], [(*ACME, 7)], JUN), a_list(SEP, SOLAR, cik="952")])
+        with edgar.serve():
+            assert sec_13f.managers_listing(ACME[2], SEP) == {"0000000900", "0000000901", "0000000902"}
+            assert sec_13f.managers_listing(ACME[2], JUN) == {"0000000950", "0000000951"}
+
+
+@pytest.mark.parametrize("day, ends, before", [
+    ("2026-01-01", "2026-03-31", "2025-12-31"), ("2026-03-31", "2026-03-31", "2025-12-31"), ("2026-04-01", "2026-06-30", "2026-03-31"),
+    ("2026-09-30", "2026-09-30", "2026-06-30"), ("2026-12-31", "2026-12-31", "2026-09-30")])
+def test_the_quarter_of_a_day(day, ends, before):
+    assert (sec_13f.quarter_end(day), sec_13f.quarter_before(day)) == (ends, before)
+
+
+class TestTheNamesOfADay:
+    """`former_names.borne_on`."""
+    IAC = ["IAC/INTERACTIVECORP|2020-06-30", "USA INTERACTIVE|2003-06-23", "HSN INC|"]
+
+    @pytest.mark.parametrize("day, names", [
+        ("2026-09-30", ["Match Group, Inc."]), ("2018-03-31", ["IAC/INTERACTIVECORP"]), ("2020-06-30", ["IAC/INTERACTIVECORP"]),
+        ("2002-12-31", ["USA INTERACTIVE"])])
+    def test_the_present_one_not_before_it_was_taken(self, day, names):
+        assert former_names.borne_on(self.IAC, "Match Group, Inc.", day) == names
+
+    def test_without_a_dated_name_the_present_one_is_of_any_day(self):
+        assert former_names.borne_on(["HSN INC|"], "Acme Corp", "2001-01-01") == ["Acme Corp"]
+
+
+class TestWhatACompanyIsKnownBy:
+    """`own_lists._known_as`."""
+    MATCH = {"issuer_name": "Match Group, Inc.", "issuer_former_names": ["IAC/INTERACTIVECORP|2020-06-30"], "issuer_other_names": ["Match"]}
+
+    def test_by_every_number_of_its_shares(self):
+        """A statement's cover may state one the company's node has not: that of the stock before a merger."""
+        e = _holding(cover_cusip="000360999", issuer_cusips=["000360206", "000360305"])
+        assert own_lists._known_as(e, SEP)[0] == ["000360999", ACME[2], "000360206", "000360305"]
+        assert own_lists._known_as(_holding(), SEP)[0] == [ACME[2]]
+
+    @pytest.mark.parametrize("day, names", [(SEP, ["Match Group, Inc.", "Match"]), ("2018-03-31", ["IAC/INTERACTIVECORP"])])
+    def test_by_its_names_of_the_day(self, day, names):
+        """On a list of 2018 "MATCH GROUP INC" is another company."""
+        assert own_lists._known_as(_holding(**self.MATCH), day)[1] == names
+
+
+# ── what the lists say of one holding ────────────────────────────────────────
+
+def _holding(**kw):
+    """A manager's last report: 1,000 of Acme's 20,000 shares on 31 December 2025."""
+    return {"rid": "#1:1", "olabel": "Entity", "owner": "manager", "cik": "0000000301", "issuer": "acme", "issuer_name": "Acme Corp",
+            "issuer_cusip": ACME[2], "issuer_sec_cik": "0000000500", "filing_type": "13G/A", "source_url": "https://www.sec.gov/last",
+            "source_date": "2026-02-10", "event_date": DEC, "share_class": "Common Stock", "shares": 1000, "stake_percent": 5.0,
+            "stale_reason": "final_report", **kw}
+
+
+NOW = SharesOutstanding(20_000, "2026-10-31", {})
+
+
+def _ask(e, *filings, total=NOW, then="not asked", recent=JUN):
+    """``total``: the company's newest count; ``then``: that of the list's day, where it is asked for."""
+    def share_count(cik, on=None):
+        assert on is None or then != "not asked"
+        return then if on else total
+    with Edgar13F([f for f in filings]).serve():
+        return own_lists._ask(e, own_lists._Lists(e["cik"], [e]), recent,
+                              SimpleNamespace(share_count=share_count, managers_listing=sec_13f.managers_listing))
+
+
+def _said(word):
+    """(the block's day, count, percentage, whether it is a part), the end's day, or why neither."""
+    b = word.block
+    return (b["own_list_day"], b.get("own_list_shares"), b.get("own_list_percent"), b.get("own_list_partial")) if b else word.end[0] if word.end else word.nothing
+
+
+class TestTheShareCount:
+    """`own_lists._share_count`."""
+
+    @pytest.mark.parametrize("day, asked", [((), "now 0000000500"), ((SEP,), f"{SEP} 0000000500")])
+    def test_the_newest_or_that_of_a_day(self, day, asked):
+        with patch.object(own_lists.sec_shares, "fetch_shares_outstanding_detail", lambda cik: SharesOutstanding(1.0, f"now {cik}", {})), \
+                patch.object(own_lists.sec_shares.SharesOverTime, "at", lambda self, on: SharesOutstanding(1.0, f"{on} {self.cik}", {})):
+            assert own_lists._share_count("500", *day).as_of == asked
+
+    @pytest.mark.parametrize("day", [(), (SEP,)])
+    def test_one_half_read_is_none(self, day):
+        def half(*a):
+            own_lists.sec_client._request_lost("https://data.sec.gov/x", None, httpx.ConnectError("down"), False)
+            return NOW
+        with patch.object(own_lists.sec_shares, "fetch_shares_outstanding_detail", half), \
+                patch.object(own_lists.sec_shares.SharesOverTime, "at", half), pytest.raises(httpx.RequestError):
+            own_lists._share_count("500", *day)
+
+    def test_who_has_no_number_has_no_count(self):
+        assert own_lists._share_count(None) is None
+
+    @pytest.mark.parametrize("day", [(), (SEP,)])
+    def test_it_is_of_the_whole_company(self, day):
+        """Shares that only vote are no part of it: Ferrari's."""
+        cover = SharesOutstanding(233_944_534.0, SEP, {"": 177_278_893.0, "SpecialVotingShares": 56_665_641.0}, foreign=True)
+        with patch.object(own_lists.sec_shares, "fetch_shares_outstanding_detail", lambda cik: cover), \
+                patch.object(own_lists.sec_shares.SharesOverTime, "at", lambda self, on: cover):
+            assert own_lists._share_count("500", *day).total == 177_278_893.0
+
+
+class TestWhatTheListsSay:
+    def test_the_count_of_the_newest_list(self):
+        word = _ask(_holding(), a_list(DEC, (*ACME, 1000)), a_list(SEP, (*ACME, 400)))
+        assert word.block == {"own_list_day": SEP, "own_list_shares": 400, "own_list_percent": 2.0, "own_list_class": "COM",
+                              "own_list_partial": None, "own_list_why": "final_report",
+                              "own_list_url": "https://www.sec.gov/Archives/edgar/data/301/000000030126000001/0000000301-26-000001-index.htm"}
+        assert word.end is None and not word.nothing
+
+    @pytest.mark.parametrize("day", [SEP, "2026-11-30"])
+    def test_a_statement_as_new_as_the_list_stands_with_its_own_figure(self, day):
+        word = _ask(_holding(event_date=day, source_date="2026-12-08"), a_list(SEP, (*ACME, 400)))
+        assert _said(word) == (SEP, None, None, None) and word.block["own_list_why"] == "final_report"
+
+    def test_gone_by_the_first_list_without_it(self):
+        lists = a_list(DEC, (*ACME, 1000)), a_list(MAR, (*ACME, 10)), a_list(JUN, SOLAR), a_list(SEP, SOLAR)
+        word = _ask(_holding(), *lists, *others(JUN, SEP))
+        assert word.end == (JUN, "https://www.sec.gov/Archives/edgar/data/301/000000030126000002/0000000301-26-000002-index.htm")
+
+    @pytest.mark.parametrize("cover", [{"confidential": "true"}, {"reportType": "13F COMBINATION REPORT"}])
+    def test_only_a_whole_list_shows_that_something_is_missing(self, cover):
+        lists = a_list(DEC, (*ACME, 1000)), a_list(JUN, SOLAR, **cover), a_list(SEP, SOLAR)
+        assert _said(_ask(_holding(), *lists, *others(JUN, SEP))) == SEP
+
+    def test_not_while_nobody_else_lists_it_either(self):
+        """Its shares have left the exchange, or the SEC's list of securities: nobody says whether they were sold."""
+        lists = a_list(DEC, (*ACME, 1000)), a_list(SEP, SOLAR)
+        assert _said(_ask(_holding(), *lists, *others(SEP, n=2))) == own_lists.NOT_PROVED
+        assert _said(_ask(_holding(), *lists, *others(SEP, n=3))) == SEP
+
+    @pytest.mark.parametrize("then, said", [(800, MAR), (790, own_lists.NOT_PROVED)])
+    def test_nor_where_the_lists_had_carried_a_part_alone(self, then, said):
+        """Of General Atlantic's 14.2 million of Royalty Pharma a tenth was on its list, and behind the rest stood class B."""
+        assert _said(_ask(_holding(), a_list(DEC, (*ACME, then)), a_list(MAR, SOLAR), *others(MAR))) == said
+        assert _said(_ask(_holding(), a_list(DEC, SOLAR), a_list(MAR, (*ACME, then)), a_list(JUN, SOLAR), *others(JUN))) == own_lists.NOT_PROVED
+
+    def test_a_later_list_may_have_carried_it_first(self):
+        """The word of June's stands on the holding, whose own day's list was without it."""
+        e = _holding(own_list_day=MAR, own_list_why="final_report", stale_reason=None)
+        lists = a_list(DEC, SOLAR), a_list(MAR, (*ACME, 800)), a_list(JUN, SOLAR), *others(JUN)
+        assert _said(_ask(e, *lists)) == JUN
+
+    @pytest.mark.parametrize("foreign, said", [(False, JUN), (True, own_lists.NOT_PROVED)])
+    def test_where_nothing_can_be_compared_a_foreign_one_is_not_gone(self, foreign, said):
+        """No list of the statement's time: of a foreign company the lists may always have carried a part."""
+        total = SharesOutstanding(20_000, "2026-03-31", {}, foreign=foreign)
+        assert _said(_ask(_holding(), a_list(MAR, (*ACME, 1000)), a_list(JUN, SOLAR), *others(JUN), total=total)) == said
+
+    def test_the_second_list_of_its_time_may_be_the_first_with_it(self):
+        """About a day in February: bought since December, on March's list, and gone in June."""
+        e = _holding(event_date="2026-02-17", source_date="2026-02-20")
+        assert _said(_ask(e, a_list(DEC, SOLAR), a_list(MAR, (*ACME, 1000)), a_list(JUN, SOLAR), *others(JUN))) == JUN
+
+    def test_never_on_a_list(self):
+        assert _said(_ask(_holding(), a_list(DEC, SOLAR), a_list(MAR, SOLAR), a_list(SEP, SOLAR), *others(MAR, SEP))) == own_lists.NOT_PROVED
+
+    def test_an_end_is_not_before_what_was_said(self):
+        """Filed in May of a day in February: the list of March is without it, and the statement came after."""
+        e = _holding(event_date="2026-02-17", source_date="2026-05-20")
+        lists = a_list(DEC, (*ACME, 1000)), a_list(MAR, SOLAR), a_list(JUN, SOLAR)
+        assert _said(_ask(e, *lists, *others(MAR, JUN))) == JUN
+
+    def test_it_is_read_on_from_the_list_that_named_it_last(self):
+        """The holding carries the word of June's list; that of December is not asked for again."""
+        e = _holding(own_list_day=JUN, own_list_why="not_restated", stale_reason=None)
+        assert _said(_ask(e, a_list(JUN, (*ACME, 9)), a_list(SEP, SOLAR), *others(SEP))) == SEP
+
+    def test_a_manager_that_files_no_list_any_more(self):
+        """What its last one names is of then; what it does not name had gone by then."""
+        assert _said(_ask(_holding(), a_list(DEC, (*ACME, 1000)), a_list(MAR, (*ACME, 400)))) == own_lists.NO_LIST
+        assert _said(_ask(_holding(), a_list(DEC, (*ACME, 1000)), a_list(MAR, SOLAR), *others(MAR))) == MAR
+        assert _said(_ask(_holding())) == own_lists.NO_LIST
+
+    def test_a_list_as_old_as_the_statement_that_does_not_name_it(self):
+        assert _said(_ask(_holding(event_date=SEP), a_list(SEP, SOLAR), *others(SEP))) == own_lists.OF_ITS_DAY
+
+
+class TestWhetherAListAnswers:
+    """Only one that carried what the statement counts speaks for it."""
+
+    @pytest.mark.parametrize("then, said", [
+        (1000, (SEP, 400, 2.0, None)), (950, (SEP, 400, 2.0, None)), (940, (SEP, 400, 2.0, True)), (800, (SEP, 400, 2.0, True)),
+        (790, own_lists.A_PART), (0, own_lists.A_PART)])
+    def test_by_the_list_of_its_own_day(self, then, said):
+        assert _said(_ask(_holding(), a_list(DEC, *([(*ACME, then)] if then else [SOLAR])), a_list(SEP, (*ACME, 400)))) == said
+
+    def test_or_the_newest_one(self):
+        """CPP Investments' shares of Netskope were on no list before it went public, and all of them on the next. What the
+        list of the statement's own day left out may be left out still."""
+        assert _said(_ask(_holding(), a_list(DEC, SOLAR), a_list(SEP, (*ACME, 800)))) == (SEP, 800, 4.0, True)
+        assert _said(_ask(_holding(), a_list(DEC, (*ACME, 700)), a_list(SEP, (*ACME, 790)))) == own_lists.A_PART
+
+    @pytest.mark.parametrize("before, after, said", [(1000, 0, (SEP, 400, 2.0, None)), (0, 850, (SEP, 400, 2.0, None)), (700, 700, own_lists.A_PART)])
+    def test_by_one_of_the_two_around_a_day_inside_a_quarter(self, before, after, said):
+        e = _holding(event_date="2026-02-17", source_date="2026-02-20")
+        lists = [a_list(q, *([(*ACME, n)] if n else [SOLAR])) for q, n in ((DEC, before), (MAR, after))]
+        assert _said(_ask(e, *lists, a_list(SEP, (*ACME, 400)))) == said
+
+    @pytest.mark.parametrize("day", ["2025-12-29", "2025-12-30", DEC])
+    def test_the_last_days_of_a_quarter_are_its_end(self, day):
+        assert own_lists._of_its_time(_holding(event_date=day)) == [DEC]
+
+    def test_a_day_earlier_lies_between_two(self):
+        assert own_lists._of_its_time(_holding(event_date="2025-12-28")) == ["2025-09-30", DEC]
+
+    def test_the_shares_held_count_not_the_options(self):
+        lists = a_list(DEC, (*ACME, 600)), a_list(SEP, (*ACME, 400))
+        assert _said(_ask(_holding(held_shares=600), *lists)) == (SEP, 400, 2.0, None)
+        assert _said(_ask(_holding(), *lists)) == own_lists.A_PART
+
+    @pytest.mark.parametrize("filed, said", [(None, (SEP, 400, 2.0, None)), (1.0, (SEP, 400, 2.0, None))])
+    def test_a_company_at_home_is_taken_at_its_word_where_nothing_can_be_compared(self, filed, said):
+        """No list of the statement's time, or no count in the statement."""
+        assert _said(_ask(_holding(), a_list(SEP, (*ACME, 400)))) == said
+        assert _said(_ask(_holding(shares=None, stake_percent=filed), a_list(DEC, (*ACME, 1)), a_list(SEP, (*ACME, 400)), then=NOW)) == said
+
+    @pytest.mark.parametrize("filed, said", [(2.5, (SEP, 400, 2.0, None)), (2.6, own_lists.A_PART), (None, own_lists.A_PART)])
+    def test_a_foreign_one_by_the_percentages(self, filed, said):
+        """FMR reported 4.62 % of Infosys in 2007, and its list of today has 1.07 %: the rest is listed in India."""
+        abroad = SharesOutstanding(20_000, "2026-03-31", {}, foreign=True)
+        assert _said(_ask(_holding(stake_percent=filed), a_list(SEP, (*ACME, 400)), total=abroad, then=abroad)) == said
+
+
+class TestWhatIsCounted:
+    def test_the_same_class_is_compared_and_all_of_them_counted(self):
+        """State Street on Lennar: its report is of Class A, its list names both."""
+        a, b = ("ACME CORP", "CL A", "000360206"), ("ACME CORP", "CL B", "000360305")
+        two = SharesOutstanding(20_000, "2026-10-31", {"A": 15_000, "B": 5_000})
+        lists = a_list(DEC, (*a, 1000), (*b, 500)), a_list(SEP, (*a, 300), (*b, 100))
+        word = _ask(_holding(share_class="Class A Common Stock"), *lists, total=two)
+        assert _said(word) == (SEP, 400, 2.0, None) and word.block["own_list_class"] == "CL A, CL B"
+        assert _said(_ask(_holding(share_class="Class B Common Stock"), *lists, total=two)) == own_lists.A_PART
+
+    def test_preferred_stock_and_warrants_are_no_shares(self):
+        pfd, wts = ("ACME CORP", "PERP PFD CNV A", "000360404"), ("ACME CORP", "*W EXP 08/03/2027", "000360115")
+        lists = a_list(DEC, (*ACME, 1000)), a_list(SEP, (*pfd, 50), (*wts, 60))
+        assert _said(_ask(_holding(), *lists, *others(SEP))) == SEP
+        assert _said(_ask(_holding(), a_list(DEC, (*ACME, 1000)), a_list(SEP, (*ACME, 400), (*pfd, 50), (*wts, 60)))) == (SEP, 400, 2.0, None)
+        assert _said(_ask(_holding(), a_list(DEC, (*ACME, 700), (*pfd, 300)), a_list(SEP, (*ACME, 400)))) == own_lists.A_PART
+
+    def test_nor_are_receipts_on_something_of_a_company_at_home(self):
+        """A thousandth of a preferred share each, or nobody says what: only a foreign company's stand for its shares."""
+        dep = ("ACME CORP", "DEPOSITARY SHS", "000360503")
+        assert _said(_ask(_holding(), a_list(DEC, (*ACME, 1000)), a_list(SEP, (*ACME, 400), (*dep, 90)))) == (SEP, 400, 2.0, None)
+        assert _said(_ask(_holding(), a_list(DEC, (*ACME, 700), (*dep, 300)), a_list(SEP, (*ACME, 400)))) == own_lists.A_PART
+
+    def test_a_title_without_a_letter_may_be_the_class_reported(self):
+        """Most lists call Class A "COM". A common stock without a letter beside Class B is one of its own."""
+        two = SharesOutstanding(20_000, "2026-10-31", {"A": 15_000, "B": 5_000})
+        lists = a_list(DEC, (*ACME, 1000)), a_list(SEP, (*ACME, 400))
+        assert _said(_ask(_holding(share_class="Class A Common Stock"), *lists, total=two)) == (SEP, 400, 2.0, None)
+        plain = SharesOutstanding(20_000, "2026-10-31", {"": 15_000, "B": 5_000})
+        assert _said(_ask(_holding(share_class="Common Stock"), *lists, total=plain)) == (SEP, 400, 2.0, None)
+        assert _said(_ask(_holding(share_class="Class B Stock"), *lists, total=plain)) == own_lists.A_PART
+
+    @pytest.mark.parametrize("then, now, said", [(3000, 3000, (SEP, 3000, 15.0, True)), (900, 1000, (SEP, 1000, 5.0, True)), (900, 990, own_lists.A_PART)])
+    def test_more_of_another_class_than_the_statement_counts(self, then, now, said):
+        """It holds at least those."""
+        plain = SharesOutstanding(20_000, "2026-10-31", {"": 15_000, "B": 5_000})
+        assert _said(_ask(_holding(share_class="Class B Stock"), a_list(DEC, (*ACME, then)), a_list(SEP, (*ACME, now)), total=plain)) == said
+
+    @pytest.mark.parametrize("now, then, said", [
+        (15_001, "not asked", (SEP, 400, 2.6665, None)), (39_999, "not asked", (SEP, 400, 1.0, None)),       # not since the statement
+        (667, 20_000, own_lists.SPLIT), (667, 700, (SEP, 400, 59.97, None)),                 # one of thirty: after the list's day, or before
+        (400_000, 20_000, own_lists.SPLIT), (400_000, 300_000, (SEP, 400, 0.1, None)), (400_000, None, (SEP, 400, 0.1, None))])
+    def test_a_split_since_the_list_leaves_nothing_to_divide_by(self, now, then, said):
+        then = SharesOutstanding(then, "2026-08-10", {}) if isinstance(then, int) else then
+        assert _said(_ask(_holding(), a_list(DEC, (*ACME, 1000)), a_list(SEP, (*ACME, 400)),
+                          total=SharesOutstanding(now, "2026-11-10", {}), then=then)) == said
+
+    def test_nor_where_the_statement_has_no_count(self):
+        """A row of the company's own table: nothing tells its total."""
+        row, lists = _holding(shares=None, filing_type="DEF 14A"), (a_list(DEC, (*ACME, 1000)), a_list(SEP, (*ACME, 400)))
+        now, then = SharesOutstanding(667, "2026-11-10", {}), SharesOutstanding(20_000, "2026-08-10", {})
+        assert _said(_ask(row, *lists, total=now, then=then)) == own_lists.SPLIT
+
+    def test_the_total_of_its_own_class_shows_that_there_was_none(self):
+        """A statement is of one class. It goes by the total it states, for a small percentage is a round one, and a
+        recalculated one by that it was filed with, not by the one it was divided by since."""
+        two = SharesOutstanding(90_000, "2026-10-31", {"A": 21_000, "B": 69_000})
+        lists = a_list(DEC, (*ACME, 1000)), a_list(SEP, (*ACME, 900))
+        assert _said(_ask(_holding(share_class="Class A Common Stock"), *lists, total=two)) == (SEP, 900, 1.0, None)
+        again = _holding(stake_percent=1.1111, filed_stake_percent=5.0, shares_outstanding=90_000)
+        assert _said(_ask(again, *lists, total=SharesOutstanding(90_000, "2026-10-31", {}), then=SharesOutstanding(20_000, "2026-08-10", {}))) == own_lists.SPLIT
+        small = _holding(stake_percent=0.1, shares_outstanding=700_000)
+        now, then = SharesOutstanding(1_500_000, "2026-10-31", {}), SharesOutstanding(700_000, "2026-08-10", {})
+        assert _said(_ask(small, *lists, total=now, then=then)) == own_lists.SPLIT
+
+    #: … older than the list of September, as in the weeks before the next report, and abroad most of the year
+    COUNTED = SharesOutstanding(20_000, "2026-07-31", {})
+
+    @pytest.mark.parametrize("june, september, said", [
+        ((1000, 50_000), (10_000, 52_000), own_lists.SPLIT), ((10_000, 5_000), (900, 6_000), own_lists.SPLIT),      # ten of one, one of ten
+        ((1000, 50_000), (1520, 50_000), own_lists.SPLIT), ((1000, 50_000), (1480, 50_000), (SEP, 1480, 7.4, None)),    # three of two
+        ((1000, 50_000), (2400, 78_000), (SEP, 2400, 12.0, None)), ((2400, 48_000), (1000, 30_500), (SEP, 1000, 5.0, None)),      # bought, sold
+        ((100, 5000), (1000, 50_000), (SEP, 1000, 5.0, None)), ((100, 1000), (1000, 50_000), (SEP, 1000, 5.0, None)),
+        ((1000, 50_000), (100, 10_000), (SEP, 100, 0.5, None)), ((1000, 0), (1520, 50_000), (SEP, 1520, 7.6, None)),
+        ((1000, 50_000), (1520, 0), (SEP, 1520, 7.6, None)), (None, (10_000, 52_000), (SEP, 10_000, 50.0, None))])
+    def test_a_split_since_the_count_shows_on_the_managers_own_lists(self, june, september, said):
+        """Many times the shares, and the position worth about the same."""
+        lists = a_list(DEC, (*ACME, 1000)), a_list(JUN, *([(*ACME, june)] if june else [SOLAR])), a_list(SEP, (*ACME, september))
+        assert _said(_ask(_holding(), *lists, total=self.COUNTED)) == said
+
+    def test_by_the_last_list_up_to_the_count(self):
+        """What was split before the count is in it."""
+        new, old = (10_000, 50_000), (1000, 50_000)
+        lists = a_list(DEC, (*ACME, old)), a_list(MAR, (*ACME, old)), a_list(JUN, (*ACME, new)), a_list(SEP, (*ACME, new))
+        assert _said(_ask(_holding(), *lists, total=self.COUNTED)) == (SEP, 10_000, 50.0, None)
+        assert _said(_ask(_holding(), *lists, total=SharesOutstanding(20_000, "2026-05-10", {}))) == own_lists.SPLIT
+        assert _said(_ask(_holding(), *lists, total=SharesOutstanding(20_000, SEP, {}))) == (SEP, 10_000, 50.0, None)        # of the list's day
+
+    @pytest.mark.parametrize("day, its_total, said", [
+        ("2026-08-31", 200_000, own_lists.SPLIT), ("2026-08-31", 21_000, (SEP, 400, 2.0, None)), ("2026-07-31", 200_000, (SEP, 400, 2.0, None)),
+        ("2026-08-31", None, (SEP, 400, 2.0, None))])
+    def test_a_statement_about_a_day_after_the_count_shows_it_too(self, day, its_total, said):
+        e = _holding(event_date=day, source_date="2026-09-04", shares_outstanding=its_total, **({} if its_total else {"shares": None}))
+        assert _said(_ask(e, a_list(JUN, (*ACME, 1000)), a_list(SEP, (*ACME, 400)), total=self.COUNTED)) == said
+
+    TEN = SharesOutstanding(200_000, "2026-03-31", {}, foreign=True, ads_ratios=(("2010-01-01", 10.0, ""),))
+
+    def test_one_that_counts_receipts_shows_none(self):
+        """1,000 receipts of 20,000, where the company counts 200,000 shares."""
+        ads, later = ("ACME CORP", "SPONSORED ADS", "892331307"), {"event_date": "2026-05-31", "source_date": "2026-06-05"}
+        lists = a_list(MAR, (*ads, 1000)), a_list(JUN, (*ads, 1000)), a_list(SEP, (*ads, 400))
+        assert _said(_ask(_holding(issuer_cusip="892331307", **later), *lists, total=self.TEN)) == (SEP, 400, 2.0, None)
+        assert _said(_ask(_holding(issuer_cusip="892331307", shares_outstanding=2000, **later), *lists, total=self.TEN)) == own_lists.SPLIT
+
+    @pytest.mark.parametrize("title", ["SPONSORED ADS", "COM"])
+    @pytest.mark.parametrize("shares, outstanding", [(1000, 20_000), (10_000, 200_000)])        # the report counts receipts, or shares
+    def test_receipts_are_told_by_their_number_and_counted_as_such(self, title, shares, outstanding):
+        """Of Toyota's ADS, ten shares each, one list says "COM"."""
+        ads = ("ACME CORP", title, "892331307")
+        e = _holding(issuer_cusip="892331307", shares=shares, shares_outstanding=outstanding, share_class="Common Stock")
+        word = _ask(e, a_list(DEC, (*ads, 1000)), a_list(SEP, (*ads, 400)), total=self.TEN, then=self.TEN)
+        assert _said(word) == (SEP, 400, 2.0, None)
+
+    @pytest.mark.parametrize("shares, outstanding", [(1000, 20_000), (10_000, 200_000)])
+    def test_a_tenth_of_the_receipts_is_a_part(self, shares, outstanding):
+        ads = ("ACME CORP", "SPONSORED ADS", "892331307")
+        e = _holding(issuer_cusip="892331307", shares=shares, shares_outstanding=outstanding, share_class="Common Stock")
+        assert _said(_ask(e, a_list(DEC, (*ads, 100)), a_list(SEP, (*ads, 400)), total=self.TEN, then=self.TEN)) == own_lists.A_PART
+
+    def test_the_share_listed_abroad_is_none(self):
+        own = ("ACME CORP", "COM", "J92676113")
+        e = _holding(issuer_cusip="J92676113", shares=10_000, shares_outstanding=200_000)
+        assert _said(_ask(e, a_list(DEC, (*own, 10_000)), a_list(SEP, (*own, 4000)), total=self.TEN)) == (SEP, 4000, 2.0, None)
+
+    @pytest.mark.parametrize("number, said", [("G9470A102", (SEP, 400, 2.0, None)), ("40049J206", own_lists.NO_TOTAL)])
+    def test_the_count_of_a_foreign_cover_divides_the_share_itself(self, number, said):
+        """VTEX lists its class A, under a number from abroad; Televisa a bundle of 585 shares, which the title does not tell."""
+        cover = SharesOutstanding(20_000, "2026-03-31", {"A": 12_000, "B": 8_000}, foreign=True, underlying=True)
+        row, e = ("ACME CORP", "SHS CL A", number), _holding(issuer_cusip=number, share_class="Class A Common Shares")
+        assert _said(_ask(e, a_list(DEC, (*row, 1000)), a_list(SEP, (*row, 400)), total=cover)) == said
+
+    @pytest.mark.parametrize("total", [None, SharesOutstanding(300, "2026-10-31", {}), SharesOutstanding(20_000, "2026-10-31", {"A": 1, "B": 2}, unequal=True)])
+    def test_without_a_total_to_divide_by_it_stays_an_earlier_report(self, total):
+        assert _said(_ask(_holding(), a_list(DEC, (*ACME, 1000)), a_list(SEP, (*ACME, 400)), total=total)) == own_lists.NO_TOTAL
+
+    def test_a_tiny_rest_has_a_count_and_no_percentage(self):
+        huge = SharesOutstanding(9e9, "2026-10-31", {})
+        assert _said(_ask(_holding(), a_list(DEC, (*ACME, 1000)), a_list(SEP, (*ACME, 1)), total=huge, then=huge)) == (SEP, 1, None, None)

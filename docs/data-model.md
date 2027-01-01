@@ -935,6 +935,25 @@ the seat as held.
   statement. Unset for a one-class issuer, a holding without a count, a stale one, a
   count older than a split, classes of unequal weight — see `sec-edgar/13dg.md`, *The
   share of the whole company*.
+- **`own_list_day`**, **`own_list_url`**, **`own_list_shares`**, **`own_list_percent`**,
+  **`own_list_class`**, **`own_list_partial`**, **`own_list_why`** — what the holder's own
+  quarterly list (its Form 13F) says of a holding whose 13D/G, or whose row in an ownership
+  table, speaks for today no more. They stand beside the statement, which keeps every field it
+  had; a holding that has them is not dimmed, and the page shows their figure first. One unit,
+  written and taken off together by the finishing step `mark-own-lists`
+  (`app/scraper/own_lists.py`), kept by the SEC writer with the same statement only:
+  - `own_list_day`, `own_list_url`: the last day of the list's quarter, and the list;
+  - `own_list_shares`, `own_list_percent`, `own_list_class`: the company's shares on it, of all
+    classes together, over all the company's shares; the titles the list gives them. No
+    percentage where it rounds to 0.0. No count either where the statement is as new as the list:
+    then its own figure stands, and the list says only that the shares are still there. Whoever
+    reads the block asks whether `own_list_shares` is set;
+  - `own_list_partial`: true where the list is known to leave out a part of what the holder
+    reports, so the figure is an "at least";
+  - `own_list_why`: the `stale_reason` the holding would have without the list, and gets back
+    when a later list takes its word back.
+
+  See [13f.md](sec-edgar/13f.md#what-a-holders-own-list-says-of-its-old-reports).
 - **`merger_percent`** / **`merger_target_percent`** / **`merger_target_name`** /
   **`merger_day`** / **`merger_source_url`** — an ESTIMATE of what a holder of both
   companies of a share merger holds of the merged one, where its 13D/G statement is from
@@ -1040,6 +1059,7 @@ the seat as held.
   | `reported_by_co_filer` | a later joint 13D/G speaks for the filer, or for the party whose line its report stated — then with `until_source_url` citing that report (`joint_reports.taken_over`, `sec_writer.close_reported_by_parent`, findings item 385) |
   | `class_ended` | the shares a 13D/G statement, a row of the issuer's ownership table or an insider's Form 4 is about ceased to exist — a merger's Form 25-NSE under Rule 12d2-2(a), a takeover's Form 15 with at most two holders of record — then with `until_source_url` citing that form (`sec_writer.close_at_class_end`, findings item 99). Where the issuer is held on through its other classes, the holdings that name the ended one (findings item 351) |
   | `not_in_issuer_table` | the issuer's newest proxy table (DEF 14A / DEFC14A / 10-K/A) no longer names the holder among its 5 % holders — the date is the table's filing, an upper bound. Never somebody in office at the issuer, nor a person where neither the table's rows nor their own filings say who the issuer's people are (`table_pass.close_absent_from_table`, findings items 99 and 386) |
+  | `not_in_own_list` | the holder's own quarterly list (Form 13F), which had named the shares, does no longer — the date is the last day of the first quarter without them, an upper bound, with `until_source_url` citing that list. It does not say how the shares left: sold, given to clients, or moved to another manager (`app/scraper/own_lists.py`) |
   | `holder_is_subsidiary` | the holder has become the issuer's own subsidiary, by its Exhibit 21 or GLEIF's record — the relation's stated start, else the list's day, an upper bound, with `until_source_url` citing the list (`sec_writer.close_held_by_subsidiary`, findings item 99) |
   | `passed_to_estate` | the holder died and their estate, filing under the number that was theirs, reports the shares since — the date is the one its first statement gives, then with `until_source_url` citing it (`sec_writer.close_passed_to_estate`, findings item 341) |
   | `dissolution` / `merged` / `split` | no source said so and either company's `dissolved_on` ended it (`app.dissolution`; the company's `end_kind` picks the word), then with `until_source_url` citing the record that stated the dissolution when the rule knows it |
@@ -1666,7 +1686,9 @@ therefore means *the register confirmed it*.
   in the UI, never deleted, never closed, because an unconfirmed community edge is weak
   evidence of removal and nobody stated an end date.
 - Exempt: register edges (they retire facts properly via deltas, snapshot diffs and 0%
-  amendments), pairs any register claim vouches for, and closed edges.
+  amendments), pairs any register claim vouches for, and closed edges. And of the SEC's own
+  reasons below, a holding whose holder names the shares on its newest quarterly list
+  (`own_list_*`).
 - The pass clears as well as sets, and the quality report counts stale edges per source.
 - The same mark is set by the writers themselves where a register says a record is no
   longer maintained: a GLEIF relationship record whose registration has **LAPSED** (see
@@ -1708,6 +1730,11 @@ XM's to 202 %, on dev 2026-10-25.
 **`final_report`.** The holder reports no more and states no sale, so the holding stays
 open, dimmed; the restatement pass leaves it to its reason (findings item 35,
 docs/sec_edgar_scraper.md *A last report is not an exit either*).
+
+These three are then held against the holder's own quarterly lists, by the finishing step
+`mark-own-lists`: a list that names the shares lifts the mark, one that names them no longer
+ends the holding, and where there is none it stays dimmed
+([13f.md](sec-edgar/13f.md#what-a-holders-own-list-says-of-its-old-reports)).
 
 How the fields are kept:
 

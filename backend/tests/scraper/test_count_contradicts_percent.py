@@ -192,9 +192,9 @@ class TestTheWriter:
              patch("app.scraper.sec_writer.owns_props", side_effect=lambda **b: seen.update(b) or (_ for _ in ()).throw(StopIteration)), \
              patch("app.scraper.sources.edge_writes_suppressed", return_value=False):
             with pytest.raises(StopIteration):
-                sec_writer._write_owns_sec(owner_id="sec:1", owned_id="sec:2", source_id="sec-edgar",
-                                           ownership_type="minority", file_date="2026-04-03", filing_type="13D",
-                                           source_url=cls.URL, stake_percent=10.0, shares=1, **kw)
+                sec_writer._upsert_owns_sec(owner_id="sec:1", owned_id="sec:2", source_id="sec-edgar",
+                                            ownership_type="minority", file_date="2026-04-03", filing_type="13D",
+                                            source_url=cls.URL, stake_percent=10.0, shares=1, **kw)
         return seen["count_contradicts_percent"]
 
     def test_true_or_unset(self):

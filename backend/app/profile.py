@@ -363,6 +363,8 @@ def of_company(entity_id: str, limit: int = PROFILE_SECTION_LIMIT, as_of: str | 
         # date — the stake the source stated that day (app.stake_history).
         # Before the summary below, which must add up the numbers the rows show.
         _attach_stake_history(entity_id, owners, subsidiaries, as_of)
+        for x in (*owners, *subsidiaries):
+            stake_views.on_day(x["relationship"], as_of)
         groups_lines = [o["relationship"] for o in owners if stake_views.is_group(o)]
         groups_lines += [sub["relationship"] for sub in subsidiaries] if label == "VotingGroup" else []
         for rel in groups_lines if as_of else ():
@@ -433,7 +435,7 @@ def of_company(entity_id: str, limit: int = PROFILE_SECTION_LIMIT, as_of: str | 
             # True totals, independent of the per-section row limit above.
             "counts": counts,
             "owners": listed,
-            "ownership": _summary_with_views(with_rosters(owners), controlled, multi_class, parties),
+            "ownership": _summary_with_views(with_rosters(owners), controlled, multi_class, parties, counted),
             "cross_holdings": cross_holdings,
             "subsidiaries": subsidiaries,
             # True when the walk behind each subsidiary's `descendants` hit its
