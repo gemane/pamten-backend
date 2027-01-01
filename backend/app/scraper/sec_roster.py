@@ -77,7 +77,7 @@ MAX_PERSON_LATER = 8
 
 _SUFFIXES = {"jr": "jr", "junior": "jr", "sr": "sr", "senior": "sr", "ii": "ii", "iii": "iii", "iv": "iv"}
 #: what a proxy appends to a name, besides footnote marks and a title after a comma
-_DEGREES = {"phd", "md", "cpa", "esq", "dr", "mr", "mrs", "ms", "hon"}
+_DEGREES = {"phd", "md", "cpa", "esq", "dr", "prof", "mr", "mrs", "ms", "hon"}
 
 
 def parse_owners(html: str) -> list[dict]:

@@ -1053,6 +1053,7 @@ def _pinned(row, people: dict, companies: dict | None = None):
     ("Mihael H. Polymeropoulos, M.D.", "Mihael Hristos Polymeropoulos", True),
     ("Jeff T. Green", "GREEN JEFFREY T", True),                     # EDGAR's order
     ("Dr. Timothy Crain", "Timothy Price Crain, II", True),         # Intuitive Machines: the only Crain there
+    ("Prof. Dr. Fritz Prinz", "Fritz Prinz", True),                 # QuantumScape
     ("H. Michael Schwartz, Chairman of the Board of Directors, Chief Executive Officer and President",
      "H. Michael Schwartz", True),                                  # SmartStop: the title tail
     ("Sarah Conine", "Steven Conine", False),                       # Wayfair: two people of one family
