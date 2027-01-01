@@ -55,6 +55,23 @@ def test_a_one_class_company_votes_as_it_is_owned(it_db):
     assert v["ownership"]["free_float_pct"] == v["voting"]["free_float_pct"] == 93.0
 
 
+def test_a_company_with_one_class_has_one_total_whatever_its_holders_call_it(it_db):
+    """Findings item 489: "COM" beside "Common Stock" at a company that counts one class."""
+    from app.routers.search import get_full_profile
+    it_db.run_command("CREATE (:Entity {id: 'co', name: 'Public Co', type: 'company'})")
+    for oid, pct, title in (("blk", 7.0, "Common Stock"), ("vgd", 5.0, "COM")):
+        it_db.run_command(f"CREATE (:Entity {{id: '{oid}', name: '{oid}', type: 'company'}})")
+        it_db.run_command(f"MATCH (a:Entity {{id: '{oid}'}}), (b:Entity {{id: 'co'}}) CREATE (a)-[:OWNS {{stake_percent: {pct}, "
+                          f"share_class: '{title}', source_id: 'sec-edgar', filing_type: '13G', until: null}}]->(b)")
+
+    def reading():
+        o = get_full_profile("co")["ownership"]["views"]["ownership"]
+        return o["disclosed_pct"], o["free_float_pct"], o["multi_class"]
+    assert reading() == (12.0, 88.0, False)
+    it_db.run_command("MATCH (e:Entity {id: 'co'}) SET e.share_classes = 2")
+    assert reading() == (None, None, True)
+
+
 def test_the_holders_own_pages_read_the_issuers_class_count(it_db):
     # Conifer's count could have been left out (a stale statement): the node still says
     # the issuer has two classes, and no voting number is made up on Conifer's page

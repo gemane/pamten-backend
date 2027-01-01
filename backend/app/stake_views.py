@@ -51,6 +51,10 @@ always had (`ownership_summary._ownership_summary`: stale holdings, an owner
 looked through, shares counted in another's row, no free float beside an
 unknown), and says when a reading has no total:
 
+* ownership, an issuer with one class: every percentage is of that class,
+  whatever the filings call it. "COM", "Common" and "REIT" beside "Common
+  Stock" read as several securities, and 92 of 567 companies with one class
+  and several holders had no total (findings item 489);
 * ownership, an issuer with several classes: holders with a company-wide
   share add up; one that has only its filed class percentage is another
   denominator, and with one such holder among them there is no total
@@ -96,7 +100,7 @@ from __future__ import annotations
 
 from app.claims import filing_family
 from app.scraper.mapper import derive_ownership_type
-from app.share_class import classes_named, names_a_certificate
+from app.share_class import classes_named, names_a_certificate, of_another_class
 
 OWNERSHIP, VOTING = "ownership", "voting"
 VIEWS = (OWNERSHIP, VOTING)
@@ -241,9 +245,11 @@ def attach(rel: dict, multi_class: bool, counted: bool = False) -> dict:
     return rel
 
 
-def _for_sum(owner: dict, view: str, multi_class: bool, mixed: bool) -> dict:
+def _for_sum(owner: dict, view: str, multi_class: bool, mixed: bool, lettered: set[str]) -> dict:
     """One owner as the filed summary reads an owner, with the reading's
-    percentage as its stake and the reading's denominator as its class."""
+    percentage as its stake and the reading's denominator as its class.
+    ``lettered``: the titles of the owners whose statements stand that name a
+    class by its letter."""
     rel = owner["relationship"]
     v = (rel.get("views") or views(rel, multi_class))[view]
     pct, title = v["pct"], rel.get("share_class")
@@ -257,6 +263,10 @@ def _for_sum(owner: dict, view: str, multi_class: bool, mixed: bool) -> dict:
             # a filed class percentage beside company-wide shares: another
             # denominator, named or not
             title = title or AS_FILED
+        elif not multi_class and not any(of_another_class(title, t) for t in lettered):
+            # one class of shares, so this is a share of the company too. Two
+            # letters among the titles are a class nobody has counted yet
+            title = WHOLE_COMPANY
     else:
         title = ALL_VOTES if pct is not None else title
     return {**owner, "relationship": {**rel, "stake_percent": pct, "share_class": title,
@@ -336,7 +346,9 @@ def as_read(owners: list[dict], view: str, multi_class: bool, parties: dict[str,
     mixed = (view == OWNERSHIP
              and any((o["relationship"].get("views") or views(o["relationship"], multi_class))[OWNERSHIP]["basis"] == "company"
                      for o in owners))
-    read = [_for_sum(o, view, multi_class, mixed) for o in owners]
+    lettered = {r["share_class"] for r in (o["relationship"] for o in owners)
+                if not r.get("stale") and not r.get("security_kind") and classes_named(r.get("share_class"))}
+    read = [_for_sum(o, view, multi_class, mixed, lettered) for o in owners]
     if view == VOTING:
         _count_blocs_once(read, parties or {})
     return read

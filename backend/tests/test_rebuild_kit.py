@@ -499,6 +499,13 @@ class TestOver100:
         assert snapshot.over_100(rows) == [["co", "CO", 115.0, [["x", "X", 70.0, "13D/A", False],
                                                                  ["y", "Y", 45.0, "13D/A", False]]]]
 
+    def test_the_company_says_how_many_classes_its_holders_titles_are_of(self):
+        """Findings item 489: two names for one class hid a company over 100 %."""
+        rows = [_o("x", "co", 60.0, "Common Stock"), _o("y", "co", 55.0, "COM")]
+        assert snapshot.over_100(rows)[0][2] == 115.0
+        for several in ({"sc": 2}, {"vc": True}):
+            assert snapshot.over_100([{**r, **several} for r in rows]) == []
+
     def _g(self, a, b, bloc, votes=None, keys=()):
         """A 13D filing group's holding: a percentage of its class, no stake (findings item 378)."""
         return {**_o(a, b, None), "bp": bloc, "v": votes, "al": "VotingGroup", "mk": list(keys), "sc": 2}

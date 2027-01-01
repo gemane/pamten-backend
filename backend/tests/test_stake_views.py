@@ -245,6 +245,55 @@ class TestTheSums:
         # one class: the vote is the same reading
         assert v[sv.VOTING]["disclosed_pct"] == 70.0 and v[sv.VOTING]["unknown_owners"] == 0
 
+    def test_with_one_class_of_shares_every_percentage_is_of_it(self):
+        """Findings item 489 — Weyerhaeuser's holders call its one class "Common Stock" and "REIT"."""
+        owners = [_owner("a", _rel(12.0, cls="Common Stock")), _owner("b", _rel(9.0, cls="COM")),
+                  _owner("c", _rel(4.0, cls="REIT")), _owner("d", _rel(2.5, cls=None))]
+        s = self._views(owners, multi=False)
+        o = s["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["free_float_pct"], o["multi_class"]) == (27.5, 72.5, False)
+        # the sum of the filings goes by their titles, and so does a company that counts several classes
+        assert (s["disclosed_pct"], s["multi_class"]) == (None, True)
+        assert self._views(owners)["views"][sv.OWNERSHIP]["multi_class"] is True
+
+    def test_two_letters_are_two_classes_though_nobody_has_counted_them(self):
+        owners = [_owner("a", _rel(60.0, cls="Class A Common Stock")), _owner("c", _rel(5.0, cls="Common Stock"))]
+        o = self._views(owners, multi=False)["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["multi_class"]) == (65.0, False)           # Pitney Bowes: one of them says "Class A"
+        o = self._views([*owners, _owner("b", _rel(60.0, cls="Class B"))], multi=False)["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["multi_class"], o["exceeds_100"]) == (None, True, False)
+        # what names no letter is over 100 % of the company, not of a security called so
+        over = [_owner("x", _rel(70.0, cls="Common Stock")), _owner("y", _rel(45.0, cls="COM"))]
+        o = self._views([*over, _owner("a", _rel(5.0, cls="Class A")), _owner("b", _rel(5.0, cls="Class B"))], multi=False)["views"][sv.OWNERSHIP]
+        assert (o["multi_class"], o["exceeds_100"], o["exceeds_pct"], o["exceeds_class"]) == (True, True, 115.0, None)
+
+    def test_an_old_statement_about_another_class_leaves_no_free_float(self):
+        """América Móvil has had one class since 2023; Brandes' last report is about its L shares."""
+        old = _owner("brandes", {**_rel(8.3, cls="Class L Shares"), "stale": True})
+        today = [_owner("a", _rel(30.0, cls="Series B Shares")), _owner("b", _rel(10.0, cls="Common Stock"))]
+        o = self._views([*today, old], multi=False)["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["multi_class"], o["free_float_pct"], o["stale_owners"]) == (40.0, False, None, 1)
+        # where no statement that stands names a letter, the old one is of the class there is
+        o = self._views([today[1], old], multi=False)["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["free_float_pct"]) == (10.0, 81.7)
+
+    def test_a_preferred_issues_letter_is_no_class_of_the_shares(self):
+        owners = [_owner("a", _rel(40.0, cls="Class A Common Stock")), _owner("b", _rel(9.0, cls="COM")),
+                  _owner("p", _rel(76.0, cls="Series B Preferred Stock", security_kind="preferred"))]
+        o = self._views(owners, multi=False)["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["multi_class"], o["other_security_owners"]) == (49.0, False, 1)
+
+    def test_over_100_of_the_one_class_is_the_companys_total(self):
+        owners = [_owner("a", _rel(70.0, cls="Common Stock")), _owner("b", _rel(45.0, cls="COM"))]
+        o = self._views(owners, multi=False)["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["exceeds_100"], o["exceeds_pct"], o["exceeds_class"]) == (115.0, True, 115.0, None)
+
+    def test_shares_counted_in_a_row_that_names_the_class_otherwise(self):
+        owners = [_owner("outer", _rel(20.0, cls="Common Stock")),
+                  _owner("inner", {**_rel(5.0, cls="COM"), "counted_in": "outer", "counted_in_extent": "full"})]
+        o = self._views(owners, multi=False)["views"][sv.OWNERSHIP]
+        assert (o["disclosed_pct"], o["counted_in"]) == (20.0, [{"owner": "inner", "in": "outer"}])
+
     def test_company_wide_shares_over_100_are_still_a_conflict_and_are_the_companys_total(self):
         owners = [_owner("x", _rel(90.0, 70.0)), _owner("y", _rel(80.0, 45.0))]
         o = self._views(owners)["views"][sv.OWNERSHIP]

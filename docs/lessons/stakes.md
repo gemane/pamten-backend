@@ -160,6 +160,12 @@ a file to point at.
       both, and a test holds the two keys against each other. When a fix teaches one
       function a vocabulary, grep for every function with the same job (here: the
       same name) before closing it.
+      **A word list that keeps growing wants another witness.** After three rounds of
+      spellings "COM", "Common" and "REIT" still hid the free float of 103 companies
+      with one class of shares (findings item 489). How many classes a company has, its
+      own cover says, and the voting reading had asked it since item 398; the ownership
+      reading beside it went on comparing the holders' words. Before you add the next
+      spelling, ask who knows the answer without it.
       **The count must be the whole holding** before anything divides it again: a filer
       alone holds its sole AND its shared rows (SoftBank's Alibaba stake is 3.8 M sole
       + 627 M through subsidiaries; the sole row alone became 0.02 %) — and never

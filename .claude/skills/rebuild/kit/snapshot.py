@@ -181,7 +181,7 @@ def take(q, cy) -> dict:
               "o.counted_in AS ci, o.counted_in_extent AS cx, o.counted_in_basis AS cb, "
               # what a filing group reports of its class, who its parties are, and whether the
               # company has several classes, or its own table says that a percentage of one is
-              # no share of the votes: the voting reading (items 378 and 398)
+              # no share of the votes (items 378, 398 and 489)
               "o.bloc_percent AS bp, labels(a)[0] AS al, a.sec_cik AS ac, a.member_keys AS mk, "
               "b.share_classes AS sc, b.votes_by_class AS vc")
     snap["over_100"] = over_100(live)
@@ -263,7 +263,7 @@ def over_100(rows: list, view: str = "ownership", parties: dict | None = None) -
                                  "count_contradicts_percent": o.get("ccp")}}
                for o in listed]
         one = next(iter(owners.values()))
-        classes = {"share_classes": one.get("sc"), "votes_by_class": one.get("vc")} if view == stake_views.VOTING else None
+        classes = {"share_classes": one.get("sc"), "votes_by_class": one.get("vc")}
         rel = stake_views.as_read(rel, view, stake_views.is_multi_class(classes, [r["relationship"] for r in rel]), parties)
         listed = [{**o, "p": r["relationship"]["stake_percent"]} for o, r in zip(listed, rel)]
         among = {k: v & set(owners) for k, v in controlled.items() if k in owners}
