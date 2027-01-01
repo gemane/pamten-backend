@@ -735,6 +735,23 @@ class TestTheWholeScrapeWritesTheGroup:
         self._scrape(graph, {**self.ALICE, "amendment_no": 29})
         assert [g["day"] for g in self._groups(graph)] == ["2025-07-18", "2026-12-16"]
 
+    #: Mechel, 2022-04-27 (item 394): two of a family file a statement each and sign with the same companies
+    COMPANIES = [{"name": n, "cik": None, "source": "sgml", "type_code": "CO"} for n in ("MetHol OOO", "JSC COALMETBANK", "SKYBLOCK LIMITED")]
+    IGOR = {**ALICE, "investor_name": "Igor V. Zyuzin", "investor_cik": "0001317728", "file_date": "2022-04-27", "bloc_percent": 49.33,
+            "source_url": "https://sec.gov/igor-index.htm", "continues": ["2008-07-21", "2022-04-27"], "amendment_no": 54,
+            "group_members": [{"name": "Irina V. Zyuzina", "cik": None, "source": "sgml", "type_code": "IN"}, *COMPANIES]}
+    KSENIA = {**IGOR, "investor_name": "Ksenia I. Zyuzina", "investor_cik": "0001629075", "bloc_percent": 21.64,
+              "source_url": "https://sec.gov/ksenia-index.htm", "continues": ["2014-12-11", "2022-04-27"], "amendment_no": 26,
+              "group_members": [{"name": "Swan Agency Ltd.", "cik": None, "source": "sgml", "type_code": "CO"}, *COMPANIES]}
+
+    @pytest.mark.parametrize("order", [("IGOR", "KSENIA"), ("KSENIA", "IGOR")], ids="->".join)
+    def test_two_of_a_family_who_sign_with_the_same_companies_have_a_group_each(self, graph, order):
+        for name in (*order, *order):
+            self._scrape(graph, getattr(self, name))
+        assert sorted(g["bloc"] for g in self._groups(graph)) == [21.64, 49.33]
+        assert graph.run_command("MATCH (m:Entity {name: 'MetHol OOO'})-[r:MEMBER_OF]->(g:VotingGroup) WHERE r.until IS NULL "
+                                 "RETURN count(DISTINCT m) AS one, count(g) AS n") == [{"one": 1, "n": 2}]
+
     def test_a_lower_number_filed_later_is_no_older_statement(self, graph):
         # two schedules opened on one day: the days decide which of two statements could be the older one
         self._scrape(graph, self.NORCROSS)

@@ -92,6 +92,22 @@ class GroupStatement(NamedTuple):
     amendment_no: int | None = None    # its number among the schedule's amendments
 
 
+def are_two_schedules(one: GroupStatement, other: GroupStatement) -> bool:
+    """Whether two statements are of two schedules, though half their parties are
+    the same or one names the day of the other (findings item 394): neither's
+    filer signs the other, and both were filed on one day, or the later one's
+    number does not go on.
+
+    A family's members each open a schedule of their own and sign with the same
+    companies. At Mechel Igor V. Zyuzin's No. 54 and Ksenia I. Zyuzina's No. 26
+    were filed on one day, with four companies in both, half of who signs the
+    second: as one group, whichever was read last stood for the two."""
+    if not (one.day and other.day) or _roster_overlap(one.roster[:1], other.roster) or _roster_overlap(other.roster[:1], one.roster):
+        return False
+    older, later = sorted((one, other), key=lambda s: s.day)
+    return older.day == later.day or (None not in (older.amendment_no, later.amendment_no) and older.amendment_no >= later.amendment_no)
+
+
 def is_continued_by(statement: GroupStatement, later: GroupStatement) -> bool:
     """Whether ``later`` is a later statement of the Schedule 13D ``statement``
     is of, where their rosters do not show it.
@@ -119,7 +135,7 @@ def is_continued_by(statement: GroupStatement, later: GroupStatement) -> bool:
     in both: Ksenia I. and Kirill I. Zyuzin's at Mechel. And a number that does
     not go on is another schedule's, whatever day is named: Igor V. Zyuzin's
     No. 29 and Ksenia's No. 1 were filed on the day her No. 2 names."""
-    if (later.day and statement.day > later.day) or not _roster_overlap(statement.roster, later.roster):
+    if (later.day and statement.day > later.day) or not _roster_overlap(statement.roster, later.roster) or are_two_schedules(statement, later):
         return False
     numbered = statement.amendment_no is not None and later.amendment_no is not None
     if numbered and statement.amendment_no >= later.amendment_no:
@@ -145,9 +161,10 @@ def _group_of_roster(session, subject_id: str, roster: list, file_date: str | No
     Class A by two parties, for Class B, 97.2 % of it, by the same two and two
     more. Told by the roster alone, one replaced the other.
 
-    Where no roster matches, the group is found by its SCHEDULE
-    (`is_continued_by`): the statement on hand is the next one of the statement
-    a group's holding carries, or an older one of it."""
+    Nor is it a group whose roster matches and whose schedule is another
+    (`are_two_schedules`). Where no roster matches, the group is found by its
+    SCHEDULE (`is_continued_by`): the statement on hand is the next one of the
+    statement a group's holding carries, or an older one of it."""
     best, best_shared, carried, held = None, 0, {}, {}
     # a group with an ended holding beside the open one speaks by the newer, which comes last
     for row in sorted(session.run(
@@ -159,13 +176,13 @@ def _group_of_roster(session, subject_id: str, roster: list, file_date: str | No
         held[gid] = row.get("held")
     newest_first = sorted((g for g in carried if not of_another_class(share_class, held[g])),
                           key=lambda g: carried[g].day, reverse=True)
+    mine = GroupStatement(str(file_date or "")[:10], roster, continues or [], amendment_no)
     for gid in newest_first:
-        if _rosters_match(roster, carried[gid].roster):
+        if _rosters_match(roster, carried[gid].roster) and not are_two_schedules(carried[gid], mine):
             shared = _roster_overlap(roster, carried[gid].roster)
             if shared > best_shared:
                 best, best_shared = gid, shared
     if not best:
-        mine = GroupStatement(str(file_date or "")[:10], roster, continues or [], amendment_no)
         best = next((g for g in newest_first if is_continued_by(carried[g], mine) or is_continued_by(mine, carried[g])), None)
     return best, (carried[best].day or None) if best else None
 

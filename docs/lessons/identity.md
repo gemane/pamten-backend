@@ -736,4 +736,8 @@ undo than a missing one. See [`deduplication.md`](../deduplication.md) for the m
       in both. The number of the amendment did not tell them apart either (hers No. 1, his
       No. 2); who files the later one did. The same reading showed that the older proof, a day
       that is named, had joined the schedule of a third of the family to hers, which the number
-      tells apart (findings item 383).
+      tells apart (findings item 383). And a rule that held may stop holding when MORE is
+      written: "half of the smaller roster" had never met Mechel's other family member, whose
+      statement was one line until its ten signers were read (item 394). When a change brings
+      new things of a kind into the graph, ask of each rule that tells that kind apart whether
+      it still does.

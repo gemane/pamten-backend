@@ -1873,6 +1873,13 @@ roster.**
 - **And they report on the same shares** (findings item 358). Where both covers name a
   class by its letter and none in common, it is the family's other schedule, a group of its
   own: Bio-Rad's for Class A and the one for Class B.
+- **And they are not two schedules of one family** (`sec_writer.are_two_schedules`, findings
+  item 394). Its members may each file one and sign with the same companies: at Mechel Igor V.
+  Zyuzin's No. 54 and Ksenia I. Zyuzina's No. 26 were filed on one day, with four companies in
+  both, half of who signs the second. As one group, the one read last stood for the two. They are two where
+  neither's filer signs the other, and both were filed on one day or the later one's number
+  does not go on. Of 7,758 pairs of stored Schedule 13Ds that match by their parties this
+  parts 267, all of them at Mechel, and no other.
 
 **Where no roster matches, a group is found by its schedule** (`sec_writer.is_continued_by`,
 findings items 335 and 383). A group is one Schedule 13D and its amendments, whoever files

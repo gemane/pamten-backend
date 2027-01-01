@@ -10,7 +10,7 @@ neither can be an exact key.
 import pytest
 
 from app.scraper.group_members import _member_key, _same_member, _split_member_key
-from app.scraper.sec_writer import GroupStatement, _is_control_filing, _roster_overlap, _rosters_match, is_continued_by
+from app.scraper.sec_writer import GroupStatement, _is_control_filing, _roster_overlap, _rosters_match, are_two_schedules, is_continued_by
 
 
 def _roster(*parties):
@@ -201,3 +201,34 @@ class TestOneScheduleUnderAnotherFiler:
         undated = GroupStatement("", self.HUDSON)
         assert not is_continued_by(undated, GroupStatement("2026-05-01", self.NORCROSS, ["", "2024-11-08"]))
         assert is_continued_by(self.NO_5._replace(day=""), self.NO_6) and is_continued_by(self.NO_5, self.NO_6._replace(day=""))
+
+
+class TestTwoSchedulesOfOneFamily:
+    """Mechel, 2022-04-27: two of a family file a statement each and sign with the same companies (findings item 394)."""
+
+    COMPANIES = (("MetHol OOO", None), ("JSC COALMETBANK", None), ("SKYBLOCK LIMITED", None), ("YAKUTUGOL JSHC", None))
+    IGOR = GroupStatement("2022-04-27", _roster(("Igor V. Zyuzin", "0001317728"), ("Irina V. Zyuzina", "0001629122"), *COMPANIES),
+                          ["2008-07-21", "2022-02-10", "2022-04-27"], 54)
+    KSENIA = GroupStatement("2022-04-27", _roster(("Ksenia I. Zyuzina", "0001629075"), ("Swan Agency Ltd.", None), *COMPANIES),
+                            ["2014-12-11", "2022-02-10", "2022-04-27"], 26)
+
+    @pytest.mark.parametrize("number", [26, 54, 55, None])
+    def test_filed_on_one_day(self, number):
+        other = self.KSENIA._replace(amendment_no=number)
+        assert _rosters_match(self.IGOR.roster, other.roster)                       # by the parties they are one
+        assert are_two_schedules(self.IGOR, other) and are_two_schedules(other, self.IGOR)
+        assert not is_continued_by(self.IGOR, other) and not is_continued_by(other, self.IGOR)      # … and by the day each names
+
+    @pytest.mark.parametrize("day, number, two", [
+        ("2022-05-27", 27, True), ("2022-05-27", 54, True), ("2022-05-27", 55, False), ("2022-05-27", None, False),
+        ("2022-02-10", 25, False), ("2022-02-10", 54, True), ("2022-02-10", 55, True), ("", 55, False)])
+    def test_on_two_days_the_number_has_to_go_on(self, day, number, two):
+        other = self.KSENIA._replace(day=day, amendment_no=number)
+        assert are_two_schedules(self.IGOR, other) is two and are_two_schedules(other, self.IGOR) is two
+
+    def test_not_where_one_of_the_two_signs_the_other(self):
+        """Who files a schedule changes, and the one before or the next signs it: the parties decide."""
+        signed_by_igor = self.KSENIA._replace(roster=self.KSENIA.roster + self.IGOR.roster[:1])
+        signed_by_ksenia = self.IGOR._replace(roster=self.IGOR.roster + self.KSENIA.roster[:1])
+        for a, b in ((self.IGOR, signed_by_igor), (signed_by_ksenia, self.KSENIA), (self.IGOR, self.IGOR._replace(amendment_no=55))):
+            assert not are_two_schedules(a, b) and not are_two_schedules(b, a)

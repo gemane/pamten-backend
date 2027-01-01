@@ -82,7 +82,8 @@ def _group_of(statement: dict, groups: list[dict]) -> dict | None:
     are of one that has left the company since), or no older one.
 
     The two proofs a scrape goes by (`sec_writer._group_of_roster`): the rosters
-    match, or a statement of the group is a later one of the same schedule by
+    match, and the schedule is no other one (`sec_writer.are_two_schedules`), or a
+    statement of the group is a later one of the same schedule by
     what it says of it (`sec_writer.is_continued_by`). Each is asked of every statement
     known to be the group's, not of its newest alone, which is why the statements
     are taken newest first: EchoStar's of May 2025 shares two parties of eight
@@ -102,7 +103,8 @@ def _group_of(statement: dict, groups: list[dict]) -> dict | None:
         if not day or day >= g["day"] or of_another_class(statement.get("share_class"), g["share_class"]):
             continue
         shared = [sec_writer._roster_overlap(roster, r) for r in _rosters(g)]
-        by_roster = [n for n, r in zip(shared, _rosters(g)) if sec_writer._rosters_match(roster, r)]
+        by_roster = [n for n, s in zip(shared, g["statements"])
+                     if sec_writer._rosters_match(roster, s.roster) and not sec_writer.are_two_schedules(mine, s)]
         if by_roster:
             found.append((1, max(by_roster), g["day"], g))
         elif any(sec_writer.is_continued_by(mine, s) for s in g["statements"]):
