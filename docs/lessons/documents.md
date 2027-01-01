@@ -611,6 +611,11 @@ a file to point at.
       changed anything: those came out again. Then try what everybody writes and none of the
       documents happens to say: "from Chief Executive Officer to Executive Chairman" had ended
       the chair as well.
+- [ ] **A text that tells of a change states the old value first.** TAL's cover says since 2017
+      that one receipt for two shares became three receipts for one. The reader took the first
+      number, and UBS's holding read six times too large. Look for "from", "before" and "until"
+      around every value a text states, and for the same fact said the other way round ("three
+      representing one"): a sentence nobody had a pattern for was the one in force.
 
 ## Reading with a model
 
