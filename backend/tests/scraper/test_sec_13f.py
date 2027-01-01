@@ -1129,6 +1129,17 @@ class TestReceiptPositions:
                              "2222222": [(self.TSM, "COM", "874039100", 20)]})
         assert got == {("1111111", "ADS"): True, ("2222222", "COM"): True}
 
+    @pytest.mark.parametrize("numbers, title, itself", [
+        (["Y84629107"], "COM", True),
+        (["874039100"], "COM", False),             # a receipt has a number of the United States
+        (["Y84629107", "874039100"], "COM", False),
+        (["Y84629107"], "CPO", False),             # a bundle traded abroad has one from abroad, too: Televisa's P4987V137
+        ([None], "COM", False)])
+    def test_a_number_from_abroad_is_the_shares_own(self, numbers, title, itself):
+        positions = [{"share_class": title, "_cusips": {n for n in numbers if n}}]
+        sec_13f._tell_apart(positions, [])
+        assert positions[0]["foreign_share"] is itself
+
     def test_the_share_itself_is_no_receipt(self):
         # one TSMC filer holds the Taiwan share: 'COM', Y84629107
         got = self._holders({"1111111": [(self.TSM, "SPONSORED ADS", "874039100", 10)],

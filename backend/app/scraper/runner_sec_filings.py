@@ -789,7 +789,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
     from app.scraper.sec_13f import (_13F_WINDOW_DAYS, fetch_13f_holders, latest_13f_deadline,
                                      next_13f_deadline)
     from app.scraper.sec_client import _cik10, filer_records_for_a_pass
-    from app.scraper import sec_shares
+    from app.scraper import company_share, sec_shares
     from app.scraper.sec_writer import mark_13f_stale
 
     entity = resolve_best_entity(company, None)
@@ -874,7 +874,8 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         # findings item 179), so the denominator is per position.
         detail = None
         if entity.get("sec_cik"):
-            detail = sec_shares._as_detail(sec_shares.fetch_shares_outstanding_detail(_cik10(entity["sec_cik"])))
+            detail = company_share.whole_company(
+                sec_shares._as_detail(sec_shares.fetch_shares_outstanding_detail(_cik10(entity["sec_cik"]))))
         outstanding = sec_shares.unbundled_total(detail)
 
         # Union-stamp every CUSIP seen: one issuer legitimately circulates

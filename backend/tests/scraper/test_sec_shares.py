@@ -740,16 +740,19 @@ class Test13FPositions:
         from app.scraper import sec_shares
         assert sec_shares.total_for_13f(self._detail(), self._pos(True, title)) is None
 
-    def test_a_covers_count_divides_receipts_only(self):
+    def test_a_covers_count_divides_receipts_and_what_is_known_to_be_the_share(self):
+        """Televisa's filers hold a bundle of 585 shares, and a title does not tell; VTEX's hold its class A, by its number."""
         from app.scraper import sec_shares
         cover = self._detail(underlying=True)
         assert sec_shares.total_for_13f(cover, self._pos(True)) == 25_932_524_521.0 / 5
         assert sec_shares.total_for_13f(cover, self._pos(False, "COM")) is None
+        assert sec_shares.total_for_13f(cover, {**self._pos(False, "COM"), "foreign_share": True}) == 25_932_524_521.0
 
-    def test_the_deposited_class_is_the_one_divided(self):
+    def test_the_receipts_are_those_all_classes_would_make(self):
+        """As at home: a position is a part of the whole company, not of the class it is in."""
         from app.scraper import sec_shares
         d = self._detail(ratios=(("2026-04-16", 20.0, "B"),), by_class={"B": 60_000.0, "A": 400.0}, total=60_400.0)
-        assert sec_shares.total_for_13f(d, self._pos(True)) == 3_000.0
+        assert sec_shares.total_for_13f(d, self._pos(True)) == 3_020.0
 
     def test_a_domestic_issuer_is_divided_as_before(self):
         from app.scraper import sec_shares

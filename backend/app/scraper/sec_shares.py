@@ -121,24 +121,28 @@ _PREFERRED_TITLE = re.compile(r"prefer|\bpfd\b|\bpref\b", re.I)
 
 def total_for_13f(detail: "SharesOutstanding | None", holding: dict) -> float | None:
     """What one 13F position (`sec_13f.fetch_13f_holders`) is divided by.
+    ``detail``: the issuer's count (`company_share.whole_company`).
 
     A 13F row names no class the issuer's counts could be matched to, so it
     gets the issuer's total — except at a 20-F filer, whose count is of shares
     while the position is usually in depositary receipts (`holding["receipt"]`):
-    that one is divided by the receipts the shares make, at the ratio of the
+    that one is divided by the receipts all the shares would make, at the ratio of the
     position's quarter, and by nothing when the issuer states no ratio or the
     receipt is on its preferred share. Nothing divides a position that is no
     share of the issuer (`holding["other_security"]`, findings item 340). TSMC's 13F holders of ADSs stood over
     25,932,524,521 shares, a fifth of their stake (findings item 179). A
     position in the share itself keeps the total, as a domestic issuer's does;
-    never a 20-F cover's count (`unbundled_total`)."""
+    a 20-F cover's count (`unbundled_total`) only where the position's number says
+    that it is the share (`holding["foreign_share"]`): VTEX, Afya and Nu list their
+    class A itself."""
     if detail is None or holding.get("other_security"):
         return None
     if (detail.foreign or detail.underlying) and holding.get("receipt"):
         if _PREFERRED_TITLE.search(holding.get("share_class") or ""):
             return None
-        return receipts_outstanding(detail, holding.get("period"))
-    return unbundled_total(detail)
+        stated = detail.ads_ratio(holding.get("period"))
+        return detail.total / stated[0] if stated else None
+    return detail.total if holding.get("foreign_share") else unbundled_total(detail)
 
 
 def one_holding_per_filer(detail: "SharesOutstanding | None", positions: list[dict]) -> list[dict]:

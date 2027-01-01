@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from app.scraper import runner, runner_sec_filings
+from app.scraper.sec_shares import SharesOutstanding
 from tests.scraper import filer_records
 
 pytestmark = pytest.mark.integration
@@ -56,6 +57,13 @@ def _run(it_db, holders=None, outstanding=13_100_000_000, force=False):
 def _edges(it_db):
     return [{k: v for k, v in r.items() if not k.startswith("@")}
             for r in it_db.run_sql("SELECT FROM OWNS")]
+
+
+def test_a_position_is_divided_by_the_shares_that_make_the_whole_company(it_db):
+    """The cover of Inter & Co's kind of company counts its preferred stock too."""
+    _company(it_db)
+    _run(it_db, outstanding=SharesOutstanding(44_132_166_300.0, "2026-09-30", {"": 11_703_710_500.0, "PreferredStock": 32_428_455_800.0}))
+    assert {r["shares_outstanding"] for r in _edges(it_db)} == {11_703_710_500.0}
 
 
 def test_holders_become_edges_with_counts_dollars_and_computed_percent(it_db):

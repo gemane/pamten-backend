@@ -75,6 +75,7 @@ import logging
 import math
 import re
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import date
 
 from app.db.anchors import edges_sql
@@ -119,7 +120,7 @@ _VOTES_ALONE = re.compile(r"SpecialVoting|LoyaltyVoting")
 _AN_ISSUE = re.compile(r"(?=.*Prefer).*(?:Series|Convertible|Redeemable|Cumulative|Unit)")
 
 
-def stated_classes(detail: "sec_shares.SharesOutstanding | None") -> dict[str, float]:
+def _classes_of_shares(detail: "sec_shares.SharesOutstanding | None") -> dict[str, float]:
     """The issuer's classes of shares with their counts, as its cover states
     them — the lettered ones and the unlettered common share
     (`sec_shares._class_key`: a letter or ""). A class keyed by its XBRL member
@@ -127,7 +128,7 @@ def stated_classes(detail: "sec_shares.SharesOutstanding | None") -> dict[str, f
     one names its classes in many ways ("SeriesLShares", "BDUnits",
     "SpecialShares", "PreferenceShares"), so there a class of its own name
     counts from 1 % of the shares on (`NAMED_CLASS_MIN`, `_AN_ISSUE`; findings
-    item 330). Empty unless there are at least two."""
+    item 330). Empty where it states one count for all."""
     by_class = (detail.by_class if detail is not None else None) or {}
     abroad = detail is not None and (detail.foreign or detail.underlying)
     named = NAMED_CLASS_MIN * sum(by_class.values()) if abroad else math.inf
@@ -135,6 +136,13 @@ def stated_classes(detail: "sec_shares.SharesOutstanding | None") -> dict[str, f
             if v and (k == "" or (len(k) == 1 and k.isalpha()) or (v >= named and not _AN_ISSUE.search(k)))}
     if abroad and any(k and math.isclose(v, kept.get("", 0), rel_tol=SAME_COUNT) for k, v in kept.items()):
         del kept[""]
+    return kept
+
+
+def stated_classes(detail: "sec_shares.SharesOutstanding | None") -> dict[str, float]:
+    """The issuer's classes of shares (`_classes_of_shares`), where there are at
+    least two."""
+    kept = _classes_of_shares(detail)
     return kept if len(kept) >= 2 else {}
 
 
@@ -147,6 +155,16 @@ def ordinary_classes(detail: "sec_shares.SharesOutstanding | None") -> dict[str,
     if detail is None or detail.unequal:
         return {}
     return {k: v for k, v in stated_classes(detail).items() if not _VOTES_ALONE.search(k)}
+
+
+def whole_company(detail: "sec_shares.SharesOutstanding | None") -> "sec_shares.SharesOutstanding | None":
+    """``detail`` with the shares that make the whole company for its total: what
+    a position on a manager's quarterly list (13F) is a part of, which says of no
+    class that it is a percentage of it. The total a cover's counts add up to has the
+    preferred stock in it, and the shares that only vote: 56,665,641 beside
+    Ferrari's 177,278,893."""
+    shares = {k: v for k, v in _classes_of_shares(detail).items() if not _VOTES_ALONE.search(k)}
+    return replace(detail, total=sum(shares.values())) if shares else detail
 
 
 def company_percent(shares: float | None, filed_percent: float | None, filed_total: float | None,

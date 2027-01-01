@@ -20,6 +20,7 @@ import httpx
 from app.scraper import sec_13dg_xml, sec_client
 from app.scraper.cusip import PLACEHOLDER_CUSIP, cusip_valid
 from app.scraper.mapper import _US_STATE_CODES, NAME_FORMS, name_words, strip_edgar_tag
+from app.share_class import names_a_bundle
 
 log = logging.getLogger(__name__)
 
@@ -626,14 +627,20 @@ def _per_title(filing: dict, read: dict, rows: list[dict]) -> list[dict]:
 
 def _tell_apart(positions: list[dict], rows: list[dict]) -> None:
     """Put on each of the ``positions`` in one issuer (`_per_title`), which are
-    of its ``rows``, whether it is in depositary receipts (`receipt`), and
-    whether it is no share of the issuer (`other_security`).
+    of its ``rows``, whether it is in depositary receipts (`receipt`), whether
+    its number says that it is the share of a company abroad itself
+    (`foreign_share`), and whether it is no share of the issuer
+    (`other_security`).
 
     Which positions are in depositary receipts, not shares (findings item
     179): the caller divides those by a count of receipts. TSMC's filers hold
     the ADS (874039100, five shares each) and, one of them, the Taiwan share
     itself (Y84629107, "COM") — so it is told per position, by the CUSIP any
-    filer titles as a receipt, else by the position's own title.
+    filer titles as a receipt, else by the position's own title. The number
+    of a security from abroad begins with a letter, and that of a receipt on
+    it, which a bank in the United States issues, with a digit: of 55,829 such
+    rows on 428 lists of 2026-09-30 32 say "ADR", over the shares of ASML, CRH,
+    Ferrari and Ascendis.
     Likewise which are no shares of the issuer at all (findings item 340):
     Wells Fargo's convertible preferred (949746804) is "PERP PFD CNV A" for 32
     of 36 filers and "CMN" for one. Here most of a CUSIP's rows decide — one
@@ -644,6 +651,7 @@ def _tell_apart(positions: list[dict], rows: list[dict]) -> None:
     for p in positions:
         cs = p.pop("_cusips")
         p["receipt"] = bool(cs & receipts) or bool(_RECEIPT_TITLE.search(p["share_class"] or ""))
+        p["foreign_share"] = bool(cs) and all(c[0].isalpha() for c in cs) and not names_a_bundle(p["share_class"])
         p["other_security"] = cs <= others if cs else names_other_security(p["share_class"])
 
 

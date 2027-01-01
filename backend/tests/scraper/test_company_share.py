@@ -3,6 +3,8 @@ findings item 176). The numbers are the filings': Smith Douglas Homes'
 founders on their 13Gs for September 2024 (81.2 % and 32.4 % of Class A, each
 assuming his own conversion), the issuer's cover of October 2026 (8,372,261
 Class A + 42,435,897 Class B), Pagaya's founders before its reverse split."""
+from dataclasses import replace
+
 import pytest
 
 from app.scraper import company_share as cs
@@ -47,6 +49,26 @@ class TestTheOrdinaryClasses:
 
     def test_nothing_stated_is_nothing(self):
         assert cs.ordinary_classes(None) == {} and cs.stated_classes(None) == {}
+
+
+class TestTheWholeCompany:
+    """What a position on a manager's quarterly list is a part of."""
+
+    @pytest.mark.parametrize("cover, whole, kw", [
+        (SDH, 50808158, {}),
+        ({"A": 72739104, "B": 11288577, "SeriesAPreferredStock": 2027147}, 84027681, {}),                        # Pagaya
+        ({"": 117037105, "PreferredStock": 324284558}, 117037105, {}),
+        ({"": 177278893, "SpecialVotingShares": 56665641}, 177278893, {"foreign": True}),                        # Ferrari
+        ({"": 117037105, "PreferenceShares": 324284558}, 441321663, {"foreign": True}),                          # Inter & Co
+        ({"CommonUnitsMember": 100, "OtherUnitsMember": 20}, 120, {}),             # nothing it knows: the total there is
+    ])
+    def test_the_shares_that_make_it(self, cover, whole, kw):
+        detail = _detail({k: float(v) for k, v in cover.items()}, **kw)
+        assert cs.whole_company(detail) == replace(detail, total=float(whole))
+
+    def test_one_count_for_all_is_the_total(self):
+        one = SharesOutstanding(604999625.0, "2026-09-26", {})
+        assert cs.whole_company(one) is one and cs.whole_company(None) is None
 
 
 class TestAForeignCompanysClasses:
