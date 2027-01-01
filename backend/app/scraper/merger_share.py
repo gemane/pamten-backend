@@ -90,9 +90,6 @@ TARGET_MAX_AGE_DAYS = 550
 #: of the closing is among its last few.
 TARGET_READS = 4
 
-#: Hits of the target's index looked through for the holder.
-INDEX_SCAN = 800
-
 _STATEMENT = re.compile(r"13[DG]", re.I)
 
 
@@ -130,40 +127,6 @@ def issued(counts: "sec_shares.SharesOverTime", day: str) -> tuple[float, float]
     if before is None or after is None or len(before.by_class or {}) > 1 or before.foreign or after.foreign:
         return None                     # a 20-F filer's holders count depositary shares: another reading
     return before.total, after.total
-
-
-def _target_entries(target_cik: str) -> dict[str, list[dict]] | None:
-    """Per filer, the 13D/G filings about the target that EDGAR's index lists,
-    newest first — every one, where `table_pass._statement_filers` keeps the
-    newest alone: after a merger that is the holder's exit. None when the
-    index did not answer."""
-    import httpx
-    from app.scraper import sec_writer
-    own = sec_client._cik10(target_cik)
-    hits: list[dict] = []
-    try:
-        while len(hits) < INDEX_SCAN:
-            res = sec_client.search({"ciks": own, "forms": sec_writer._STATEMENT_FORMS, "from": len(hits)})
-            page = (res.get("hits") or {}).get("hits") or []
-            hits += page
-            if not page or len(hits) >= (((res.get("hits") or {}).get("total") or {}).get("value") or 0):
-                break
-    except httpx.HTTPError as exc:
-        log.warning("merger estimate: the index of 13D/G filers of CIK %s did not answer: %s", target_cik, exc)
-        return None
-    per: dict[str, dict[str, dict]] = {}
-    for hit in sec_client._hits_about(hits, own):
-        src = hit.get("_source") or {}
-        accession, filed = src.get("adsh"), _day(src.get("file_date"))
-        if not accession or not filed:
-            continue
-        for party in src.get("ciks") or []:
-            party = sec_client._cik10(party)
-            if party != own:
-                per.setdefault(party, {})[accession] = {
-                    "cik": party, "file_date": filed, "form_type": src.get("form") or src.get("file_type") or "",
-                    "accession": accession, "index_url": sec_client._filing_index_url(target_cik, accession)}
-    return {party: sorted(found.values(), key=lambda e: e["file_date"], reverse=True) for party, found in per.items()}
 
 
 def _target_statement(target_name: str | None, target_cik: str, entries: list[dict], holder_cik: str,
@@ -238,7 +201,7 @@ def mark_issuer(owned_id: str, cik: str, deals: list[str] | None, dry_run: bool 
         f"@out.sec_cik AS holder_cik, @out.id AS holder_id, @out.name AS holder_name, {', '.join(PROPS)} "
         f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar'", {"id": owned_id})
     counts = counts or sec_shares.SharesOverTime(sec_client._cik10(cik))
-    target_entries = target_entries or _target_entries
+    target_entries = target_entries or sec_client.statements_by_filer
     target_statement = target_statement or _target_statement
     rises: dict[str, tuple | None] = {}
     indexes: dict[str, dict | None] = {}

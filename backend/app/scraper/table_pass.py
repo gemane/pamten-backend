@@ -1366,7 +1366,7 @@ def _statement_filers(cik: str) -> list[dict] | None:
     total = 0
     try:
         while len(about) < STATEMENT_INDEX_MAX and len(hits) < STATEMENT_INDEX_SCAN:
-            res = sec_client.search({"ciks": own, "forms": sec_writer._STATEMENT_FORMS, "from": len(hits)})
+            res = sec_client.search({"ciks": own, "forms": sec_client.STATEMENT_FORMS, "from": len(hits)})
             page = (res.get("hits") or {}).get("hits") or []
             hits += page
             about = sec_client._hits_about(hits, own)

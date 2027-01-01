@@ -539,7 +539,12 @@ a file to point at.
       one filer may report on side by side: classes, funds, accounts. And before a second
       position is written, ask for proof that it is one: a statement about the other class as
       old as this one. Without that it may be the same shares under the name they had before
-      a merger.
+      a merger. A holder who files alone has the same two schedules, and waited four weeks longer,
+      since that proof was written for groups (findings item 375). There is more to ask than
+      dates. The security's number is the issuer's and changes with a merger; an amendment says
+      which one of its schedule it is, so No. 1 after an original goes on with it, and No. 7 after
+      an original belongs to another. And what two documents say of one position may overlap:
+      shares that can be turned into the other class stand in both, and a sum has to know.
 
 - [ ] **Read the form's own "last report" box, not a threshold on the number.** A 13G
       below 5 % ticks Item 5 and stops filing: a statement that ends the reporting,

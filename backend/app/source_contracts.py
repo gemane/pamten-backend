@@ -167,8 +167,8 @@ def _sec_statement_index() -> None:
     them beside their forms, and no original 13G reached the table pass for
     two days of rebuilds (findings item 164) — every hit was a good one, so
     only the missing kind tells."""
-    from app.scraper import sec_client, sec_writer
-    data = sec_client._get(sec_client.SEARCH_URL, {"ciks": APPLE_CIK, "forms": sec_writer._STATEMENT_FORMS})
+    from app.scraper import sec_client
+    data = sec_client._get(sec_client.SEARCH_URL, {"ciks": APPLE_CIK, "forms": sec_client.STATEMENT_FORMS})
     forms = {(h.get("_source") or {}).get("form") or "" for h in ((data or {}).get("hits") or {}).get("hits") or []}
     _expect(any(f.endswith("/A") for f in forms) and any(f and not f.endswith("/A") for f in forms),
             f"the 13D/G statements about Apple do not list originals and amendments both (forms {sorted(forms)})")

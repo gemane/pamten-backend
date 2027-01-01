@@ -5,7 +5,7 @@ MasterBrand's count went from 127,984,590 to 203,490,490 at the closing of
 2026-05-28, and its statement read 9.51 % of the merged company."""
 import pytest
 
-from app.scraper import merger_share as ms
+from app.scraper import merger_share as ms, sec_client
 from app.scraper.sec_shares import SharesOutstanding
 
 OLD, NEW = 127_984_590.0, 203_490_490.0
@@ -214,7 +214,7 @@ class TestTheTargetsIndex:
                 self._hit("a-3", "2026-07-10", ["0000794619", BLACKROCK]),       # the exit after the merger
                 self._hit("b-1", "2026-02-09", ["0000794619", "0000102909"])]
         monkeypatch.setattr("app.scraper.sec_client._get", lambda url, params=None: {"hits": {"hits": hits, "total": {"value": 4}}})
-        got = ms._target_entries("794619")
+        got = sec_client.statements_by_filer("794619")
         assert [e["accession"] for e in got[BLACKROCK]] == ["a-3", "a-2", "a-1"]
         assert set(got) == {BLACKROCK, "0000102909"} and got[BLACKROCK][0]["index_url"].endswith("-index.htm")
 
@@ -227,7 +227,22 @@ class TestTheTargetsIndex:
             asked.append(params["from"])
             return {"hits": {"hits": pages[len(asked) - 1], "total": {"value": 101}}}
         monkeypatch.setattr("app.scraper.sec_client._get", get)
-        assert len(ms._target_entries("0000794619")[BLACKROCK]) == 101 and asked == [0, 100]
+        assert len(sec_client.statements_by_filer("0000794619")[BLACKROCK]) == 101 and asked == [0, 100]
+
+    def test_from_a_day_on_where_one_is_given(self, monkeypatch):
+        asked = []
+        monkeypatch.setattr("app.scraper.sec_client._get", lambda url, params=None: asked.append(params) or {"hits": {"hits": [], "total": {"value": 0}}})
+        sec_client.statements_by_filer("794619")
+        sec_client.statements_by_filer("794619", "2024-12-01")
+        assert "startdt" not in asked[0] and (asked[1]["startdt"], asked[1]["dateRange"]) == ("2024-12-01", "custom")
+        assert asked[1]["enddt"] >= "2027-01-01" and asked[0]["ciks"] == asked[1]["ciks"] == "0000794619"
+
+    def test_what_the_company_states_about_others_is_not_about_it(self, monkeypatch):
+        """Its number is asked for, and it files on others too: theirs bear another file number (findings item 166)."""
+        hits = [self._hit("a-1", "2025-04-29", ["0000794619", BLACKROCK]), self._hit("a-2", "2025-10-17", ["0000794619", BLACKROCK]),
+                self._hit("x-1", "2026-02-09", ["0000102909", "0000794619"], number="005-99999")]
+        monkeypatch.setattr("app.scraper.sec_client._get", lambda url, params=None: {"hits": {"hits": hits, "total": {"value": 3}}})
+        assert set(sec_client.statements_by_filer("794619")) == {BLACKROCK}
 
     def test_an_index_that_does_not_answer_is_not_nobody_filed(self, monkeypatch):
         import httpx
@@ -235,7 +250,7 @@ class TestTheTargetsIndex:
         def lost(url, params=None):
             raise httpx.ConnectError("lost")
         monkeypatch.setattr("app.scraper.sec_client._get", lost)
-        assert ms._target_entries("0000794619") is None
+        assert sec_client.statements_by_filer("0000794619") is None
 
 
 class TestOneIssuer:

@@ -94,6 +94,7 @@ class TestWhichClassAStatementIsAbout:
 @pytest.mark.parametrize("title, said", [
     ("Class C Capital Stock, par value $0.0001 per share", "Class C"), ("CL B NEW", "Class B"), ("COM SER C", "Series C"),
     ("Class A and Class B Common Stock", "Class A, Class B"), ("Common Stock, $0.01 par value", "Common Stock"), ("Common Stock", "Common Stock"),
+    ("Class R6 Shares", "Class R6"), ("Class V-1 Common Stock", "Class V-1"), ("Series 2026 Notes", "Series 2026"),      # a fund's, with a number
     ("", None), (None, None)])
 def test_a_title_as_a_page_says_it(title, said):
     assert in_short(title) == said

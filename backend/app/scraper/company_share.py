@@ -94,10 +94,10 @@ from datetime import date
 
 from app import other_classes
 from app.db.anchors import edges_sql
-from app.scraper import sec_13dg, sec_client, sec_shares
+from app.scraper import other_schedules, sec_13dg, sec_client, sec_shares
 from app.scraper.edge_schema import COMPANY_SHARE, is_table_filing
-from app.share_class import (_LETTER, class_letter, classes_by_number, classes_meant, names_a_certificate, names_a_class,
-                             names_a_receipt, series_letter)
+from app.share_class import (_LETTER, class_letter, classes_by_number, names_a_certificate, names_a_class, names_a_receipt,
+                             series_letter)
 from app.stake_figures import owned_together, pct_of
 
 log = logging.getLogger(__name__)
@@ -369,18 +369,11 @@ def _classes_of(cik: str, several: bool, fetch_detail=None, fetch_cover=None,
     return ordinary_classes(detail), len(stated_classes(last)) or None, detail
 
 
-def _meant(e: dict, numbers: dict[str, str], classes: dict[str, float]) -> set[str]:
-    """The letters of the classes the statement of a holding is about
-    (`share_class.classes_meant`), by its holder's list where nothing else says it."""
-    return (classes_meant(e.get("share_class"), e.get("cover_cusip"), numbers, classes)
-            or {class_letter(other_classes.own_class(e.get(other_classes.PROP)))} - {None})
-
-
 def _beside(e: dict, meant: set[str], classes: dict[str, float]) -> float:
-    """How many shares of the issuer's other classes the holder has, by its own
-    quarterly list (`app.other_classes`)."""
+    """How many shares of the issuer's other classes the holder has beside those it
+    counts, by its own quarterly list or another statement (`app.other_classes`)."""
     return sum(r["shares"] for r in other_classes.told(e.get(other_classes.PROP))
-               if (letter := class_letter(r["class"])) in classes and letter not in meant)
+               if (letter := class_letter(r["class"])) in classes and letter not in meant and not r.get("counted"))
 
 
 def _sisters(e: dict, standing: list[dict], about: dict[str, set[str]]) -> set[str]:
@@ -416,8 +409,8 @@ def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.Sh
     percentage of a class from the issuer's own table (`_of_its_class`), and
     clear it where it no longer holds. What the parties of a 13D filing group
     hold together is the count and the percentage of the group's own holding
-    (findings item 394). What a holder's own list says of the other classes is
-    added (`_beside`), and where nobody says it the value is an "at least"
+    (findings item 394). What a holder's own list, or another statement of its own,
+    says of the other classes is added (`_beside`), and where nobody says it the value is an "at least"
     (`_leaves_out`). ``detail``: the count ``classes`` are
     from, for its day, what a depositary share stands for and which classes are
     traded; ``counts``: the issuer's own of other days (`_not_issued_yet`). Returns
@@ -436,7 +429,7 @@ def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.Sh
         out["unequal"], classes = True, {}
     total = sum(classes.values()) if classes else None
     numbers = classes_by_number((e.get("cover_cusip"), e.get("share_class")) for e in edges)
-    about = {e["rid"]: _meant(e, numbers, classes) for e in standing}
+    about = {e["rid"]: other_classes.meant(e, numbers, classes) for e in standing}
     for e in edges:
         ratio = (detail.ads_ratio(e.get("event_date") or e.get("source_date")) or (None,))[0] if detail is not None else None
         shares, filed = (owned_together(e) if e.get("olabel") == "VotingGroup"
@@ -517,7 +510,7 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
     13D filing group's, whose count is `voting_shares`. Asked for holdings with
     `shares`, both passed for companies with one class, and 50.8 % of Class A
     was shown as 50.8 % of the votes (findings item 400)."""
-    res = {"issuers": 0, "multi_class": 0, "unequal": 0, "set": 0, "cleared": 0, "kept": 0, "failed": 0, "lines": []}
+    res = {"issuers": 0, "multi_class": 0, "unequal": 0, "beside": 0, "set": 0, "cleared": 0, "kept": 0, "failed": 0, "lines": []}
     with sec_client.filer_records_for_a_pass():
         for row in issuers(only):
             cik = str(row["cik"]).zfill(10)
@@ -527,7 +520,9 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
                     continue
                 classes, stated, detail = _classes_of(cik, several) if several else ({}, None, None)
                 _note_classes(row["id"], row.get("known"), stated, dry_run)
-                done = mark_issuer(row["id"], classes, detail, dry_run=dry_run, counts=sec_shares.SharesOverTime(cik))
+                counts = sec_shares.SharesOverTime(cik)
+                res["beside"] += other_schedules.mark(row["id"], cik, row.get("name") or cik, classes, dry_run, counts)
+                done = mark_issuer(row["id"], classes, detail, dry_run=dry_run, counts=counts)
             except Exception as exc:  # noqa: BLE001 - one issuer's lost request must not end the pass
                 log.warning("company share: %s (%s) not read: %s", row.get("name"), row["id"], exc)
                 res["issuers"] += 1

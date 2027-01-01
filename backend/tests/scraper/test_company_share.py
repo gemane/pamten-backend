@@ -629,7 +629,7 @@ class TestWhatAHolderHasOfTheOtherClasses:
         ("Common Stock", "98954M200", other_classes.encode([{"class": A, "own": True}]), {"C"})])
     def test_which_class_its_statement_is_about(self, title, number, said, meant):
         e = {"share_class": title, "cover_cusip": number, other_classes.PROP: said}
-        assert cs._meant(e, {"98954M200": "C"}, ZILLOW) == meant
+        assert other_classes.meant(e, {"98954M200": "C"}, ZILLOW) == meant
 
     @pytest.mark.parametrize("said, meant, beside", [
         (None, {"A"}, 0), (_told((C, 12853905, {})), {"A"}, 12853905), (_told((C, 0, {})), {"A"}, 0),
@@ -637,6 +637,8 @@ class TestWhatAHolderHasOfTheOtherClasses:
         (_told((C, 12853905, {})), {"C"}, 0),                       # the statement is about that one by now
         (_told((C, 12853905, {})), {"A", "C"}, 0),
         (_told(("Class K Common Stock", 7, {})), {"A"}, 0),         # a class the cover counts no more
+        (_told((C, 12853905, {}), ("Class B Common Stock", 5, {"form": "13D"})), {"A"}, 12853910),             # by its list and another 13D
+        (_told(("Class B Common Stock", 5, {"form": "13D", "counted": True})), {"A"}, 0),                      # which its own count has already
     ])
     def test_what_the_list_names_of_them_is_added(self, said, meant, beside):
         assert cs._beside({other_classes.PROP: said}, meant, ZILLOW) == beside

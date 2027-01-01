@@ -449,7 +449,8 @@ def classes():
     def of(cik, *a, **k):
         asked.append(cik)
         return CLASSES
-    with patch("app.scraper.company_share._classes_of", side_effect=of):
+    with patch("app.scraper.company_share._classes_of", side_effect=of), \
+         patch("app.scraper.sec_client.statements_by_filer", return_value={}):      # nobody has a second schedule
         yield asked
 
 
@@ -512,7 +513,7 @@ def test_a_companys_own_scrape_estimates_across_a_share_merger(pair, monkeypatch
         def first_from(self, day):
             return SharesOutstanding(160_000_000.0, "2026-08-03", {})
     monkeypatch.setattr("app.scraper.sec_shares.SharesOverTime", Counts)
-    monkeypatch.setattr("app.scraper.merger_share._target_entries", lambda cik: {HOLDER[4:]: [{"file_date": "2025-02-10"}]})
+    monkeypatch.setattr("app.scraper.sec_client.statements_by_filer", lambda cik: {HOLDER[4:]: [{"file_date": "2025-02-10"}]})
     monkeypatch.setattr("app.scraper.merger_share._target_statement",
                         lambda *a: {"percent": 15.0, "day": "2024-12-31", "url": "https://www.sec.gov/target-index.htm"})
     deal = f"2026-05-28|share_merger|{OTHER_HOLDER[4:]}|Example Target Corp|https://www.sec.gov/8k-index.htm"

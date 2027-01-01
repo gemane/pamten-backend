@@ -1400,7 +1400,8 @@ def cmd_mark_company_shares(args):
     print(f"{res['issuers']} issuer(s) that may have several classes, {res['multi_class']} with several classes of "
           f"ordinary shares ({res['unequal']} of unequal weight, left out): "
           f"{res['set']} holding(s) set as a share of the whole company, {res['kept']} unchanged, "
-          f"{res['cleared']} cleared; {res['failed']} issuer(s) not read"
+          f"{res['cleared']} cleared; {res['beside']} changed by another 13D/G of the holder, about a second class; "
+          f"{res['failed']} issuer(s) not read"
           f"{' — dry run, nothing written' if args.dry_run else ''}")
 
 
@@ -1410,7 +1411,9 @@ def _args_mark_company_shares(subparsers):
         'mark-company-shares',
         help="For a company with several classes of ordinary shares, store each SEC holding's share count as a "
              "percentage of ALL of them (company_percent) beside the filed percentage of one class; clears it where "
-             "it no longer holds. Reads the issuers' share counts from EDGAR — a finishing step")
+             "it no longer holds. What a holder's other 13D/G says of a second class is kept with the holding "
+             "(other_classes) and added. Reads the issuers' share counts and the index of their 13D/Gs from EDGAR — "
+             "a finishing step")
     p_cs.add_argument('--dry-run', action='store_true', help='Say what would be set and cleared; write nothing')
     p_cs.add_argument('--only', help='One issuer id (e.g. sec:0001982518)')
     p_cs.add_argument('--db-url',

@@ -117,7 +117,7 @@ def _holdings(g: _Graph):
         if e.get("company_partial") and e.get("company_percent") is None:
             yield "at least a share that is not stated", who, what
         if any(r.get("shares") is not None and not (r.get("class") and r.get("day") and r.get("url")) for r in json.loads(e.get("other_classes") or "[]")):
-            yield "shares of another class without the list that names them", who, f"{e['other_classes']}; {what}"
+            yield "shares of another class without the list or the statement that names them", who, f"{e['other_classes']}; {what}"
         if not e.get("source_id"):
             yield "holding without a source", who, what
         if _cites_another(e):

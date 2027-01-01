@@ -129,7 +129,7 @@ CASES = [
     ("figure of a holder's list without the list", {OWNS: {"own_list_percent": 2.0, "own_list_day": "2026-09-30", "own_list_url": FORM}}, ()),
     ("figure of a holder's list without the list", {OWNS: {"own_list_why": "final_report"}}, ()),
     ("at least a share that is not stated", {OWNS: {"company_partial": True}}, ()),
-    *(("shares of another class without the list that names them", {OWNS: {"other_classes": json.dumps([{**OTHER_CLASS, gone: None}])}}, ())
+    *(("shares of another class without the list or the statement that names them", {OWNS: {"other_classes": json.dumps([{**OTHER_CLASS, gone: None}])}}, ())
       for gone in ("class", "day", "url")),
     ("holding without a source", {OWNS: {"source_id": None}}, ()),
     ("seat ends before it begins", {ROLE: {**ENDED, "until": "2009-01-01"}}, ()),

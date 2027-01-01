@@ -208,7 +208,7 @@ RULES: tuple[tuple[str, str, str], ...] = (
     ("close-absent-from-table", "mark-company-shares", "it writes holdings, and every write clears the value"),
     ("close-held-by-subsidiary", "mark-company-shares", "a closed holding has no share of the company"),
     ("mark-stale", "mark-company-shares", "a stale holding gets none: an old count may predate a split"),
-    ("mark-own-lists", "mark-company-shares", "nor one its holder's list speaks for, whose count is of the whole company"),
+    ("mark-own-lists", "mark-company-shares", "nor one its holder's list speaks for; and it adds what the lists name of other classes"),
     ("table-statements", "mark-share-deals", "it writes the recalculated statements the rise is read from"),
     ("close-absent-from-table", "mark-share-deals", "it writes recalculated statements too"),
     ("entity-dedup", "mark-share-deals", "the list is written on the issuer that stays"),

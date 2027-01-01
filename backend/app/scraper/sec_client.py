@@ -16,6 +16,7 @@ import re
 import time
 import threading
 import logging
+from datetime import date
 
 import httpx
 
@@ -375,6 +376,55 @@ def _hits_about(hits: list[dict], own: str) -> list[dict]:
         tally[number] = tally.get(number, 0) + 1
     mine = {n for n, count in opened.items() if count >= other.get(n, 0)}
     return [h for h in hits if "/".join((h.get("_source") or {}).get("file_num") or []) in mine]
+
+
+#: Schedule 13D/G under both of its names (the December-2024 rename), as
+#: EDGAR's full-text index filters by form — the BASE forms only: the index
+#: answers a form with its amendments ("SCHEDULE 13G" lists the 13G/As too),
+#: and a list that names the amendment beside its form gets the amendments
+#: ALONE. With all eight names the index returned no original statement:
+#: Wolfspeed's 155 hits against 206, Slate Path Capital's 13G of 2026-05-15
+#: (11.7 %) not among them, and 105 of the 154 holders the 2026-11-27 rebuild
+#: wrote from a proxy table had an original 13G/13D there (findings item 164)
+STATEMENT_FORMS = "SC 13D,SC 13G,SCHEDULE 13D,SCHEDULE 13G"
+
+#: Hits of a company's index looked through for the statements about it.
+_STATEMENT_SCAN = 800
+
+
+def statements_by_filer(cik: str, since: str = "") -> dict[str, list[dict]] | None:
+    """Per filer, the 13D/G filings about the company that EDGAR's index lists,
+    newest first, those filed on ``since`` or after it — every one, where
+    `table_pass._statement_filers` keeps the newest alone: after a merger that is
+    the holder's exit. None when the index did not answer."""
+    own = _cik10(cik)
+    asked = {"ciks": own, "forms": STATEMENT_FORMS}
+    if since:
+        asked |= {"dateRange": "custom", "startdt": since, "enddt": date.today().isoformat()}
+    hits: list[dict] = []
+    try:
+        while len(hits) < _STATEMENT_SCAN:
+            res = search({**asked, "from": len(hits)})
+            page = (res.get("hits") or {}).get("hits") or []
+            hits += page
+            if not page or len(hits) >= (((res.get("hits") or {}).get("total") or {}).get("value") or 0):
+                break
+    except httpx.HTTPError as exc:
+        log.warning("SEC EDGAR: the index of 13D/G filers of CIK %s did not answer: %s", cik, exc)
+        return None
+    per: dict[str, dict[str, dict]] = {}
+    for hit in _hits_about(hits, own):
+        src = hit.get("_source") or {}
+        accession, filed = src.get("adsh"), str(src.get("file_date") or "")[:10]
+        if not accession or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", filed):
+            continue
+        for party in src.get("ciks") or []:
+            party = _cik10(party)
+            if party != own:
+                per.setdefault(party, {})[accession] = {
+                    "cik": party, "file_date": filed, "form_type": src.get("form") or src.get("file_type") or "",
+                    "accession": accession, "index_url": _filing_index_url(cik, accession)}
+    return {party: sorted(found.values(), key=lambda e: e["file_date"], reverse=True) for party, found in per.items()}
 
 
 #: the Schedule 13D/G forms, in both eras' names: "SC 13G/A" until December 2024,

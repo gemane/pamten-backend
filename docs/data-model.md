@@ -937,15 +937,20 @@ the seat as held.
   share of the whole company*. What the holder has of the issuer's other classes is in it
   (`other_classes`); `company_partial` is true where nobody says how much of another class
   that is traded the holder has, so the share is an "at least".
-- **`other_classes`** — what the holder's own quarterly list names of the issuer's OTHER
-  classes of shares, beside the one its 13D/G or its row in the ownership table is about: one
-  JSON text, read and written by `app/other_classes.py`. A row for each other class that is traded:
+- **`other_classes`** — what the holder has of the issuer's OTHER classes of shares, beside the
+  one its 13D/G or its row in the ownership table is about, by its own quarterly list or by a second
+  13D/G: one JSON text, read and written by `app/other_classes.py`. A row for each other class that is traded:
   `class` (its title on the issuer's cover), `shares` (0 where the list names none),
   `percent` of the class, `day` and `url` of the list, `partial` where the list is known to
   carry only a part. `{"class", "own": true}` names the class the statement is about, where it
-  took the number of its security to tell. Unset where nobody could be asked. Set by the finishing step `mark-own-lists`, kept by the SEC writer while the
+  took the number of its security to tell. A row with a `form`
+  ("13D/A") is from another statement of the holder's, `day` and `url` are that one's, and it
+  counts where the list says nothing of the class; `counted` where the holding's own count
+  has these shares too. Unset where nobody could be asked. Set by the finishing steps
+  `mark-own-lists` and, the rows with a `form`, `mark-company-shares`; kept by the SEC writer while the
   holder's statement is about the same class. See
-  [13f.md](sec-edgar/13f.md#what-a-holders-own-list-adds-to-a-statement-in-force).
+  [13f.md](sec-edgar/13f.md#what-a-holders-own-list-adds-to-a-statement-in-force) and
+  [13dg.md](sec-edgar/13dg.md#the-second-schedule-of-a-holder).
 - **`own_list_day`**, **`own_list_url`**, **`own_list_shares`**, **`own_list_percent`**,
   **`own_list_class`**, **`own_list_partial`**, **`own_list_why`** — what the holder's own
   quarterly list (its Form 13F) says of a holding whose 13D/G, or whose row in an ownership

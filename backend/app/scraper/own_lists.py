@@ -541,7 +541,7 @@ def _write_other_classes(e: dict, rows: list[dict] | None, dry_run: bool) -> boo
     """Put on the holding ``e`` what its holder's list says of the company's other
     classes, or take off what it says no more; whether that changed it."""
     from app.db.arcadedb import run_sql
-    value = other_classes.encode(rows)
+    value = other_classes.with_lists(e.get(other_classes.PROP), rows)
     if value == e.get(other_classes.PROP):
         return False
     if not dry_run:

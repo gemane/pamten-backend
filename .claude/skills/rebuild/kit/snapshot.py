@@ -40,9 +40,11 @@ def take(q, cy) -> dict:
     snap["owns_shortcut"] = by("SELECT shortcut AS r, count(*) AS n FROM OWNS GROUP BY shortcut", "r")
     snap["owns_stale"] = by("SELECT stale AS r, count(*) AS n FROM OWNS GROUP BY stale", "r")
     # holdings stored as a share of the whole company (findings item 176), those that are "at least" that, for a
-    # class nobody says anything of, and those whose holder's own list says what it has of it (item 474)
+    # class nobody says anything of, and those whose holder's own list says what it has of it (item 474), or another
+    # 13D/G of its own (item 375)
     snap["owns_company_share"] = {what: q(f"SELECT count(*) AS n FROM OWNS WHERE {where}")[0]["n"] for what, where in (
-        ("set", "company_percent IS NOT NULL"), ("at least", "company_partial = true"), ("other class by a list", "other_classes IS NOT NULL"))}
+        ("set", "company_percent IS NOT NULL"), ("at least", "company_partial = true"), ("other class", "other_classes IS NOT NULL"),
+        ("other class by a second 13D/G", "other_classes LIKE '%\"form\"%'"))}
     # the holdings given an estimate across a share merger — a holder of both companies (findings item 309)
     snap["merger_estimates"] = sorted(
         [r.get("holder"), r.get("issuer"), r.get("now"), r.get("estimate"), r.get("target"), r.get("target_pct"), r.get("day")]
@@ -177,7 +179,7 @@ def take(q, cy) -> dict:
               "o.merger_percent AS mp, "
               # the issued shares among a 13D/G's count: what the sum takes (item 253, option B)
               "o.held_shares AS hs, o.held_percent AS hp, o.shares AS sh, "
-              # … and what the holder has of the other classes by its own list (item 474)
+              # … and what the holder has of the other classes by its own list (item 474) or a second statement (item 375)
               "o.other_classes AS oc, "
               # the figure of the holder's own list, in the place of a report too old for today
               "o.own_list_shares AS ols, o.own_list_percent AS olp, "

@@ -54,7 +54,7 @@ def graph(it_db, monkeypatch):
         asked["statements"].append((holder, day))
         return {"percent": 15.0, "day": "2025-09-30", "url": found[0]["index_url"]}
     monkeypatch.setattr("app.scraper.sec_shares.SharesOverTime", _Counts)
-    monkeypatch.setattr("app.scraper.merger_share._target_entries", entries)
+    monkeypatch.setattr("app.scraper.sec_client.statements_by_filer", entries)
     monkeypatch.setattr("app.scraper.merger_share._target_statement", statement)
     return asked
 
@@ -127,7 +127,7 @@ def test_an_issuer_with_several_classes_gets_none(it_db, graph):
 def test_a_lost_request_keeps_what_the_issuer_had(it_db, graph, monkeypatch):
     from app.scraper import merger_share
     merger_share.mark_all()
-    monkeypatch.setattr("app.scraper.merger_share._target_entries", lambda cik: None)
+    monkeypatch.setattr("app.scraper.sec_client.statements_by_filer", lambda cik: None)
     res = merger_share.mark_all()
     assert res["failed"] == 1 and _stored(it_db)[BLACKROCK][1] == 15.08
 

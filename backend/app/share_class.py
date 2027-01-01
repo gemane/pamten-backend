@@ -150,9 +150,15 @@ def classes_named(title: str | None) -> list[str]:
     return sorted(f"{word.capitalize()} {letter.upper()}" for word, letter in named)
 
 
+#: "Class R6 Shares" of a fund, "Class V-1 Common Stock"
+_NUMBERED = re.compile(r"\b(class|series)\s+([a-z]-?\d{1,2})\b", re.I)
+
+
 def in_short(title: str | None) -> str | None:
     """A title as a page says it: the classes it names, "Class B", or itself up to
     its first comma, "Common Stock"."""
+    if m := _NUMBERED.search(title or ""):
+        return f"{m.group(1).capitalize()} {m.group(2).upper()}"
     return ", ".join(classes_named(title)) or (title or "").split(",")[0].strip() or None
 
 

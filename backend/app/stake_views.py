@@ -215,16 +215,17 @@ def views(rel: dict, multi_class: bool, counted: bool = False, group: bool = Fal
 def _classes(rel: dict, filed: float | None) -> dict:
     """{"classes": [{"name", "pct", "shares"}, …]} — the class the statement is
     about, and behind it what the holder has of the company's others by its own
-    list, with the list's "day" and "url" (`app.other_classes`). {} where it has
-    none, and on a past date."""
+    list, or by another statement of its own, which has a "form": with the "day" and
+    "url" of either, and "counted" where the first count has those shares too
+    (`app.other_classes`). {} where it has none, and on a past date."""
     said = None if rel.get("stake_as_of") else rel.get(other_classes.PROP)
     others = [r for r in other_classes.told(said) if r["shares"]]
     if not others:
         return {}
     return {"classes": [
         {"name": in_short(other_classes.own_class(said) or rel.get("share_class")), "pct": filed, "shares": _num(rel.get("shares"))},
-        *({"name": in_short(r["class"]), "pct": r.get("percent"), "shares": r["shares"], "day": r.get("day"), "url": r.get("url")}
-          for r in others)]}
+        *({"name": in_short(r["class"]), "pct": r.get("percent"), "shares": r["shares"], "day": r.get("day"),
+           "url": r.get("url"), **{k: r[k] for k in ("form", "counted") if r.get(k)}} for r in others)]}
 
 
 def _of_class(rel: dict, counted: bool) -> dict:
@@ -307,7 +308,7 @@ def _held_for_sum(rel: dict, v: dict) -> float | None:
         count = _num(rel.get("shares"))
         if not count:
             return None
-        beside = sum(c["shares"] for c in v.get("classes", ())[1:])
+        beside = sum(c["shares"] for c in v.get("classes", ())[1:] if not c.get("counted"))
         part = v["pct"] * (held["shares"] + beside) / (count + beside)      # of the issued shares and its own others
         return round(part / (1 - (v["pct"] - part) / 100), 4)
     return held["pct"] or 0.0

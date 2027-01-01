@@ -305,6 +305,18 @@ class TestTheOtherClassesOfShares:
         [o] = sv.as_read([_owner("a", rel)], sv.OWNERSHIP, True)
         assert o["relationship"]["stake_percent"] == pytest.approx(100 * 16_853_905 / (225_520_654 - 1_379_613), abs=0.001)
 
+    def test_one_by_another_statement_of_the_holder(self):
+        """Findings item 375: John C. Malone has a Schedule 13D on each of two classes of Liberty Live."""
+        series_b = {"class": "Series B Liberty Live Group Common Stock", "shares": 2_465_003, "percent": 97.4, "day": "2025-12-15",
+                    "url": "https://www.sec.gov/b0", "form": "13D"}
+        live = {"cls": "Series A Liberty Live Group Common Stock", "company": 3.54}
+        said = {"name": "Series B", "pct": 97.4, "shares": 2_465_003, "day": "2025-12-15", "url": "https://www.sec.gov/b0", "form": "13D"}
+        assert sv.views(_beside(series_b, **live), True, True)[sv.OWNERSHIP]["classes"][1:] == [said]
+        # shares the first count has too are named, and not added again
+        twice = _beside({**series_b, "counted": True}, held_shares=4_000_000, held_percent=9.6622, **live)
+        assert sv.views(twice, True, True)[sv.OWNERSHIP]["classes"][1:] == [{**said, "counted": True}]
+        assert sv._held_for_sum(twice, sv.views(twice, True, True)[sv.OWNERSHIP]) == pytest.approx(3.54 * 4_000_000 / 5_379_613, abs=0.05)
+
     def test_the_text_of_the_edge_does_not_reach_the_reader(self):
         rel = sv.attach(_beside(), True, True)
         assert other_classes.PROP not in rel and rel["views"][sv.OWNERSHIP]["classes"] == self.BOTH
