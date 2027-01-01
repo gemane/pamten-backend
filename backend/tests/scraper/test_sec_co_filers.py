@@ -151,9 +151,9 @@ class TestAnOlderCoverPage:
     def test_a_page_repeated_is_listed_once(self):
         page = ALTABA[ALTABA.index("CUSIP No. 01609W102 Schedule 13G Page 3 of 6 Pages"):
                       ALTABA.index("CUSIP No. 01609W102 Schedule 13G Page 4 of 6 Pages")]
-        doubled = ALTABA.replace(page, page + page)
+        doubled = ALTABA.replace(page, page + page.replace("250,938,700", "100,000,000"))
         assert sec_13dg_text._cover_page_count(doubled) == 3
-        assert len(sec_13dg_text._co_filers_from_covers(doubled, "ALTABA INC.", "SC 13G/A")) == 1
+        assert [r["shares"] for r in sec_13dg_text._co_filers_from_covers(doubled, "ALTABA INC.", "SC 13G/A")] == [250938700]
 
     def test_a_person_in_capitals_is_written_as_a_name(self):
         named = ALTABA.replace("Altaba Holdings Hong Kong Limited 2 CHECK", "ABIGAIL P. JOHNSON 2 CHECK") \

@@ -91,12 +91,13 @@ def _parse_holding_filing(filer_cik: str, accession: str) -> dict | None:
     if line and percent and sec_13dg_xml._votes_others_shares(line):
         stake, voting = sec_13dg_xml._stake_from_person(xml, line)
     aggregate = line.get("aggregate") if line else None
+    bloc = sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D", len(xml.get("persons") or []))
     shares, total = _counts(
         line or {}, aggregate, percent,
         sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
         or class_total(aggregate, percent),
-        sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D", len(xml.get("persons") or [])),
-        stated=sec_13dg_text._stated_totals(xml.get("comment_text")))
+        bloc, stated=sec_13dg_text._stated_totals(xml.get("comment_text")))
+    together = sec_13d_group.together(xml["persons"], xml.get("raw_text")) if bloc and sec_13d_group.says_more(xml, person) else None
 
     # what the count is made of, read as the issuer side reads it from the
     # same statement — one reading, `sec_13dg.read_count_makeup` (item 261)
@@ -127,6 +128,8 @@ def _parse_holding_filing(filer_cik: str, accession: str) -> dict | None:
         # the other reporting persons of a joint 13G, as the issuer side reads
         # them from the same statement (findings item 241)
         "co_filers":    sec_13dg.co_filers_of_schedule(xml, person),
+        # a joint 13D that says more than this: what its parties hold together
+        "together":     together.percent if together else None,
     }
 
 
@@ -235,6 +238,8 @@ def _parse_holding_filing_text(filer_cik: str, accession: str,
                upper_bound=ceiling,
                # the other reporting persons of a joint 13G (findings item 241)
                co_filers=sec_13dg_text._co_filers_from_covers(text, filer_name, form_type or "13D", line))
+    if bloc and sec_13d_group.says_more_on_covers(text, cover) and (together := sec_13d_group.together_on_covers(text)):
+        row.update(together=together.percent)
     return row
 
 
@@ -293,7 +298,7 @@ def _iter_filing_pages(cik: str):
 
 @sec_client.one_filer_record_per_scrape()       # the filer's names are asked for at every joint statement
 def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
-                         max_filings: int | None = None) -> list[dict]:
+                         max_filings: int | None = None, joint: list | None = None) -> list[dict]:
     """Companies this filer discloses a >5% stake in, newest disclosure per company.
 
     Only OUTBOUND filings. EDGAR's index for a CIK lists filings the company is
@@ -321,6 +326,14 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
     ``limit``; raise both to walk further back (the ~1,800 zero amendments at the
     front of the old Vanguard CIK need roughly that many fetches before the last
     real stakes appear).
+
+    ``joint``: a list that receives the joint 13Ds that say more than the filer's
+    own line (`sec_13d_group.says_more`, findings item 394), as {"subject_cik",
+    "subject_name", "entry"} — the filer's newest statement about the company,
+    while it stands for today (`sec_13dg.still_speaks`), for
+    `ownership_filings.write_joint_statements` to write with all its parties. The
+    filer's row is a holding of its own beside it, as ever: GAMCO Investors reports
+    0 for itself and has left by it, and GAMCO Asset Management holds on.
     """
     if max_filings is None:
         max_filings = limit * 5 + 50
@@ -333,6 +346,7 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
     holdings: list[dict] = []
     closed_since: dict[str, str] = {}   # subject -> date of the newest 0% amendment
     done: set[str] = set()
+    met: set[str] = set()               # the subjects a statement of the filer's was read about
     fetched = 0
 
     # Newest first, so the first non-zero filing seen for a subject is its most
@@ -378,6 +392,12 @@ def fetch_filer_holdings(cik: str, limit: int = HOLDINGS_DEFAULT_LIMIT,
             continue
         if sid in done:
             continue
+        if joint is not None and sid not in met and parsed.get("together") and sec_13dg.still_speaks(
+                filing["form"], filing["date"], parsed.get("final_report"), parsed["together"]):
+            joint.append({"subject_cik": sid, "subject_name": parsed["subject_name"], "entry": {
+                "index_url": sec_client._filing_index_url(sid, filing["accession"]), "form_type": filing["form"],
+                "file_date": filing["date"], "accession": filing["accession"]}})
+        met.add(sid)
 
         if parsed["percent"] is None:
             # Unreadable, not "nothing held": skipped, so the holder's older

@@ -1027,10 +1027,11 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
     if label == "Entity":
         ownership_filings._record_sec_industry(filer_id, cik, source_id)
 
-    holdings = fetch_filer_holdings(cik, limit=limit)
+    joint: list[dict] = []           # the joint 13Ds that say more than its own line (findings item 394)
+    holdings = fetch_filer_holdings(cik, limit=limit, joint=joint)
     written = closed = 0
-    touched: list[str] = []
-    restated: list[str] = []         # … of which another statement than before was written
+    touched = ownership_filings.write_joint_statements(joint, source_id, [])
+    restated = list(touched)         # … of which another statement than before was written
     for h in holdings:
         subject_name = (h.get("subject_name") or "").strip()
         if not subject_name:

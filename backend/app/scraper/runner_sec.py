@@ -380,8 +380,8 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     # ones it FILES about others (what it owns). An asset manager has no filings
     # about itself — Vanguard is privately held and isn't a listed issuer — so
     # without this its node stays empty no matter how often it is scraped.
-    held_subjects: list[str] = []
-    restated: list[str] = []         # … of which another statement than before was written
+    held_subjects = ownership_filings.write_joint_statements(data.get("joint_statements") or [], source_id, scraped)
+    restated = list(held_subjects)   # … of which another statement than before was written
     for holding in data.get("holdings", []):
         subject_name = (holding.get("subject_name") or "").strip()
         if not subject_name:

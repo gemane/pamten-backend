@@ -444,21 +444,29 @@ def parties_the_group_has(group_id: str, parties: list[tuple[str, str | None]],
 
 
 def _retire_superseded_bloc_edge(filer_id: str, subject_id: str, source_id: str,
-                                 filer_label: str) -> None:
+                                 filer_label: str, statement: str | None = None) -> None:
     """Delete the filer's own bloc edge, now that the group carries it.
 
     Only an edge with no stake: the bloc rows are exactly the ones written with
     `stake_percent` null (a group member can rarely dispose of anything alone),
     while a member that also reports a real holding of its own keeps it.
+
+    One of the group's own ``statement`` stays too: the filer's own scrape wrote
+    it (`upsert_filer_holding`), its page shows it, and the company's shows the
+    group's (`ownership_summary.one_line_per_report`). BRC's says that
+    769,317,631 shares of AB InBev are its own, and that it controls it
+    (`stake_views.controls`): a later scrape of AB InBev took that away.
     """
+    accession = accession_of(statement)
     with db.get_session() as session:
         session.run(
             f"""MATCH (a:{filer_label} {{id: $fid}})-[r:OWNS]->(b:Entity {{id: $sid}})
                 WHERE r.source_id = $src AND r.stake_percent IS NULL
                   AND r.until IS NULL
                   AND (r.filing_type IS NULL OR r.filing_type STARTS WITH '13D')
+                  {"AND (r.source_url IS NULL OR NOT r.source_url CONTAINS $accession)" if accession else ""}
                 DELETE r""",
-            fid=filer_id, sid=subject_id, src=source_id)
+            fid=filer_id, sid=subject_id, src=source_id, accession=accession)
 
 
 BENEFICIAL_OWNERSHIP_FORMS = ("13D", "13G")

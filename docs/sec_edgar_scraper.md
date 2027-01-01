@@ -79,7 +79,7 @@ Each reader's research and rules are in their own file under [`sec-edgar/`](sec-
 | File | What it covers | Words |
 |---|---|---|
 | [Finding the company: CIK and former names](sec-edgar/cik.md) | The filer number a name resolves to, and the names a filer had before | 5,075 |
-| [Large shareholders — Schedule 13D / 13G](sec-edgar/13dg.md) | Holders above 5 %, their statements, groups, exits and endings | 44,405 |
+| [Large shareholders — Schedule 13D / 13G](sec-edgar/13dg.md) | Holders above 5 %, their statements, groups, exits and endings | 45,097 |
 | [Quarterly holdings — Form 13F](sec-edgar/13f.md) | Institutional managers' quarterly positions | 4,914 |
 | [Executives — Form 3 / Form 4](sec-edgar/insiders.md) | Officers, directors and their holdings of record | 10,273 |
 | [The proxy statement — DEF 14A](sec-edgar/proxy.md) | Voting power, the ownership table's holders, its footnotes, and the table read a second time by a model | 14,597 |

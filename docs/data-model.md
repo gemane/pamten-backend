@@ -1846,9 +1846,10 @@ S.à r.l. for exactly that reason, when nine parties vote it and BRC merely file
   13D whose group already carries a statement filed later changes neither the roster, the
   name nor the holding; its parties are written as the members they were on its day
   (*Membership over time* below). A statement of the same day is the group's word.
-- **The filer's own bloc edge is retired** when the group is written — it is the same
-  filing, not a second fact — but only the stakeless one, so a member that also reports
-  a real holding keeps it.
+- **The filer's own bloc edge is retired** when the group is written: it is what an earlier
+  statement left, from before the group. Only a stakeless one, so a member that also reports a
+  real holding keeps it, and not the one the filer's own scrape has read off this very
+  statement (findings item 394).
 
 ### Identity
 

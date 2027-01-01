@@ -21,7 +21,7 @@ al", 0 shares, beside GAMCO Asset Management's 16.6 % of Tredegar.
    shares, representing P %". A number in a filing's prose can be anything, so
    it counts only when it can be the group's: more than the largest row, no
    more than all rows together, with the percentage beside it that this count
-   is of the class;
+   is of the class, or the rows' sum to the share;
 2. **else the largest row.** One party often stands over the others — a parent,
    the person who controls the vehicles —, and what one party holds is the
    least the group does.
@@ -35,6 +35,11 @@ company of a chain reports them (BrightSpring: 437 %).
 (`Together.owned`, findings item 394): 52.3 % of AB InBev are voted by its nine
 parties, and 39.0 % are theirs to sell. The rest is Altria's and Bevco's, bound
 by a voting agreement, and each of them files a statement of its own.
+
+**Who signs beside the filer** is worth a group where the statement says more
+than its filer's line (`says_more`, `says_more_on_covers`, findings item 394): a
+person who holds shares, a larger line, a larger total. Else the others are the
+filer's own companies.
 
 **A joint 13G** is one holding, of the party that files it, and stated that
 party's own line. A fund family files through any of its companies, though:
@@ -70,7 +75,7 @@ class Together(NamedTuple):
 _COUNT = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{5,})(?![\d,]*\d)")
 _PERCENT = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d+)?)\s*(?:%|percent\b)", re.IGNORECASE)
 _PARTIES = re.compile(r"\b(?:reporting|filing)\s+persons?\b|\bgroup\b", re.IGNORECASE)
-_IN_ALL = re.compile(r"\bcollectively\b|\bin\s+the\s+aggregate\b|\ban?\s+aggregate\b|\btogether\b|\bas\s+a\s+group\b|\bthe\s+group\b"
+_IN_ALL = re.compile(r"\bcollectively\b|\bin\s+the\s+aggregate\b|\ban?\s+aggregate\b|\baggregate\s+shares\b|\btogether\b|\bas\s+a\s+group\b|\bthe\s+group\b"
                      r"|\btotal\s+for\s+(?:the\s+)?group\b|\ball\s+(?:of\s+the\s+)?reporting\s+persons\b|\bin\s+total\b|\bcombined\b",
                      re.IGNORECASE)
 #: a sentence that speaks of another number: what swaps give exposure to
@@ -90,6 +95,8 @@ _RELATES_TO = re.compile(r"\b(?:securities|shares)\b[^.]{0,60}?\bto\s+which\s+th
                          re.IGNORECASE)
 #: a count this much above another is another count, not its rounding
 _MORE = 1.0005
+#: how far off a percentage of one decimal is
+_ROUNDING = 0.06
 #: how far a sentence is followed from its number, back and on
 _BEFORE, _AFTER = 420, 330
 #: … and how far on what is held "thereafter" may stand
@@ -164,11 +171,45 @@ def line_on_covers(text: str, cover: str, form_type: str | None) -> dict:
     then nobody knows whose the other lines are, and it is read as ever.
     {"percent", "aggregate", "ceiling", "page"}, the page those stand on: "" for
     a total the statement states."""
+    own, blocks = _typed_blocks(text, cover)
+    if sec_13dg_text._co_filers_form_a_bloc(form_type, len(blocks)):
+        return own
+    return _line(blocks, own, text)
+
+
+def says_more(xml: dict, person: dict | None) -> bool:
+    """Whether a structured joint 13D tells of more than ``person``, the block of
+    who files it: of another human being who holds shares, of a party whose line
+    is larger, or of a larger total (findings item 394).
+
+    Cascade Investment files for 1.4 % of Canadian National Railway, and William H.
+    Gates III, who signs with it, holds 9.3 % with these. Where none of the
+    three is there the others are companies of the filer's (29 sign with General
+    Atlantic for XP), and its own line says all there is."""
+    return person is not None and _says_more(xml.get("persons") or [], person, xml.get("raw_text"))
+
+
+def says_more_on_covers(text: str, cover: str) -> bool | None:
+    """`says_more` for a schedule typed before December 2024, ``cover`` being the
+    filer's own page. None where no page can be told to be the filer's."""
+    own, blocks = _typed_blocks(text, cover)
+    return _says_more(blocks, own, text) if blocks else None
+
+
+def _says_more(blocks: list[dict], own: dict, text: str | None) -> bool:
+    others = [b for b in blocks if b is not own and (b.get("percent") or b.get("aggregate"))]
+    if any(sec_13dg_text._individual_by_code(b.get("type_code")) or _larger(b, own) for b in others):
+        return True
+    all_of_them = together(blocks, text)
+    return bool(all_of_them and all_of_them.stated)         # a stated total is more than any row
+
+
+def _typed_blocks(text: str, cover: str) -> tuple[dict, list[dict]]:
+    """The filer's block and every party's, the filer's among them, off the pages
+    of a typed statement; [] where none of these can be told to be the filer's."""
     own = _block(cover)
     pages = sec_13dg_text._cover_pages(sec_13dg_text._plain_text(text))
-    if cover not in pages or sec_13dg_text._co_filers_form_a_bloc(form_type, len(pages)):
-        return own
-    return _line([own if page == cover else _block(page) for page in pages], own, text)
+    return own, [own if page == cover else _block(page) for page in pages] if cover in pages else []
 
 
 def _block(page: str) -> dict:
@@ -223,7 +264,7 @@ def _stated_total(rows: list[tuple], text: str) -> Together | None:
     if not of_class or len(set(counts)) < 2:
         return None                       # nothing to divide by, or every party reports the same block
     plain = sec_13dg_text._plain_text(text)
-    best = None
+    best, all_blocks, beside_all = None, sum(set(counts)), None
     for m in _COUNT.finditer(plain):
         count = int(m.group(1).replace(",", ""))
         if not max(counts) * _MORE < count <= sum(counts) * _MORE or (best and count <= best.shares):
@@ -231,11 +272,37 @@ def _stated_total(rows: list[tuple], text: str) -> Together | None:
         end = plain.find(". ", m.end())
         end = min(end if end > 0 else len(plain), m.end() + _AFTER)
         sentence = plain[max(plain.rfind(". ", 0, m.start()) + 1, m.start() - _BEFORE):end]
-        expected = count / of_class * 100
-        percent = next((float(p.group(1)) for p in _PERCENT.finditer(plain[m.end():end])
-                        if abs(float(p.group(1)) - expected) <= max(0.15, 0.012 * expected)), None)
-        if percent is not None and (_RELATES_TO.search(sentence) or (
+        if not (_RELATES_TO.search(sentence) or (
                 _PARTIES.search(sentence) and _IN_ALL.search(sentence) and not _ANOTHER_FIGURE.search(sentence)
                 and not _OVERTAKEN.search(plain[m.end():m.end() + _LATER]))):
+            continue
+        beside, expected = [float(p.group(1)) for p in _PERCENT.finditer(plain[m.end():end])], count / of_class * 100
+        percent = next((p for p in beside if abs(p - expected) <= max(0.15, 0.012 * expected)), None)
+        if percent is not None:
             best = Together(percent, count, True, count)
+        elif count == all_blocks:
+            beside_all = (beside_all or []) + beside
+    if beside_all is not None and not (best and best.shares >= all_blocks):
+        percent = _of_all_blocks(rows, all_blocks, beside_all)
+        best = best if percent is None else Together(percent, all_blocks, True, all_blocks)
     return best
+
+
+def _of_all_blocks(rows: list[tuple], count: int, beside: list[float]) -> float | None:
+    """The percentage of a stated total that is the parties' blocks added up, to
+    the share: then it is theirs, whatever percentage stands ``beside`` it.
+
+    One of these counts where each row is of the issued shares and the party's
+    own still to come: the two Bain Capital companies hold 30.5 and 19.0 % of
+    Canada Goose, and 40.2 together. Else the rows say it, if they are of one
+    total: Ferrari's holders state 21.3 and 10.7 %, and type 30.2 for both."""
+    held = [(p, n) for p, n in rows if p and n]
+    percent, largest = max(held)
+    of_class, off = largest / percent * 100, _ROUNDING / percent
+    of_one_total, of_their_own = count / of_class * 100, count / (of_class - largest + count) * 100
+    for expected in (of_one_total, of_their_own):
+        said = next((p for p in beside if abs(p - expected) <= _ROUNDING + expected * off), None)
+        if said is not None:
+            return said
+    agree = all(abs(n / p * 100 / of_class - 1) <= _ROUNDING / p + off for p, n in held)
+    return round(of_one_total, 2) if agree else None

@@ -109,6 +109,64 @@ def test_of_two_totals_the_larger_stands_and_a_block_reported_by_all_needs_none(
     assert together(_rows((5.0, 5_000_000), (5.0, 5_000_000)), two) == _all_theirs(5.0, 5_000_000, False)
 
 
+# ── every party's block, added up in the text (findings item 394) ────────────
+
+FERRARI = _rows((21.3, 37_768_613), (10.7, 18_894_295), (10.7, 18_894_295))        # Exor, Piero Ferrari, and a trust of the same shares
+GOOSE = _rows((19.0, 10_773_742), (30.5, 20_100_000))                                # two Bain Capital companies on Canada Goose
+Q32 = _rows((3.6, 864_261), (3.1, 724_549), (2.6, 625_000), (2.1, 503_296))         # four funds of Atlas Venture on Q32 Bio
+VERSANT = _rows((3.4, 2_236_708), (1.6, 1_013_361))                                 # two of Versant on Monte Rosa
+
+
+@pytest.mark.parametrize("rows, sentence, percent, shares", [
+    (FERRARI, "In the aggregate, the Reporting Persons beneficially own a total of 56,662,908 common shares of the Issuer, representing "
+              "approximately 30.2% of the common shares outstanding", 31.96, 56_662_908),
+    (GOOSE, "the Reporting Persons may be deemed to collectively beneficially own an aggregate of 30,873,742 Multiple Voting Shares, representing "
+            "approximately 55.5% of the Issuer's total voting power, and which are convertible into an aggregate of 30,873,742 Subordinate Voting "
+            "Shares, or approximately 40.2% of the outstanding Subordinate Voting Shares", 40.2, 30_873_742),
+    (GOOSE, "The Reporting Persons together own 30,873,742 shares, or approximately 40.2% of the class. In the aggregate the Reporting "       # said twice
+            "Persons own 30,873,742 shares", 40.2, 30_873_742),
+    (Q32, "Collectively, the Reporting Persons beneficially own an aggregate of 2,717,106 shares of Common Stock, which represents an estimated "
+          "11.5% of the Issuer's outstanding Common Stock", 11.5, 2_717_106),
+    (VERSANT, "The aggregate percentage ownership of the Reporting Persons is 4.99%, calculated by taking 3,250,069 aggregate shares of Common Stock "
+              "held by the Reporting Persons", 4.94, 3_250_069),
+    (FAMILY, "As of the date hereof, the Reporting Persons in the aggregate may be deemed to be the beneficial owners of 10,000,000 shares", 10.0, 10_000_000),
+    (FAMILY, "The number of shares to which this Statement relates is 10,000,000", 10.0, 10_000_000),
+    (_rows((21.3, 212_540), (21.1, 211_460)), "In the aggregate the Reporting Persons own 424,000 shares", 42.49, 424_000),   # of 1,000,000, each rounded
+])
+def test_a_total_that_is_the_rows_added_up_counts_without_its_percentage(rows, sentence, percent, shares):
+    assert together(rows, f"Item 5. {sentence}. Item 6.") == _all_theirs(percent, shares, True)
+
+
+@pytest.mark.parametrize("rows, sentence", [
+    (FERRARI, "In the aggregate, the Reporting Persons beneficially own a total of 56,662,909 common shares, or 30.2%"),        # a share off
+    (FAMILY, "Each of the Reporting Persons of the group may be deemed to own 10,000,000 shares"),
+    (FAMILY, "An aggregate of 10,000,000 shares were issued under the plan"),
+    (GOOSE, "In the aggregate the Reporting Persons beneficially own 30,873,742 shares"),                                     # each row is of another total
+])
+def test_and_one_that_is_not_theirs_does_not(rows, sentence):
+    assert together(rows, f"Item 5. {sentence}. Item 6.") == together(rows, None)
+
+
+def test_a_percentage_stated_further_on_comes_before_one_worked_out():
+    own = "In the aggregate the Reporting Persons beneficially own 10,000,000 shares"
+    assert together(FAMILY, f"{own}. {own}, or 10.1% of the class.").percent == 10.1
+    assert together(FAMILY, f"{own}, or 10.1% of the class. {own}.").percent == 10.1
+
+
+def test_of_a_part_and_all_of_them_the_larger_stands():
+    part, both = "In the aggregate the Reporting Persons own 7,000,000 shares, or 7.0%", "In the aggregate the Reporting Persons own 10,000,000 shares"
+    for text in (f"{part}. {both}.", f"{both}. {part}."):
+        assert together(FAMILY, text) == _all_theirs(10.0, 10_000_000, True)
+    # … but where nobody can say what part of the class all of them are
+    of_several_totals = _rows((30.5, 20_100_000), (19.0, 10_773_742), (5.0, 2_500_000))
+    sums = "In the aggregate the Reporting Persons own 33,373,742 shares. In the aggregate the Reporting Persons own 21,000,000 shares, or 31.9%"
+    assert together(of_several_totals, sums) == _all_theirs(31.9, 21_000_000, True)
+    # two blocks of one size: 8,000,000 are the blocks' sum, and 13,000,000 the parties'
+    twins = _rows((5.0, 5_000_000), (5.0, 5_000_000), (3.0, 3_000_000))
+    sums = "In the aggregate the Reporting Persons own 8,000,000 shares. In the aggregate the Reporting Persons own 13,000,000 shares, or 13.0%"
+    assert together(twins, sums).shares == 13_000_000
+
+
 # ── whose the shares are (findings item 394) ────────────────────────────────
 
 def _bloc(votes: int, *blocks) -> list[dict]:

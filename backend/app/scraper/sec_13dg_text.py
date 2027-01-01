@@ -1329,23 +1329,43 @@ def _co_filers_from_covers(text: str, filer_name: str | None, form_type: str | N
     name would be listed beside itself."""
     if _co_filers_form_a_bloc(form_type, _cover_page_count(text)):
         return []
-    pages, own = _cover_pages(_plain_text(text)), _cover_page_for(text, filer_name)
-    if len(pages) < 2 or own not in pages:
+    own = _cover_page_for(text, filer_name)
+    others = _others_pages(text, own)
+    if others is None:
         return []
     own_aggregate = _parse_aggregate_from_text(own)
-    rows, seen, held = [], set(), line["aggregate"] if line else own_aggregate
+    rows, held = [], line["aggregate"] if line else own_aggregate
     if line and line.get("page") != own:
         rows.append(co_filers.own(own_aggregate, _parse_percent_from_text(own)))
-    for page in pages:
-        name = _shown_on(page)
-        key = " ".join(_all_words(name))
-        if page == own or not key or key in seen:
-            continue
-        seen.add(key)
+    for name, page in others:
         code = _reporter_type_code(page)
         rows.append(co_filers.row(shown_member_name(name, code), code, _parse_aggregate_from_text(page),
                                   _parse_percent_from_text(page), held))
     return rows
+
+
+def _others_pages(text: str, own: str) -> list[tuple[str, str]] | None:
+    """(name, page) of every reporting person of a typed joint statement but the
+    one of the page ``own``, each once; None where none of the pages is ``own``."""
+    pages, found = _cover_pages(_plain_text(text)), {}
+    if own not in pages:
+        return None
+    for page in pages:
+        name = _shown_on(page)
+        if page != own and (key := " ".join(_all_words(name))):
+            found.setdefault(key, (name, page))
+    return list(found.values())
+
+
+def _members_from_covers(text: str, own: str) -> list[dict]:
+    """The parties of a typed joint 13D but for the one of the page ``own``, as the
+    submission header lists them (`sec_13dg_xml._sgml_group_members`): for a
+    statement whose header names nobody (findings item 394). OneWater's 13D of
+    January 2024 is signed by Philip Austin Singleton, Jr. and six others, and its
+    header knows its filer alone."""
+    return [{"name": name, "cik": None, "source": "cover", "type_code": None,
+             **({"former_names": [former]} if (former := _names_on(page)[1]) else {})}
+            for name, page in _others_pages(text, own) or []]
 
 
 def _type_members_from_covers(members: list[dict], text: str) -> list[dict]:

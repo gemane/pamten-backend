@@ -114,7 +114,8 @@ def _scrape_company(company_name: str, holdings_limit: int, cik: str | None) -> 
     # What this company owns of others. Costs one submissions read for a company
     # that files no 13D/13G — almost all of them — and only fetches documents for
     # an actual institutional filer.
-    holdings     = sec_holdings.fetch_filer_holdings(cik, limit=holdings_limit) if (cik and holdings_limit) else []
+    joint: list[dict] = []       # the joint 13Ds among them that say more than its own line (findings item 394)
+    holdings     = sec_holdings.fetch_filer_holdings(cik, limit=holdings_limit, joint=joint) if (cik and holdings_limit) else []
     # A foreign issuer's ADS CUSIP from its F-6 filings — the only CUSIP EDGAR
     # gives a filer with no 13D/G cover about itself (findings item 72).
     from app.scraper.sec_f6 import fetch_ads_cusips
@@ -145,6 +146,7 @@ def _scrape_company(company_name: str, holdings_limit: int, cik: str | None) -> 
         "ownership_filings":  ownership,
         "ownership_exits":    list(dict.fromkeys(ownership_exits)),
         "holdings":           holdings,
+        "joint_statements":   joint,
         "ads_cusips":         ads.get("cusips") or [],
         # shares per depositary share as the issuer states it now (findings item 173)
         "ads_ratio":          (detail.ads_ratio() or (None,))[0] if detail else None,

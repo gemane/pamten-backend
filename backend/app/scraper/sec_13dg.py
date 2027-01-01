@@ -403,16 +403,20 @@ def total_on_paper(text: str, aggregate: int | None, percent: float | None, form
     stated = sec_13dg_text._shares_outstanding(text)
     if stated:
         return stated, True
-    from app.scraper.maintenance import restated
-    today = date.today().isoformat()
-    if (not percent or percent < sec_13dg_text.LAST_REPORT_CEILING
-            or sec_13dg_text._final_since(final, None, filed, percent)
-            or not restated(sec_client._short_form(form_type), filed, today)):
+    if not percent or percent < sec_13dg_text.LAST_REPORT_CEILING or not still_speaks(form_type, filed, final, percent):
         return None, False
     in_other_words = sec_13dg_text.stated_total_of(text, aggregate, percent)
     if in_other_words:
         return in_other_words, True
     return class_total(aggregate, percent), False
+
+
+def still_speaks(form_type: str | None, filed: str | None, final, percent: float | None) -> bool:
+    """Whether a statement stands for the holding today: it is not the filer's
+    last report, and no older than its form's time (`maintenance.restated`)."""
+    from app.scraper.maintenance import restated
+    return bool(not sec_13dg_text._final_since(final, None, filed, percent)
+                and restated(sec_client._short_form(form_type), filed, date.today().isoformat()))
 
 
 def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: list[str]) -> "_Statement | None":
@@ -447,13 +451,38 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         st.continues = sec_13dg_text.continued_days(inv["form_type"], text)
         st.amendment_no = sec_13dg_text.amendment_number(inv["form_type"], text)
         st.pct, st.voting = sec_13dg_text._own_stake_and_voting(line["page"], st.reported, document=text, in_group=bloc)
+        st.final = sec_last_report.of_typed(inv["form_type"], text)
+        st.together = sec_13d_group.together_on_covers(text) if bloc else None
+        # Who signs with the filer is asked for where that says more than its
+        # line (findings item 394), as long as the statement stands for today
+        more = sec_13d_group.says_more_on_covers(text, cover) if bloc else None
+        told = more and still_speaks(inv["form_type"], inv.get("file_date"), st.final, st.together and st.together.percent)
+        if (st.voting or told or (not st.pct and st.parties_hold())) and inv.get("accession"):
+            # A bloc without an XML membership list: the SGML header
+            # names the co-filers. Only fetched for the few filings that
+            # actually report one — 3 of AB InBev's 40, not all 40.
+            # ... and the cover pages of this document say what each of
+            # them is (findings item 185)
+            members = sec_13dg_xml._sgml_group_members(company_cik, inv["accession"])
+            if members == [] and more is False and not sec_13dg_xml._votes_others_shares(sec_13dg_text._parse_power_rows(cover)):
+                # Nobody is named beside the filer, and nobody's shares are in
+                # its figure: it is its own, as on the filer's side
+                # (`sec_holdings`). Cannae's 7.6 % of Alight, signed with a
+                # company of its own, stood as votes alone.
+                bloc, st.pct, st.voting = False, st.reported, None
+            if not members and told:
+                members = sec_13dg_text._members_from_covers(text, cover)      # the pages name them all the same
+            elif members is None and not st.voting:
+                # The header was lost, so the filer's 0 may be its exit or one
+                # row of a group that holds: nothing read, not nothing held.
+                st.reported = st.pct = None
+            st.group_members = sec_13dg_text._type_members_from_covers(members or [], text)
         # a ceiling only where the stake IS the row's figure (a stake split off
         # the power rows is a division of counts, no bound)
         st.upper_bound = st.pct == st.reported and bool(line.get("ceiling"))
         st.is_individual = sec_13dg_text._parse_reporter_type_from_text(cover)
         st.share_class = sec_13dg_text.security_reported_on(text, known_names)
         st.event_date = sec_13dg_text._parse_event_date_from_text(text)
-        st.final = sec_last_report.of_typed(inv["form_type"], text)
         st.cover_cusip = sec_13dg_text._parse_cusip_from_text(text)
         aggregate = line["aggregate"]
         st.shares = sec_13dg_xml._shares_held(sec_13dg_text._parse_power_rows(line["page"]), aggregate, in_group=bloc,
@@ -465,19 +494,6 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         st.unissued = sec_13dg_text.counts_unissued_shares(explained)
         st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)
         st.co_filers = sec_13dg_text._co_filers_from_covers(text, inv["investor_name"], inv["form_type"], line)
-        st.together = sec_13d_group.together_on_covers(text) if bloc else None
-        if (st.voting or (not st.pct and st.parties_hold())) and inv.get("accession"):
-            # A bloc without an XML membership list: the SGML header
-            # names the co-filers. Only fetched for the few filings that
-            # actually report one — 3 of AB InBev's 40, not all 40.
-            # ... and the cover pages of this document say what each of
-            # them is (findings item 185)
-            members = sec_13dg_xml._sgml_group_members(company_cik, inv["accession"])
-            if members is None and not st.voting:
-                # The header was lost, so the filer's 0 may be its exit or one
-                # row of a group that holds: nothing read, not nothing held.
-                st.reported = st.pct = None
-            st.group_members = sec_13dg_text._type_members_from_covers(members or [], text)
     except httpx.HTTPError:
         pass
     return st

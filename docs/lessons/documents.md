@@ -388,6 +388,11 @@ a file to point at.
       concluding the source does not state it. (Again, findings item 176: the share
       count behind the percentage, on 159 of 663 large holdings — compare the two
       readers' whole output for one filing, not the one field that was noticed.)
+      Nor is it the fields alone: whoever reads the document hands on ALL it is about. The
+      filer's reader took one line of a joint 13D, its own, and the graph knew Cascade at Deere
+      and not William H. Gates III, who signs beside it. What one side writes of a document the
+      other side gives to the same writer, and asks first whether it is there already (findings
+      item 394).
 
 - [ ] **A pattern for a number must say where the number begins.** `\d{1,2}\.?\d*` after a
       lazy "anything up to 300 characters" matches inside a longer figure: Investor AB's
@@ -459,7 +464,8 @@ a file to point at.
       every party reports the bloc, and that was the case it was written for. Ask of a
       document with several rows which of them speaks for all; read the total where it states
       one, and prove it (between the largest row and the sum of the rows, with the percentage
-      that fits); else take the largest row as the least, never the sum. And call a group
+      that fits, or equal to that sum to the share: the percentage a person types beside the
+      right count may be of last year's total, as at Ferrari); else take the largest row as the least, never the sum. And call a group
       gone only when all of it is.
       The first wording found covered 48 statements and looked complete. What showed the
       second one, Gabelli's, was listing every sentence whose NUMBERS fitted and whose
