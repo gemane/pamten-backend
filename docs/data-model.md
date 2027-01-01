@@ -1421,11 +1421,15 @@ material.
 ```
 (:StakeHistory {from_id, to_id, source_id, stake_percent: 6.1, previous_percent: 4.8,
                 as_of: '2025-06-30', filing_type: '13F', source_url, recorded_at,
-                restated: false, shares_outstanding: null, share_class: null})
+                restated: false, shares_outstanding: null, share_class: 'COM'})
 ```
 
 Rows carry the pair's ids and the source, not the claim key: a merge re-points them with
 the claims (`migrate_claims` → `stake_history.migrate`).
+
+`share_class` is the class the percentage is of, in the statement's words. The rows of one
+holder can be of several: Todd McKinnon's 4.7 % of Okta is one of Class A, the 84.7 % after it
+one of Class B (findings item 481). The endpoint then names each in short (`of_class`).
 
 #### Written on a material change only
 
@@ -1434,6 +1438,8 @@ the claims (`migrate_claims` → `stake_history.migrate`).
   from the old AND one side is at or above **5 %** (the SEC 13D/G line: the holders who
   must disclose).
 - Sub-5 % 13F drift never reaches the table; a crossing of 5 % always does.
+- A claim of the issuer's ownership table that states the votes alone, beside a 13D/G that
+  stands, says nothing of a stake: it is no step, neither to it nor from it.
 - The pre-read is one indexed query per batch; a re-import that restates everything
   writes nothing.
 
@@ -1523,6 +1529,17 @@ edge and the claim back to the figure of the last day
 behind a holder's last report or a statement older than its form's window: those state what
 they filed ([why](sec-edgar/13dg.md#the-figure-of-a-statement-that-speaks-for-today-no-more)).
 
+#### A step from a statement to the company's table
+
+Findings item 481. Where a company's ownership table says more of today than the holder's old
+13D/G, its row stands on the holding ([when](sec-edgar/proxy.md#over-a-statement-that-speaks-for-today-no-more)).
+The two are different claims, and a claim's own change writes the history, so
+`stake_history.takes_over` writes this step: the statement's percentage on its day, the row's on
+the table's. The row has no `previous_percent` where the two are of different classes. On a day
+between them the profile shows the statement with its class, and no total of after the table's
+day that the statement had been divided by ([as above](#a-statement-dated-before-the-one-it-replaces)).
+It is no crossing of 5 % on the timeline: what the two say is not measured in one way.
+
 **The company's timeline tells the new total once** (`share_total`:
 `stake_history.share_totals`, one entry per day and class, however many holders it
 moved). The class is as the recalculation compares it (`share_class._class_key`), so
@@ -1560,7 +1577,10 @@ on the timeline ([the estimate across a share merger](sec-edgar/13dg.md#the-esti
 
 - **Time travel** — `full-profile?as_of=` shows the stake the source stated on that day:
   the latest row on or before it, else the earliest, which is what the edge showed
-  before the table existed; `stake_as_of` says which.
+  before the table existed; `stake_as_of` says which. Where the holding's own statement is
+  the newer one of that day, the holding stands: the first statement of another kind has no
+  row, as State Street's list of September 2026 with 5.5 % of Berkshire after its 13G/A of
+  January with 4.99.
 - **The timeline** — **only the two crossings**, `stake_reached` and `stake_dropped`,
   never the drift between, so a company with six quarterly filers does not drown its
   real transitions; and a company's new share total, `share_total`, with the size of

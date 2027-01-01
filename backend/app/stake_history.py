@@ -69,6 +69,19 @@ more), and time travel showed the other holdings' recalculated figure on days
 before that total existed. The recalculated row carries the total it was
 divided by and its class (`shares_outstanding`, `share_class`).
 
+**The issuer's own table takes the place of a statement that speaks for today no
+more** (`takes_over`, findings item 481). Exor's last 13D/A on CNH is of 2016 and
+says 26.9 %, CNH's proxy of 2026 says 29.6. The two are claims of their own, and
+neither write sees the other, so the table pass writes the step. The table may
+speak of another class (Todd McKinnon reported 4.7 % of Okta's Class A in 2024, and
+has 84.7 % of its Class B): every row names the class its statement was about, and
+the number of before is not given where it is of another. No crossing of 5 % either:
+the holder has reported nothing.
+
+Beside a 13D/G that stands the table's claim holds the votes alone
+(`table_pass.write_table_voting_power`): it states no stake, and is no step to or
+from one.
+
 A recalculated row is no statement by the holder: it is not a crossing of 5 %
 (`crossings` — State Street "dropped below 5 %" of United States Antimony on
 the day of a share issue, having filed nothing), it is in time travel and in
@@ -213,7 +226,7 @@ def _row(claim: dict, stake, previous, as_of: str, recorded_at: str) -> dict:
         "recorded_at": recorded_at,
         "restated": restated,
         "shares_outstanding": _pct(claim.get("shares_outstanding")) if restated else None,
-        "share_class": claim.get("share_class") if restated else None,
+        "share_class": claim.get("share_class"),
         # "Less than 5 %": the number is a ceiling (findings item 291) — the
         # statement's own figure only, never a recalculated one
         "stake_is_upper_bound": True if claim.get("stake_is_upper_bound") and not restated
@@ -244,10 +257,24 @@ def rows_for(old: dict | None, new: dict, had_history: bool,
     return rows
 
 
+def _of_the_table(row: dict | None) -> bool:
+    """Is a claim or a row the word of the issuer's ownership table?"""
+    from app.scraper.edge_schema import is_table_filing
+    return is_table_filing((row or {}).get("filing_type"))
+
+
+def _votes_alone(claim: dict | None) -> bool:
+    """A claim of the issuer's table that states no stake (module docstring)."""
+    return claim is not None and _pct(claim.get("stake_percent")) is None and _of_the_table(claim)
+
+
 def _steps(old: dict | None, new: dict) -> list[tuple[dict | None, dict]]:
     """The statements a write is, each with the one it follows: itself after
     the stored claim — or, recalculated and saying what was filed, the filed
     statement after the stored claim and the recalculation after that."""
+    if _votes_alone(new):
+        return []
+    old = None if _votes_alone(old) else old
     filed = _as_filed(new)
     if filed is None or _one_filing(old, new):
         return [(old, new)]
@@ -288,11 +315,12 @@ def crossings(rows: list[dict]) -> list[dict]:
     below it. A statement with no previous number is not a crossing: before it
     the stake was unknown, not below. Between the holder's own statements only:
     a recalculated row (`restated`) is neither a crossing nor the number the
-    next statement is measured from (findings item 213)."""
+    next statement is measured from (findings item 213), nor is one of the
+    issuer's table (`takes_over`)."""
     out = []
     filed: dict[tuple, float | None] = {}        # series → the last number its holder stated
     for r in _ordered(rows):
-        if r.get("restated"):
+        if r.get("restated") or _of_the_table(r):
             continue
         key, n = _series_key(r), _standing(r)
         p = filed[key] if key in filed else _pct(r.get("previous_percent"))
@@ -373,7 +401,8 @@ def _ordered(rows: list[dict]) -> list[dict]:
 def stakes_as_of(rows: list[dict], as_of: str) -> dict[tuple, dict]:
     """Per (from, to, source): the stake in force on `as_of` — the latest row on
     or before it, else the earliest row (what the edge showed before the table
-    existed). ISO strings compare as dates."""
+    existed) —, {stake_percent, as_of} and, where the row names it, its
+    `share_class`. ISO strings compare as dates."""
     series: dict[tuple, list[dict]] = {}
     for r in _ordered(rows):
         series.setdefault(_series_key(r), []).append(r)
@@ -386,6 +415,8 @@ def stakes_as_of(rows: list[dict], as_of: str) -> dict[tuple, dict]:
             else:
                 break
         out[key] = {"stake_percent": pick.get("stake_percent"), "as_of": pick.get("as_of")}
+        if pick.get("share_class"):
+            out[key]["share_class"] = pick["share_class"]          # … of this class, where its rows are of two (`takes_over`)
     return out
 
 
@@ -538,7 +569,7 @@ def record_rows(rows: list[dict]) -> None:
     for row in rows:
         params: dict = {}
         try:
-            if _STATEMENT_FORM.match(str(row.get("filing_type") or "")) and _make_room(row):
+            if (_STATEMENT_FORM.match(str(row.get("filing_type") or "")) or _of_the_table(row)) and _make_room(row):
                 continue
             run_sql(create_statements([row], params)[0].rstrip(";"), params)
         except Exception as exc:  # noqa: BLE001
@@ -566,17 +597,26 @@ def _strike(series: list[dict], gone: list[dict], statement: dict | None) -> Non
 
 
 def _make_room(row: dict) -> bool:
-    """Before a ``row`` of a 13D/G statement is written: what the pair's
-    statements had been recalculated to by totals of after its day goes. The
-    holder has stated another number since, or an older total is the one that
-    counts now, and time travel would show the old number after it. True when
-    the row is not to be written: one of its day and number is there, and the
-    same statement stands as it was filed again."""
+    """Before a ``row`` of a 13D/G statement or of the issuer's table is written:
+    what the pair's statements had been recalculated to by totals of after its day
+    goes. Another number has been stated since, or an older total is the one that
+    counts now, and time travel would show the old number after it. True when the
+    row is not to be written: one of its day and number is there, and the same
+    statement stands as it was filed again."""
     series, own = _series(row), not row.get("restated")
     there = any((not r.get("restated")) == own and r["as_of"] == row["as_of"]
                 and not changed(r.get("stake_percent"), row.get("stake_percent")) for r in series)
     _strike(series, [r for r in series if r.get("restated") and _later(r["as_of"], row["as_of"])], row if own else None)
     return there
+
+
+def takes_over(statement: dict, row: dict, another_class: bool) -> None:
+    """Write the step from a holder's 13D/G to the row of the issuer's table that
+    stands in its place now (module docstring), both as claims. ``another_class``:
+    the two are not percentages of the same shares."""
+    step = rows_for(statement, row, had_history=False)
+    # the table's first: a statement's row that is alone goes with what it was recalculated to (`_strike`)
+    record_rows([{**r, "previous_percent": None} if another_class else r for r in reversed(step)])
 
 
 # ── A holding that has ended ─────────────────────────────────────────────────
@@ -684,11 +724,16 @@ def _clean(r: dict) -> dict:
 
 
 def history_for_pair(from_id: str, to_id: str) -> list[dict]:
-    """Every source's rows for one holding, newest first."""
+    """Every source's rows for one holding, newest first. Where they are of several
+    share classes each has the name of its own in `of_class`."""
     from app.db.arcadedb import run_sql
+    from app.share_class import class_letter, in_short
     rows = run_sql(f"SELECT FROM {TYPE} WHERE from_id = :f AND to_id = :t",
                    {"f": from_id, "t": to_id})
-    return list(reversed(_ordered([_clean(r) for r in rows])))
+    rows = list(reversed(_ordered([_clean(r) for r in rows])))
+    if len({class_letter(r.get("share_class")) for r in rows} - {None}) > 1:
+        rows = [{**r, "of_class": in_short(r.get("share_class"))} for r in rows]
+    return rows
 
 
 def history_for_entity(entity_id: str) -> list[dict]:

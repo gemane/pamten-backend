@@ -25,7 +25,7 @@ from app.db.edge_filters import has_ended, not_ended, today
 from app.searchable import searchable
 from app.scraper.edge_schema import (COMPANY_SHARE, COUNTED_IN, MERGER_ESTIMATE, OWN_LIST, OWNS_PROPS,
                                      PASSED_TO_ESTATE, READ_FIELD, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL,
-                                     edge_create_clause, owns_props)
+                                     edge_create_clause, is_table_filing, owns_props)
 from app.scraper.graph_writer import _now_iso, _record_edge_parties, _same_seat, _take_over_if_more_credible
 from app.scraper.group_members import _member_key, _same_member, _split_member_key
 from app.scraper.joint_reports import taken_over
@@ -509,17 +509,6 @@ def stated_by_13dg(owner_id: str, owned_id: str, source_id: str) -> bool:
                for c in claims_for(from_id=owner_id, to_id=owned_id, kind=KIND_OWNS))
 
 
-#: the filing types of a holding read from the issuer's ownership table — its
-#: proxy, that of a contested election, or a 10-K/A whose Part III stands in for
-#: it (= `proxy_statement.TABLE_FORMS`)
-TABLE_FILING_TYPES = frozenset({"DEF 14A", "DEFC14A", "10-K/A"})
-
-
-def is_table_filing(filing_type: str | None) -> bool:
-    """A holding read from the issuer's ownership table (findings item 86)."""
-    return (filing_type or "").strip().upper() in TABLE_FILING_TYPES
-
-
 def _own_edge(session, owner_label: str, owner_id: str, owned_id: str, source_id: str,
               until: str | None, dated: str | None):
     """This source's edge of the pair that a filing speaks about: (the row, the
@@ -623,10 +612,11 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             r.share_class      = $sclass,
             // what the percentage is of: this statement's class, or the company's shares
             r.security_kind    = $skind,
-            r.shares           = COALESCE($shares, r.shares),
+            // the count, its total, the votes and the value: this statement's (`_kept_marks`)
+            r.shares           = $shares,
             // the marks other passes put there, as far as they hold for this write (`_kept_marks`)
             {", ".join(f"r.{f} = ${f}" for f in _MARKS)},
-            r.shares_outstanding = COALESCE($shtotal, r.shares_outstanding),
+            r.shares_outstanding = $shtotal,
             r.denominator_date   = $ddate,
             // what the statement filed, beside a recalculated stake: this write's, or none
             r.filed_stake_percent = $filed,
@@ -636,8 +626,8 @@ def _refresh_own_edge(session, owner_label: str, owner_id: str, owned_id: str, a
             // the issued shares among the count: this statement's, or none
             r.held_shares        = $held,
             r.held_percent       = $heldp,
-            r.voting_shares    = COALESCE($vshares, r.voting_shares),
-            r.value_usd        = COALESCE($vusd, r.value_usd),
+            r.voting_shares    = $vshares,
+            r.value_usd        = $vusd,
             r.filing_type      = COALESCE($ftype, r.filing_type),
             r.read_from        = $rfrom,
             r.read_by_model    = $rmodel,
@@ -695,6 +685,9 @@ def statement_accession(url: str | None) -> str | None:
 # drawn from is the same (`_same_statement`). Who has the evidence at hand
 # judges anew, and that is the issuer's own scrape; the holder's, which reads
 # one statement, leaves what is there.
+
+#: what a statement counts, and one reading of it may miss
+_COUNTS = ("shares", "shares_outstanding", "voting_shares", "value_usd")
 
 #: … and the marks this is about: put on the edge by a pass of their own
 _MARKS = (*COUNTED_IN, *COMPANY_SHARE, *MERGER_ESTIMATE, *OWN_LIST)
@@ -760,8 +753,11 @@ def _kept_marks(held: dict, bag: dict, same: bool) -> dict:
       holding that has ended, is dimmed or has a count nobody believes: those
       get none. The issuer's scrape works both out again when it is through;
     - what the holder's own quarterly list says beside this very statement
-      (`own_lists`). Another one has to be held against the lists first."""
-    kept: dict = {}
+      (`own_lists`). Another one has to be held against the lists first;
+    - a count of the same statement that this reading of it has missed. Beside
+      another one it is a former day's: the company's table gives Exor 29.6 % of
+      CNH in 2026, and no count; that of Exor's report of 2016 is none of it."""
+    kept: dict = {f: held.get(f) for f in _COUNTS if same and bag.get(f) is None}
     if same or held.get("counted_in_read_from") != "statement":
         kept.update({f: held.get(f) for f in COUNTED_IN})
     if same:
@@ -773,6 +769,30 @@ def _kept_marks(held: dict, bag: dict, same: bool) -> dict:
     if all(held.get(f) == bag[f] for f in ("stake_percent", "denominator_date")):
         kept.update({f: held.get(f) for f in MERGER_ESTIMATE})
     return kept
+
+
+def _behind_the_table(held: dict, statement: dict, before: dict | None) -> bool:
+    """Whether the issuer's own ownership table, whose row the pair's holding
+    (``held``) is, has the newer word than the 13D/G about to be written
+    (``statement``), which is then kept as a claim alone (findings item 481).
+
+    The table pass writes a row over a statement that speaks for today no more
+    (`table_pass._overtaken`). Who reads that statement again, the issuer's scrape
+    or its holder's, would put it back: Exor's 26.9 % of CNH, of 2016, over the
+    29.6 % in CNH's table of 2026. A last report is the last word on its class, and
+    the table pass alone can hold it against the whole table. So it is written,
+    unless it names another class, or is the one that stood there until now
+    (``before``, the pair's newest 13D/G so far) and was judged then. A row that
+    has ended since stays as it ended."""
+    from app.scraper.maintenance import outlived
+    if (not is_table_filing(held.get("filing_type")) or statement.get("until")
+            or not is_beneficial_ownership_filing(statement.get("filing_type"))
+            or (_day_filed(statement) or "") >= min(_day_filed(held) or "", _day_spoken_of(held) or "")):
+        return False
+    if statement["final"]:
+        return (of_another_class(held.get("share_class"), statement.get("share_class"))
+                or statement_accession(statement.get("source_url")) == statement_accession((before or {}).get("source_url")))
+    return bool(outlived(statement.get("filing_type"), statement.get("source_date"), today()))
 
 
 def _stays_ended(held: dict, statement: dict, same: bool, holders_side: bool) -> bool:
@@ -980,6 +1000,12 @@ def _upsert_owns_sec(owner_id: str, owned_id: str, source_id: str,
             existing, active_only = _own_edge(session, owner_label, owner_id, owned_id, source_id,
                                               until, since or file_date)
     held = existing["r"] if existing else {}
+    behind = False
+    if is_table_filing(held.get("filing_type")) and is_beneficial_ownership_filing(filing_type):
+        before = next((c for c in claims_for(from_id=owner_id, to_id=owned_id, kind=KIND_OWNS)
+                       if c.get("source_id") == source_id and is_beneficial_ownership_filing(c.get("filing_type"))), None)
+        behind = _behind_the_table(held, {"filing_type": filing_type, "source_date": file_date, "source_url": source_url,
+                                          "share_class": share_class, "until": until, "final": final_report}, before)
     same = _same_statement(held, source_url, shares)
     if same and shares and stake_percent is not None:
         if filed_figure_only and denominator_date is None:
@@ -1016,7 +1042,7 @@ def _upsert_owns_sec(owner_id: str, owned_id: str, source_id: str,
                  co_filers=co_filers_text(co_filers),
                  stake_is_upper_bound=upper_bound,
                  filed_stake_percent=filed_stake_percent if denominator_date else None)
-    if not draws:
+    if not draws or behind:
         return False
     now = datetime.now(timezone.utc).isoformat()
     # The full schema bag: every OWNS property, None where this filing did not

@@ -459,8 +459,11 @@ def _attach_stake_history(entity_id: str, owners: list[dict], subsidiaries: list
     client offers the series behind the row) and, on a date, replace its stake
     with the one its source stated on `as_of` (`stake_as_of` = that statement's
     date). A holding without rows keeps the edge's number: its source never
-    changed it. Best-effort — the profile stands without its garnish."""
-    from app.stake_history import history_for_entity, stakes_as_of
+    changed it. So does one whose own statement is the newer one of that day, for
+    the first of another kind has no row: State Street's list of September 2026
+    gives 5.5 % of Berkshire, and the last row was its 13G/A of January. Best-effort
+    — the profile stands without its garnish."""
+    from app.stake_history import history_for_entity, stakes_as_of, statement_date
     try:
         rows = history_for_entity(entity_id)
     except Exception as exc:  # noqa: BLE001
@@ -477,8 +480,10 @@ def _attach_stake_history(entity_id: str, owners: list[dict], subsidiaries: list
             if pair in pairs:
                 rel["stake_history"] = True
             hit = in_force.get((*pair, rel.get("source_id")))
-            if hit:
+            if hit and not (hit["as_of"] or "") < (statement_date(rel) or "") <= as_of:
                 rel["stake_percent"], rel["stake_as_of"] = hit["stake_percent"], hit["as_of"]
+                if hit.get("share_class"):
+                    rel["share_class"] = hit["share_class"]
 
 
 def _attach_descendants(entity_id: str, subsidiaries: list[dict], as_of: str | None) -> bool:

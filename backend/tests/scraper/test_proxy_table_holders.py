@@ -361,10 +361,10 @@ def test_the_claims_of_every_table_are_one_family():
     assert filing_family("10-K XBRL") != "def14a"
 
 
-def test_the_writer_knows_every_form_the_reader_reads():
-    from app.scraper.proxy_statement import TABLE_FORMS
-    from app.scraper.sec_writer import TABLE_FILING_TYPES
-    assert set(TABLE_FORMS) == TABLE_FILING_TYPES
+@pytest.mark.parametrize("form, table", [("DEF 14A", True), ("10-K/a ", True), ("10-K XBRL", False), ("13G/A", False), (None, False)])
+def test_which_holdings_are_a_tables_rows(form, table):
+    from app.scraper.edge_schema import is_table_filing
+    assert is_table_filing(form) is table
 
 
 @pytest.mark.parametrize("header, cls", [

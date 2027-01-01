@@ -145,6 +145,12 @@ def classes_named(title: str | None) -> list[str]:
     return sorted(f"{word.capitalize()} {letter.upper()}" for word, letter in named)
 
 
+def in_short(title: str | None) -> str | None:
+    """A title as a page says it: the classes it names, "Class B", or itself up to
+    its first comma, "Common Stock"."""
+    return ", ".join(classes_named(title)) or (title or "").split(",")[0].strip() or None
+
+
 def names_a_class(title: str | None) -> bool:
     """Does a holding's title name a lettered class — the sign its issuer has
     more than one?"""

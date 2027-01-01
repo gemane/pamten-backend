@@ -297,22 +297,27 @@ def test_the_counts_behind_a_stake_are_stored(graph):
 
 
 def test_a_count_survives_a_rescrape_that_omits_it(graph):
-    # COALESCE, not overwrite: a later filing that states no count must not
-    # erase one an earlier filing gave.
+    # The same statement, read again without its count, leaves it there. A later
+    # one that states none has none: the count of a former day is not its own
+    # (findings item 481).
     from app.scraper.sec_writer import _upsert_owns_sec
     from app.database import db as _db
     graph.run_command("CREATE (e:Entity {id:'altria', name:'Altria', type:'company'})")
-    _upsert_owns_sec("altria", "abi", "sec", "minority", "2025-01-01", 8.0,
-                     shares=159121937, shares_outstanding=1975847422,
-                     voting_shares=1020598157)
-    _upsert_owns_sec("altria", "abi", "sec", "minority", "2025-06-01", 8.1)
-    with _db.get_session() as s:
-        r = list(s.run("""MATCH (a {id:'altria'})-[r:OWNS]->(b {id:'abi'})
-                          RETURN r.shares AS sh, r.voting_shares AS vs,
-                                 r.stake_percent AS pct"""))[0]
-    assert r["sh"] == 159121937, "the earlier count was wiped by a filing that had none"
-    assert r["vs"] == 1020598157, "the bloc count was wiped the same way"
-    assert r["pct"] == 8.1, "the newer percentage should still win"
+    folder = "https://www.sec.gov/Archives/edgar/data/1668717"
+    first = dict(stake_percent=8.0, source_url=f"{folder}/000119312525000111/0001193125-25-000111-index.htm")
+    later = dict(stake_percent=8.1, source_url=f"{folder}/000119312525000222/0001193125-25-000222-index.htm")
+
+    def edge():
+        with _db.get_session() as s:
+            [r] = s.run("MATCH (:Entity {id:'altria'})-[r:OWNS]->(:Entity {id:'abi'}) "
+                        "RETURN r.shares AS sh, r.voting_shares AS vs, r.stake_percent AS pct")
+            return r["sh"], r["vs"], r["pct"]
+    _upsert_owns_sec("altria", "abi", "sec", "minority", "2025-01-01", shares=159121937,
+                     shares_outstanding=1975847422, voting_shares=1020598157, **first)
+    _upsert_owns_sec("altria", "abi", "sec", "minority", "2025-01-01", **first)
+    assert edge() == (159121937, 1020598157, 8.0), "the count was wiped by a reading that missed it"
+    _upsert_owns_sec("altria", "abi", "sec", "minority", "2025-06-01", **later)
+    assert edge() == (None, None, 8.1), "the newer percentage stands with the older count"
 
 
 def test_the_group_edge_carries_the_blocs_count(graph):

@@ -512,7 +512,7 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
                    # a 13D/G stake recalculated against a newer total of the class
                    # says so, with the total (findings item 213)
                    "recalculated" if h.get("restated") else None,
-                   h.get("shares_outstanding") if h.get("restated") else None]
+                   h.get("shares_outstanding") if h.get("restated") else None, h.get("share_class")]
                   for h in statements]
 
     counts = profile.get("counts") or {}
@@ -560,7 +560,7 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
                          "Group's share of the class", "Since", "Since basis", "Until", "Source", "Filing", "Source URL", "Source date", "Credibility",
                          "First seen", "Last seen", "Read from", "Read by the model", "End read by the model"], claim_rows),
         Sheet("Stake history", ["Kind", "Owner", "Company", "As of", "Stake", "Previous", "Source", "Filing",
-                                "Source URL", "Recorded", "Basis", "Share total"], stake_rows),
+                                "Source URL", "Recorded", "Basis", "Share total", "Share class"], stake_rows),
     ]
     suffix = f" as of {opt.as_of[:4]}" if opt.as_of and _ISO_DATE.match(opt.as_of) else ""
     filename = re.sub(r"[^\w .()&-]+", "_", name).strip() or "company"

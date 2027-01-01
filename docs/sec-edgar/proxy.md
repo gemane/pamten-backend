@@ -24,6 +24,7 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — voting power,
     - [What goes on the edge](#what-goes-on-the-edge)
     - [The day the table speaks for](#the-day-the-table-speaks-for)
   - [Which rows are written](#which-rows-are-written)
+    - [Over a statement that speaks for today no more](#over-a-statement-that-speaks-for-today-no-more)
   - [Which rows are not written](#which-rows-are-not-written)
     - [A row under 5 %](#a-row-under-5-)
     - [A registered fund's table](#a-registered-funds-table)
@@ -653,6 +654,45 @@ Co. Inc. by its name key.
 Why: the fuzzy resolver the measurement first used put MUFG's 24 % of Morgan Stanley on
 "Morgan Stanley MUFG Securities Co., Ltd.".
 
+#### Over a statement that speaks for today no more
+
+`_overtaken`, findings item 481.
+
+A 13D/G answers for its holder's row: it is the holder's own word, with the count behind it.
+Until 2027-01-01 it did so however old it was. The row was not written, and the finishing step
+then dimmed the statement for its age. CNH's page showed Exor with 26.9 %, a figure of 2016,
+greyed out and not counted, where CNH's own table of 2026 says 29.6 %. On dev that was so of 92
+rows at 70 companies.
+
+The row is written where the statement was filed before the day the table speaks as of, and
+
+- [its form's window](13dg.md#how-long-a-statement-speaks) has passed, or
+- it is the holder's last report ("5 percent or less") on **another class** than the row. Todd
+  McKinnon's, of 2024, is on Okta's Class A; the table of 2026 gives them 84.7 % of Class B. It is
+  another class where the two name different letters, or where the statement says "Common
+  Stock" and the table knows one without a letter beside the lettered row.
+
+A last report on the same class answers for the row, however old it is: the table then quotes
+an earlier statement. FMR had reported 4.5 % of Bancorp three weeks before the proxy of May 2026
+gave it 11.3 %. And the table has to speak for today itself: that of a company that is gone
+([its last one](13dg.md#the-last-table-of-a-company-that-is-gone)) overtakes nobody.
+
+What is written, and what stays:
+
+- The row stands on the pair's own holding, in the statement's place: its percentage, its class
+  and its day, the older of the two beginnings. The statement stays as the holder's claim, and the
+  [stake history](../data-model.md#a-step-from-a-statement-to-the-companys-table) has the step from
+  one to the other.
+- The holder of the statement is the holder of the row, as it was while the one covered the other
+  (`_the_one_of_before`): "Chris Comparato" in Toast's table is the Christopher P. Comparato who
+  reported. A party to a filing group is asked for too.
+- Rows of several signers of one overtaken joint report are of the same shares as a rule, each
+  printed with its own number. The largest is written (`_inside_another`): George M. Marcus 39.4 %
+  of Marcus & Millichap, and not the 37.1 of the company that holds most of them for Marcus.
+- Whoever reads the old statement again, the holder's own scrape or the issuer's, writes its claim
+  and leaves the row (`sec_writer._behind_the_table`). A statement filed after the table's day takes
+  the holding back, and so does a last report nobody had read yet.
+
 ### Which rows are not written
 
 #### A row under 5 %
@@ -678,7 +718,8 @@ than 100 %.
 
 #### A pair a 13D/G statement speaks for
 
-One open, or one that ended on or after the table's date.
+One open that [the table has not overtaken](#over-a-statement-that-speaks-for-today-no-more), or
+one that ended on or after the table's date.
 
 - Berkshire's 13G/A on Pool closed 2026-03-31, after the table's 2026-03-26 filing, and
   the table must not reopen it.

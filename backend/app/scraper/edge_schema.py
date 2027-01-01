@@ -333,12 +333,22 @@ READ_FIELD, READ_TABLE, READ_FORM = "field", "table", "form"
 READ_LAYOUT, READ_PROSE, READ_NARRATIVE = "layout", "prose", "narrative"
 READ_GRADES: tuple = (READ_FIELD, READ_TABLE, READ_FORM, READ_LAYOUT, READ_PROSE, READ_NARRATIVE)
 
+#: The forms an issuer's ownership table is read from, and so the `filing_type` of
+#: a holding its row gives: the proxy, that of a contested election, and a 10-K/A
+#: whose Part III stands in for it (Skydance, 2026).
+TABLE_FORMS = ("DEF 14A", "DEFC14A", "10-K/A")
+
 #: `until_reason` of a dead person's holding: their estate reports it now, under
 #: the number that was theirs. The reader says so (`sec_13dg.fetch_ownership_filings`),
 #: the writer ends it (`sec_writer.close_passed_to_estate`, findings item 341).
 PASSED_TO_ESTATE = "passed_to_estate"
 #: `stale_reason` of a holder's last report (STALE_REASONS, findings item 35)
 FINAL_REPORT = "final_report"
+
+
+def is_table_filing(filing_type: str | None) -> bool:
+    """A holding read from the issuer's ownership table (findings item 86)."""
+    return (filing_type or "").strip().upper() in TABLE_FORMS
 
 
 def read_rank(grade: str | None) -> int:

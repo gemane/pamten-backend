@@ -69,12 +69,24 @@ def _kept(held=HELD, same=True, **bag) -> set:
     out = {name for name, fields in (("counted in", edge_schema.COUNTED_IN), ("company", edge_schema.COMPANY_SHARE),
                                      ("merger", edge_schema.MERGER_ESTIMATE), ("own list", edge_schema.OWN_LIST))
            if set(fields) <= set(kept)}
-    assert all(kept[f] == held[f] for f in kept)
+    assert all(kept[f] == held.get(f) for f in kept)
     return out
 
 
 def test_the_same_statement_keeps_all_four():
     assert _kept() == {"counted in", "company", "merger", "own list"}
+
+
+def test_a_count_stays_with_its_statement():
+    """Exor's report of 2016 counted 366,927,900 shares of CNH. The 29.6 % of CNH's own table of 2026 come without a
+    count, and that one is none of it (findings item 481)."""
+    counts = {"shares": 366_927_900, "shares_outstanding": 1_364_043_000, "voting_shares": 360_000_000, "value_usd": 3.1e9}
+    held = {**HELD, **counts}
+    # one reading of a statement may miss what another has read
+    assert {f: w._kept_marks(held, SAID, True).get(f) for f in counts} == counts
+    read = w._kept_marks(held, {**SAID, "shares": 366_927_900, "value_usd": None}, True)
+    assert "shares" not in read and read["value_usd"] == 3.1e9
+    assert not set(counts) & set(w._kept_marks(held, SAID, False))
 
 
 @pytest.mark.parametrize("bag", [{"until": "2026-04-30"}, {"stale": True}, {"count_contradicts_percent": True}])
@@ -144,6 +156,37 @@ def test_an_end_that_hangs_on_the_company_is_put_back_by_the_scrape_itself(why):
 def test_what_an_estate_took_over_stays_ended_whatever_is_filed(holders_side):
     for more in ({}, {"until": "2018-09-30"}, {"source_date": "2020-01-01"}):
         assert _stays(edge_schema.PASSED_TO_ESTATE, holders_side=holders_side, **more)
+
+
+# ── a 13D/G read again beside the row of the issuer's own table (findings item 481) ──
+
+def _behind(held=None, before=None, **statement) -> bool:
+    row = {"filing_type": "DEF 14A", "source_date": "2026-04-24", "event_date": "2026-02-20", "source_url": OTHER, "share_class": "Class B"}
+    return w._behind_the_table({**row, **(held or {})},
+                               {"filing_type": "13D/A", "source_date": "2016-11-22", "source_url": OURS,
+                                "share_class": "Class B Common Stock", "until": None, "final": None, **statement}, before)
+
+
+def test_the_table_has_the_newer_word_on_a_report_that_has_run_out(monkeypatch):
+    monkeypatch.setattr(w, "today", lambda: "2027-01-01")
+    assert _behind() and _behind(held={"filing_type": "10-K/A"})
+    assert _behind(held={"until": "2026-10-01", "until_reason": w.NOT_IN_TABLE})               # a row that has ended since stays so
+    assert not _behind(source_date="2024-11-22")                           # in force: the holder answers for itself
+    assert not _behind(until="2026-11-05")                                 # its holder's exit ends the row
+    assert not _behind(held={"filing_type": "13G"}) and not _behind(filing_type="Form 4")
+
+
+@pytest.mark.parametrize("filed, behind", [("2026-02-19", True), ("2026-02-20", False), ("2026-03-10", False), ("2026-04-24", False)])
+def test_what_was_filed_since_the_day_the_table_speaks_of_is_newer(filed, behind):
+    """Filed on 24 April, the table speaks of 20 February."""
+    assert _behind(source_date=filed, filing_type="13G/A", final="2025-12-31", share_class="Class A") is behind
+
+
+def test_a_last_report_is_the_last_word_on_its_class():
+    last = {"filing_type": "13G/A", "source_date": "2024-02-09", "final": "2023-12-31"}
+    assert not _behind(**last) and not _behind(**last, before={"source_url": OTHER})
+    assert _behind(**last, before={"source_url": SAME})                    # it stood there, and the table was held against it
+    assert _behind(**{**last, "share_class": "Class A Common Stock"})      # the table names another class
 
 
 # ── what the ownership table just read says about an end ─────────────────────

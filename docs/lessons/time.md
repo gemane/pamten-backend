@@ -257,6 +257,14 @@ a file to point at.
       second. And ask what a correction does to what it corrects, in the real ones: of 44 13F amendments
       marked "new holdings" 35 add a few rows to the list and nine state all of it again.
 
+- [ ] **A source has the better word for a time, not for good.** A holder's own 13D/G goes before
+      the row of the company's table: it has the day and the count. Nobody asked how old it was.
+      So Exor's of 2016 kept CNH's table of 2026 off the page, and the next step dimmed the
+      statement for its age: two rules, each right by itself, and no figure of today for 92 rows
+      at 70 companies (findings item 481). Where one rule says whose word counts and another when
+      a word is out of date, the first has to ask the second. And see what the old word leaves
+      behind: written over the statement, the row stood beside the statement's count of shares.
+
 - [ ] **A rule "as of a day" must work for today.** The Exhibit 21 "of the fiscal year
       containing D" exists for no D that is today, so the subsidiary evidence of
       `legal_identity` never fired for a maintained GLEIF record (findings item 19). Test a

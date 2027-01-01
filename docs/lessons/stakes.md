@@ -488,6 +488,13 @@ a file to point at.
       wording: the recalculation compared classes by `_class_key`, the timeline
       row by each cover's text, and one total stood two or three times (690
       entries for 541 totals — findings item 216).
+      A record can change without stating the thing the history is of. Beside a 13D/G that
+      stands, the claim of the company's table holds the votes alone; when the table took the
+      statement's place, its percentage was "the first change" of that claim, and the step
+      began with an empty number. Of 63 such steps on a copy of dev 29 lacked the number of
+      before or the class, and a past date would have read 4.7 % of Okta's Class A as Class B.
+      The tests had begun without that claim (findings item 481). So ask of a write what it
+      states, and let every row say what its number is of.
 
 - [ ] **A number we recalculated does not replace the number the source stated — it stands
       beside it.** A 13D/G's percent is re-divided by the class's newest total, and the

@@ -1052,6 +1052,8 @@ def cmd_close_absent_from_table(args):
     if res.get("taken_over"):
         print(f"  {res['taken_over']} of the holders written bear the name an older 13D/G was filed under — that filer "
               "is their subsidiary now, and its holding is closed")
+    if res.get("overtaken"):
+        print(f"  {res['overtaken']} of the holders written stood by a 13D/G that speaks for today no more, or is on another class")
     if res.get("voting"):
         print(f"  {res['voting']} holder(s) with a 13D/G of their own carry the voting power their issuer's table states")
     if res.get("lost"):

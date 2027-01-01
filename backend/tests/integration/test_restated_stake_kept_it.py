@@ -123,7 +123,7 @@ def _history() -> list[tuple]:
                    r.get("shares_outstanding"), r.get("share_class")) for r in rows)
 
 
-BOTH = [("2026-09-30", 12.5, None, False, None, None),
+BOTH = [("2026-09-30", 12.5, None, False, None, "Class A Common Stock"),
         ("2026-11-16", 12.3709, 12.5, True, 210448940.0, "Class A Common Stock")]
 
 
@@ -145,7 +145,7 @@ def test_the_issuer_side_first_keeps_the_filed_and_the_recalculated_number(bare_
 
 
 def test_the_filer_side_first_keeps_the_same_two(bare_pair):
-    _filer_side()
+    _filer_side(share_class="Class A Common Stock")      # both sides read it on the one cover
     assert _history() == []
     _issuer_side()
     assert _history() == BOTH

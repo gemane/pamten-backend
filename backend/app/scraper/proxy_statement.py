@@ -57,6 +57,7 @@ import httpx
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 from app.scraper.countries import _ISO2_COUNTRY
+from app.scraper.edge_schema import TABLE_FORMS
 from app.scraper.names import without_affiliates
 from app.scraper.table_day import paragraphs_before, record_date, table_as_of
 from app.share_class import class_letter
@@ -1363,9 +1364,6 @@ def _shared_blocks(rows: list[dict]) -> set[str]:
 #: contested, in place of the proxy (findings item 482)
 _CONTESTED_PROXY = "DEFC14A"
 
-#: the forms that carry the ownership table: the proxy, that of a contested
-#: election, and a 10-K/A whose Part III stands in for it (Skydance, 2026)
-TABLE_FORMS = ("DEF 14A", _CONTESTED_PROXY, "10-K/A")
 #: a table older than this says nothing about today's holders
 TABLE_MAX_AGE_DAYS = 550
 

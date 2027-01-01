@@ -447,6 +447,13 @@ class TestTheWorkbook:
         assert column(s["Stake history"], "Basis") == [(None, ""), (None, "")]
         assert column(s["Stake history"], "Filing") == [("string", "13G"), ("string", "13G/A")]
 
+    def test_a_stake_names_the_class_it_is_of(self, readers, monkeypatch):
+        # findings item 481: the last report on Class A, then the company's own table with the Class B
+        rows = [{**r, "share_class": t} for r, t in zip(STAKE_ROWS, ("Class A Common Stock", "Class B"))]
+        monkeypatch.setattr("app.stake_history.history_for_entity", lambda eid: rows)
+        _, data = build_workbook("ms", ExportOptions())
+        assert column(sheets_of(data)["Stake history"], "Share class") == [("string", "Class A Common Stock"), ("string", "Class B")]
+
     def test_a_recalculated_stake_says_so_with_its_total(self, readers, monkeypatch):
         rows = [*STAKE_ROWS, {**STAKE_ROWS[1], "stake_percent": 7.45, "previous_percent": 7.3, "as_of": "2025-05-01",
                               "restated": True, "shares_outstanding": 7.4e9}]

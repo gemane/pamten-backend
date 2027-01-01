@@ -70,8 +70,8 @@ def test_the_controlling_holder_is_written_once_from_the_table(it_db):
     assert (e["pct"], e["cls"], e["ft"], e["rf"]) == (100.0, "Class A", "10-K/A", "table")
     assert (str(e["since"])[:10], e["basis"], str(e["ev"])[:10]) == ("2026-02-20", "first_reported", "2026-02-20")
     assert e["url"] == FILING["url"]
-    assert out == {"written": 1, "taken_over": 0, "covered": 0, "unresolved": 1, "lost": 0, "shared": 1, "exited": 0,
-                   "fund": False}
+    assert out == {"written": 1, "taken_over": 0, "overtaken": 0, "covered": 0, "unresolved": 1, "lost": 0, "shared": 1,
+                   "exited": 0, "fund": False}
     assert it_db.run_command("MATCH (p:Person) RETURN count(p) AS n")[0]["n"] == 1
     claim = it_db.run_command(f"MATCH (c:Claim) WHERE c.to_id = '{ISSUER}' RETURN c.filing_type AS filing_type, "
                               "c.stake_percent AS stake_percent, c.read_from AS read_from")
@@ -1141,6 +1141,13 @@ def test_the_parents_statement_is_read_once_at_most(it_db, filer_index, day, hel
 TRUST = "sec:0000913414"
 
 
+@pytest.fixture
+def both_speak(monkeypatch):
+    """A day on which a statement of January 2007 speaks for today still, as one of
+    2012 does: what answers for a row here is its name, not its age (item 481)."""
+    monkeypatch.setattr("app.scraper.sec_writer.today", lambda: "2008-01-01")
+
+
 def _the_trust_filed(it_db, filed, group=False):
     """Newmark with a statement of BlackRock Institutional Trust Company, which
     was Barclays Global Investors until December 2009, alone or as a party of a
@@ -1166,7 +1173,7 @@ def _the_trust_filed(it_db, filed, group=False):
 
 @pytest.mark.parametrize("group", [False, True])
 @pytest.mark.parametrize("filed, answers", [("2007-01-18", False), ("2012-02-13", True)])
-def test_a_name_the_filer_took_later_answers_for_no_row(it_db, filed, answers, group):
+def test_a_name_the_filer_took_later_answers_for_no_row(it_db, both_speak, filed, answers, group):
     """Findings item 479: Apple's proxy of 2026 names BlackRock, Inc. with 7.1 %,
     and nobody stood there: the 13G/A Barclays Global Investors filed in 2007
     answered for the row, by the name its filer has borne since BlackRock bought
@@ -1187,7 +1194,7 @@ def test_a_row_it_does_not_answer_for_is_looked_up(it_db, filer_index, filed, as
     assert opened == [accession] * asked
 
 
-def test_a_row_of_the_whole_later_name_is_the_holders(it_db):
+def test_a_row_of_the_whole_later_name_is_the_holders(it_db, both_speak):
     # … and the figure the table states for it reaches the holding
     table, subs = _the_trust_filed(it_db, "2007-01-18")
     from app.scraper.table_pass import write_table_holders
