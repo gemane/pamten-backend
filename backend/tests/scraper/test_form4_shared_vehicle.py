@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from app.scraper.sec_insiders import (_form4_blocks, _form4_holdings, _parse_form34_xml, split_shared_blocks,
+from app.scraper.sec_insiders import (_form4_blocks, _form4_holdings, _names_a_holder, _parse_form34_xml, split_shared_blocks,
                                       vehicle_name, without_vehicles)
 from app.scraper.sec_shares import SharesOutstanding
 
@@ -71,9 +71,31 @@ def test_a_direct_position_is_never_a_vehicle():
 
 @pytest.mark.parametrize("nature, name", [("By Control Trust", "Control Trust"), ("by GFI", "GFI"),
                                           ("Held by  the Smith Family Trust.", "the Smith Family Trust"),
-                                          ("Trust", "Trust")])
+                                          ("Trust", "Trust"), ("By:  Keystone Financing LLC", "Keystone Financing LLC"),
+                                          ("Held through Novator Capital Sponsor Ltd.", "Novator Capital Sponsor Ltd"),
+                                          ("Through Example Holdings II, LLC", "Example Holdings II, LLC"),
+                                          ("By-Pass Trust", "By-Pass Trust"), ("Throughbred LLC", "Throughbred LLC")])
 def test_the_holder_is_named_as_the_filer_wrote_it(nature, name):
     assert vehicle_name(nature) == name
+
+
+@pytest.mark.parametrize("nature, is_one", [
+    ("By Control Trust", True), ("By GFI", True), ("By 83North II Limited Partnership", True), ("By JRC COHO LLC", True),
+    ("By Spouse Example Trust", True), ("By One9, LLC", True),
+    ("By LLC", False), ("By A Trust", False), ("By Family Trust", False), ("By Spouse's IRA", False), ("Through 401(k) Plan", False),
+    ("By GRAT 25-2", False), ("By GRAT B", False), ("By Limited Liability Company II", False), ("IRA/Wife", False),
+    ("By Managed Funds and Accounts", False), ("By L.L.C.", False), ("trust", False), ("by example", False)])
+def test_a_kind_of_holder_is_no_name(nature, is_one):
+    assert _names_a_holder(nature) is is_one
+
+
+def test_what_an_unnamed_company_holds_stays_with_its_insiders():
+    # TWFG: a couple's Forms 4 each list 342,362 shares "By LLC", and "LLC" stood among the owners
+    couple = [_ex("carlos"), _ex("patrick")]
+    for b in (b for ex in couple for b in ex["blocks"] if "Control Trust" in b["nature"]):
+        b["nature"] = "By LLC"
+    assert {v["name"] for v in split_shared_blocks(couple, SERIES_B)} == {"Control Empresarial Trust by Control Empresarial", "GFI"}
+    assert all(ex["shares_owned"] > 17742515522.0 for ex in couple)
 
 
 def test_a_persons_own_filing_loses_a_known_vehicle():

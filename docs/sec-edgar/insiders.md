@@ -226,7 +226,10 @@ insider's holding (`sec_insiders.split_shared_blocks`, in the issuer's insider s
 Two conditions:
 
 - it is at least 0.1 % of its class (`VEHICLE_MIN_PCT`);
-- its words name a holder (a capitalised name, no "See footnote").
+- its words name a holder. "See footnote" does not, and neither do words that say only what
+  kind of holder it is: "LLC", "Family Trust", "401(k) Plan" (`sec_insiders._A_KIND`). Of the
+  1,141 wordings with a capital in the 6,729 stored forms that list such a position, 223 say no
+  more than that.
 
 What follows from it:
 
@@ -253,6 +256,7 @@ coincidences.
 | five of Innovex's Amberjack and Intervale funds (reported by two of their general partners) | two unrelated insiders 2,000 "Spouse" |
 | | Alignment Healthcare's General Atlantic funds write "See footnote" |
 | | NYT's Sulzberger family a bare "trust" |
+| | a couple at TWFG 342,362 shares "By LLC", which stood there as an owner called LLC |
 
 #### The limits
 

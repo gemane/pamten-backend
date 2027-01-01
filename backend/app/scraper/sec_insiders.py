@@ -900,9 +900,11 @@ def without_vehicles(holding: dict, vehicles: list[dict],
 
 
 def vehicle_name(nature: str) -> str:
-    """The holder a nature of ownership names, as the filer wrote it:
-    "By Control Trust" → "Control Trust"."""
-    return re.sub(r"^\s*(?:held\s+)?by\s+", "", re.sub(r"\s+", " ", nature or ""), flags=re.I).strip(" .,;:") or nature
+    """The holder a nature of ownership names, as the filer wrote it: "By
+    Control Trust" → "Control Trust", "By: Keystone Financing LLC", "Held
+    through Novator Capital Sponsor Ltd."."""
+    return re.sub(r"^\s*(?:held\s+)?(?:by|through)(?:\s*:\s*|\s+)", "", re.sub(r"\s+", " ", nature or ""),
+                  flags=re.I).strip(" .,;:") or nature
 
 
 #: below this share of its class an identical count is as likely two people's
@@ -915,14 +917,29 @@ VEHICLE_MIN_PCT = 0.1
 #: words that point at a footnote instead of naming the holder ("See footnote",
 #: "(1)"): the holder is in the footnote, which is not read
 _NO_HOLDER = re.compile(r"^(?:see|refer|as\s+described)\b|\bfoot\s*note|^[\W\d]*$", re.I)
+#: words that say what kind of holder it is and not which one, spelled without
+#: their punctuation: "LLC", "Family Trust", "Spouse's IRA", "401(k) Plan"
+_A_KIND = frozenset("""llc llcs lp llp inc corp corporation ltd limited liability company partnership partnerships
+    subsidiary subsidiaries entity entities fund funds managed account accounts
+    trust trusts trustee family living revocable irrevocable grantor retained annuity charitable remainder
+    grat grats crt slat gst utma estate executor foundation custodian nominee joint tenants held owned
+    spouse spouses spousal wife wifes husband husbands son sons daughter daughters child childs children childrens
+    minor adult member ira roth sep hsa rrsp plan 401k esop espp ksop savings thrift
+    the an as of and for in by with his her their reporting person no""".split())
+_A_NUMBER = re.compile(r"\d+|[IVX]+|\w")
 
 
 def _names_a_holder(nature: str) -> bool:
-    """Whether the words name a holder: no pointer to a footnote, and written
-    as a name — a capitalised word ("Control Trust", "GFI"), not NYT's bare
-    "trust" of the Sulzberger family, which says only what kind of holder."""
+    """Whether the words name a holder: no pointer to a footnote, and a name
+    among them, which is a word with a capital ("Control Trust", "GFI",
+    "83North II LP") that says more than the kind of holder (`_A_KIND`) or its
+    number. NYT's "trust" of the Sulzberger family does not, nor "By LLC": a
+    couple at TWFG reports 342,362 shares so, and a company called LLC stood
+    among its owners."""
     name = vehicle_name(nature)
-    return not _NO_HOLDER.search(name) and any(w[:1].isupper() for w in name.split())
+    words = [re.sub(r"\W", "", w) for w in re.split(r"[\s/]+", name)]
+    return not _NO_HOLDER.search(name) and any(
+        any(c.isupper() for c in w) and not _A_NUMBER.fullmatch(w) and w.casefold() not in _A_KIND for w in words)
 
 
 def split_shared_blocks(executives: list[dict],
