@@ -829,6 +829,23 @@ class TestTheHeldSharesOfABeneficialCount:
         views = _summary_with_views([group], None, False)["views"]
         assert {view: (s["disclosed_pct"], s["unissued_owners"]) for view, s in views.items()} == {view: (12.0, 1) for view in sv.VIEWS}
 
+    def test_and_is_added_with_what_its_parties_hold(self):
+        """Findings item 491. Columbus McKinnon: CD&R's 42.5 % are preferred stock nobody has converted, and made a total of
+        62.7 % with the other holders' 20.2. Such a share casts no vote either, in the group's figure as in a holder's."""
+        nothing = _rel(None, cls="Common Stock", bloc=42.5, shares=21_231_422, held_shares=0, held_percent=None, counts_unissued=True)
+        group, other = _group("g", nothing, ("Example One", "0000000001")), _owner("trowe", dict(self.T_ROWE))
+        read = sv.views(nothing, False, group=True)
+        assert [(read[v]["pct"], read[v]["basis"], read[v]["held"]) for v in sv.VIEWS] \
+            == [(42.5, basis, {"pct": None, "shares": 0}) for basis in ("filed", "bloc")]
+        views = _summary_with_views([group, other], None, False)["views"]
+        assert {v: (s["disclosed_pct"], s["held_owners"], s["unissued_owners"]) for v, s in views.items()} == {v: (11.38, 1, 0) for v in sv.VIEWS}
+        # … and nothing else that stands beside the ownership figure
+        merged = sv.views({**nothing, "merger_percent": 44.0}, False, group=True)
+        assert "merger" in merged[sv.OWNERSHIP] and merged[sv.VOTING]["held"] and "merger" not in merged[sv.VOTING]
+        # the votes the company's table states are as it states them; a party's own share says nothing of its bloc's votes
+        assert "held" not in sv.views({**nothing, "voting_power_pct": 40.0}, False, group=True)[sv.VOTING]
+        assert "held" not in sv.views({**self.RENESAS, "bloc_percent": 50.0}, False)[sv.VOTING]
+
     def test_a_dimmed_holding_is_none_of_those_added_as_held(self):
         s = _summary_with_views([_owner("renesas", {**self.RENESAS, "stale": True}), _owner("css", dict(self.CSS))], None, False)
         assert [s["views"][view]["held_owners"] for view in sv.VIEWS] == [1, 1]

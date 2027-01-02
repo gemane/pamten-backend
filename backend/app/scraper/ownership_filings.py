@@ -539,7 +539,10 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 # AB InBev's nine vote. All of them, where the statement does not
                 # tell. Always beside the bloc's: a count left out keeps the last one
                 shares=filing.get("group_owned") or bloc,
-                counts_unissued=bool(filing.get("counts_unissued")),
+                # … and how many of them are issued: CD&R's 42.5 % of Columbus McKinnon
+                # are preferred stock that has still to be converted (findings item 491)
+                held_shares=filing.get("group_held_shares"), held_percent=filing.get("group_held_percent"),
+                counts_unissued=bool(filing.get("group_counts_unissued")),
                 share_class=filing.get("share_class"),
                 filing_type=filing.get("filing_type"),
                 source_url=filing.get("source_url"),

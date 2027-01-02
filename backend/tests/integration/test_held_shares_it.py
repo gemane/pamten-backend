@@ -7,6 +7,8 @@ from unittest.mock import patch
 import pytest
 
 from app.config import settings
+from app.scraper import statement_explanations
+from tests.scraper.group_history_docs import party, schedule
 
 pytestmark = pytest.mark.integration
 
@@ -151,3 +153,58 @@ def test_the_holders_own_scrape_writes_them_and_does_not_take_the_issuers_off(it
     upsert_filer_holding(REA, WOLF, SID, holding)                 # … and the holder's again
     e = _edge(it_db)
     assert (e["held"], e["held_pct"]) == (16_852_372, 31.4516)
+
+
+# ── what the parties of a joint 13D hold (findings item 491) ─────────────────
+
+COMPANY, PEOPLE = "Example Equity II, LLC", "Jane Roe"
+TOTAL = "Percentage ownership is calculated based on (i) 708,551,189 Shares outstanding"
+TO_COME = "394,218,132 Shares issuable upon conversion of all outstanding Preferred Stock and exercise of the Warrants"
+ANSWER = {"counts_unissued": "yes", "held": 0, "unissued": 394_218_132, "capped": False, "other_class": False, "stated_total": 708_551_189,
+          "quote_held": "", "quote_unissued": TO_COME, "quote_total": TOTAL, "quote_reason": None}
+
+
+def _write_joint(answers):
+    """A joint 13D with QXO's numbers, read as EDGAR serves it and written as the issuer's scrape does;
+    ``answers``: what a model said of its explanation, as the bucket keeps it."""
+    from app.scraper import ownership_filings, sec_13dg, sec_client
+    item_5 = f"<item5><percentageOfClassSecurities>{TOTAL} plus (ii) {TO_COME} by the Reporting Persons.</percentageOfClassSecurities></item5>"
+    doc = schedule("0001999001", party(COMPANY, "0001999001", "OO", 394_218_132, 35.7), party(PEOPLE, None, "IN", 395_600_215, 35.9),
+                   issuer=WOLF[4:], issuer_name="Wolfspeed, Inc.").replace("</items1To7>", f"{item_5}</items1To7>")
+    asked = [{"model": "claude-opus-5-6", "prompt_version": statement_explanations.PROMPT_VERSION, "answer": a} for a in answers]
+    with patch.object(sec_client, "_get_text", return_value=doc), patch.object(sec_client, "_submissions", return_value={}), \
+         patch.object(sec_13dg, "_issuer_counts", return_value=None), patch.object(sec_13dg, "_rights_changes", return_value=None), \
+         patch.object(statement_explanations, "keep", side_effect=lambda case: {**case, "answers": asked}), \
+         patch("app.scraper.sec_lookup._exact_name_registrant", return_value=None), patch("app.scraper.sec_names.lists_exactly", return_value=None):
+        found = sec_13dg.fetch_ownership_filings("Wolfspeed, Inc.", WOLF[4:], entries=[
+            {"form_type": "SCHEDULE 13D/A", "file_date": "2026-04-18", "accession": "0001999001-26-000011", "index_url": URL.replace("054624", "080001")}])
+        ownership_filings._write_ownership_filings(WOLF, "Wolfspeed, Inc.", found, SID, [])
+
+
+def _joint(it_db):
+    [row] = it_db.run_command("MATCH (:VotingGroup)-[r:OWNS]->(:Entity {id: $b}) RETURN r.bloc_percent AS bloc, r.shares AS shares, "
+                              "r.held_shares AS held, r.held_percent AS held_pct, r.counts_unissued AS unissued", {"b": WOLF})
+    return row
+
+
+def test_a_joint_statements_line_is_added_with_what_its_parties_hold(it_db):
+    """The company's preferred stock and warrants are nobody's shares yet; 1,382,083 of the 395,600,215 are the chairman's own."""
+    from app.routers.search import get_full_profile
+    _seed(it_db)
+    _write(owner=TROWE, pct=10.0, shares=70_855_000, url=URL.replace("054624", "070002"))
+
+    def summed():
+        p = get_full_profile(WOLF)
+        [line] = [o["relationship"]["views"] for o in p["owners"] if o["owner"]["type"] == "voting_group"]
+        return ({v: line[v].get("held") for v in line}, {v: (s["disclosed_pct"], s["held_owners"], s["unissued_owners"])
+                                                         for v, s in p["ownership"]["views"].items()})
+    _write_joint([])                                              # nobody has been asked: as filed
+    assert _joint(it_db) == {"bloc": 35.9, "shares": 395_600_215, "held": None, "held_pct": None, "unissued": True}
+    assert summed() == ({"ownership": None, "voting": None}, {"ownership": (45.9, 0, 1), "voting": (45.9, 0, 1)})
+    _write_joint([ANSWER])                                        # … and the same statement once the answer is there
+    edge = _joint(it_db)
+    assert (edge["bloc"], edge["shares"], edge["held"]) == (35.9, 395_600_215, 1_382_083)
+    assert edge["held_pct"] == pytest.approx(0.1953, abs=0.0002)
+    held, sums = summed()
+    assert held["ownership"] == held["voting"] == {"pct": edge["held_pct"], "shares": 1_382_083}
+    assert sums == {v: (pytest.approx(10.1953, abs=0.0002), 1, 0) for v in ("ownership", "voting")}

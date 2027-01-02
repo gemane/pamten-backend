@@ -999,7 +999,8 @@ the seat as held.
   holder holds (issued shares, without the warrants, options and notes its beneficial
   ownership counts as well), and them over the class's total. From a checked reading of
   the statement's explanation (`statement_explanations`), or by the holder's own quarterly
-  list, never estimated; unset where nobody knows. The ownership reading adds a company's
+  list, never estimated; unset where nobody knows. A filing group's are of the parties' own
+  count (`shares`). The ownership reading adds a company's
   holders up with these ([13dg.md](sec-edgar/13dg.md#the-shares-that-are-held)).
 - **`held_day`** / **`held_url`** — set where the two above are those of the holder's newest
   quarterly list (its Form 13F): the last day of its quarter, and the list. Written and taken

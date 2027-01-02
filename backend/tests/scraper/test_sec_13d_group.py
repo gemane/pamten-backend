@@ -9,7 +9,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from app.scraper import sec_13d_group, sec_13dg, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer
+from app.scraper import sec_13d_group, sec_13dg, sec_13dg_text, sec_13dg_xml, sec_client, sec_filer, statement_explanations
 from app.scraper.sec_13d_group import together, together_on_covers
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -472,6 +472,76 @@ def test_a_statement_filed_alone_has_no_group_figure():
     assert sec_13d_group.together(x["persons"], "").percent == 16.08
 
 
+# ── what the count is made of ───────────────────────────────────────────────
+
+@pytest.mark.parametrize("filers,groups,same", [
+    ((35.7, 394_218_132), (35.9, 395_600_215), True),             # QXO: 394,218,132 to be issued in both, and its chairman's own
+    ((42.5, 21_231_422), (42.5, 21_231_422), True),               # Columbus McKinnon: CD&R's companies all state the one block
+    ((9.3, 1_100_592), (55.9, 13_535_938), False),                # LENSAR: the second fund's preferred stock and warrants
+    ((15.9, 9_330_878), (27.2, 20_774_885), False),               # Foghorn: two more funds with pre-funded warrants
+    ((5.05, 5_050_000), (9.01, 9_010_000), True), ((5.05, 5_050_000), (9.01, 9_150_000), False),      # … one percent more: others to come
+    ((5.0, 5_000_000), (5.0, 4_950_000), False),                  # no count that has the filer's among it
+    ((None, 5_000_000), (5.0, 5_000_000), False), ((5.0, None), (5.0, 5_000_000), False), ((5.0, 5_000_000), (0.0, 0), False),
+])
+def test_who_divides_by_the_same_total_counts_the_same_shares_still_to_come(filers, groups, same):
+    line, [parties] = dict(zip(("percent", "aggregate"), filers)), [together(_rows(groups), "")]
+    assert sec_13dg._of_one_total(line, parties) is same
+    assert sec_13dg._of_one_total(line, None) is False
+
+
+def test_a_bloc_that_votes_others_shares_is_not_told_apart():
+    """What is held is a part of what the parties own, and nobody says which of the bloc's shares are still to come."""
+    line = {"percent": 52.3, "aggregate": 1_031_561_286}
+    assert sec_13dg._of_one_total(line, sec_13d_group.Together(52.3, 1_031_561_286, False, 1_031_561_286))
+    assert not sec_13dg._of_one_total(line, sec_13d_group.Together(52.3, 1_031_561_286, False, 769_576_631))
+
+
+def _makeup(verdict, *rows, words="Includes shares issuable upon the exercise of warrants") -> dict:
+    """What a joint 13D of ``rows``, the first being who files it, says of its parties' count, by a checked answer on the filer's."""
+    persons = [{"name": f"Example {i} LP", "cik": None, "type_code": "PN", "percent": pct, "aggregate": count, "sole_voting": count,
+                "shared_voting": 0, "sole_dispositive": count, "shared_dispositive": 0} for i, (pct, count) in enumerate(rows)]
+    xml = {"schedule": "13D", "persons": persons, "issuer_name": "Alpha Corp", "issuer_cik": "0000000009", "class_title": "Common Stock",
+           "event_date": "2026-08-01", "raw_text": words, "comment_text": words, "explained_text": words}
+    inv = {"xml": xml, "person": persons[0], "investor_name": "Example 0 LP", "investor_cik": "0000000001", "accession": "0000000001-26-000001",
+           "form_type": "SCHEDULE 13D", "file_date": "2026-08-03"}
+    with patch.object(statement_explanations, "keep", side_effect=lambda case: case), \
+         patch.object(statement_explanations, "verdict_for", return_value=verdict):
+        st = sec_13dg._read_structured(inv, "Alpha Corp", "0000000009", ["Alpha Corp"])
+    found = sec_13dg._holding(inv, st, None, None, None)
+    return {**{k: found[f"group_{k}"] for k in ("counts_unissued", "held_shares", "held_percent")}, "filer": found["counts_unissued"]}
+
+
+QXO = ((35.7, 394_218_132), (35.9, 395_600_215))
+LENSAR = ((9.3, 1_100_592), (55.9, 13_535_938))
+
+
+@pytest.mark.parametrize("kind", ["split", "capped"])
+def test_what_is_issued_of_the_parties_count(kind):
+    """Findings item 491: of QXO's 395,600,215 the chairman's own 1,382,083, and not the 35.9 % in the company's total."""
+    makeup = _makeup({"kind": kind, "held": 0, "unissued": 394_218_132}, *QXO)
+    assert makeup == {"counts_unissued": True, "held_shares": 1_382_083, "held_percent": pytest.approx(0.195, abs=0.001), "filer": True}
+    # the same answer about a party whose count is of another total says nothing of the rest
+    assert _makeup({"kind": kind, "held": 1_000_000, "unissued": 100_592}, *LENSAR) \
+        == {"counts_unissued": True, "held_shares": None, "held_percent": None, "filer": True}
+
+
+def test_a_filer_whose_own_shares_are_all_issued_speaks_for_itself():
+    """LENSAR: the 1,100,592 shares of who files are there, the 12.4 million beside them in the group's 55.9 % are not."""
+    plain = {"kind": "plain", "stated_total": 11_789_492}
+    assert _makeup(plain, *LENSAR) == {"counts_unissued": True, "held_shares": None, "held_percent": None, "filer": False}
+    assert _makeup(plain, (9.6, 42_765_057), (51.1, 227_034_705))["counts_unissued"] is False           # Lexicon: of one total
+
+
+def test_without_an_answer_the_parties_count_is_as_the_words_say():
+    assert _makeup(None, *QXO) == {"counts_unissued": True, "held_shares": None, "held_percent": None, "filer": True}
+    assert _makeup(None, *QXO, words="They hold what the cover says")["counts_unissued"] is False
+    # … and so it is on a typed statement, which nobody is asked about
+    for note, said in (("Includes 1,800,000 shares issuable upon the exercise of warrants.", True), ("Jointly with its manager.", False)):
+        st, page = sec_13dg._Statement(), f"<p>(11) Aggregate amount beneficially owned: 5,000,000. {note}</p>"
+        sec_13dg.read_makeup_on_paper(st, page, page, "SC 13D/A", 5_000_000, 5.0)
+        assert st.group_unissued is st.unissued is said
+
+
 # ── divided again by the class's newest total ───────────────────────────────
 
 def _filing(name, day, percent, shares, group=None, **more) -> dict:
@@ -528,6 +598,19 @@ def test_shares_still_to_be_issued_stay_in_the_groups_total():
                   unissued_shares=True, unissued_count=219_000_000)
     own, group = _divided(qxo, 1_215_178_000)
     assert (own, group) == (pytest.approx(27.487, abs=0.01), pytest.approx(27.584, abs=0.01))
+
+
+def test_what_the_parties_hold_is_a_part_of_todays_class_too():
+    """Findings item 491. Satellogic: 10,000,000 of Liberty 77's 32,500,000 are issued, 7.3 % of the class then and 6.99 today."""
+    numbers = dict(unissued_shares=True, unissued_count=22_500_000, held_shares=10_000_000, held_percent=7.266)
+    joint = _filing("Liberty 77 Capital L.P.", "2026-05-28", 20.3, 32_500_000, (20.3, 32_500_000), **numbers,
+                    group_held_shares=10_000_000, group_held_percent=7.266)
+    assert _divided(joint, 143_157_270) == (pytest.approx(19.6188, abs=0.001),) * 2
+    assert (joint["held_percent"], joint["group_held_percent"]) == (pytest.approx(6.9853, abs=0.001),) * 2
+    # a figure that stays as filed keeps its part of the class by the statement's own numbers
+    bloc = _filing("CD&R Investment Associates XII, Ltd.", "2026-05-28", None, None, (42.5, 21_231_422), bloc_percent=42.5,
+                   unissued_shares=True, group_held_shares=231_422, group_held_percent=0.8)
+    assert _divided(bloc, 35_000_000)[1] == 42.5 and bloc["group_held_percent"] == 0.8
 
 
 def test_a_group_whose_filer_reports_nothing_is_divided_on_its_own_numbers():

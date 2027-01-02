@@ -2811,9 +2811,13 @@ class TestTheGroupsEdgeIsTypedByItsBloc:
         assert edge["voting_shares"] == edge["shares"] == 4929036
 
     def test_whether_its_count_may_hold_shares_still_to_be_issued(self):
-        """What the group's statement says of its count is on the group's line, where the count is (findings item 252)."""
-        assert self._group_edge(dict(self.FILING, counts_unissued=True))["counts_unissued"] is True
-        assert self._group_edge(dict(self.FILING))["counts_unissued"] is False
+        """What the group's statement says of its count is on the group's line, where the count is (findings item 252):
+        of the parties' count, which may hold such shares where the filer's has none, and how many are issued (item 491)."""
+        of_all = dict(self.FILING, counts_unissued=False, held_shares=7, group_counts_unissued=True, group_held_shares=5914720, group_held_percent=5.76)
+        edge = self._group_edge(of_all)
+        assert [edge[k] for k in ("counts_unissued", "held_shares", "held_percent")] == [True, 5914720, 5.76]
+        edge = self._group_edge(dict(self.FILING, counts_unissued=True, held_shares=7, held_percent=1.0))
+        assert [edge[k] for k in ("counts_unissued", "held_shares", "held_percent")] == [False, None, None]
 
     def test_the_filers_stake_stands_in_for_a_missing_voting_power(self):
         edge = self._group_edge(dict(self.FILING, bloc_percent=None, stake_percent=26.7))

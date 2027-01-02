@@ -194,6 +194,10 @@ class _Statement:
     #: of the count, the shares the holder HOLDS — issued shares, without those
     #: still to be issued; where a checked reading says so, capped or not (item 253, option B)
     held_count: int | None = None
+    #: the same two of what the parties hold `together`: whether that may count shares
+    #: still to be issued, and how many of them are issued (item 491)
+    group_unissued: bool = False
+    group_held: int | None = None
     #: the statement writes the total its percent is of (not worked back from count and percent)
     total_stated: bool = False
     voting_shares: int | None = None
@@ -274,17 +278,25 @@ def _read_explanation(st: "_Statement", xml: dict, person: dict, inv: dict) -> N
     of, as a model read it and `statement_explanations.check` let stand
     (findings item 253) — from the bucket; nobody is asked here. The case is
     kept there for the manual pass. Without a checked answer nothing changes:
-    the statement stays as filed."""
+    the statement stays as filed.
+
+    It is about the count of who files. What the parties of a joint 13D hold
+    together (`together`) has the same shares among it where it is of the same
+    total (`_of_one_total`), and nobody has read about it where it is not."""
     from app.scraper import statement_explanations
     record = statement_explanations.keep(statement_explanations.case_of(xml, person, inv.get("accession")))
     verdict = statement_explanations.verdict_for(record, person.get("aggregate"), person.get("percent"))
     if not verdict:
         return
+    theirs_too = _of_one_total(person, st.together)
+    if theirs_too and verdict["kind"] in (statement_explanations.SPLIT, statement_explanations.CAPPED):
+        st.group_held = st.together.shares - verdict["unissued"]
     if verdict["kind"] == statement_explanations.PLAIN and not st.own_conversion:
         # the words were not about this count (boilerplate, shares already issued)
         log.info("SEC EDGAR: %r's count holds no unissued share, by its explanation as read and checked",
                  inv.get("investor_name"))
         st.unissued = False
+        st.group_unissued = not theirs_too
     elif verdict["kind"] in (statement_explanations.SPLIT, statement_explanations.CAPPED) \
             and st.shares == verdict["held"] + verdict["unissued"]:
         # what is held is a count like any other, also behind a cap: the cap
@@ -292,6 +304,26 @@ def _read_explanation(st: "_Statement", xml: dict, person: dict, inv: dict) -> N
         st.held_count = verdict["held"]
         if verdict["kind"] == statement_explanations.SPLIT:
             st.unissued_count = verdict["unissued"]
+
+
+def _of_one_total(line: dict, together: "sec_13d_group.Together | None") -> bool:
+    """Whether the parties' count is a percentage of the same total as the
+    filer's ``line``, as near as the two percentages are written. Each adds to the
+    issued shares those still to be issued to him (Rule 13d-3(d)(1)), so who
+    divides by the same total counts the same ones.
+
+    QXO: 394,218,132 are 35.7 % and 395,600,215 are 35.9 %, both of some 1,103
+    million, where 709 are issued: the 394 to come are in both, and the chairman
+    holds the other 1,382,083. LENSAR: 1,100,592 are 9.3 % of 11.8 million, all
+    issued, and 13,535,938 are 55.9 % of 24.2: preferred stock and warrants of a
+    second fund (findings item 491)."""
+    if not together or not together.shares or not together.percent or not line.get("aggregate") or not line.get("percent"):
+        return False
+    if together.owned not in (None, together.shares):
+        return False                   # a bloc that votes shares of others
+    one, other = (_total_range({"shares": count, "stake_percent": pct, "shares_outstanding": None})
+                  for count, pct in ((line["aggregate"], line["percent"]), (together.shares, together.percent)))
+    return together.shares >= line["aggregate"] and not _gap(one, other)
 
 
 def read_count_makeup(st: "_Statement", xml: dict, person: dict, inv: dict) -> None:
@@ -311,7 +343,8 @@ def read_count_makeup(st: "_Statement", xml: dict, person: dict, inv: dict) -> N
     st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, person.get("aggregate"),
                                                              person.get("percent"))
     st.unissued = sec_13dg_text.counts_unissued_shares(explained)
-    if st.unissued or st.own_conversion:
+    st.group_unissued = st.unissued or st.own_conversion
+    if st.group_unissued:
         _read_explanation(st, xml, person, inv)
 
 
@@ -324,6 +357,7 @@ def read_makeup_on_paper(st: "_Statement", text: str, page: str, form_type: str 
     explained = sec_13dg_text.explained_on_paper(text, page, form_type)
     st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, aggregate, percent)
     st.unissued = sec_13dg_text.counts_unissued_shares(explained)
+    st.group_unissued = st.unissued or st.own_conversion
 
 
 def makeup_fields(st: "_Statement") -> dict:
@@ -387,11 +421,11 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
                                           stated_totals=sec_13dg_text._stated_totals(xml.get("comment_text")))
     st.shares_total = (sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
                      or class_total(line.get("aggregate"), line.get("percent")))
+    st.together = None if alone else sec_13d_group.together(xml.get("persons") or [], xml.get("raw_text"))
     read_count_makeup(st, xml, line, inv)
     st.total_stated = sec_13dg_text.states_total_of(xml.get("comment_text"), line.get("aggregate"),
                                                        line.get("percent"))
     st.voting_shares = sec_13dg_xml._shares_voted(line.get("aggregate"), st.voting)
-    st.together = None if alone else sec_13d_group.together(xml.get("persons") or [], xml.get("raw_text"))
     st.is_individual = sec_13dg_text._individual_by_code(person.get("type_code"))
     st.group_members = [_group_member(o) for o in xml["persons"] if o is not person]
     st.co_filers = co_filers_of_schedule(xml, person)
@@ -861,6 +895,11 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         "group_percent":    st.together.percent if st.together else None,
         "group_shares":     st.together.shares if st.together else None,
         "group_owned":      st.together.owned if st.together else None,
+        # … and what the count is made of, as `makeup_fields` says it of the
+        # filer's (findings item 491)
+        "group_counts_unissued": st.group_unissued,
+        "group_held_shares":  st.group_held,
+        "group_held_percent": held_percent(st.together.shares, st.together.percent, st.group_held) if st.together else None,
         "ownership_type":   derive_ownership_type(st.pct, inv["form_type"]),
         # The security this percentage is a percentage OF.
         "share_class":      st.share_class,
@@ -1690,12 +1729,13 @@ def _group_as_a_statement(f: dict) -> dict | None:
     None where there is nothing to divide: a voting pact's bloc, which stays as
     its parties state it, and a row that is of another total than the filer's —
     it counts shares still to be issued to that party alone. What the filer's
-    count holds of such shares, the group's does too: it is of the same total."""
+    count holds of such shares, the group's does too: it is of the same total
+    (`_of_one_total`)."""
     count, pct = f.get("group_shares"), f.get("group_percent")
     if not count or not pct or f.get("bloc_percent"):
         return None
     g = {**f, "investor_name": f"the group of {f.get('investor_name')}", "stake_percent": pct, "shares": count,
-         "held_shares": None, "unissued_count": None}
+         "held_shares": f.get("group_held_shares"), "held_percent": f.get("group_held_percent"), "unissued_count": None}
     if not f.get("total_stated"):
         g["shares_outstanding"] = round(count / pct * 100)
     if f.get("stake_percent") and f.get("shares") and f.get("shares_outstanding"):
@@ -1902,7 +1942,7 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
         f["denominator_date"] = day
         f["ownership_type"] = derive_ownership_type(pct, f.get("form_type") or "")
     for f, g in groups:
-        f["group_percent"] = g["stake_percent"]
+        f["group_percent"], f["group_held_percent"] = g["stake_percent"], g["held_percent"]
         # … and says what was filed and what it is of now, as a holder's does
         # (`ownership_filings._group_figure`, findings item 391)
         f["group_filed_percent"] = g.get("filed_stake_percent")

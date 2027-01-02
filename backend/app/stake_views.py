@@ -109,8 +109,9 @@ statement does not say it, the holder's own quarterly list may (`"held"` then ha
 its `"day"` and `"url"`; findings item 252). The summary says how many holders it
 counted so (`held_owners`), and of how many nobody knows how much of their figure
 is issued (`unissued_owners`). The voting reading does
-the same where that figure is what it shows as the votes (basis "ownership"):
-a share nobody has issued casts none (findings item 398).
+the same where that figure is what it shows as the votes (basis "ownership", and
+"bloc" on a filing group's line): a share nobody has issued casts none (findings
+items 398 and 491).
 
 Across a share merger the recalculated percentage of a holder of both
 companies is too low — it received shares for its target shares — and the
@@ -216,9 +217,10 @@ def views(rel: dict, multi_class: bool, counted: bool = False, group: bool = Fal
                             "source_url": rel.get("merger_source_url")}
     of_class = _of_class(rel, counted) if own_basis == "filed" and multi_class else {}
     classes = {} if listed else _classes(rel, filed)
+    # a group's votes are the figure of its shares, and the unissued among those cast none
+    beside_votes = beside if vote_basis == "ownership" else {"held": held} if group and held is not None and vote_basis == "bloc" else {}
     return {OWNERSHIP: {"pct": own, "basis": own_basis, "type": _type_for(rel, own), **beside, **of_class, **classes},
-            VOTING: {"pct": vote, "basis": vote_basis, "type": _type_for(rel, vote),
-                     **(beside if vote_basis == "ownership" else {})}}
+            VOTING: {"pct": vote, "basis": vote_basis, "type": _type_for(rel, vote), **beside_votes}}
 
 
 def _classes(rel: dict, filed: float | None) -> dict:

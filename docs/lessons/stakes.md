@@ -572,8 +572,11 @@ a file to point at.
       `shares` the same way, and a group's count is `voting_shares`: Tradeweb's four classes
       counted as one (findings item 400). The stated value beside the derived one was left
       out for the group too: QXO's read 27.58 % for the 35.9 it filed, without a word, and
-      the page's *As filed* line named our own number at 183 holders (findings item 391). When a value moves to a new property, search for
-      every rule that reads the old one.
+      the page's *As filed* line named our own number at 183 holders (findings item 391). And
+      what was known of the filer's count, that not one of CD&R's 21,231,422 shares of Columbus
+      McKinnon is issued, was never said of the group's: when its figure came into the sums
+      (item 394), 42.5 % of nothing came with it (findings item 491). When a value moves to a
+      new property, search for every rule that reads the old one.
 
 - [ ] **Ask what a percentage is a percentage OF before adding it to anything.**
       A 13D/G is filed on a class of securities, and the registrant is only who issued
