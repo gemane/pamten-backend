@@ -310,6 +310,22 @@ class TestTheWorkbook:
         assert rows["Owners listed"] == ("float", "1")             # Gates at 0.5 % is out
         assert rows["Live graph"] == ("string", "https://owlgraph.example/#graph/e/ms")
 
+    def test_an_address_in_another_script_has_the_latin_one_under_it(self, readers, monkeypatch):
+        _, data = build_workbook("ms", ExportOptions())
+        assert not [r for r in sheets_of(data)["Overview"] if "Latin letters" in r[0][1]]
+        from app import profile as profiles
+        entity = {**PROFILE["entity"], "hq_city": "北京", "hq_city_latin": "Beijing", "hq_country": "CN",
+                  "address": "上地十街10号, 北京, CN", "address_latin": "No. 10, Shangdi 10th Street, Beijing, CN"}
+        monkeypatch.setattr(profiles, "of_company", lambda *a, **k: {**PROFILE, "entity": entity})
+        _, data = build_workbook("ms", ExportOptions())
+        rows = [(r[0][1], r[1][1]) for r in sheets_of(data)["Overview"][1:]]
+        at = rows.index(("Headquarters", "北京, CN"))
+        assert rows[at + 1:at + 4] == [("Headquarters (Latin letters)", "Beijing, CN"), ("Address", "上地十街10号, 北京, CN"),
+                                       ("Address (Latin letters)", "No. 10, Shangdi 10th Street, Beijing, CN")]
+        entity["hq_city"] = "BEIJING"                          # EDGAR's city, and GLEIF's in Latin letters beside it
+        _, data = build_workbook("ms", ExportOptions())
+        assert "Headquarters (Latin letters)" not in [r[0][1] for r in sheets_of(data)["Overview"]]
+
     def test_owners_typed_with_the_source_named_and_the_stake_filter_applied(self, readers):
         _, data = build_workbook("ms", ExportOptions())
         rows = sheets_of(data)["Owners"]

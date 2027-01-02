@@ -522,6 +522,8 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
                   for h in statements]
 
     counts = profile.get("counts") or {}
+    hq = addresses.read(entity, addresses.HEADQUARTERS)
+    office = addresses.read(entity, addresses.REGISTERED)
     stake_label = ("any" if not opt.min_stake else
                    f"{'>' if opt.min_stake_exclusive else '>='} {_num(opt.min_stake)} %")
     overview_rows: list[list[Cell]] = [
@@ -531,9 +533,12 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
         ["Revenue", entity.get("revenue")], ["Revenue currency", entity.get("revenue_currency")],
         ["Revenue year", entity.get("revenue_as_of")],
         ["Employees", entity.get("employees")], ["Employees year", entity.get("employees_as_of")],
-        ["Headquarters", ", ".join(p for p in (addresses.read(entity, addresses.HEADQUARTERS)[k]
-                                               for k in ("city", "country")) if p) or None],
-        ["Address", entity.get("address")],
+        ["Headquarters", ", ".join(p for p in (hq["city"], hq["country"]) if p) or None],
+        # … and as the register has them in Latin letters, where the line above is in another script
+        *([["Headquarters (Latin letters)", ", ".join(p for p in (hq["city_latin"], hq["country"]) if p)]]
+          if hq["city_latin"] and addresses.in_another_script(hq["city"]) else []),
+        ["Address", office["full"]],
+        *([["Address (Latin letters)", office["full_latin"]]] if office["full_latin"] else []),
         ["Website", Link(entity["website"]) if entity.get("website") else None],
         ["LEI", entity.get("lei_id")], ["Register id", entity.get("register_id")],
         ["Registered at", entity.get("registration_authority")],

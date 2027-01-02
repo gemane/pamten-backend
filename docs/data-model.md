@@ -13,7 +13,8 @@ different places and the map can show either.
 
 - Each kind of place — `registered`, `headquarters` — stores the same parts under its
   prefix: readable address, matching key where the kind keeps one, street, city,
-  postcode, country where the kind has its own, pin and precision.
+  postcode, country where the kind has its own, pin and precision, and the address and its
+  city in Latin letters.
 - Every importer, the SEC writer, the geocoder's passes and the schema ledger read the
   field names from it (`addresses.parts`, `fields`, `read`, `fill_clause`).
 - A third kind of place is one registry entry.
@@ -463,6 +464,16 @@ and edges dated after it excepted.
   `registered_address`, which GLEIF filled with this key and the Companies House
   importers with the readable address, so a UK company never corroborated its GLEIF
   twin.
+- **`address_latin`/`reg_city_latin`, `hq_address_latin`/`hq_city_latin`** — the same
+  address and its city in Latin letters, where the register's own is in another script and it
+  states both (findings item 494, 2027-01-02): Baidu's headquarters are
+  "北京市海淀区上地十街10号百度大厦A座" and "Baidu Campus, No. 10, Shangdi 10th Street".
+  - GLEIF's alternative-language address, else its transliterated one
+    (`gleif_lei_cdf._in_latin`); nothing is transcribed here. Of 81 companies on dev with such
+    a head office 70 have one. In the register's whole file about half do, and a company in
+    China often has none.
+  - For reading only. The pin, the matching key and every comparison of two companies use the
+    register's own address, and the page shows a reader of that script the original first.
 - **`hq_lat`/`hq_lng`/`hq_city`/`hq_country`/`hq_street`/`hq_postcode`** — where it is
   **run**.
 - **`reg_lat`/`reg_lng`/`reg_geo_precision`/`reg_street`/`reg_city`/`reg_postcode`** —

@@ -61,6 +61,30 @@ def test_imports_entities_and_names_existing_placeholder(it_db, tmp_path):
     assert it_db.run_sql("SELECT type FROM Entity WHERE id='lei:PLAINLEI0000000000001'")[0]["type"] == "company"
 
 
+def test_an_address_in_latin_letters_is_stored_beside_the_registers_own_and_goes_with_it(it_db, tmp_path):
+    lei = "549300EXAMPLE0000099"
+    own = {"FirstAddressLine": _w("上地十街10号"), "City": _w("北京"), "Country": _w("CN")}
+    record = {"LEI": _w(lei), "Entity": {"LegalName": _w("Example Campus Ltd"), "LegalJurisdiction": _w("KY"),
+              "LegalAddress": own, "HeadquartersAddress": own, "OtherAddresses": {"OtherAddress": [
+                  {"@type": f"ALTERNATIVE_LANGUAGE_{kind}_ADDRESS", "@xml:lang": "en", "City": _w("Beijing"), "Country": _w("CN"),
+                   "FirstAddressLine": _w("No. 10, Shangdi 10th Street")} for kind in ("LEGAL", "HEADQUARTERS")]}}}
+    wanted = ("SELECT address, address_latin, address_normalized, reg_city, reg_city_latin, hq_address, hq_address_latin, hq_city, "
+              f"hq_city_latin FROM Entity WHERE id='lei:{lei}'")
+    _load(tmp_path, "both", [record])
+    row = it_db.run_sql(wanted)[0]
+    assert (row["address"], row["address_latin"]) == ("上地十街10号, 北京, CN", "No. 10, Shangdi 10th Street, Beijing, CN")
+    assert (row["hq_address"], row["hq_address_latin"]) == (row["address"], row["address_latin"])
+    assert (row["hq_city"], row["hq_city_latin"], row["reg_city_latin"]) == ("北京", "Beijing", "Beijing")
+    assert row["address_normalized"] == "上地十街10号 北京 cn"      # two companies are compared by the register's own
+    # the company moves, and its record has one address in Latin letters: no second one of the old place is left
+    record["Entity"].update(LegalAddress={"City": _w("George Town"), "Country": _w("KY")}, OtherAddresses=None,
+                            HeadquartersAddress={"City": _w("Singapore"), "Country": _w("SG")})
+    _load(tmp_path, "moved", [record])
+    row = it_db.run_sql(wanted)[0]
+    assert (row["address"], row["hq_address"], row["hq_city"]) == ("George Town, KY", "Singapore, SG", "Singapore")
+    assert {row[k] for k in ("address_latin", "reg_city_latin", "hq_address_latin", "hq_city_latin")} == {None}
+
+
 def test_the_full_load_stamps_the_registers_own_status(it_db, tmp_path):
     """`active` and `gleif_registration_status` on the full load, as the delta
     has always done — a rebuilt database used to carry neither."""

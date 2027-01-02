@@ -103,6 +103,15 @@ class TestMergeEntityProps:
         out = _merge_entity_props({**self.KEEP, "revenue": 5.0}, won)
         assert out["employees_as_of"] == 2024 and "revenue_as_of" not in out
 
+    def test_an_address_in_latin_letters_is_carried_with_the_address_it_is_of(self):
+        gleif = {**self.DEAD, "hq_address": "上地十街10号, 北京, CN", "hq_address_latin": "No. 10, Shangdi 10th Street, Beijing, CN",
+                 "hq_city": "北京", "hq_city_latin": "Beijing", "address": "港岛, HK", "address_latin": "Hong Kong Island, HK"}
+        out = _merge_entity_props(self.KEEP, gleif)
+        assert (out["hq_address_latin"], out["hq_city_latin"], out["address_latin"]) == (
+            "No. 10, Shangdi 10th Street, Beijing, CN", "Beijing", "Hong Kong Island, HK")
+        out = _merge_entity_props({**self.KEEP, "hq_address": "1 Example St, Dover, US", "hq_city": "Dover"}, gleif)
+        assert not {"hq_address", "hq_address_latin", "hq_city_latin"} & set(out) and "address_latin" in out
+
     def test_dated_former_names_are_unioned_by_name_and_date(self):
         # the GLEIF survivor (named by Companies House) and a SEC twin: the
         # register's dated list and SEC's undated knowledge of the same name

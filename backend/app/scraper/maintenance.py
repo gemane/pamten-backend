@@ -525,8 +525,10 @@ _MERGE_SKIP_PROPS = frozenset({
 
 #: What one statement says, and is carried across together or not at all: the
 #: loser's currency beside the survivor's amount would be a wrong number
-#: (findings item 477). The figure first; the others mean nothing without it.
-_ONE_STATEMENT = (("revenue", "revenue_currency", "revenue_as_of"), ("employees", "employees_as_of"))
+#: (findings item 477), and another register's address would stand with this one's
+#: in Latin letters. The figure first; the others mean nothing without it.
+_ONE_STATEMENT = (("revenue", "revenue_currency", "revenue_as_of"), ("employees", "employees_as_of"),
+                  *((addresses.field(kind, "full"), *(addresses.field(kind, p) for p in addresses.LATIN)) for kind in addresses.KINDS))
 
 
 def _merge_entity_props(keep: dict, dead: dict) -> dict:

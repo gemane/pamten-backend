@@ -19,9 +19,18 @@ Two of them do not follow the prefix and are stated: the registered office's
 readable `address` and its matching key `address_normalized` (the same-name
 dedup's corroborator). The registered office has no country field of its own:
 the entity's `country` IS where it is registered.
+
+A register may state one address twice. Baidu's headquarters are
+"北京市海淀区上地十街10号百度大厦A座" at GLEIF and, as their address in another
+language, "Baidu Campus, No. 10, Shangdi 10th Street". The first stays the
+address, which the pin is found by and two companies are compared by. The
+second, and its city, stand beside it for a reader of Latin letters (`LATIN`;
+the user, 2027-01-02) — only what the register says, nothing is transcribed
+here, and only beside an address in another script (`in_another_script`).
 """
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 
 from app.scraper.mapper import normalize_address
@@ -31,8 +40,20 @@ HEADQUARTERS = "headquarters"
 
 #: the parts an address is written in, as a structured geocode takes them
 PARTS = ("street", "city", "postcode", "country")
+#: the address and its city in Latin letters, as the register has them beside one in another script
+LATIN = ("full_latin", "city_latin")
 #: what a kind stores beyond its parts
-_EXTRA = ("full", "key", "lat", "lng", "precision")
+_EXTRA = ("full", "key", "lat", "lng", "precision", *LATIN)
+
+#: how Unicode's names of the letters begin that stand in an address in Latin letters:
+#: "ª", "º" and "µ", and the "ʻ" of Hawaiʻi, have names of their own
+_LATIN_LETTERS = frozenset({"LATIN", "FULLWIDTH", "FEMININE", "MASCULINE", "MICRO", "MODIFIER"})
+
+
+def in_another_script(text: str | None) -> bool:
+    """Whether the text has a letter that is none of the Latin alphabet: "北京, CN",
+    "Москва". Not for its figures and signs, and not for an accent ("Zürich")."""
+    return any(ch.isalpha() and unicodedata.name(ch, "").split(" ")[0] not in _LATIN_LETTERS for ch in text or "")
 
 
 @dataclass(frozen=True)
@@ -67,7 +88,9 @@ def field(kind: str, part: str) -> str | None:
         return k.country
     if part == "precision":
         return f"{k.prefix}_geo_precision"
-    if part in ("street", "city", "postcode", "lat", "lng"):
+    if part == "full_latin":
+        return f"{k.full}_latin"
+    if part in ("street", "city", "postcode", "lat", "lng", "city_latin"):
         return f"{k.prefix}_{part}"
     raise KeyError(part)
 
@@ -96,15 +119,17 @@ def coordinate_fields() -> list[str]:
 
 
 def parts(kind: str, *, street=None, city=None, postcode=None, country=None, full=None,
-          empty: tuple[str, ...] = ()) -> dict:
+          full_latin=None, city_latin=None, empty: tuple[str, ...] = ()) -> dict:
     """The property bag one source writes for one place: the parts it states,
-    the readable address, and its matching key when the kind keeps one (from
-    `full`). A value the source does not state is left out, so a re-import
-    never blanks what another source supplied — except the parts named in
-    `empty`, which are written as None (a writer whose COALESCE or UPDATE
-    expects every parameter). A country is dropped for the registered kind:
-    the entity's `country` is where it is registered, set by the caller."""
-    given = {"street": street, "city": city, "postcode": postcode, "country": country, "full": full}
+    the readable address, its matching key when the kind keeps one (from
+    `full`), and address and city in Latin letters (`LATIN`). A value the
+    source does not state is left out, so a re-import never blanks what
+    another source supplied — except the parts named in `empty`, which are
+    written as None (a writer whose COALESCE or UPDATE expects every
+    parameter). A country is dropped for the registered kind: the entity's
+    `country` is where it is registered, set by the caller."""
+    given = {"street": street, "city": city, "postcode": postcode, "country": country, "full": full,
+             "full_latin": full_latin, "city_latin": city_latin}
     k = KINDS[kind]
     if k.key and (full or "key" in empty):
         given["key"] = normalize_address(full)

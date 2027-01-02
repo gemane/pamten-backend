@@ -116,6 +116,13 @@ Immunic is off both lists (77.5).
 - 479: Apple has BlackRock, Inc. 7.1 % (its proxy of 2026-01-08) and BlackRock Finance's ended `reported_by_parent`; DaVita's trust (7.26) ended 2026-04-22,
   Mentari's YA II PN (9.99) 2025-11-03.
 
+### An address in another script (item 494)
+
+About 81 companies have an address in Chinese, Japanese, Korean or Cyrillic letters. 70 of them get `hq_address_latin` and 62 `address_latin`, 60 and 52 also the city
+(`hq_city_latin`, `reg_city_latin`), from GLEIF alone. Baidu: "Baidu Campus, No. 10, Shangdi 10th Street, Haidian District, Beijing, 100085, CN" beside `hq_address`, which
+stays as it is, with the pin. Eleven have none at GLEIF and keep the one line: Chugai, GungHo, two BlackRock companies and 株式会社アーヴァートジャパン in Japan, eFront, Rolls-Royce
+Solutions Japan, Luckin Coffee, H World, Adani Shanghai and AC Management. No company whose own address is in Latin letters has one of the four fields.
+
 ### Posts and votes read by a model (items 463, 486, 487)
 
 The paid answers of 2026-12-31 (479 announcements, 651 tables) are in the bucket and show for the first time; no model is asked.

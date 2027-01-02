@@ -88,29 +88,36 @@ def _address_lines(addr: dict) -> list[str]:
     return [ln.strip() for ln in lines if ln and ln.strip()]
 
 
-def _display_address(entity: dict) -> str | None:
-    """Human-readable LegalAddress as GLEIF stores it (original case), comma-joined:
-    street line(s), city, postcode, country. For the node Details section. Region is
-    skipped — GLEIF stores it as a raw ISO 3166-2 code (e.g. 'GB-LND'), not a name."""
-    addr = entity.get("LegalAddress") or {}
-    parts = _address_lines(addr) + [
-        _v(addr.get("City")),
-        _v(addr.get("PostalCode")),
-        _v(addr.get("Country")),
-    ]
-    joined = ", ".join(p.strip() for p in parts if p and p.strip())
-    return joined or None
+def _readable(addr: dict | None) -> str | None:
+    """A GLEIF address as a person reads it, in GLEIF's own letters, comma-joined: the
+    street line(s), city, postcode, country. Region is skipped — GLEIF stores it as a raw
+    ISO 3166-2 code (e.g. 'GB-LND'), not a name."""
+    addr = addr or {}
+    parts = _address_lines(addr) + [_v(addr.get("City")), _v(addr.get("PostalCode")), _v(addr.get("Country"))]
+    return ", ".join(p.strip() for p in parts if p and p.strip()) or None
 
 
-def _hq_address(entity: dict) -> str | None:
-    """Human-readable full HeadquartersAddress (the operating HQ) — geocoded to the
-    map pin. Distinct from the legal `address`, which can be a registered-agent office."""
-    hq = entity.get("HeadquartersAddress")
-    if not hq:
-        return None
-    parts = _address_lines(hq) + [_v(hq.get("City")), _v(hq.get("PostalCode")), _v(hq.get("Country"))]
-    joined = ", ".join(p.strip() for p in parts if p and p.strip())
-    return joined or None
+def _in_latin(entity: dict, place: str) -> dict:
+    """The entity's ``place`` ("LegalAddress", "HeadquartersAddress") in Latin letters, where
+    GLEIF states it in another script and in these too: {"full_latin", "city_latin"}, the city
+    only where its own is in the other script (Hyundai Motor's is "Seoul" in a Korean address).
+
+    GLEIF keeps an address in another language beside the two, as it does a name
+    (`_other_names`), and a few transliterated ones. The type says which of the two it is:
+    "ALTERNATIVE_LANGUAGE_HEADQUARTERS_ADDRESS"."""
+    own = entity.get(place) or {}
+    if not addresses.in_another_script(_readable(own)):
+        return {}
+    kind = {"LegalAddress": "LEGAL_ADDRESS", "HeadquartersAddress": "HEADQUARTERS_ADDRESS"}[place]
+    for container, key in (("OtherAddresses", "OtherAddress"),
+                           ("TransliteratedOtherAddresses", "TransliteratedOtherAddress")):
+        raw = (entity.get(container) or {}).get(key) or []
+        for addr in [raw] if isinstance(raw, dict) else raw:
+            full = _readable(addr)
+            if full and str(addr.get("@type") or "").endswith(kind) and not addresses.in_another_script(full):
+                city = _v(addr.get("City")) if addresses.in_another_script(_v(own.get("City"))) else None
+                return {"full_latin": full, "city_latin": city}
+    return {}
 
 
 def _address_parts(addr: dict | None) -> dict:
@@ -456,7 +463,8 @@ def _entity_props(rec: dict, source_id: str, credibility_score: int) -> tuple[st
         "jurisdiction_code": _jurisdiction_code(entity),
         # the registered office's readable address and its matching key,
         # written even when absent (app.addresses)
-        **addresses.parts(addresses.REGISTERED, full=_display_address(entity), empty=("full", "key")),
+        **addresses.parts(addresses.REGISTERED, full=_readable(entity.get("LegalAddress")),
+                          **_in_latin(entity, "LegalAddress"), empty=("full", "key", *addresses.LATIN)),
         "legal_form": _legal_form(entity),
         "legal_form_code": _legal_form_code(entity),
         "registration_authority": reg_authority,
@@ -506,8 +514,10 @@ def _entity_props(rec: dict, source_id: str, credibility_score: int) -> tuple[st
     # operating location with its readable address, and the legal address's
     # parts (its country is the entity's `country`). Only what GLEIF states,
     # so a re-import never blanks what another source (e.g. Wikidata) supplied.
+    # In Latin letters they are GLEIF's alone, and go when it has them no longer.
     props.update(addresses.parts(addresses.HEADQUARTERS, **_address_parts(entity.get("HeadquartersAddress")),
-                                 full=_hq_address(entity)))
+                                 full=_readable(entity.get("HeadquartersAddress")),
+                                 **_in_latin(entity, "HeadquartersAddress"), empty=addresses.LATIN))
     props.update(addresses.parts(addresses.REGISTERED, **_address_parts(entity.get("LegalAddress"))))
     # UK company: its GLEIF registration number is the Companies House number, so key it
     # like the PSC import (gb-coh:{number}) → GLEIF and PSC nodes merge on this id.

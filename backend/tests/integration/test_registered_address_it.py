@@ -47,6 +47,19 @@ def test_profile_lists_the_others_at_the_same_door(it_db):
     assert section["count"] == 2
 
 
+def test_an_address_in_another_script_comes_with_its_latin_one(it_db):
+    for cid, latin in (("H", ""), ("I", ", address_latin:'No. 10, Shangdi 10th Street, Beijing, CN'")):
+        it_db.run_command(f"CREATE (e:Entity {{id:'{cid}', name:'Example {cid}', type:'company', address:'上地十街10号, 北京, CN', "
+                          f"address_normalized:'上地十街10号 北京 cn'{latin}}})")
+    latin = "No. 10, Shangdi 10th Street, Beijing, CN"
+    assert get_full_profile("I")["registered_address"]["address_latin"] == latin
+    assert get_full_profile("H")["registered_address"]["address_latin"] is None
+    page = companies_at_address(key="上地十街10号, 北京, CN", limit=10, offset=0)
+    assert (page["address"], page["address_latin"], page["count"]) == ("上地十街10号, 北京, CN", latin, 2)
+    _company(it_db, "J", "Juliet Co", CSC)
+    assert companies_at_address(key=KEY, limit=10, offset=0)["address_latin"] is None
+
+
 def test_profile_count_is_true_beyond_the_row_limit(it_db):
     _wilmington(it_db)
     section = get_full_profile("A", limit=1)["registered_address"]
