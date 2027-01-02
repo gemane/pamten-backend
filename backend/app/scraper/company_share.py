@@ -50,8 +50,8 @@ Written only where it can be trusted (`company_percent`):
   window is where a split hides that the base does not show — SB Management's
   2,700,000 shares of the shell Better Home merged into, 9.71 % in 2021, read
   14.2 % of the company it is today — and a stale holding is in no total. Nor
-  one the holder's own list speaks for since (`own_lists`): that is a count of
-  today, over the same shares;
+  one that has run out and that the holder's own list speaks for since
+  (`own_lists`): that is a count of today, over the same shares;
 * the classes are worth the same per share. Berkshire Hathaway's Class A is
   1,500 Class B: adding the two counts gives a company of 1.4 billion shares
   where there are 2.1 billion Class B equivalents. No cover says so, the
@@ -421,7 +421,7 @@ def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.Sh
     as_of = detail.as_of if detail is not None else None
     edges = run_sql(f"SELECT @rid AS rid, @out.@type AS olabel, @out.member_keys AS parties, filing_type, shares, stake_percent, "
                     f"voting_shares, bloc_percent, shares_outstanding, filed_stake_percent, held_shares, share_class, cover_cusip, "
-                    f"until, stale, count_contradicts_percent, security_kind, value_usd, event_date, source_date, own_list_shares, "
+                    f"until, stale, count_contradicts_percent, security_kind, value_usd, event_date, source_date, own_list_shares, own_list_why, "
                     f"{other_classes.PROP}, {', '.join(PROPS)} "
                     f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar'", {"id": owned_id})
     standing = [e for e in edges if not e.get("until")]
@@ -438,7 +438,7 @@ def mark_issuer(owned_id: str, classes: dict[str, float], detail: "sec_shares.Sh
             shares = _of_its_class(e, classes, counts)
         # a count its own percent contradicts is no count to divide (findings item 289), nor is one of preferred shares
         own = (None if e.get("until") or e.get("stale") or e.get("count_contradicts_percent") or e.get("security_kind")
-               or e.get("own_list_shares") is not None
+               or (e.get("own_list_shares") is not None and e.get("own_list_why"))
                else _in_own_shares(shares, filed, e.get("shares_outstanding"), e.get("share_class"), classes, ratio))
         if own and _split_since(e, own[1], classes, as_of, counts):
             own = None

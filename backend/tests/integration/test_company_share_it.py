@@ -115,7 +115,7 @@ def test_a_newer_count_of_the_issuer_replaces_the_value(it_db):
     assert _edges(it_db)["sec:bradbury"][1:] == (pytest.approx(74.25, abs=0.01), 51435897.0, "2027-01-30")
 
 
-@pytest.mark.parametrize("now", ["r.stale = true", "r.own_list_shares = 400"])
+@pytest.mark.parametrize("now", ["r.stale = true", "r.own_list_shares = 400, r.own_list_why = 'not_restated'"])
 def test_a_holding_its_statement_speaks_for_no_more_gets_none_and_loses_the_one_it_had(it_db, now):
     # nobody restated it in its window: the count may predate a split the base does not show; or its holder's own
     # quarterly list gives a count of today, which is a share of the whole company as it is
@@ -125,6 +125,16 @@ def test_a_holding_its_statement_speaks_for_no_more_gets_none_and_loses_the_one_
     it_db.run_command(f"MATCH (o {{id: 'sec:conifer'}})-[r:OWNS]->(e:Entity {{id: '{SDH}'}}) SET {now}")
     assert mark_issuer(SDH, CLASSES, COVER) == {"set": 0, "cleared": 1, "kept": 2, "unequal": False}
     assert _edges(it_db)["sec:conifer"] == (15.0, None, None, None)
+
+
+def test_beside_a_statement_in_force_the_list_leaves_it(it_db):
+    """Findings item 493: the page shows the list's figure, and the statement keeps every number of its own."""
+    from app.scraper.company_share import mark_issuer
+    _seed(it_db)
+    mark_issuer(SDH, CLASSES, COVER)
+    was = _edges(it_db)
+    it_db.run_command("MATCH ()-[r:OWNS]->() SET r.own_list_shares = 400, r.own_list_day = '2026-09-30'")
+    assert mark_issuer(SDH, CLASSES, COVER) == {"set": 0, "cleared": 0, "kept": 3, "unequal": False} and _edges(it_db) == was
 
 
 def test_classes_at_different_prices_get_no_share_of_the_whole_company(it_db):

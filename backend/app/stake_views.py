@@ -32,8 +32,11 @@ An edge states several numbers and none of them is "the" stake everywhere:
   recalculated percentage plus its part of the shares issued for the target.
 
 * `own_list_shares` and `own_list_percent` are what the holder has by its own
-  quarterly list, over every share of the company, where its statement speaks
-  for today no more (`app/scraper/own_lists.py`): the last thing it said.
+  quarterly list, over every share of the company, where that is a later word
+  than its statement (`app/scraper/own_lists.py`): the last thing it said.
+  `own_list_why` is set where the statement speaks for today no more. Else it is
+  in force, and what the list does not say, the votes of a company with several
+  classes, stands as it was stated (findings item 493).
 
 `views(rel, multi_class)` gives one percentage per reading, with what it
 stands on and the ownership type that percentage makes:
@@ -46,7 +49,8 @@ stands on and the ownership type that percentage makes:
                class a filing group's percentage of it, else           ownership
                the ownership percentage (one share, one vote,
                and the only one of a holder's own list, which is
-               later than the votes stated beside its statement);
+               later than the votes stated beside its statement: with
+               several classes these stand while the statement does);
                for an issuer with several classes
                (`is_multi_class`), or a percentage of another
                security (`security_kind`: a preferred, one
@@ -185,10 +189,12 @@ def views(rel: dict, multi_class: bool, counted: bool = False, group: bool = Fal
            else merger if merger is not None else filed)
     own_basis = ("listed" if listed else "company" if company is not None else "merger" if merger is not None
                  else "filed" if filed is not None else None)
-    stated, bloc = (None if listed else _num(rel.get(f)) for f in ("voting_power_pct", "bloc_percent"))
     # one share, one vote: of the company's only class, and of no other security —
     # 100 % of Franklin BSP Realty's Series H preferred stood as 100 % of its votes
     one_vote_each = not multi_class and not rel.get("security_kind")
+    # a list is the later word on the shares, and so on the votes where each has one
+    older = listed and (one_vote_each or rel.get("own_list_why"))
+    stated, bloc = (None if older else _num(rel.get(f)) for f in ("voting_power_pct", "bloc_percent"))
     if stated is not None:
         vote, vote_basis = stated, "stated"
     elif bloc is not None and one_vote_each:
@@ -535,7 +541,7 @@ _CONTROL_TYPES = frozenset({"full", "majority"})
 CONTROL_THRESHOLD = 50.0
 #: … and the fields of an edge that say so
 CONTROL_FIELDS = ("source_id", "filing_type", "ownership_type", "stake_percent", "voting_power_pct", "bloc_percent",
-                  "own_list_shares", "own_list_percent")
+                  "own_list_shares", "own_list_percent", "own_list_why")
 
 
 def controls(edge: dict) -> bool:
@@ -543,12 +549,13 @@ def controls(edge: dict) -> bool:
     of the company held. The one definition `_controls_among` and the rebuild
     kit's over-100 % check read. A filing group's percentage of its class stands
     for its votes where nobody states them (findings item 378). Where the
-    holder's own list gives the figure, the old statement says nothing of today."""
-    if _listed(edge):
-        return (_num(edge.get("own_list_percent")) or 0) > CONTROL_THRESHOLD
-    if (edge.get("source_id") == "gleif" or edge.get("filing_type") in _SUBSIDIARY_FILINGS
-            or edge.get("ownership_type") in _CONTROL_TYPES):
+    holder's own list gives the figure, the statement says nothing of today's
+    shares, and one that has run out nothing of today's votes."""
+    listed = _listed(edge)
+    if not listed and (edge.get("source_id") == "gleif" or edge.get("filing_type") in _SUBSIDIARY_FILINGS
+                       or edge.get("ownership_type") in _CONTROL_TYPES):
         return True
     votes = edge.get("voting_power_pct")
+    votes = None if listed and edge.get("own_list_why") else votes if votes is not None else edge.get("bloc_percent")
     return any(isinstance(pct, (int, float)) and pct > CONTROL_THRESHOLD
-               for pct in (edge.get("stake_percent"), votes if votes is not None else edge.get("bloc_percent")))
+               for pct in (edge.get("own_list_percent" if listed else "stake_percent"), votes))

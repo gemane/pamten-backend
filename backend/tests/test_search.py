@@ -591,10 +591,27 @@ class TestAControllersBeneficialStake:
     ({"stake_percent": 68.1, "ownership_type": "majority", "own_list_shares": 900.0, "own_list_percent": 30.0}, False),
     ({"stake_percent": 68.1, "ownership_type": "majority", "own_list_shares": 1.0}, False),
     ({"stake_percent": 49.0, "ownership_type": "controlling", "own_list_shares": 900.0, "own_list_percent": 50.1}, True),
+    # … beside one in force the votes the company's table states stand (findings item 493)
+    ({"stake_percent": 12.0, "voting_power_pct": 68.1, "own_list_shares": 900.0, "own_list_percent": 10.0}, True),
+    ({"stake_percent": 12.0, "voting_power_pct": 68.1, "own_list_shares": 900.0, "own_list_percent": 10.0, "own_list_why": "not_restated"}, False),
     ({"stake_percent": 50.0}, False), ({"stake_percent": 7.0, "filing_type": "13G"}, False), ({}, False)])
 def test_what_control_is(edge, yes):
     from app.stake_views import controls
     assert controls(edge) is yes
+
+
+def test_every_field_that_says_what_control_is_is_asked_for():
+    """An edge comes with the fields its query names, and a field left out there is one without a value."""
+    from app.stake_views import CONTROL_FIELDS, controls
+    read = set()
+
+    class Edge(dict):
+        def get(self, key, default=None):
+            read.add(key)
+            return super().get(key, default)
+    for edge in ({}, {"own_list_shares": 900.0, "own_list_percent": 10.0}):
+        controls(Edge(edge))
+    assert read == set(CONTROL_FIELDS)
 
 
 def _row_owner(oid, stake, cls="Class B", **mark):

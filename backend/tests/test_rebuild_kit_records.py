@@ -127,8 +127,9 @@ CASES = [
     ("outdated without a reason", {OWNS: {"stale": True}}, ()),
     ("outdated though its holder's own list names the shares",
      {OWNS: {"stale": True, "stale_reason": "final_report", "own_list_day": "2026-09-30", "own_list_url": FORM, "own_list_why": "final_report"}}, ()),
-    ("figure of a holder's list without the list", {OWNS: {"own_list_percent": 2.0, "own_list_day": "2026-09-30", "own_list_url": FORM}}, ()),
+    ("figure of a holder's list without the list", {OWNS: {"own_list_percent": 2.0, "own_list_day": "2026-09-30", "own_list_shares": 20.0}}, ()),
     ("figure of a holder's list without the list", {OWNS: {"own_list_why": "final_report"}}, ()),
+    ("a holder's list that says nothing beside a statement in force", {OWNS: {"own_list_day": "2026-09-30", "own_list_url": FORM}}, ()),      # item 493
     *(("issued shares by a list without the list or the count they are of", {OWNS: {**BY_LIST, gone: None}}, ())      # item 252
       for gone in ("held_url", "held_shares", "counts_unissued")),
     ("issued shares by a list beside a statement that has run out", {OWNS: {**BY_LIST, "stale": True, "stale_reason": "final_report"}}, ()),

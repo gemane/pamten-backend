@@ -1536,15 +1536,26 @@ def _issuer_totals(filings: list[dict], plain: list[dict], count_on, lettered: b
     return out
 
 
+def _its_days(f: dict) -> list[str]:
+    """The days as of which the issuer's own counts tell what a statement's
+    total can be: the statement's day, that of its filing — a holder divides by
+    the newest report it has — and the report after (`_NEXT_REPORT_DAYS`),
+    which shows where a count on the move was heading."""
+    filed = str(f.get("file_date") or "")[:10]
+    try:
+        after = (date.fromisoformat(filed) + timedelta(days=_NEXT_REPORT_DAYS)).isoformat()
+    except ValueError:
+        after = ""
+    return sorted({_as_of(f), filed, after} - {""})
+
+
 def _another_measure(f: dict, plain: list[dict], count_on, lettered: bool) -> bool | None:
     """Whether a total worked back from a statement's count and percent is
     something else than the class's shares of its time, by the issuer's own
-    counts: as of the statement's day, as of its filing — a holder divides by
-    the newest report it has — and in the report after (`_NEXT_REPORT_DAYS`),
-    which shows where a count on the move was heading. Outside what those
-    span, by more than `_OTHER_TOTAL_GAP`, it is another measure. None where
-    the issuer says nothing for any of the days; then the other holders are
-    the check (`_contradicted`).
+    counts (`_its_days`). Outside what those span, by more than
+    `_OTHER_TOTAL_GAP`, it is another measure. None where the issuer says
+    nothing for any of the days; then the other holders are the check
+    (`_contradicted`).
 
     Amplify's 13G on Neighborhood Intelligence, as of 30 September 2026,
     implies 94.9 M shares where Mitchell Rosen's of the same day implies
@@ -1553,13 +1564,7 @@ def _another_measure(f: dict, plain: list[dict], count_on, lettered: bool) -> bo
     Nantahala's 77.7 M of Verastem at the end of 2025 lies between the 66.8 M
     of the 10-Q before and the 87.8 M of the 10-K after. Elon Musk's 13.3 bn
     shares of SpaceX match no count of its Class A, then or since."""
-    filed = str(f.get("file_date") or "")[:10]
-    try:
-        after = (date.fromisoformat(filed) + timedelta(days=_NEXT_REPORT_DAYS)).isoformat()
-    except ValueError:
-        after = ""
-    known = [c for c in (_issuer_count_of(count_on(day), f.get("share_class"), lettered, plain)
-                         for day in sorted({_as_of(f), filed, after})) if c]
+    known = [c for c in (_issuer_count_of(count_on(day), f.get("share_class"), lettered, plain) for day in _its_days(f)) if c]
     if not known:
         return None
     return _gap(_total_range(f), (min(known), max(known))) > _OTHER_TOTAL_GAP
@@ -1624,13 +1629,7 @@ def _count_contradicts_percent(f: dict, plain: list[dict], count_on, lettered: b
         return False
 
     def known(g: dict) -> list[float]:
-        filed = str(g.get("file_date") or "")[:10]
-        try:
-            after = (date.fromisoformat(filed) + timedelta(days=_NEXT_REPORT_DAYS)).isoformat()
-        except ValueError:
-            after = ""
-        return [c for c in (_issuer_count_of(count_on(day), g.get("share_class"), lettered, plain)
-                            for day in sorted({_as_of(g), filed, after}) if day) if c]
+        return [c for c in (_issuer_count_of(count_on(day), g.get("share_class"), lettered, plain) for day in _its_days(g)) if c]
 
     counts = known(f)
     if not counts or _times_off(f, counts) < _CONTRADICTION_FACTOR:

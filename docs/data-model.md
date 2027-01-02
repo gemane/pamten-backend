@@ -965,10 +965,12 @@ the seat as held.
 - **`own_list_day`**, **`own_list_url`**, **`own_list_shares`**, **`own_list_percent`**,
   **`own_list_class`**, **`own_list_partial`**, **`own_list_why`** — what the holder's own
   quarterly list (its Form 13F) says of a holding whose 13D/G, or whose row in an ownership
-  table, speaks for today no more. They stand beside the statement, which keeps every field it
+  table, speaks for today no more, and of one whose 13D/G is in force and from before the list
+  (findings item 493). They stand beside the statement, which keeps every field it
   had; a holding that has them is not dimmed, and the page shows their figure first. One unit,
   written and taken off together by the finishing step `mark-own-lists`
-  (`app/scraper/own_lists.py`), kept by the SEC writer with the same statement only:
+  (`app/scraper/own_lists.py`), kept by the SEC writer with the same statement only. The line of
+  a joint filing has what its filer's has, where the two are from one filing and count as many shares:
   - `own_list_day`, `own_list_url`: the last day of the list's quarter, and the list;
   - `own_list_shares`, `own_list_percent`, `own_list_class`: the company's shares on it, of all
     classes together, over all the company's shares; the titles the list gives them. No
@@ -978,9 +980,10 @@ the seat as held.
   - `own_list_partial`: true where the list is known to leave out a part of what the holder
     reports, so the figure is an "at least";
   - `own_list_why`: the `stale_reason` the holding would have without the list, and gets back
-    when a later list takes its word back.
+    when a later list takes its word back. Unset where the statement is in force.
 
-  See [13f.md](sec-edgar/13f.md#what-a-holders-own-list-says-of-its-old-reports).
+  See [13f.md](sec-edgar/13f.md#what-a-holders-own-list-says-of-its-old-reports) and, for the
+  statements in force, [what it says beside these](sec-edgar/13f.md#what-a-holders-own-list-says-beside-a-report-in-force).
 - **`merger_percent`** / **`merger_target_percent`** / **`merger_target_name`** /
   **`merger_day`** / **`merger_source_url`** — an ESTIMATE of what a holder of both
   companies of a share merger holds of the merged one, where its 13D/G statement is from

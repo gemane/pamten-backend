@@ -351,8 +351,8 @@ def _rel_cells(rel: dict, sources: dict[str, str], group: bool = False) -> list[
     """The columns every holding shares: type, stake, votes, the percentage of
     its class a filing group reports, the share of the whole company where that has
     several classes, what the holder has of the others, whether it may have more,
-    dates, source, and what the holder's own quarterly list says where its report is
-    too old for today. ``group``: the holder is such a group, and its stake what its
+    dates, source, and what the holder's own quarterly list says where that is a later
+    word than its report. ``group``: the holder is such a group, and its stake what its
     parties hold together."""
     stake, kind = stake_views.as_stated(rel, group)
     votes = rel.get("voting_power_pct")

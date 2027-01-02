@@ -18,7 +18,7 @@ from app import addresses
 from app.db.paging import iter_id_pages
 from app.merged_ids import record_merge_sql
 from app.searchable import asked_for, of_company
-from app.scraper.edge_schema import FINAL_REPORT, OWNS_PROPS, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL
+from app.scraper.edge_schema import FINAL_REPORT, OWN_LIST, OWNS_PROPS, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL
 from app.scraper.owns_merge import fold as _fold_edges
 
 log = logging.getLogger(__name__)
@@ -932,7 +932,7 @@ def mark_not_restated(today: str | None = None) -> dict:
     from app.stake_history import settle_ended
     today = today or datetime.now(timezone.utc).date().isoformat()
     rows = run_sql(
-        "SELECT @rid AS rid, filing_type, source_date, event_date, filed_stake_percent, stale, stale_reason, own_list_day, own_list_why "
+        "SELECT @rid AS rid, filing_type, source_date, event_date, filed_stake_percent, stale, stale_reason, own_list_why "
         "FROM OWNS WHERE until IS NULL AND source_id = :sid AND filing_type IS NOT NULL",
         {"sid": "sec-edgar"})
     marked = cleared = as_filed = 0
@@ -942,8 +942,9 @@ def mark_not_restated(today: str | None = None) -> dict:
         if fresh is None:
             continue
         judged += 1
-        if not fresh and not r.get("stale") and not r.get("own_list_day"):
-            mark = outlived(r.get("filing_type"), r.get("source_date"), today)
+        if not fresh and not r.get("stale") and not r.get("own_list_why"):
+            # what the list said beside a statement in force goes: it is held against one that has run out anew
+            mark = {**dict.fromkeys(OWN_LIST), **outlived(r.get("filing_type"), r.get("source_date"), today)}
             run_sql(f"UPDATE {r['rid']} SET " + ", ".join(f"{k} = :{k}" for k in mark), mark)
             marked += 1
         elif fresh and r.get("stale") and r.get("stale_reason") in (NOT_RESTATED, TABLE_OUTDATED):

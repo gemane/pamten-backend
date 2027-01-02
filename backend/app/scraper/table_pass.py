@@ -430,7 +430,8 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
 
     Kept too: one whose holder's own quarterly list names the shares since
     (`own_lists`): under 5 % by then, it has no place in the table and is there
-    all the same; a statement filed later, one under 5 % as filed or as its
+    all the same — beside a statement in force the list has to say so, or to be
+    the later word (findings item 493); a statement filed later, one under 5 % as filed or as its
     count stands against the newest share total (the table cannot
     contradict it) — a filing group's percentage likewise —, a 13F, and a
     holding of a class the table's heading calls
@@ -474,9 +475,9 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
     closed = 0
     for e in run_sql("SELECT @rid AS rid, @out.id AS owner, @out.@type AS olabel, filing_type, source_date, "
                      "since, stake_percent, filed_stake_percent, bloc_percent, stake_is_upper_bound, share_class, source_url, "
-                     f"stale_reason, own_list_day FROM {edges_sql('OWNS', 'in')} WHERE until IS NULL AND source_id = 'sec-edgar'",
-                     {"id": owned_id}) or []:
-        if e.get("own_list_day") or _share_class(e.get("share_class")) in unlisted:
+                     f"stale_reason, own_list_day, own_list_percent, own_list_why FROM {edges_sql('OWNS', 'in')} "
+                     "WHERE until IS NULL AND source_id = 'sec-edgar'", {"id": owned_id}) or []:
+        if e.get("own_list_why") or (e.get("own_list_day") or "") >= table_day or _share_class(e.get("share_class")) in unlisted:
             continue
         if not people_known and e.get("olabel") != "Entity":
             continue
@@ -503,9 +504,9 @@ def close_absent_from_table(owned_id: str, filing: dict, rows: list[dict], insid
         # it (findings item 265). A 13D group states no stake, its percentage
         # is the bloc's: JAB's last report of 4.4 % of Keurig Dr Pepper and 37
         # more groups under 5 % stood as ended by a table that owed them no
-        # row (findings item 397).
+        # row (findings item 397). And what the holder's own list says since.
         if any(isinstance(p, (int, float)) and p < 5
-               for p in (e.get("filed_stake_percent"), e.get("stake_percent"), e.get("bloc_percent"))):
+               for p in (e.get("filed_stake_percent"), e.get("stake_percent"), e.get("bloc_percent"), e.get("own_list_percent"))):
             continue
         if e.get("stake_is_upper_bound") and (e.get("stake_percent") or 0) <= 5 or e.get("stale_reason") == FINAL_REPORT:
             # "Less than 5 %" is under 5 % as filed (findings item 291), and a last

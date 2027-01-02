@@ -102,11 +102,16 @@ def test_the_holders_the_table_no_longer_names_end_on_its_date(it_db):
     assert _close()[0] == 0                       # idempotent
 
 
-def test_a_holding_its_holders_own_list_names_is_not_gone(it_db):
+@pytest.mark.parametrize("day, pct, why, ends", [
+    ("2026-03-31", None, "final_report", False), ("2026-03-31", 9.0, "not_restated", False),
+    # … and beside a statement in force (findings item 493): 9 % in March, and in April the table does not name it
+    ("2026-03-31", 9.0, None, True), ("2026-03-31", 4.9, None, False), ("2026-04-10", 9.0, None, False)])
+def test_a_holding_its_holders_own_list_names_is_not_gone(it_db, day, pct, why, ends):
     """`app/scraper/own_lists.py`: under 5 % by then it has no place in the table, and the shares are there."""
     _seed(it_db)
-    it_db.run_command(f"MATCH (:Entity {{id: '{APOLLO}'}})-[r:OWNS]->(:Entity {{id: '{SIRIUS}'}}) SET r.own_list_day = '2026-03-31'")
-    assert _close()[0] == 1 and _owners(it_db)[APOLLO]["until"] is None
+    it_db.run_command(f"MATCH (:Entity {{id: '{APOLLO}'}})-[r:OWNS]->(:Entity {{id: '{SIRIUS}'}}) "
+                      "SET r.own_list_day = $day, r.own_list_percent = $pct, r.own_list_why = $why", {"day": day, "pct": pct, "why": why})
+    assert _close()[0] == 1 + ends and _owners(it_db)[APOLLO]["until"] == ("2026-04-10" if ends else None)
 
 
 def test_a_holder_with_a_name_of_common_words_is_found_in_the_table(it_db):

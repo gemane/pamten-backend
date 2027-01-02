@@ -234,8 +234,9 @@ OWNS_PROPS: tuple = (
     "merger_source_url",
     # What the holder's OWN quarterly list (its Form 13F) says of a holding whose
     # statement speaks for today no more: its last report, one nobody restated
-    # in its window, a row of an ownership table of years ago
-    # (app/scraper/own_lists.py; the user, 2026-12-31). The statement stays what
+    # in its window, a row of an ownership table of years ago; and of one whose
+    # statement is in force and from before the list
+    # (app/scraper/own_lists.py; the user, 2026-12-31 and 2027-01-02). The statement stays what
     # it is in every field of its own. Beside it `own_list_shares` are the
     # issuer's shares, of all classes, on the list of the quarter that ended on
     # `own_list_day`, `own_list_percent` is that count over all the issuer's
@@ -245,7 +246,7 @@ OWNS_PROPS: tuple = (
     # says no more than that the shares are still there. `own_list_partial` is
     # True where the list is known to carry only a part of what the holder
     # reports ("at least"), `own_list_why` the mark of `STALE_REASONS` the
-    # holding would have without the list. Set and cleared together (OWN_LIST) by
+    # holding would have without the list, none where it is in force. Set and cleared together (OWN_LIST) by
     # the finishing step `mark-own-lists`, kept by the SEC writer as long as the
     # edge carries the same statement (`sec_writer._kept_marks`); a holding that
     # has them is not dimmed.

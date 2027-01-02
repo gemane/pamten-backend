@@ -16,10 +16,12 @@ The numbers are of a copy of dev of that day, on which the code of the round was
   ownership table, of the statements that speak for today", and a line per company "… it has no ownership table, and their 13D/G speak
   for today" (findings item 492). `close-absent-from-table` says the same only for a company whose index of filers was lost in the first step.
 - **One finishing step more**, `mark-own-lists`, right after `mark-stale`: what the holders' own quarterly
-  lists (Form 13F) say. The first run reads about 3,000 documents and takes half an hour, a later one 13 to
-  18 minutes. It prints three lines:
-  - the holdings whose last report has run out: about 2,020 asked, 1,049 named on the newest list (726 of them with a
-    figure of today, 323 with the report's own), 221 ended, 750 left as earlier reports;
+  lists (Form 13F) say. The first run reads about 4,600 documents and takes about three quarters of an hour, a later one 20 to 25 minutes. It prints four sums:
+  - the holdings whose last report has run out: about 2,020 asked, 1,050 named on the newest list (727 of them with a
+    figure of today, 323 with the report's own), 222 ended, 748 left as earlier reports;
+  - the holdings by a statement in force that is older than a list of its holder (findings item 493): about 1,621, 831 of them
+    with the list's figure, 14 ended; the others stand with their own, 742 because the list of the statement's own day has another
+    count, 21 because the company's newest share count is of other shares;
   - the other class of companies with two that are traded: 13 companies, 43 holdings;
   - the holdings whose 13D/G may count shares still to be issued and whose holder has fewer: 35 at 24 companies.
 - `mark-stale` says how many holdings state the percentage reported then (about 900).
@@ -31,7 +33,7 @@ The numbers are of a copy of dev of that day, on which the code of the round was
 - `close-ended-classes` closes fewer than last time: `write-table-statements` no longer opens what it had closed
   (item 478). The end state is the same.
 - In the snapshot: `owns_company_share` about 1,125 set (628 before), 62 "at least", 48 with another class, 13 of them by a second
-  13D/G. New are `owns_own_list` (about 1,049 named, 726 with a figure, 39 "at least") and `owns_counts_unissued` (about 672 set, 35
+  13D/G. New are `owns_own_list` (about 1,050 named, 727 with a figure, 39 "at least", 834 "beside one in force") and `owns_counts_unissued` (about 672 set, 35
   of them issued by a list).
 - **Field by field**: nearly every StakeHistory row is new with `share_class`, and every group's holding with `shares`.
 
@@ -101,6 +103,25 @@ Immunic is off both lists (77.5).
   Asset funds 24.1 and 23.4, Canadian National 9.3, Ecolab 12.6, Deere 8.77, Fox ← Cruden 2 38.7 of Class B, Ferrari 31.96 (Exor's 21.3 beside it "not
   added"), Ads-Tec ← Bosch 21.44, Upstream Bio 10.7, OneWater 10.9, Mechel; the 14th, Better Home 6.3, ends 2026-08-28. Mechel has two family reports, 49.33 and
   21.64, and the one of 2014 is gone. Newly read totals: Hyatt 6.92 and 1.33, Q32 Bio 11.5.
+
+### A newer figure beside a report in force (item 493)
+
+- 831 holdings at 484 companies have a figure of their holder's list of 2026-09-30 beside a report in force (`own_list_day` set, `own_list_why` empty), none of
+  them dimmed. 291 move by more than half a point. Before → after: State Street → Southwest 8.34 → 5.98 (6.82 filed), AllianceBernstein → Dine Brands 10.83 →
+  0.11, SoftBank → ESS Tech 20.2 → 7.27, SailingStone → Compass Minerals 11.33 → 7.41, BlackRock → Paycom 12.80 → 10.64, Ninety One → Verisign 5.19 → 2.23, Janus
+  Henderson → SS&C 3.56 → 1.11; up FMR → CytomX 11.32 → 15.75 and → Scholar Rock 11.57 → 14.92, Brandes → Utah Medical 14.92 → 18.64, BlackRock → MasterBrand
+  9.51 → 15.19, → Pacific Biosciences 7.31 → 10.48, → Hut 8 5.61 → 8.64, → XPO 10.46 → 12.53, → TransDigm 7.18 → 9.14; Cannae → Alight 7.51, where there was none.
+- The line of a joint filing has what its filer's has: ESS Tech's page says 7.27 for SoftBank's, DaVita's 45.62 for Berkshire's (45.0), Alkami's 18.10 for General
+  Atlantic's. So the snapshot counts 834, not 831.
+- 14 end `not_in_own_list`: Jennison → Adecoagro 2025-09-30 and → Riskified 2026-06-30, State Street → Office Properties Income Trust 2025-12-31, FIL → Arcos
+  Dorados 2024-06-30, Yacktman → Weatherford 2024-03-31, Brandes → Opportunity Bancorp 2026-06-30, Sculptor → Digital Asset Acquisition 2025-12-31, Janus
+  Henderson → Amdocs 2025-12-31, Canada Pension Plan → Viking 2026-09-30, Philadelphia Financial → OneWater 2026-03-31, Mawer → Robert Half 2025-09-30, Ieq
+  Capital → Upbound 2026-09-30, Patient Capital → Canada Goose 2025-09-30, T. Rowe Price Investment Management → Ethos 2026-09-30.
+- Must keep their own figure: nearly all of Vanguard Capital Management's (279 of 313) and many of BlackRock, Inc.'s, whose two counts of one day differ; BlackRock
+  at Fortune Brands and Shoals; FMR and State Street at PG&E; Ameriprise, Baillie Gifford and Senvest at Wix; Invesco at Sunoco LP; four at Stevanato.
+- 15 holdings keep the votes their company's table states beside the new figure: Exor → Via 12.2, T. Rowe Price → Marqeta 7.81, LSV → RingCentral 2.3.
+- Totals: 461 of 842 change, 106 by more than a point: Dine Brands 32.9 → 22.2, Upbound 40.3 → 32.0, OneWater 51.8 → 46.4, Alight 9.7 → 17.2, Utah Medical 32.1 →
+  38.6. Marqeta has one for the first time (42.7). No company loses its total, and none more is over 100 %.
 
 ### More holders (items 444, 482, 483, 484, 485, 488, 479, 492)
 

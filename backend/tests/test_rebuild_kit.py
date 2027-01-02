@@ -511,6 +511,14 @@ class TestOver100:
         assert snapshot.over_100(rows) == [["co", "CO", 101.5, [["x", "X", 99.0, "13D/A", False], ["old", "OLD", 2.0, "13G/A", False],
                                                                  ["ubs", "UBS", 0.5, "13G/A", False]]]]
 
+    def test_beside_a_report_in_force_the_votes_its_companys_table_states_stay(self):
+        """Findings item 493: a list of a later day corrects the shares, and with classes of their own votes says nothing of these."""
+        rows = [{**_o("x", "co", 90.0), "sc": 2, "cp": 90.0, "v": 90.0},
+                {**_o("fund", "co", 12.0, None, "13G/A"), "sc": 2, "v": 20.0, "ols": 400.0, "olp": 2.0}]
+        assert snapshot.over_100(rows) == [] and snapshot.over_100(rows, "voting")[0][2] == 110.0
+        rows[1]["olw"] = "not_restated"
+        assert snapshot.over_100(rows, "voting") == []
+
     def test_who_controls_another_owner_by_an_old_report_alone_does_not(self):
         rows = [_o("parent", "co", 60.0), _o("sub", "co", 50.0), {**_o("parent", "sub", 68.0), "ot": "majority"}]
         assert snapshot.over_100(rows) == []                                        # the parent's 60 counts the other's 50

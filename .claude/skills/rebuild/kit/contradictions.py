@@ -25,7 +25,7 @@ SEARCHED = {"Entity": ("name", "description", "aliases", "other_names", "gleif_t
 #: whose records are at an address: a link there belongs under no other source's name
 RECORDS_AT = {"www.sec.gov": ("sec-edgar",), "www.wikidata.org": ("wikidata",), "search.gleif.org": ("gleif",),
               "find-and-update.company-information.service.gov.uk": ("uk-psc", "ch-officers")}
-#: what a holder's own quarterly list says beside a statement that has run out: together or not at all
+#: what a holder's own quarterly list says beside its statement: together or not at all
 LIST_FIELDS = ("own_list_day", "own_list_url", "own_list_shares", "own_list_percent", "own_list_class", "own_list_partial", "own_list_why")
 _COMPANY_WORD = re.compile(r"\b(LLC|LP|L\.P\.|Inc|Corp|Ltd|Fund|Trust|Partners|Capital|Holdings|Foundation"
                            r"|Company|GmbH|S\.A\.)\b", re.I)
@@ -112,8 +112,11 @@ def _holdings(g: _Graph):
             yield "outdated without a reason", who, what
         if e.get("own_list_day") and e.get("stale"):
             yield "outdated though its holder's own list names the shares", who, f"{e.get('stale_reason')}, list of {e['own_list_day']}; {what}"
-        if any(e.get(f) is not None for f in LIST_FIELDS) and not all(e.get(f) for f in ("own_list_day", "own_list_url", "own_list_why")):
+        if any(e.get(f) is not None for f in LIST_FIELDS) and not (e.get("own_list_day") and e.get("own_list_url")):
             yield "figure of a holder's list without the list", who, f"{[f for f in LIST_FIELDS if e.get(f) is not None]}; {what}"
+        if e.get("own_list_day") and not e.get("own_list_why") and e.get("own_list_shares") is None:
+            # beside a statement in force the list is there for its figure (findings item 493)
+            yield "a holder's list that says nothing beside a statement in force", who, f"list of {e['own_list_day']}; {what}"
         if e.get("held_day") and not (e.get("held_url") and e.get("held_shares") is not None and e.get("counts_unissued")):
             yield "issued shares by a list without the list or the count they are of", who, f"list of {e['held_day']}; {what}"
         if e.get("held_day") and e.get("stale"):

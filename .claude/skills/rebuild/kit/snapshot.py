@@ -60,9 +60,11 @@ def take(q, cy) -> dict:
     # holdings whose percent the statement gives as a ceiling, "Less than 5 %" (findings item 291)
     snap["owns_upper_bound"] = {"set": q("SELECT count(*) AS n FROM OWNS WHERE stake_is_upper_bound = true")[0]["n"]}
     # holdings whose statement has run out and whose holder's own quarterly list names them (`own_lists`): all of
-    # them, those with a figure of the list, and those of a list known to leave some of the shares out
+    # them, those with a figure of the list, and those of a list known to leave some of the shares out. And those
+    # whose statement is in force, which a list of a later day gives its figure (findings item 493)
     snap["owns_own_list"] = {what: q(f"SELECT count(*) AS n FROM OWNS WHERE {where}")[0]["n"] for what, where in (
-        ("named", "own_list_day IS NOT NULL"), ("with a figure", "own_list_shares IS NOT NULL"), ("at least", "own_list_partial = true"))}
+        ("named", "own_list_why IS NOT NULL"), ("with a figure", "own_list_why IS NOT NULL AND own_list_shares IS NOT NULL"),
+        ("at least", "own_list_partial = true"), ("beside one in force", "own_list_day IS NOT NULL AND own_list_why IS NULL"))}
     # holdings in force whose count may hold shares still to be issued (findings item 252): all of them, and those
     # where the statement itself or the holder's own list says how many are issued
     snap["owns_counts_unissued"] = {what: q(f"SELECT count(*) AS n FROM OWNS WHERE until IS NULL AND counts_unissued = true{also}")[0]["n"]
@@ -186,8 +188,8 @@ def take(q, cy) -> dict:
               "o.held_shares AS hs, o.held_percent AS hp, o.shares AS sh, "
               # … and what the holder has of the other classes by its own list (item 474) or a second statement (item 375)
               "o.other_classes AS oc, "
-              # the figure of the holder's own list, in the place of a report too old for today
-              "o.own_list_shares AS ols, o.own_list_percent AS olp, "
+              # the figure of the holder's own list, in the place of a report too old for today or only older than it
+              "o.own_list_shares AS ols, o.own_list_percent AS olp, o.own_list_why AS olw, "
               # a percentage of a fund series, a preferred issue or a note series: in no sum (item 239)
               "o.security_kind AS sk, "
               # a percent stated as a ceiling, "Less than 5 %": in no sum (item 291)
@@ -263,7 +265,7 @@ def over_100(rows: list, view: str = "ownership", parties: dict | None = None) -
             by[r["b"]][r["a"]] = r
         if controls({"source_id": r.get("s"), "filing_type": r.get("f"), "ownership_type": r.get("ot"),
                      "stake_percent": r.get("p"), "voting_power_pct": r.get("v"), "bloc_percent": r.get("bp"),
-                     "own_list_shares": r.get("ols"), "own_list_percent": r.get("olp")}):
+                     "own_list_shares": r.get("ols"), "own_list_percent": r.get("olp"), "own_list_why": r.get("olw")}):
             controlled.setdefault(r["b"], set()).add(r["a"])
     out = []
     for issuer, owners in by.items():
@@ -282,7 +284,7 @@ def over_100(rows: list, view: str = "ownership", parties: dict | None = None) -
                                  "merger_percent": o.get("mp"),
                                  "held_shares": o.get("hs"), "held_percent": o.get("hp"), "shares": o.get("sh"),
                                  "other_classes": o.get("oc"),
-                                 "own_list_shares": o.get("ols"), "own_list_percent": o.get("olp"),
+                                 "own_list_shares": o.get("ols"), "own_list_percent": o.get("olp"), "own_list_why": o.get("olw"),
                                  "voting_shares": o.get("vs"), "source_url": o.get("su"),
                                  "security_kind": o.get("sk"), "stake_is_upper_bound": o.get("ub"),
                                  "count_contradicts_percent": o.get("ccp")}}

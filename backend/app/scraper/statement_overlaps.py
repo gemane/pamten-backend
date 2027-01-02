@@ -220,15 +220,15 @@ def holders_in_graph() -> dict[str, list[dict]]:
     """Issuer id → its holders by a statement: the open edges with a stated
     percent that are not stale and no shortcut, from a Schedule 13D/G or an
     ownership form — [{"issuer", "issuer_name", "id", "name", "pct", "shares",
-    "share_class", "form", "url", "filed"}]. Without those whose holder's own
-    quarterly list gives the figure since (`own_lists`), for no statement's
-    words are about that one."""
+    "share_class", "form", "url", "filed"}]. Without those whose statement has run
+    out and whose holder's own quarterly list gives the figure since (`own_lists`),
+    for no statement's words are about that one."""
     from app.db.arcadedb import run_query
     forms = " OR ".join(f"r.filing_type = '{f}'" for f in KINDS)          # Cypher takes no list literal
     rows = run_query(
         f"MATCH (o)-[r:OWNS]->(e:Entity) WHERE ({forms}) AND r.until IS NULL AND r.stake_percent IS NOT NULL "
         "AND r.source_url IS NOT NULL AND COALESCE(r.shortcut, false) <> true AND COALESCE(r.stale, false) <> true "
-        "AND r.own_list_shares IS NULL "
+        "AND (r.own_list_shares IS NULL OR r.own_list_why IS NULL) "
         "RETURN e.id AS issuer, e.name AS issuer_name, o.id AS id, coalesce(o.name, o.full_name) AS name, "
         "r.stake_percent AS pct, r.shares AS shares, r.share_class AS share_class, r.filing_type AS form, "
         "r.source_url AS url, r.source_date AS filed") or []

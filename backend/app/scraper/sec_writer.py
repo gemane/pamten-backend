@@ -753,7 +753,8 @@ def _kept_marks(held: dict, bag: dict, same: bool) -> dict:
       holding that has ended, is dimmed or has a count nobody believes: those
       get none. The issuer's scrape works both out again when it is through;
     - what the holder's own quarterly list says beside this very statement
-      (`own_lists`). Another one has to be held against the lists first;
+      (`own_lists`). Another one has to be held against the lists first, and so
+      has this one when it has run out since;
     - what that list names of the issuer's other classes (`app.other_classes`),
       from one statement in force to the next on the same class: it speaks of
       those alone;
@@ -765,7 +766,7 @@ def _kept_marks(held: dict, bag: dict, same: bool) -> dict:
     kept: dict = {f: held.get(f) for f in _COUNTS if same and bag.get(f) is None}
     if same or held.get("counted_in_read_from") != "statement":
         kept.update({f: held.get(f) for f in COUNTED_IN})
-    if same:
+    if same and not bag["stale"]:
         kept.update({f: held.get(f) for f in OWN_LIST})
     if not (held.get("until") or bag["until"] or bag["stale"]) and _class_key(held.get("share_class")) == _class_key(bag["share_class"]):
         kept.update({f: held.get(f) for f in OTHER_CLASSES})
@@ -1114,7 +1115,7 @@ def _upsert_owns_sec(owner_id: str, owned_id: str, source_id: str,
             bag["ownership_type"] = derive_ownership_type(bag["voting_power_pct"])
     if _stays_ended(held, bag, same, filed_figure_only):
         bag["until"] = held.get("until")
-    if not bag["until"] and not (same and held.get("own_list_day")):
+    if not bag["until"] and not (same and held.get("own_list_why")):
         bag.update(past)             # … unless the holder's own list says since that it has the shares still
     create_clause = edge_create_clause(OWNS_PROPS)
     with db.get_session() as session:

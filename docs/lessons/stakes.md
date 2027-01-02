@@ -393,6 +393,19 @@ a file to point at.
       manager whose lists carry what it reports elsewhere), and let the page say what the list
       shows, not the reason somebody would suppose.
 
+- [ ] **Another source's newer figure is one only where the two agreed on an older day.** A
+      manager's list of September knows more than its 13G of March if its list of March had what
+      the 13G counts. Not less, for then the 13G counts options or shares listed abroad. Nor more,
+      for then the list has the shares of a sister company that reports for itself: of Shoals
+      Technologies BlackRock, Inc. reports 13.1 %, a unit of its own 6.6, and the one list has 19.7.
+      And the two percentages have to be of one total: PG&E's cover counts 478 million shares its own
+      subsidiary holds, Wix's is a year older than what its holders divide by (findings item
+      493).
+      **Run such a rule over all it would touch before it writes anything, and read the largest
+      changes first.** Of 860 figures the ten that moved most were looked up, and six were wrong.
+      Then again after each guard, for what that one keeps out: the last of them held back 26 right
+      ones, whose reports say "Common Stock" at a company that counts its classes by letters.
+
 ## Units, scaling and conversion
 
 - [ ] **A conversion factor is a dated fact of its own: find where the issuer states it,

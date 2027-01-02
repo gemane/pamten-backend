@@ -94,7 +94,9 @@ def test_a_count_stays_with_its_statement():
 @pytest.mark.parametrize("bag", [{"until": "2026-04-30"}, {"stale": True}, {"count_contradicts_percent": True}])
 def test_an_ended_a_dimmed_and_a_contradicted_holding_have_no_worked_out_share(bag):
     # … and neither of the two passes would give them one; the list stays what the holder said on its day
-    assert _kept(**bag) - {"other classes"} == {"counted in", "own list"}
+    assert _kept(**bag) - {"other classes", "own list"} == {"counted in"}
+    # beside a statement that has run out since, it has to be asked again: no write dims one the list speaks for
+    assert ("own list" in _kept(**bag)) is not bag.get("stale", False)
 
 
 def test_what_the_list_names_of_the_other_classes_stays_beside_a_statement_on_the_same_one():

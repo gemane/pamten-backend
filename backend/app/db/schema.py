@@ -294,7 +294,7 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("OWNS", "merger_target_name",    "STRING"),
     ("OWNS", "merger_day",            "STRING"),
     ("OWNS", "merger_source_url",     "STRING"),
-    # the holder's own quarterly list, beside a statement that speaks for today no more (edge_schema.OWN_LIST)
+    # the holder's own quarterly list, where that is a later word than its statement (edge_schema.OWN_LIST)
     ("OWNS", "own_list_shares",    "DOUBLE"),
     ("OWNS", "own_list_percent",   "DOUBLE"),
     ("OWNS", "own_list_partial",   "BOOLEAN"),

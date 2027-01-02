@@ -157,14 +157,20 @@ def _holding(**kw):
 NOW = SharesOutstanding(20_000, "2026-10-31", {})
 
 
-def _ask(e, *filings, total=NOW, then="not asked", recent=JUN):
-    """``total``: the company's newest count; ``then``: that of the list's day, where it is asked for."""
-    def share_count(cik, on=None):
+def _ask(e, *filings, total=NOW, then="not asked", cover=None, recent=JUN, judge=own_lists._ask):
+    """``total``: the company's newest count; ``then``: that of the list's day, where it is asked for, or {a day: that of it
+    and of every later one}; ``cover``: a foreign company's newest one with each class."""
+    def share_count(cik, on=None, per_class=False):
         assert on is None or then != "not asked"
+        if per_class:
+            assert total.foreign
+            return cover or total
+        if on and isinstance(then, dict):
+            return then[max(d for d in then if d <= on)]
         return then if on else total
     with Edgar13F([f for f in filings]).serve():
-        return own_lists._ask(e, own_lists._Lists(e["cik"], [e]), recent,
-                              SimpleNamespace(share_count=share_count, managers_listing=sec_13f.managers_listing))
+        return judge(e, own_lists._Lists(e["cik"], [e]), recent,
+                     SimpleNamespace(share_count=share_count, managers_listing=sec_13f.managers_listing))
 
 
 def _said(word):
@@ -463,6 +469,185 @@ class TestWhatIsCounted:
     def test_a_tiny_rest_has_a_count_and_no_percentage(self):
         huge = SharesOutstanding(9e9, "2026-10-31", {})
         assert _said(_ask(_holding(), a_list(DEC, (*ACME, 1000)), a_list(SEP, (*ACME, 1)), total=huge, then=huge)) == (SEP, 1, None, None)
+
+
+# ── a statement in force, and a list of a later day ──────────────────────────
+
+def _newer(e, *filings, **kw):
+    """What the lists say beside a statement in force."""
+    return _ask(e, *filings, judge=own_lists._newer, **kw)
+
+
+def _in_force(**kw):
+    """1,000 of Acme's 20,000 shares on 31 March 2026."""
+    return _holding(**{"event_date": MAR, "source_date": "2026-05-10", "stale_reason": None, **kw})
+
+
+class TestAStatementInForce:
+    """Findings item 493: nothing is missing without the list, so it speaks only where the two count alike."""
+
+    def test_the_count_of_a_later_list(self):
+        word = _newer(_in_force(), a_list(MAR, (*ACME, 1000)), a_list(JUN, (*ACME, 700)), a_list(SEP, (*ACME, 400)))
+        assert word == (word.block, None, "") and word.block == {
+            "own_list_day": SEP, "own_list_shares": 400, "own_list_percent": 2.0, "own_list_class": "COM",
+            "own_list_url": "https://www.sec.gov/Archives/edgar/data/301/000000030126000002/0000000301-26-000002-index.htm"}
+
+    @pytest.mark.parametrize("day", [SEP, "2026-10-15"])
+    def test_a_statement_as_new_as_the_list_is_not_asked_about(self, day):
+        assert _newer(_in_force(event_date=day, source_date="2026-11-10"), a_list(SEP, (*ACME, 400))) == own_lists._Word()
+
+    def test_nor_by_a_list_of_no_quarter_that_counts_for_today(self):
+        lists = a_list(DEC, (*ACME, 1000)), a_list(MAR, (*ACME, 400))
+        e = _in_force(event_date=DEC)
+        assert _newer(e, *lists) == _newer(e) == own_lists._Word() and _newer(e, *lists, recent=MAR).block["own_list_shares"] == 400
+
+    @pytest.mark.parametrize("then, alike", [(1000, True), (950, True), (1052, True), (940, False), (1060, False), (0, False)])
+    def test_the_list_of_its_own_day_has_what_it_counts(self, then, alike):
+        """No less, and no more: 1,060 may be those of a manager that reports apart."""
+        lists = a_list(MAR, *([(*ACME, then)] if then else [SOLAR])), a_list(SEP, (*ACME, 400))
+        assert _said(_newer(_in_force(), *lists)) == ((SEP, 400, 2.0, None) if alike else own_lists.NOT_ALIKE)
+
+    def test_a_later_one_that_has_it_shows_nothing(self):
+        """Who reported options has shares of them since, or has bought as many: nobody knows."""
+        assert _said(_newer(_in_force(), a_list(MAR, (*ACME, 700)), a_list(SEP, (*ACME, 1000)))) == own_lists.NOT_ALIKE
+        assert _said(_newer(_in_force(), a_list(SEP, (*ACME, 1000)))) == own_lists.NOT_ALIKE
+
+    @pytest.mark.parametrize("before, after, alike", [(1000, 300, True), (300, 1000, True), (980, 1030, True), (900, 1100, False)])
+    def test_one_of_the_two_around_a_day_inside_a_quarter(self, before, after, alike):
+        e = _in_force(event_date="2026-02-17", source_date="2026-02-20")
+        word = _newer(e, a_list(DEC, (*ACME, before)), a_list(MAR, (*ACME, after)), a_list(SEP, (*ACME, 400)))
+        assert _said(word) == ((SEP, 400, 2.0, None) if alike else own_lists.NOT_ALIKE)
+
+    def test_the_shares_held_are_compared_and_a_row_of_a_table_has_none(self):
+        lists = a_list(MAR, (*ACME, 600)), a_list(SEP, (*ACME, 400))
+        assert _said(_newer(_in_force(held_shares=600), *lists)) == (SEP, 400, 2.0, None)
+        assert _said(_newer(_in_force(shares=None, filing_type="DEF 14A"), *lists)) == own_lists.NOT_ALIKE
+
+    def test_gone_by_the_first_list_without_it(self):
+        """Who falls from 4.9 % to nothing has to say so by no amendment."""
+        lists = a_list(MAR, (*ACME, 1000)), a_list(JUN, SOLAR), a_list(SEP, SOLAR)
+        assert _said(_newer(_in_force(), *lists, *others(JUN, SEP))) == JUN
+        assert _said(_newer(_in_force(), *lists, *others(JUN, SEP, n=2))) == own_lists.NOT_PROVED
+        assert _said(_newer(_in_force(), lists[0], a_list(SEP, SOLAR, confidential="true"), *others(SEP))) == own_lists.NOT_PROVED
+
+    def test_shares_an_included_manager_states_itself(self):
+        """Nobody knows then what the statement was about, so it stands."""
+        lists = a_list(MAR, (*ACME, 1000)), a_list(SEP, (*ACME, 400), (*ACME, 100, "2"), includes={2: "77"})
+        with patch.object(own_lists, "_without_anothers", lambda e, listed, rows: [r for r in rows if not r.get("managers")]):
+            assert _said(_newer(_in_force(), *lists)) == own_lists.ANOTHERS
+        with patch.object(own_lists, "_without_anothers", lambda e, listed, rows: rows):
+            assert _said(_newer(_in_force(), *lists)) == (SEP, 500, 2.5, None)
+
+    def test_no_figure_without_a_total_or_across_a_split(self):
+        lists = a_list(MAR, (*ACME, 1000)), a_list(SEP, (*ACME, 400))
+        assert _said(_newer(_in_force(), *lists, total=SharesOutstanding(300, "2026-10-31", {}))) == own_lists.NO_TOTAL
+        now, then = SharesOutstanding(2_000, "2026-10-31", {}), SharesOutstanding(20_000, SEP, {})
+        assert _said(_newer(_in_force(), *lists, total=now, then=then)) == own_lists.SPLIT
+
+
+def _of(total, day="2026-10-31", **by_class):
+    return SharesOutstanding(total, day, {k.strip("_"): n for k, n in by_class.items()})
+
+
+class TestTheTotalOfAStatementInForce:
+    """Its percentage and the list's stand beside each other, so both have to be of the same shares
+    (`own_lists._same_total`). Here the holder had 1,000 of 20,202 in March, and has 400."""
+    LISTS = a_list(MAR, (*ACME, 1000)), a_list(SEP, (*ACME, 400))
+
+    def _word(self, then="not asked", total=NOW, cover=None, **kw):
+        return _said(_newer(_in_force(**{"stake_percent": 4.95, **kw}), *self.LISTS, total=total, then=then, cover=cover))
+
+    @pytest.mark.parametrize("now, percent", [(20_000, 2.0), (22_000, 1.8182), (18_500, 2.1622)])
+    def test_as_good_as_the_same_total(self, now, percent):
+        assert self._word(total=_of(now)) == (SEP, 400, percent, None)
+
+    @pytest.mark.parametrize("now, percent", [(66_000, 0.6061), (30_000, 1.3333), (16_000, 2.5)])
+    def test_shares_issued_or_bought_back_since(self, now, percent):
+        """By the company's own counts then: the newest before its day, before its filing, or the one after."""
+        for then in ({"2025-01-01": _of(20_100), "2026-05-15": _of(now)}, {"2025-01-01": _of(200_000), "2026-05-01": _of(20_100), "2026-05-15": _of(now)},
+                     {"2025-01-01": _of(200_000), "2026-08-01": _of(20_100), SEP: _of(now)}):
+            assert self._word(then, _of(now)) == (SEP, 400, percent, None), then
+
+    def test_a_count_with_shares_in_it_that_no_holder_counts(self):
+        """PG&E's has the quarter in it that its own subsidiary holds."""
+        assert self._word(_of(24_900), _of(25_000)) == own_lists.OTHER_TOTAL
+
+    def test_a_company_that_says_nothing_of_that_time(self):
+        assert self._word({"2025-01-01": None, SEP: _of(25_000)}, _of(25_000)) == own_lists.OTHER_TOTAL
+
+    def test_the_total_of_then_is_what_it_was_divided_by_as_filed(self):
+        """Divided again by 20,202 shares; 12,500 were counted when it was filed."""
+        then = {"2025-01-01": _of(12_500), SEP: _of(25_000)}
+        assert self._word(then, _of(25_000), filed_stake_percent=8.0, shares_outstanding=20_202) == (SEP, 400, 1.6, None)
+        assert self._word(then, _of(25_000)) == own_lists.OTHER_TOTAL
+
+    @pytest.mark.parametrize("day, now, percent", [(SEP, 25_000, None), (SEP, 20_900, None), (SEP, 20_500, 1.9512), ("2026-11-23", 20_900, 1.9139)])
+    def test_a_count_older_than_the_statements_total_has_to_be_it(self, day, now, percent):
+        """Wix has a fifth fewer shares than its last annual report says, and who reported since knows it."""
+        said = self._word({"2025-01-01": _of(now, day)}, _of(now, day), denominator_date="2026-11-23")
+        assert said == ((SEP, 400, percent, None) if percent else own_lists.OTHER_TOTAL)
+
+    def test_it_is_the_statements_own_day_where_nobody_divided_it_again(self):
+        lists = a_list(MAR, (*ACME, 1000)), a_list(JUN, (*ACME, 1000)), a_list(SEP, (*ACME, 400))
+        for day, said in (("2026-08-14", own_lists.OTHER_TOTAL), ("2026-08-16", (SEP, 400, 1.9139, None))):
+            e = _in_force(stake_percent=4.95, event_date="2026-08-15", source_date="2026-08-20", shares=1000)
+            assert _said(_newer(e, *lists, a_list(SEP, (*ACME, 400)), total=_of(20_900, day))) == said, day
+
+    def test_a_statement_about_one_of_several_classes(self):
+        """Its total is that of the class, and the list's is that of them all; no count of then is asked for."""
+        assert self._word(total=_of(30_000, A=20_200, B=9_800), share_class="Class A Common Stock") == (SEP, 400, 1.3333, None)
+        then = {"2025-01-01": _of(30_000, A=20_200, B=9_800), SEP: _of(45_000, A=30_000, B=15_000)}
+        assert self._word(then, then[SEP], share_class="Class A Common Stock") == (SEP, 400, 0.8889, None)
+
+    @pytest.mark.parametrize("title", ["Common Stock", "COM", "REIT", None])
+    def test_a_statement_that_does_not_name_the_class(self, title):
+        """Vanguard's "Common Stock" at Tradeweb are 5.4 % of its Class A, and 2.7 % of all."""
+        then = {"2025-01-01": _of(30_000, B=9_800, A=20_200), SEP: _of(45_000, A=30_000, B=15_000)}
+        assert self._word(total=_of(30_000, A=20_200, B=9_800), share_class=title) == (SEP, 400, 1.3333, None)
+        assert self._word(then, then[SEP], share_class=title) == (SEP, 400, 0.8889, None)
+        assert self._word(then[SEP], then[SEP], share_class=title) == own_lists.OTHER_TOTAL      # … nor is any as large, now or then
+
+    def test_a_foreign_company_whose_cover_alone_tells_the_classes(self):
+        """Copa's Class A are 30.2 of its 41.1 million shares, and EDGAR gives the sum."""
+        total, cover = SharesOutstanding(30_000, DEC, {}, foreign=True), SharesOutstanding(30_000, DEC, {"A": 20_200, "B": 9_800}, foreign=True)
+        for title in ("Class A Common Stock", "Common Stock"):
+            assert self._word(total=total, cover=cover, share_class=title) == (SEP, 400, 1.3333, None), title
+        assert self._word(None, total, cover, share_class="Class B Common Stock") == own_lists.OTHER_TOTAL
+        without = SharesOutstanding(30_000, DEC, {"": 20_200, "B": 9_800}, foreign=True)
+        assert self._word(total=total, cover=without) == (SEP, 400, 1.3333, None)
+
+    def test_a_foreign_company_that_has_issued_shares(self):
+        """Afya had 47.9 million Class A shares at the end of 2023, and has 59.0."""
+        def count(day, a, b):
+            return SharesOutstanding(a + b, day, {"A": a, "B": b}, foreign=True)
+        then = {"2025-01-01": count("2025-12-31", 20_200, 9_800), SEP: count(JUN, 26_000, 14_000)}
+        assert self._word(then, then[SEP], share_class="CLASS A COMMON STOCK") == (SEP, 400, 1.0, None)
+        assert self._word(then, then[SEP], share_class="CLASS B COMMON STOCK") == own_lists.OTHER_TOTAL
+
+    def test_what_the_holder_calls_the_shares_says_nothing(self):
+        then = {"2025-01-01": _of(20_100), SEP: _of(16_000)}
+        for title in ("REIT", "Ordinary Shares", None):
+            assert self._word(then, _of(16_000), share_class=title) == (SEP, 400, 2.5, None), title
+
+    def test_a_class_the_newest_cover_has_under_another_name(self):
+        """Sunoco LP's common units, `sun:SUNMember` since November 2026: they are missing from the total."""
+        then = _of(27_000, _=20_200, C=1_800, D=5_000)
+        assert self._word(then, _of(6_800, SUN=20_200, C=1_800, D=5_000)) == own_lists.OTHER_TOTAL
+
+    def test_depositary_receipts(self):
+        """Ten shares each: the statement counts 10,000 of 202,020 shares, the list 400 receipts."""
+        total = SharesOutstanding(200_000, "2026-10-31", {}, foreign=True, ads_ratios=(("2020-01-01", 10.0, "ADS"),))
+        lists = a_list(MAR, ("ACME CORP", "SPONSORED ADS", ACME[2], 1000)), a_list(SEP, ("ACME CORP", "SPONSORED ADS", ACME[2], 400))
+        for shares in (10_000, 1_000):                 # … or the receipts
+            assert _said(_newer(_in_force(stake_percent=4.95, shares=shares), *lists, total=total)) == (SEP, 400, 2.0, None), shares
+
+    def test_a_statement_without_a_percentage(self):
+        """Cannae's on Alight gives the total alone, and there is one share of twenty now."""
+        assert self._word(stake_percent=None, shares_outstanding=20_202) == (SEP, 400, 2.0, None)
+        then = {"2025-01-01": _of(29_800), SEP: _of(20_000)}
+        assert self._word(then, stake_percent=None, shares_outstanding=30_000) == (SEP, 400, 2.0, None)
+        assert self._word(NOW, stake_percent=None, shares_outstanding=30_000) == own_lists.OTHER_TOTAL
+        assert self._word(NOW, stake_percent=None) == (SEP, 400, 2.0, None)          # … or none
 
 
 # ── what a statement counts that is not issued yet ───────────────────────────

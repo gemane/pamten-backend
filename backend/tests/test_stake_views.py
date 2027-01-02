@@ -190,6 +190,17 @@ class TestTheHoldersOwnList:
         assert sv.views(_listed(**old), False) == sv.views(_listed(), False)
         assert sv.views(_listed(**old), True)[sv.VOTING]["pct"] is None
 
+    def test_beside_a_statement_in_force_the_votes_its_companys_table_states_stand(self):
+        """Findings item 493: where each share has a vote the list is the later word on these as well; with several
+        classes it says nothing of them, and the statement does."""
+        newer = {**_listed(4.0, votes=12.0, bloc=9.0), "own_list_why": None}
+        assert sv.views(newer, False) == {"ownership": {"pct": 4.0, "basis": "listed", "type": "minority"},
+                                          "voting": {"pct": 4.0, "basis": "ownership", "type": "minority"}}
+        assert sv.views(newer, True)[sv.VOTING] == {"pct": 12.0, "basis": "stated", "type": "minority"}
+        assert sv.views({**newer, "voting_power_pct": None}, True)[sv.VOTING]["pct"] is None
+        # … nor of the votes of preferred shares, whatever its figure is of
+        assert sv.views({**newer, "security_kind": "preferred"}, False)[sv.VOTING]["pct"] == 12.0
+
     def test_a_statement_as_new_as_the_list_stands_with_its_own_figure(self):
         rel = _listed(None, None, filed=1.4, votes=2.0)
         assert sv.views(rel, False) == {"ownership": {"pct": 1.4, "basis": "filed", "type": "minority"},
