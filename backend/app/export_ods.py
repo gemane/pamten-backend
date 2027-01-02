@@ -32,7 +32,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Iterable, Iterator
 from xml.sax.saxutils import escape, quoteattr
 
-from app import addresses
+from app import addresses, stake_views
 
 MIME = "application/vnd.oasis.opendocument.spreadsheet"
 
@@ -347,18 +347,28 @@ def _type(node: dict) -> str:
     return "person" if "full_name" in node and "name" not in node else (node.get("type") or "")
 
 
-def _rel_cells(rel: dict, sources: dict[str, str]) -> list[Cell]:
+def _rel_cells(rel: dict, sources: dict[str, str], group: bool = False) -> list[Cell]:
     """The columns every holding shares: type, stake, votes, the percentage of
-    its class a filing group reports, dates, source."""
+    its class a filing group reports, the share of the whole company where that has
+    several classes, what the holder has of the others, whether it may have more,
+    dates, source, and what the holder's own quarterly list says where that is a later
+    word than its report. ``group``: the holder is such a group, and its stake what its
+    parties hold together."""
+    stake, kind = stake_views.as_stated(rel, group)
     votes = rel.get("voting_power_pct")
-    reading = (rel.get("views") or {}).get("voting") or {}
+    views = rel.get("views") or {}
+    reading, own = views.get("voting") or {}, views.get("ownership") or {}
     if votes is None and reading.get("basis") == "bloc":
         votes = reading["pct"]            # one class of shares: the group's part of it is its vote
-    return [rel.get("ownership_type"), _pct(rel.get("stake_percent")), _pct(votes), _pct(rel.get("bloc_percent")),
+    others = (f"{c['name']}: {c['shares']:,.0f}" + (f" ({c['pct']:g} %)" if c.get("pct") is not None else "") for c in own.get("classes", ())[1:])
+    return [kind, _pct(stake), _pct(votes), _pct(rel.get("bloc_percent")),
+            _pct(rel.get("company_percent")), "; ".join(others) or None, own.get("partial"),
             rel.get("since"), rel.get("since_basis"), rel.get("until"), rel.get("until_reason"),
             rel.get("direct_or_indirect"), _source(rel.get("source_id"), sources),
             Link(rel["source_url"]) if rel.get("source_url") else None, rel.get("source_date"),
-            ", ".join(rel.get("asserted_by") or []) or None]
+            ", ".join(rel.get("asserted_by") or []) or None,
+            _pct(rel.get("own_list_percent")), rel.get("own_list_day"),
+            Link(rel["own_list_url"]) if rel.get("own_list_url") else None]
 
 
 def _source(source_id: Any, sources: dict[str, str]) -> Cell:
@@ -374,8 +384,10 @@ def source_names() -> dict[str, str]:
                 if r.get("id") and r.get("name")}
 
 
-REL_COLUMNS = ["Ownership type", "Stake", "Voting power", "Group's share of the class", "Since", "Since basis", "Until", "Until reason",
-               "Direct / indirect", "Source", "Source URL", "Source date", "Also asserted by"]
+REL_COLUMNS = ["Ownership type", "Stake", "Voting power", "Group's share of the class",
+               "Share of the whole company", "Other classes of shares", "At least", "Since", "Since basis", "Until", "Until reason",
+               "Direct / indirect", "Source", "Source URL", "Source date", "Also asserted by",
+               "By the holder's own list", "List as of", "List URL"]
 ENTITY_COLUMNS = ["Type", "Country", "LEI", "Register id", "Companies House", "SEC CIK", "Wikidata"]
 
 
@@ -390,7 +402,7 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
     # the API's own readers: the sheets say what the panel says
     from app.profile import of_company
     from app.subsidiary_tree import subsidiary_tree_of, SUBTREE_MAX_NODES
-    from app.timeline import ownership_history_of, HISTORY_MAX_LIMIT
+    from app.timeline import nodes_by_id, ownership_history_of, HISTORY_MAX_LIMIT
     from app.routers.sources import get_sources_for_entity
     from app.claims import claims_for
 
@@ -400,10 +412,11 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
     name = _name(entity)
     today = datetime.now(timezone.utc).date()
     sources = source_names()
+    a_group = stake_views.is_group({"owner": entity})      # what it holds is its parties' together
 
-    owners = [o for o in profile["owners"] if keeps_stake(o["relationship"].get("stake_percent"), opt)]
-    owner_rows = [[_name(o["owner"]), _type(o["owner"]), o["owner"].get("country"), *_rel_cells(o["relationship"], sources)]
-                  for o in owners]
+    owners = [o for o in profile["owners"] if keeps_stake(stake_views.as_stated(o["relationship"], stake_views.is_group(o))[0], opt)]
+    owner_rows = [[_name(o["owner"]), _type(o["owner"]), o["owner"].get("country"),
+                   *_rel_cells(o["relationship"], sources, stake_views.is_group(o))] for o in owners]
 
     truncated = False
     if opt.all_levels:
@@ -416,15 +429,16 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
         sub_rows = []
         for n in sorted(tree["nodes"], key=lambda n: (n["depth"], _name(n["entity"]).lower())):
             rel = placing.get((n["parent_id"], n["entity"]["id"]), {})
-            if not keeps_stake(rel.get("stake_percent"), opt):
+            groups = a_group and n["parent_id"] == entity_id
+            if not keeps_stake(stake_views.as_stated(rel, groups)[0], opt):
                 continue
             sub_rows.append([n["depth"], _name(by_id.get(n["parent_id"], {})), _name(n["entity"]),
-                             *_entity_cells(n["entity"]), rel.get("descendants"), *_rel_cells(rel, sources)])
+                             *_entity_cells(n["entity"]), rel.get("descendants"), *_rel_cells(rel, sources, groups)])
         sub_columns = ["Level", "Parent", "Company", *ENTITY_COLUMNS, "Companies below", *REL_COLUMNS]
     else:
-        subs = [s for s in profile["subsidiaries"] if keeps_stake(s["relationship"].get("stake_percent"), opt)]
+        subs = [s for s in profile["subsidiaries"] if keeps_stake(stake_views.as_stated(s["relationship"], a_group)[0], opt)]
         sub_rows = [[_name(s["entity"]), *_entity_cells(s["entity"]), s["relationship"].get("descendants"),
-                     *_rel_cells(s["relationship"], sources)] for s in subs]
+                     *_rel_cells(s["relationship"], sources, a_group)] for s in subs]
         sub_columns = ["Company", *ENTITY_COLUMNS, "Companies below", *REL_COLUMNS]
 
     role_rows = [[_name(x["person"]), x["role"].get("role"),
@@ -472,8 +486,10 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
     from app.database import db
     with db.get_session() as session:
         shown = suppressions.guard(session)
+    from app.stake_history import history_for_entity
     claims = [c for c in claims_for(to_id=entity_id) + claims_for(from_id=entity_id, kind="owns")
               if not shown.edge(c.get("kind"), c.get("from_id"), c.get("to_id"), c.get("role") or "")]
+    statements = [h for h in history_for_entity(entity_id) if not shown.edge("owns", h.get("from_id"), h.get("to_id"))]
     names = {entity_id: name}
     for o in profile["owners"]:
         names[o["owner"].get("id")] = _name(o["owner"])
@@ -481,6 +497,9 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
         names[s["entity"].get("id")] = _name(s["entity"])
     for x in profile["executives"]:
         names[x["person"].get("id")] = _name(x["person"])
+    # … and whom no list names: who holds nothing any more, or stands in a joint filing's line
+    names |= {i: _name(node) for i, node in nodes_by_id(
+        {r.get(end) for r in claims + statements for end in ("from_id", "to_id")} - names.keys()).items()}
     claim_rows = [[c.get("kind"), names.get(c.get("from_id"), c.get("from_id")), names.get(c.get("to_id"), c.get("to_id")),
                    c.get("role"), c.get("ownership_type"), _pct(c.get("stake_percent")), _pct(c.get("voting_power_pct")),
                    _pct(c.get("bloc_percent")), c.get("since"), c.get("since_basis"), c.get("until"), _source(c.get("source_id"), sources), c.get("filing_type"),
@@ -491,7 +510,6 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
 
     # Every kept stake statement about the company's holders and holdings —
     # the full series the timeline deliberately shows only the crossings of.
-    from app.stake_history import history_for_entity
     stake_rows = [["Owned by" if h.get("to_id") == entity_id else "Owns",
                    names.get(h.get("from_id"), h.get("from_id")), names.get(h.get("to_id"), h.get("to_id")),
                    h.get("as_of"), _pct(h.get("stake_percent")), _pct(h.get("previous_percent")),
@@ -500,11 +518,12 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
                    # a 13D/G stake recalculated against a newer total of the class
                    # says so, with the total (findings item 213)
                    "recalculated" if h.get("restated") else None,
-                   h.get("shares_outstanding") if h.get("restated") else None]
-                  for h in history_for_entity(entity_id)
-                  if not shown.edge("owns", h.get("from_id"), h.get("to_id"))]
+                   h.get("shares_outstanding") if h.get("restated") else None, h.get("share_class")]
+                  for h in statements]
 
     counts = profile.get("counts") or {}
+    hq = addresses.read(entity, addresses.HEADQUARTERS)
+    office = addresses.read(entity, addresses.REGISTERED)
     stake_label = ("any" if not opt.min_stake else
                    f"{'>' if opt.min_stake_exclusive else '>='} {_num(opt.min_stake)} %")
     overview_rows: list[list[Cell]] = [
@@ -514,9 +533,12 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
         ["Revenue", entity.get("revenue")], ["Revenue currency", entity.get("revenue_currency")],
         ["Revenue year", entity.get("revenue_as_of")],
         ["Employees", entity.get("employees")], ["Employees year", entity.get("employees_as_of")],
-        ["Headquarters", ", ".join(p for p in (addresses.read(entity, addresses.HEADQUARTERS)[k]
-                                               for k in ("city", "country")) if p) or None],
-        ["Address", entity.get("address")],
+        ["Headquarters", ", ".join(p for p in (hq["city"], hq["country"]) if p) or None],
+        # … and as the register has them in Latin letters, where the line above is in another script
+        *([["Headquarters (Latin letters)", ", ".join(p for p in (hq["city_latin"], hq["country"]) if p)]]
+          if hq["city_latin"] and addresses.in_another_script(hq["city"]) else []),
+        ["Address", office["full"]],
+        *([["Address (Latin letters)", office["full_latin"]]] if office["full_latin"] else []),
         ["Website", Link(entity["website"]) if entity.get("website") else None],
         ["LEI", entity.get("lei_id")], ["Register id", entity.get("register_id")],
         ["Registered at", entity.get("registration_authority")],
@@ -549,7 +571,7 @@ def build_workbook(entity_id: str, opt: ExportOptions) -> tuple[str, bytes]:
                          "Group's share of the class", "Since", "Since basis", "Until", "Source", "Filing", "Source URL", "Source date", "Credibility",
                          "First seen", "Last seen", "Read from", "Read by the model", "End read by the model"], claim_rows),
         Sheet("Stake history", ["Kind", "Owner", "Company", "As of", "Stake", "Previous", "Source", "Filing",
-                                "Source URL", "Recorded", "Basis", "Share total"], stake_rows),
+                                "Source URL", "Recorded", "Basis", "Share total", "Share class"], stake_rows),
     ]
     suffix = f" as of {opt.as_of[:4]}" if opt.as_of and _ISO_DATE.match(opt.as_of) else ""
     filename = re.sub(r"[^\w .()&-]+", "_", name).strip() or "company"

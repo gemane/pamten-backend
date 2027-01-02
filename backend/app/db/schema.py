@@ -286,17 +286,25 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     ("Entity", "votes_by_class",     "BOOLEAN"),
     ("OWNS", "company_percent",    "DOUBLE"),
     ("OWNS", "company_shares",     "DOUBLE"),
+    # … which leaves shares of another class out (item 474)
+    ("OWNS", "company_partial",    "BOOLEAN"),
     # an estimate of a holding across a share merger, for a holder of both companies (item 309)
     ("OWNS", "merger_percent",        "DOUBLE"),
     ("OWNS", "merger_target_percent", "DOUBLE"),
     ("OWNS", "merger_target_name",    "STRING"),
     ("OWNS", "merger_day",            "STRING"),
     ("OWNS", "merger_source_url",     "STRING"),
+    # the holder's own quarterly list, where that is a later word than its statement (edge_schema.OWN_LIST)
+    ("OWNS", "own_list_shares",    "DOUBLE"),
+    ("OWNS", "own_list_percent",   "DOUBLE"),
+    ("OWNS", "own_list_partial",   "BOOLEAN"),
     # what a recalculated 13D/G statement filed (item 250)
     ("OWNS", "filed_stake_percent", "DOUBLE"),
-    # the issued shares among a 13D/G's count (item 253, option B)
+    # the issued shares among a 13D/G's count (item 253, option B), and whether it may hold others (item 252)
     ("OWNS", "held_shares",        "DOUBLE"),
     ("OWNS", "held_percent",       "DOUBLE"),
+    ("OWNS", "filed_held_shares",  "DOUBLE"),
+    ("OWNS", "counts_unissued",    "BOOLEAN"),
     # what the percentage is of, where not the company's own shares (item 239)
     ("OWNS", "security_kind",      "STRING"),
     ("OWNS", "credibility_score",  "INTEGER"),
@@ -437,8 +445,14 @@ _STRING_PROPERTIES: dict[str, tuple[str, ...]] = {
         "counted_in", "counted_in_extent", "counted_in_basis", "counted_in_quote",
         "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from",
         # the day the issuer counted the shares `company_percent` is of
-        # (edge_schema.COMPANY_SHARE; the two numbers are typed above)
-        "company_as_of",
+        # (edge_schema.COMPANY_SHARE; the numbers are typed above), and what it
+        # counts of the classes the statement does not speak of (OTHER_CLASSES)
+        "company_as_of", "other_classes",
+        # the list's day, its address, the titles on it and what the statement
+        # lacks (edge_schema.OWN_LIST; the numbers are typed above)
+        "own_list_day", "own_list_url", "own_list_class", "own_list_why",
+        # the list that says how many of a 13D/G's shares are issued (edge_schema.HELD)
+        "held_day", "held_url",
         # the record that stated the dissolution which ended the holding
         # (`app.dissolution`); the ledger lacked it until 2026-10-29
         "until_source_url",

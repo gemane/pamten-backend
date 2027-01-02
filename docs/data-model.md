@@ -13,7 +13,8 @@ different places and the map can show either.
 
 - Each kind of place — `registered`, `headquarters` — stores the same parts under its
   prefix: readable address, matching key where the kind keeps one, street, city,
-  postcode, country where the kind has its own, pin and precision.
+  postcode, country where the kind has its own, pin and precision, and the address and its
+  city in Latin letters.
 - Every importer, the SEC writer, the geocoder's passes and the schema ledger read the
   field names from it (`addresses.parts`, `fields`, `read`, `fill_clause`).
 - A third kind of place is one registry entry.
@@ -436,8 +437,8 @@ and edges dated after it excepted.
   issuer it asks, unset otherwise. With one class a holder's share of the company is its
   share of the vote, with several it is not: what `app/stake_views.py` reads for the
   Ownership / Voting power switch; since 2026-12-03. A 20-F filer's classes are counted
-  as well since 2026-12-30 (Baidu: 2), though no holding of it gets a share of the whole
-  company.
+  as well since 2026-12-30 (Baidu: 2), those without a letter since 2026-12-31 (Viking's
+  special shares, Televisa's four series; findings item 330).
 - **`votes_by_class`** — true where the issuer's own ownership table says that a
   percentage of a class is no share of the votes: it names holders of two classes, or
   states votes that are other numbers. Mobileye's cover counts the Class A alone, its
@@ -463,6 +464,16 @@ and edges dated after it excepted.
   `registered_address`, which GLEIF filled with this key and the Companies House
   importers with the readable address, so a UK company never corroborated its GLEIF
   twin.
+- **`address_latin`/`reg_city_latin`, `hq_address_latin`/`hq_city_latin`** — the same
+  address and its city in Latin letters, where the register's own is in another script and it
+  states both (findings item 494, 2027-01-02): Baidu's headquarters are
+  "北京市海淀区上地十街10号百度大厦A座" and "Baidu Campus, No. 10, Shangdi 10th Street".
+  - GLEIF's alternative-language address, else its transliterated one
+    (`gleif_lei_cdf._in_latin`); nothing is transcribed here. Of 81 companies on dev with such
+    a head office 70 have one. In the register's whole file about half do, and a company in
+    China often has none.
+  - For reading only. The pin, the matching key and every comparison of two companies use the
+    register's own address, and the page shows a reader of that script the original first.
 - **`hq_lat`/`hq_lng`/`hq_city`/`hq_country`/`hq_street`/`hq_postcode`** — where it is
   **run**.
 - **`reg_lat`/`reg_lng`/`reg_geo_precision`/`reg_street`/`reg_city`/`reg_postcode`** —
@@ -675,7 +686,7 @@ below.
 - **`source_url`**, **`source_date`**, **`credibility_score`**, **`first_seen_at`**,
   **`last_seen_at`**.
 - **`filing_type`** — which KIND of record asserted it: "13F", "13G/A", "RR", "PSC",
-  "10-Q XBRL", "DEF 14A", and on a seat claim "Form 4", "Form 3", "Form D" or, for a
+  "10-Q XBRL", "DEF 14A", "DEFC14A", and on a seat claim "Form 4", "Form 3", "Form D" or, for a
   departure, "8-K". The Sources panel shows it beside the source name. The SEC seat
   claims carried none until 2026-10-25 — 208 on dev; the next scrape of a company
   rewrites its claims with the form.
@@ -914,7 +925,8 @@ the seat as held.
 
 - **`stake_percent`** — the economic holding; for SEC 13D/G re-divided by the issuer's
   newest stated total of the same class, see `denominator_date`.
-- **`shares`** / **`shares_outstanding`** — the counts behind it.
+- **`shares`** / **`shares_outstanding`** — the counts behind it. For a 13D filing group `shares`
+  is how many its parties own, `voting_shares` how many they vote (findings item 394).
 - **`denominator_date`** — the filing date `shares_outstanding` comes from when it is
   newer than the holder's own filing; unset otherwise. For a Form 4 holding, the date of
   the issuer's cover whose per-class count the stake is of.
@@ -925,33 +937,85 @@ the seat as held.
   item 250). The page shows it as *As filed*.
 - **`share_class`** — the security the count is of. A Form 4 stake is a percent of that
   class's own count, never of another class's.
-- **`company_percent`** / **`company_shares`** / **`company_as_of`** — for an issuer
-  with several classes of ordinary shares: `shares` as a percentage of ALL of them, the
-  denominator and the day the issuer counted it. Derived by the finishing step
-  `mark-company-shares`, beside the filed `stake_percent` which stays a percentage of
-  one class. Unset for a one-class issuer, a holding without a count, a stale one, a
-  count older than a split, classes of unequal weight — see `sec_edgar_scraper.md`, *The
-  share of the whole company*.
+- **`company_percent`** / **`company_shares`** / **`company_as_of`** / **`company_partial`** — for an issuer
+  with several classes of ordinary shares, a foreign one too: `shares` as a percentage of
+  ALL of them, the denominator (with the shares this holder counts and nobody has issued
+  yet) and the day the issuer counted it. Derived by the finishing step
+  `mark-company-shares` and at the end of a scrape, beside the filed `stake_percent`
+  which stays a percentage of one class; cleared by the SEC writer with another
+  statement. Unset for a one-class issuer, a holding without a count, a stale one, a
+  count older than a split, classes of unequal weight — see `sec-edgar/13dg.md`, *The
+  share of the whole company*. What the holder has of the issuer's other classes is in it
+  (`other_classes`); `company_partial` is true where nobody says how much of another class
+  that is traded the holder has, so the share is an "at least".
+- **`other_classes`** — what the holder has of the issuer's OTHER classes of shares, beside the
+  one its 13D/G or its row in the ownership table is about, by its own quarterly list or by a second
+  13D/G: one JSON text, read and written by `app/other_classes.py`. A row for each other class that is traded:
+  `class` (its title on the issuer's cover), `shares` (0 where the list names none),
+  `percent` of the class, `day` and `url` of the list, `partial` where the list is known to
+  carry only a part. `{"class", "own": true}` names the class the statement is about, where it
+  took the number of its security to tell. A row with a `form`
+  ("13D/A") is from another statement of the holder's, `day` and `url` are that one's, and it
+  counts where the list says nothing of the class; `counted` where the holding's own count
+  has these shares too. Unset where nobody could be asked. Set by the finishing steps
+  `mark-own-lists` and, the rows with a `form`, `mark-company-shares`; kept by the SEC writer while the
+  holder's statement is about the same class. See
+  [13f.md](sec-edgar/13f.md#what-a-holders-own-list-adds-to-a-statement-in-force) and
+  [13dg.md](sec-edgar/13dg.md#the-second-schedule-of-a-holder).
+- **`own_list_day`**, **`own_list_url`**, **`own_list_shares`**, **`own_list_percent`**,
+  **`own_list_class`**, **`own_list_partial`**, **`own_list_why`** — what the holder's own
+  quarterly list (its Form 13F) says of a holding whose 13D/G, or whose row in an ownership
+  table, speaks for today no more, and of one whose 13D/G is in force and from before the list
+  (findings item 493). They stand beside the statement, which keeps every field it
+  had; a holding that has them is not dimmed, and the page shows their figure first. One unit,
+  written and taken off together by the finishing step `mark-own-lists`
+  (`app/scraper/own_lists.py`), kept by the SEC writer with the same statement only. The line of
+  a joint filing has what its filer's has, where the two are from one filing and count as many shares:
+  - `own_list_day`, `own_list_url`: the last day of the list's quarter, and the list;
+  - `own_list_shares`, `own_list_percent`, `own_list_class`: the company's shares on it, of all
+    classes together, over all the company's shares; the titles the list gives them. No
+    percentage where it rounds to 0.0. No count either where the statement is as new as the list:
+    then its own figure stands, and the list says only that the shares are still there. Whoever
+    reads the block asks whether `own_list_shares` is set;
+  - `own_list_partial`: true where the list is known to leave out a part of what the holder
+    reports, so the figure is an "at least";
+  - `own_list_why`: the `stale_reason` the holding would have without the list, and gets back
+    when a later list takes its word back. Unset where the statement is in force.
+
+  See [13f.md](sec-edgar/13f.md#what-a-holders-own-list-says-of-its-old-reports) and, for the
+  statements in force, [what it says beside these](sec-edgar/13f.md#what-a-holders-own-list-says-beside-a-report-in-force).
 - **`merger_percent`** / **`merger_target_percent`** / **`merger_target_name`** /
   **`merger_day`** / **`merger_source_url`** — an ESTIMATE of what a holder of both
   companies of a share merger holds of the merged one, where its 13D/G statement is from
   before the closing: the recalculated `stake_percent` plus its part of the shares the
   acquirer issued — the percentage its last statement about the target gave
   (`merger_target_percent`, with that statement's link), across the merger of
-  `merger_day`. Derived by the finishing step `mark-merger-estimates` from the issuer's
-  `sec_deals`, beside `stake_percent`, which stays the recalculated number; cleared by
+  `merger_day`. Derived by the finishing step `mark-merger-estimates` and at the end of
+  the issuer's scrape from its `sec_deals`, beside `stake_percent`, which stays the recalculated number; cleared by
   the SEC writer with the holder's next statement. The ownership reading shows and adds
   it, marked `basis: "merger"` — see `sec-edgar/13dg.md`, *The estimate across a share
   merger* (findings item 309).
 - **`held_shares`** / **`held_percent`** — of a Schedule 13D/G's count, the shares the
   holder holds (issued shares, without the warrants, options and notes its beneficial
   ownership counts as well), and them over the class's total. From a checked reading of
-  the statement's explanation (`statement_explanations`), never estimated; unset where
-  nobody read it or the check refused. The ownership reading adds a company's holders
-  up with these ([13dg.md](sec-edgar/13dg.md#the-shares-that-are-held)).
+  the statement's explanation (`statement_explanations`), or by the holder's own quarterly
+  list, never estimated; unset where nobody knows. A filing group's are of the parties' own
+  count (`shares`). The ownership reading adds a company's
+  holders up with these ([13dg.md](sec-edgar/13dg.md#the-shares-that-are-held)).
+- **`held_day`** / **`held_url`** — set where the two above are those of the holder's newest
+  quarterly list (its Form 13F): the last day of its quarter, and the list.
+  **`filed_held_shares`** is then the statement's own count, where it states one and the list is
+  the later word. Written and taken
+  off with them by the finishing step `mark-own-lists`, kept by the SEC writer with the same
+  statement only ([13f.md](sec-edgar/13f.md#how-many-of-the-shares-a-statement-counts-are-issued)).
+- **`counts_unissued`** — true where the words of a Schedule 13D/G say that its count may hold
+  shares still to be issued, from warrants, options or notes, a filing group's as well. True or
+  unset; written by the SEC writer with the statement, and gone with the next one. Whether any
+  are in it, and how many, say `held_shares`.
 - **`security_kind`** — what the percentage is a percentage OF, where it is not the
   company's own shares: `fund_series` (one fund of an umbrella trust), `preferred`,
-  `debt`. Read off `share_class` — and the issuer's name, for a fund — by the SEC writer
+  `debt`. Read off `share_class` (on a typed cover the name on the issuer's line, where the
+  title does not say it) — and the issuer's name, for a fund — by the SEC writer
   with every write (`app/scraper/security_kind.py`); unset for ordinary shares and for a
   title that does not say. A vocabulary the database enforces. Such a holder is listed
   with its label and is in no figure of the ownership summary, which counts them in
@@ -983,10 +1047,13 @@ the seat as held.
 - **`co_filers`** — the other reporting persons of a joint 13G, on the one holding the
   graph draws from the filer of record: a JSON text, `[{"name", "type", "shares",
   "percent"}]` in the filing's order — `type` the cover's type code(s), `shares` and
-  `percent` the co-filer's own figures only where its count is not the filer's. The
+  `percent` the co-filer's own figures only where its count is not the holding's. The
   statement's words, not nodes; set or cleared with every SEC write of the edge, also on
   the source's claim. The profile endpoints serve it decoded, as a list (findings item
-  241; `sec-edgar/13dg.md`, *The co-filers of a joint 13G*).
+  241; `sec-edgar/13dg.md`, *The co-filers of a joint 13G*). Where the holding states more
+  than the filer's own line the list opens with that line, without a name: `{"own": true,
+  "shares", "percent"}`, served as `own_line` (item 385; *Whose figure a joint 13G's holding
+  states*).
 - **`voting_power_pct`** — voting rights, kept separate from the stake; from BODS
   `votingRights` interests and DEF 14A proxies.
   - For a 13D/G holder: the figure the issuer's ownership table states, kept by the
@@ -995,11 +1062,14 @@ the seat as held.
     (`sec-edgar/13dg.md`, *What a group votes*).
 - **`bloc_percent`** — what the parties of a 13D filing group hold together by their
   statement (`sec_13d_group`), or what one party to a voting agreement reports of the
-  bloc: a percentage of ONE share class, with its count in `voting_shares`. No stake (the parties hold the shares) and no share of
-  the votes: TPG's founders report 54 % of the Class A stock and cast 93.7 % of the
-  votes. With one class of shares the two are the same number, which the voting reading
-  says (`stake_views`, basis `bloc`). It stood in `voting_power_pct` until findings item
-  378.
+  bloc: a percentage of ONE share class, with its count in `voting_shares`. No share of the
+  votes: TPG's founders report 54 % of the Class A stock and cast 93.7 % of the votes. With
+  one class of shares the two are the same number, which the voting reading says
+  (`stake_views`, basis `bloc`). It stood in `voting_power_pct` until findings item 378.
+  - On the group's own holding it is also what the group owns, less the shares of others the
+    parties only vote (`stake_figures.owned_together`): AB InBev's nine vote 52.3 % and own
+    39.0. `stake_percent` stays empty there (`sec-edgar/13dg.md`, *A group's line on the page*).
+  - On a party's holding it says nothing of what the party owns.
 - **`interest_types[]`** — BODS interest kinds behind the edge:
   shareholding/votingRights/appointmentOfBoard/….
 - **`ownership_type`** — see *The `ownership_type` vocabulary* below.
@@ -1027,8 +1097,10 @@ the seat as held.
   |---|---|
   | `gleif_inactive`, `gleif_dropped`, `ceased`, `withdrawn` | the source's own end |
   | `reported_by_parent` | the filer's parent reports the same company in a newer 13D/G of its own — or the issuer's ownership table names the parent by the name the filer gave up to it (`sec_writer.close_reported_by_parent`, findings items 34 and 469 — docs/sec_edgar_scraper.md) |
+  | `reported_by_co_filer` | a later joint 13D/G speaks for the filer, or for the party whose line its report stated — then with `until_source_url` citing that report (`joint_reports.taken_over`, `sec_writer.close_reported_by_parent`, findings item 385) |
   | `class_ended` | the shares a 13D/G statement, a row of the issuer's ownership table or an insider's Form 4 is about ceased to exist — a merger's Form 25-NSE under Rule 12d2-2(a), a takeover's Form 15 with at most two holders of record — then with `until_source_url` citing that form (`sec_writer.close_at_class_end`, findings item 99). Where the issuer is held on through its other classes, the holdings that name the ended one (findings item 351) |
-  | `not_in_issuer_table` | the issuer's newest proxy table (DEF 14A / 10-K/A) no longer names the holder among its 5 % holders — the date is the table's filing, an upper bound. Never somebody in office at the issuer, nor a person where neither the table's rows nor their own filings say who the issuer's people are (`table_pass.close_absent_from_table`, findings items 99 and 386) |
+  | `not_in_issuer_table` | the issuer's newest proxy table (DEF 14A / DEFC14A / 10-K/A) no longer names the holder among its 5 % holders — the date is the table's filing, an upper bound. Never somebody in office at the issuer, nor a person where neither the table's rows nor their own filings say who the issuer's people are (`table_pass.close_absent_from_table`, findings items 99 and 386) |
+  | `not_in_own_list` | the holder's own quarterly list (Form 13F), which had named the shares, does no longer — the date is the last day of the first quarter without them, an upper bound, with `until_source_url` citing that list. It does not say how the shares left: sold, given to clients, or moved to another manager (`app/scraper/own_lists.py`) |
   | `holder_is_subsidiary` | the holder has become the issuer's own subsidiary, by its Exhibit 21 or GLEIF's record — the relation's stated start, else the list's day, an upper bound, with `until_source_url` citing the list (`sec_writer.close_held_by_subsidiary`, findings item 99) |
   | `passed_to_estate` | the holder died and their estate, filing under the number that was theirs, reports the shares since — the date is the one its first statement gives, then with `until_source_url` citing it (`sec_writer.close_passed_to_estate`, findings item 341) |
   | `dissolution` / `merged` / `split` | no source said so and either company's `dissolved_on` ended it (`app.dissolution`; the company's `end_kind` picks the word), then with `until_source_url` citing the record that stated the dissolution when the rule knows it |
@@ -1263,7 +1335,7 @@ text, so no other source's key changed):
 | `13f` | 13F |
 | `ex21`, `ex81` | EX-21, EX-8.1 |
 | `acquisition` | the acquirer's XBRL acquisition facts |
-| the ownership table | DEF 14A or the 10-K/A that stands in for it: the proxy's voting power (findings item 46) and its 5 % holders (item 86) |
+| the ownership table | DEF 14A, a contested election's DEFC14A, or the 10-K/A that stands in for it: the proxy's voting power (findings item 46) and its 5 % holders (item 86) |
 
 - Since 2026-10-26 (the acquisition since 2026-10-12). Before, one claim per (pair,
   source) held whichever filing was read last, and the Sources panel showed one "SEC
@@ -1390,11 +1462,15 @@ material.
 ```
 (:StakeHistory {from_id, to_id, source_id, stake_percent: 6.1, previous_percent: 4.8,
                 as_of: '2025-06-30', filing_type: '13F', source_url, recorded_at,
-                restated: false, shares_outstanding: null, share_class: null})
+                restated: false, shares_outstanding: null, share_class: 'COM'})
 ```
 
 Rows carry the pair's ids and the source, not the claim key: a merge re-points them with
 the claims (`migrate_claims` → `stake_history.migrate`).
+
+`share_class` is the class the percentage is of, in the statement's words. The rows of one
+holder can be of several: Todd McKinnon's 4.7 % of Okta is one of Class A, the 84.7 % after it
+one of Class B (findings item 481). The endpoint then names each in short (`of_class`).
 
 #### Written on a material change only
 
@@ -1403,6 +1479,8 @@ the claims (`migrate_claims` → `stake_history.migrate`).
   from the old AND one side is at or above **5 %** (the SEC 13D/G line: the holders who
   must disclose).
 - Sub-5 % 13F drift never reaches the table; a crossing of 5 % always does.
+- A claim of the issuer's ownership table that states the votes alone, beside a 13D/G that
+  stands, says nothing of a stake: it is no step, neither to it nor from it.
 - The pre-read is one indexed query per batch; a re-import that restates everything
   writes nothing.
 
@@ -1437,6 +1515,13 @@ Such a statement (that 13G/A of 16 June taking over from a Form 4 count restated
 an October total) writes no replaced-statement row: the series must not carry a
 later-dated number the claim no longer states. Its `previous_percent` still says what
 the claim held.
+
+For the same reason a recalculation goes when the holder's next 13D/G is of an earlier
+day than its total (`_make_room`, findings item 480): a report on 30 September, filed in
+November, follows a total of 30 October that the last report had been divided by, and time
+travel showed that number for every day since. So it does when an older total is the one that
+counts again. A row of the same day and number is not written twice: a statement stands as it
+was filed again, or an amendment corrects something else.
 
 #### `as_of` is when the source stated it
 
@@ -1477,6 +1562,25 @@ the next statement's crossing is measured from the last one filed. State Street 
 below 5 %" of United States Antimony on the day of a share issue, having filed nothing —
 9 of the 10 crossings on dev.
 
+**No recalculated row is dated after the holding's end** (findings item 480). Which
+holdings are over is found out after the statements were divided by the newest total, so
+whatever ends one takes such rows out again (`stake_history.settle_ended`) and puts the
+edge and the claim back to the figure of the last day
+([13D/G notes](sec-edgar/13dg.md#the-figure-of-a-holding-that-has-ended)). Nor does one stand
+behind a holder's last report or a statement older than its form's window: those state what
+they filed ([why](sec-edgar/13dg.md#the-figure-of-a-statement-that-speaks-for-today-no-more)).
+
+#### A step from a statement to the company's table
+
+Findings item 481. Where a company's ownership table says more of today than the holder's old
+13D/G, its row stands on the holding ([when](sec-edgar/proxy.md#over-a-statement-that-speaks-for-today-no-more)).
+The two are different claims, and a claim's own change writes the history, so
+`stake_history.takes_over` writes this step: the statement's percentage on its day, the row's on
+the table's. The row has no `previous_percent` where the two are of different classes. On a day
+between them the profile shows the statement with its class, and no total of after the table's
+day that the statement had been divided by ([as above](#a-statement-dated-before-the-one-it-replaces)).
+It is no crossing of 5 % on the timeline: what the two say is not measured in one way.
+
 **The company's timeline tells the new total once** (`share_total`:
 `stake_history.share_totals`, one entry per day and class, however many holders it
 moved). The class is as the recalculation compares it (`share_class._class_key`), so
@@ -1514,7 +1618,10 @@ on the timeline ([the estimate across a share merger](sec-edgar/13dg.md#the-esti
 
 - **Time travel** — `full-profile?as_of=` shows the stake the source stated on that day:
   the latest row on or before it, else the earliest, which is what the edge showed
-  before the table existed; `stake_as_of` says which.
+  before the table existed; `stake_as_of` says which. Where the holding's own statement is
+  the newer one of that day, the holding stands: the first statement of another kind has no
+  row, as State Street's list of September 2026 with 5.5 % of Berkshire after its 13G/A of
+  January with 4.99.
 - **The timeline** — **only the two crossings**, `stake_reached` and `stake_dropped`,
   never the drift between, so a company with six quarterly filers does not drown its
   real transitions; and a company's new share total, `share_total`, with the size of
@@ -1640,7 +1747,9 @@ therefore means *the register confirmed it*.
   in the UI, never deleted, never closed, because an unconfirmed community edge is weak
   evidence of removal and nobody stated an end date.
 - Exempt: register edges (they retire facts properly via deltas, snapshot diffs and 0%
-  amendments), pairs any register claim vouches for, and closed edges.
+  amendments), pairs any register claim vouches for, and closed edges. And of the SEC's own
+  reasons below, a holding whose holder names the shares on its newest quarterly list
+  (`own_list_*`).
 - The pass clears as well as sets, and the quality report counts stale edges per source.
 - The same mark is set by the writers themselves where a register says a record is no
   longer maintained: a GLEIF relationship record whose registration has **LAPSED** (see
@@ -1659,13 +1768,21 @@ Since 2026-10-14 every stale mark carries its evidence: `stale_reason`, and
 | `unconfirmed` | no source has confirmed the community-tier edge since | its last confirmation |
 | `lei_lapsed` | the GLEIF record lapsed | its last update |
 | `not_restated` | the holder's last Schedule 13D/G is older than the form's restatement window | the day it was filed |
+| `table_outdated` | the last ownership table of the company that names the holder is older than 18 months | the day it was filed |
 | `final_report` | the holder's last Schedule 13D/G ticks Item 5 — 5 % or less; the filing is in `stale_source_url` | the day it is as of |
 
 **`not_restated`: the windows.** A 13G filed before 2024 was restated every February
 while it lasted, so 15 months. A 13D is restated only on a material change, so five
 years, and since the 2024 rules a 13G filed from 2024-01-01 likewise
 (`MATERIAL_CHANGE_13G_SINCE`, findings item 33). The windows are
-`maintenance.RESTATEMENT_WINDOW_DAYS`, the second pass of `mark-stale`.
+`maintenance.RESTATEMENT_WINDOW_DAYS`. The SEC writer dims a statement that is past its
+window when it writes it (`maintenance.outlived`); the second pass of `mark-stale` is for
+those that have grown old since, and gives them back the percentage their holder reported.
+
+**`table_outdated`** (findings item 444) is the same for a holding read from the company's
+own ownership table. A proxy comes every year, so once the table is too old to be read
+(`proxy_statement.TABLE_MAX_AGE_DAYS`) the company has stopped filing them, and its last
+one says nothing about today. Its rows stood as holdings of today for good before.
 
 Why: register-tier holdings were exempt from every stale pass, so a 13G/A from 2014
 stood at full strength beside this year's and VeriSign's holders summed to 106 %, Sirius
@@ -1674,6 +1791,11 @@ XM's to 202 %, on dev 2026-10-25.
 **`final_report`.** The holder reports no more and states no sale, so the holding stays
 open, dimmed; the restatement pass leaves it to its reason (findings item 35,
 docs/sec_edgar_scraper.md *A last report is not an exit either*).
+
+These three are then held against the holder's own quarterly lists, by the finishing step
+`mark-own-lists`: a list that names the shares lifts the mark, one that names them no longer
+ends the holding, and where there is none it stays dimmed
+([13f.md](sec-edgar/13f.md#what-a-holders-own-list-says-of-its-old-reports)).
 
 How the fields are kept:
 
@@ -1797,9 +1919,10 @@ S.à r.l. for exactly that reason, when nine parties vote it and BRC merely file
 - **Membership is `MEMBER_OF`**, its own edge type since 2026-10-26. It was
   `RELATED_TO {relation:'group_member'}` beside the 13F affiliates, which kept a `relation` filter
   in every membership read. Membership is not ownership.
-- **The group's OWNS edge carries a null stake.** Its members hold the shares
-  individually; adding a bloc percentage to theirs is what put companies over 100% of
-  themselves. The edge is written with `owner_label="VotingGroup"`.
+- **The group's OWNS edge carries a null stake**, for a stake is one holder's. Its percentage
+  is the bloc's, and the page's sums count its members' own holdings in it: added to theirs it
+  put companies over 100% of themselves (`sec-edgar/13dg.md`, *A group's line on the page*).
+  The edge is written with `owner_label="VotingGroup"`.
 - **A newer filing's roster replaces the old one.** The name follows the count, and a
   party it no longer names has left: its membership line is ENDED on the filing's day
   (`_settle_group_membership`, findings item 339 — until 2026-12-22 the line was removed;
@@ -1813,9 +1936,10 @@ S.à r.l. for exactly that reason, when nine parties vote it and BRC merely file
   13D whose group already carries a statement filed later changes neither the roster, the
   name nor the holding; its parties are written as the members they were on its day
   (*Membership over time* below). A statement of the same day is the group's word.
-- **The filer's own bloc edge is retired** when the group is written — it is the same
-  filing, not a second fact — but only the stakeless one, so a member that also reports
-  a real holding keeps it.
+- **The filer's own bloc edge is retired** when the group is written: it is what an earlier
+  statement left, from before the group. Only a stakeless one, so a member that also reports a
+  real holding keeps it, and not the one the filer's own scrape has read off this very
+  statement (findings item 394).
 
 ### Identity
 
@@ -1840,6 +1964,13 @@ roster.**
 - **And they report on the same shares** (findings item 358). Where both covers name a
   class by its letter and none in common, it is the family's other schedule, a group of its
   own: Bio-Rad's for Class A and the one for Class B.
+- **And they are not two schedules of one family** (`sec_writer.are_two_schedules`, findings
+  item 394). Its members may each file one and sign with the same companies: at Mechel Igor V.
+  Zyuzin's No. 54 and Ksenia I. Zyuzina's No. 26 were filed on one day, with four companies in
+  both, half of who signs the second. As one group, the one read last stood for the two. They are two where
+  neither's filer signs the other, and both were filed on one day or the later one's number
+  does not go on. Of 7,758 pairs of stored Schedule 13Ds that match by their parties this
+  parts 267, all of them at Mechel, and no other.
 
 **Where no roster matches, a group is found by its schedule** (`sec_writer.is_continued_by`,
 findings items 335 and 383). A group is one Schedule 13D and its amendments, whoever files

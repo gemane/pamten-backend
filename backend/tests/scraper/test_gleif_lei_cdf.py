@@ -518,6 +518,46 @@ class TestDetailFields:
         assert props["hq_address"] == "WTC Free Zone, Dr. Luis Bonavita 1294, Montevideo, 11300, UY"
         assert props["address"] == "C/O Agent, Dover, US"
 
+    def test_an_address_in_another_script_has_the_registers_latin_one_beside_it(self):
+        """Baidu: registered at its agent's door on Grand Cayman, run from Beijing (the user, 2027-01-02)."""
+        rec = _rec("L1e", "Baidu, Inc.", jurisdiction="KY",
+                   address={"FirstAddressLine": _w("PO Box 309"), "City": _w("George Town"), "Country": _w("KY")},
+                   hq={"@xml:lang": "zh", "FirstAddressLine": _w("北京市海淀区上地十街10号百度大厦A座"),
+                       "City": _w("北京"), "PostalCode": _w("100085"), "Country": _w("CN")})
+        in_english = {"@type": "ALTERNATIVE_LANGUAGE_HEADQUARTERS_ADDRESS", "@xml:lang": "en",
+                      "FirstAddressLine": _w("Baidu Campus"), "AdditionalAddressLine": [_w("No. 10, Shangdi 10th Street")],
+                      "City": _w("Beijing"), "PostalCode": _w("100085"), "Country": _w("CN")}
+        for stated in ([in_english], in_english):             # one entry comes without its list
+            rec["Entity"]["OtherAddresses"] = {"OtherAddress": stated}
+            _, props = _entity_props(rec, "gleif", 92)
+            assert props["hq_address"] == "北京市海淀区上地十街10号百度大厦A座, 北京, 100085, CN" and props["hq_city"] == "北京"
+            assert props["hq_address_latin"] == "Baidu Campus, No. 10, Shangdi 10th Street, Beijing, 100085, CN"
+            assert props["hq_city_latin"] == "Beijing"
+            # the registered office is in Latin letters as it is, and the other one is not its
+            assert props["address_latin"] is None and props["reg_city_latin"] is None
+
+    def test_which_of_the_two_addresses_a_latin_one_is_says_its_type(self):
+        rec = _rec("L1f", "현대자동차 (주)", jurisdiction="KR",
+                   address={"FirstAddressLine": _w("헌릉로 12"), "City": _w("서울"), "Country": _w("KR")},
+                   hq={"FirstAddressLine": _w("헌릉로 14"), "City": _w("Seoul"), "Country": _w("KR")})
+        rec["Entity"]["OtherAddresses"] = {"OtherAddress": [
+            {"@type": "ALTERNATIVE_LANGUAGE_LEGAL_ADDRESS", "FirstAddressLine": _w("首尔 12"), "City": _w("首尔"), "Country": _w("KR")},
+            {"@type": "ALTERNATIVE_LANGUAGE_LEGAL_ADDRESS", "FirstAddressLine": _w("12 Heolleung-ro"), "City": _w("Seoul"), "Country": _w("KR")}]}
+        rec["Entity"]["TransliteratedOtherAddresses"] = {"TransliteratedOtherAddress": [
+            {"@type": "AUTO_ASCII_TRANSLITERATED_LEGAL_ADDRESS", "FirstAddressLine": _w("heonreungro 12"), "City": _w("seoul"), "Country": _w("KR")},
+            {"@type": "AUTO_ASCII_TRANSLITERATED_HEADQUARTERS_ADDRESS", "FirstAddressLine": _w("14 Heonneung-ro"), "City": _w("Seoul"), "Country": _w("KR")}]}
+        _, props = _entity_props(rec, "gleif", 92)
+        assert (props["address_latin"], props["reg_city_latin"]) == ("12 Heolleung-ro, Seoul, KR", "Seoul")
+        # a transliterated one will do where there is no other, and a city that is in Latin letters needs no second
+        assert (props["hq_address_latin"], props["hq_city_latin"]) == ("14 Heonneung-ro, Seoul, KR", None)
+
+    def test_an_address_in_latin_letters_gets_no_second_one(self):
+        rec = _rec("L1g", "Example GmbH", hq={"FirstAddressLine": _w("Marienplatz 1"), "City": _w("München"), "Country": _w("DE")})
+        rec["Entity"]["OtherAddresses"] = {"OtherAddress": [{"@type": "ALTERNATIVE_LANGUAGE_HEADQUARTERS_ADDRESS",
+                                                            "FirstAddressLine": _w("1 Marienplatz"), "City": _w("Munich"), "Country": _w("DE")}]}
+        _, props = _entity_props(rec, "gleif", 92)
+        assert props["hq_address_latin"] is None and props["hq_city_latin"] is None
+
     def test_no_hq_leaves_location_unset(self):
         _, props = _entity_props(_rec("L1d", "No HQ Co"), "gleif", 92)
         assert "hq_city" not in props            # never clobber an existing HQ with null

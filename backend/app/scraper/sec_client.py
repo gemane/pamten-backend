@@ -16,6 +16,7 @@ import re
 import time
 import threading
 import logging
+from datetime import date
 
 import httpx
 
@@ -34,8 +35,12 @@ SECTION_OWNERS   = "13D/G owners"
 SECTION_INSIDERS = "insiders"
 SECTION_HOLDINGS = "holdings"
 #: the issuer's ownership table: a holder's name search lost, so the holder was
-#: not written — not "EDGAR knows no such registrant" (findings item 155)
+#: not written — not "EDGAR knows no such registrant" (findings item 155) —, or
+#: the table itself
 SECTION_TABLE    = "ownership table"
+#: the forms that say a class of the issuer's shares has ended (`sec_class_end`,
+#: findings item 478): whether its holders hold anything today is not known
+SECTION_CLASS_ENDS = "class ends"
 READ_TIMEOUT     = 10.0   # seconds without a byte before the one retry (item 38)
 
 
@@ -371,6 +376,80 @@ def _hits_about(hits: list[dict], own: str) -> list[dict]:
         tally[number] = tally.get(number, 0) + 1
     mine = {n for n, count in opened.items() if count >= other.get(n, 0)}
     return [h for h in hits if "/".join((h.get("_source") or {}).get("file_num") or []) in mine]
+
+
+#: Schedule 13D/G under both of its names (the December-2024 rename), as
+#: EDGAR's full-text index filters by form — the BASE forms only: the index
+#: answers a form with its amendments ("SCHEDULE 13G" lists the 13G/As too),
+#: and a list that names the amendment beside its form gets the amendments
+#: ALONE. With all eight names the index returned no original statement:
+#: Wolfspeed's 155 hits against 206, Slate Path Capital's 13G of 2026-05-15
+#: (11.7 %) not among them, and 105 of the 154 holders the 2026-11-27 rebuild
+#: wrote from a proxy table had an original 13G/13D there (findings item 164)
+STATEMENT_FORMS = "SC 13D,SC 13G,SCHEDULE 13D,SCHEDULE 13G"
+
+#: Hits of a company's index looked through for the statements about it.
+_STATEMENT_SCAN = 800
+
+
+def statements_by_filer(cik: str, since: str = "") -> dict[str, list[dict]] | None:
+    """Per filer, the 13D/G filings about the company that EDGAR's index lists,
+    newest first, those filed on ``since`` or after it — every one, where
+    `table_pass._statement_filers` keeps the newest alone: after a merger that is
+    the holder's exit. None when the index did not answer."""
+    own = _cik10(cik)
+    asked = {"ciks": own, "forms": STATEMENT_FORMS}
+    if since:
+        asked |= {"dateRange": "custom", "startdt": since, "enddt": date.today().isoformat()}
+    hits: list[dict] = []
+    try:
+        while len(hits) < _STATEMENT_SCAN:
+            res = search({**asked, "from": len(hits)})
+            page = (res.get("hits") or {}).get("hits") or []
+            hits += page
+            if not page or len(hits) >= (((res.get("hits") or {}).get("total") or {}).get("value") or 0):
+                break
+    except httpx.HTTPError as exc:
+        log.warning("SEC EDGAR: the index of 13D/G filers of CIK %s did not answer: %s", cik, exc)
+        return None
+    per: dict[str, dict[str, dict]] = {}
+    for hit in _hits_about(hits, own):
+        src = hit.get("_source") or {}
+        accession, filed = src.get("adsh"), str(src.get("file_date") or "")[:10]
+        if not accession or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", filed):
+            continue
+        for party in src.get("ciks") or []:
+            party = _cik10(party)
+            if party != own:
+                per.setdefault(party, {})[accession] = {
+                    "cik": party, "file_date": filed, "form_type": src.get("form") or src.get("file_type") or "",
+                    "accession": accession, "index_url": _filing_index_url(cik, accession)}
+    return {party: sorted(found.values(), key=lambda e: e["file_date"], reverse=True) for party, found in per.items()}
+
+
+#: the Schedule 13D/G forms, in both eras' names: "SC 13G/A" until December 2024,
+#: "SCHEDULE 13G/A" since
+_STATEMENT_13DG = re.compile(r"^(SC |SCHEDULE )13[DG](/A)?$")
+
+
+def statements_about(submissions: dict | None) -> list[dict]:
+    """The Schedule 13D/G statements ABOUT a company among the recent filings of
+    its record, in the record's order (newest first): [{"form", "date",
+    "accession", "number"}].
+
+    The record lists the company's own statements about others beside them, and
+    the SEC's file number tells the two apart, here as in the browse feed
+    (`sec_13dg._ownership_feed_entries`) and in the full-text index
+    (`_hits_about`): it is the SUBJECT's. A statement about BlackRock carries
+    BlackRock's 005-94709, one of BlackRock's own about somebody else carries
+    none. The accession number does not say it: a founder's statement often
+    goes in through the company's filer account (findings item 327), the
+    company's own through an agent's (findings item 485)."""
+    recent = ((submissions or {}).get("filings") or {}).get("recent") or {}
+    rows = zip(recent.get("form") or [], recent.get("filingDate") or [], recent.get("accessionNumber") or [],
+               recent.get("fileNumber") or [])
+    return [{"form": form, "date": str(day)[:10], "accession": acc, "number": number}
+            for form, day, acc, number in rows if number and _STATEMENT_13DG.match(form)]
 
 
 # ── Sections a scrape lost to the network (findings item 41) ──────────────────

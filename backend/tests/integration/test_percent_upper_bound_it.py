@@ -19,8 +19,10 @@ URL = "https://www.sec.gov/Archives/edgar/data/945841/000119312515041111/0001193
 
 @pytest.fixture(autouse=True)
 def _enabled():
+    # … in the year of the statements: a 13G/A of 2015 is dimmed when it is written today (findings item 478)
     with patch.object(settings, "SCRAPER_ENABLED", True), \
-         patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True):
+         patch.object(settings, "SCRAPER_SEC_EDGAR_ENABLED", True), \
+         patch("app.scraper.sec_writer.today", lambda: "2015-12-31"):
         yield
 
 

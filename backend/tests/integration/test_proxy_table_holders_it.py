@@ -4,6 +4,7 @@
 and EDGAR holds no statement of it: the graph showed nobody owning Skydance.
 The table rows are written where the holder is a node the graph has (or an
 EDGAR registrant of exactly that name) and no 13D/G speaks for the pair."""
+from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -16,6 +17,19 @@ HARBOR, ELLISON, BLK, BRK, CARD = ("harbor", "sec:ellison", "lei:blk", "lei:brk"
 FILING = {"form": "10-K/A", "date": "2026-04-24",
           "url": "https://www.sec.gov/Archives/edgar/data/2041610/000114036126016758/ef20071103_10ka.htm"}
 LATER = {"form": "DEF 14A", "date": "2027-04-20", "url": "https://www.sec.gov/later-def14a.htm"}
+
+
+class _Day(date):
+    @classmethod
+    def today(cls):
+        return cls(2027, 1, 1)
+
+
+@pytest.fixture(autouse=True)
+def the_day(monkeypatch):
+    """Each test on one day: which statements and tables speak for today still goes by it."""
+    monkeypatch.setattr("app.scraper.sec_writer.today", lambda: _Day.today().isoformat())
+    monkeypatch.setattr("app.scraper.proxy_statement.date", _Day)
 
 
 @pytest.fixture(autouse=True)
@@ -70,8 +84,8 @@ def test_the_controlling_holder_is_written_once_from_the_table(it_db):
     assert (e["pct"], e["cls"], e["ft"], e["rf"]) == (100.0, "Class A", "10-K/A", "table")
     assert (str(e["since"])[:10], e["basis"], str(e["ev"])[:10]) == ("2026-02-20", "first_reported", "2026-02-20")
     assert e["url"] == FILING["url"]
-    assert out == {"written": 1, "taken_over": 0, "covered": 0, "unresolved": 1, "lost": 0, "shared": 1, "exited": 0,
-                   "fund": False}
+    assert out == {"written": 1, "taken_over": 0, "overtaken": 0, "covered": 0, "unresolved": 1, "lost": 0, "shared": 1,
+                   "exited": 0, "other_security": 0, "fund": False}
     assert it_db.run_command("MATCH (p:Person) RETURN count(p) AS n")[0]["n"] == 1
     claim = it_db.run_command(f"MATCH (c:Claim) WHERE c.to_id = '{ISSUER}' RETURN c.filing_type AS filing_type, "
                               "c.stake_percent AS stake_percent, c.read_from AS read_from")
@@ -244,6 +258,23 @@ def test_a_newer_table_that_leaves_the_holder_out_ends_it(it_db):
         assert close_absent_from_table(ISSUER, LATER, rows) == 0
 
 
+def test_a_contested_elections_proxy_is_a_table_like_any_other(it_db):
+    """Findings item 482: its row takes the place of the last table's, with one
+    claim, and the next proxy ends whom it no longer names."""
+    from app.scraper.table_pass import close_absent_from_table
+    contested = {"form": "DEFC14A", "date": "2026-11-18", "url": "https://www.sec.gov/defc14a.htm"}
+    _seed(it_db)
+    _write({"as_of": "2026-02-20", "rows": [_row("Harbor Lights Entertainment, Inc.", 100.0, "Class A")]})
+    _write({"as_of": "2026-10-30", "rows": [_row("Harbor Lights Entertainment, Inc.", 91.2, "Class A")]}, filing=contested)
+    e = _edges(it_db)[HARBOR]
+    assert (e["pct"], e["ft"], e["url"], str(e["ev"])[:10]) == (91.2, "DEFC14A", contested["url"], "2026-10-30")
+    claims = it_db.run_command(f"MATCH (c:Claim) WHERE c.to_id = '{ISSUER}' RETURN c.filing_type AS t, c.stake_percent AS p")
+    assert [(c["t"], c["p"]) for c in claims] == [("DEFC14A", 91.2)]
+    with patch("app.scraper.table_pass.statement_persons", return_value=[]):
+        assert close_absent_from_table(ISSUER, LATER, [{"name": "BlackRock, Inc.", "percents": [7.0]}]) == 1
+    assert _edges(it_db)[HARBOR]["why"] == "not_in_issuer_table"
+
+
 def test_re_reading_the_same_table_keeps_one_edge(it_db):
     _seed(it_db)
     table = {"as_of": "2026-02-20", "rows": [_row("Harbor Lights Entertainment, Inc.", 100.0, "Class A")]}
@@ -327,6 +358,62 @@ def test_the_table_that_wrote_a_holding_never_ends_it(it_db):
     with patch("app.scraper.table_pass.statement_persons", return_value=[]):
         assert close_absent_from_table(ISSUER, LATER, [{"name": "BlackRock, Inc.", "percents": [7.0]}]) == 0
     assert _edges(it_db)[HARBOR]["until"] is None
+
+
+def _reported_since(it_db):
+    """Another holder's 13G, newer than the table, for which the pass looks at the company."""
+    from app.scraper.sec_writer import _upsert_owns_sec
+    _upsert_owns_sec(HARBOR, ISSUER, SID, ownership_type="minority", file_date="2026-06-01", stake_percent=6.0,
+                     filing_type="13G", source_url="https://www.sec.gov/harbor-index.htm")
+
+
+def _count_of(total, later=None):
+    """The issuer's own counts of its shares (`sec_shares.SharesOverTime`): ``total`` before the table's day, ``later`` after."""
+    from types import SimpleNamespace
+
+    def one(n):
+        return None if n is None else SimpleNamespace(total=n)
+    return patch("app.scraper.sec_shares.SharesOverTime",
+                 return_value=SimpleNamespace(at=lambda day: one(total), first_from=lambda day: one(later)))
+
+
+@pytest.mark.parametrize("row, counts, written", [
+    # AllianceBernstein Holding has 92 million units and prints who holds the 296 million of its operating partnership
+    ({"stake_pct": 68.3, "count": 202_370_757}, (92_284_367,), 0),
+    ({"stake_pct": 68.3, "count": 62_370_757}, (92_284_367,), 1),
+    # … and has bought back a fifth of them since the holder's report
+    ({"stake_pct": 10.0, "count": 11_000_000}, (92_284_367,), 1),
+    # a split between the table's day and its print: the newer count bears it out
+    ({"stake_pct": 10.0, "count": 78_000_000}, (31_000_000, 780_000_000), 1),
+    # one class of several, which the row names
+    ({"stake_pct": 100.0, "count": 300_000_000, "share_class": "Class B"}, (92_284_367,), 1),
+    # … a count of nobody knows what, and a row without one
+    ({"stake_pct": 68.3, "count": 202_370_757}, (None,), 1),
+    ({"stake_pct": 68.3, "count": None}, (92_284_367,), 1),
+])
+def test_a_part_of_something_else_than_the_companys_shares_is_not_written(it_db, row, counts, written):
+    _seed(it_db)
+    _reported_since(it_db)
+    with _count_of(*counts):
+        res = _pass({"as_of": "2026-02-20", "rows": [{**_row("BlackRock, Inc.", 0), **row}]})
+    assert (res["written"], set(_edges(it_db)) - {HARBOR}) == (written, {BLK} if written else set())
+    assert [line for line in res["lines"] if "another security" in line] == ([] if written else [
+        "Skydance Corp: 1 not written — its 10-K/A of 2026-04-24 gives their part of another security than its own shares"])
+
+
+def test_a_lost_share_count_lets_nothing_through(it_db):
+    import httpx
+
+    from app.scraper import sec_client
+    _seed(it_db)
+    _reported_since(it_db)
+
+    def stalls(cik, day):
+        sec_client._request_lost("https://data.sec.gov/api", {}, httpx.ReadTimeout("stalled"), True)
+        return []
+    with patch("app.scraper.table_pass._shares_there_were", side_effect=stalls):
+        res = _pass({"as_of": "2026-02-20", "rows": [{**_row("BlackRock, Inc.", 68.3), "count": 202_370_757}]})
+    assert (res["written"], res["lost"]) == (0, 1) and set(_edges(it_db)) == {HARBOR}
 
 
 def test_a_row_under_five_percent_is_not_written(it_db):
@@ -425,6 +512,7 @@ def test_the_pass_writes_who_reported_since_the_table_and_not_who_left(it_db):
         "form": ["SCHEDULE 13D", "SCHEDULE 13G/A", "DEF 14A", "10-K"],
         "filingDate": ["2026-08-25", "2026-03-26", "2026-03-12", "2026-02-01"],
         "accessionNumber": ["0000000042-26-000001", VANGUARD_EXIT, "0001140361-26-000001", "0002057463-26-000001"],
+        "fileNumber": ["005-94001", "005-94001", "001-41999", "001-41999"],
         "primaryDocument": ["primary_doc.xml", "primary_doc.xml", "def14a.htm", "10k.htm"]}}}
     cox = {"schedule": "13D", "issuer_cik": GCI, "issuer_name": "GCI Liberty Inc", "issuer_cusip": None,
            "class_title": "Common Stock", "event_date": "2026-08-20", "final_report": None, "filer_cik": "0000000042",
@@ -699,7 +787,7 @@ def _newmark(it_db):
                                              _row("BlackRock, Inc.", 6.6, "Class A")]}
     subs = {"cik": NEWMARK, "filings": {"recent": {
         "form": ["DEF 14A", "10-K"], "filingDate": ["2026-04-10", "2026-02-20"],
-        "accessionNumber": ["0001690680-26-000020", "0001690680-26-000005"],
+        "accessionNumber": ["0001690680-26-000020", "0001690680-26-000005"], "fileNumber": ["001-38329", "001-38329"],
         "primaryDocument": ["def14a.htm", "10k.htm"]}}}
     return table, subs
 
@@ -1120,6 +1208,86 @@ def test_the_parents_statement_is_read_once_at_most(it_db, filer_index, day, hel
     assert opened == [accession] * read
 
 
+TRUST = "sec:0000913414"
+
+
+@pytest.fixture
+def both_speak(monkeypatch):
+    """A day on which a statement of January 2007 speaks for today still, as one of
+    2012 does: what answers for a row here is its name, not its age (item 481)."""
+    monkeypatch.setattr("app.scraper.sec_writer.today", lambda: "2008-01-01")
+
+
+def _the_trust_filed(it_db, filed, group=False):
+    """Newmark with a statement of BlackRock Institutional Trust Company, which
+    was Barclays Global Investors until December 2009, alone or as a party of a
+    13D group, and a proxy of 2026 that names "BlackRock, Inc." with 6.6 %."""
+    from app.scraper.mapper import normalize_entity_name
+    from app.scraper.sec_writer import _upsert_group_membership, _upsert_owns_sec
+    table, subs = _newmark(it_db)
+    name = "BlackRock Institutional Trust Company, N.A."
+    it_db.run_command("CREATE (:Entity {id: $id, name: $n, type: 'company', name_normalized: $k, sec_cik: '0000913414', aliases: $a, "
+                      "former_names: $f})", {"id": TRUST, "n": name, "k": normalize_entity_name(name),
+                                             "a": ["BARCLAYS GLOBAL INVESTORS NA /CA/"],
+                                             "f": ["BARCLAYS GLOBAL INVESTORS NA /CA/|2009-12-10"]})
+    stake = {"stake_percent": 2.76, "filing_type": "13G/A"}
+    if group:
+        it_db.run_command("CREATE (:VotingGroup {id: 'g-trust', name: 'Voting group · 2 parties', type: 'voting_group'})")
+        _upsert_group_membership(TRUST, "g-trust", "Entity", SID, filed)
+        stake = {"stake_percent": None, "bloc_percent": 5.76, "filing_type": "13D", "owner_label": "VotingGroup"}
+    _upsert_owns_sec("g-trust" if group else TRUST, "sec:0001690680", SID, ownership_type="minority", file_date=filed,
+                     source_url="https://www.sec.gov/trust-index.htm", **stake)
+    table["rows"] = [_row("BlackRock, Inc.", 6.6, "Class A")]
+    return table, subs
+
+
+@pytest.mark.parametrize("group", [False, True])
+@pytest.mark.parametrize("filed, answers", [("2007-01-18", False), ("2012-02-13", True)])
+def test_a_name_the_filer_took_later_answers_for_no_row(it_db, both_speak, filed, answers, group):
+    """Findings item 479: Apple's proxy of 2026 names BlackRock, Inc. with 7.1 %,
+    and nobody stood there: the 13G/A Barclays Global Investors filed in 2007
+    answered for the row, by the name its filer has borne since BlackRock bought
+    it. Filed under that name, or by a group it is a party of, it does."""
+    table, subs = _the_trust_filed(it_db, filed, group)
+    res, _ = _read_newmark(table, subs, persons=("BARCLAYS GLOBAL INVESTORS, NA.",))
+    assert (res["written"]["written"], res["written"]["covered"]) == ((0, 1) if answers else (1, 0))
+    assert (_blackrocks_on_newmark(it_db).get(BLK) or (None,))[0] == (None if answers else 6.6)
+
+
+@pytest.mark.parametrize("group", [False, True])
+@pytest.mark.parametrize("filed, asked", [("2007-01-18", True), ("2012-02-13", False)])
+def test_a_row_it_does_not_answer_for_is_looked_up(it_db, filer_index, filed, asked, group):
+    # the rule for the older statements is the writer's: BlackRock's own 13G, however old
+    table, subs = _the_trust_filed(it_db, filed, group)
+    accession, statement = _the_new_blackrock_filed(filer_index, "2025-01-15")
+    _, opened = _read_newmark(table, subs, persons=("BARCLAYS GLOBAL INVESTORS, NA.",), statement=statement)
+    assert opened == [accession] * asked
+
+
+def test_a_row_of_the_whole_later_name_is_the_holders(it_db, both_speak):
+    # … and the figure the table states for it reaches the holding
+    table, subs = _the_trust_filed(it_db, "2007-01-18")
+    from app.scraper.table_pass import write_table_holders
+    table["rows"] = [_row("BlackRock Institutional Trust Company, N.A.", 6.6, "Class A")]
+    holders: dict = {}
+    with patch("app.scraper.table_pass.statement_persons", return_value=[]):
+        out = write_table_holders("sec:0001690680", {"form": "DEF 14A", "date": "2026-04-10", "url": "https://www.sec.gov/def14a.htm"},
+                                  table, SID, subs, holders=holders)
+    assert (out["written"], out["covered"]) == (0, 1) and holders == {"BlackRock Institutional Trust Company, N.A.": TRUST}
+
+
+def test_a_former_name_gleif_alone_knows_answers_for_no_row(it_db):
+    """GLEIF says of Wells Fargo that it was the Norwest Corporation, and not
+    until when. Norwest Venture Partners is a holder of its own."""
+    table, subs = _the_trust_filed(it_db, "2012-02-13")
+    it_db.run_command("MATCH (e:Entity {id: $id}) SET e.gleif_former_names = ['Norwest Corporation|']", {"id": TRUST})
+    it_db.run_command("CREATE (:Entity {id: 'sec:norwest', name: 'Norwest Venture Partners XVII, LP', type: 'company', "
+                      "name_normalized: 'norwest venture partners xvii', sec_cik: '0001952222'})")
+    table["rows"] = [_row("Norwest Venture Partners XVII, LP", 6.6, "Class A")]
+    res, _ = _read_newmark(table, subs, persons=("BlackRock Institutional Trust Company, N.A.",))
+    assert res["written"]["written"] == 1 and _blackrocks_on_newmark(it_db)["sec:norwest"][0] == 6.6
+
+
 @pytest.mark.parametrize("shared", [False, True])
 def test_the_votes_of_a_row_go_to_the_parent_and_not_to_its_old_filer(it_db, shared):
     """Both statements open, as in the issuer's own scrape: two holders bear the
@@ -1257,7 +1425,7 @@ def _two_batches(it_db, filer_index):
     table["rows"] = [_row("Sculptor Capital LP", 6.2, "Class A")]
     recent = subs["filings"]["recent"]
     for field, value in (("form", "SCHEDULE 13G"), ("filingDate", "2026-06-01"),
-                         ("accessionNumber", CITADEL_13G), ("primaryDocument", "primary_doc.xml")):
+                         ("accessionNumber", CITADEL_13G), ("primaryDocument", "primary_doc.xml"), ("fileNumber", "005-90259")):
         recent[field].insert(0, value)
     filer_index.return_value = [_index_entry(day="2026-02-13", name="SCULPTOR CAPITAL LP", cik="0001054587",
                                              accession=SCULPTOR_13G)]
@@ -1289,11 +1457,76 @@ def test_an_older_statement_is_divided_by_the_total_of_one_filed_since(it_db, fi
     assert pct == pytest.approx(5.9624, abs=0.001) and (total, day) == (53212855, "2026-06-01")   # not 6.16 % of 51.5 M
 
 
+SCULPTOR = "sec:0001054587"
+
+
+def _sculptor_was_scraped(it_db, cik="0001054587", accession=SCULPTOR_13G, **more):
+    """Sculptor's own scrape has read the 13G in Sculptor's folder, and no share count of Newmark's."""
+    from app.scraper.sec_writer import upsert_filer_holding
+    it_db.run_command(f"CREATE (:Entity {{id: 'sec:{cik}', name: 'Sculptor Capital LP', type: 'company', "
+                      f"name_normalized: 'sculptor capital', sec_cik: '{cik}'}})")
+    upsert_filer_holding(f"sec:{cik}", "sec:0001690680", SID, {
+        "stake_percent": 6.16, "shares": 3172783, "share_class": "Class A Common Stock, par value $0.01 per share",
+        "filing_type": "13G", "file_date": "2026-02-13", "event_date": "2025-12-31", "source_url":
+        f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/{accession}-index.htm", **more})
+
+
+def test_so_is_one_its_holders_own_scrape_has_written(it_db, filer_index):
+    """Berkshire on Kraft Heinz (findings item 480): the graph held the statement, so it was never read beside the others."""
+    table, subs, statements = _two_batches(it_db, filer_index)
+    _sculptor_was_scraped(it_db)
+    _, opened = _read_newmark(table, subs, persons=(), statements=statements)
+    assert opened == [CITADEL_13G, SCULPTOR_13G]
+    [(pct, total, day)] = [v for k, v in _newmark_stakes(it_db).items() if k.startswith("Sculptor")]
+    assert pct == pytest.approx(5.9624, abs=0.001) and (total, day) == (53212855, "2026-06-01")
+    # … once: the next pass has nothing left to divide
+    _, opened = _read_newmark(table, subs, persons=(), statements=statements)
+    assert opened == [CITADEL_13G]
+
+
+def test_one_report_of_two_signers_is_read_once(it_db, filer_index):
+    """The index names the one, and the other's own scrape has read it."""
+    table, subs, statements = _two_batches(it_db, filer_index)
+    _sculptor_was_scraped(it_db, cik="0001054588")
+    assert _read_newmark(table, subs, persons=(), statements=statements)[1] == [CITADEL_13G, SCULPTOR_13G]
+
+
+def test_and_one_filed_since_the_table_with_those(it_db, filer_index):
+    table, subs, statements = _two_batches(it_db, filer_index)
+    filer_index.return_value.insert(0, _index_entry(day="2026-06-01", name="Citadel Securities GP LLC", cik="0001721695",
+                                                    accession=CITADEL_13G))
+    _sculptor_was_scraped(it_db, cik="0001721695", accession=CITADEL_13G, file_date="2026-06-01", event_date="2026-05-28")
+    assert _read_newmark(table, subs, persons=(), statements=statements)[1] == [CITADEL_13G, SCULPTOR_13G]
+
+
+def test_a_last_report_its_holder_has_written_is_not_read_again(it_db, filer_index):
+    table, subs, statements = _two_batches(it_db, filer_index)
+    _sculptor_was_scraped(it_db, final_report="2025-12-31")
+    assert _read_newmark(table, subs, persons=(), statements=statements)[1] == [CITADEL_13G]
+
+
 def _joint_13d(as_of, *persons, filer):
     one = _one_holder_13g("x", filer, 0, 0, as_of)
     return {**one, "schedule": "13D", "filer_cik": filer, "persons": [
         {"name": n, "cik": c, "percent": pct, "aggregate": shares, "sole_voting": 0, "shared_voting": shares,
          "sole_dispositive": 0, "shared_dispositive": shares, "type_code": "PN"} for n, c, shares, pct in persons]}
+
+
+@pytest.mark.parametrize("sole", [3172783, 0], ids=["it alone may sell", "it shares that with the other"])
+def test_a_joint_13d_its_filer_has_written_stays_the_filers_line(it_db, filer_index, sole):
+    """The filer's own scrape writes the group where that says more than its line (findings item 394). Here it does
+    not, and the line is the filer's stake, as Naspers' 43.2 % of Skillsoft, held through its subsidiaries."""
+    table, subs, statements = _two_batches(it_db, filer_index)
+    _sculptor_was_scraped(it_db, filing_type="13D")
+    filer_index.return_value[0]["form_type"] = "SCHEDULE 13D"
+    both = _joint_13d("2025-12-31", ("Sculptor Capital LP", "0001054587", 3172783, 6.16),
+                      ("Sculptor Two LP", "0001054588", 3172783, 6.16), filer="0001054587")
+    both["persons"][0].update(sole_voting=sole, shared_voting=3172783 - sole, sole_dispositive=sole, shared_dispositive=3172783 - sole)
+    statements[SCULPTOR_13G] = both
+    _, opened = _read_newmark(table, subs, persons=(), statements=statements)
+    assert opened == [CITADEL_13G, SCULPTOR_13G]
+    assert it_db.run_command("MATCH (g:VotingGroup) RETURN g.name AS n") == []
+    assert _newmark_stakes(it_db)["Sculptor Capital LP"][0] == pytest.approx(5.9624, abs=0.001)
 
 
 @pytest.mark.parametrize("left", [True, False])

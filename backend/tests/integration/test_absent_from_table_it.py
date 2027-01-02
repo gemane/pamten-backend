@@ -102,6 +102,18 @@ def test_the_holders_the_table_no_longer_names_end_on_its_date(it_db):
     assert _close()[0] == 0                       # idempotent
 
 
+@pytest.mark.parametrize("day, pct, why, ends", [
+    ("2026-03-31", None, "final_report", False), ("2026-03-31", 9.0, "not_restated", False),
+    # … and beside a statement in force (findings item 493): 9 % in March, and in April the table does not name it
+    ("2026-03-31", 9.0, None, True), ("2026-03-31", 4.9, None, False), ("2026-04-10", 9.0, None, False)])
+def test_a_holding_its_holders_own_list_names_is_not_gone(it_db, day, pct, why, ends):
+    """`app/scraper/own_lists.py`: under 5 % by then it has no place in the table, and the shares are there."""
+    _seed(it_db)
+    it_db.run_command(f"MATCH (:Entity {{id: '{APOLLO}'}})-[r:OWNS]->(:Entity {{id: '{SIRIUS}'}}) "
+                      "SET r.own_list_day = $day, r.own_list_percent = $pct, r.own_list_why = $why", {"day": day, "pct": pct, "why": why})
+    assert _close()[0] == 1 + ends and _owners(it_db)[APOLLO]["until"] == ("2026-04-10" if ends else None)
+
+
 def test_a_holder_with_a_name_of_common_words_is_found_in_the_table(it_db):
     """Findings item 467: Compass Minerals' proxy lists M Partners Fund LP with
     5.47 %, and the table pass ended its holding on that proxy's day. "Fund" and
@@ -121,6 +133,40 @@ def test_a_holder_with_a_name_of_common_words_is_found_in_the_table(it_db):
             PERSONS.pop(eid)
     assert owners[listed]["until"] is None
     assert (owners[gone]["until"], owners[gone]["why"]) == ("2026-04-10", "not_in_issuer_table")
+
+
+@pytest.mark.parametrize("form, filed, ends", [
+    ("13G/A", "2004-02-17", True), ("13G/A", "2012-02-13", False),
+    ("DEF 14A", "2008-04-18", True), ("DEF 14A", "2012-04-18", False)])           # an older table's holding
+def test_a_row_of_the_new_owner_keeps_no_statement_of_before(it_db, monkeypatch, form, filed, ends):
+    """Findings item 479: Barclays Global Investors reported 7.26 % of DaVita in
+    2004. It is BlackRock Institutional Trust Company since BlackRock bought it,
+    and DaVita's proxy names BlackRock, Inc., with a holding of its own. A
+    statement made under the new name is still the row's."""
+    _seed(it_db)
+    trust = "sec:0000913414"
+    it_db.run_command("CREATE (:Entity {id: $id, name: 'BlackRock Institutional Trust Company, N.A.', type: 'company', aliases: $a, "
+                      "former_names: $f})", {"id": trust, "a": ["BARCLAYS GLOBAL INVESTORS NA /CA/"],
+                                             "f": ["BARCLAYS GLOBAL INVESTORS NA /CA/|2009-12-10"]})
+    _statement(trust, filed, 7.26, form)
+    monkeypatch.setitem(PERSONS, trust, ["BARCLAYS GLOBAL INVESTORS, NA."])
+    _close()
+    edge = _owners(it_db)[trust]
+    assert (edge["until"], edge["why"]) == (("2026-04-10", "not_in_issuer_table") if ends else (None, None))
+
+
+def test_a_row_under_the_name_a_holder_took_since_is_its_own(it_db, monkeypatch):
+    """… and where the table writes that name in full it is the holder's own row, whatever it was called when it filed."""
+    _seed(it_db)
+    renamed = "sec:0000000479"
+    it_db.run_command("CREATE (:Entity {id: $id, name: 'Second Example Partners, L.P.', type: 'company', "
+                      "former_names: ['First Sample Advisors LLC|2025-11-30']})", {"id": renamed})
+    _statement(renamed, "2025-02-14", 6.1, "13G")
+    monkeypatch.setitem(PERSONS, renamed, ["First Sample Advisors LLC"])
+    _close([*ROWS, {"name": "Second Example Partners", "percents": [6.2]}])
+    assert _owners(it_db)[renamed]["until"] is None
+    _close([*ROWS, {"name": "Second Example Holdings", "percents": [6.2]}])
+    assert _owners(it_db)[renamed]["why"] == "not_in_issuer_table"
 
 
 def test_a_holder_is_closed_only_when_over_5_percent_by_both_figures(it_db):
@@ -172,6 +218,24 @@ def test_less_than_5_percent_is_under_5_percent_as_filed(it_db):
         PERSONS.pop(bound), PERSONS.pop(figure)
     assert owners[bound]["until"] is None
     assert (owners[figure]["until"], owners[figure]["why"]) == ("2026-04-10", "not_in_issuer_table")
+
+
+def test_a_last_report_is_not_ended_by_the_table(it_db):
+    """It says "5 percent or less", and the table lists who holds more: Dodge & Cox's last one on Incyte states 5.0."""
+    from app.scraper.sec_writer import _upsert_owns_sec
+    _seed(it_db)
+    last = "sec:0000000883"
+    it_db.run_command(f"CREATE (:Entity {{id: '{last}', name: 'Example Value Partners', type: 'company'}})")
+    _upsert_owns_sec(owner_id=last, owned_id=SIRIUS, source_id=SID, ownership_type="minority", file_date="2025-02-10",
+                     stake_percent=5.0, filing_type="13G/A", since_date="2024-12-31", since_basis="first_reported",
+                     source_url=_url(last), final_report="2024-12-31")
+    PERSONS[last] = ["Example Value Partners"]
+    try:
+        _close()
+        owner = _owners(it_db)[last]
+    finally:
+        PERSONS.pop(last)
+    assert owner["until"] is None and owner["stale"]
 
 
 def test_a_filing_group_under_5_percent_is_not_ended_by_the_table(it_db):
@@ -264,7 +328,7 @@ def test_the_whole_graph_pass(it_db):
     assert res["by_parent"] == 1
     owners = _owners(it_db)
     assert owners[NICO]["why"] == "reported_by_parent" and owners[BRK]["until"] is None
-    assert res["lines"] == ["SIRIUS XM HOLDINGS INC.: 1 closed — reported by the holder's parent in a newer 13D/G",
+    assert res["lines"] == ["SIRIUS XM HOLDINGS INC.: 1 closed — reported by the holder's parent, or in a joint report, in a newer 13D/G",
                             "SIRIUS XM HOLDINGS INC.: 2 closed — not in its DEF 14A of 2026-04-10 (5 holders listed)"]
 
 

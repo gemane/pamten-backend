@@ -14,6 +14,8 @@ recalculation and the share of the whole company (`company_share`) look up the
 count of that class with it.
 """
 import re
+from collections import Counter
+from collections.abc import Iterable
 
 #: "Common Shares" is "Common Stock", "Ordinary Shares" the same in a foreign
 #: issuer's words.
@@ -54,9 +56,10 @@ def of_another_class(title: str | None, other: str | None) -> bool:
 
 
 #: "Series C Liberty Live Common Stock": the Liberty companies call their classes
-#: series. Only of ordinary shares — a series of preferred stock, notes or a fund
-#: is another security.
-_SERIES = re.compile(r"\bseries\s+([a-z])\b(?=.*\b(?:common|ordinary|stock|shares)\b)", re.I)
+#: series, and a manager's quarterly list says "COM SER C". Only of ordinary shares — a
+#: series of preferred stock, notes or a fund is another security.
+_SHARES_NAMED = r"\b(?:common|ordinary|stock|shares|com|shs)\b"
+_SERIES = re.compile(rf"\bser(?:ies)?\s+([a-z])\b(?=.*{_SHARES_NAMED})|{_SHARES_NAMED}.*\bser(?:ies)?\s+([a-z])\b", re.I)
 _OTHER_SERIES = re.compile(
     r"prefer|\bpref\b|\bpfd\b|\bnotes?\b|\bbonds?\b|debenture|warrant|\brights?\b|\bunits?\b|\bfunds?\b|\btrust\b|depositary", re.I)
 
@@ -67,7 +70,7 @@ def series_letter(title: str | None) -> str | None:
     5,703,902 "Series C Liberty Live Common Stock" were divided by the count of
     two Series A: 11.51 % for the 9.0 % it filed."""
     m = _SERIES.search(title or "")
-    return m.group(1).upper() if m and not _OTHER_SERIES.search(title or "") else None
+    return (m.group(1) or m.group(2)).upper() if m and not _OTHER_SERIES.search(title or "") else None
 
 
 #: The par value a cover's title carries, in whichever order the filer wrote it:
@@ -136,10 +139,87 @@ def class_letter(title: str | None) -> str | None:
     return series_letter(t) or ("" if _COMMON.search(t) else None)
 
 
+def classes_named(title: str | None) -> list[str]:
+    """Every class a title names by its letter or number, as a page says it:
+    ["Class B"], ["Series A"], "CL A" as ["Class A"], "COM SER C" as ["Series C"]."""
+    t = title or ""
+    named = {tuple(m.group(0).split()) for m in _CLASS_LETTERS.finditer(t.lower())}
+    named |= {("class", letter.lower()) for found in _LETTER.findall(t) for letter in found if letter}
+    if not named and (letter := series_letter(t)):
+        named = {("series", letter.lower())}
+    return sorted(f"{word.capitalize()} {letter.upper()}" for word, letter in named)
+
+
+#: "Class R6 Shares" of a fund, "Class V-1 Common Stock"
+_NUMBERED = re.compile(r"\b(class|series)\s+([a-z]-?\d{1,2})\b", re.I)
+
+
+def in_short(title: str | None) -> str | None:
+    """A title as a page says it: the classes it names, "Class B", or itself up to
+    its first comma, "Common Stock"."""
+    if m := _NUMBERED.search(title or ""):
+        return f"{m.group(1).capitalize()} {m.group(2).upper()}"
+    return ", ".join(classes_named(title)) or (title or "").split(",")[0].strip() or None
+
+
 def names_a_class(title: str | None) -> bool:
     """Does a holding's title name a lettered class — the sign its issuer has
-    more than one?"""
-    return bool(_LETTER.search(title or ""))
+    more than one? The Liberty companies call theirs a series (findings item
+    363)."""
+    return bool(_LETTER.search(title or "")) or series_letter(title) is not None
+
+
+def classes_by_number(statements: Iterable[tuple[str | None, str | None]]) -> dict[str, str]:
+    """{a security's number (CUSIP): the letter of its class}, from the (number,
+    title) pairs of the ``statements`` about one company. Most of them decide:
+    Adolph Coors' 13D on Molson Coors' Class A gives the number of its Class B."""
+    said: dict[str, Counter] = {}
+    for number, title in statements:
+        if number and len(classes_named(title)) == 1 and (letter := class_letter(title)):
+            said.setdefault(number.upper(), Counter())[letter] += 1
+    return {number: max(letters, key=lambda x: (letters[x], x)) for number, letters in said.items()}
+
+
+def classes_meant(title: str | None, number: str | None, numbers: dict[str, str], classes: Iterable[str]) -> set[str]:
+    """The letters of the classes of shares a statement is about: those its title
+    names, else that of its security's number (``numbers``: `classes_by_number`),
+    else "" for the common share without a letter, where the company has one
+    (``classes``: those its cover counts). Empty where nobody can say: Vanguard
+    writes "Common Stock" of Alphabet's Class A."""
+    if named := classes_named(title):
+        return {name.split()[-1] for name in named}
+    if letter := numbers.get((number or "").upper()):
+        return {letter}
+    return {""} if "" in classes and class_letter(title) == "" else set()
+
+
+#: A depositary share or receipt — "Depository" as Infosys' officers spell it.
+_RECEIPT = re.compile(r"deposit[ao]r|\b(?:ADS|ADR|GDS|GDR)s?\b", re.I)
+
+
+def names_a_receipt(title: str | None) -> bool:
+    """Does a title name depositary shares, which stand for the issuer's own?"""
+    return bool(_RECEIPT.search(title or ""))
+
+
+#: A certificate on shares of several classes at once: Televisa's CPO stands for
+#: 117 shares of four series, Cemex's for two A and one B.
+_CERTIFICATE = re.compile(r"\bCPOs?\b|participation\s+certificate|certificados?\s+de\s+participaci", re.I)
+
+
+_UNIT = re.compile(r"\bunits?\b", re.I)
+
+
+def names_a_certificate(title: str | None) -> bool:
+    """Does a title name participation certificates, whose count is of no class?"""
+    return bool(_CERTIFICATE.search(title or ""))
+
+
+def names_a_bundle(title: str | None) -> bool:
+    """Does a title name a bundle of shares and not the share: a depositary
+    receipt, a certificate, a unit? Its count over a count of shares is wrong by
+    what one bundle holds."""
+    return names_a_receipt(title) or names_a_certificate(title) or bool(_UNIT.search(title or ""))
 
 
 def _class_key(title: str | None) -> str:

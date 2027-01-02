@@ -17,7 +17,8 @@ from app.scraper.mapper import form_is_a_surname, has_entity_suffix
 from app.scraper import departure_reader, sec_13dg_text, sec_client, sec_filer, sec_lookup, sec_shares
 from app.scraper.officer_title import EVERY_OFFICE, OTHER_OFFICE, named_offices
 from app.scraper.who_leaves import leavers
-from app.share_class import series_letter
+from app.share_class import names_a_bundle, names_a_receipt, series_letter
+from app.stake_figures import pct_of
 
 log = logging.getLogger(__name__)
 MAX_FORM4_FETCH  = 60     # max unique insiders listed from Form 3/4
@@ -899,9 +900,11 @@ def without_vehicles(holding: dict, vehicles: list[dict],
 
 
 def vehicle_name(nature: str) -> str:
-    """The holder a nature of ownership names, as the filer wrote it:
-    "By Control Trust" → "Control Trust"."""
-    return re.sub(r"^\s*(?:held\s+)?by\s+", "", re.sub(r"\s+", " ", nature or ""), flags=re.I).strip(" .,;:") or nature
+    """The holder a nature of ownership names, as the filer wrote it: "By
+    Control Trust" → "Control Trust", "By: Keystone Financing LLC", "Held
+    through Novator Capital Sponsor Ltd."."""
+    return re.sub(r"^\s*(?:held\s+)?(?:by|through)(?:\s*:\s*|\s+)", "", re.sub(r"\s+", " ", nature or ""),
+                  flags=re.I).strip(" .,;:") or nature
 
 
 #: below this share of its class an identical count is as likely two people's
@@ -914,14 +917,29 @@ VEHICLE_MIN_PCT = 0.1
 #: words that point at a footnote instead of naming the holder ("See footnote",
 #: "(1)"): the holder is in the footnote, which is not read
 _NO_HOLDER = re.compile(r"^(?:see|refer|as\s+described)\b|\bfoot\s*note|^[\W\d]*$", re.I)
+#: words that say what kind of holder it is and not which one, spelled without
+#: their punctuation: "LLC", "Family Trust", "Spouse's IRA", "401(k) Plan"
+_A_KIND = frozenset("""llc llcs lp llp inc corp corporation ltd limited liability company partnership partnerships
+    subsidiary subsidiaries entity entities fund funds managed account accounts
+    trust trusts trustee family living revocable irrevocable grantor retained annuity charitable remainder
+    grat grats crt slat gst utma estate executor foundation custodian nominee joint tenants held owned
+    spouse spouses spousal wife wifes husband husbands son sons daughter daughters child childs children childrens
+    minor adult member ira roth sep hsa rrsp plan 401k esop espp ksop savings thrift
+    the an as of and for in by with his her their reporting person no""".split())
+_A_NUMBER = re.compile(r"\d+|[IVX]+|\w")
 
 
 def _names_a_holder(nature: str) -> bool:
-    """Whether the words name a holder: no pointer to a footnote, and written
-    as a name — a capitalised word ("Control Trust", "GFI"), not NYT's bare
-    "trust" of the Sulzberger family, which says only what kind of holder."""
+    """Whether the words name a holder: no pointer to a footnote, and a name
+    among them, which is a word with a capital ("Control Trust", "GFI",
+    "83North II LP") that says more than the kind of holder (`_A_KIND`) or its
+    number. NYT's "trust" of the Sulzberger family does not, nor "By LLC": a
+    couple at TWFG reports 342,362 shares so, and a company called LLC stood
+    among its owners."""
     name = vehicle_name(nature)
-    return not _NO_HOLDER.search(name) and any(w[:1].isupper() for w in name.split())
+    words = [re.sub(r"\W", "", w) for w in re.split(r"[\s/]+", name)]
+    return not _NO_HOLDER.search(name) and any(
+        any(c.isupper() for c in w) and not _A_NUMBER.fullmatch(w) and w.casefold() not in _A_KIND for w in words)
 
 
 def split_shared_blocks(executives: list[dict],
@@ -979,17 +997,9 @@ def split_shared_blocks(executives: list[dict],
     return out
 
 
-#: A security title that names a bundle of shares, not the share: a
-#: depositary receipt (ADS, ADR, GDS, GDR), Televisa's CPO (117 shares of four
-#: series), a unit. Its count over the issuer's count of shares is wrong by
-#: what one bundle holds.
-_BUNDLE = re.compile(r"deposit[ao]r|\b(?:ADS|ADR|GDS|GDR|CPO)s?\b|participation\s+certificate"
-                     r"|certificados?\s+de\s+participaci|\bunits?\b", re.I)
-
-#: The bundle whose size the issuer states (`SharesOutstanding.ads_ratios`): a
-#: depositary share or receipt — "Depository" as Infosys' officers spell it —
-#: and nothing else in the title (a CPO, a unit, the preferred programme).
-_RECEIPT = re.compile(r"deposit[ao]r|\b(?:ADS|ADR|GDS|GDR)s?\b", re.I)
+#: The bundle whose size the issuer states (`SharesOutstanding.ads_ratios`) is a
+#: depositary share or receipt (`share_class.names_a_receipt`) and nothing else
+#: in the title (a CPO, a unit, the preferred programme).
 _NOT_THE_COMMON_RECEIPT = re.compile(r"\bCPOs?\b|certificat|\bunits?\b|prefer", re.I)
 
 
@@ -1010,7 +1020,7 @@ def _receipts_outstanding(title: str, detail: "sec_shares.SharesOutstanding", on
     titled as depositary shares: the count of the deposited class divided by
     the ratio in force on the holding's day. None without a stated ratio, or
     for any other bundle (findings item 173)."""
-    if not _RECEIPT.search(title) or _NOT_THE_COMMON_RECEIPT.search(title):
+    if not names_a_receipt(title) or _NOT_THE_COMMON_RECEIPT.search(title):
         return None
     return sec_shares.receipts_outstanding(detail, on)
 
@@ -1031,7 +1041,7 @@ def stake_for(holdings: dict[str, float],
     golden shares). An unclassed issuer total divides any
     title, as before — except a 20-F filer's (`foreign`), which counts
     shares and so never divides a count of receipts or another bundle
-    (`_BUNDLE`). A count of depositary shares is divided by the depositary
+    (`share_class.names_a_bundle`). A count of depositary shares is divided by the depositary
     shares that share count makes, where the issuer states the ratio
     (`_receipts_outstanding`, as of `on`, the holding's day): Embraer's 250
     ADSs over 722,766,139 ÷ 4. The denominator — then a count of depositary
@@ -1055,11 +1065,11 @@ def stake_for(holdings: dict[str, float],
                 # states 25,733 unlettered shares (its Class 1) beside 169m
                 # Class A, and "Common Stock" there names neither
                 denom = detail.by_class.get(cls)
-            if (detail.foreign or detail.underlying) and _BUNDLE.search(title or ""):
+            if (detail.foreign or detail.underlying) and names_a_bundle(title):
                 denom = _receipts_outstanding(title, detail, on)
             if _names_the_preferred(title):
                 denom = None
-        pct = sec_13dg_text._pct_of(shares, denom)
+        pct = pct_of(shares, denom)
         rank = (pct if pct is not None else -1.0, shares)
         if best is None or rank > best[0]:
             best = (rank, {"shares_owned": shares, "share_class": title or None,

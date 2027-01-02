@@ -5,7 +5,7 @@ MasterBrand's count went from 127,984,590 to 203,490,490 at the closing of
 2026-05-28, and its statement read 9.51 % of the merged company."""
 import pytest
 
-from app.scraper import merger_share as ms
+from app.scraper import merger_share as ms, sec_client
 from app.scraper.sec_shares import SharesOutstanding
 
 OLD, NEW = 127_984_590.0, 203_490_490.0
@@ -214,7 +214,7 @@ class TestTheTargetsIndex:
                 self._hit("a-3", "2026-07-10", ["0000794619", BLACKROCK]),       # the exit after the merger
                 self._hit("b-1", "2026-02-09", ["0000794619", "0000102909"])]
         monkeypatch.setattr("app.scraper.sec_client._get", lambda url, params=None: {"hits": {"hits": hits, "total": {"value": 4}}})
-        got = ms._target_entries("794619")
+        got = sec_client.statements_by_filer("794619")
         assert [e["accession"] for e in got[BLACKROCK]] == ["a-3", "a-2", "a-1"]
         assert set(got) == {BLACKROCK, "0000102909"} and got[BLACKROCK][0]["index_url"].endswith("-index.htm")
 
@@ -227,7 +227,22 @@ class TestTheTargetsIndex:
             asked.append(params["from"])
             return {"hits": {"hits": pages[len(asked) - 1], "total": {"value": 101}}}
         monkeypatch.setattr("app.scraper.sec_client._get", get)
-        assert len(ms._target_entries("0000794619")[BLACKROCK]) == 101 and asked == [0, 100]
+        assert len(sec_client.statements_by_filer("0000794619")[BLACKROCK]) == 101 and asked == [0, 100]
+
+    def test_from_a_day_on_where_one_is_given(self, monkeypatch):
+        asked = []
+        monkeypatch.setattr("app.scraper.sec_client._get", lambda url, params=None: asked.append(params) or {"hits": {"hits": [], "total": {"value": 0}}})
+        sec_client.statements_by_filer("794619")
+        sec_client.statements_by_filer("794619", "2024-12-01")
+        assert "startdt" not in asked[0] and (asked[1]["startdt"], asked[1]["dateRange"]) == ("2024-12-01", "custom")
+        assert asked[1]["enddt"] >= "2027-01-01" and asked[0]["ciks"] == asked[1]["ciks"] == "0000794619"
+
+    def test_what_the_company_states_about_others_is_not_about_it(self, monkeypatch):
+        """Its number is asked for, and it files on others too: theirs bear another file number (findings item 166)."""
+        hits = [self._hit("a-1", "2025-04-29", ["0000794619", BLACKROCK]), self._hit("a-2", "2025-10-17", ["0000794619", BLACKROCK]),
+                self._hit("x-1", "2026-02-09", ["0000102909", "0000794619"], number="005-99999")]
+        monkeypatch.setattr("app.scraper.sec_client._get", lambda url, params=None: {"hits": {"hits": hits, "total": {"value": 3}}})
+        assert set(sec_client.statements_by_filer("794619")) == {BLACKROCK}
 
     def test_an_index_that_does_not_answer_is_not_nobody_filed(self, monkeypatch):
         import httpx
@@ -235,7 +250,7 @@ class TestTheTargetsIndex:
         def lost(url, params=None):
             raise httpx.ConnectError("lost")
         monkeypatch.setattr("app.scraper.sec_client._get", lost)
-        assert ms._target_entries("0000794619") is None
+        assert sec_client.statements_by_filer("0000794619") is None
 
 
 class TestOneIssuer:
@@ -356,20 +371,26 @@ class TestThePass:
         assert res["lines"] == ["MasterBrand, Inc. ← BlackRock, Inc.: about 15 %", "MasterBrand, Inc.: 1 estimate(s) cleared"]
 
     def test_only_one_issuer(self, monkeypatch):
-        monkeypatch.setattr("app.db.arcadedb.run_sql", lambda sql, params=None: (
-            [{"id": "lei:MBC"}, {"id": "sec:2"}] if "sec_deals IS NOT NULL" in sql
-            else [{"id": params["id"], "name": "X", "sec_cik": "1", "sec_deals": [MERGER]}]))
-        monkeypatch.setattr("app.db.arcadedb.run_query", lambda q, p=None: [])
+        asked = []
+
+        def run_sql(sql, params=None):
+            if "sec_deals IS NOT NULL" in sql:
+                asked.append((sql, params))
+                return [{"id": "sec:2"}] if "id = :only" in sql and params == {"only": "sec:2"} else [{"id": "lei:MBC"}, {"id": "sec:2"}]
+            return [{"id": params["id"], "name": "X", "sec_cik": "1", "sec_deals": [MERGER]}]
+        monkeypatch.setattr("app.db.arcadedb.run_sql", run_sql)
+        monkeypatch.setattr("app.db.arcadedb.run_query", lambda q, p=None: asked.append((q, p)) or [])
         seen = []
         monkeypatch.setattr(ms, "mark_issuer", lambda i, *a, **k: seen.append(i) or {"set": 0, "cleared": 0, "kept": 0, "lines": []})
         ms.mark_all(only="sec:2")
         assert seen == ["sec:2"]
+        # a scrape asks for its own company, so neither query may walk the graph
+        assert [("$only" in q or ":only" in q, p) for q, p in asked] == [(True, {"only": "sec:2"})] * 2
 
 
-def test_the_writer_clears_every_property_the_pass_sets():
+def test_the_writer_writes_every_property_the_pass_sets():
+    """… so that none of them outlives the statement it stands on."""
     from app.scraper import edge_schema, owns_merge, sec_writer
-    import inspect
     assert ms.PROPS == edge_schema.MERGER_ESTIMATE
     assert set(ms.PROPS) <= set(owns_merge.ANSWER_FIELDS)
-    source = inspect.getsource(sec_writer)
-    assert all(f"r.{p} = null" in source for p in ms.PROPS)
+    assert set(ms.PROPS) <= set(sec_writer._MARKS)

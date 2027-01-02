@@ -57,6 +57,7 @@ import httpx
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 from app.scraper.countries import _ISO2_COUNTRY
+from app.scraper.edge_schema import TABLE_FORMS
 from app.scraper.names import without_affiliates
 from app.scraper.table_day import paragraphs_before, record_date, table_as_of
 from app.share_class import class_letter
@@ -161,6 +162,8 @@ _ZERO_WIDTH = ("\u200b", "\ufeff")
 _SUPERSCRIPTS = "¹²³⁴⁵⁶⁷⁸⁹⁰"
 
 _VALUE = re.compile(r"^[\s\d.,%*—–\-/()" + _SUPERSCRIPTS + r"]+$")
+#: … and one that is a number of shares
+_COUNT = re.compile(r"^\s*(\d{1,3}(?:,\d{3})+|\d{4,})(?![\d.,%])")
 # "beneficial owner" but not "Beneficial Ownership": Microsoft's director table
 # spans that heading over its figures, and as the name column it hid them all
 _NAME_HEADER = re.compile(r"\bname\b|beneficial owner\b", re.IGNORECASE)
@@ -213,8 +216,9 @@ def _is_percent_header(text: str) -> bool:
     return bool(_PERCENT.search(_FIGURE_PERCENT.sub(" ", text))) and not _NOT_A_STAKE.search(text)
 
 
-#: the column that names each row's class: "Title of Class", "Class of Stock"
-_CLASS_COLUMN = re.compile(r"\btitle\s+of\s+(class|securit)|\bclass\s+of\s+(stock|shares|securities)\b",
+#: the column that names each row's class: "Title of Class", "Class of Stock",
+#: "Title of Series" (Liberty Media)
+_CLASS_COLUMN = re.compile(r"\btitle\s+of\s+(class|securit|series)|\bclass\s+of\s+(stock|shares|securities)\b",
                            re.IGNORECASE)
 #: what a name cell is when it continues the holder above it instead of naming
 #: a new one: "c/o Liberty Global Ltd.", "Clarendon House, 2 Church Street",
@@ -937,6 +941,8 @@ def _holder_rows(table) -> list[dict] | None:
         if current is not None:
             if here:
                 current["classes"].add(here)
+            counts = [float(m.group(1).replace(",", "")) for c in row if c[0] >= name_col[1] for m in [_COUNT.match(c[2])] if m]
+            current["count"] = min([*counts, *([current["count"]] if current.get("count") else [])], default=None)
             for col in percents:
                 cells = [c[2] for c in row if c[0] >= name_col[1] and _overlaps(c, col)]
                 pct = _parse_pct(" ".join(cells))[0] if cells else None
@@ -1260,19 +1266,47 @@ def holder_stake(columns: list[tuple[str, float]], several_classes: bool = False
             "voting_power_pct": max(voting) if voting else None}
 
 
+#: a class under the symbol it trades by: "our Series A Liberty Formula One common
+#: stock, par value $0.01 per share (FWONA)"
+_SYMBOL = re.compile(r"[A-Z]{3,5}")
+_SYMBOL_OF = re.compile(r"\b((?:class|series)\s+[A-Z]\b(?:(?!\b(?:stock|shares|and|or)\b)[^(),;.]){0,80}\b(?:stock|shares))\b"
+                        r"(?:,?\s*(?:(?:\$[\d.]+|no|without)\s+)?par\s+value[^();]{0,60})?"
+                        r"\s*\(\s*[“\"]?\s*([A-Z]{3,5})\s*[”\"]?\s*\)", re.IGNORECASE)
+
+
+def _by_class(table, soup) -> bool:
+    """Write its class over each trading symbol in the ``table``, as the proxy
+    defines them; whether there was one. The Liberty companies' tables state a
+    holding of "FWONA", "FWONB" or "FWONK", and the 8.8 % of Linonia Partnership,
+    of Liberty Media's Series A, read as 8.8 % of the company."""
+    cells = [(c, _cell_text(c)) for c in table.find_all(["td", "th"])]
+    symbols = {text for _, text in cells if _SYMBOL.fullmatch(text)}
+    if not symbols:
+        return False
+    text = re.sub(r"\s+", " ", soup.get_text(" "))
+    named = {m.group(2): m.group(1) for m in _SYMBOL_OF.finditer(text) if m.group(2) in symbols}
+    for cell, symbol in cells:
+        if symbol in named:
+            cell.string = named[symbol]
+    return bool(named)
+
+
 def read_holder_table(html: str, filed: str | None = None) -> dict:
     """The holders an ownership table states a percent for, with what the
     graph needs to write them: {"as_of", "rows": [{"name", "names", "group",
-    "percents", "stake_pct", "share_class", "voting_power_pct"}], "voting_class"} —
+    "percents", "count", "stake_pct", "share_class", "voting_power_pct"}], "voting_class"} —
     a name listed twice kept once (its first row). "as_of": the day the table
     speaks for (`table_day.table_as_of`), never one after ``filed``, the
-    filing's own. "voting_class": the class that votes alone ("Class B"), where
+    filing's own. "count": the smallest number of shares the row states, of
+    whatever class. "voting_class": the class that votes alone ("Class B"), where
     the heading calls every other one non-voting (`_only_voting_class`)."""
     soup = BeautifulSoup(html, "lxml")
     as_of = voting_class = None
     out: dict[str, dict] = {}
     for table in soup.find_all("table"):
         rows = _holder_rows(table)
+        if rows and _by_class(table, soup):
+            rows = _holder_rows(table)
         if not rows:
             continue
         if as_of is None:
@@ -1293,6 +1327,7 @@ def read_holder_table(html: str, filed: str | None = None) -> dict:
                               # every class percentage of the row, the stake being the largest
                               # (`table_pass._group_votes`)
                               "percents": [p for h, p in r["columns"] if not _VOTING.search(h)],
+                              "count": r.get("count"),
                               **holder_stake(r["columns"], r.get("several_classes", False), r.get("only_vote"))}
     return {"as_of": as_of, "rows": list(out.values()), "voting_class": voting_class}
 
@@ -1359,9 +1394,10 @@ def _shared_blocks(rows: list[dict]) -> set[str]:
     return skip
 
 
-#: the forms that carry the ownership table: the proxy, and a 10-K/A whose
-#: Part III stands in for it (Skydance, 2026)
-TABLE_FORMS = ("DEF 14A", "10-K/A")
+#: the form that carries the table of a company whose board election is
+#: contested, in place of the proxy (findings item 482)
+_CONTESTED_PROXY = "DEFC14A"
+
 #: a table older than this says nothing about today's holders
 TABLE_MAX_AGE_DAYS = 550
 
@@ -1369,23 +1405,32 @@ TABLE_MAX_AGE_DAYS = 550
 TABLE_HOLDER_MIN_PCT = 5.0
 
 
+#: EDGAR keeps the submissions of its first years as one file each: a document
+#: of theirs has no address of its own, whatever name the list gives it (none
+#: at all until 2000, "0001.txt" until the spring of 2001)
+_IN_THE_SUBMISSION = re.compile(r"^(\d{4}\.txt)?$")
+
+
 def table_filings(submissions: dict, today: date | None = None) -> list[dict]:
-    """Every DEF 14A and 10-K/A on a submissions document filed within
+    """Every filing of the TABLE_FORMS on a submissions document filed within
     TABLE_MAX_AGE_DAYS, newest first: [{"form", "date", "url"}]."""
     from datetime import timedelta
+    from app.scraper.sec_f6 import submission_url
     cik = str(submissions.get("cik") or "").lstrip("0")
     recent = (submissions.get("filings") or {}).get("recent") or {}
     oldest = ((today or date.today()) - timedelta(days=TABLE_MAX_AGE_DAYS)).isoformat()
-    return [{"form": form, "date": filed, "url": f"{ARCHIVES_URL}/{cik}/{acc.replace('-', '')}/{doc}"}
+    return [{"form": form, "date": filed,
+             "url": submission_url(cik, acc) if _IN_THE_SUBMISSION.match(doc)
+             else f"{ARCHIVES_URL}/{cik}/{acc.replace('-', '')}/{doc}"}
             for form, acc, doc, filed in zip(recent.get("form") or [], recent.get("accessionNumber") or [],
                                              recent.get("primaryDocument") or [], recent.get("filingDate") or [])
-            if form in TABLE_FORMS and doc and filed >= oldest and cik]
+            if form in TABLE_FORMS and filed >= oldest and cik]
 
 
 def latest_table_filing(submissions: dict, today: date | None = None) -> dict | None:
-    """The newest DEF 14A (or 10-K/A) on a submissions document filed within
-    TABLE_MAX_AGE_DAYS: {"form", "date", "url"} or None — by its form alone;
-    whether it carries the table is `latest_table`'s to say."""
+    """The newest filing of the TABLE_FORMS on a submissions document filed
+    within TABLE_MAX_AGE_DAYS: {"form", "date", "url"} or None — by its form
+    alone; whether it carries the table is `latest_table`'s to say."""
     return next(iter(table_filings(submissions, today)), None)
 
 
@@ -1409,32 +1454,54 @@ def latest_table(submissions: dict, today: date | None = None) -> tuple[dict, st
     (Cadiz, Adicet Bio, Albemarle, Altria, Biglari Holdings, Planet Labs,
     Satellogic). So a 10-K/A counts only when the table readers find a holder
     in it; else the next older filing is asked, and with none there is no
-    table."""
-    from app.scraper import sec_client
+    table. The proxy of a contested election counts when it is the company's
+    own (`_filed_by_the_company`)."""
     first = latest_table_filing(submissions, today)
     if not first:
         return None
-    html = sec_client._get_text(first["url"])
-    if _carries_the_table(first, html):
+    html = _with_its_table(first)
+    if html is not None:
         return first, html
     older = table_filings(submissions, today)
     for filing in older[older.index(first) + 1:] if first in older else older:
-        html = sec_client._get_text(filing["url"])
-        if _carries_the_table(filing, html):
-            log.info("SEC: the %s of %s carries no ownership table — the %s of %s is read",
+        html = _with_its_table(filing)
+        if html is not None:
+            log.info("SEC: the %s of %s carries no ownership table of the company's — the %s of %s is read",
                      first["form"], first["date"], filing["form"], filing["date"])
             return filing, html
-    log.info("SEC: the %s of %s carries no ownership table, and no older filing does", first["form"], first["date"])
+    log.info("SEC: the %s of %s carries no ownership table of the company's, and no older filing does",
+             first["form"], first["date"])
     return None
 
 
-def _carries_the_table(filing: dict, html: str) -> bool:
-    """A proxy does, by its form; an amended annual report when a holder is
-    read from it (either reader: the rows the closing rule compares, or the
-    table the writer takes its holders from)."""
-    if filing.get("form") != _AMENDED_ANNUAL_REPORT:
-        return True
-    return bool(read_holder_rows(html) or read_holder_table(html).get("rows"))
+def _with_its_table(filing: dict) -> str | None:
+    """The document of a filing that carries the company's own ownership
+    table; None for one that does not. A proxy does, by its form; an amended
+    annual report when a holder is read from it (either reader: the rows the
+    closing rule compares, or the table the writer takes its holders from)."""
+    from app.scraper import sec_client
+    if filing.get("form") == _CONTESTED_PROXY and not _filed_by_the_company(filing["url"]):
+        return None
+    html = sec_client._get_text(filing["url"])
+    if filing.get("form") == _AMENDED_ANNUAL_REPORT and not (
+            read_holder_rows(html) or read_holder_table(html).get("rows")):
+        return None
+    return html
+
+
+def _filed_by_the_company(url: str) -> bool:
+    """Is a contested election's proxy, standing on the company's list, the
+    company's own paper (findings item 482)?
+
+    Whoever runs against the board files one too, and EDGAR lists it with the
+    company it is about: of 19 such papers of ten companies eight were the
+    company's. lululemon's of 2026-05-18 names its holders, Dennis J. Wilson
+    with 8.7 % first; that of 2026-04-10 is Wilson's, and has no table. The
+    index page says who filed it."""
+    from app.scraper import sec_client, sec_deals
+    cik, *accession = re.search(r"/data/(\d+)/(\d{10})(\d{2})(\d{6})/", url).groups()
+    index = sec_client._get_text(sec_client._filing_index_url(cik, "-".join(accession)))
+    return cik.zfill(10) in sec_deals.filers(index)
 
 
 # ── Public API ─────────────────────────────────────────────────────────────────

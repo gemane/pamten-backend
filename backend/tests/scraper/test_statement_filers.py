@@ -54,6 +54,31 @@ def test_each_filer_with_its_newest_statement_newest_first():
     assert sorted(params["forms"].split(",")) == ["SC 13D", "SC 13G", "SCHEDULE 13D", "SCHEDULE 13G"]
 
 
+def test_a_filers_older_statements_follow_its_newest_each_once():
+    """The index has a hit for each document of a filing. Findings item 492: where the newest reports nothing any
+    more, the statement the graph has is read beside it, and the index says which it was."""
+    got, _ = _filers(_page([
+        _hit("2024-02-01", "SC 13G/A", "0000102909", "VANGUARD GROUP INC", "a-2"),
+        _hit("2026-03-26", "SCHEDULE 13G/A", "0000102909", "VANGUARD GROUP INC", "a-3"),
+        _hit("2026-03-26", "SCHEDULE 13G/A", "0000102909", "VANGUARD GROUP INC", "a-3"),      # its exhibit
+        _hit("2023-02-09", "SC 13G", "0000102909", "VANGUARD GROUP INC", "a-1"),
+        _hit("2024-02-01", "SC 13G/A", "0000102909", "VANGUARD GROUP INC", "a-2"),
+        _hit("2025-10-06", "SCHEDULE 13D", "0001024896", "CANTOR FITZGERALD, L. P.", "b-1"),
+    ]))
+    assert [(f["accession"], [b["accession"] for b in f["before"]]) for f in got] == [("a-3", ["a-2", "a-1"]), ("b-1", [])]
+    assert got[0]["before"][0] == {"cik": "0000102909", "name": "VANGUARD GROUP INC", "file_date": "2024-02-01",
+                                   "form_type": "SC 13G/A", "accession": "a-2",
+                                   "index_url": sec_client._filing_index_url(NEWMARK, "a-2")}
+
+
+def test_a_filers_last_word_is_its_newest_day_however_its_number_is_written():
+    """A filer stands in the graph as a holder, as the party of a group, or as both; who has neither number nor day
+    says nothing about a filer."""
+    assert table_pass._last_word([("0000102909", "2025-02-01"), ("102909", "2026-03-26T00:00:00"), (102909, None),
+                                  (None, "2026-12-01"), ("", "2026-12-02"), ("7", None)]) == {
+        "0000102909": "2026-03-26", "0000000007": ""}
+
+
 def test_the_issuer_itself_is_no_filer_of_its_statements():
     got, _ = _filers(_page([_hit("2025-10-06", "SCHEDULE 13D/A", "0001024896", "CANTOR FITZGERALD, L. P.", "a-1")]))
     assert [f["cik"] for f in got] == ["0001024896"]

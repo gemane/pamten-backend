@@ -493,7 +493,7 @@ def test_a_parent_filing_with_its_own_subsidiaries_is_a_joint_filing(it_db):
     # findings item 103 (the user's choice of 2026-11-11): Berkshire's 13D/A on
     # DaVita names Buffett, National Indemnity, GEICO … and no agreement over the
     # votes — one holder with its affiliates: a "Joint filing", not a "Voting
-    # group". Its figure is shown as before and not added (item 107).
+    # group". Its figure is what the nine hold together, not one holder's stake (item 394).
     family = _filing(investor_name="BERKSHIRE HATHAWAY INC", investor_cik="0001067983",
                      form_type="SCHEDULE 13D/A", stake_percent=None, bloc_percent=45.0,
                      group_members=[{"name": "Warren E. Buffett", "cik": None, "source": "xml", "type_code": "IN"},

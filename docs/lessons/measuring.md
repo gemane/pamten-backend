@@ -215,7 +215,7 @@ a file to point at.
       change planted on purpose must fail the replay before its silence counts.
 
 - [ ] **A writer is restructured against the database it leaves behind.** The edge
-      writer `_write_owns_sec` (three outcomes: refresh this source's edge, take over
+      writer `_upsert_owns_sec` (three outcomes: refresh this source's edge, take over
       another source's, create) was split on 2026-11-26. Its guard wrote real 13D/G
       statements — as the reader returned them for 150 issuers — twice into a fresh
       ArcadeDB, with the old code and with the new, and compared every OWNS edge,

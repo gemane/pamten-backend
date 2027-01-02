@@ -44,6 +44,23 @@ class TestTheGoldenCopyShape:
         assert props["address"].startswith("c/o CORPORATION SERVICE COMPANY")
         assert "dissolved_on" not in props
 
+    def test_the_apis_address_in_latin_letters_comes_along_as_on_the_bulk_path(self):
+        from app.scraper.gleif_lei_cdf import _entity_props
+        attrs = _api()["data"]["attributes"]
+        own = {"language": "zh", "addressLines": ["上地十街10号", "百度大厦A座"], "city": "北京", "country": "CN", "postalCode": "100085"}
+        english = {"language": "en", "addressLines": ["Baidu Campus", "No. 10, Shangdi 10th Street"], "city": "Beijing",
+                   "country": "CN", "postalCode": "100085"}
+        stated = {**attrs["entity"], "headquartersAddress": own, "legalAddress": own, "transliteratedOtherAddresses": None,
+                  "otherAddresses": [{**english, "fieldType": "OtherAddress", "type": "ALTERNATIVE_LANGUAGE_HEADQUARTERS_ADDRESS"}]}
+        _, props = _entity_props(rp.golden_copy_record({**attrs, "entity": stated}), "gleif", 92)
+        assert props["hq_address"] == "上地十街10号, 百度大厦A座, 北京, 100085, CN"
+        assert props["hq_address_latin"] == "Baidu Campus, No. 10, Shangdi 10th Street, Beijing, 100085, CN"
+        assert props["hq_city_latin"] == "Beijing" and props["address_latin"] is None
+        stated = {**stated, "otherAddresses": None, "transliteratedOtherAddresses": [
+            {**english, "type": "PREFERRED_ASCII_TRANSLITERATED_LEGAL_ADDRESS"}]}
+        _, props = _entity_props(rp.golden_copy_record({**attrs, "entity": stated}), "gleif", 92)
+        assert props["address_latin"].startswith("Baidu Campus") and props["hq_address_latin"] is None
+
     def test_the_apis_events_date_a_previous_name_as_the_bulk_path_does(self):
         # the API gives BlackRock's change as 2024-09-30T22:00Z; the golden copy
         # as 2024-10-01T00:00+02:00 — one day, the day before it the last of the old name

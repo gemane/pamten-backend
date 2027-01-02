@@ -13,7 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from app.scraper import sec_13dg, sec_13dg_text, sec_client, sec_filer
-from app.scraper.sec_holdings import _parse_holding_filing_text
+from app.scraper.sec_holdings import MAKEUP_KEYS, _parse_holding_filing_text
 
 
 class _Day(date):
@@ -158,7 +158,7 @@ class TestTheIssuersScrape:
         # PHC's on Senseonics (13D/A of 2023-03-20): the warrants stand in Item 5, not on the cover page
         f = self._fetch(JOBY.format(plans="", trades="", contracts="",
                                     held="includes 2,000,000 shares issuable upon the exercise of stock options "))
-        assert f["unissued_shares"] is True
+        assert f["unissued_shares"] is True and f["counts_unissued"] is True
         assert (f["stake_percent"], f["denominator_date"]) == (13.56, None)
 
     def test_what_a_plan_speaks_of_is_not_in_the_count(self):
@@ -194,6 +194,18 @@ class TestTheHoldersScrape:
         assert self._row()["shares_outstanding"] == IMPLIED
         assert self._row(filed="2021-12-01")["shares_outstanding"] is None
         assert self._row(filed=None)["shares_outstanding"] is None
+
+    @pytest.mark.parametrize("plans, held, word, may", [
+        ("", "", False, False), ("", "includes 2,000,000 shares issuable upon the exercise of stock options ", True, True),
+        ("shares issuable upon the exercise of stock options may be sold. ", "", False, False),
+        # no word of it, but the percentage is of the shares there are and the filer's own together
+        ("", "based on 607,361,888 shares of Common Stock outstanding ", False, True)])
+    def test_it_says_whether_the_count_may_hold_shares_still_to_be_issued(self, plans, held, word, may):
+        """Only the issuer's side did, so the holder's own scrape took the mark off (findings item 252)."""
+        text = JOBY.format(plans=plans, held=held, trades="", contracts="")
+        row, theirs = self._row(text), TestTheIssuersScrape()._fetch(text)
+        assert (row["unissued_shares"], row["counts_unissued"], row["held_shares"]) == (word, may, None)
+        assert {k: row[k] for k in MAKEUP_KEYS} == {k: theirs[k] for k in MAKEUP_KEYS}
 
     def test_a_ceiling_and_a_last_report_give_none(self):
         assert self._row(PLAIN.replace("13.56%", "Less than 5%"))["shares_outstanding"] is None

@@ -3,13 +3,13 @@
 Fixtures: the ownership tables of the real 2026 proxies of Sirius XM, Occidental
 and DaVita (the tables only, cut from the filings)."""
 import pathlib
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import patch
 
 import pytest
 
 from app.scraper import proxy_statement as ps
-from app.scraper.table_pass import covers_row, named_in_table
+from app.scraper.table_pass import _last_table, covers_row, named_in_table
 
 FIX = pathlib.Path(__file__).parent / "fixtures" / "proxy_table"
 
@@ -84,6 +84,18 @@ class TestLatestTableFiling:
         subs = _subs([("10-K/A", "2026-04-24", "0001140361-26-016758", "ef.htm")], cik="0002041610")
         assert ps.latest_table_filing(subs, self.TODAY)["form"] == "10-K/A"
 
+    @pytest.mark.parametrize("document", ["", "0001.txt"])
+    def test_a_proxy_of_edgars_first_years_is_read_from_its_submission(self, document):
+        # findings item 444: Launch Media, HomeServices.com: the document alone is a 404
+        subs = _subs([("DEF 14A", "2001-03-30", "0001090445-01-000003", document)], cik="0001090445")
+        assert ps.latest_table_filing(subs, date(2001, 10, 1))["url"] == (
+            "https://www.sec.gov/Archives/edgar/data/1090445/000109044501000003/0001090445-01-000003.txt")
+
+    @pytest.mark.parametrize("document", ["file001.txt", "20001.txt", "0001.txt.htm", "d1512g.txt"])
+    def test_a_named_document_has_its_own_address(self, document):
+        subs = _subs([("DEF 14A", "2001-03-30", "0001090445-01-000003", document)], cik="0001090445")
+        assert ps.latest_table_filing(subs, date(2001, 10, 1))["url"].endswith("/000109044501000003/" + document)
+
     def test_too_old_or_none(self):
         assert ps.latest_table_filing(_subs([("DEF 14A", "2025-04-01", "1", "d.htm")]), self.TODAY) is None
         assert ps.latest_table_filing(_subs([("DEFA14A", "2026-04-01", "1", "d.htm")]), self.TODAY) is None
@@ -142,12 +154,89 @@ class TestTheFilingThatCarriesTheTable:
         found, asked = self._latest(subs, {"a2.htm": self.WITHOUT})
         assert found is None and asked == ["a2.htm"]
 
+    # lululemon's list of 2026: two proxies of one contested election, and the proxy of the year before
+    CONTESTED = [("DEFC14A", "2026-05-18", "0001213900-26-058095", "own.htm"),
+                 ("DEFC14A", "2026-04-10", "0001193125-26-151437", "wilson.htm"),
+                 ("DEF 14A", "2025-08-29", "0001397187-25-000032", "lastyear.htm")]
+    BLOCK = ('<div class="companyInfo"><span class="companyName">{} ({}) <acronym title="Central Index Key">CIK</acronym>: '
+             '<a href="/cgi-bin/browse-edgar?CIK={}&amp;action=getcompany">{} (see all company filings)</a></span></div>')
+    LULULEMON, WILSON = ("lululemon athletica inc.", "0001397187"), ("Wilson Dennis J.", "0001407029")
+
+    def _index(self, filer, subject=LULULEMON):
+        return "".join(self.BLOCK.format(name, role, cik, cik) for (name, cik), role in ((filer, "Filed by"), (subject, "Subject")))
+
+    def test_the_proxy_of_a_contested_election_is_the_table_when_the_company_filed_it(self):
+        """Findings item 482. EDGAR lists the opponent's paper with the company it is about."""
+        pages = {"0001213900-26-058095-index.htm": self._index(self.LULULEMON), "own.htm": self.WITH}
+        (filing, html), asked = self._latest(_subs(self.CONTESTED, cik="1397187"), pages)
+        assert (filing["form"], filing["date"], html) == ("DEFC14A", "2026-05-18", self.WITH)
+        assert asked == ["0001213900-26-058095-index.htm", "own.htm"]
+
+    def test_the_opponents_gives_way_to_the_filing_before_it(self):
+        # whatever it holds: the table of an opponent's paper is a copy, and as often there is none
+        pages = {"0001193125-26-151437-index.htm": self._index(self.WILSON), "lastyear.htm": self.WITH}
+        (filing, _), asked = self._latest(_subs(self.CONTESTED[1:], cik="1397187"), pages)
+        assert (filing["form"], filing["date"]) == ("DEF 14A", "2025-08-29")
+        assert asked == ["0001193125-26-151437-index.htm", "lastyear.htm"]
+        assert self._latest(_subs(self.CONTESTED[1:2], cik="1397187"), pages) == (None, ["0001193125-26-151437-index.htm"])
+
     def test_nothing_filed_asks_nothing(self):
         assert self._latest(_subs([("10-Q", "2026-10-29", "1-26-1", "q.htm")]), {}) == (None, [])
 
     def test_every_candidate_newest_first(self):
         assert [(f["form"], f["date"]) for f in ps.table_filings(self.SUBS, self.TODAY)] == [
             ("10-K/A", "2026-12-18"), ("DEF 14A", "2026-06-23"), ("10-K/A", "2026-04-30")]
+
+
+class TestTheTableInForce:
+    """`table_pass._last_table`: a company's table is one of the last 550 days, a gone company's one of the
+    550 days before it left (findings item 444; the user, 2026-12-31)."""
+    PROXY = ("DEF 14A", "2022-04-12", "0001193125-22-101111", "proxy.htm")          # Twitter's last
+    OLD = ("DEF 14A", "2019-04-10", "0001193125-19-101111", "old.htm")
+
+    def _last(self, rows, left="2022-10-27", pages=None):
+        asked = []
+
+        def get(url):
+            asked.append(url.rsplit("/", 1)[-1])
+            return (pages or {}).get(asked[-1], "<html></html>")
+        with patch("app.scraper.sec_client._get_text", side_effect=get), \
+             patch("app.scraper.sec_class_end.left_on", return_value=left) as self.left_on:
+            found = _last_table("0001418091", _subs(rows, cik="0001418091"))
+        return found and (found[0]["form"], found[0]["date"]), asked
+
+    def test_a_gone_companys_last_table_counts_from_the_day_it_left(self):
+        assert self._last([self.PROXY, self.OLD]) == (("DEF 14A", "2022-04-12"), ["proxy.htm"])
+        assert self.left_on.call_args.args[0] == "0001418091"
+
+    def test_the_age_is_the_same_as_a_living_ones(self):
+        left = date(2022, 4, 12) + timedelta(days=ps.TABLE_MAX_AGE_DAYS)
+        assert self._last([self.PROXY], left.isoformat())[0] == ("DEF 14A", "2022-04-12")
+        assert self._last([self.PROXY], (left + timedelta(days=1)).isoformat()) == (None, [])
+
+    def test_a_company_that_goes_on_has_none(self):
+        # Office Properties: its last proxy is older than 550 days, it reports on
+        assert self._last([self.PROXY], left=None) == (None, [])
+
+    def test_a_young_table_asks_nobody_about_the_day(self):
+        young = ("DEF 14A", (date.today() - timedelta(days=200)).isoformat(), "0001193125-26-101111", "young.htm")
+        assert self._last([young, self.PROXY]) == ((young[0], young[1]), ["young.htm"])
+        self.left_on.assert_not_called()
+
+    @pytest.mark.parametrize("rows", [[], [("DEFA14A", "2022-04-12", "1-22-1", "a.htm"), ("10-K", "2022-02-16", "1-22-2", "k.htm")]])
+    def test_a_company_that_never_filed_one_asks_nothing(self, rows):
+        assert self._last(rows) == (None, [])
+        self.left_on.assert_not_called()
+
+    def test_an_amended_report_without_a_table_gives_way_here_too(self):
+        # Spansion: a 10-K/A of the summer before the merger, the proxy of that spring
+        amended = ("10-K/A", "2022-07-08", "0001193125-22-202222", "amended.htm")
+        assert self._last([amended, self.PROXY]) == (("DEF 14A", "2022-04-12"), ["amended.htm", "proxy.htm"])
+
+    def test_no_record_no_table(self):
+        with patch("app.scraper.sec_class_end.left_on") as left_on:
+            assert _last_table("1", {}) is None
+        left_on.assert_not_called()
 
 
 TABLE = ["Berkshire Hathaway Inc.", "The Vanguard Group", "John C. Malone", "Warren E. Buffett",
@@ -241,6 +330,78 @@ def test_covers_row_is_narrower_than_the_rule_that_keeps_a_statement_open():
     assert covers_row(["Crestview Partners II GP, L.P.", "CVRV Acquisition LLC"],
                       ["Somebody Else", "Crestview Advisors, L.L.C."])   # any alias, any name of the cell
     assert not covers_row([], ["BlackRock, Inc."]) and not covers_row(["BlackRock, Inc."], [])
+
+
+# ── A name the holder took only after its statement (findings item 479) ────────
+
+BARCLAYS = ["BARCLAYS GLOBAL INVESTORS NA /CA/|2009-12-10", "BZW BARCLAYS GLOBAL INVESTORS NA|1999-06-09"]
+YA_II = ["YA GLOBAL MASTER SPV, LTD.|2017-01-11", "YA GLOBAL MASTER SPV LLC|2009-05-20"]
+
+
+def _of_the_trust(filed, parents=()):
+    from app.former_names import names
+    from app.scraper.table_pass import _names_beside
+    return _names_beside(filed, "BlackRock Institutional Trust Company, N.A.", names(BARCLAYS), BARCLAYS, parents)
+
+
+def test_the_names_of_a_holder_beside_its_statement():
+    """Apple's proxy of 2026 names BlackRock, Inc. with 7.1 %, and a 13G/A
+    Barclays Global Investors filed in 2007 answered for the row: the filer is
+    BlackRock Institutional Trust Company today."""
+    of = _of_the_trust("2007-01-18")
+    assert of.since == ["BlackRock Institutional Trust Company, N.A."]
+    assert of.then == ["BARCLAYS GLOBAL INVESTORS NA /CA/", "BZW BARCLAYS GLOBAL INVESTORS NA"]
+    assert of.all == [*of.then, *of.since]
+    # filed under the name it bears now: any name of its own, the older ones among them
+    assert _of_the_trust("2012-02-13") == ([*of.since, *of.then], [])
+    # nobody knows when it filed
+    assert _of_the_trust("").since == []
+
+
+def test_a_parents_name_speaks_as_ever():
+    # its own name of today is its parent's: the parent's speaks like any parent's
+    from app.scraper.table_pass import _names_beside
+    assert _of_the_trust("2007-01-18", ["BlackRock, Inc."]).then[-1] == "BlackRock, Inc."
+    of = _names_beside("2007-01-18", "Acme", None, ["Barclays Global Investors|2009-12-10"], ["Acme", None])
+    assert of == (["Barclays Global Investors", "Acme"], ["Acme"])
+
+
+def test_another_spelling_is_a_name_like_the_first():
+    from app.scraper.table_pass import _names_beside
+    assert _names_beside("2007-01-18", "Acme Example", ["ACME EXAMPLE CO", None, "Acme Example"], None) == (["Acme Example", "ACME EXAMPLE CO"], [])
+
+
+@pytest.mark.parametrize("filed, row, named, answers", [
+    ("2007-01-18", "BlackRock, Inc.", False, False),                       # one word of what it is called since
+    ("2012-02-13", "BlackRock, Inc.", True, True),                         # its name when it filed
+    ("2007-01-18", "Barclays PLC", True, True),
+    ("2007-01-18", "BlackRock Institutional Trust Company, N.A.", True, True),       # the whole name names it, whenever
+    ("2007-01-18", "BlackRock Institutional Trust Company, N.A., a unit of BlackRock", True, True),
+    ("2007-01-18", "State Street Corporation", False, False)])
+def test_a_later_name_speaks_as_a_whole(filed, row, named, answers):
+    from app.scraper.table_pass import _answered
+    of = _of_the_trust(filed)
+    assert named_in_table(of.then, ["The Vanguard Group", row], of.since) is named
+    assert covers_row(of.then, ["The Vanguard Group", row], of.since) is answers
+    assert _answered({"names": [row]}, [of]) is answers
+    assert not _answered({"names": [row]}, [])
+
+
+def test_a_name_given_up_before_the_statement_counts_as_ever():
+    # Morgan Stanley's proxy writes "MUFG … Tokyo …" for Mitsubishi UFJ, which has been
+    # called otherwise since 2005 and filed in 2026
+    from app.scraper.table_pass import _names_beside
+    of = _names_beside("2026-02-05", "MITSUBISHI UFJ FINANCIAL GROUP INC", None, ["MITSUBISHI TOKYO FINANCIAL GROUP INC|2005-09-30"])
+    assert of.since == [] and named_in_table(of.then, ["MUFG 4-5, Marunouchi 1-chome, Chiyoda-ku, Tokyo, Japan"], of.since)
+
+
+@pytest.mark.parametrize("a, b", [
+    ("YA Global Master SPV, Ltd.", "Sabby Volatility Warrant Master Fund, Ltd."),    # Mentari, 9.99 % of 2024
+    ("OSREC Feeder, LP", "Owl Rock Capital Feeder LLC"), ("Dialectic Technology SPV LLC", "Seahawk SPV Investment LLC"),
+    ("Alto Opportunity Master Fund, SPC", "Highbridge SPC")])
+def test_how_a_fund_is_built_names_nobody(a, b):
+    assert not named_in_table([a], [b]) and not covers_row([a], [b])
+    assert named_in_table([a], [a]) and covers_row([a], [a])
 
 
 # ── A row that bears the name a filer passed on to its parent (findings item 469) ──

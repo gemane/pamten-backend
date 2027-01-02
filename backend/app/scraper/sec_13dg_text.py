@@ -16,10 +16,11 @@ import unicodedata
 import logging
 
 import httpx
-from app.scraper.mapper import (_form_plain, fold_apostrophes, join_dotted_letters, normalize_entity_name,
+from app.scraper.mapper import (_form_plain, fold_apostrophes, join_dotted_letters, name_words, normalize_entity_name,
                                 states_legal_form, strip_partnership_form)
 from app import co_filers
-from app.scraper import sec_client, sec_lookup
+from app.stake_figures import pct_of
+from app.scraper import sec_client, sec_lookup, security_kind
 from app.scraper.names import without_footnote_marks, without_shorthand, without_titles
 
 log = logging.getLogger(__name__)
@@ -409,36 +410,6 @@ def explained_on_paper(text: str, cover: str, form_type: str | None) -> str:
     return _FORM_ON_RIGHTS.sub(" ", " ".join([cover[:items.start()] if items else cover, *said]))
 
 
-def _pct_of(part: float | None, whole: int | float | None) -> float | None:
-    """`part` as a percentage of `whole`, or None when no percentage can be stated.
-
-    A holding can be entirely real and still round to 0.0 at four decimals: six
-    Apple directors hold 1,139 shares each, which is 0.0000076% of ~15bn shares.
-    Storing that as `0.0` says "owns nothing" — the opposite of the truth, and
-    indistinguishable from a filer who has actually exited. None says "we know
-    the share count, not a meaningful percentage", and the count is on the edge
-    to say the rest; `unknown_owners` in the ownership summary already accounts
-    for owners whose share cannot be put in a number.
-
-    Same reasoning as `_split_stake`'s sole-dispositive-of-nothing branch, which
-    returns None for exactly this reason.
-    """
-    if part is None or not whole:
-        return None
-    pct = round(part / whole * 100, 4)
-    if pct == 0 and part:
-        return None                 # real, but below the precision floor
-    if pct > 100:
-        # More shares than the class has: the denominator is wrong (a scaled
-        # cover read as written — Toast's 514 for 514 million gave 693.77 %),
-        # never the holding. No percentage beats a confidently wrong one, and
-        # the database refuses a stake above 100, failing the whole scrape.
-        log.warning("SEC EDGAR: %s shares of %s outstanding is %s%% — no percentage stated",
-                    part, whole, pct)
-        return None
-    return pct
-
-
 def _own_stake_and_voting(text: str, reported_pct: float | None,
                           document: str | None = None,
                           in_group: bool = True) -> tuple:
@@ -589,6 +560,14 @@ def _lone_party_to_a_pact(rows: dict) -> bool:
     return shared_vote > sole_disp + (rows.get("shared_dispositive") or 0)
 
 
+def _votes_shares_of_others(rows: dict) -> bool:
+    """Does a reporting person share the vote over more than it can sell alone?
+    Only then may the percentage on its cover be a bloc's (`_split_stake`), and
+    its count with it (`sec_13dg_xml._shares_held`)."""
+    sole_disp, shared_vote = rows.get("sole_dispositive"), rows.get("shared_voting")
+    return sole_disp is not None and bool(shared_vote) and sole_disp < shared_vote
+
+
 def _split_stake(rows: dict, total: int | None, reported_pct: float | None,
                  in_group: bool = False) -> tuple:
     """The stake/voting split over already-extracted numbers.
@@ -605,13 +584,10 @@ def _split_stake(rows: dict, total: int | None, reported_pct: float | None,
     row shape but reports the WHOLE bloc's shares, which must NOT become its
     individual stake or members sum past 100%. Only co-filers tell them apart.
     """
-    sole_disp = rows.get("sole_dispositive")
-    shared_vote = rows.get("shared_voting")
-    if sole_disp is None or not shared_vote:
-        return reported_pct, None
-    if sole_disp >= shared_vote:
-        return reported_pct, None          # no group: the filer holds it all
+    if not _votes_shares_of_others(rows):
+        return reported_pct, None          # the percentage is its own
 
+    sole_disp = rows.get("sole_dispositive")
     if not in_group:
         shared_disp = rows.get("shared_dispositive") or 0
         if not _lone_party_to_a_pact(rows):
@@ -629,8 +605,8 @@ def _split_stake(rows: dict, total: int | None, reported_pct: float | None,
         # bloc, and as Altria's stake it made Altria AB InBev's majority
         # owner; its own shares are 8.1%. The excess vote is somebody else's
         # shares, so it is the voting power, never the stake. (No denominator:
-        # _pct_of states no stake; the bloc stands.)
-        return _pct_of(sole_disp + shared_disp, total), reported_pct
+        # pct_of states no stake; the bloc stands.)
+        return pct_of(sole_disp + shared_disp, total), reported_pct
 
     if sole_disp == 0:
         # Everything this filer holds, it holds jointly — BRC S.à.r.l. can
@@ -646,7 +622,7 @@ def _split_stake(rows: dict, total: int | None, reported_pct: float | None,
         # figure as the stake is exactly what produced the >100% sums, so
         # state only what is certain.
         return None, reported_pct
-    return _pct_of(sole_disp, total), reported_pct
+    return pct_of(sole_disp, total), reported_pct
 
 
 #: Fidelity's cover, as FMR filed its 13Gs until the structured schedules of
@@ -709,6 +685,11 @@ _INDIVIDUAL_CODES = {"IN"}
 _EITHER_CODES = {"HC"}
 
 
+def type_codes(code: str | None) -> set[str]:
+    """The codes of an Item 8 box: {"HC", "CO"} for "HC, CO"."""
+    return {c for c in re.split(r"[\s,;/]+", (code or "").upper()) if c}
+
+
 def _individual_by_code(code: str | None) -> bool | None:
     """Item 8's answer to "is this a human being": True for IN, False for an
     entity code, None when the box is empty or holds only `_EITHER_CODES` —
@@ -719,7 +700,7 @@ def _individual_by_code(code: str | None) -> bool | None:
     reporting persons at once — "IA, IN" on the one cover page Austin W. Marxe
     and David M. Greenhouse share, whose filer record is both names (findings
     item 185)."""
-    codes = {c for c in re.split(r"[\s,;/]+", (code or "").upper()) if c} - _EITHER_CODES
+    codes = type_codes(code) - _EITHER_CODES
     if not codes or (codes & _INDIVIDUAL_CODES and codes - _INDIVIDUAL_CODES):
         return None
     return bool(codes & _INDIVIDUAL_CODES)
@@ -837,8 +818,30 @@ def _parse_cusip_from_text(text: str) -> str | None:
     return None
 
 
+#: The form's words for the title in the spellings filers give them: "Title and Class of
+#: Securities", "Title of Class or Securities", "Titles of Class of Securities".
+_TITLE_WORDS = r"titles?\s+(?:(?:and|of)\s+)?class(?:es)?\s+(?:(?:of|and|or)\s+)?securit(?:y|ies)\b"
+#: a line drawn under an answer, eighty dashes long on many a cover
+_DRAWN_LINE = re.compile(r"(?:[-_=~–—]\s?){3,}")
+#: The issuer's label as the form prints it, in brackets under the name …
+_ISSUER_LABEL = re.compile(r"\(\s*name\s+of\s+(?:the\s+)?issuer\s*\)", re.IGNORECASE)
+#: … and in front of it: "Name of issuer: Bluebird Bio Inc Title of Class of Securities: Common Stock".
+_ISSUER_BEHIND_LABEL = re.compile(rf"\bname\s+of\s+(?:the\s+)?issuer\s*:\s*([^:]{{2,160}}?)\s*\(?\s*{_TITLE_WORDS}", re.IGNORECASE)
+#: Item 1(a) of a 13G states it again: "Item 1(a). Name of Issuer: BLUEBIRD BIO INC Item 1(b). Address of Issuer's …".
+_ITEM_ISSUER = re.compile(r"\bitem\s*1\s*[.:]?\s*\(?\s*a\s*\)?[\s.:–—-]*name\s+of\s+(?:the\s+)?issuer\s*[:.–—-]*\s*(.{2,160}?)\s*"
+                          r"(?:\bitem\s*1\s*[.:]?\s*)?\(?\s*\bb\s*\)?[\s.:–—-]*(?:name\s+and\s+)?address", re.IGNORECASE)
+#: … or is left empty, or sends the reader somewhere else: "Reference is made to page 1 of this Schedule 13G".
+_NO_NAME = re.compile(r"^item\s*1\b|\b(?:see|refer(?:ence)?|pages?|cover|above|address)\b", re.IGNORECASE)
+#: What the cover prints above the name: the form, the rule, the Act, the amendment's number, with the
+#: mark of a footnote behind it: "(Amendment No. )1 Becton, Dickinson and Company".
+_ABOVE_THE_ISSUER = re.compile(
+    r"(?:\bact\s+of\s+1934|\bschedule\s+13[dg]\b(?:\s*/\s*a\b)?|\b13d\s?[-‑]\s?\d\b(?:\s*\(\w\))*"
+    r"|\(\s*(?:final\s+)?amendment\b[^()]{0,40}\)[\s*]*(?:\(\d\)|/\s?\d?\s?/|\d(?=\s))?"
+    r"|\bamendment\s*(?:(?:no|number)\b[\s.:#]*\d*|#?\s*\d+))[\s)*:.]*", re.IGNORECASE)
+
+
 def _parse_issuer_from_text(text: str) -> str | None:
-    """Extract the issuer's name from a SC 13D/13G cover page.
+    """The issuer's name on the cover page of a typed 13D/G.
 
     Every 13D/G cover opens with the company whose shares are being reported:
     "Eve Holding, Inc. (Name of Issuer)". This is the only field on the whole
@@ -846,22 +849,48 @@ def _parse_issuer_from_text(text: str) -> str | None:
     does not: Embraer's agent filed its Eve Holding 13D/A with EMBRAER S.A. in
     the SUBJECT COMPANY header, so both the index page and the SGML header
     named the wrong company, and only the cover page told the truth.
+
+    The name begins behind what the cover prints above it and may hold brackets
+    of its own ("Gores Metropoulos Inc. (GMHI)"). On covers that print a label
+    above its answer it stands behind the label, as the title does
+    (`_under_its_label`). Until findings item 488 it was the hundred characters
+    before the label, the line drawn between the two among them: "CommScope
+    Holding Company, Inc." over eighty dashes was read "lding Company, Inc",
+    another company's name, and the statement was thrown away — 283 of the
+    12,232 covers on disk whose issuer was read. On 2,683 more it was not read.
     """
-    plain = _plain_text(text)
-    m = re.search(r'([^()]{2,100}?)\s*\(\s*Name\s+of\s+Issuer\s*\)', plain,
-                  re.IGNORECASE)
-    if not m:
+    plain = _DRAWN_LINE.sub(" ", _plain_text(text))
+    label, title = _ISSUER_LABEL.search(plain), _COVER_TITLE.search(plain)
+    if label and title and _under_its_label(plain, title):
+        name = plain[label.end():title.start()] if label.end() < title.start() else ""
+    elif label:
+        above = plain[max(0, label.start() - 400):label.start()]
+        printed = list(_ABOVE_THE_ISSUER.finditer(above))
+        name = above[printed[-1].end():] if printed else re.search(r"[^()]{0,120}$", above)[0]
+    else:
+        behind = _ISSUER_BEHIND_LABEL.search(plain)
+        name = behind[1] if behind else ""
+    name = re.sub(r"^[^\w(]+|[\s.*:,]+$", "", " ".join(name.replace("\u200b", "").split()))
+    return name if re.search(r"[^\W\d_]{2}", name) else None
+
+
+def _issuer_in_item_1(text: str) -> str | None:
+    """The issuer's name as Item 1(a) of a typed 13G states it."""
+    said = _ITEM_ISSUER.search(_DRAWN_LINE.sub(" ", _plain_text(text)))
+    name = said[1].strip(" .*:,") if said else ""
+    return name if re.search(r"[^\W\d_]{2}", name) and not _NO_NAME.search(name) else None
+
+
+def another_issuer(text: str, company_names) -> str | None:
+    """The company a typed 13D/G is about, by its own words, where that is not
+    the one asked about (`_issuer_matches`) — else None. The cover and Item
+    1(a) both state it, and it takes both to say another: a slip of the pen
+    on one ("Samasara Inc.", "Mitusi & Co., Ltd.") does not lose a holder. The
+    name of its notes says nothing of the bank that issues them."""
+    named = [n for n in (_parse_issuer_from_text(text), _issuer_in_item_1(text)) if n]
+    if not named or security_kind.names_a_note(named[0]) or any(_issuer_matches(company_names, n) for n in named):
         return None
-    name = m.group(1).strip()
-    # The capture is greedy backwards into the boilerplate; keep the tail after
-    # the last sentence-ish break so "…Act of 1934 Eve Holding, Inc." trims to
-    # the company name alone.
-    name = re.split(r'(?:\*|\d{4}|No\.\s*\d*\)?|schedule\s+13[dg](?:/a)?)\s+',
-                    name, flags=re.IGNORECASE)[-1].strip(' .*')
-    # Text-format filings underline the name with a rule of dashes; drop any
-    # trailing run of punctuation ("EMBRAER S.A. ------------" -> "EMBRAER S.A.").
-    name = re.sub(r'[\s\-_=~.]{3,}$', '', name).strip()
-    return name or None
+    return named[0]
 
 
 #: The issuer check filters tokens rather than substituting substrings, and
@@ -869,10 +898,10 @@ def _parse_issuer_from_text(text: str) -> str | None:
 #: ticker matcher has no reason to strip.
 #: "KGaA" is no word of a name wherever it stands: a page can put a footnote's
 #: digit behind it ("Bertelsmann SE & Co. KGaA 1").
-_NAME_NOISE = frozenset(sec_lookup._LEGAL_FORM_WORDS) | {"the", "of", "and", "adr", "ads", "kgaa"}
+_NAME_NOISE = frozenset(sec_lookup._LEGAL_FORM_WORDS) | {"the", "of", "and", "adr", "ads", "kgaa", "hldg", "hldgs"}
 
 
-def _significant_tokens(name: str) -> set:
+def _significant_words(name: str) -> list[str]:
     # Fold diacritics first: "Nestlé" must tokenize to "nestle", not split on
     # the é into a stump that matches nothing — that would silently reject
     # every legitimate filing about an accented-name company.
@@ -880,7 +909,19 @@ def _significant_tokens(name: str) -> set:
     folded = unicodedata.normalize("NFKD", fold_apostrophes(name)).encode("ascii", "ignore").decode()
     # "L.P." is one word; a trailing KG/KGaA is a legal form
     tokens = re.split(r"[^a-z0-9]+", strip_partnership_form(join_dotted_letters(folded.lower())))
-    return {t for t in tokens if t and t not in _NAME_NOISE}
+    return [t for t in tokens if t and t not in _NAME_NOISE]
+
+
+def _significant_tokens(name: str) -> set:
+    return set(_significant_words(name))
+
+
+def _same_letters(ours: str, theirs: str) -> bool:
+    """One name spaced otherwise: "SOUTH STATE CORPORATION" is SouthState Corp's,
+    "Trip Advisor, Inc." TripAdvisor's; and small capitals come out of their
+    HTML as "F IRST C ITIZENS B ANC S HARES , I NC", legal form and all."""
+    return any(a and a == b for a, b in (("".join(words(ours)), "".join(words(theirs)))
+                                         for words in (_significant_words, name_words)))
 
 
 def _issuer_matches(company_names, issuer_name: str | None) -> bool:
@@ -890,7 +931,8 @@ def _issuer_matches(company_names, issuer_name: str | None) -> bool:
     ("Eve Holding" vs "Embraer"), not to police spelling. Sharing one
     significant token with ANY known name of the company is agreement —
     "Anheuser-Busch InBev SA/NV" vs "Anheuser-Busch InBev", "EMBRAER S.A." vs
-    "Embraer". `company_names` may be one name or an iterable of them: the
+    "Embraer" —, and so are the same letters spaced otherwise (`_same_letters`).
+    `company_names` may be one name or an iterable of them: the
     caller passes the current name plus EDGAR's formerNames, because a rename
     keeps the CIK and the older covers carry the old name — a scrape of "Meta
     Platforms" must not throw away a 13G whose cover says "Facebook, Inc".
@@ -912,14 +954,11 @@ def _issuer_matches(company_names, issuer_name: str | None) -> bool:
         if not ours:
             continue
         seen_any = True
-        if ours & theirs:
+        if ours & theirs or _same_letters(name, issuer_name):
             return True
     return not seen_any
 
 
-#: The form's words for the title in the spellings filers give them: "Title and Class of
-#: Securities", "Title of Class or Securities", "Titles of Class of Securities".
-_TITLE_WORDS = r"titles?\s+(?:(?:and|of)\s+)?class(?:es)?\s+(?:(?:of|and|or)\s+)?securit(?:y|ies)\b"
 _COVER_TITLE = re.compile(rf"\(\s*(?:{_TITLE_WORDS}|class\s+of\s+securities)\s*\)?", re.IGNORECASE)
 #: What the cover prints under the lines above the title: "(Name of Issuer)", on a few
 #: also "(Translation of Issuer's Name into English)", "(Name(s) of Person(s) Filing Statement)".
@@ -939,6 +978,13 @@ _ITEM_TITLE = re.compile(rf"(?<!\()(?<!\(\s){_TITLE_WORDS}\s*[:.\-–—]*(?!\s*
 #: Behind a title: a footnote's mark, "(1)" or a star, a word about one, the page's number.
 _BEHIND_THE_TITLE = re.compile(r"(?:\s*\(\s*(?:\d{1,2}|see\b[^()]*)\s*\)|\s*[*†‡§¹²³]+"
                                r"|\s*\bpage\s+\d+(?:\s+of\s+\d+)?(?:\s+pages?)?)+$", re.IGNORECASE)
+
+
+def _under_its_label(plain: str, label: re.Match) -> str | None:
+    """The title behind its label, on a cover that prints its labels above the answers."""
+    under = _TITLE_UNDER_ITS_LABEL.match(plain, label.end())
+    said = under and _SHARES_NAMED.search(under[1]) and not _NUMBER_OF_A_SECURITY.search(under[1])
+    return under[1] if said else None
 
 
 def _tidy_title(written: str) -> str | None:
@@ -963,9 +1009,8 @@ def _parse_class_title_from_text(text: str) -> str | None:
     """
     plain = _plain_text(text)
     if label := _COVER_TITLE.search(plain):
-        under = _TITLE_UNDER_ITS_LABEL.match(plain, label.end())
-        if under and _SHARES_NAMED.search(under[1]) and not _NUMBER_OF_A_SECURITY.search(under[1]):
-            return _tidy_title(under[1])
+        if under := _under_its_label(plain, label):
+            return _tidy_title(under)
         above = plain[max(0, label.start() - 700):label.start()]
         lines = list(_ABOVE_THE_TITLE.finditer(above))
         # without the line above: the words that stand before the label
@@ -978,6 +1023,17 @@ def _parse_class_title_from_text(text: str) -> str | None:
         if title and re.search(r"[a-z]{3}", title, re.IGNORECASE):
             return title
     return None
+
+
+def security_reported_on(text: str, issuer_names: list[str]) -> str | None:
+    """The security a typed cover's percentages refer to: its class title, or
+    the fund or the notes it names as the issuer where the title says neither
+    (`security_kind.of_the_line`). "Common Stock" of a trust with a hundred
+    funds is no answer, and AXA's 5.8 % of one of them stood as 5.8 % of SPDR
+    Series Trust (findings item 488)."""
+    title, line = _parse_class_title_from_text(text), _parse_issuer_from_text(text)
+    told = any(security_kind.kind(title, name) for name in issuer_names)
+    return line if not told and security_kind.of_the_line(line, issuer_names) else title
 
 
 #: Every code the instructions of Schedule 13D/13G give for "Type of Reporting
@@ -1067,6 +1123,14 @@ def _cover_page_count(text: str) -> int:
     return len(_REPORTING_PERSON_ROW.findall(_plain_text(text)))
 
 
+def _cover_pages(plain: str) -> list[str]:
+    """The cover pages of a 13D/G document (its `_plain_text`), one per
+    reporting person: from each "Name of Reporting Person" row to the next, the
+    last to the document's end."""
+    starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
+    return [plain[start:end] for start, end in zip(starts, [*starts[1:], len(plain)])]
+
+
 def _cover_page_names(text: str) -> list[str]:
     """The reporting persons a 13D/G document names, one per cover page.
 
@@ -1140,13 +1204,12 @@ def _cover_page_for(text: str, filer_name: str | None) -> str:
     still read from the whole document.
     """
     plain = _plain_text(text)
-    starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
-    if len(starts) < 2 or not filer_name:
+    pages = _cover_pages(plain)
+    if len(pages) < 2 or not filer_name:
         return plain
     wanted = _significant_tokens(filer_name)
     if not wanted:
         return plain
-    pages = [plain[start:end] for start, end in zip(starts, starts[1:] + [len(plain)])]
     # The name is what follows the row label up to the next row — the
     # S.S./I.R.S. line, "(see instructions)" or row 2. Nothing after that
     # may count: a shorter name lets more boilerplate into a fixed window,
@@ -1198,11 +1261,8 @@ def _own_cover_page(text: str, name: str | None) -> str | None:
     Ltd." — the one whose whole name is nearer, as for the filer's (item 379)."""
     if not _significant_tokens(name or ""):
         return None
-    plain = _plain_text(text)
-    starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
     own, nearest = None, -1.0
-    for start, end in zip(starts, starts[1:] + [len(plain)]):
-        page = plain[start:end]
+    for page in _cover_pages(_plain_text(text)):
         stated, heading = without_titles(name) if _is_a_persons_page(page) else name, _page_heading(page)
         if (_significant_tokens(heading) == _significant_tokens(stated)
                 and (near := name_likeness(heading, stated)) > nearest):
@@ -1254,37 +1314,58 @@ def _shown_on(page: str) -> str:
     return bare if states_legal_form(bare) else name
 
 
-def _co_filers_from_covers(text: str, filer_name: str | None, form_type: str | None) -> list[dict]:
+def _co_filers_from_covers(text: str, filer_name: str | None, form_type: str | None,
+                           line: dict | None = None) -> list[dict]:
     """The other reporting persons of a joint 13G read from its cover pages,
     as the holding keeps them (`app.co_filers`, findings item 241) — the text
     path's counterpart of a structured schedule's person blocks
     (`sec_13dg.co_filers_of_schedule`).
 
-    Each page gives its name, its type code and its own row 11 and row 13.
+    Each page gives its name, its type code and its own row 11 and row 13;
+    ``line`` is the one the holding states (`sec_13d_group.line_on_covers`).
     Empty for a statement filed alone, for co-filers that form a group (a
     13D's: the group node names them), and when no page can be told to be the
     filer's own — then nobody can say who the OTHERS are, and the first page's
     name would be listed beside itself."""
     if _co_filers_form_a_bloc(form_type, _cover_page_count(text)):
         return []
-    plain = _plain_text(text)
-    starts = [m.start() for m in _REPORTING_PERSON_ROW.finditer(plain)]
-    pages = [plain[a:b] for a, b in zip(starts, starts[1:] + [len(plain)])]
     own = _cover_page_for(text, filer_name)
-    if len(pages) < 2 or own not in pages:
+    others = _others_pages(text, own)
+    if others is None:
         return []
     own_aggregate = _parse_aggregate_from_text(own)
-    rows, seen = [], set()
-    for page in pages:
-        name = _shown_on(page)
-        key = " ".join(_all_words(name))
-        if page == own or not key or key in seen:
-            continue
-        seen.add(key)
+    rows, held = [], line["aggregate"] if line else own_aggregate
+    if line and line.get("page") != own:
+        rows.append(co_filers.own(own_aggregate, _parse_percent_from_text(own)))
+    for name, page in others:
         code = _reporter_type_code(page)
         rows.append(co_filers.row(shown_member_name(name, code), code, _parse_aggregate_from_text(page),
-                                  _parse_percent_from_text(page), own_aggregate))
+                                  _parse_percent_from_text(page), held))
     return rows
+
+
+def _others_pages(text: str, own: str) -> list[tuple[str, str]] | None:
+    """(name, page) of every reporting person of a typed joint statement but the
+    one of the page ``own``, each once; None where none of the pages is ``own``."""
+    pages, found = _cover_pages(_plain_text(text)), {}
+    if own not in pages:
+        return None
+    for page in pages:
+        name = _shown_on(page)
+        if page != own and (key := " ".join(_all_words(name))):
+            found.setdefault(key, (name, page))
+    return list(found.values())
+
+
+def _members_from_covers(text: str, own: str) -> list[dict]:
+    """The parties of a typed joint 13D but for the one of the page ``own``, as the
+    submission header lists them (`sec_13dg_xml._sgml_group_members`): for a
+    statement whose header names nobody (findings item 394). OneWater's 13D of
+    January 2024 is signed by Philip Austin Singleton, Jr. and six others, and its
+    header knows its filer alone."""
+    return [{"name": name, "cik": None, "source": "cover", "type_code": None,
+             **({"former_names": [former]} if (former := _names_on(page)[1]) else {})}
+            for name, page in _others_pages(text, own) or []]
 
 
 def _type_members_from_covers(members: list[dict], text: str) -> list[dict]:
@@ -1478,34 +1559,48 @@ def _stake_start(form_type: str | None, event_date: str | None,
     return when, None
 
 
+#: a date in the sentences of a statement
+_A_DATE = r"([A-Za-z]+\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}/\d{1,2}/\d{4})"
+#: a date as covers write it: "March 10, 2020", "02/07/2025", and with less care
+#: "DECEMBER 31,2012", "Jan 31, 2024", "December 31, 200 6", "30th April 2016",
+#: "31-Dec-20", "12/31/15" (two digits of a year only after a stroke)
+_COVER_DATE = (r"(?:(?P<name>[A-Za-z]+)\.?\s*(?P<day>\d{1,2})\s*(?:st|nd|rd|th)?\s*,?\s*"
+               r"|(?P<first>\d{1,2})\s*(?:st|nd|rd|th)?[\s-]+(?P<then>[A-Za-z]+)\.?,?[\s-]+"
+               r"|(?P<month>\d{1,2})[/-](?P<of>\d{1,2})[/-])"
+               r"(?P<year>(?:19|20)\s?\d\s?\d|(?<=[/-])\d\d)(?!\d)")
+_EVENT_CAPTION = (r"Date\s+of\s+Events?(?:\(s\))?,?\s+"
+                  r"(?:(?:which|that)\s+Require|to\s+which\s+this\s+Filing\s+Relates)")
+#: the date, then its caption — with nothing between them but the mark of a
+#: footnote and the rule a typed cover draws under each answer ("12/31/2014 -
+#: -------- (Date of Event …"). A law firm prints the day of its filing first:
+#: "May 7, 2024 (May 6, 2024) (Date of Event …"
+_EVENT_ABOVE = re.compile(rf"(?P<open>\(\s*)?(?<![^\W_])(?P<date>{_COVER_DATE})(?(open)\s*\))"
+                          r"(?:\s*[*†‡]+|\s*\(\s*\d\s*\)|\s+\d(?![^\W_]))?[\s\-_=]*\(?\s*"
+                          rf"(?:{_EVENT_CAPTION}|Date\s+of\s+Event\s*\))", re.IGNORECASE)
+#: … or the caption as a label, the date right after it ("Date of Event Which
+#: Requires Filing of this Statement: 12/31/2018")
+_EVENT_AFTER = re.compile(rf"{_EVENT_CAPTION}[a-z\s]{{0,45}}[\s):_]*(?<![^\W_])(?P<date>{_COVER_DATE})", re.IGNORECASE)
+
+
+def _month_of(word: str) -> int:
+    """"December", "Dec" and "Sept" as a number, 0 for another word."""
+    return next((i for m, i in _MONTHS.items() if len(word) > 2 and m.startswith(word.lower())), 0)
+
+
 def _event_date(value: str | None) -> str | None:
-    """A cover's date of event as ISO `YYYY-MM-DD`: "02/07/2025" (the
-    structured schedules) or "March 10, 2020" (the old HTML covers). None for
+    """A cover's date of event as ISO `YYYY-MM-DD` (`_COVER_DATE`). None for
     anything else — a date we cannot read is not a date we may guess."""
-    v = (value or "").strip()
-    m = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", v)
-    if m:
-        month, day, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
-    else:
-        m = re.fullmatch(r"([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})", v)
-        if not m or m.group(1).lower() not in _MONTHS:
-            return None
-        month, day, year = _MONTHS[m.group(1).lower()], int(m.group(2)), int(m.group(3))
+    m = re.fullmatch(_COVER_DATE, (value or "").strip(), re.IGNORECASE)
+    if not m:
+        return None
+    year = int(re.sub(r"\s", "", m["year"]))
+    if year < 100:
+        year += 1900 if year > 90 else 2000                     # EDGAR's statements begin in 1993
     try:
-        return datetime(year, month, day).date().isoformat()
+        return datetime(year, _month_of(m["name"] or m["then"] or "") or int(m["month"] or 0),
+                        int(m["day"] or m["first"] or m["of"])).date().isoformat()
     except ValueError:
         return None
-
-
-_A_DATE = r"([A-Za-z]+\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}/\d{1,2}/\d{4})"
-_EVENT_CAPTION = r"Date\s+of\s+Event\s+which\s+Requires"
-#: the date, then its caption — with nothing between them but the rule a typed
-#: cover draws under each answer ("12/31/2014 - -------- (Date of Event …")
-_EVENT_ABOVE = re.compile(_A_DATE + r"[\s\-_=]*\(?\s*" + _EVENT_CAPTION, re.IGNORECASE)
-#: … or the caption as a label, the date after its colon ("Date of Event Which
-#: Requires Filing of this Statement: 12/31/2018")
-_EVENT_AFTER = re.compile(_EVENT_CAPTION + r"\s+Filing\s+of\s+this\s+Statement\s*\)?\s*:\s*" + _A_DATE,
-                          re.IGNORECASE)
 
 
 def _parse_event_date_from_text(text: str) -> str | None:
@@ -1522,7 +1617,7 @@ def _parse_event_date_from_text(text: str) -> str | None:
     class ended on 2022-01-03."""
     plain = _plain_text(text)
     m = _EVENT_ABOVE.search(plain) or _EVENT_AFTER.search(plain)
-    return _event_date(m.group(1)) if m else None
+    return _event_date(m["date"]) if m else None
 
 
 def _parse_aggregate_from_text(text: str) -> int | None:
@@ -1623,10 +1718,12 @@ def _own_spelling(filer_name: str, written: list[str]) -> str | None:
 
     EDGAR's record names a person surname first ("ICAHN CARL C"); the cover
     page of the same filing says "Carl C. Icahn". The one name in `written`
-    that is this person; None when none is, or when two different ones are
-    (which of them is the filer cannot be told)."""
+    that is this person, without the mark of a footnote behind it ("Alice N.
+    Schwartz (1", whose bracket `_page_name` cut); None when none is, or when
+    two different ones are (which of them is the filer cannot be told)."""
     words = _person_words(filer_name)
-    found = {n.strip() for n in written if n and _same_person(words, _person_words(n))}
+    found = {without_footnote_marks(n + ")" * (n.count("(") - n.count(")")))
+             for n in written if n and _same_person(words, _person_words(n))}
     exact = {n for n in found if sorted(_person_words(n)) == sorted(words)}
     for names in (exact, found):
         if len({tuple(_person_words(n)) for n in names}) == 1:
@@ -1880,7 +1977,7 @@ def _final_since(final, event_date: str | None, file_date: str | None,
     """The day a final report speaks for: a 13D's stated day of ceasing, else
     the cover's date of event, else the filing date; None when not final.
 
-    `percent` is what THIS holder's cover states. Over 5 % it is no last report
+    `percent` is what the holding states. Over 5 % it is no last report
     (findings item 306): a joint statement has one box for all its holders —
     Access Industries' 13G/A on Warner Music ticks it for five co-filers at 5 %
     or less and states 72 % for Access, which was dimmed with them — and filers

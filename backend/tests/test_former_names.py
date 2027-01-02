@@ -1,7 +1,8 @@
 """app.former_names — a company's former names with the day each ended."""
 import pytest
 
-from app.former_names import ended, ended_keys, entry, gave_up, merge, names, parse, rename_events, same_name
+from app.former_names import (ended, ended_keys, entry, gave_up, merge, names, parse, rename_events, same_name,
+                              taken_after)
 
 
 class TestEntryAndParse:
@@ -171,6 +172,44 @@ class TestGaveUp:
     def test_a_name_only_gleif_dates(self):
         assert gave_up({"name": "BlackRock Finance, Inc.", "gleif_former_names": ["BLACKROCK, INC.|2024-09-30"]},
                        "BlackRock, Inc.", "2024-01-31", "2026-03-26") is True
+
+
+class TestTakenAfter:
+    """The names a company did not bear yet on the day it signed something
+    (findings item 479): Barclays Global Investors reported its Apple shares in
+    2007, and is BlackRock Institutional Trust Company since BlackRock bought it."""
+    TRUST = "BlackRock Institutional Trust Company, N.A."
+    BARCLAYS = ["BARCLAYS GLOBAL INVESTORS NA /CA/|2009-12-10", "BZW BARCLAYS GLOBAL INVESTORS NA|1999-06-09"]
+
+    @pytest.mark.parametrize("day, later", [
+        ("1998-02-01", {"barclays global investors na", "blackrock institutional trust company na"}),
+        ("2007-01-18", {"blackrock institutional trust company na"}),
+        ("2009-12-10", {"blackrock institutional trust company na"}),   # the last day of the name before it
+        ("2009-12-11", set()),
+        ("2026-01-02", set()),
+        ("", set())])                                                   # nobody knows when it signed
+    def test_a_name_begins_when_the_one_before_it_ends(self, day, later):
+        assert taken_after(self.BARCLAYS, self.TRUST, day) == later
+        assert taken_after(self.BARCLAYS[::-1], self.TRUST, day) == later      # in whatever order they are stored
+
+    @pytest.mark.parametrize("former, current", [
+        (None, TRUST), ([], TRUST),                                     # no other name known
+        (["Barclays Global Investors|"], TRUST),                        # nobody knows until when
+        (["J P MORGAN CHASE & CO|2004-07-20"], "JPMORGAN CHASE & CO"),  # one name in two spellings
+        (["Old Co|2010-01-01"], None),
+        (["Acme|2010-01-01", "New Acme|"], "New Acme")])                # an undated entry may be of any time
+    def test_no_name_known_to_be_of_later(self, former, current):
+        assert taken_after(former, current, "2003-02-14") == set()
+
+    def test_a_name_left_and_taken_back_is_its_own_on_the_day(self):
+        former = ["Old Co|2010-01-01", "New Co|2015-01-01"]
+        assert taken_after(former, "Old Co", "2008-02-14") == {"new"}
+
+    def test_the_name_in_force_listed_among_the_former_ones(self):
+        # EDGAR lists it up to the day of its last check (findings item 337)
+        former = ["MORGAN STANLEY|2026-12-22", "MORGAN STANLEY DEAN WITTER & CO|2002-07-12"]
+        assert taken_after(former, "MORGAN STANLEY", "2010-02-12") == set()
+        assert taken_after(former, "MORGAN STANLEY", "2001-02-12") == {"morgan stanley"}
 
 
 class TestOfNode:

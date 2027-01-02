@@ -33,6 +33,29 @@ a file to point at.
       shown it, a sum over 100 %, was run for ownership only — run a plausibility check on
       every reading a user can switch to.
 
+- [ ] **A number left out because it would count twice comes back when something can count it
+      once: write down what that would be, and look again when it is built.** A filing group
+      had no percentage in the ownership reading, because beside its parties' own holdings the
+      same shares made 119 % of Lennar (findings item 107). Six weeks later the votes got a rule
+      that counts a group once (item 378), and nobody asked whether it does the same for the
+      shares. So Eve's page named Embraer's group and not its 71.9 %, and 139 companies had no
+      free float, for one holder was without a number. The rule was taken over as it stood
+      (findings item 394, 2027-01-01). Two things it had not needed for the votes: one report
+      can stand in the list twice, as its filer's line and as the group's, and a bloc votes
+      shares that belong to none of its parties. AB InBev's nine vote 52.3 % and own 39.0, so
+      take what each can sell, not what they vote.
+
+- [ ] **A form says nothing of what it does not ask for: before its number stands for a whole,
+      look for what is outside of its question.** A 13D/G asks about one class of shares, and
+      only about one that votes. Divided by all the shares of the company its count was shown
+      as the holder's share of Zillow: 2.4 %, while the same holder's quarterly list had
+      12.9 million of the class without votes, and made it 8.1 (findings item 474, 2027-01-01).
+      The sum had looked better than before, since it was too small, and a check for totals
+      over 100 % finds no total that is too low. Three answers have to be kept apart then: so
+      many, none ("its list names none" is a 0), and nobody was asked, which is an "at least".
+      And a second document may add to the first only where the two agree on what both count:
+      Zazove's report on Urban One counts shares its notes may become, and its list does not.
+
 - [ ] **"One share, one vote" is an assumption: list everybody who could say that it is
       false, and ask them all.** Where nobody stated a holder's votes the app showed its
       percentage as votes, unless the cover of the issuer's 10-Q counted two classes. Three
@@ -160,6 +183,12 @@ a file to point at.
       both, and a test holds the two keys against each other. When a fix teaches one
       function a vocabulary, grep for every function with the same job (here: the
       same name) before closing it.
+      **A word list that keeps growing wants another witness.** After three rounds of
+      spellings "COM", "Common" and "REIT" still hid the free float of 103 companies
+      with one class of shares (findings item 489). How many classes a company has, its
+      own cover says, and the voting reading had asked it since item 398; the ownership
+      reading beside it went on comparing the holders' words. Before you add the next
+      spelling, ask who knows the answer without it.
       **The count must be the whole holding** before anything divides it again: a filer
       alone holds its sole AND its shared rows (SoftBank's Alibaba stake is 3.8 M sole
       + 627 M through subsidiaries; the sole row alone became 0.02 %) — and never
@@ -175,7 +204,9 @@ a file to point at.
       family's 3,023,033 shares and 5.09 %, the filer's own rows 17,727 — stored as a
       5.09 % holder of 0.03 % of the shares, on 21 edges of dev (findings item 205).
       Where the percentage is split off the rows instead (a party to a voting
-      agreement: Altria), the count comes off the rows by the SAME test. And an aggregate
+      agreement: Altria), the count comes off the rows by the SAME test. A joint 13D's
+      party had that test for the percentage alone: 49.33 % of Mechel stood beside the
+      sole row's 26 %, and the next share total would have divided that. And an aggregate
       can be the filer's typo: Hottaire's row 9 says 117,037,105 beside rows of
       16,500,000 and "5.8 % of 284,765,936 shares outstanding" — check the candidate
       counts against a total the statement STATES before choosing one; replaying the
@@ -287,7 +318,12 @@ a file to point at.
       exchangeable units over the Class A shares plus those units. Divided by a newer Class A
       count it read 51.3 % (findings item 169). Read the statement's own explanation of its
       percent — the words, or the arithmetic (count ÷ (total + count)) — and leave such a stake
-      as filed; keep its total away from other holders' counts.
+      as filed; keep its total away from other holders' counts. Where what is missing can be
+      worked out, put it into the new total too. Cox counts 46 million units of Charter's
+      holding company, and over the shares there are they read 40.3 % where Cox files 28.7
+      (findings item 394, 2027-01-01). The missing part is the old total less the issuer's own
+      count of THAT day, and no more than the holder's count: a total is larger for other
+      reasons too, such as shares bought back since.
 
 - [ ] **A sum adds only what still stands.** A total over a company's holders leaves out the
       holdings marked stale — listed, dimmed, not added: their percent is the last one stated,
@@ -323,6 +359,10 @@ a file to point at.
       say what else may share the key, and keep those apart by their names. The holder's title
       met the same slip from the other side: "Series C" was no "Class C", so it counted as
       having no class at all — an unknown word must read as unknown, not as the default.
+      And FinVolution tags the sum of its two classes `CommonClassAAndClassBMember`: a
+      pattern that looks for the letter found the A, and its Class A had three times its
+      shares. It showed when a holder's part of the whole company came out larger than its
+      part of the class (findings item 330).
 
 - [ ] **A rule one reader learned belongs to every reader of the same number.** The
       Form 4 reader has refused to take a cover's unlettered count for "Common Stock"
@@ -338,6 +378,38 @@ a file to point at.
       disagreed with their own figure, the Schwartz family's 97.2 % of Bio-Rad typed
       'minority' (findings item 204). When an edge drops or replaces a number, derive
       everything that depends on it again from what the edge keeps.
+
+- [ ] **What a reader notices about a number goes onto the record with it.** The 13D/G reader
+      saw in a statement's words that its count may hold warrants or notes, left the percentage
+      as filed for it, and kept the remark to itself. So the holding looked like any other,
+      Wolfspeed's holders made 103.5 %, and the source that knows how many shares are held, the
+      manager's own quarterly list, could not be asked: nobody knew about which holdings
+      (findings item 252). Keep the doubt as a field, written and replaced with the number it is
+      about.
+      **And that a second source has less does not say why.** A list has fewer shares than the
+      statement where some are not issued yet or were sold since, and then the holder has what
+      the list says. It has fewer, too, where the rest is another class or where others report
+      them, and then it does not. Rule those out (one class of shares, a whole list, a
+      manager whose lists carry what it reports elsewhere), and let the page say what the list
+      shows, not the reason somebody would suppose.
+      **And a better reading of an old paper is still of its old day.** Once a model had told how
+      many of its shares a 13G of August says are issued, that count would have taken the place of
+      the list of September, which had only been asked because nobody knew: 8 % of Jasper came back
+      for a holder whose list has none of it (findings item 491). Compare the days before the
+      sources, and after such a run every sum that rises.
+
+- [ ] **Another source's newer figure is one only where the two agreed on an older day.** A
+      manager's list of September knows more than its 13G of March if its list of March had what
+      the 13G counts. Not less, for then the 13G counts options or shares listed abroad. Nor more,
+      for then the list has the shares of a sister company that reports for itself: of Shoals
+      Technologies BlackRock, Inc. reports 13.1 %, a unit of its own 6.6, and the one list has 19.7.
+      And the two percentages have to be of one total: PG&E's cover counts 478 million shares its own
+      subsidiary holds, Wix's is a year older than what its holders divide by (findings item
+      493).
+      **Run such a rule over all it would touch before it writes anything, and read the largest
+      changes first.** Of 860 figures the ten that moved most were looked up, and six were wrong.
+      Then again after each guard, for what that one keeps out: the last of them held back 26 right
+      ones, whose reports say "Common Stock" at a company that counts its classes by letters.
 
 ## Units, scaling and conversion
 
@@ -406,6 +478,14 @@ a file to point at.
       states the same fact twice (rows and aggregate, count and percent), a value
       that equals ANOTHER field and contradicts its twin is the typo, not the fact.
 
+- [ ] **A count beside a percentage says of how many: hold that against what there is.** A
+      table in a company's report need not be about the company's own shares.
+      AllianceBernstein Holding's prints who owns the partnership it has a third of, and
+      Equitable's "68.3 %" reads like any other row. Its 202 million units give it away: 68.3 %
+      of 296 million, and the company has 92. Let the smallest count of a row speak, for a
+      larger one may be of a second class, and see which right rows the check refuses before it
+      goes in: the first version took the largest and refused one.
+
 - [ ] **A number derived from two documents is stored beside the source's, with its own
       conditions — and the guard is the whole database, read by hand where it surprises.**
       The share of the whole company (findings item 176) divides a holder's count by the
@@ -413,9 +493,27 @@ a file to point at.
       built for; the dry run over dev then showed what no fixture had: Berkshire's Class A
       is 1,500 Class B (adding share counts is only right for equal classes), a 2021
       statement about a shell company slipped through the split test by coincidence
-      (stale holdings are left out now), and three companies whose cover "looked wrong"
+      (stale holdings are left out now; a statement in force did the same after Urban One
+      had made one share of ten, until the issuer's count of its day was asked where a
+      base fits none of today's), and three companies whose cover "looked wrong"
       against old statements had a share count that had moved five-fold or more since. List every value above the filed one and every holding
       left without a value, and explain each before the PR.
+
+- [ ] **Whether a company has several classes is asked of the company, not of its holders.**
+      The share of the whole company was worked out where a holder's title named a class.
+      Expedia's, ADT's and Viking's holders write "Common Stock" beside a second class on the
+      cover, and Norges Bank's 5.5 % "Common Stock" of Liberty Media is 5.5 % of its small
+      Series A, 0.5 % of the company. The issuer's own table and the kind of report it files
+      say it for every holder at once (findings item 330).
+
+- [ ] **A group of filers left out for one reason is a list of cases, not an answer.** 20-F
+      filers were left out because "holders count depositary shares, the cover counts
+      shares". Of 46 current statements only one could not be told apart that way: each
+      carries its own base, the total its percentage was of, and that is near the one count
+      or the other. What did stop some was something else, classes that do not share alike,
+      and only the report's text says it. Work the reason through on every case before it
+      becomes a rule, and where a number cannot be made comparable, say what it is of: 24.3 %
+      "of Class B" (findings item 330).
 
 ## Stake history
 
@@ -437,12 +535,26 @@ a file to point at.
       lost and re-read, none in the next — findings item 213). When two paths write
       one fact in two forms, the later form carries the earlier one with it
       (`filed_stake_percent`), and a test writes both orders and compares the rows.
+      It goes for the figure too: a pass that leaves out what the graph holds already left
+      92 holdings as their holder's scrape had written them, beside holders divided by
+      today's total (findings item 480). "We have it" is not "we have read it our way".
+      Reading it again has to give what the first writer gave, in every shape of it. A joint
+      report read from the issuer's side is its group's, and four holders lost their percentage.
+      The test had shown it: it passed only with "sole power" in place of the usual shared one,
+      and that was taken for the test's own matter. An odd setting a test needs is a case.
       And a number we derived is marked as such (`restated`): the timeline told 9
       "reached / dropped below 5 %" events no holder had filed.
       Group what is shown by the key the calculation used, not by the source's
       wording: the recalculation compared classes by `_class_key`, the timeline
       row by each cover's text, and one total stood two or three times (690
       entries for 541 totals — findings item 216).
+      A record can change without stating the thing the history is of. Beside a 13D/G that
+      stands, the claim of the company's table holds the votes alone; when the table took the
+      statement's place, its percentage was "the first change" of that claim, and the step
+      began with an empty number. Of 63 such steps on a copy of dev 29 lacked the number of
+      before or the class, and a past date would have read 4.7 % of Okta's Class A as Class B.
+      The tests had begun without that claim (findings item 481). So ask of a write what it
+      states, and let every row say what its number is of.
 
 - [ ] **A number we recalculated does not replace the number the source stated — it stands
       beside it.** A 13D/G's percent is re-divided by the class's newest total, and the
@@ -465,8 +577,11 @@ a file to point at.
       `shares` the same way, and a group's count is `voting_shares`: Tradeweb's four classes
       counted as one (findings item 400). The stated value beside the derived one was left
       out for the group too: QXO's read 27.58 % for the 35.9 it filed, without a word, and
-      the page's *As filed* line named our own number at 183 holders (findings item 391). When a value moves to a new property, search for
-      every rule that reads the old one.
+      the page's *As filed* line named our own number at 183 holders (findings item 391). And
+      what was known of the filer's count, that not one of CD&R's 21,231,422 shares of Columbus
+      McKinnon is issued, was never said of the group's: when its figure came into the sums
+      (item 394), 42.5 % of nothing came with it (findings item 491). When a value moves to a
+      new property, search for every rule that reads the old one.
 
 - [ ] **Ask what a percentage is a percentage OF before adding it to anything.**
       A 13D/G is filed on a class of securities, and the registrant is only who issued
@@ -540,3 +655,20 @@ a file to point at.
       four. The filing does not say which number is the slip, so neither is corrected
       and nothing is dropped: the holding is marked (`count_contradicts_percent`), shown
       as filed with a hint, and left out of every sum (findings item 289, 2026-12-21).
+- [ ] **A reader that finds every figure also finds those that are no stake: test what is
+      made of an answer, not only whether the answer is right.** A model read 651
+      ownership tables and pointed at the right cells. Written as they were, they would
+      have put up two founders with 50 % of IREN for one voting share each (3.22 % is
+      right), a trust's 24 % on Coinbase's founder, Reddit's votes at 141 % and Constellation's
+      officers with up to 48 % of a class they own no share of. "The largest percentage is the
+      stake" had only been safe because our own reader missed those lines. So before
+      a better reader's output is used, run it through the writer on a copy of the graph and
+      look at every holding that changes; count each new rule over all stored answers, where it
+      has to hit the rows it was made for and no other (findings item 487, 2026-12-31).
+- [ ] **Bring a figure up to date only as long as somebody vouches for its other half.** A
+      holder's count over today's share total is today's stake only while the holder would
+      have had to correct the count. The rule for 13D/Gs went over every statement with a
+      count, last reports and ten-year-old ones too: 4.6 % of Verisign, reported for 2013 by
+      a holder long gone, stood as 7.07 %, a number in no filing. Dimming such a holding was
+      no help, for the page still showed the wrong number in grey. Where nobody vouches any
+      more, show what was stated, and when (2027-01-01).

@@ -849,20 +849,66 @@ def cmd_mark_stale(args):
     print(f"Marked {res['marked']} stale, cleared {res['cleared']} "
           f"(of {res['community_edges']} community-tier edges; cutoff {res['cutoff'][:10]})")
     res = mark_not_restated()
-    print(f"Schedule 13D/G not restated: marked {res['marked']}, cleared {res['cleared']} "
-          f"(of {res['judged']} open 13D/G holdings; windows {res['windows']} days from the filing date)")
+    print(f"Schedule 13D/G not restated, or an ownership table outdated: marked {res['marked']}, cleared {res['cleared']} "
+          f"(of {res['judged']} open holdings of either; windows {res['windows']} days from the filing date); "
+          f"{res['as_filed']} state the percentage reported then, no longer one of a newer share total")
 
 
 def _args_mark_stale(subparsers):
     """The arguments of `manage.py mark-stale`."""
     # mark-stale command
     p_ms = subparsers.add_parser('mark-stale',
-                                 help='Mark community-tier OWNS edges unconfirmed for --days as stale (dimmed, never deleted); register-tier and register-vouched edges are exempt. Also dims a Schedule 13D/G holding whose last statement is older than its restatement window (13G filed before 2024: 15 months; 13D and a 13G filed since 2024: 5 years)')
+                                 help='Mark community-tier OWNS edges unconfirmed for --days as stale (dimmed, never deleted); register-tier and register-vouched edges are exempt. Also dims a Schedule 13D/G holding whose last statement is older than its restatement window (13G filed before 2024: 15 months; 13D and a 13G filed since 2024: 5 years), and a row of an ownership table filed more than 18 months ago')
     p_ms.add_argument('--days', type=int, default=180,
                       help='Confirmation age that counts as stale (default 180)')
     p_ms.add_argument('--db-url',
                       help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
     p_ms.set_defaults(func=cmd_mark_stale)
+
+
+def cmd_mark_own_lists(args):
+    """Ask the holders' own quarterly lists (Form 13F) about each holding by a statement, whether it speaks for
+    today no more or is only older than the list: the newest count beside it, or its end; and about what a statement in
+    force leaves out or counts too much (app/scraper/own_lists.py). Reads EDGAR."""
+    _apply_direct_db_url(args)
+    from app.config import settings
+    if not (settings.SCRAPER_ENABLED and settings.SCRAPER_SEC_EDGAR_ENABLED):
+        print("The SEC EDGAR scraper is disabled (SCRAPER_ENABLED, SCRAPER_SEC_EDGAR_ENABLED): nothing read, nothing changed")
+        return
+    from app.scraper import own_lists
+    res = own_lists.mark_all(dry_run=args.dry_run, holder=args.holder)
+    for line in res["lines"]:
+        print(f"  {line}")
+    print(f"Asked the quarterly lists of {res['holders']} holder(s) about {res['asked']} holding(s): "
+          f"{res['set'] + res['kept']} named there ({res['kept']} as before, {res['there']} with a report as new as the list), "
+          f"{res['ended']} ended, {res['cleared']} dimmed again; "
+          + "".join(f"{n} {why}, " for why, n in res["left"].most_common())
+          + f"{res['failed']} not read{' — dry run, nothing written' if args.dry_run else ''}")
+    print(f"{res['in_force']} holding(s) by a statement in force have a list of a later day: {res['newer']} with its count "
+          f"({res['newer_changed']} changed), {res['gone']} ended"
+          + "".join(f"; {n} {why}" for why, n in res["stand"].most_common()))
+    print(f"{res['two_classes']} companies have more than one class of shares that is traded: the lists say what {res['beside']} "
+          f"holding(s) there have of the others ({res['changed']} changed)")
+    print(f"{res['issued']} holding(s) whose Schedule 13D/G may count shares still to be issued have fewer on their holders' "
+          f"lists ({res['issued_changed']} changed)")
+
+
+def _args_mark_own_lists(subparsers):
+    """The arguments of `manage.py mark-own-lists`."""
+    p_ol = subparsers.add_parser(
+        'mark-own-lists',
+        help="Ask each holder's own quarterly list (Form 13F) about its dimmed Schedule 13D/G holdings, and about those "
+             "in force that are older than the list: store the "
+             "newest count and percentage beside the report (own_list_*), or end the holding by the day of the "
+             "first list without it (until_reason not_in_own_list). At a company with more than one class of shares that "
+             "is traded also store what the list has of those a statement in force is not about (other_classes), and "
+             "where a statement may count shares still to be issued, how many the list names (held_*). Reads "
+             "EDGAR: needs the scraper flags on")
+    p_ol.add_argument('--dry-run', action='store_true', help='Say what would be stored and ended; write nothing')
+    p_ol.add_argument('--holder', help='One holder, by its SEC number (0001364742) or its id')
+    p_ol.add_argument('--db-url',
+                      help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
+    p_ol.set_defaults(func=cmd_mark_own_lists)
 
 
 def cmd_close_ended_classes(args):
@@ -920,8 +966,9 @@ def _args_close_held_by_subsidiary(subparsers):
 
 def cmd_write_table_statements(args):
     """Read and write the 13D/G statements around every issuer's ownership table — those filed since it
-    (findings item 116) and the newest older one of each holder it names (item 157) — before the
-    identity steps, whose securities bridge links through their covers (item 249)."""
+    (findings item 116) and the newest older one of each holder it names (item 157); for a company
+    without one those that speak for today (item 492) — before the identity steps, whose securities
+    bridge links through their covers (item 249)."""
     _apply_direct_db_url(args)
     from app.config import settings
     if not (settings.SCRAPER_ENABLED and settings.SCRAPER_SEC_EDGAR_ENABLED):
@@ -936,6 +983,8 @@ def cmd_write_table_statements(args):
           f"{res['older']} of statements filed before it "
           f"({res['tables']} tables of {res['read']} companies read, {res['failed']} failed); "
           "the table pass (`close-absent-from-table`) writes the tables' own rows and closes")
+    print(f"  {res['in_force']} more at the {res['no_table']} companies that have no ownership table, of the statements "
+          "that speak for today (findings item 492)")
     if res["nobody"]:
         print(f"  ! {len(res['nobody'])} table(s) name no holder of 5 % or more — the company has none, or the "
               f"reader does not know the table's layout (findings item 384): {', '.join(res['nobody'])}")
@@ -946,7 +995,8 @@ def _args_write_table_statements(subparsers):
     p_wts = subparsers.add_parser(
         'write-table-statements',
         help="Read and write the Schedule 13D/G statements around every issuer's newest ownership "
-             "table: those filed since it, and the newest older one of each holder it names. The first "
+             "table: those filed since it, and the newest older one of each holder it names; for a company "
+             "without a table those that speak for today. The first "
              "half of the table pass, run before the securities bridge (its second half is "
              "`close-absent-from-table`). Reads EDGAR: needs the scraper flags on")
     p_wts.add_argument('--limit', type=int, help='Only the first N companies (a trial run; leaves no record '
@@ -1009,15 +1059,23 @@ def cmd_close_absent_from_table(args):
           f"them; {res['exited']} table holders reported no position "
           f"since and were not written "
           f"({res['tables']} tables of {res['read']} companies read, {res['failed']} failed)")
+    if res.get("in_force"):
+        print(f"  {res['in_force']} holders written at companies that have no ownership table, of the 13D/G statements that "
+              "speak for today")
+    if res.get("unasked"):
+        print(f"  ! {res['unasked']} companies without an ownership table: EDGAR did not answer who filed on them, and their "
+              "holders' statements are not read (run the command again)")
     if res.get("counted_in"):
         print(f"  {res['counted_in']} holder(s) are counted in another holder's row by their table's footnotes "
               "(as a model read them) — their stake is left out of the company's total")
     if res.get("by_parent"):
         print(f"  {res['by_parent']} 13D/G holding(s) closed — the holder's parent reported the company in a "
-              "newer statement of its own")
+              "newer statement of its own, or a newer joint report speaks for the holder")
     if res.get("taken_over"):
         print(f"  {res['taken_over']} of the holders written bear the name an older 13D/G was filed under — that filer "
               "is their subsidiary now, and its holding is closed")
+    if res.get("overtaken"):
+        print(f"  {res['overtaken']} of the holders written stood by a 13D/G that speaks for today no more, or is on another class")
     if res.get("voting"):
         print(f"  {res['voting']} holder(s) with a 13D/G of their own carry the voting power their issuer's table states")
     if res.get("lost"):
@@ -1031,7 +1089,7 @@ def _args_close_absent_from_table(subparsers):
     p_cat = subparsers.add_parser(
         'close-absent-from-table',
         help="End every Schedule 13D/G holding of 5 %% or more that the issuer's newest ownership "
-             "table (DEF 14A / 10-K/A, at most 18 months old) no longer names "
+             "table (DEF 14A / DEFC14A / 10-K/A, at most 18 months old) no longer names "
              "(until_reason not_in_issuer_table), write the 13D/G statements filed since the table, "
              "and the table's 5 %% holders no 13D/G covers and that reported no exit since. "
              "Reads EDGAR: needs the scraper flags on")
@@ -1357,10 +1415,11 @@ def cmd_mark_company_shares(args):
     res = company_share.mark_all(dry_run=args.dry_run, only=args.only)
     for line in res["lines"]:
         print(f"  {line}")
-    print(f"{res['issuers']} issuer(s) whose holdings name a class, {res['multi_class']} with several classes of "
+    print(f"{res['issuers']} issuer(s) that may have several classes, {res['multi_class']} with several classes of "
           f"ordinary shares ({res['unequal']} of unequal weight, left out): "
           f"{res['set']} holding(s) set as a share of the whole company, {res['kept']} unchanged, "
-          f"{res['cleared']} cleared; {res['failed']} issuer(s) not read"
+          f"{res['cleared']} cleared; {res['beside']} changed by another 13D/G of the holder, about a second class; "
+          f"{res['failed']} issuer(s) not read"
           f"{' — dry run, nothing written' if args.dry_run else ''}")
 
 
@@ -1370,7 +1429,9 @@ def _args_mark_company_shares(subparsers):
         'mark-company-shares',
         help="For a company with several classes of ordinary shares, store each SEC holding's share count as a "
              "percentage of ALL of them (company_percent) beside the filed percentage of one class; clears it where "
-             "it no longer holds. Reads the issuers' share counts from EDGAR — a finishing step")
+             "it no longer holds. What a holder's other 13D/G says of a second class is kept with the holding "
+             "(other_classes) and added. Reads the issuers' share counts and the index of their 13D/Gs from EDGAR — "
+             "a finishing step")
     p_cs.add_argument('--dry-run', action='store_true', help='Say what would be set and cleared; write nothing')
     p_cs.add_argument('--only', help='One issuer id (e.g. sec:0001982518)')
     p_cs.add_argument('--db-url',
@@ -1449,17 +1510,18 @@ def _args_mark_merger_estimates(subparsers):
 
 def cmd_close_reported_by_parent(args):
     """End every subsidiary 13D/G holding its parent's newer statement replaces
-    (findings item 34) — the whole graph, for a rebuild where a parent link
-    (GLEIF, Exhibit 21) arrived after both statements."""
+    (findings item 34), and every one a newer joint report speaks for (item 385)
+    — the whole graph, for a rebuild where a parent link (GLEIF, Exhibit 21)
+    arrived after both statements."""
     _apply_direct_db_url(args)
     from app.scraper.sec_writer import close_reported_by_parent
-    print(f"Closed {close_reported_by_parent()} subsidiary 13D/G holdings now reported by their parent")
+    print(f"Closed {close_reported_by_parent()} 13D/G holdings now reported by the holder's parent or in a joint report")
 
 
 def _args_close_reported_by_parent(subparsers):
     """The arguments of `manage.py close-reported-by-parent`."""
     p_crp = subparsers.add_parser('close-reported-by-parent',
-                                  help="End a subsidiary's Schedule 13D/G holding once its parent (an open controlling edge) reports the same company in a newer 13D/G; until_reason reported_by_parent")
+                                  help="End a subsidiary's Schedule 13D/G holding once its parent (an open controlling edge) reports the same company in a newer 13D/G (until_reason reported_by_parent), and any holder's that a newer joint report speaks for (reported_by_co_filer)")
     p_crp.add_argument('--db-url',
                        help='Override ARCADEDB_URL for this run — point straight at ArcadeDB to bypass a proxy timeout')
     p_crp.set_defaults(func=cmd_close_reported_by_parent)
@@ -2613,6 +2675,7 @@ COMMANDS = (
     _args_mark_statement_overlaps,
     _args_close_held_by_subsidiary,
     _args_mark_stale,
+    _args_mark_own_lists,
     _args_mark_company_shares,
     _args_mark_share_deals,
     _args_mark_merger_estimates,

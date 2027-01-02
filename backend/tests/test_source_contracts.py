@@ -77,6 +77,14 @@ class TestRun:
 # what each probe reads: (probe function, the scraper function it calls, a good
 # answer, answers that must break it)
 _OFFICER = {"name": "SMITH, John", "links": {"officer": {"appointments": "/officers/x/appointments"}}}
+
+
+def _record(number):
+    """A filer's record with an annual report and a 13G that bears a file number."""
+    return {"filings": {"recent": {"form": ["10-K", "SCHEDULE 13G"], "filingDate": ["2026-10-30", "2026-04-29"], "accessionNumber": ["a", "b"],
+                                   "primaryDocument": ["d", "p.xml"], "fileNumber": ["001-36743", number]}}}
+
+
 CASES = [
     (sc._sec_tickers, (sec_lookup, "_get_tickers"),
      {"0": {"cik_str": 320193}}, [{}, {"0": {"cik_str": 1}}, None]),
@@ -85,10 +93,14 @@ CASES = [
     (sc._sec_person_search, (sec_lookup, "_search_person_ciks"),
      ["0000000009", sc.COOK_CIK], [[], ["0000000009"]]),
     (sc._sec_submissions, (sec_client, "_submissions"),
-     {"filings": {"recent": {"form": ["10-K"], "accessionNumber": ["a"], "primaryDocument": ["d"]}}},
-     [{}, {"filings": {"recent": {"form": []}}}, {"filings": {"recent": {"form": ["10-K"]}}}]),
+     _record(sc.APPLE_FILE_NUMBER),
+     [{}, {"filings": {"recent": {"form": []}}}, {"filings": {"recent": {"form": ["10-K"]}}},
+      _record(""), {"filings": {"recent": {k: v for k, v in _record("")["filings"]["recent"].items() if k != "fileNumber"}}}]),
     (sc._sec_holder_feed, (sec_13dg, "_ownership_feed_entries"),
      iter([{"accession": "a", "index_url": "u"}]), [iter([]), iter([{"accession": "a"}])]),
+    (sc._sec_holder_list_by_number, (sec_13dg, "_entries_by_number"),
+     iter([{"accession": "a", "number": sc.APPLE_FILE_NUMBER}]),
+     [iter([]), iter([{"accession": "a", "number": "005-00001"}]), iter([{"number": sc.APPLE_FILE_NUMBER}])]),    # a filter ignored lists others
     (sc._sec_insider_page, (sec_roster, "issuer_owners"),
      [{"name": "LEVINSON ARTHUR D", "cik": "0001214128"}, {"name": "COOK TIMOTHY D", "cik": sc.COOK_CIK}],
      [[], [{"name": "LEVINSON ARTHUR D", "cik": "0001214128"}]]),

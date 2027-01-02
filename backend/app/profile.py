@@ -12,11 +12,12 @@ from app.database import db
 from app.db.arcadedb import run_sql
 from app.db.edge_filters import _NOT_A_SHORTCUT, _active_clause, _as_of_params
 from app.merged_ids import resolve_current_id
-from app.ownership_summary import (_controls_among, _group_parties, _summary_with_views, _voting_groups_of,
+from app.ownership_summary import (_controls_among, _group_parties, _summary_with_views, _voting_groups_of, one_line_per_report,
                                    parties_of, with_rosters)
 from app.pins import apply_pin, load_pins
 from app.roles import canonical_role
 from app.source_names import _source_names
+from app.stake_history import figure_on
 from app.suppressions import Guard, is_suppressed, load_keys, load_suppressed_nodes
 
 logger = logging.getLogger(__name__)
@@ -157,14 +158,14 @@ _SECTION_REL = {"owners": "owns_r", "subsidiaries": "sub_r", "executives": "role
 _NODE_EDGE_SECTIONS = {
     # Ordered by stake BEFORE the cap: SpaceX has 240+ owner edges against a
     # 200-row section limit, and an unordered LIMIT sliced by storage order —
-    # which dropped the biggest holders while keeping the tail. Null stakes
-    # (13D/G blocs, below-floor 13F rows) rank after any stated stake; the
-    # client still re-sorts for display, the ORDER here only decides WHO
-    # survives the cap.
+    # which dropped the biggest holders while keeping the tail. A 13D filing
+    # group ranks by what its parties hold together; a holding without a figure
+    # (below-floor 13F rows) after any stated one. The client still re-sorts
+    # for display, the ORDER here only decides WHO survives the cap.
     "owners": (
         "MATCH (e:{label} {{id: $id}})<-[owns_r:OWNS]-(owner) WHERE {active} "
         "AND " + _NOT_A_SHORTCUT.format(rel="owns_r") + " "
-        "WITH owner, owns_r ORDER BY coalesce(owns_r.stake_percent, -1) DESC LIMIT {limit} "
+        "WITH owner, owns_r ORDER BY coalesce(owns_r.stake_percent, owns_r.bloc_percent, -1) DESC LIMIT {limit} "
         "RETURN owner AS node, collect(owns_r) AS rels"),
     "subsidiaries": (
         "MATCH (e:{label} {{id: $id}})-[sub_r:OWNS]->(subsidiary) WHERE {active} "
@@ -362,17 +363,23 @@ def of_company(entity_id: str, limit: int = PROFILE_SECTION_LIMIT, as_of: str | 
         # date — the stake the source stated that day (app.stake_history).
         # Before the summary below, which must add up the numbers the rows show.
         _attach_stake_history(entity_id, owners, subsidiaries, as_of)
+        for x in (*owners, *subsidiaries):
+            stake_views.on_day(x["relationship"], as_of)
+        groups_lines = [o["relationship"] for o in owners if stake_views.is_group(o)]
+        groups_lines += [sub["relationship"] for sub in subsidiaries] if label == "VotingGroup" else []
+        for rel in groups_lines if as_of else ():
+            rel.update(figure_on(rel, as_of))
         # … and the two readings of every holding — what it owns of the
         # company, what it controls of the vote (app.stake_views, item 176).
         # After the history: on a past date the filed number is that day's.
-        multi_class = stake_views.is_multi_class(dict(record["e"]), [o["relationship"] for o in owners])
+        multi_class, counted = stake_views.classes_of(dict(record["e"]), [o["relationship"] for o in owners])
         for o in owners:
-            stake_views.attach(o["relationship"], multi_class)
+            stake_views.attach(o["relationship"], multi_class, counted, group=stake_views.is_group(o))
             # a joint 13G's other reporting persons, as a list (findings item 241)
             co_filers.attach(o["relationship"])
         for sub in subsidiaries:
             stake_views.attach(sub["relationship"],
-                               stake_views.is_multi_class(sub["entity"], [sub["relationship"]]))
+                               *stake_views.classes_of(sub["entity"], [sub["relationship"]]), group=label == "VotingGroup")
             co_filers.attach(sub["relationship"])
         descendants_truncated = _attach_descendants(entity_id, subsidiaries, as_of)
 
@@ -409,6 +416,14 @@ def of_company(entity_id: str, limit: int = PROFILE_SECTION_LIMIT, as_of: str | 
         shown = Guard(hidden, sup)
         voting_groups = _voting_groups_of(session, entity_id, shown, label, as_of)
 
+        # The owners as the page lists them, and their sums: every joint filing
+        # once, and who signed it counted in it (findings item 394).
+        listed = one_line_per_report(owners)
+        if counts["owners"] is not None:
+            counts["owners"] -= len(owners) - len(listed)
+        parties = parties_of(session, stake_views.filing_groups(owners), as_of)
+        controlled = _controls_among([o["owner"].get("id") for o in owners], set().union(*parties.values()))
+
         return shown.clean({
             "entity": dict(record["e"]),
             # The sector tree and the statements behind it (app.industry)
@@ -419,10 +434,8 @@ def of_company(entity_id: str, limit: int = PROFILE_SECTION_LIMIT, as_of: str | 
             "voting_groups": voting_groups,
             # True totals, independent of the per-section row limit above.
             "counts": counts,
-            "owners": owners,
-            "ownership": _summary_with_views(
-                with_rosters(owners), _controls_among([(o.get("owner") or {}).get("id") for o in owners]), multi_class,
-                parties_of(session, stake_views.filing_groups(owners), as_of)),
+            "owners": listed,
+            "ownership": _summary_with_views(with_rosters(owners), controlled, multi_class, parties, counted),
             "cross_holdings": cross_holdings,
             "subsidiaries": subsidiaries,
             # True when the walk behind each subsidiary's `descendants` hit its
@@ -446,8 +459,11 @@ def _attach_stake_history(entity_id: str, owners: list[dict], subsidiaries: list
     client offers the series behind the row) and, on a date, replace its stake
     with the one its source stated on `as_of` (`stake_as_of` = that statement's
     date). A holding without rows keeps the edge's number: its source never
-    changed it. Best-effort — the profile stands without its garnish."""
-    from app.stake_history import history_for_entity, stakes_as_of
+    changed it. So does one whose own statement is the newer one of that day, for
+    the first of another kind has no row: State Street's list of September 2026
+    gives 5.5 % of Berkshire, and the last row was its 13G/A of January. Best-effort
+    — the profile stands without its garnish."""
+    from app.stake_history import history_for_entity, stakes_as_of, statement_date
     try:
         rows = history_for_entity(entity_id)
     except Exception as exc:  # noqa: BLE001
@@ -464,8 +480,10 @@ def _attach_stake_history(entity_id: str, owners: list[dict], subsidiaries: list
             if pair in pairs:
                 rel["stake_history"] = True
             hit = in_force.get((*pair, rel.get("source_id")))
-            if hit:
+            if hit and not (hit["as_of"] or "") < (statement_date(rel) or "") <= as_of:
                 rel["stake_percent"], rel["stake_as_of"] = hit["stake_percent"], hit["as_of"]
+                if hit.get("share_class"):
+                    rel["share_class"] = hit["share_class"]
 
 
 def _attach_descendants(entity_id: str, subsidiaries: list[dict], as_of: str | None) -> bool:
@@ -593,7 +611,7 @@ def of_person(person_id: str) -> dict:
             _attach_corroboration(h["relationship"], claims,
                                   person_id, h["entity"].get("id"), "owns")
             # the two readings of the holding (app.stake_views, item 176)
-            stake_views.attach(h["relationship"], stake_views.is_multi_class(h["entity"], [h["relationship"]]))
+            stake_views.attach(h["relationship"], *stake_views.classes_of(h["entity"], [h["relationship"]]))
             co_filers.attach(h["relationship"])     # a joint 13G's other reporting persons (item 241)
 
         from app import person_identity

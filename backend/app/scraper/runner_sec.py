@@ -365,6 +365,12 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     _keep_ads_cusips(target_id, data.get("ads_cusips"))
     _keep_ads_ratio(target_id, data.get("ads_ratio"))
 
+    # The holdings a rule has ended are opened by their statements, written
+    # again below, and judged anew by the rules further down. What of it this
+    # run cannot judge ends as it had (`settle_ends`, findings item 478).
+    ended = sec_writer.ends_by_rule(target_id)
+    judged = {*sec_writer.REPORTED_ELSEWHERE, sec_writer.HOLDER_IS_SUBSIDIARY}    # the graph is their evidence
+    table: dict | None = None        # its ownership table, where all of it was read
     ownership_filings._write_ownership_filings(target_id, data["name"], data.get("ownership_filings", []), source_id, scraped)
 
     # Holdings → OWNS edges pointing OUT of this company.
@@ -374,7 +380,8 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     # ones it FILES about others (what it owns). An asset manager has no filings
     # about itself — Vanguard is privately held and isn't a listed issuer — so
     # without this its node stays empty no matter how often it is scraped.
-    held_subjects: list[str] = []
+    held_subjects = ownership_filings.write_joint_statements(data.get("joint_statements") or [], source_id, scraped)
+    restated = list(held_subjects)   # … of which another statement than before was written
     for holding in data.get("holdings", []):
         subject_name = (holding.get("subject_name") or "").strip()
         if not subject_name:
@@ -388,7 +395,8 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
         scraped.append({"type": "entity", "name": subject_name, "role": "holding"})
         if subject_id:
             held_subjects.append(subject_id)
-        sec_writer.upsert_filer_holding(target_id, subject_id, source_id, holding)
+        if sec_writer.upsert_filer_holding(target_id, subject_id, source_id, holding):
+            restated.append(subject_id)
         # after the edge: the statement's CUSIP is kept on it (findings item 178)
         ownership_filings._keep_cover_cusip(subject_id, holding.get("subject_cusip"), owner_id=target_id,
                           source_url=holding.get("source_url"))
@@ -397,8 +405,9 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
                  f", ended {holding['until']}" if holding.get("until") else "")
 
     # A subsidiary's 13D/G that its parent's newer one replaces ends here
-    # (findings item 34): this company's owners, and the companies it reports
-    # — the parent's filing and the subsidiary's can each be read last.
+    # (findings item 34), and one a newer joint report speaks for (item 385):
+    # this company's owners, and the companies it reports — either statement
+    # can be read last.
     from app.scraper.sec_writer import close_reported_by_parent
     for owned in dict.fromkeys([target_id, *held_subjects]):
         close_reported_by_parent(owned_id=owned)
@@ -411,18 +420,25 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     # longer names (findings item 99). Its own list only: the companies it
     # reports are the whole-graph passes' (`close-ended-classes`,
     # `close-absent-from-table`).
-    table_lost = 0
+    lost_here: list[str] = []        # the sections this phase lost to the network
     ends: list[dict] = []
     of_class: list[dict] = []        # the ends of one class of an issuer that is held on
     if data.get("cik"):
+        from app.scraper import sec_client
+        reading = sec_client.SECTION_CLASS_ENDS
         try:
             from app.scraper.sec_class_end import class_ends
-            from app.scraper.sec_client import _submissions
             from app.scraper.table_pass import read_table_and_close
-            subs = _submissions(data["cik"])
+            subs = sec_client._submissions(data["cik"])
             refused: list[dict] = []
-            ends, of_class = class_ends(data["cik"], subs, refused), refused
+            with sec_client.collect_lost_requests() as lost:
+                ends, of_class = class_ends(data["cik"], subs, refused), refused
             sec_writer.close_at_class_end(target_id, ends, of_class)
+            if lost:                 # a form that was not read is left out of the ends
+                lost_here.append(reading)
+            else:
+                judged.add(sec_writer.CLASS_ENDED)
+            reading = sec_client.SECTION_TABLE
             # ...and writes the 5 % holders its table states that no
             # statement covers (findings item 86). Not when this scrape lost
             # its 13D/G owners to the network (findings item 156): the table
@@ -439,15 +455,20 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
             else:
                 # the holders whose statements just read report no position
                 # are not written from the table (findings item 159)
-                table = read_table_and_close(target_id, data["cik"], subs, write=True, source_id=source_id,
-                                             exited=data.get("ownership_exits"), insiders=_insiders_read(data))
-                if table.get("written"):
-                    log.info("SEC EDGAR: %r's ownership table: %s", data["name"], table["written"])
+                with sec_client.collect_lost_requests() as lost:
+                    read = read_table_and_close(target_id, data["cik"], subs, write=True, source_id=source_id,
+                                                exited=data.get("ownership_exits"), insiders=_insiders_read(data))
+                table = None if lost else read
+                if read.get("written"):
+                    log.info("SEC EDGAR: %r's ownership table: %s", data["name"], read["written"])
                 # a holder's name search lost to the network: the holder is not
                 # written, and the run says so instead of ending `ok` (item 155)
-                table_lost = (table.get("written") or {}).get("lost") or 0
+                if (read.get("written") or {}).get("lost"):
+                    lost_here.append(reading)
         except Exception as exc:  # noqa: BLE001 — the scrape stands without it
             log.warning("SEC EDGAR: class ends / ownership table of %r not read: %s", data["name"], exc)
+            if sec_client._section_failed(reading, exc):
+                lost_here.append(reading)
 
     # Executives → Person nodes + HAS_ROLE edges
     role_holders: dict[str, str] = {}      # name → person id, for the departures below
@@ -600,6 +621,10 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     # with its class as they do
     ownership_filings._end_what_passed_to_an_estate(target_id, data.get("ownership_filings") or [])
     sec_writer.close_at_class_end(target_id, ends, of_class)
+    # a holder this company's own list names as its subsidiary by now (findings item 99)
+    sec_writer.close_held_by_subsidiary(issuer_id=target_id)
+    sec_writer.settle_ends(target_id, ended, judged, table)
+    _work_out_shares(target_id, restated)
 
     log.info(
         "SEC EDGAR runner: finished %r — %d nodes written",
@@ -609,10 +634,7 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
     # (the freshness stamp uses max(), so this never lowers a deeper Wikidata pass).
     # A section lost to the network (findings item 41) makes the run `partial`: what
     # did arrive is written, and the company is scraped again after the cooldown.
-    failed = list(data.get("failed_sections") or [])
-    if table_lost:
-        from app.scraper.sec_client import SECTION_TABLE
-        failed.append(SECTION_TABLE)
+    failed = [*(data.get("failed_sections") or []), *lost_here]
     if failed:
         log.error("SEC EDGAR runner: %r is partial, lost to the network: %s",
                   company_name, ", ".join(failed))
@@ -630,6 +652,23 @@ def _write_sec_edgar(company_name: str, data: dict, filer_country: str | None) -
         "scraped":   scraped,
         "seats_asked": asked,       # the seat holders whose own Form 4s this run looked up (item 67)
     }
+
+
+def _work_out_shares(target_id: str, restated: list[str]) -> None:
+    """What is worked out from the statements a scrape has just written, for the
+    companies it wrote them about — as the finishing steps do for the whole
+    graph (`mark-company-shares`, `mark-merger-estimates`), which on a server
+    where a company is read on demand run days later or never (findings item
+    478): the holdings in ``target_id`` as shares of the whole company, and the
+    estimates across a share merger; and its own holding in each company of
+    ``restated``, where that is known to have several classes."""
+    from app.scraper import company_share, merger_share
+    try:
+        company_share.mark_all(only=target_id)
+        merger_share.mark_all(only=target_id)
+        company_share.mark_restated(restated)
+    except Exception as exc:  # noqa: BLE001 — what was written stands without it
+        log.warning("SEC EDGAR: the shares in %s not worked out: %s", target_id, exc)
 
 
 def _form4_vehicles(target_id: str) -> list[dict]:
@@ -727,7 +766,7 @@ def _seat_holders_pass(target_id: str, cik: str | None, company_name: str, share
                                      source_url=dep.get("source_url"),
                                      source_date=dep.get("source_date"),
                                      filing_type="8-K", newer=dep.get("newer") or (),
-                                     later=dep.get("later") or (),
+                                     later=dep.get("later") or (), keeps=dep.get("keeps") or (),
                                      read_from=edge_schema.READ_NARRATIVE,  # Item 5.02's sentences
                                      read_by_model=dep.get("read_by_model"))
             if closed:
@@ -881,19 +920,22 @@ def seat_rerun_target(result) -> str | None:
     return current if seat_holders_without_holdings(current) - set(result["seats_asked"]) else None
 
 
-def _end_with_their_class(entity_id: str, cik: str, company_name: str) -> None:
+def _end_with_their_class(entity_id: str, cik: str, company_name: str) -> set[str]:
     """End what the seat holders just written hold, where the company's shares
     have ceased since (`sec_writer.close_at_class_end`): the founder of a company
-    taken over years ago is found by their last Form 4 before the takeover."""
+    taken over years ago is found by their last Form 4 before the takeover.
+    Returns the rules it could judge by, for `settle_ends`."""
     from app.scraper.sec_class_end import class_ends
-    from app.scraper.sec_client import _submissions
+    from app.scraper.sec_client import _submissions, collect_lost_requests
     of_class: list[dict] = []
     try:
-        ends = class_ends(cik, _submissions(cik), of_class)
+        with collect_lost_requests() as lost:
+            ends = class_ends(cik, _submissions(cik), of_class)
     except Exception as exc:  # noqa: BLE001 — what was written stands without it
         log.warning("SEC EDGAR: class ends of %r not read: %s", company_name, exc)
-        return
+        return set()
     sec_writer.close_at_class_end(entity_id, ends, of_class)
+    return set() if lost else {sec_writer.CLASS_ENDED}
 
 
 @graph_writer._with_autodedup
@@ -907,9 +949,11 @@ def run_sec_seat_holders(entity_id: str, cik: str, company_name: str) -> dict:
     source_id = graph_writer._ensure_source(sources.SEC_EDGAR_SOURCE_NAME, sources.SEC_EDGAR_SOURCE_URL, sources.SEC_EDGAR_CREDIBILITY)
     detail = fetch_shares_outstanding_detail(cik)
     scraped: list[dict] = []
+    ended = sec_writer.ends_by_rule(entity_id)
     asked = _seat_holders_pass(entity_id, cik, company_name, asdict(detail) if detail else None, source_id, scraped)
     if scraped:
-        _end_with_their_class(entity_id, cik, company_name)
+        sec_writer.settle_ends(entity_id, ended, _end_with_their_class(entity_id, cik, company_name))
+        _work_out_shares(entity_id, [])
     log.info("SEC EDGAR: seat holders of %r looked up once more after the other sources — %d written",
              company_name, len(scraped))
     return {"status": "ok", "company": company_name, "entity_id": entity_id, "total": len(scraped),

@@ -693,14 +693,16 @@ def test_create_owns_by_a_person_anchors_on_person(client, fake_db, make_token):
 
 def test_close_owns_anchors_on_the_owners_label(client, fake_db, make_token):
     fake_db.queue([], [{"id": "a"}], [{"r": {}}])
-    r = client.post(
-        "/v1/relationships/owns/close",
-        params={"owner_id": "a", "owned_id": "b", "until": "2026-01-01"},
-        headers=auth(make_token, "contributor"),
-    )
+    with patch("app.routers.relationships.settle_pair") as settled:
+        r = client.post(
+            "/v1/relationships/owns/close",
+            params={"owner_id": "a", "owned_id": "b", "until": "2026-01-01"},
+            headers=auth(make_token, "contributor"),
+        )
     assert r.status_code == 200
     assert "MATCH (owner:Person {id: $owner_id})-[r:OWNS]->(owned:Entity {id: $owned_id})" \
         in fake_db.calls[-1][0]
+    settled.assert_called_once_with("a", "b", "2026-01-01")
 
 
 def test_close_owns_unknown_owner_is_404_without_a_scan(client, fake_db, make_token):

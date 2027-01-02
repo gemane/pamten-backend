@@ -34,6 +34,7 @@ import logging
 from app.db.anchors import edges_sql
 from app.db.edge_filters import not_ended
 from app.roles import WIKIDATA_ITEM, is_founder_role
+from app.stake_history import settle_ended
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ def _what_ends(entity_id: str, day: str):
     announced for a day before the company's own stays (findings item 415)."""
     from app.db.arcadedb import run_sql
     for edge, side in _OPEN_EDGES:
-        for e in run_sql(f"SELECT @rid AS rid, role, since, until FROM {edges_sql(edge, side)} "
+        for e in run_sql(f"SELECT @rid AS rid, role, since, until, denominator_date, held_shares FROM {edges_sql(edge, side)} "
                          f"WHERE {not_ended()}", {"id": entity_id}) or []:
             if edge == "HAS_ROLE" and is_founder_role(e.get("role")):
                 yield e, "founders_kept"
@@ -88,6 +89,8 @@ def end_at_dissolution(entity_id: str, source_url: str | None = None) -> dict:
         for e, what in _what_ends(entity_id, str(day)):
             if what == "closed":
                 run_sql(f"UPDATE {e['rid']} SET {sets}", params)
+                if e.get("denominator_date") or e.get("held_shares") is not None:
+                    settle_ended(e["rid"], str(day))         # a 13D/G's figure is that of its last day (item 480)
             out[what] += 1
     except Exception as exc:  # noqa: BLE001
         log.warning("could not apply the dissolution rule to %s: %s", entity_id, exc)

@@ -37,6 +37,15 @@ def test_co_filers_a_reader_left_as_the_edge_keeps_them(shown):
     assert shown.clean({"co_filers": '[{"name":"Jane Example"}]'}) == {}
 
 
+def test_the_filers_own_line_is_nobodys_name(shown):
+    """A holding that states the whole report opens its list with the filer's own line, which names nobody (item 385)."""
+    own, other = '{"own":true,"shares":10,"percent":0.7}', '{"name":"Sample Capital LP"}'
+    assert shown.clean({"co_filers": f'[{own},{other},{{"name":"Jane Example"}}]'}) == {"co_filers": f"[{own},{other}]"}
+    assert shown.clean({"co_filers": f'[{own},{{"name":"Jane Example"}}]'}) == {"co_filers": f"[{own}]"}
+    read = {"own_line": {"shares": 10, "percent": 0.7}, "co_filers": [{"name": "Sample Capital LP"}, {"name": "Jane Example"}]}
+    assert shown.clean(read) == {"own_line": {"shares": 10, "percent": 0.7}, "co_filers": [{"name": "Sample Capital LP"}]}
+
+
 def _group(filer, size=8, **more):
     return {"id": "g1", **voting_groups.texts(size, voting_groups.JOINT_FILING, filer, "Sample Works Inc."),
             "search_text": f"joint filing {filer} sample works", **more}

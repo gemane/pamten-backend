@@ -106,6 +106,15 @@ parser. Anything that does not map is either a new property (document it) or noi
       can show "Registered in: Florida". The UI only names some families (US/CA/GB/AE/KN),
       so emit codes for those; elsewhere a region is administrative, not a domicile choice.
 
+- [ ] **What a record states in two scripts is read in both, and stored beside each other.**
+      Baidu's headquarters stood on the page as "北京市海淀区上地十街10号百度大厦A座", which
+      most of its readers cannot read, and GLEIF's record had "Baidu Campus, No. 10, Shangdi
+      10th Street" two containers further on. The names had been read from there for months
+      (삼성전자(주) is found as "Samsung Electronics"), the addresses never (findings item 494,
+      2027-01-02). The one in Latin letters gets fields of its own: the register's stays what
+      the pin, the matching key and every comparison use. Where the record has one form only,
+      there is one; nothing is transcribed.
+
 - [ ] **Address parts stay separate** (`*_street`, `*_city`, `*_postcode`, `*_country`).
       Geocoding is a structured query; re-parsing an assembled string is guesswork, and
       every country writes an address differently. Check it on a source that hands the

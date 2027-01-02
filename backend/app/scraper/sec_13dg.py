@@ -9,6 +9,7 @@ Source, rate limits and licence: see `sec_edgar`.
 """
 
 import copy
+import heapq
 import logging
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -17,6 +18,7 @@ import xml.etree.ElementTree as ET
 import httpx
 from app import co_filers, former_names, share_deals
 from app.share_class import _class_key, class_letter, names_a_class
+from app.stake_figures import class_total, held_percent, pct_of
 from app.scraper.edge_schema import PASSED_TO_ESTATE, READ_FIELD, READ_FORM
 from app.scraper.mapper import derive_ownership_type, has_entity_suffix, is_person_name, normalize_cik
 from app.scraper.names import without_titles
@@ -27,156 +29,145 @@ log = logging.getLogger(__name__)
 
 # ── Ownership filings (SC 13D / SC 13G) ──────────────────────────────────────
 
-OWNERSHIP_FEED_PAGE      = 100   # entries per browse-edgar page (EDGAR's maximum)
-OWNERSHIP_FEED_MAX_PAGES = 10    # pages read for one issuer's 13D/G list, at most
+OWNERSHIP_FEED_PAGE      = 100   # entries per browse-edgar page
+OWNERSHIP_FEED_MAX_PAGES = 10    # pages read of one 13D/G list, at most
 # Filings opened for one issuer's 13D/G list, at most — the most one page could
-# ever cost before paging. A filer whose own SC 13s go in under a filing
-# agent's accession prefix (Berkshire: 100 of 100) looks inbound to the feed
-# filter and is only dropped once opened, so paging alone would have opened
-# up to a thousand. Paging widens the window; this keeps the bill (item 49).
+# ever cost before paging. Paging widens the window; this keeps the bill (item 49).
 OWNERSHIP_MAX_OPENED     = 100
+_ATOM = {"a": "http://www.w3.org/2005/Atom"}
+
+
+def _feed_page(page: int, **whom: str) -> list[dict]:
+    """One page of EDGAR's browse feed, newest first: the SC filings a company is
+    the subject OR the filer of (``CIK``), or those about the subject that bears
+    one SEC file number (``filenum``) — [{index_url, form_type, file_date,
+    accession, number}], one row per entry, so that a full page counts as one.
+    A page that could not be read is empty, which ends the list; a request that
+    failed loses the section."""
+    asked = ", ".join(f"{k}={v}" for k, v in whom.items())
+    try:
+        atom_text = sec_client._get_text(sec_client.BROWSE_URL, {
+            "action": "getcompany",
+            **whom,
+            # "SC", not "SC 13": EDGAR matches this as a PREFIX, and the
+            # December-2024 modernization renamed the forms from "SC 13G" to
+            # "SCHEDULE 13G". The two sets are disjoint, so "SC 13" quietly
+            # stopped returning anything filed after early 2024 — on Apple, the
+            # newest hit was 2024-02-14 while the company had filings from 2026.
+            # "SC" spans both; the SC TO-*/SC 14* noise it also matches is
+            # dropped by `_of_13dg`, before any request is spent on it.
+            "type":   "SC",
+            "dateb":  "",
+            "owner":  "include",
+            "start":  str(page * OWNERSHIP_FEED_PAGE),
+            "count":  sec_client.browse_count(OWNERSHIP_FEED_PAGE),
+            "output": "atom",
+        })
+    except httpx.HTTPError as exc:
+        log.error("SEC EDGAR: browse request failed for %s (page %d): %s", asked, page + 1, exc)
+        sec_client._section_failed(sec_client.SECTION_OWNERS, exc)
+        return []
+
+    try:
+        entries = ET.fromstring(atom_text).findall("a:entry", _ATOM)
+    except ET.ParseError as exc:
+        log.error("SEC EDGAR: Atom feed parse error: %s", exc)
+        return []
+
+    def said(entry, tag: str) -> str:
+        return (entry.findtext(f"a:content/a:{tag}", default="", namespaces=_ATOM) or "").strip()
+
+    def form_of(entry) -> str:
+        category = entry.find("a:category", _ATOM)
+        return (category.get("term") or "").strip() if category is not None else ""
+
+    return [{"index_url": said(e, "filing-href"), "form_type": form_of(e), "file_date": said(e, "filing-date"),
+             "accession": said(e, "accession-number"),      # builds the structured-XML URL
+             "number": said(e, "file-number")} for e in entries]
+
+
+def _of_13dg(rows: list[dict]) -> list[dict]:
+    """The entries of a feed page that are SC 13s with a filing to open."""
+    return [r for r in rows if "13" in r["form_type"] and r["index_url"]]
+
+
+def _entries_by_number(number: str):
+    """The SC 13D/G filings about the company that bears an SEC file number, newest
+    first: EDGAR lists them apart from what the company files about others. A
+    generator, page by page like `_ownership_feed_entries`."""
+    for page in range(OWNERSHIP_FEED_MAX_PAGES):
+        rows = _feed_page(page, filenum=number)
+        yield from _of_13dg(rows)
+        if len(rows) < OWNERSHIP_FEED_PAGE:
+            return
+
+
+def _numbers_on_record(cik: str) -> tuple[set[str], bool]:
+    """The SEC file numbers under which a company's own record lists statements
+    about it, and whether the record is all there is: a filer of more than a
+    thousand filings has older pages beside it."""
+    try:
+        record = sec_client._submissions(cik)
+    except httpx.HTTPError as exc:
+        log.warning("SEC EDGAR: the record of CIK=%s did not answer (%s) — its file number is not known from it", cik, exc)
+        return set(), False
+    return {s["number"] for s in sec_client.statements_about(record)}, not (record.get("filings") or {}).get("files")
 
 
 def _ownership_feed_entries(company_cik: str):
-    """The SC 13D/G filings ABOUT a company, newest first, from EDGAR's browse feed.
+    """The SC 13D/G filings ABOUT a company, newest first, from EDGAR's browse feed:
+    {index_url, form_type, file_date, accession, number}.
 
     The feed lists the filings where the company is the subject OR the filer, and
-    a page holds at most 100. Until 2026-11-04 one page was read and the
-    company's own (outbound) filings were dropped after the cut — so a bank or
-    asset manager that files SC 13s itself saw its holders crowded out: Bank of
-    America's page was 98 outbound to 2 inbound and reached back only nine
-    months, JPMorgan 98/2, Goldman and BlackRock 100/0. Worse, the window moved
-    with every filing the company made: three outbound filings on 2026-11-03
-    pushed Vanguard Group's 13G/A of 2026-01-30 to position 101, and its closed
-    holding of Bank of America vanished between two rebuilds (findings item 49).
+    a page holds 100. A bank or an asset manager files SC 13s itself, and they
+    crowd its holders out. Bank of America's first page was 98 of its own to 2
+    about it and reached back nine months: three more of its own on 2026-11-03
+    pushed Vanguard Group's 13G/A of 2026-01-30 to position 101, and the closed
+    holding vanished between two rebuilds (findings item 49). Of BlackRock's
+    newest thousand none is about BlackRock, so ten pages named nobody who holds
+    it (findings item 485).
 
-    A generator, so a page is fetched only when the caller still needs more:
-    the next page is asked for while the last one was full, up to
-    OWNERSHIP_FEED_MAX_PAGES. A failed first page loses the section, as before;
-    a failed later page loses it too (the list is incomplete) but keeps what
-    was read.
+    Which entry is about the company the SEC's file number says
+    (`sec_client.statements_about`); one without a number is passed over
+    unopened. And EDGAR lists what was filed under a number too: a full page
+    with more of the company's own than about it ends the reading by CIK, and
+    the rest comes by its number (`_entries_by_number`), which the page shows or
+    its record; a complete record without one says that nobody ever reported on
+    it. The other companies' lists are read by CIK to the end: one in twelve has
+    borne two numbers, and the older one is mostly known from there alone.
+
+    A generator, so a page is fetched only when the caller still needs more, up
+    to OWNERSHIP_FEED_MAX_PAGES a list. A page that fails loses the section (the
+    list is incomplete) but keeps what was read.
     """
-    ns = {"a": "http://www.w3.org/2005/Atom"}
-    # Normalise company CIK to 10-digit zero-padded form for comparisons
-    norm_company_cik = company_cik.zfill(10)
-    own_account: set[str] | None = None     # asked once, on the first entry that needs it
+    numbers: set[str] = set()
+    given: set[str] = set()
+    record_asked = False
     for page in range(OWNERSHIP_FEED_MAX_PAGES):
-        try:
-            atom_text = sec_client._get_text(sec_client.BROWSE_URL, {
-                "action": "getcompany",
-                "CIK":    company_cik,
-                # "SC", not "SC 13": EDGAR matches this as a PREFIX, and the
-                # December-2024 modernization renamed the forms from "SC 13G" to
-                # "SCHEDULE 13G". The two sets are disjoint, so "SC 13" quietly
-                # stopped returning anything filed after early 2024 — on Apple, the
-                # newest hit was 2024-02-14 while the company had filings from 2026.
-                # "SC" spans both; the SC TO-*/SC 14* noise it also matches is
-                # dropped by the `"13" not in form_type` test below, before any
-                # request is spent on it.
-                "type":   "SC",
-                "dateb":  "",
-                "owner":  "include",
-                "start":  str(page * OWNERSHIP_FEED_PAGE),
-                "count":  sec_client.browse_count(OWNERSHIP_FEED_PAGE),
-                "output": "atom",
-            })
-        except httpx.HTTPError as exc:
-            log.error("SEC EDGAR: browse request failed for CIK=%s (page %d): %s",
-                      company_cik, page + 1, exc)
-            sec_client._section_failed(sec_client.SECTION_OWNERS, exc)
-            return
-
-        try:
-            root = ET.fromstring(atom_text)
-        except ET.ParseError as exc:
-            log.error("SEC EDGAR: Atom feed parse error: %s", exc)
-            return
-
-        entries = root.findall("a:entry", ns)
-        # Parse entries from Atom feed; grab filing-href for each.
-        # Pre-filter outbound filings (where this company is the FILER, not the
-        # subject) by reading the accession number's embedded filer-CIK directly
-        # from the feed — no HTTP request needed.
-        for entry in entries:
-            cat       = entry.find("a:category", ns)
-            form_type = (cat.get("term") or "").strip() if cat is not None else ""
-            if "13" not in form_type:
-                continue
-
-            content = entry.find("a:content", ns)
-            if content is None:
-                continue
-            href_elem = content.find("a:filing-href", ns)
-            date_elem = content.find("a:filing-date", ns)
-            acc_elem  = content.find("a:accession-number", ns)
-            index_url = (href_elem.text or "").strip() if href_elem is not None else ""
-            file_date = (date_elem.text or "").strip() if date_elem is not None else None
-            accession = (acc_elem.text  or "").strip() if acc_elem  is not None else ""
-
-            if not index_url:
-                continue
-
-            # Skip filings submitted BY this company (outbound) — filer CIK is the
-            # first 10 digits of the accession number (after stripping dashes).
-            # Except a statement ABOUT the company that went in through the
-            # company's own filer account, as a founder's or a family's often
-            # does (findings item 327): the full-text index says which those
-            # are, and it is asked only when the feed has such an entry.
-            if accession:
-                filer_cik = accession.replace("-", "")[:10].zfill(10)
-                if filer_cik == norm_company_cik:
-                    if own_account is None:
-                        own_account = _own_account_statements(norm_company_cik)
-                    if accession not in own_account:
-                        continue
-
-            yield {
-                "index_url": index_url,
-                "form_type": form_type,
-                "file_date": file_date,
-                "accession": accession,      # builds the structured-XML URL
-            }
-        if len(entries) < OWNERSHIP_FEED_PAGE:
+        rows = _feed_page(page, CIK=company_cik)
+        about = [r for r in rows if r["number"]]
+        numbers |= {r["number"] for r in about}
+        for row in _of_13dg(about):
+            given.add(row["accession"])
+            yield row
+        if len(rows) < OWNERSHIP_FEED_PAGE:
             return          # the last page: the feed has nothing older
-    log.info("SEC EDGAR: 13D/G feed for CIK=%s cut at %d pages", company_cik,
-             OWNERSHIP_FEED_MAX_PAGES)
-
-
-#: the forms of the full-text index that are Schedule 13D/G statements, in
-#: both eras' names (`sec_writer._STATEMENT_FORMS`)
-_INDEX_FORMS = "SC 13D,SC 13G,SCHEDULE 13D,SCHEDULE 13G"
-
-
-def _own_account_statements(company_cik: str) -> set[str]:
-    """The accession numbers of the 13D/G statements ABOUT a company that were
-    submitted through the company's own filer account — which the feed's
-    cheap test (the accession number starts with the company's CIK) takes for
-    the company's statements about others and drops.
-
-    Norman D. Schwartz's 13D/As on Bio-Rad go in through Bio-Rad's account:
-    0000012208-26-000073 of 2026-12-16 and five more since 2025, none read,
-    while the one his own account filed (0000940805-25-000007) was — the
-    family's group stood dated 2025-10-30 on dev. So do William P. Stiritz's on
-    Post Holdings, Wesley Edens's on New Fortress Energy, William P. Foley's
-    on Cannae, Ernest Garcia III's on Carvana: 111 statements at 39 of the 1,188 of dev's
-    issuers whose index answered, 15 of them with one since 2024 (findings item
-    327, 2026-12-21).
-
-    One request to EDGAR's full-text index, its 100 newest statements with
-    the company as a party; which are about it is `sec_client._hits_about`'s
-    to say (the subject's file number, item 166) — at the banks none of 750
-    own-account hits was. Older ones than the page are not reached: a bank's
-    page is its own statements about others. An index that does not answer
-    leaves the feed as it was (the request is logged and counted as lost)."""
-    try:
-        res = sec_client.search({"ciks": company_cik, "forms": _INDEX_FORMS, "from": 0})
-    except httpx.HTTPError as exc:
-        log.warning("SEC EDGAR: the index of 13D/G statements of CIK %s did not answer (%s) — the statements "
-                    "about it filed through its own account are not read", company_cik, exc)
-        return set()
-    hits = (res.get("hits") or {}).get("hits") or []
-    about = {(h.get("_source") or {}).get("adsh") for h in sec_client._hits_about(hits, company_cik)}
-    return {a for a in about if a and a.replace("-", "")[:10].zfill(10) == company_cik}
+        if 2 * len(about) >= len(rows):
+            continue
+        if not record_asked:
+            record_asked = True
+            on_record, complete = _numbers_on_record(company_cik)
+            numbers |= on_record
+            if complete and not numbers:
+                return
+        if numbers:
+            break
+    if not numbers:
+        log.info("SEC EDGAR: no statement about CIK=%s among the %d newest of its 13D/G list nor in its record — its "
+                 "file number is not known, the list is cut", company_cik, OWNERSHIP_FEED_MAX_PAGES * OWNERSHIP_FEED_PAGE)
+    for row in heapq.merge(*map(_entries_by_number, sorted(numbers)), key=lambda r: r["file_date"], reverse=True):
+        if row["accession"] not in given:
+            yield row
 
 
 @dataclass
@@ -203,6 +194,10 @@ class _Statement:
     #: of the count, the shares the holder HOLDS — issued shares, without those
     #: still to be issued; where a checked reading says so, capped or not (item 253, option B)
     held_count: int | None = None
+    #: the same two of what the parties hold `together`: whether that may count shares
+    #: still to be issued, and how many of them are issued (item 491)
+    group_unissued: bool = False
+    group_held: int | None = None
     #: the statement writes the total its percent is of (not worked back from count and percent)
     total_stated: bool = False
     voting_shares: int | None = None
@@ -283,17 +278,25 @@ def _read_explanation(st: "_Statement", xml: dict, person: dict, inv: dict) -> N
     of, as a model read it and `statement_explanations.check` let stand
     (findings item 253) — from the bucket; nobody is asked here. The case is
     kept there for the manual pass. Without a checked answer nothing changes:
-    the statement stays as filed."""
+    the statement stays as filed.
+
+    It is about the count of who files. What the parties of a joint 13D hold
+    together (`together`) has the same shares among it where it is of the same
+    total (`_of_one_total`), and nobody has read about it where it is not."""
     from app.scraper import statement_explanations
     record = statement_explanations.keep(statement_explanations.case_of(xml, person, inv.get("accession")))
     verdict = statement_explanations.verdict_for(record, person.get("aggregate"), person.get("percent"))
     if not verdict:
         return
+    theirs_too = _of_one_total(person, st.together)
+    if theirs_too and verdict["kind"] in (statement_explanations.SPLIT, statement_explanations.CAPPED):
+        st.group_held = st.together.shares - verdict["unissued"]
     if verdict["kind"] == statement_explanations.PLAIN and not st.own_conversion:
         # the words were not about this count (boilerplate, shares already issued)
         log.info("SEC EDGAR: %r's count holds no unissued share, by its explanation as read and checked",
                  inv.get("investor_name"))
         st.unissued = False
+        st.group_unissued = not theirs_too
     elif verdict["kind"] in (statement_explanations.SPLIT, statement_explanations.CAPPED) \
             and st.shares == verdict["held"] + verdict["unissued"]:
         # what is held is a count like any other, also behind a cap: the cap
@@ -301,6 +304,26 @@ def _read_explanation(st: "_Statement", xml: dict, person: dict, inv: dict) -> N
         st.held_count = verdict["held"]
         if verdict["kind"] == statement_explanations.SPLIT:
             st.unissued_count = verdict["unissued"]
+
+
+def _of_one_total(line: dict, together: "sec_13d_group.Together | None") -> bool:
+    """Whether the parties' count is a percentage of the same total as the
+    filer's ``line``, as near as the two percentages are written. Each adds to the
+    issued shares those still to be issued to him (Rule 13d-3(d)(1)), so who
+    divides by the same total counts the same ones.
+
+    QXO: 394,218,132 are 35.7 % and 395,600,215 are 35.9 %, both of some 1,103
+    million, where 709 are issued: the 394 to come are in both, and the chairman
+    holds the other 1,382,083. LENSAR: 1,100,592 are 9.3 % of 11.8 million, all
+    issued, and 13,535,938 are 55.9 % of 24.2: preferred stock and warrants of a
+    second fund (findings item 491)."""
+    if not together or not together.shares or not together.percent or not line.get("aggregate") or not line.get("percent"):
+        return False
+    if together.owned not in (None, together.shares):
+        return False                   # a bloc that votes shares of others
+    one, other = (_total_range({"shares": count, "stake_percent": pct, "shares_outstanding": None})
+                  for count, pct in ((line["aggregate"], line["percent"]), (together.shares, together.percent)))
+    return together.shares >= line["aggregate"] and not _gap(one, other)
 
 
 def read_count_makeup(st: "_Statement", xml: dict, person: dict, inv: dict) -> None:
@@ -320,8 +343,21 @@ def read_count_makeup(st: "_Statement", xml: dict, person: dict, inv: dict) -> N
     st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, person.get("aggregate"),
                                                              person.get("percent"))
     st.unissued = sec_13dg_text.counts_unissued_shares(explained)
-    if st.unissued or st.own_conversion:
+    st.group_unissued = st.unissued or st.own_conversion
+    if st.group_unissued:
         _read_explanation(st, xml, person, inv)
+
+
+def read_makeup_on_paper(st: "_Statement", text: str, page: str, form_type: str | None,
+                         aggregate: int | None, percent: float | None) -> None:
+    """The same of a typed statement (``text``), whose filer's cover is ``page``:
+    its words alone, for no model reads those. For both sides again: the holder's
+    said nothing of it, and a holding would have lost the mark with the holder's
+    own scrape (findings item 252)."""
+    explained = sec_13dg_text.explained_on_paper(text, page, form_type)
+    st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, aggregate, percent)
+    st.unissued = sec_13dg_text.counts_unissued_shares(explained)
+    st.group_unissued = st.unissued or st.own_conversion
 
 
 def makeup_fields(st: "_Statement") -> dict:
@@ -330,12 +366,25 @@ def makeup_fields(st: "_Statement") -> dict:
     return {
         "own_conversion": st.own_conversion,
         "unissued_shares": st.unissued,
+        # … either way the count may hold shares that are still to be issued
+        "counts_unissued": st.own_conversion or st.unissued,
         "unissued_count": st.unissued_count,
         # the issued shares among the count, and what they are of the class
-        # by the statement's own numbers (`_held_percent`)
+        # by the statement's own numbers (`held_percent`)
         "held_shares": st.held_count,
-        "held_percent": _held_percent(st.shares, st.pct, st.held_count),
+        "held_percent": held_percent(st.shares, st.pct, st.held_count),
     }
+
+
+def _as_its_filer_has_it(st: "_Statement", line: dict) -> None:
+    """Make of a joint 13D what its filer's own scrape writes of it (`sec_holdings`,
+    findings item 98): the filer's ``line``, whose row 13 is its stake, and no group.
+    Only what votes others' shares stays split into a stake and a bloc. Read as the
+    issuer's side reads one, Naspers' 43.2 % of Skillsoft is a bloc's alone, for
+    Naspers shares the power over them with its subsidiaries."""
+    if not sec_13dg_xml._votes_others_shares(line):
+        st.pct, st.voting, st.voting_shares = st.reported, None, None
+    st.together, st.group_members = None, []
 
 
 def _read_structured(inv: dict, company_name: str, company_cik: str, known_names: list[str]) -> "_Statement | None":
@@ -343,38 +392,40 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
     named fields; None when it is about another issuer."""
     st = _Statement()
     xml, person = inv["xml"], inv["person"]
+    # what a joint 13G holds may be another party's line than the filer's (item 385)
+    line = sec_13d_group.line_of(xml, person)
     st.read_from = READ_FIELD
     if not sec_13dg_xml._xml_issuer_matches(xml, company_cik, known_names):
         log.info("SEC EDGAR: dropping filing by %r — its issuer is %r (CIK %s), not %r",
                  inv["investor_name"], xml.get("issuer_name"),
                  xml.get("issuer_cik"), company_name)
         return None
-    st.reported = person.get("percent")
+    st.reported = line.get("percent")
     st.cover_cusip = xml.get("issuer_cusip")
-    st.pct, st.voting = sec_13dg_xml._stake_from_person(xml, person)
+    st.pct, st.voting = sec_13dg_xml._stake_from_person(xml, line)
     st.share_class = xml.get("class_title")
     st.event_date = xml.get("event_date")
     st.final = xml.get("final_report")
-    rows = {k: person[k] for k in
+    rows = {k: line[k] for k in
                      ("sole_voting", "shared_voting",
                       "sole_dispositive", "shared_dispositive")
-                     if person.get(k) is not None}
+                     if line.get(k) is not None}
     # alone or in a bloc decides what the shared rows are (see _shares_held)
     alone = not sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D",
                                                len(xml.get("persons") or []))
     st.names = [o["name"] for o in xml.get("persons") or [] if o.get("name")]
     st.signatures = list(xml.get("signatures") or [])
     st.passive = alone
-    st.shares = sec_13dg_xml._shares_held(rows, person.get("aggregate"), in_group=not alone,
-                                          percent=person.get("percent"),
+    st.shares = sec_13dg_xml._shares_held(rows, line.get("aggregate"), in_group=not alone,
+                                          percent=line.get("percent"),
                                           stated_totals=sec_13dg_text._stated_totals(xml.get("comment_text")))
     st.shares_total = (sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
-                     or sec_13dg_xml._derive_total(person.get("aggregate"), person.get("percent")))
-    read_count_makeup(st, xml, person, inv)
-    st.total_stated = sec_13dg_text.states_total_of(xml.get("comment_text"), person.get("aggregate"),
-                                                       person.get("percent"))
-    st.voting_shares = sec_13dg_xml._shares_voted(person.get("aggregate"), st.voting)
+                     or class_total(line.get("aggregate"), line.get("percent")))
     st.together = None if alone else sec_13d_group.together(xml.get("persons") or [], xml.get("raw_text"))
+    read_count_makeup(st, xml, line, inv)
+    st.total_stated = sec_13dg_text.states_total_of(xml.get("comment_text"), line.get("aggregate"),
+                                                       line.get("percent"))
+    st.voting_shares = sec_13dg_xml._shares_voted(line.get("aggregate"), st.voting)
     st.is_individual = sec_13dg_text._individual_by_code(person.get("type_code"))
     st.group_members = [_group_member(o) for o in xml["persons"] if o is not person]
     st.co_filers = co_filers_of_schedule(xml, person)
@@ -384,6 +435,8 @@ def _read_structured(inv: dict, company_name: str, company_cik: str, known_names
                                     xml.get("raw_text"))
     st.continues = sec_13dg_text.continued_days(inv.get("form_type"), xml.get("raw_text"))
     st.amendment_no = xml.get("amendment_no")
+    if inv.get("own_line"):
+        _as_its_filer_has_it(st, line)
     return st
 
 
@@ -410,16 +463,20 @@ def total_on_paper(text: str, aggregate: int | None, percent: float | None, form
     stated = sec_13dg_text._shares_outstanding(text)
     if stated:
         return stated, True
-    from app.scraper.maintenance import restated
-    today = date.today().isoformat()
-    if (not percent or percent < sec_13dg_text.LAST_REPORT_CEILING
-            or sec_13dg_text._final_since(final, None, filed, percent)
-            or not restated(sec_client._short_form(form_type), filed, today)):
+    if not percent or percent < sec_13dg_text.LAST_REPORT_CEILING or not still_speaks(form_type, filed, final, percent):
         return None, False
     in_other_words = sec_13dg_text.stated_total_of(text, aggregate, percent)
     if in_other_words:
         return in_other_words, True
-    return sec_13dg_xml._derive_total(aggregate, percent), False
+    return class_total(aggregate, percent), False
+
+
+def still_speaks(form_type: str | None, filed: str | None, final, percent: float | None) -> bool:
+    """Whether a statement stands for the holding today: it is not the filer's
+    last report, and no older than its form's time (`maintenance.restated`)."""
+    from app.scraper.maintenance import restated
+    return bool(not sec_13dg_text._final_since(final, None, filed, percent)
+                and restated(sec_client._short_form(form_type), filed, date.today().isoformat()))
 
 
 def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: list[str]) -> "_Statement | None":
@@ -430,8 +487,7 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
     st = _Statement()
     try:
         text = sec_client._get_text(inv["primary_url"])
-        issuer = sec_13dg_text._parse_issuer_from_text(text)
-        if not sec_13dg_text._issuer_matches(known_names, issuer):
+        if issuer := sec_13dg_text.another_issuer(text, known_names):
             log.info(
                 "SEC EDGAR: dropping filing by %r — its issuer is %r, not %r",
                 inv["investor_name"], issuer, company_name)
@@ -442,48 +498,62 @@ def _read_cover(inv: dict, company_name: str, company_cik: str, known_names: lis
         # Per-reporter fields come from THIS filer's cover page — a
         # joint filing has one per reporting person, and the first
         # page's numbers belong to someone else.
+        # But for a joint 13G, whose holding is the report's: its figures can
+        # stand on another person's page (`line`, findings item 385).
         cover = sec_13dg_text._cover_page_for(text, inv["investor_name"])
+        line = sec_13d_group.line_on_covers(text, cover, inv["form_type"])
         st.read_from = READ_FORM
-        st.pct = sec_13dg_text._parse_percent_from_text(cover)
-        st.reported = st.pct
+        st.reported = line["percent"]
         bloc = sec_13dg_text._co_filers_form_a_bloc(inv["form_type"], sec_13dg_text._cover_page_count(text))
         st.names = sec_13dg_text._cover_page_names(text) or [inv["investor_name"]]
         st.passive = not bloc
         st.voting_pact = sec_13dg_text._is_voting_pact(inv["form_type"], sec_13dg_text._cover_page_count(text), text)
         st.continues = sec_13dg_text.continued_days(inv["form_type"], text)
         st.amendment_no = sec_13dg_text.amendment_number(inv["form_type"], text)
-        st.pct, st.voting = sec_13dg_text._own_stake_and_voting(cover, st.pct, document=text, in_group=bloc)
-        # a ceiling only where the stake IS the row's figure (a stake split off
-        # the power rows is a division of counts, no bound)
-        st.upper_bound = st.pct == st.reported and sec_13dg_text.percent_is_upper_bound(cover)
-        st.is_individual = sec_13dg_text._parse_reporter_type_from_text(cover)
-        st.share_class = sec_13dg_text._parse_class_title_from_text(text)
-        st.event_date = sec_13dg_text._parse_event_date_from_text(text)
+        st.pct, st.voting = sec_13dg_text._own_stake_and_voting(line["page"], st.reported, document=text, in_group=bloc)
         st.final = sec_last_report.of_typed(inv["form_type"], text)
-        st.cover_cusip = sec_13dg_text._parse_cusip_from_text(text)
-        aggregate = sec_13dg_text._parse_aggregate_from_text(cover)
-        st.shares = sec_13dg_xml._shares_held(sec_13dg_text._parse_power_rows(cover), aggregate, in_group=bloc,
-                                              percent=st.reported, stated_totals=sec_13dg_text._stated_totals(text))
-        st.shares_total, st.total_stated = total_on_paper(
-            text, aggregate, None if st.upper_bound else st.reported, inv["form_type"], inv.get("file_date"), st.final)
-        explained = sec_13dg_text.explained_on_paper(text, cover, inv["form_type"])
-        st.own_conversion = sec_13dg_text.assumes_own_conversion(explained, aggregate, st.reported)
-        st.unissued = sec_13dg_text.counts_unissued_shares(explained)
-        st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)
-        st.co_filers = sec_13dg_text._co_filers_from_covers(text, inv["investor_name"], inv["form_type"])
         st.together = sec_13d_group.together_on_covers(text) if bloc else None
-        if (st.voting or (not st.pct and st.parties_hold())) and inv.get("accession"):
+        # Who signs with the filer is asked for where that says more than its
+        # line (findings item 394), as long as the statement stands for today
+        more = sec_13d_group.says_more_on_covers(text, cover) if bloc else None
+        told = more and still_speaks(inv["form_type"], inv.get("file_date"), st.final, st.together and st.together.percent)
+        if inv.get("own_line"):
+            _as_its_filer_has_it(st, sec_13dg_text._parse_power_rows(line["page"]))
+        elif (st.voting or told or (not st.pct and st.parties_hold())) and inv.get("accession"):
             # A bloc without an XML membership list: the SGML header
             # names the co-filers. Only fetched for the few filings that
             # actually report one — 3 of AB InBev's 40, not all 40.
             # ... and the cover pages of this document say what each of
             # them is (findings item 185)
             members = sec_13dg_xml._sgml_group_members(company_cik, inv["accession"])
-            if members is None and not st.voting:
+            if members == [] and more is False and not sec_13dg_xml._votes_others_shares(sec_13dg_text._parse_power_rows(cover)):
+                # Nobody is named beside the filer, and nobody's shares are in
+                # its figure: it is its own, as on the filer's side
+                # (`sec_holdings`). Cannae's 7.6 % of Alight, signed with a
+                # company of its own, stood as votes alone.
+                bloc, st.pct, st.voting = False, st.reported, None
+            if not members and told:
+                members = sec_13dg_text._members_from_covers(text, cover)      # the pages name them all the same
+            elif members is None and not st.voting:
                 # The header was lost, so the filer's 0 may be its exit or one
                 # row of a group that holds: nothing read, not nothing held.
                 st.reported = st.pct = None
             st.group_members = sec_13dg_text._type_members_from_covers(members or [], text)
+        # a ceiling only where the stake IS the row's figure (a stake split off
+        # the power rows is a division of counts, no bound)
+        st.upper_bound = st.pct == st.reported and bool(line.get("ceiling"))
+        st.is_individual = sec_13dg_text._parse_reporter_type_from_text(cover)
+        st.share_class = sec_13dg_text.security_reported_on(text, known_names)
+        st.event_date = sec_13dg_text._parse_event_date_from_text(text)
+        st.cover_cusip = sec_13dg_text._parse_cusip_from_text(text)
+        aggregate = line["aggregate"]
+        st.shares = sec_13dg_xml._shares_held(sec_13dg_text._parse_power_rows(line["page"]), aggregate, in_group=bloc,
+                                              percent=st.reported, stated_totals=sec_13dg_text._stated_totals(text))
+        st.shares_total, st.total_stated = total_on_paper(
+            text, aggregate, None if st.upper_bound else st.reported, inv["form_type"], inv.get("file_date"), st.final)
+        read_makeup_on_paper(st, text, line["page"] or cover, inv["form_type"], aggregate, st.reported)
+        st.voting_shares = sec_13dg_xml._shares_voted(aggregate, st.voting)
+        st.co_filers = sec_13dg_text._co_filers_from_covers(text, inv["investor_name"], inv["form_type"], line)
     except httpx.HTTPError:
         pass
     return st
@@ -647,16 +717,21 @@ def co_filers_of_schedule(xml: dict, person: dict | None) -> list[dict]:
     """The other reporting persons of a structured joint 13G, as the holding
     keeps them (`app.co_filers`, findings item 241): every block but the
     filer's own, named as a group member is (`_member_name`), with the type
-    code of its Item 12 and — where its count is not the filer's — its own
+    code of its Item 12 and — where its count is not the holding's — its own
     aggregate and percent of class. Both sides of a statement read it here,
-    so the issuer's scrape and the filer's write the same words.
+    so the issuer's scrape and the filer's write the same words. Where the
+    holding states more than the filer's own block (`sec_13d_group.line_of`),
+    that one opens the list (item 385).
 
     Empty for a statement filed alone and for a 13D's co-filers, who form a
     group (`_co_filers_form_a_bloc`) and are named on the group node."""
     persons = xml.get("persons") or []
     if person is None or sec_13dg_text._co_filers_form_a_bloc(xml.get("schedule") or "13D", len(persons)):
         return []
+    line = sec_13d_group.line_of(xml, person)
     rows, seen = [], {" ".join(sec_13dg_text._all_words(person.get("name") or ""))}
+    if line is not person:
+        rows.append(co_filers.own(person.get("aggregate"), person.get("percent")))
     for o in persons:
         key = " ".join(sec_13dg_text._all_words(o.get("name") or ""))
         if not key or key in seen:
@@ -664,7 +739,7 @@ def co_filers_of_schedule(xml: dict, person: dict | None) -> list[dict]:
         seen.add(key)
         rows.append(co_filers.row(sec_13dg_text.shown_member_name(_member_name(o), _type_code(o)),
                                   o.get("type_code"), o.get("aggregate"), o.get("percent"),
-                                  person.get("aggregate")))
+                                  line.get("aggregate")))
     return rows
 
 
@@ -815,9 +890,16 @@ def _holding(inv: dict, st: "_Statement", since: str | None, since_basis: str | 
         # What the parties of a joint 13D hold together, for the group's own
         # holding: the total the statement states, else the largest party's
         # row (`sec_13d_group`, findings item 376) — `bloc_percent` is the
-        # filer's row, one party's.
+        # filer's row, one party's. And how many of these shares are theirs,
+        # where they vote others' too (item 394).
         "group_percent":    st.together.percent if st.together else None,
         "group_shares":     st.together.shares if st.together else None,
+        "group_owned":      st.together.owned if st.together else None,
+        # … and what the count is made of, as `makeup_fields` says it of the
+        # filer's (findings item 491)
+        "group_counts_unissued": st.group_unissued,
+        "group_held_shares":  st.group_held,
+        "group_held_percent": held_percent(st.together.shares, st.together.percent, st.group_held) if st.together else None,
         "ownership_type":   derive_ownership_type(st.pct, inv["form_type"]),
         # The security this percentage is a percentage OF.
         "share_class":      st.share_class,
@@ -896,7 +978,8 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
     ``entries``: read these filings instead of the feed — the same rows, newest
     first ({index_url, form_type, file_date, accession}); the whole-graph table
     pass gives the statements filed since an issuer's ownership table
-    (`table_pass.write_statements_since`, findings item 116).
+    (`table_pass.write_statements_since`, findings item 116). ``own_line`` on one
+    says that the graph has it from its filer's scrape (`_as_its_filer_has_it`).
     ``exits``: a list that receives the reporting persons of every statement
     that reports no position — the caller that reads only the newest filings
     never reaches the older holding an exit closes, and must still know who
@@ -1011,7 +1094,7 @@ def fetch_ownership_filings(company_name: str, company_cik: str | None = None,
         if known_names is None:
             known_names = [company_name] + former_names.names(sec_filer.fetch_former_names(company_cik))
 
-        inv.update(form_type=raw["form_type"], file_date=raw["file_date"], accession=raw.get("accession"))
+        inv.update(form_type=raw["form_type"], file_date=raw["file_date"], accession=raw.get("accession"), own_line=raw.get("own_line"))
 
         # How the numbers were read — a structured schedule's named XML fields, or
         # an older cover page's numbered rows found in its text — is the reader's
@@ -1492,15 +1575,26 @@ def _issuer_totals(filings: list[dict], plain: list[dict], count_on, lettered: b
     return out
 
 
+def _its_days(f: dict) -> list[str]:
+    """The days as of which the issuer's own counts tell what a statement's
+    total can be: the statement's day, that of its filing — a holder divides by
+    the newest report it has — and the report after (`_NEXT_REPORT_DAYS`),
+    which shows where a count on the move was heading."""
+    filed = str(f.get("file_date") or "")[:10]
+    try:
+        after = (date.fromisoformat(filed) + timedelta(days=_NEXT_REPORT_DAYS)).isoformat()
+    except ValueError:
+        after = ""
+    return sorted({_as_of(f), filed, after} - {""})
+
+
 def _another_measure(f: dict, plain: list[dict], count_on, lettered: bool) -> bool | None:
     """Whether a total worked back from a statement's count and percent is
     something else than the class's shares of its time, by the issuer's own
-    counts: as of the statement's day, as of its filing — a holder divides by
-    the newest report it has — and in the report after (`_NEXT_REPORT_DAYS`),
-    which shows where a count on the move was heading. Outside what those
-    span, by more than `_OTHER_TOTAL_GAP`, it is another measure. None where
-    the issuer says nothing for any of the days; then the other holders are
-    the check (`_contradicted`).
+    counts (`_its_days`). Outside what those span, by more than
+    `_OTHER_TOTAL_GAP`, it is another measure. None where the issuer says
+    nothing for any of the days; then the other holders are the check
+    (`_contradicted`).
 
     Amplify's 13G on Neighborhood Intelligence, as of 30 September 2026,
     implies 94.9 M shares where Mitchell Rosen's of the same day implies
@@ -1509,13 +1603,7 @@ def _another_measure(f: dict, plain: list[dict], count_on, lettered: bool) -> bo
     Nantahala's 77.7 M of Verastem at the end of 2025 lies between the 66.8 M
     of the 10-Q before and the 87.8 M of the 10-K after. Elon Musk's 13.3 bn
     shares of SpaceX match no count of its Class A, then or since."""
-    filed = str(f.get("file_date") or "")[:10]
-    try:
-        after = (date.fromisoformat(filed) + timedelta(days=_NEXT_REPORT_DAYS)).isoformat()
-    except ValueError:
-        after = ""
-    known = [c for c in (_issuer_count_of(count_on(day), f.get("share_class"), lettered, plain)
-                         for day in sorted({_as_of(f), filed, after})) if c]
+    known = [c for c in (_issuer_count_of(count_on(day), f.get("share_class"), lettered, plain) for day in _its_days(f)) if c]
     if not known:
         return None
     return _gap(_total_range(f), (min(known), max(known))) > _OTHER_TOTAL_GAP
@@ -1580,34 +1668,12 @@ def _count_contradicts_percent(f: dict, plain: list[dict], count_on, lettered: b
         return False
 
     def known(g: dict) -> list[float]:
-        filed = str(g.get("file_date") or "")[:10]
-        try:
-            after = (date.fromisoformat(filed) + timedelta(days=_NEXT_REPORT_DAYS)).isoformat()
-        except ValueError:
-            after = ""
-        return [c for c in (_issuer_count_of(count_on(day), g.get("share_class"), lettered, plain)
-                            for day in sorted({_as_of(g), filed, after}) if day) if c]
+        return [c for c in (_issuer_count_of(count_on(day), g.get("share_class"), lettered, plain) for day in _its_days(g)) if c]
 
     counts = known(f)
     if not counts or _times_off(f, counts) < _CONTRADICTION_FACTOR:
         return False
     return any(c and _times_off(g, c) <= _DENOMINATOR_DRIFT for g in others for c in [known(g)])
-
-
-def _held_percent(count, pct, held, total: int | None = None) -> float | None:
-    """The shares a holder HOLDS as a percent of its class — of ``total``, or
-    of the class total the statement's own percent is of: count ÷ percent less
-    the unissued shares the percent counts on both sides (Rule 13d-3(d)(1)).
-    Renesas on Wolfspeed files 18,745,855 = 39.9 %, of which 16,852,372 are
-    held and 1,893,483 come from its notes: the class is 45,088,610 and the
-    held shares 37.4 % of it — 31.5 % of the 53,581,878 the issuer counts
-    since. None without a split, and for a part too small for a percent
-    (`_pct_of`): the count on the edge says the rest."""
-    if held is None or not count or not pct or held > count:
-        return None
-    if total is None:
-        total = count / pct * 100 - (count - held)
-    return sec_13dg_text._pct_of(held, total) if held and total > 0 else None
 
 
 def _held_against(f: dict, day: str, total: int, by_issuer: bool, split_day: str | None = None) -> float | None:
@@ -1623,7 +1689,7 @@ def _held_against(f: dict, day: str, total: int, by_issuer: bool, split_day: str
         return None
     if split_day and own_day < split_day:
         return None                    # a reverse split may stand between them (item 332)
-    return _held_percent(count, pct, held, total)
+    return held_percent(count, pct, held, total)
 
 
 def _on_own_basis(f: dict, day: str, total: int, by_issuer: bool, split_day: str | None = None) -> tuple[float, int] | None:
@@ -1649,7 +1715,7 @@ def _on_own_basis(f: dict, day: str, total: int, by_issuer: bool, split_day: str
         return None
     if split_day and own_day < split_day:
         return None                    # a reverse split may stand between them (item 332)
-    return sec_13dg_text._pct_of(count, total + unissued), total + unissued
+    return pct_of(count, total + unissued), total + unissued
 
 
 def _group_as_a_statement(f: dict) -> dict | None:
@@ -1663,12 +1729,13 @@ def _group_as_a_statement(f: dict) -> dict | None:
     None where there is nothing to divide: a voting pact's bloc, which stays as
     its parties state it, and a row that is of another total than the filer's —
     it counts shares still to be issued to that party alone. What the filer's
-    count holds of such shares, the group's does too: it is of the same total."""
+    count holds of such shares, the group's does too: it is of the same total
+    (`_of_one_total`)."""
     count, pct = f.get("group_shares"), f.get("group_percent")
     if not count or not pct or f.get("bloc_percent"):
         return None
     g = {**f, "investor_name": f"the group of {f.get('investor_name')}", "stake_percent": pct, "shares": count,
-         "held_shares": None, "unissued_count": None}
+         "held_shares": f.get("group_held_shares"), "held_percent": f.get("group_held_percent"), "unissued_count": None}
     if not f.get("total_stated"):
         g["shares_outstanding"] = round(count / pct * 100)
     if f.get("stake_percent") and f.get("shares") and f.get("shares_outstanding"):
@@ -1678,16 +1745,25 @@ def _group_as_a_statement(f: dict) -> dict | None:
     return g
 
 
+def _for_today(f: dict) -> bool:
+    """Whether a statement as read stands for the holding today: neither the
+    holder's last report nor older than its form's time (`still_speaks` says the
+    same of one that is still being read)."""
+    from app.scraper.maintenance import restated
+    return not f.get("final_report") and restated(
+        sec_client._short_form(f.get("form_type")), f.get("file_date"), date.today().isoformat()) is not False
+
+
 def _restate_against_newest_denominator(filings: list[dict], count_at=None, issuer: str | None = None,
                                         rights_changed=None) -> None:
     """Re-divide each holder's count by the newest total its class has.
 
     A stake is `shares / shares_outstanding`, and only the first of the two is
-    the holder's: the second moves with every issue and buy-back. Bevco's last
-    13D/A on AB InBev is from 2020 — 102,862,718 shares of 1,730,242,027, "5.9%" —
-    and a 13D must be amended for any change of 1% or more, so the count still
-    stands; the total does not. The company's newest schedule (BRC, May 2026)
-    states 1,972,133,054, which makes Bevco's 102,862,718 5.2%.
+    the holder's: the second moves with every issue and buy-back. Bevco's 13D/A
+    on AB InBev of 2020 said 102,862,718 shares of 1,730,242,027, "5.9%" — and a
+    13D must be amended for any change of 1% or more, so for five years the count
+    stood; the total did not. By 1,972,133,054, which the company's newest
+    schedule (BRC, May 2026) states, the same shares are 5.2%.
 
     In place, on the filings of ONE issuer as read in one scrape: for each
     share class the newest total that IS the class's wins (`_is_class_total`);
@@ -1726,6 +1802,12 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
     What the parties of a joint 13D hold together (`group_percent`) is divided
     again on the same terms (`_group_as_a_statement`), also where the filer
     itself reports nothing.
+
+    Nor is a statement divided again that speaks for today no more (`_for_today`):
+    nobody owes a correction of its count, so a newer total makes no newer figure
+    of it, only one nobody ever stated. Lone Pine's last report on Verisign, 4.6 %
+    for 2013, read 7.07 % by the total of 2026, and it had sold long since. It says
+    what it said, with its date; its total is still one of the class's.
     """
     plain = [f for f in filings
              if f.get("shares_outstanding") and f.get("file_date")
@@ -1787,7 +1869,7 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
     for f in [*filings, *(g for _, g in groups)]:
         f.setdefault("denominator_date", None)
         k = _class_key(f.get("share_class"))
-        if k not in newest or f.get("until") or f.get("stake_percent") is None or not f.get("shares"):
+        if k not in newest or f.get("until") or f.get("stake_percent") is None or not f.get("shares") or not _for_today(f):
             continue
         day, total = newest[k]
         if f.get("held_shares") is not None:
@@ -1840,7 +1922,12 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
             log.info("SEC EDGAR: %r's statement is from before the 8-K of %s; not restating across what may "
                      "be a reverse split", f.get("investor_name"), split_day_of(k))
             continue
-        changes.append((f, sec_13dg_text._pct_of(f["shares"], total), total, day))
+        pct = pct_of(f["shares"], total)
+        if pct is None:
+            log.info("SEC EDGAR: %r's %s shares are more than the %s there are on %s; not restating",
+                     f.get("investor_name"), f["shares"], total, day)
+            continue
+        changes.append((f, pct, total, day))
     # every decision above is taken on the numbers as filed; only then are they changed
     for f, against in held:
         f["held_percent"] = against
@@ -1855,7 +1942,7 @@ def _restate_against_newest_denominator(filings: list[dict], count_at=None, issu
         f["denominator_date"] = day
         f["ownership_type"] = derive_ownership_type(pct, f.get("form_type") or "")
     for f, g in groups:
-        f["group_percent"] = g["stake_percent"]
+        f["group_percent"], f["group_held_percent"] = g["stake_percent"], g["held_percent"]
         # … and says what was filed and what it is of now, as a holder's does
         # (`ownership_filings._group_figure`, findings item 391)
         f["group_filed_percent"] = g.get("filed_stake_percent")

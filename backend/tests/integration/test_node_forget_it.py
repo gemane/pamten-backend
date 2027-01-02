@@ -183,8 +183,8 @@ def _named_by_others(it_db):
         it_db.run_command(f"MATCH (a:{label} {{id: $a}}), (b:{to} {{id: $b}}) CREATE (a)-[:{kind} {{"
                           + ", ".join(f"{k}: ${k}" for k in props) + "}]->(b)", {"a": a, "b": b, **props})
 
-    def joint(a, b, *names):
-        text = co_filers.encode([{"name": n} for n in names])
+    def joint(a, b, *names, own=()):
+        text = co_filers.encode([*own, *({"name": n} for n in names)])
         tie(a, "OWNS", b, stake_percent=6.0, source_id="sec-edgar", co_filers=text)
         record_claim(kind="owns", from_id=a, to_id=b, source_id="sec-edgar", stake_percent=6.0, co_filers=text)
 
@@ -207,7 +207,7 @@ def _named_by_others(it_db):
     tie("p-jane", "HAS_ROLE", "co-works", label="Person", role="Director")
     tie("p-namesake", "HAS_ROLE", "co-other", label="Person", role="Director")
 
-    joint("co-fund", "co-works", "Jane Q. Example", "Third Capital LP")
+    joint("co-fund", "co-works", "Jane Q. Example", "Third Capital LP", own=[co_filers.own(10, 0.7)])      # its own line beside the report's
     joint("co-fund2", "co-works", "EXAMPLE JANE")
     joint("co-fund", "co-other", "Jane Example")                       # the namesake's company
 
@@ -260,7 +260,7 @@ def test_what_stays_of_the_records_that_named_them(it_db, forgotten_images):
     delete_person("p-jane", _=_USER)
 
     # the other co-filers, on the holding as in its claim; none left is none stated
-    rest = co_filers.encode([{"name": "Third Capital LP"}])
+    rest = co_filers.encode([co_filers.own(10, 0.7), {"name": "Third Capital LP"}])
     assert _edge("co-fund", "co-works", "co_filers", "stake_percent") == {"co_filers": rest, "stake_percent": 6.0}
     assert _edge("co-fund2", "co-works", "co_filers", "stake_percent") == {"co_filers": None, "stake_percent": 6.0}
     claims = {(c["from_id"], c["to_id"]): c.get("co_filers") for c in run_sql(

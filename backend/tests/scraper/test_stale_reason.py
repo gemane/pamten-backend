@@ -11,9 +11,9 @@ class TestTheVocabulary:
             assert f in STALE_CLEAR and f"r.{f} = null" in STALE_CLEAR_CYPHER
         assert STALE_CLEAR["stale"] is False and "r.stale = false" in STALE_CLEAR_CYPHER
 
-    def test_the_six_reasons(self):
+    def test_the_seven_reasons(self):
         assert set(STALE_REASONS) == {"13f_not_confirmed", "ex21_not_listed", "unconfirmed",
-                                      "lei_lapsed", "not_restated", "final_report"}
+                                      "lei_lapsed", "not_restated", "table_outdated", "final_report"}
 
     def test_the_sql_clear_names_the_same_four_fields(self):
         from app.scraper.edge_schema import STALE_CLEAR_SQL
@@ -64,10 +64,20 @@ class TestTheRestatementWindow:
         assert self.restated("13D/A", "2022-01-01", "2026-10-25") is True
         assert self.restated("13D", "2009-04-30", "2026-10-25") is False
 
+    def test_an_ownership_table_speaks_as_long_as_it_is_read(self):
+        """Findings item 444: a proxy comes every year; the rows of the last one
+        a company ever filed stood as holdings of today."""
+        for form in ("DEF 14A", "10-K/A"):
+            assert self.restated(form, "2025-06-29", "2026-12-31") is True       # 550 days
+            assert self.restated(form, "2025-06-28", "2026-12-31") is False
+        assert self.family("DEF 14A") is None                                    # it is no 13D/G
+
     def test_other_records_and_undated_ones_are_not_judged(self):
         assert self.restated("EX-21", "2014-02-14", "2026-10-25") is None
         assert self.restated("13G", None, "2026-10-25") is None
         assert self.restated("13G", "2014", "2026-10-25") is None
+        assert self.restated("DEF 14A", None, "2026-10-25") is None
+        assert self.restated(None, "2014-02-14", "2026-10-25") is None
 
 
 class TestTheWriters:
@@ -138,8 +148,11 @@ class TestTheMergeAndTheHistory:
         assert _end({"until": "2024-02-13", "until_reason": None, "filing_type": "13G/A",
                      "source_url": "https://www.sec.gov/Archives/edgar/data/1/0001/x.xml"}) == {
             "until_reason": None, "filing_type": "13G/A",
-            "source_url": "https://www.sec.gov/Archives/edgar/data/1/0001/x.xml"}
+            "source_url": "https://www.sec.gov/Archives/edgar/data/1/0001/x.xml", "until_source_url": None}
         assert _end({"until": "2021-03-31", "until_reason": "ceased", "filing_type": "PSC"})["until_reason"] == "ceased"
+        # … and the record that showed it, where it is another than the statement's own
+        assert _end({"until": "2026-06-30", "until_reason": "not_in_own_list", "until_source_url": "https://x.test/list",
+                     "source_url": "https://x.test/13g"})["until_source_url"] == "https://x.test/list"
         assert _end({"until": None, "until_reason": "ceased"}) == {}       # not ended: nothing to say
 
     def test_the_history_hands_the_timeline_why_and_since_when(self):

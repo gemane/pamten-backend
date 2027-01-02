@@ -65,13 +65,18 @@ ANSWER_FIELDS: tuple = (
     "stake_percent", "voting_power_pct", "bloc_percent", "ownership_type",
     "share_class", "shares", "shares_outstanding", "denominator_date", "filed_stake_percent", "event_date", "cover_cusip", "co_filers", "voting_shares", "value_usd",
     # that count over every ordinary share of the issuer (edge_schema.COMPANY_SHARE):
-    # computed from this answer's `shares`, so it goes where the answer goes
-    "company_percent", "company_shares", "company_as_of",
+    # computed from this answer's `shares`, so it goes where the answer goes, and with
+    # it what the holder has of the classes it does not speak of (OTHER_CLASSES)
+    "company_percent", "company_shares", "company_as_of", "company_partial", "other_classes",
     # the estimate across a share merger (edge_schema.MERGER_ESTIMATE): computed from this
     # answer's statement and total, so it goes where the answer goes
     "merger_percent", "merger_target_percent", "merger_target_name", "merger_day", "merger_source_url",
-    # the issued shares among that count (edge_schema.HELD): part of the same statement
-    "held_shares", "held_percent",
+    # the holder's own list beside an older statement of its (edge_schema.OWN_LIST):
+    # it stands for that statement, so it goes where the statement goes
+    "own_list_day", "own_list_url", "own_list_shares", "own_list_percent", "own_list_class", "own_list_partial", "own_list_why",
+    # the issued shares among that count (edge_schema.HELD): part of the same statement,
+    # and whether it may hold others
+    "held_shares", "held_percent", "held_day", "held_url", "filed_held_shares", "counts_unissued",
     # what that answer's percentage is of (item 239): read off its `share_class`
     "security_kind",
     # that answer's percent is a ceiling (item 291): the statement's word about its number

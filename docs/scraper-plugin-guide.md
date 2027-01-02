@@ -557,7 +557,10 @@ detail view: **legal form** (ISO 20275 ELF), **Registered At** (registration aut
 sets **`hq_city`/`hq_country` from the `HeadquartersAddress`** — the real operating
 location, shown at the top of the node — which for many entities differs from both the
 jurisdiction and the (often registered-agent) legal address (e.g. MercadoLibre, Inc. is
-US-DE domiciled with a Delaware C/O legal address but HQ in Montevideo, UY). The LEI-CDF file only carries *codes*
+US-DE domiciled with a Delaware C/O legal address but HQ in Montevideo, UY). An address in
+another script brings its version in Latin letters along, where the record has one
+(`OtherAddresses`, `TransliteratedOtherAddresses`: docs/data-model.md, *Addresses and
+places*). The LEI-CDF file only carries *codes*
 for legal form (e.g. `H0PO`) and authority (e.g. `RA000585`); these are resolved to
 names ("Private Limited Company", "Companies Register") via GLEIF's ELF + RA reference
 code lists, bundled as `app/scraper/data/gleif_{elf,ra}.json` (see

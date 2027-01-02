@@ -16,10 +16,10 @@ issued. The explanation says both, in prose.
   tokens) asks the model about each — through `footnote_model.ask`, so under
   the one token budget — and stores the answer in the record.
 - `check` — nothing the model says is used unchecked: every number it names
-  must stand in a sentence it quotes verbatim from the explanation, held +
-  unissued must BE the cover's count, and a total it names must give the
-  filed percent. Without such a total "no unissued share" is no answer
-  (findings item 260).
+  must stand in a sentence it quotes verbatim from the explanation or follow
+  from those that do, held + unissued must BE the cover's count, and a total
+  it names must give the filed percent. Without such a total "no unissued
+  share" is no answer (findings item 260), and nothing follows (259, 491).
 - `verdict_for` — what the reader may do (`sec_13dg._read_structured`):
   ``plain`` (the count holds no unissued share: restated like any other),
   ``split`` (held + unissued, no cap: recalculated on its own basis, the
@@ -217,6 +217,12 @@ def _says(quote: str | None, text: str, *numbers: int) -> bool:
     return all(re.search(rf"(?<![\d.]){n}{part[n]}(?![\d.]*\d)", digits) for n in numbers)
 
 
+def _numbers(quote: str) -> list[int]:
+    """The whole numbers a passage states, its dates and days among them."""
+    found = re.findall(r"(?<![\d.])\d+(?![\d.]*\d)", re.sub(r"(?<=\d),(?=\d{3})", "", quote))
+    return [n for n in map(int, found) if n]
+
+
 #: the most numbers of one quote that are tried as the parts of a sum
 _PARTS_MAX = 12
 
@@ -230,13 +236,30 @@ def _adds_up(quote: str | None, text: str, number: int) -> bool:
     quote = _squash(quote)
     if len(quote) < 12 or quote not in text:
         return False
-    parts = [int(n) for n in re.findall(r"(?<![\d.])\d+(?![\d.]*\d)", re.sub(r"(?<=\d),(?=\d{3})", "", quote))]
-    parts = [n for n in parts if n][:_PARTS_MAX]
+    parts = _numbers(quote)[:_PARTS_MAX]
     return any(sum(some) == number for r in range(2, len(parts) + 1) for some in combinations(parts, r))
+
+
+def _speaks_of(unissued: int, held: int, capped: bool, quote: str | None, text: str) -> bool:
+    """Is the quote a passage of the text on shares still to be issued, with no
+    number in it that would be more of them than the answer says? It may name a
+    part of them (Liberty 77 on Satellogic has two warrants in two sentences),
+    or what they are the rest beside — and behind a cap all of them, of which
+    the count has only what the cap lets in (Logos on Yarrow: warrants for
+    1,267,556 shares, 647,511 of them in the count; findings item 491)."""
+    from app.scraper.sec_13dg_text import counts_unissued_shares
+    return (_says(quote, text) and counts_unissued_shares(quote)
+            and (capped or all(n <= unissued or n in (held, held + unissued) for n in _numbers(quote))))
 
 
 def _gives(count: int, total: int, percent: float) -> bool:
     return total > 0 and abs(count / total * 100 - percent) <= max(PCT_TOLERANCE, 0.01 * percent)
+
+
+def _gives_exactly(count: int, total: int, percent: float) -> bool:
+    """… to the last digit it is filed with."""
+    places = len(repr(float(percent)).partition(".")[2])
+    return total > 0 and abs(count / total * 100 - percent) <= 0.5 * 10 ** -places + 1e-9
 
 
 def check(answer: dict, record: dict) -> dict | None:
@@ -247,9 +270,19 @@ def check(answer: dict, record: dict) -> dict | None:
     text, count, percent = _squash(record.get("text")), record["aggregate"], record["percent"]
     if answer.get("other_class") or answer.get("counts_unissued") not in ("yes", "no"):
         return None
-    total = answer.get("stated_total")
+    held, unissued, total = answer.get("held"), answer.get("unissued"), answer.get("stated_total")
+    of_held, of_unissued, of_total = (answer.get(f"quote_{it}") for it in ("held", "unissued", "total"))
+    # A total may stand there in its parts: "the 53,239,988 shares … outstanding as of March 24, 2026 … the 49,418,069
+    # shares … issued at the Closing" (TPG on Achieve). Nothing below takes one that does not give the filed percent,
+    # so numbers that add up by chance lead nowhere (findings item 491)
+    stated = bool(total) and (_says(of_total, text, total) or _adds_up(of_total, text, total))
     if answer["counts_unissued"] == "no":
-        if answer.get("capped") or answer.get("held") not in (None, count) or answer.get("unissued"):
+        if held not in (None, count) or unissued:
+            return None
+        # Beside a cap the count may be no more than the cap's share of the total, which then gives the percent for
+        # nothing. Where the text states it as shares held, the cap is only why the rest is not in it: "(a) 10,555,507
+        # shares of Common Stock directly held by Fund II … exclude shares … issuable" (Fairmount on Mentari, item 491)
+        if answer.get("capped") and not (_says(of_held, text, count) or _adds_up(of_held, text, count)):
             return None
         if not _says(answer.get("quote_reason"), text):
             return None
@@ -258,10 +291,11 @@ def check(answer: dict, record: dict) -> dict | None:
         # may say nothing either way: every statement of Millennium's has the percent "give effect to
         # shares deemed to be outstanding …, if any, presuming that all those warrants … are exercisable",
         # whether or not there are warrants in the count (findings item 260)
-        if not total or not (_says(answer.get("quote_total"), text, total) and _gives(count, total, percent)):
+        if not (stated and _gives(count, total, percent)):
             return None
-        return {"kind": PLAIN, "stated_total": total}
-    held, unissued = answer.get("held"), answer.get("unissued")
+        # … and the total has to be of what exists: with the warrants in it too it gives the percent of any count ("a total
+        # of 109,535,637 shares … which is the sum of … (iii) the 6,877,580 shares … issuable", TPG on Achieve; item 491)
+        return None if re.search(r"\bissuable\b", of_total, re.IGNORECASE) else {"kind": PLAIN, "stated_total": total}
     if held is None or not unissued or held < 0 or unissued < 0 or held + unissued != count:
         return None
     # The statement's own total PROVES the split where the count is the filed
@@ -271,20 +305,28 @@ def check(answer: dict, record: dict) -> dict | None:
     # ("Includes 2,467,828 shares issuable upon exercise of warrants", Avoro
     # on Arrowhead), the unissued shares as the sum of the parts quoted. Of the
     # 298 answers of 2026-12-14, the check refused 30 such splits for a quote
-    # alone (findings item 259). A cap's percent proves nothing: it is the cap.
-    proved = bool(total and not answer.get("capped") and _says(answer.get("quote_total"), text, total)
-                  and _gives(count, total + unissued, percent) and not _gives(count, total, percent))
-    if not (_says(answer.get("quote_unissued"), text, unissued)
-            or (proved and _adds_up(answer.get("quote_unissued"), text, unissued))):
+    # alone (findings item 259). Or the unissued shares as what is left beside the
+    # held ("(i) 3,136,465 Shares, and (ii) Shares issuable upon the exercise of
+    # warrants", CVI on SEALSQ) and as all of it ("consists entirely of Common
+    # Shares underlying warrants", MMCAP on POET), by a passage that speaks of them.
+    # A cap's percent proves no less: the count is then the cap's share of both (RTW
+    # on Stoke), and of other numbers it is not (Slate Path on Wolfspeed; item 491)
+    # A small split shows in the last digit: Adage's 229,749 warrants on Pasithea are all there is between 9.99 and 10.09
+    proved = stated and any(gives(count, total + unissued, percent) and not gives(count, total, percent)
+                            for gives in (_gives, _gives_exactly))
+    says_held = bool(held) and (_says(of_held, text, held) or _says(of_unissued, text, held))
+    if not (_says(of_unissued, text, unissued) or proved and (
+            _adds_up(of_unissued, text, unissued)
+            or (says_held or not held) and _speaks_of(unissued, held, bool(answer.get("capped")), of_unissued, text))):
         return None
-    if held and not (proved or _says(answer.get("quote_held"), text, held) or _says(answer.get("quote_unissued"), text, held)):
+    if held and not (proved or says_held):
         return None
     out = {"held": held, "unissued": unissued}
     if answer.get("capped"):
         return {"kind": CAPPED, **out} if _says(answer.get("quote_reason"), text) else None
     if total:
         # Rule 13d-3(d)(1): the percent is of the class plus the holder's own unissued shares
-        if not (_says(answer.get("quote_total"), text, total) and _gives(count, total + unissued, percent)):
+        if not (stated and _gives(count, total + unissued, percent)):
             return None
         out["stated_total"] = total
     return {"kind": SPLIT, **out}
@@ -393,10 +435,10 @@ def statements_in_graph(company: str | None = None) -> list[dict]:
 
 def _case_from_edgar(statement: dict) -> dict | None:
     """Read one statement as the 13D/G reader does and return its case."""
-    from app.scraper import sec_13dg_xml, sec_filer
+    from app.scraper import sec_13d_group, sec_13dg_xml, sec_filer
     xml = sec_13dg_xml._fetch_13dg_xml(statement["issuer_cik"], statement["accession"])
     person = sec_13dg_xml._select_person(xml, xml.get("filer_cik"), sec_filer.names_since) if xml else None
-    return case_of(xml, person, statement["accession"]) if person else None
+    return case_of(xml, sec_13d_group.line_of(xml, person), statement["accession"]) if person else None
 
 
 def read_explanations(company: str | None = None, limit: int | None = None, dry_run: bool = False,

@@ -7,8 +7,16 @@ import json
 
 import pytest
 
+from app.scraper import sec_13dg
 from tests.scraper.filer_records import company, person
 from tests.scraper.sec_statement_fakes import _fixture, _serve
+from tests.scraper.test_total_on_paper import _Day
+
+
+@pytest.fixture(autouse=True)
+def the_day(monkeypatch):
+    """What a statement stands for is measured from today."""
+    monkeypatch.setattr(sec_13dg, "date", _Day)
 
 
 class TestStructuredScrapeEndToEnd:
@@ -20,6 +28,7 @@ class TestStructuredScrapeEndToEnd:
         <filing-href>https://x.test/i.htm</filing-href>
         <filing-date>2026-04-29</filing-date>
         <accession-number>0002100119-26-000139</accession-number>
+        <file-number>005-33632</file-number>
       </content></entry>
     </feed>"""
     XML_URL = ("https://www.sec.gov/Archives/edgar/data/320193/"
@@ -126,11 +135,13 @@ class TestStructuredScrapeEndToEnd:
             <filing-href>https://x.test/bad.htm</filing-href>
             <filing-date>2024-06-01</filing-date>
             <accession-number>0000000999-24-000001</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
           <entry><category term="SC 13D"/><content type="text/xml">
             <filing-href>https://x.test/good.htm</filing-href>
             <filing-date>2024-01-01</filing-date>
             <accession-number>0000000999-24-000002</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         idx = ('<span class="companyName">Acme Capital (Filed by)</span>'
@@ -169,66 +180,52 @@ class TestStructuredScrapeEndToEnd:
         assert seen["type"] == "SC", f"feed asked for {seen['type']!r}"
 
 
-class TestAStatementFiledThroughTheCompanysOwnAccount:
-    """Findings item 327. The feed lists a company's statements about others
-    beside the statements about it, and the cheap test for the first — the
-    accession number starts with the company's CIK — also dropped the
-    statements about it that its own filer account submitted: Norman D.
-    Schwartz's 13D/As on Bio-Rad, 0000012208-26-000073 and five more."""
+class TestWhichStatementsAreAboutTheCompany:
+    """The feed lists a company's statements about others beside the statements
+    about it, and the subject's file number tells them apart. The accession
+    number does not: Norman D. Schwartz's 13D/As on Bio-Rad go in through
+    Bio-Rad's own account (0000012208-26-000073 and five more, findings item
+    327), and a company's own about others through an agent's (item 485)."""
 
-    BIO_RAD = "0000012208"
+    BIO_RAD, NUMBER = "0000012208", "005-12345"
 
-    @staticmethod
-    def _atom(*entries):
+    def _atom(self, *entries):
         rows = "".join(
-            f'<entry><category term="SCHEDULE 13D/A"/><content type="text/xml">'
+            f'<entry><category term="{form}"/><content type="text/xml">'
             f'<filing-href>https://x.test/{acc}.htm</filing-href><filing-date>{day}</filing-date>'
-            f'<accession-number>{acc}</accession-number></content></entry>' for acc, day in entries)
+            f'<accession-number>{acc}</accession-number><file-number>{number}</file-number></content></entry>'
+            for acc, form, day, number in entries)
         return f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">{rows}</feed>'
 
-    @staticmethod
-    def _hit(adsh, parties, file_num):
-        return {"_source": {"adsh": adsh, "ciks": parties, "file_num": [file_num], "file_date": "2026-12-16",
-                            "display_names": [f"X  (CIK {c})" for c in parties]}}
+    #: accession number, form, day, file number
+    FILED = (("0000012208-26-000073", "SCHEDULE 13D/A", "2026-12-16", NUMBER),      # Schwartz on Bio-Rad, through Bio-Rad's account
+             ("0000012208-26-000011", "SCHEDULE 13D/A", "2026-02-12", ""),          # Bio-Rad's own statement about Sartorius
+             ("0001193125-26-000012", "SCHEDULE 13D/A", "2026-01-12", ""),          # another of its own, through an agent
+             ("0000940805-25-000007", "SCHEDULE 13D/A", "2025-10-30", NUMBER),      # Schwartz, through his own account
+             ("0001193125-24-000001", "SC 13G", "2024-02-14", NUMBER))
+    ABOUT = ["0000012208-26-000073", "0000940805-25-000007", "0001193125-24-000001"]
 
-    def _entries(self, atom, hits=None, error=None):
+    def test_the_feed_gives_the_statements_that_carry_its_file_number(self):
         from unittest.mock import patch
         from app.scraper import sec_13dg, sec_client
-        search = {"side_effect": error} if error else {"return_value": {"hits": {"hits": hits or []}}}
-        with patch.object(sec_client, "_get_text", return_value=atom), \
-             patch.object(sec_client, "search", **search) as asked:
-            return [e["accession"] for e in sec_13dg._ownership_feed_entries(self.BIO_RAD)], asked
+        with patch.object(sec_client, "_get_text", return_value=self._atom(*self.FILED)) as asked:
+            assert [e["accession"] for e in sec_13dg._ownership_feed_entries(self.BIO_RAD)] == self.ABOUT
+        assert asked.call_count == 1, "the feed says it, nothing else is asked"
 
-    FEED = (("0000012208-26-000073", "2026-12-16"),      # Schwartz on Bio-Rad, through Bio-Rad's account
-            ("0000012208-26-000011", "2026-02-12"),      # Bio-Rad's own statement about Sartorius
-            ("0000940805-25-000007", "2025-10-30"))      # Schwartz, through his own
-    HITS = lambda self: [  # noqa: E731
-        self._hit("0000012208-26-000073", [self.BIO_RAD, "0000940805"], "005-12345"),
-        self._hit("0000940805-25-000007", [self.BIO_RAD, "0000940805"], "005-12345"),
-        self._hit("0000012208-26-000011", ["0001999999", self.BIO_RAD], "005-99999")]
+    def test_so_does_its_record(self):
+        from app.scraper import sec_client
+        other = (("0000012208-26-000070", "10-Q", "2026-11-02", "001-07928"), ("0000012208-26-000069", "SC TO-I", "2026-10-02", self.NUMBER),
+                 ("0001193125-26-000009", "SC 13E3", "2026-09-02", self.NUMBER))
+        columns = zip(*self.FILED, *other)
+        recent = dict(zip(("accessionNumber", "form", "filingDate", "fileNumber"), map(list, columns)))
+        got = sec_client.statements_about({"filings": {"recent": recent}})
+        assert [r["accession"] for r in got] == self.ABOUT
+        assert got[-1] == {"form": "SC 13G", "date": "2024-02-14", "accession": "0001193125-24-000001", "number": self.NUMBER}
 
-    def test_it_is_read_and_the_companys_own_about_others_is_not(self):
-        got, asked = self._entries(self._atom(*self.FEED), self.HITS())
-        assert got == ["0000012208-26-000073", "0000940805-25-000007"]
-        assert asked.call_count == 1, "one request for the whole feed"
-        assert asked.call_args.args[0]["ciks"] == self.BIO_RAD
-
-    def test_a_feed_without_such_an_entry_asks_nothing(self):
-        got, asked = self._entries(self._atom(("0000940805-25-000007", "2025-10-30")))
-        assert got == ["0000940805-25-000007"] and asked.call_count == 0
-
-    def test_an_index_that_does_not_answer_leaves_the_feed_as_it_was(self):
-        import httpx
-        got, _ = self._entries(self._atom(*self.FEED), error=httpx.ReadTimeout("stalled"))
-        assert got == ["0000940805-25-000007"]
-
-    def test_the_subject_is_told_by_its_file_number_not_by_the_order(self):
-        # the index lists the parties in the wrong order on a few hits in a hundred (item 166)
-        from unittest.mock import patch
-        from app.scraper import sec_13dg, sec_client
-        hits = self.HITS() + [self._hit("0000012208-25-000083", ["0000940805", self.BIO_RAD], "005-12345")]
-        with patch.object(sec_client, "search", return_value={"hits": {"hits": hits}}):
-            assert sec_13dg._own_account_statements(self.BIO_RAD) == {"0000012208-26-000073", "0000012208-25-000083"}
+    @pytest.mark.parametrize("record", [None, {}, {"filings": {}}, {"filings": {"recent": {}}}])
+    def test_a_record_without_filings_gives_none(self, record):
+        from app.scraper import sec_client
+        assert sec_client.statements_about(record) == []
 
 
 class TestAnExitIsNotAZeroPercentHolding:
@@ -249,7 +246,7 @@ class TestAnExitIsNotAZeroPercentHolding:
             f'<entry><category term="SCHEDULE 13G/A"/><content type="text/xml">'
             f'<filing-href>https://x.test/{acc}.htm</filing-href>'
             f'<filing-date>{date}</filing-date>'
-            f'<accession-number>{acc}</accession-number>'
+            f'<accession-number>{acc}</accession-number><file-number>005-00001</file-number>'
             f'</content></entry>' for acc, date in entries)
         return f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">{rows}</feed>'
 
@@ -499,7 +496,8 @@ class TestNewestDenominator:
             {"investor_name": "Altria Group, Inc.", "file_date": "2025-02-07", "form_type": "SCHEDULE 13D/A",
              "stake_percent": 8.0965, "bloc_percent": 51.9, "shares": 159121937,
              "shares_outstanding": 1965328900, "share_class": self.ORD, "until": None},
-            {"investor_name": "Bevco Lux S.A.R.L.", "file_date": "2020-03-10", "form_type": "SC 13D/A",
+            # filed in March 2020, which is too long ago to speak for today: moved by two years
+            {"investor_name": "Bevco Lux S.A.R.L.", "file_date": "2022-03-10", "form_type": "SC 13D/A",
              "stake_percent": 5.9, "bloc_percent": None, "shares": 102862718,
              "shares_outstanding": 1730242027, "share_class": self.ORD, "until": None},
         ]
@@ -629,6 +627,24 @@ class TestNewestDenominator:
         # the newest filing is its own denominator; a bloc-only row has no stake to restate
         assert brc["stake_percent"] is None and brc["denominator_date"] is None
 
+    @pytest.mark.parametrize("says", [{"file_date": "2020-03-10"},            # as Bevco did: a 13D speaks for five years
+                                      {"final_report": "2022-03-08"},         # … and a last report for no longer than its day
+                                      {"form_type": "SC 13G/A", "file_date": "2023-02-10"}])
+    def test_a_statement_that_speaks_for_today_no_more_says_what_it_said(self, says):
+        fs = self.filings()
+        fs[2].update(says)
+        sec_13dg._restate_against_newest_denominator(fs)
+        assert fs[2]["stake_percent"] == 5.9 and fs[2]["shares_outstanding"] == 1730242027
+        assert fs[2]["denominator_date"] is None and "filed_stake_percent" not in fs[2]
+        assert fs[1]["denominator_date"] == "2026-05-15"                      # the others are divided as ever
+
+    def test_its_total_is_still_the_class_s(self):
+        """The newest statement gives the total, whether it is its holder's last or not."""
+        fs = self.filings()
+        fs[0].update(stake_percent=4.9, shares=96_634_520, bloc_percent=None, final_report="2026-05-13")
+        sec_13dg._restate_against_newest_denominator(fs)
+        assert fs[0]["stake_percent"] == 4.9 and fs[2]["shares_outstanding"] == 1972133054
+
     def test_what_is_left_alone(self):
         from app.scraper.sec_13dg import _restate_against_newest_denominator
         fs = self.filings()
@@ -685,13 +701,25 @@ class TestRestatementNeedsACountThatIsTheStake:
         assert fs[1]["stake_percent"] == pytest.approx(3.154, abs=0.001)
         assert fs[1]["denominator_date"] == "2026-05-15"
 
+    @pytest.mark.parametrize("today, stake", [(95_000_000, 94.2666), (80_000_000, 72.9)])
+    def test_more_shares_than_there_are_today_are_no_part_of_them(self, today, stake):
+        # the count of a report of 2023, of 122.8 million shares then: no percentage of 80 million, and not none either
+        from app.scraper.sec_13dg import _restate_against_newest_denominator
+        fs = [{"investor_name": "Newer Filer", "file_date": "2026-08-17", "stake_percent": 6.0, "shares": today * 0.06,
+               "shares_outstanding": today, "total_stated": True, "share_class": "Class A", "until": None, "form_type": "SCHEDULE 13G"},
+              {"investor_name": "Occidental", "file_date": "2023-06-20", "stake_percent": 72.9, "shares": 89_553_242,
+               "shares_outstanding": 122_843_953, "total_stated": True, "share_class": "Class A", "until": None, "form_type": "SC 13D"}]
+        _restate_against_newest_denominator(fs)
+        assert fs[1]["stake_percent"] == pytest.approx(stake, abs=0.001)
+        assert fs[1]["denominator_date"] == (None if stake == 72.9 else "2026-08-17")
+
     def test_rounding_in_the_filed_percentage_is_no_mismatch(self):
         # Bevco: 102,862,718 / 1,730,242,027 = 5.945 %, filed as "5.9"
         from app.scraper.sec_13dg import _restate_against_newest_denominator
         fs = [{"investor_name": "New", "file_date": "2026-05-15", "stake_percent": None,
                "bloc_percent": 52.3, "shares": 1, "shares_outstanding": 1972133054, "total_stated": True,
                "share_class": "Ordinary Shares", "until": None, "form_type": "SCHEDULE 13D/A"},
-              {"investor_name": "Bevco", "file_date": "2020-03-10", "stake_percent": 5.9,
+              {"investor_name": "Bevco", "file_date": "2022-03-10", "stake_percent": 5.9,     # 2020, moved as above
                "shares": 102862718, "shares_outstanding": 1730242027,
                "share_class": "Ordinary Shares", "until": None, "form_type": "SC 13D/A"}]
         _restate_against_newest_denominator(fs)
@@ -708,6 +736,7 @@ class TestRestatementNeedsACountThatIsTheStake:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2019-03-01</filing-date>
             <accession-number>0000000000-19-000001</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         index = ('<span class="companyName">Member Holdings (Filed by)</span> '
@@ -739,7 +768,7 @@ class TestAnUnreadCoverIsNotAnExit:
         rows = "".join(
             f'<entry><category term="{form}"/><content type="text/xml">'
             f'<filing-href>https://x.test/{acc}.htm</filing-href>'
-            f'<filing-date>{date}</filing-date><accession-number>{acc}</accession-number>'
+            f'<filing-date>{date}</filing-date><accession-number>{acc}</accession-number><file-number>005-00001</file-number>'
             f'</content></entry>' for acc, date, form in entries)
         atom = f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">{rows}</feed>'
         pages = {None: atom}
@@ -1823,7 +1852,7 @@ class TestTheExplanationAsReadAndChecked:
         from app.scraper import sec_holdings
         parsed = {"subject_cik": "0000000222", "subject_name": "Example", "percent": 39.9, "stake": 39.9, "voting": None,
                   "accession": "a-1", "event_date": "2026-05-01", "read_from": "field", "shares": 18_745_855,
-                  "own_conversion": False, "unissued_shares": True, "unissued_count": 1_893_483,
+                  "own_conversion": False, "unissued_shares": True, "counts_unissued": True, "unissued_count": 1_893_483,
                   "held_shares": 16_852_372, "held_percent": 37.3761}
         with patch.object(sec_holdings, "_iter_filing_pages",
                           return_value=iter([[{"form": "SCHEDULE 13G", "accession": "a-1", "date": "2026-05-11"}]])), \
@@ -1832,6 +1861,12 @@ class TestTheExplanationAsReadAndChecked:
         assert {k: row[k] for k in sec_holdings.MAKEUP_KEYS} == {k: parsed[k] for k in sec_holdings.MAKEUP_KEYS}
         from app.scraper import sec_13dg
         assert set(sec_holdings.MAKEUP_KEYS) == set(sec_13dg.makeup_fields(sec_13dg._Statement()))
+
+    @pytest.mark.parametrize("own, unissued, may", [(False, False, False), (True, False, True), (False, True, True)])
+    def test_whether_the_count_may_hold_shares_still_to_be_issued(self, own, unissued, may):
+        # findings item 252: a percentage that assumes the holder's own conversion counts them as well
+        from app.scraper import sec_13dg
+        assert sec_13dg.makeup_fields(sec_13dg._Statement(own_conversion=own, unissued=unissued))["counts_unissued"] is may
 
     def test_unasked_the_statement_is_held_back_and_its_case_kept(self, monkeypatch):
         st, store = self._read(monkeypatch)
@@ -1905,21 +1940,21 @@ class TestTheHeldShares:
     percent of the class — what a company's holders are added up with."""
 
     def test_of_the_class_the_statements_own_percent_is_of(self):
-        from app.scraper import sec_13dg
+        from app.stake_figures import held_percent
         # 18,745,855 = 39.9 % of (45,088,610 + 1,893,483): the class is 45.09 M, the held shares 37.4 % of it
-        assert sec_13dg._held_percent(18_745_855, 39.9, 16_852_372) == pytest.approx(37.38, abs=0.02)
-        assert sec_13dg._held_percent(18_745_855, 39.9, 16_852_372, 53_581_878) == pytest.approx(31.4516, abs=0.0001)
+        assert held_percent(18_745_855, 39.9, 16_852_372) == pytest.approx(37.38, abs=0.02)
+        assert held_percent(18_745_855, 39.9, 16_852_372, 53_581_878) == pytest.approx(31.4516, abs=0.0001)
 
     @pytest.mark.parametrize("count, pct, held", [
         (18_745_855, 39.9, None),            # no checked split
         (1_831_822, 3.4, 0),                 # Capital Research on Wolfspeed: all of it notes
-        (3_036_553, 5.91, 2),                # two shares of 48 million are no percent (`_pct_of`)
+        (3_036_553, 5.91, 2),                # two shares of 48 million are no percent (`pct_of`)
         (18_745_855, 39.9, 18_745_856),      # more held than counted
         (18_745_855, None, 16_852_372), (None, 39.9, 16_852_372),
     ])
     def test_no_percent_where_there_is_none_to_state(self, count, pct, held):
-        from app.scraper import sec_13dg
-        assert sec_13dg._held_percent(count, pct, held) is None
+        from app.stake_figures import held_percent
+        assert held_percent(count, pct, held) is None
 
     def _filings(self, **renesas):
         f = lambda name, day, pct, shares, total, **more: {                     # noqa: E731
@@ -2134,8 +2169,9 @@ class TestTheIssuersOwnCount:
         fs = [_st("Ameriprise Financial, Inc.", "2026-11-16", 8.6, 739538, 8599279)]
         assert self._run(fs, ("2026-11-03", 9_000_000))["Ameriprise"] == (8.6, None)
 
-    def test_it_is_asked_for_as_of_the_newest_statement_not_today(self):
+    def test_it_is_asked_for_as_of_the_newest_statement_not_today(self, monkeypatch):
         # nobody has reported on the class since 2022: the count of 2022
+        monkeypatch.setattr(_Day, "today", classmethod(lambda cls: cls(2022, 4, 1)))
         fs = [_st("Great Point Partners LLC", "2022-02-14", 6.0, 600000, 10000000, "2021-12-31", total_stated=True),
               _st("Vivo Capital VIII, LLC", "2021-06-11", 5.0, 450000, 9000000, "2021-06-09", total_stated=True)]
         asked = []
@@ -2589,7 +2625,7 @@ class TestTheStatementsAnAmendmentContinuesReachTheResult:
         atom = f"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
           <entry><category term="{form}"/><content type="text/xml">
             <filing-href>https://x.test/good.htm</filing-href><filing-date>2024-01-01</filing-date>
-            <accession-number>0000000999-24-000002</accession-number></content></entry></feed>"""
+            <accession-number>0000000999-24-000002</accession-number><file-number>005-00001</file-number></content></entry></feed>"""
         pages = {"https://x.test/good.htm": ('<span class="companyName">Acme Capital (Filed by)</span>'
                                              '<a href="x">CIK=0000000555</a><table><tr><td>'
                                              '<a href="/Archives/edgar/data/1/good.htm">d</a></td>'

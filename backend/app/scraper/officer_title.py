@@ -25,6 +25,7 @@ Behind a job the words are the job's own ("SVP Finance & CFO").
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 #: an office that has no name of its own on the graph ("Head of Global Sales"), as `sec_insiders` calls a title it cannot read
 OTHER_OFFICE = "Officer"
@@ -54,11 +55,12 @@ _OFFICES = {
     "pres":  ("President", rf"{_WIDE}(?:president|pres)\b\.?"),
 }
 
+#: a rank: "EVP", "Sr. Executive Vice President", "E.V.P."
+_RANK = r"(?:(?:senior|sr|executive|exec|first|corporate|corp|assistant|asst|global)\b\.?\s*)*(?:vice\b[\s-]*pres(?:ident)?|(?:s?e|s)?\.?v\.?p)\b\.?"
 #: jobs that are none of these offices and limit none either; "CLO" is the chief
 #: legal officer of one company and the chief lending officer of another
 _JOBS = "|".join((
-    # a rank: "EVP", "Sr. Executive Vice President", "E.V.P."
-    r"(?:(?:senior|sr|executive|exec|first|corporate|corp|assistant|asst|global)\b\.?\s*)*(?:vice\b[\s-]*pres(?:ident)?|(?:s?e|s)?\.?v\.?p)\b\.?",
+    _RANK,
     r"(?:(?:corporate|corp|company|assistant|asst|general)\b\.?\s+)*(?:secretary|secr|secty|secy|sec|treasurer|treas|controller|comptroller)\b\.?",
     r"(?:(?:senior|sr|executive|exec|managing|representative|corporate)\b\.?\s+|co-?\s*)*(?:director|trustee|publisher|founder|partner|executive|officer|counsel)\b",
     r"(?:chief|chf|principal|head|hd)\b(?:(?!\band\b)[^,;&/()–—-])*",
@@ -126,3 +128,50 @@ def offices_ahead(prose: str) -> list[str]:
     small = next((m.start() for m in _TOKEN.finditer(prose)
                   if m.lastgroup == "word" and m.group()[0].islower()), None)
     return named_offices(prose[:small])
+
+
+#: what filers shorten in the title of a job, and the whole word
+_SHORT = ((r"\b(?:corporate|corp|company)\b\.?\s*", ""), (r"\b(?:secr|secty|secy|sec)\b\.?", "secretary"), (r"\btreas\b\.?", "treasurer"),
+          (r"\bcomptroller\b", "controller"), (r"\bchf\b\.?", "chief"), (rf"\b{_OFFICER}", "officer"))
+
+
+def _ranks_and_jobs(title: str) -> tuple[set[str], set[str]]:
+    """The ranks in a title and the jobs it joins, each in one spelling, a job with
+    the words that limit it: "SVP, Chief Accounting Officer & Corp. Controller" is
+    ({"svp"}, {"chief accounting officer", "controller"}), "President, Automotive"
+    (set(), {"president automotive"}), "VP, Finance and Treasurer" ({"vp"}, {"finance",
+    "treasurer"}). A seat on the board is no job ("EVP and Director")."""
+    rows: list[tuple[str, list[str], bool]] = [("", [], False)]     # what stands before the words, they, and whether they name a job
+    ranks: set[str] = set()
+    for m in _TOKEN.finditer(re.sub(r"\(\s*[\"“]?[A-Z&]{2,5}[\"”]?\s*\)", " ", title.replace("’", "'"))):     # "Chief People Officer (CPO)"
+        kind, said = m.lastgroup or "word", m.group().strip().lower()
+        sep, words, named = rows[-1]
+        if kind == "sep":
+            rows.append((said, [], False))
+        elif re.fullmatch(_RANK, said, re.IGNORECASE):
+            ranks.add("".join(word if word.endswith("vp") else word[0] for word in re.findall(r"[a-z]+", said)))     # "Sr. Vice Pres.", "s.v.p."
+        else:
+            for short, whole in _SHORT if kind == "job" else ():
+                said = re.sub(short, whole, said, flags=re.IGNORECASE)
+            rows[-1] = (sep, [*words, _OFFICES[kind][0].lower() if kind in _OFFICES else said], named or kind != "word")
+    jobs: list[str] = []
+    limits = False                  # a word behind a job limits it, if no "and" puts it there
+    for sep, words, named in rows:
+        if words and limits and not named and not re.search(r"&|\band\b|\+|;", sep):
+            jobs[-1] += " " + " ".join(words)
+        elif words:
+            jobs.append(" ".join(words))
+            limits = named
+    return ranks, set(jobs) - {"director"}
+
+
+def gives_up(post: str, seat: str, keeps: Iterable[str] = ()) -> bool:
+    """Whether who gives up ``post`` and goes on in ``keeps`` leaves this seat:
+    each job it names is one of the post's, and one at least is not kept. Dione
+    Sturgeon was no longer "Chief Accounting Officer and Controller" but "Vice
+    President, Treasurer and Tax", and the seat is called "Chief Accounting
+    Officer". The rank beside a job says nothing ("SVP, Chief Accounting
+    Officer"); it counts for a seat that has nothing else ("EVP")."""
+    ranks, jobs = _ranks_and_jobs(seat)
+    mine, given, kept = jobs or ranks, _ranks_and_jobs(post), [_ranks_and_jobs(other) for other in keeps]
+    return mine <= set().union(*given) and not mine <= set().union(*(part for both in kept for part in both))

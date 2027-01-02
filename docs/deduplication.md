@@ -1498,6 +1498,7 @@ EDGAR adds a tag to a conformed name, and writes it every way:
 | without the closing slash | `ALLEN HOLDING INC /NY`, `Baupost Group Llc/Ma` |
 | a country code | `/E9/` |
 | a city | `Amvescap Plc/London/` |
+| a place written out | `CHURCHILL CAPITAL CORP X/CAYMAN`, `Alight, Inc. / Delaware` |
 | a space after the slash | `… LTD/ CAN` |
 | a number | `Corp/132-129/` |
 | the article moved to the end | `Macerich Co/The` |
@@ -1507,8 +1508,8 @@ What the code does:
 
 - `mapper.strip_edgar_tag` is the one rule, applied by `normalize_entity_name`,
   `_name_key` and the Exhibit 21 keys (`_compact`, `_form_key`, `_is_filer`).
-- A tag is a state code, NEW/OLD/ADR/CAN/FA/THE, a letter and a digit, a number, or one
-  word between two slashes.
+- A tag is a state code, NEW/OLD/ADR/CAN/FA/THE, a place (`_EDGAR_TAG_WORDS`), a letter and
+  a digit, a number, or one word between two slashes.
 - A slash that is part of the name stays: a legal form (`SA/NV`, `A/S`, `I/S`, `K/S`,
   `P/S`, `S/A`), `d/b/a`, one in the middle (`RiverNorth/DoubleLine …`), or a last word
   that is no tag (`Fund I/II`).

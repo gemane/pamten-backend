@@ -4,6 +4,8 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
+
 from app import addresses
 from app.addresses import HEADQUARTERS, REGISTERED
 
@@ -13,10 +15,12 @@ class TestTheRegistry:
         assert addresses.fields(REGISTERED) == {
             "street": "reg_street", "city": "reg_city", "postcode": "reg_postcode",
             "full": "address", "key": "address_normalized",
-            "lat": "reg_lat", "lng": "reg_lng", "precision": "reg_geo_precision"}
+            "lat": "reg_lat", "lng": "reg_lng", "precision": "reg_geo_precision",
+            "full_latin": "address_latin", "city_latin": "reg_city_latin"}
         assert addresses.fields(HEADQUARTERS) == {
             "street": "hq_street", "city": "hq_city", "postcode": "hq_postcode", "country": "hq_country",
-            "full": "hq_address", "lat": "hq_lat", "lng": "hq_lng", "precision": "hq_geo_precision"}
+            "full": "hq_address", "lat": "hq_lat", "lng": "hq_lng", "precision": "hq_geo_precision",
+            "full_latin": "hq_address_latin", "city_latin": "hq_city_latin"}
 
     def test_the_registered_office_has_no_country_and_the_headquarters_no_key(self):
         # the entity's `country` is where it is registered; only the
@@ -31,7 +35,7 @@ class TestTheRegistry:
     def test_coordinates_are_the_numbers_and_every_field_is_listed_once(self):
         assert addresses.coordinate_fields() == ["reg_lat", "reg_lng", "hq_lat", "hq_lng"]
         every = addresses.all_fields()
-        assert len(every) == len(set(every)) == 16
+        assert len(every) == len(set(every)) == 20
 
 
 class TestParts:
@@ -48,6 +52,17 @@ class TestParts:
         assert addresses.parts(REGISTERED, empty=("key",)) == {"address_normalized": None}
         assert addresses.parts(REGISTERED, street="") == {}               # '' is not a value
 
+    def test_an_address_in_latin_letters_stands_beside_the_registers_own(self):
+        given = {"city": "北京", "full": "上地十街10号, 北京, CN", "full_latin": "No. 10, Shangdi 10th Street, Beijing, CN",
+                 "city_latin": "Beijing"}
+        assert addresses.parts(HEADQUARTERS, **given) == {
+            "hq_city": "北京", "hq_address": "上地十街10号, 北京, CN",
+            "hq_address_latin": "No. 10, Shangdi 10th Street, Beijing, CN", "hq_city_latin": "Beijing"}
+        # … and the key two companies are compared by is made of the register's own
+        office = addresses.parts(REGISTERED, **given)
+        assert office["address_normalized"] == "上地十街10号 北京 cn" and office["reg_city_latin"] == "Beijing"
+        assert addresses.parts(HEADQUARTERS, empty=addresses.LATIN) == {"hq_address_latin": None, "hq_city_latin": None}
+
     def test_read_gives_back_what_parts_wrote(self):
         node = addresses.parts(HEADQUARTERS, street="1 Apple Park Way", city="Cupertino",
                                country="US", full="1 Apple Park Way, Cupertino") | {"hq_lat": 37.3}
@@ -59,6 +74,20 @@ class TestParts:
         assert addresses.fill_clause("e", HEADQUARTERS, ("city", "country")) == (
             "e.hq_city = COALESCE(e.hq_city, $hq_city),\n    e.hq_country = COALESCE(e.hq_country, $hq_country)")
         assert addresses.create_map(HEADQUARTERS, ("city", "key")) == "hq_city: $hq_city"   # no field, no entry
+
+
+@pytest.mark.parametrize("text, other", [
+    ("北京市海淀区上地十街10号百度大厦A座, 北京, 100085, CN", True),       # a Latin letter or two do not make it Latin
+    ("ул. Красноармейская, д. 1, Москва, 125167, RU", True),
+    ("Εσπερίδων, 5, 2001, CY", True), ("서울특별시, Seoul, KR", True), ("ชั้นที่ 8, 10110, TH", True),
+    ("ロッポンギ", True), ("ﾛｯﾎﾟﾝｷﾞ", True), ("々ー", True),
+    ("Baidu Campus, No. 10, Shangdi 10th Street, Beijing", False),
+    ("Zürich, Łódź, Þingvellir, İstanbul, Đà Nẵng", False), ("2ª Planta, nº 5, 5 µm", False), ("Honolulu, Oʻahu", False),
+    ("ＡＢＣ　Ｔｏｗｅｒ", False),                                       # the wide letters of a Japanese form
+    ("100085, 12-34", False), ("№ 5 — § 2", False), ("", False), (None, False),
+])
+def test_which_text_is_in_another_script(text, other):
+    assert addresses.in_another_script(text) is other
 
 
 # ── The ratchet ────────────────────────────────────────────────────────────────

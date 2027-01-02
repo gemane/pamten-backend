@@ -85,6 +85,8 @@ def test_the_holders_of_a_case_are_the_open_stated_statement_holdings(it_db):
     _seed(it_db)
     for oid, props in (("x:13f", "filing_type: '13F', stake_percent: 4.0"), ("x:table", "filing_type: 'DEF 14A', stake_percent: 7.0"),
                        ("x:stale", "filing_type: '13G', stake_percent: 6.0, stale: true"),
+                       ("x:listed", "filing_type: '13G', stake_percent: 4.9, own_list_shares: 400, own_list_why: 'final_report'"),
+                       ("x:newer", "filing_type: '13G', stake_percent: 4.9, own_list_shares: 400"),           # its statement is in force
                        ("x:short", "filing_type: '13G', stake_percent: 6.0, shortcut: true"),
                        ("x:ended", "filing_type: '13D', stake_percent: 6.0, until: '2026-01-01'"),
                        ("x:nopct", "filing_type: 'Form 4', shares: 500"), ("x:13g", "filing_type: '13G/A', stake_percent: 5.5")):
@@ -92,7 +94,7 @@ def test_the_holders_of_a_case_are_the_open_stated_statement_holdings(it_db):
         it_db.run_command(f"MATCH (o {{id: '{oid}'}}), (e:Entity {{id: '{ISSUER}'}}) CREATE (o)-[:OWNS {{{props}, "
                           f"source_id: '{SID}', source_url: '{BASE}/000114036126000001/0001140361-26-000001-index.htm'}}]->(e)")
     rows = so.holders_in_graph()[ISSUER]
-    assert {h["id"] for h in rows} == {HAJJ, TRUST, CE, CARLOS, "x:13g"}
+    assert {h["id"] for h in rows} == {HAJJ, TRUST, CE, CARLOS, "x:13g", "x:newer"}
     hajj = next(h for h in rows if h["id"] == HAJJ)
     assert hajj == {"issuer": ISSUER, "issuer_name": "AMERICA MOVIL SAB DE CV/", "id": HAJJ, "name": NAMES[HAJJ], "pct": 49.4903,
                     "shares": 29824857979, "share_class": "Series B Shares", "form": "Form 4", "url": U_HAJJ, "filed": "2026-03-18"}

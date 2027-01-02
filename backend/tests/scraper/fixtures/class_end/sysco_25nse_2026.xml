@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<notificationOfRemoval>
+
+    <schemaVersion>X0203</schemaVersion>
+
+    <exchange>
+        <cik>0000876661</cik>
+        <entityName>NEW YORK STOCK EXCHANGE LLC</entityName>
+    </exchange>
+
+    <issuer>
+        <cik>0000096021</cik>
+        <entityName>SYSCO CORP</entityName>
+        <fileNumber>001-06544</fileNumber>
+        <address>
+            <street1>1390 Enclave Parkway</street1>
+            <city>Houston</city>
+            <stateOrCountryCode>TX</stateOrCountryCode>
+            <stateOrCountry>TEXAS</stateOrCountry>
+            <zipCode>77077</zipCode>
+        </address>
+        <telephoneNumber>(281) 584-1390</telephoneNumber>
+    </issuer>
+
+    <descriptionClassSecurity>Common Stock</descriptionClassSecurity>
+
+    <ruleProvision>17 CFR 240.12d2-2(a)(3)</ruleProvision>
+
+</notificationOfRemoval>

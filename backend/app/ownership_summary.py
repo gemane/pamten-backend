@@ -6,13 +6,16 @@ seen through another owner, a holder counted in another's row, a filing group
 beside its parties, one class inside the whole. Each is counted once, and where
 the numbers have no common base there is no total."""
 import re
+from collections.abc import Iterable
 
 from app import stake_views, voting_groups
+from app.accession import accession_of
 from app.db.anchors import edges_sql, label_or_entity
 from app.db.arcadedb import run_sql
 from app.db.edge_filters import _active_clause, _as_of_params, ended, not_ended
 from app.share_class import same_security_words, without_par_value
-from app.stake_views import controls
+from app.stake_figures import owned_together
+from app.stake_views import CONTROL_FIELDS, controls
 
 
 _FREE_FLOAT_MIN = 0.5    # don't surface a residual smaller than this (rounding noise)
@@ -141,7 +144,7 @@ def _group_parties(session, group_id: str, hidden: set, as_of: str | None) -> tu
 
 def parties_of(session, group_ids: list[str], as_of: str | None = None) -> dict[str, set[str]]:
     """{group id: the node ids of its parties}, those in force today or on
-    ``as_of``: whom the voting reading counts in their group and not beside it
+    ``as_of``: whom a reading counts in their group and not beside it
     (`stake_views._count_blocs_once`)."""
     return {gid: {r.get("id") for r in session.run(
         f"""MATCH (g:VotingGroup {{id: $id}})<-[r:MEMBER_OF]-(m)
@@ -150,7 +153,7 @@ def parties_of(session, group_ids: list[str], as_of: str | None = None) -> dict[
 
 
 def with_rosters(owners: list[dict]) -> list[dict]:
-    """The owners as the voting reading counts them: each filing group with the
+    """The owners as the readings count them: each filing group with the
     parties on its cover (`member_keys`), which the group's node as it is shown
     does not carry."""
     rosters = voting_groups.rosters(stake_views.filing_groups(owners))
@@ -158,10 +161,27 @@ def with_rosters(owners: list[dict]) -> list[dict]:
             if o["owner"].get("id") in rosters else o for o in owners]
 
 
+def one_line_per_report(owners: list[dict]) -> list[dict]:
+    """The owners of a company with every joint 13D once (findings item 394):
+    without the line a party has of its own from the very statement its group's
+    line cites. Who files is written by its own scrape as a holder, by the
+    company's as a party, and DaVita listed Berkshire's 45 % twice, the second
+    time as "Joint filing · Berkshire Hathaway Inc. and 8 affiliates". The holder's
+    own page keeps its line.
+
+    Both stay where the parties are holders each for itself who agreed on their
+    votes (`VOTING_PACT`: BRC beside AB InBev's nine), and where the group's line
+    has no figure: on a day before its newest statement (`figure_on`)."""
+    joint = {accession_of(o["relationship"].get("source_url")) for o in owners
+             if stake_views.is_group(o) and o["owner"].get("kind") == voting_groups.JOINT_FILING
+             and owned_together(o["relationship"])[1] is not None} - {None}
+    return [o for o in owners if stake_views.is_group(o) or accession_of(o["relationship"].get("source_url")) not in joint]
+
+
 def _group_holdings(session, group_id: str, shown) -> list[dict]:
     """What a filing group holds — the company its bloc controls, with the
-    edge (its part of a share class, no stake) and the edge's two readings, so
-    the member's page says "votes" only of votes (findings item 378). Returned
+    edge and the edge's two readings, so the member's page says "votes" only
+    of votes (findings item 378). Returned
     with every group a member's profile lists, so the graph can draw the line
     from the group on to the company: Berkshire → its 13D group → DaVita read
     as a dead end until 2026-10-26, the group's edge known only to the group's
@@ -175,26 +195,28 @@ def _group_holdings(session, group_id: str, shown) -> list[dict]:
         held = dict(rec["t"])
         if not shown.edge("owns", group_id, held.get("id")):
             rel = dict(rec["r"])
-            out.append({"entity": held, "relationship": stake_views.attach(rel, stake_views.is_multi_class(held, [rel]))})
+            out.append({"entity": held, "relationship": stake_views.attach(rel, *stake_views.classes_of(held, [rel]), group=True)})
     return out
 
 
-def _controls_among(ids: list[str]) -> dict[str, set[str]]:
+def _controls_among(ids: list[str], parties: Iterable[str] = ()) -> dict[str, set[str]]:
     """Among the given owners of one company: controlled id → the ids of those
-    that control it (`controls`, open edges only).
+    that control it (`controls`, open edges only). ``parties``: those of the
+    filing groups among the owners, who control a company for their group.
 
     Read from the holdings IN each of them, which are few: an owner may be a
     company, a person or a voting group, and asked for as "any node with one of
     these ids" it took a walk over the whole graph on every company page with
     two owners (findings item 413)."""
     ids = [i for i in dict.fromkeys(ids) if i]
-    if len(ids) < 2:
+    holders = list(dict.fromkeys([*ids, *(p for p in parties if p)]))
+    if not ids or len(holders) < 2:
         return {}
     out: dict[str, set[str]] = {}
     for rec in run_sql(
-            "SELECT @out.id AS a, @in.id AS b, source_id, filing_type, ownership_type, stake_percent, "
-            f"voting_power_pct, bloc_percent FROM {edges_sql('OWNS', 'in', where='id IN :ids')} "
-            f"WHERE @out.id IN :ids AND {not_ended()} AND (shortcut IS NULL OR shortcut <> true)", {"ids": ids}):
+            f"SELECT @out.id AS a, @in.id AS b, {', '.join(CONTROL_FIELDS)} FROM {edges_sql('OWNS', 'in', where='id IN :ids')} "
+            f"WHERE @out.id IN :holders AND {not_ended()} AND (shortcut IS NULL OR shortcut <> true)",
+            {"ids": ids, "holders": holders}):
         if rec["a"] and rec["b"] and rec["a"] != rec["b"] and controls(rec):
             out.setdefault(rec["b"], set()).add(rec["a"])
     return out
@@ -275,18 +297,20 @@ def _counted_inside(owners: list[dict]) -> dict[int, int]:
     owners a sum leaves out on a `counted_in` mark. The summary names them
     (`counted_in`), so a reader sees WHICH holder is not added and in whose
     stake it is — the list shows every holder with its own percent, and a
-    total lower than their sum explained nothing."""
+    total lower than their sum explained nothing. An owner nobody gives a
+    percent for is among them too: what it has is in the other's."""
     def pct(i):
         return owners[i]["relationship"].get("stake_percent")
     at = {(o.get("owner") or {}).get("id"): i for i, o in enumerate(owners)
           if isinstance(o["relationship"].get("stake_percent"), (int, float)) and (o.get("owner") or {}).get("id")}
     inside: dict[int, int] = {}
-    for i in at.values():
-        rel = owners[i]["relationship"]
+    for i, o in enumerate(owners):
+        rel = o["relationship"]
         j = at.get(rel.get("counted_in"))
         if (j is None or rel.get("counted_in_extent") not in COUNTED_WHOLLY
-                or _class_key(rel.get("share_class")) != _class_key(owners[j]["relationship"].get("share_class"))
-                or pct(i) > pct(j) + _COUNTED_IN_TOL):
+                or isinstance(pct(i), (int, float))
+                and (_class_key(rel.get("share_class")) != _class_key(owners[j]["relationship"].get("share_class"))
+                     or pct(i) > pct(j) + _COUNTED_IN_TOL)):
             continue
         inside[i] = j
     out: dict[int, int] = {}
@@ -386,24 +410,27 @@ def _upper_bound_stake(owner: dict) -> bool:
 
 
 def _summary_with_views(owners: list[dict], controlled: dict[str, set[str]] | None, multi_class: bool,
-                        parties: dict[str, set[str]] | None = None) -> dict:
+                        parties: dict[str, set[str]] | None = None, counted: bool = True) -> dict:
     """The filed summary, and under `views` the same summary of each reading
     the switch offers — ownership and voting power (`app.stake_views`). The
-    top level stays what the filings add up to: every client before the
-    switch reads it, and the readings say where they differ. ``parties``: who
-    is in each filing group among the owners (`parties_of`)."""
-    return {**_ownership_summary(owners, controlled),
-            "views": stake_views.summaries(owners, controlled, multi_class, _ownership_summary, parties)}
+    top level stays what the filings add up to, a holder's own list among them:
+    every client before the switch reads it, and the readings say where they differ. ``parties``: who
+    is in each filing group among the owners (`parties_of`); ``counted``: does
+    the issuer's own cover count several classes (`stake_views.classes_of`)?
+    The readings add up the lines the page lists (`one_line_per_report`)."""
+    return {**_ownership_summary([stake_views.as_listed(o) for o in owners], controlled),
+            "views": stake_views.summaries(one_line_per_report(owners), controlled, multi_class, _ownership_summary, parties, counted)}
 
 
 def _sum_owners(owners: list[dict], controlled: dict[str, set[str]] | None = None) -> dict:
     """`_ownership_summary` over the owners given, whatever their `stale` mark."""
-    through = _looked_through(owners, controlled)
-    looked_through = len(through)
+    through, inside = _looked_through(owners, controlled), _counted_inside(owners)
+    # who is counted wholly in another's line holds nothing beside it
+    looked_through = sum(i not in inside for i in through)
 
     def oid(i):
         return (owners[i].get("owner") or {}).get("id")
-    counted_in = sorted(({"owner": oid(i), "in": oid(j)} for i, j in _counted_inside(owners).items()),
+    counted_in = sorted(({"owner": oid(i), "in": oid(j)} for i, j in inside.items()),
                         key=lambda c: (c["in"], c["owner"]))
     owners = [o for i, o in enumerate(owners) if i not in through]
     known = [o["relationship"].get("stake_percent") for o in owners
@@ -435,8 +462,13 @@ def _sum_owners(owners: list[dict], controlled: dict[str, set[str]] | None = Non
     named = {k for k in by_class if k is not None}
     multi_class = len(named) > 1
 
+    # One class alone, and the company has others (`of_class`, set by the
+    # ownership reading): 24.3 % of Grifols' Class B leaves 75.7 % of that
+    # class, and read as "free float 75.7 %" (findings item 330).
+    one_class = not multi_class and any(o["relationship"].get("of_class") for o in owners)
+
     disclosed = round(sum(known), 4) if known else None
-    if multi_class:
+    if multi_class or one_class:
         # No single number is true here: the parts are measured against
         # different wholes. Saying nothing beats saying 115.9%.
         disclosed = None
@@ -466,6 +498,7 @@ def _sum_owners(owners: list[dict], controlled: dict[str, set[str]] | None = Non
         "exceeds_pct": exceeds_pct,
         "exceeds_class": exceeds_class,
         "multi_class": multi_class,
+        "one_class": one_class,
         # The owners left out of the sums on a `counted_in` mark, each with the
         # owner whose stake counts its shares — so the panel can say it on
         # the row. Ids, not positions: the list is cut and sorted on the way.

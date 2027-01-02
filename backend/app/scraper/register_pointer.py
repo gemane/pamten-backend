@@ -68,6 +68,8 @@ def _api_address(addr: dict | None) -> dict | None:
         "Region": _wrap(addr.get("region")),
         "Country": _wrap(addr.get("country")),
         "PostalCode": _wrap(addr.get("postalCode")),
+        # of an address in another language: which of the two it is, as the golden copy has it
+        "@type": addr.get("type"),
     }.items() if v}
 
 
@@ -90,6 +92,9 @@ def golden_copy_record(attributes: dict) -> dict:
                 "TransliteratedOtherEntityName": names(entity.get("transliteratedOtherNames"))},
             "LegalAddress": _api_address(entity.get("legalAddress")),
             "HeadquartersAddress": _api_address(entity.get("headquartersAddress")),
+            "OtherAddresses": {"OtherAddress": [_api_address(a) for a in entity.get("otherAddresses") or [] if a]},
+            "TransliteratedOtherAddresses": {
+                "TransliteratedOtherAddress": [_api_address(a) for a in entity.get("transliteratedOtherAddresses") or [] if a]},
             "RegistrationAuthority": {
                 "RegistrationAuthorityID": _wrap((entity.get("registeredAt") or {}).get("id")),
                 "RegistrationAuthorityEntityID": _wrap(entity.get("registeredAs")),

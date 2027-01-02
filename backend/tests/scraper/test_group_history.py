@@ -55,6 +55,15 @@ def test_an_older_statement_of_the_schedule_under_another_filer():
     assert _whose(older, _group(roster=(B, C, A), chain=chain, no=8)) is None                  # who files the later one is not in it
 
 
+def test_an_older_statement_of_another_schedule_of_the_family():
+    """Findings item 394: Ksenia I. Zyuzina's statements on Mechel are no older ones of Igor V. Zyuzin's, whose number is the lower."""
+    group = _group(roster=(A, C, D, E), chain=["2024-11-08"], no=5)
+    older = {"continues": ["2025-08-01"], "share_class": "Common Stock"}
+    assert _whose(_statement("2026-03-20", B, C, D, E, no=26, **older), group) is None
+    assert _whose(_statement("2026-03-20", B, C, D, E, no=4, **older), group) == "g"
+    assert _whose(_statement("2026-03-20", B, C, D, E, A, no=26, **older), group) == "g"       # who files the group's signs it
+
+
 def test_a_statement_is_asked_of_every_one_known_to_be_the_groups():
     """No. 4 has nothing in common with No. 8, and is known by No. 5, which this pass has read before it."""
     group = _group(roster=(A, B, C), chain=["2024-11-08"], no=8)

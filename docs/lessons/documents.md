@@ -273,6 +273,13 @@ a file to point at.
       is the ADR" was the plan until one of TSMC's eight sampled filers turned out to
       hold the Taiwan share itself — so the rule goes by each row's CUSIP and title.
 
+- [ ] **A code can tell what its label hides; then look who else has such a code.** Managers
+      count bonds as shares on their lists, one of them under "CMN", and the title says nothing.
+      The number does: a bond's has a letter in the seventh place. So have iShares' bond funds,
+      and a London number behind two zeros, whose check digit fits one time in ten; only a list
+      of every row such a rule would drop showed them. Count the rows as well, not one example
+      for each title: that had made 4,859 out of 4,206.
+
 - [ ] **A coded field may be written out in words on older documents — read both before a
       fallback guesses.** The 13D/G cover's "type of reporting person" is a code (IA, CO, IN)
       on most filings and the code's meaning ("Investment Adviser") on some; the reader knew
@@ -388,6 +395,11 @@ a file to point at.
       concluding the source does not state it. (Again, findings item 176: the share
       count behind the percentage, on 159 of 663 large holdings — compare the two
       readers' whole output for one filing, not the one field that was noticed.)
+      Nor is it the fields alone: whoever reads the document hands on ALL it is about. The
+      filer's reader took one line of a joint 13D, its own, and the graph knew Cascade at Deere
+      and not William H. Gates III, who signs beside it. What one side writes of a document the
+      other side gives to the same writer, and asks first whether it is there already (findings
+      item 394).
 
 - [ ] **A pattern for a number must say where the number begins.** `\d{1,2}\.?\d*` after a
       lazy "anything up to 300 characters" matches inside a longer figure: Investor AB's
@@ -411,7 +423,10 @@ a file to point at.
       returns nothing for a third of them is not being careful, it is not reading.
       Then count the other fields of the same form. The class title three lines above the date
       had the same fault for two weeks more: one typed cover in six gave none (findings
-      item 364). And look at the answers as well as the gaps, sorted by whether they hold a word of
+      item 364). And count again when the code around it has changed: a year after the date's
+      place its spelling was still one of three — 541 of the 16,237 covers in the store were left out,
+      written "DECEMBER 31,2012", "31-Dec-20", "December 31 st , 2019". Take the whole store for
+      that, not what stands behind the graph: the next company brings the next filer. And look at the answers as well as the gaps, sorted by whether they hold a word of
       their kind: 190 covers gave "NRG Energy Inc" as the class of the shares, since a few
       filers print each caption above its answer.
 
@@ -456,7 +471,8 @@ a file to point at.
       every party reports the bloc, and that was the case it was written for. Ask of a
       document with several rows which of them speaks for all; read the total where it states
       one, and prove it (between the largest row and the sum of the rows, with the percentage
-      that fits); else take the largest row as the least, never the sum. And call a group
+      that fits, or equal to that sum to the share: the percentage a person types beside the
+      right count may be of last year's total, as at Ferrari); else take the largest row as the least, never the sum. And call a group
       gone only when all of it is.
       The first wording found covered 48 statements and looked complete. What showed the
       second one, Gabelli's, was listing every sentence whose NUMBERS fitted and whose
@@ -501,6 +517,20 @@ a file to point at.
       name IS the source's statement (the newer document lists the older filer) and
       the 13G's person blocks carry no id; only passive co-filers count — a 13D
       group's members each report shares of their own.
+      **And the graph needs the rule as well as the reader**: a reader sees the
+      statements of one reading, and what another scrape had written stood beside
+      the newer report (Farallon at Agios twice, findings item 385).
+
+- [ ] **Of a statement by several, ask whose figure you show — and what it is of.** A fund
+      family files through any of its companies: ICONIQ Strategic Partners III reported 0.7 % of
+      Procore for itself and 9.4 % for all 24 who signed, and the graph said 0.7. Worse where the
+      one who files holds nothing: Manulife's 0 % beside its adviser's 6.17 % of First Watch read
+      as a sale. The rule existed for the other form, a Schedule 13D (findings item 376), and
+      nobody had asked it of this one; 252 of 5,005 joint 13Gs stated half a point or more than we
+      showed. Take one party's whole line, not the largest of each figure, and say beside it that it
+      is the report's. And replay it over the statements that end something too: with the largest
+      line in every report, Cruden's exit from News Corp (38.6 %) became a last report of 0.5 %, the
+      rest another signer keeps (findings item 385).
 
 - [ ] **"The filer's newest statement" is one per position, not one per filer.** Bio-Rad's
       family files a Schedule 13D for Class A and another for Class B, under one number. The
@@ -509,7 +539,12 @@ a file to point at.
       one filer may report on side by side: classes, funds, accounts. And before a second
       position is written, ask for proof that it is one: a statement about the other class as
       old as this one. Without that it may be the same shares under the name they had before
-      a merger.
+      a merger. A holder who files alone has the same two schedules, and waited four weeks longer,
+      since that proof was written for groups (findings item 375). There is more to ask than
+      dates. The security's number is the issuer's and changes with a merger; an amendment says
+      which one of its schedule it is, so No. 1 after an original goes on with it, and No. 7 after
+      an original belongs to another. And what two documents say of one position may overlap:
+      shares that can be turned into the other class stand in both, and a sum has to know.
 
 - [ ] **Read the form's own "last report" box, not a threshold on the number.** A 13G
       below 5 % ticks Item 5 and stops filing: a statement that ends the reporting,
@@ -543,6 +578,14 @@ a file to point at.
       a day before the end (findings item 247; 19 checks at 12 issuers). Let the reader
       say why it set a document aside, and let each caller decide what that reason means
       to it; keep "nothing closes on what was not read" for what really was not read.
+- [ ] **Look at everything a guard throws away, once, over all the documents there are.** A
+      rejection is a line in a log nobody reads. The check that a typed 13D/G is about the
+      company it was filed under had thrown away 304 of 16,245 covers, and 281 of them
+      wrongly: a line of dashes between the name and its label had taken the place of the
+      name's beginning ("lding Company, Inc" for CommScope Holding Company, Inc.). Count as
+      well how often the guard had nothing to judge by: on 2,683 covers it had read no name
+      and let everything pass, a stake in an iShares fund filed under BlackRock's number included.
+      (findings item 488)
 
 ## Reading a statement out of prose
 
@@ -580,6 +623,11 @@ a file to point at.
       changed anything: those came out again. Then try what everybody writes and none of the
       documents happens to say: "from Chief Executive Officer to Executive Chairman" had ended
       the chair as well.
+- [ ] **A text that tells of a change states the old value first.** TAL's cover says since 2017
+      that one receipt for two shares became three receipts for one. The reader took the first
+      number, and UBS's holding read six times too large. Look for "from", "before" and "until"
+      around every value a text states, and for the same fact said the other way round ("three
+      representing one"): a sentence nobody had a pattern for was the one in force.
 
 ## Reading with a model
 
@@ -649,6 +697,12 @@ a file to point at.
       reader had found about them; a name on neither, or one whose entry failed a check, leaves
       it. So a careless answer costs nothing, and "Jane Roe, whom the text calls retired from a
       bank, stays" can be said.
+- [ ] **An answer in the document's words still has to find our own.** The model said rightly
+      that somebody was no longer "Chief Accounting Officer and Controller". The graph calls the
+      seat "Chief Accounting Officer", so it stayed open, and with our own cruder reading it had
+      ended (findings item 486). Test the way from the answer to the record too, with the names
+      the records really have, and count what the answers change there: 37 answers looked up in
+      the filings were all right, and two of the twenty-two changes in the graph were wrong.
 - [ ] **Compare a quotation without its spaces.** Filings lose them, double them and set them
       inside words ("On Ju ly 31 , 2023"), and a model copies what it reads. Marks, dashes,
       accents and capitals are the filing's typesetting as well. What is left is still the text's
@@ -686,7 +740,10 @@ a file to point at.
       the diff is the guard (14 refused → split, nothing else moved). And look for the
       answer that names no number: it passed with a quote alone. "No unissued share" stood
       for three statements of Millennium's on a clause every one of its statements carries
-      (findings item 260), so it needs the stated total's proof as well.
+      (findings item 260), so it needs the stated total's proof as well. Look at what such a
+      check refuses after every paid run, too: "a cap's percent proves nothing" had turned away
+      the answers whose count is the cap's share of the class and the warrants together, to
+      the share. The percent is the cap; the count is not, and it proves (findings item 491).
 
 - [ ] **A percentage each holder computes for itself is shown, not added.** A 13D/G percent
       counts the holder's own warrants, options and notes in its count and in its total
@@ -784,6 +841,12 @@ a file to point at.
       newest such filing was a 10-K/A had one without a table. Where a form is only
       sometimes the document, read it before it replaces an older one that is, and fall
       back to that one (findings item 298).
+- [ ] **A form has sisters, and a paper on a company's list need not be the company's.**
+      In a contested board election the proxy is a DEFC14A, not a DEF 14A. Eight companies'
+      own tables were never read for it, and lululemon stood with one large holder of five.
+      The opponent files the same form, and EDGAR lists it with the company too.
+      Look which forms the filers of one document really use, and ask the index page who
+      filed it (findings item 482).
 
 - [ ] **A box on a joint statement is not every holder's box — check it against what that
       holder's own page states.** A 13G has one Item 5 tick ("5 percent or less") for the
@@ -801,3 +864,10 @@ a file to point at.
       dimmed a 6.0 % holding of Barclays as a last report ("X Not Applicable. This statement
       …"). When a form lists alternatives, read which one is marked, and test both
       positions of the mark (findings item 308).
+
+- [ ] **Read what a check turns away as closely as what it lets through.** Twelve of 2,800
+      holders a model had read were refused, as they should be: ten had a report of their own
+      and nothing was missing. The other two were Duolingo's founders, with 40.0 and 35.8 % of
+      the votes. Their rows stand in the table's second part, which has the same columns and
+      no headings, and "nothing over the figure speaks of votes" was true of the part, not of
+      the table (2026-12-31).

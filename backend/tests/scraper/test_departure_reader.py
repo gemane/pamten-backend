@@ -141,6 +141,12 @@ def test_the_year_beside_a_month_is_no_day():
     (["Chair of the Audit Committee"], [], []), (["Lead Independent Director"], [], []), (["director"], ["presiding director"], ["Director"]),
     # said of two
     (["Co-Chief Executive Officers"], [], ["CEO"]), (["directors"], [], ["Director"]),
+    # whose chair it is: LifeStance's executive chairman goes on as its chairman, T. Rowe Price's "will retire from the Board"
+    (["Executive Chairman of the Board of Directors"], ["non-executive Chairman of the Board"], []),
+    (["Chair of the Board of Directors"], ["Lead Independent Director"], ["Chairman"]),
+    (["Vice Chairman of the Board of Directors"], ["Chairman"], ["Vice Chairman"]),
+    (["non-executive Chair of the Board of Directors"], [], ["Chairman", "Director"]),
+    (["Chairman of the Board", "director"], ["Vice Chairman"], ["Chairman", "Director"]),
     # two jobs the graph has no name for: with nothing kept one word for both, else each in its own words
     (["Controller", "principal accounting officer"], [], [OTHER_OFFICE]),
     (["Controller", "principal accounting officer"], ["Vice President, Finance"], ["Controller", "principal accounting officer"])])
@@ -203,7 +209,13 @@ class TestTwoReadings:
     def test_the_earliest_comes_first_and_the_passage_goes_with_it(self):
         after = dr.second_reading([], answered(TOAST, self.DAY, GOMEZ[::-1]), self.NAMES, "Toast, Inc.")
         assert [d["until"] for d in after] == ["2026-12-31", "2026-12-31", "2027-07-02"]
-        assert after[-1] == {"name": "Elena Gomez", "until": "2027-07-02", "role": None, "sentence": GOMEZ[1]["quote"], "read_by_model": MODEL}
+        assert after[-1] == {"name": "Elena Gomez", "until": "2027-07-02", "role": None, "keeps": (), "sentence": GOMEZ[1]["quote"], "read_by_model": MODEL}
+
+    def test_the_posts_that_are_kept_go_with_the_one_given_up(self):
+        text = "On October 28, 2026, Jane Roe, Chief Accounting Officer and Controller, assumed the role of Vice President, Tax."
+        entry = leaves("Jane Roe", text, posts=["Chief Accounting Officer and Controller"], keeps=["Vice President, Tax"])
+        [after] = dr.second_reading([], answered(text, self.DAY, [entry]), ["Jane Roe"], "Toast, Inc.")
+        assert (after["role"], after["keeps"]) == ("Chief Accounting Officer and Controller", ("Vice President, Tax",))
 
     @pytest.mark.parametrize("broken", [{"text": None}, {"reported": "soon"}, {"answer": {"model": MODEL, "leaving": [{}], "others": []}},
                                         {"answer": {"model": MODEL, "leaving": []}}])

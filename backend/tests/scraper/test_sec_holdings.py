@@ -397,15 +397,16 @@ class TestOldFilings:
 
     def test_a_joint_filing_is_read_from_the_filers_own_cover_page(self):
         # The same 13G/A carries Altaba Holdings Hong Kong Limited on its second
-        # cover page at 9.7 %; read as that filer, the first page's 11.0 % is
-        # someone else's figure.
+        # cover page at 9.7 %: read as that filer, that is its own line, and the
+        # first page's 11.0 % the report's (findings item 385).
         from app.scraper import sec_filer
         with patch("app.scraper.sec_client._get", return_value=_subs([("SC 13G/A", OLD_OUT, "2019-02-14")])), \
              patch("app.scraper.sec_client._get_text", side_effect=_old_docs()), \
              patch.object(sec_filer, "names_since", return_value=["Altaba Holdings Hong Kong Limited"]), \
              patch.object(sec_filer, "fetch_former_names", return_value=[]):
-            rows = fetch_filer_holdings(ALTABA)
-        assert [r["stake_percent"] for r in rows] == [9.7]
+            [row] = fetch_filer_holdings(ALTABA)
+        assert (row["stake_percent"], row["co_filers"]) == (11.0, [
+            {"own": True, "shares": 250938700, "percent": 9.7}, {"name": "Altaba Inc.", "type": "CO"}])
 
     def test_the_cover_page_is_the_one_of_the_name_the_filer_had_that_day(self):
         # Wendy's Co was Triarc Companies: its old covers have no page of today's
@@ -418,8 +419,8 @@ class TestOldFilings:
         asked = []
         with patch("app.scraper.sec_client._get", side_effect=lambda url, params=None: asked.append(url) or record), \
              patch("app.scraper.sec_client._get_text", side_effect=_old_docs()):
-            rows = fetch_filer_holdings(ALTABA)
-        assert [r["stake_percent"] for r in rows] == [9.7]             # its own page, not the first one's 11.0
+            [row] = fetch_filer_holdings(ALTABA)
+        assert row["co_filers"][0]["percent"] == 9.7                   # its own page, not the first one's 11.0
         assert len(asked) == 1                                          # one filer record for the whole scan
 
     def test_no_xml_is_asked_for_an_old_filing(self):
@@ -438,13 +439,30 @@ class TestOldFilings:
     def test_a_cover_naming_another_issuer_is_dropped(self):
         # The index page's subject is the filing agent's say (Embraer's agent
         # filed its Eve Holding 13D/A under EMBRAER); the cover decides.
-        cover = _fixture("13ga_old_altaba_alibaba.txt").replace(
-            "Alibaba Group Holding Limited (Name of Issuer)", "Weibo Corporation (Name of Issuer)")
+        cover = _fixture("13ga_old_altaba_alibaba.txt").replace("Alibaba Group Holding Limited (“Alibaba”)", "Weibo Corporation (“Weibo”)") \
+            .replace("Alibaba Group Holding Limited", "Weibo Corporation")
         assert _old_holdings([("SC 13G/A", OLD_OUT, "2019-02-14")], cover=cover) == []
 
-    def test_a_cover_under_the_subjects_former_name_is_kept(self):
+    def test_a_slip_on_the_cover_does_not_lose_the_holding(self):
+        # Item 1(a) names the company as well: Mitsubishi UFJ's 7.5 % of "Mitusi & Co., Ltd." (0000950142-09-000151)
         cover = _fixture("13ga_old_altaba_alibaba.txt").replace(
-            "Alibaba Group Holding Limited (Name of Issuer)", "Yahoo! Inc. (Name of Issuer)")
+            "Alibaba Group Holding Limited (Name of Issuer)", "Alababa Grp. (Name of Issuer)")
+        assert [r["stake_percent"] for r in _old_holdings([("SC 13G/A", OLD_OUT, "2019-02-14")], cover=cover)] == [11.0]
+
+    def test_a_line_drawn_under_the_name_does_not_lose_it(self):
+        # FPR Partners' statements on CommScope, LPL Financial, Liberty Broadband … (findings item 488)
+        cover = _fixture("13ga_old_altaba_alibaba.txt").replace(
+            "Alibaba Group Holding Limited (Name of Issuer)", f"Alibaba Group Holding Limited {'-' * 80} (Name of Issuer)")
+        assert [r["stake_percent"] for r in _old_holdings([("SC 13G/A", OLD_OUT, "2019-02-14")], cover=cover)] == [11.0]
+
+    def test_a_fund_named_as_the_issuer_is_what_the_percentage_is_of(self):
+        cover = _fixture("13ga_old_altaba_alibaba.txt").replace("Alibaba Group Holding Limited", "Alibaba China Bond ETF")
+        rows = _old_holdings([("SC 13G/A", OLD_OUT, "2019-02-14")], cover=cover)
+        assert [r["share_class"] for r in rows] == ["Alibaba China Bond ETF"]
+
+    def test_a_cover_under_the_subjects_former_name_is_kept(self):
+        cover = _fixture("13ga_old_altaba_alibaba.txt").replace("Alibaba Group Holding Limited (“Alibaba”)", "Yahoo! Inc.") \
+            .replace("Alibaba Group Holding Limited", "Yahoo! Inc.")
         rows = _old_holdings([("SC 13G/A", OLD_OUT, "2019-02-14")], cover=cover,
                              former=["Yahoo! Inc.|2017-06-16"])
         assert [r["subject_cik"] for r in rows] == ["0001577552"]
@@ -729,12 +747,14 @@ class TestFilerSideBloc:
 
     def test_the_filers_own_block_is_read_not_the_first(self):
         # Berkshire's joint 13G/A on Sirius XM: Buffett is listed first; a 13G
-        # block has no CIK, so the filer's name picks its own block
+        # block has no CIK, so the filer's name picks its own block. The holding
+        # states the report's largest line beside it (findings item 385).
         with patch("app.scraper.sec_client._get_text",
                    side_effect=_xml_for("13ga_berkshire_siriusxm_2025.xml")), \
              patch("app.scraper.sec_filer.names_since", return_value=["NATIONAL INDEMNITY CO"]):
             row = _parse_holding_filing("0000070866", "a-1")
-        assert (row["percent"], row["stake"], row["voting"]) == (31.9, 31.9, None)
+        assert row["co_filers"][0] == {"own": True, "shares": 107497736, "percent": 31.9}
+        assert (row["percent"], row["stake"], row["voting"]) == (37.1, 37.1, None)
 
     def test_a_filer_named_in_no_block_has_no_figures(self, caplog):
         # not the first block's: Buffett's 37.1 % is nobody else's (findings item 377).
@@ -883,14 +903,15 @@ class TestTheShareCount:
             row = _parse_holding_filing(ALTRIA, "0000950170-25-016305")
         assert (row["shares"], row["shares_outstanding"]) == (159121937, 1965328900)
 
-    def test_the_count_is_the_filers_own_block_not_the_first(self):
-        # Berkshire's joint 13G/A on Sirius XM: Buffett's block (124,807,117)
-        # is first, National Indemnity's own states 107,497,736
+    def test_the_count_is_the_one_the_percentage_stands_for(self):
+        # Berkshire's joint 13G/A on Sirius XM: National Indemnity's own block states
+        # 107,497,736 shares and 31.9 %, the report's largest 124,807,117 and 37.1 %
         with patch("app.scraper.sec_client._get_text",
                    side_effect=_xml_for("13ga_berkshire_siriusxm_2025.xml")), \
              patch("app.scraper.sec_filer.names_since", return_value=["NATIONAL INDEMNITY CO"]):
             row = _parse_holding_filing("0000070866", "a-1")
-        assert row["shares"] == 107497736
+        assert (row["shares"], row["percent"]) == (124807117, 37.1)
+        assert row["shares_outstanding"] == pytest.approx(124807117 / 0.371, rel=1e-4)
 
     def test_a_group_member_keeps_the_shares_it_disposes_of(self):
         # BRC votes the bloc's 1,031,302,286 and disposes of 769,317,631

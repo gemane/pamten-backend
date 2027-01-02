@@ -220,12 +220,17 @@ def _ends(entry: dict, issuer: set[str]) -> list[str | None]:
     """The seats an entry ends, as `who_leaves.leavers` names them: an office,
     `OTHER_OFFICE`, `EVERY_OFFICE`, None for every seat, or a job in its own
     words, where the person goes on in another that has no name in the graph
-    either (no longer "Controller", still "Vice President, Finance")."""
+    either (no longer "Controller", still "Vice President, Finance"): which seat
+    that is, `officer_title.gives_up` says."""
     keeps = {seat for seat, _ in _seats_of(entry["keeps"], issuer)}
     if entry["everything"]:
         return [EVERY_OFFICE if keeps else None]
-    return list(dict.fromkeys(post if seat in keeps else seat for seat, post in _seats_of(entry["posts"], issuer)
-                              if seat == OTHER_OFFICE or seat not in keeps))
+    given = _seats_of(entry["posts"], issuer)
+    if keeps & _ON_THE_BOARD or any(map(_LEAD_DIRECTOR.search, entry["keeps"])):
+        # "Executive Chairman of the Board of Directors" says whose chair it is, not that the person leaves the board
+        chairs = {post for seat, post in given if seat in ("Chairman", "Vice Chairman")}
+        given = [(seat, post) for seat, post in given if seat != "Director" or post not in chairs]
+    return list(dict.fromkeys(post if seat in keeps else seat for seat, post in given if seat == OTHER_OFFICE or seat not in keeps))
 
 
 def checked(record: dict, issuer: str | None) -> tuple[list[dict], list[dict]]:
@@ -278,7 +283,7 @@ def second_reading(ours: list[dict], record: dict | None, names: list[str], issu
             for name in _whose(entry["name"], people):
                 seats = read.setdefault(name, {})
                 for role in entry["roles"]:
-                    seats.setdefault(role, {"name": name, "until": entry["until"], "role": role,
+                    seats.setdefault(role, {"name": name, "until": entry["until"], "role": role, "keeps": tuple(entry["keeps"]),
                                             "sentence": entry["quote"][:300], "read_by_model": model})
         alike = {(d["name"], d["role"], d["until"]): d for d in ours}
         out = [d for d in ours if d["name"] in unsure or d["name"] not in read]

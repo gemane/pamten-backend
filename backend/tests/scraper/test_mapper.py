@@ -375,6 +375,9 @@ class TestEdgarTag:
         ("Westar Energy Inc /Ks", "Westar Energy Inc"),
         ("CAPITAL VENTURES INTERNATIONAL /E9/", "CAPITAL VENTURES INTERNATIONAL"),   # a country code
         ("Amvescap Plc/London/", "Amvescap Plc"),                       # a city
+        ("CHURCHILL CAPITAL CORP X/CAYMAN", "CHURCHILL CAPITAL CORP X"),  # a place without the closing slash
+        ("Alight, Inc. / Delaware", "Alight, Inc."),
+        ("CANADIAN PACIFIC RAILWAY LTD/CN", "CANADIAN PACIFIC RAILWAY LTD"),
         ("FAIRFAX FINANCIAL HOLDINGS LTD/ CAN", "FAIRFAX FINANCIAL HOLDINGS LTD"),
         ("APPLE COMPUTER INC/ FA", "APPLE COMPUTER INC"),
         ("Pension Benefit Guaranty Corp/132-129/", "Pension Benefit Guaranty Corp"),
@@ -394,6 +397,7 @@ class TestEdgarTag:
         ("United American Securities Inc. (d/b/a UAS Asset Management)",
          "United American Securities Inc. (d/b/a UAS Asset Management)"),
         ("Partners Fund I/II", "Partners Fund I/II"),                  # not a tag word
+        ("IAC/INTERACTIVECORP", "IAC/INTERACTIVECORP"),
         ("Apple Inc.", "Apple Inc."),
         ("", ""),
     ])

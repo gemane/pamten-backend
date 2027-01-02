@@ -125,15 +125,20 @@ def test_a_partys_row_is_the_groups_and_not_written_from_the_table(it_db):
 
 
 def test_a_partys_votes_go_to_no_namesake(it_db):
-    """First Citizens: Lewis R. Holding II is party to the family's 13D, Lewis R. Holding last filed in 2007."""
+    """First Citizens: Lewis R. Holding II is party to the family's 13D, Lewis R. Holding has filed alone (in 2007
+    there; here in a year that still counts, findings item 481)."""
     from app.scraper.sec_writer import _upsert_owns_sec
     _seed(it_db)
     it_db.run_command(f"MATCH (p:Person {{id: '{MAY}'}}) SET p.full_name = 'Lewis R. Holding II'")
     it_db.run_command("CREATE (:Person {id: 'sec:uncle', full_name: 'Lewis R. Holding'})")
     _upsert_owns_sec(owner_id="sec:uncle", owned_id=WEN, source_id=SID, owner_label="Person", ownership_type="minority",
-                     file_date="2007-03-29", stake_percent=11.523, share_class="Class B", filing_type="13D/A",
+                     file_date="2025-03-29", stake_percent=11.523, share_class="Class B", filing_type="13D/A",
                      source_url="https://www.sec.gov/Archives/edgar/data/30697/z/z-index.htm")
     _, holders = _table({"as_of": "2026-02-20", "rows": [_row("Lewis R. Holding II", 5.99, 3.64)]})
     assert holders == {}
     _, holders = _table({"as_of": "2026-02-20", "rows": [_row("Lewis R. Holding", 11.5, 7.0)]})
     assert holders == {"Lewis R. Holding": "sec:uncle"}
+    # nor when the party has taken that name since its group filed (findings item 479)
+    it_db.run_command(f"MATCH (p:Person {{id: '{MAY}'}}) SET p.former_names = ['Example Louis|2026-11-15']")
+    _, holders = _table({"as_of": "2026-02-20", "rows": [_row("Lewis R. Holding II", 5.99, 3.64)]})
+    assert holders == {}

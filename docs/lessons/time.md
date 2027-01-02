@@ -102,10 +102,41 @@ a file to point at.
       stock) and the guards around it (a successor issuer took the class over; the
       issuer is still filed on). Measure the rule over the whole population before
       writing it: the first draft closed eBay-like acquirers and kept SoftBank because
-      it keyed on "a 13D shortly before" (findings item 99). **And apply it to everything
+      it keyed on "a 13D shortly before" (findings item 99). **Ask on whose list a guard's
+      paper stands**: the successor's registration was looked for on the old company's, and
+      Sysco's new parent filed it on its own, so five holders ended whose shares had been
+      exchanged one for one (findings item 484). **And apply it to everything
       that rests on what ended, whichever form states it**: the rule knew the 13D/G, later
       the issuer's table, and three insiders stayed holders of LinkedIn, NV Energy and
       AuthenTec by a Form 4 of years before.
+
+- [ ] **Silence says something only where there would have been speech.** A manager's quarterly list
+      names every position it has, so a list without one looks like a sale. It is one only if that
+      list would have named it. Of 314 old 13D/G holdings on dev missing from their holder's newest
+      list, 95 had never been shown to stand on one: the report counted options, notes or shares
+      listed abroad. Others were missing because a part is kept confidential or reported by another
+      manager, or because the security had left the exchange and stood on nobody's list. So ask
+      for the same paper when it did speak, and for somebody else's that still does
+      (`own_lists`; the user, 2026-12-31). The same holds the other way round: a list's figure
+      replaces a report's only where the list had carried what the report counts.
+
+- [ ] **An end known only "by then" keeps the first paper's day.** A holder the ownership
+      table of 2026 leaves out has left by then; the table of 2027 leaves it out as well. A
+      rule that ends the holding afresh at every reading dates it by the newest paper, and
+      the holding grows a year longer with each (findings item 478). And a paper that is
+      gone, too old now or did not arrive is no reason to open what it had ended: ask what
+      it was that ended the holding, and whether this run has looked at it.
+
+- [ ] **What is worked out by today's numbers stops at a thing's end.** A holder's count
+      divided by the newest share total is a better figure for a holding of today and a wrong
+      one for a holding that is over: the old BlackRock's 16.2 % of MasterBrand, reported by
+      its new parent since March 2025, read 10.1 % by the total of November 2026, and so did
+      293 others. The calculation left out what had ended, as it should, but ran before the
+      rules that end a holding. Where one step works a figure out and a later one ends the
+      thing, the later one puts the figure right, in every place it was written: the edge, the
+      claim, the history, and what the run has still to write (findings item 480). A thing's
+      next statement ends the calculation as well. No rebuild shows that, because it reads
+      every statement once: ask what the second and the third reading of a live server find.
 
 - [ ] **A guard's answer about the whole is no answer about a part.** "Somebody still
       reports holding this company" rightly keeps an ended class from closing everything —
@@ -218,6 +249,21 @@ a file to point at.
       after its 10-K said Delaware, and the join with GLEIF (Nevada) was refused; its 10-Q
       and 8-Ks said Nevada (findings item 23, 2026-10-31). A joint filing carries one cover
       per registrant: pick the one tagged with the filer's id, not the first.
+
+- [ ] **The newest statement is the one of the newest day it speaks of, not the one filed last.** Sources
+      correct old periods late. Royal Bank of Canada filed its 13F of September 2026 and two days
+      later a correction of June's; by the day of filing June's was read, and the holding stood as "not
+      confirmed" (2027-01-01; so did three more of Berkshire's 303 managers). Sort by the period first and the filing day
+      second. And ask what a correction does to what it corrects, in the real ones: of 44 13F amendments
+      marked "new holdings" 35 add a few rows to the list and nine state all of it again.
+
+- [ ] **A source has the better word for a time, not for good.** A holder's own 13D/G goes before
+      the row of the company's table: it has the day and the count. Nobody asked how old it was.
+      So Exor's of 2016 kept CNH's table of 2026 off the page, and the next step dimmed the
+      statement for its age: two rules, each right by itself, and no figure of today for 92 rows
+      at 70 companies (findings item 481). Where one rule says whose word counts and another when
+      a word is out of date, the first has to ask the second. And see what the old word leaves
+      behind: written over the statement, the row stood beside the statement's count of shares.
 
 - [ ] **A rule "as of a day" must work for today.** The Exhibit 21 "of the fiscal year
       containing D" exists for no D that is today, so the subsidiary evidence of
@@ -414,6 +460,17 @@ a file to point at.
       class title looked right on the 28 companies with a former member and dropped five
       true statements among all 198; comparing the letters dropped the three false ones only
       (findings item 357).
+
+- [ ] **An age limit asks about a day: say which.** "A table older than 18 months says nothing
+      about today's holders" is right, and left the page of a company that no longer exists
+      with one former holder: nobody asks about today there. The limit counts from the day
+      the question is about, which for something that is over is the day it ended. Find that
+      day from what the source did, not from its latest word (a registration is revoked
+      seven years after the bankruptcy), and leave alone what may still go on: a company
+      that files its quarterly report has an old table, not a last one. And what comes in
+      through the wider door must bear its own age: the rows of an old table stood at full
+      strength beside this year's until they were dimmed like an old statement (findings
+      item 444).
 
 - [ ] **A rule that needs two facts runs wherever either can arrive.** A seat ends with the
       death of who holds it: that takes the seat and the date. The writers applied it, but a

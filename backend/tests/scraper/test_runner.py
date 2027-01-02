@@ -424,7 +424,7 @@ class TestRunScrapeSecEdgar:
             return [{"name": "Elon Musk", "until": "2026-09-01", "role": "CEO",
                      "source_url": "https://www.sec.gov/8k", "source_date": "2026-09-02",
                      "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k"),
-                     "later": ("https://www.sec.gov/form4",), "read_by_model": "claude-opus-5-6"}]
+                     "later": ("https://www.sec.gov/form4",), "keeps": ("Chairman",), "read_by_model": "claude-opus-5-6"}]
         with patch("app.scraper.sources.get_source_enabled", return_value=True), \
              patch("app.scraper.runner.db.get_session", _make_session_mock()[0]), \
              patch("app.scraper.sec_edgar.scrape_company", return_value=self.SEC_DATA), \
@@ -448,7 +448,9 @@ class TestRunScrapeSecEdgar:
                             # what an end they announced is not moved by
                             "newer": ("https://www.sec.gov/later", "https://www.sec.gov/8k"),
                             # a seat that cites one of these is held after it
-                            "later": ("https://www.sec.gov/form4",)})]
+                            "later": ("https://www.sec.gov/form4",),
+                            # what the person goes on in, by the statement's own words
+                            "keeps": ("Chairman",)})]
         assert any(r["role"] == "departed CEO" for r in result["scraped"])
 
     def test_person_investor_classified_as_person(self):
@@ -2800,6 +2802,23 @@ class TestTheGroupsEdgeIsTypedByItsBloc:
         assert (edge["bloc_percent"], edge["voting_shares"], edge["stake_percent"]) == (66.87, 672184, None)
         assert edge["ownership_type"] == "majority"
 
+    def test_how_many_of_the_shares_are_the_parties_own(self):
+        """AB InBev: its nine vote 1,031,561,286 and can sell 769,576,631 (findings item 394)."""
+        edge = self._group_edge(dict(self.FILING, group_percent=52.3, group_shares=1031561286, group_owned=769576631))
+        assert (edge["voting_shares"], edge["shares"]) == (1031561286, 769576631)
+        # the two counts go together: one left out would leave the last statement's beside this one's
+        edge = self._group_edge(dict(self.FILING, voting_shares=4929036))
+        assert edge["voting_shares"] == edge["shares"] == 4929036
+
+    def test_whether_its_count_may_hold_shares_still_to_be_issued(self):
+        """What the group's statement says of its count is on the group's line, where the count is (findings item 252):
+        of the parties' count, which may hold such shares where the filer's has none, and how many are issued (item 491)."""
+        of_all = dict(self.FILING, counts_unissued=False, held_shares=7, group_counts_unissued=True, group_held_shares=5914720, group_held_percent=5.76)
+        edge = self._group_edge(of_all)
+        assert [edge[k] for k in ("counts_unissued", "held_shares", "held_percent")] == [True, 5914720, 5.76]
+        edge = self._group_edge(dict(self.FILING, counts_unissued=True, held_shares=7, held_percent=1.0))
+        assert [edge[k] for k in ("counts_unissued", "held_shares", "held_percent")] == [False, None, None]
+
     def test_the_filers_stake_stands_in_for_a_missing_voting_power(self):
         edge = self._group_edge(dict(self.FILING, bloc_percent=None, stake_percent=26.7))
         assert edge["bloc_percent"] == 26.7
@@ -2851,7 +2870,7 @@ class TestOnlyTheFilerSideDefersToARestatement:
         row = {"investor_cik": "0000000009", "form_type": "SC 13G/A", "filing_type": "13G/A", "stake_percent": 5.0,
                "file_date": "2009-02-13", "is_individual": False}
         data = {"cik": "0001329099", "name": "Baidu, Inc.", "executives": [], "holdings": [],
-                "ownership_filings": [{**row, "investor_name": "UBS AG", "stake_is_upper_bound": True},
+                "ownership_filings": [{**row, "investor_name": "UBS AG", "stake_is_upper_bound": True, "counts_unissued": True},
                                       {**row, "investor_name": "Some Fund", "investor_cik": "0000000010",
                                        "count_contradicts_percent": True}]}
         with patch("app.scraper.sources.get_source_enabled", return_value=True), \
@@ -2867,6 +2886,8 @@ class TestOnlyTheFilerSideDefersToARestatement:
         assert {kw["owner_id"]: kw["stake_is_upper_bound"] for kw in owns} == {"UBS AG": True, "Some Fund": False}
         # … and the reader's verdict on a count its percent contradicts (item 289)
         assert {kw["owner_id"]: kw["count_contradicts_percent"] for kw in owns} == {"UBS AG": False, "Some Fund": True}
+        # … and that a count may hold shares still to be issued (item 252)
+        assert {kw["owner_id"]: kw["counts_unissued"] for kw in owns} == {"UBS AG": True, "Some Fund": False}
 
     def test_one_write_for_both_filer_side_runners(self):
         """Every field a filer-side holding carries reaches the writer (item 261:
@@ -2878,7 +2899,7 @@ class TestOnlyTheFilerSideDefersToARestatement:
                    "held_shares": 16_852_372, "held_percent": 37.3761, "filing_type": "13G/A",
                    "event_date": "2026-05-01", "since": "2026-05-01", "since_basis": "amendment",
                    "final_report": "2026-05-01", "co_filers": [{"name": "Renesas Electronics Corporation"}],
-                   "stake_is_upper_bound": True, "count_contradicts_percent": True}
+                   "stake_is_upper_bound": True, "count_contradicts_percent": True, "counts_unissued": True}
         with patch("app.scraper.sec_writer._upsert_owns_sec") as write:
             sec_writer.upsert_filer_holding("rea", "wolf", "sec", holding)
         kw = write.call_args.kwargs

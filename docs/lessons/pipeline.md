@@ -179,11 +179,24 @@ a file to point at.
       company read once kept the wrong end (findings item 386).
 
 - [ ] **A pass that selects its work by "what is still open" must run before the pass
-      that closes it.** The ownership-table pass reads only companies with an open
-      holding; the class-end pass ran first, closed Personalis's last holding the day its
-      25-NSE came, and the table pass never wrote the eight holders a rebuild had written
-      the day before — they vanished instead of closing (findings item 194). Write the
-      order as a rule (`app/finishing.py` RULES), not as a list that happens to be right.
+      that closes it, and never sees what has nothing open.** The ownership-table pass read
+      only companies with an open holding; the class-end pass ran first, closed Personalis's
+      last holding the day its 25-NSE came, and the table pass never wrote the eight holders a
+      rebuild had written the day before — they vanished instead of closing (findings item
+      194). Write the order as a rule (`app/finishing.py` RULES), not as a list that happens to
+      be right. And a company whose one known holder had left was never asked at all: Comcast
+      showed Microsoft until 2008 and nobody since, one of 48 whose own table of that year
+      names its holders (findings item 483). Select by what the pass is about, a company with a
+      statement, and leave out only what it has finished.
+
+- [ ] **A pass that starts from a document does nothing where there is no such document:
+      count those, and ask what else says it.** The table pass read a company's holders around
+      its ownership table, the statements filed since and the newest older ones of those it
+      names. A foreign company prints no such table, and neither does a partnership or a company
+      listed last spring: 195 of 1,088, and 178 of them showed one holder or nobody, as if the
+      others held nothing (findings item 492). The holders' own statements are at the source
+      without any table. A step that answers "nothing found" for a fifth of its work is a
+      branch to write, not an empty result.
 
 - [ ] **A rule that needs facts from two imports runs after each of them.** The GLEIF
       registration-day rule compares an edge (relationship import) with a company's
@@ -310,6 +323,19 @@ a file to point at.
       holding beside its old copy, and the post-import dedupe folded only active twins
       until 2026-10-18 (8 of 29 PSC edges on dev doubled, same appointment link and end
       date). It now groups closed edges by end date as well.
+
+- [ ] **Read a company twice, finishing steps in between, and the second reading changes
+      nothing.** A rebuild never does this: it scrapes everything and finishes once. Every
+      write of a 13D/G put the holding back to what the statement says by itself, and the
+      steps that conclude the rest (the class has ended, the count is 2.4 % of the whole
+      company, the table gives it these votes) run after a load, not after a visitor's
+      request. Twenty-four companies read again on a copy of dev differed in 301 holdings;
+      Microsoft was a holder of Borland again, which ended in 2009 (findings item 478). A
+      writer that sets a field to nothing asks who put it there: a conclusion stands as long
+      as what it was drawn from is the same, and only who has the evidence at hand judges
+      anew. Do not cure it by running the steps again: until then the page is wrong. A copy
+      of the database, a second reading and a comparison record by record find all of it at
+      once.
 
 - [ ] **A re-run says what the source says NOW.** After the dedupe, read the survivors'
       `source_date`, `source_url` and stake against the new input — not just the edge

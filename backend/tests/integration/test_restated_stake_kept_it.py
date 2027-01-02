@@ -66,6 +66,20 @@ def test_the_filer_side_keeps_the_restatement_of_the_same_statement(pair):
     assert run_sql("SELECT FROM StakeHistory") == []
 
 
+@pytest.mark.parametrize("ended, figure", [
+    (None, (12.5, None, "not_restated")),                      # too old to speak for today: what it filed, dimmed
+    ("2031-02-01", (12.3709, "2026-11-16", None))])            # a rule had ended it while it did: the figure of its end
+def test_a_statement_too_old_for_today_is_written_as_filed(pair, it_db, monkeypatch, ended, figure):
+    from app.scraper import sec_writer
+    if ended:
+        it_db.run_command("MATCH (:Entity {id: 'brk'})-[r:OWNS]->(:Entity {id: 'len'}) "
+                          "SET r.until = $day, r.until_reason = 'class_ended'", {"day": ended})
+    monkeypatch.setattr(sec_writer, "today", lambda: "2032-01-10")
+    _filer_side()
+    [e] = run_sql("SELECT stake_percent, denominator_date, stale_reason, until FROM OWNS WHERE @out.id = 'brk'")
+    assert (e["stake_percent"], e.get("denominator_date"), e.get("stale_reason"), e.get("until")) == (*figure, ended)
+
+
 def test_a_newer_statement_is_written(pair):
     _filer_side(stake_percent=13.1, source_url=NEWER_URL, shares=27500000, file_date="2027-01-05")
     e = _edge()
@@ -109,7 +123,7 @@ def _history() -> list[tuple]:
                    r.get("shares_outstanding"), r.get("share_class")) for r in rows)
 
 
-BOTH = [("2026-09-30", 12.5, None, False, None, None),
+BOTH = [("2026-09-30", 12.5, None, False, None, "Class A Common Stock"),
         ("2026-11-16", 12.3709, 12.5, True, 210448940.0, "Class A Common Stock")]
 
 
@@ -131,7 +145,7 @@ def test_the_issuer_side_first_keeps_the_filed_and_the_recalculated_number(bare_
 
 
 def test_the_filer_side_first_keeps_the_same_two(bare_pair):
-    _filer_side()
+    _filer_side(share_class="Class A Common Stock")      # both sides read it on the one cover
     assert _history() == []
     _issuer_side()
     assert _history() == BOTH

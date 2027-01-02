@@ -24,10 +24,12 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — voting power,
     - [What goes on the edge](#what-goes-on-the-edge)
     - [The day the table speaks for](#the-day-the-table-speaks-for)
   - [Which rows are written](#which-rows-are-written)
+    - [Over a statement that speaks for today no more](#over-a-statement-that-speaks-for-today-no-more)
   - [Which rows are not written](#which-rows-are-not-written)
     - [A row under 5 %](#a-row-under-5-)
     - [A registered fund's table](#a-registered-funds-table)
     - [A block several rows share](#a-block-several-rows-share)
+    - [A part of another security than the company's shares](#a-part-of-another-security-than-the-companys-shares)
     - [A pair a 13D/G statement speaks for](#a-pair-a-13dg-statement-speaks-for)
     - [A holder those statements name otherwise](#a-holder-those-statements-name-otherwise)
     - [A holder that left after the table](#a-holder-that-left-after-the-table)
@@ -35,6 +37,7 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — voting power,
   - [The statements the table pass reads first](#the-statements-the-table-pass-reads-first)
     - [The statements filed since the table](#the-statements-filed-since-the-table)
     - [A table holder's own statement comes first](#a-table-holders-own-statement-comes-first)
+    - [A company without a table](#a-company-without-a-table)
   - [Precedence, and the end](#precedence-and-the-end)
   - [When a request was lost](#when-a-request-was-lost)
     - [Not after a scrape that lost its owners](#not-after-a-scrape-that-lost-its-owners)
@@ -201,7 +204,8 @@ filing, one request).
   Research, Annaly, Lamar Advertising, Chesapeake Energy, Priceline …). The table pass
   takes over that reading (which table, who reported no position since) from an
   `ImportState` record and opens no statement twice; an issuer whose index of filers did
-  not answer in the first step is read again in the second.
+  not answer in the first step is read again in the second. A company that has no table gets
+  the statements that speak for today ([*A company without a table*](#a-company-without-a-table)).
 
 Why the whole-graph pass is needed: a holder is found among the nodes the graph holds,
 so the issuer's own scrape depends on what was scraped before it. Security Benefit Life
@@ -211,9 +215,17 @@ minutes after Franklin BSP's scrape, which found nobody — a guard on the popul
 database had counted the edge.
 
 The pass over the finished graph does not depend on the order. It reads the table of
-every company an open 13D/G or table holding points at, not only the scrape targets
+every company a 13D/G or table holding points at, not only the scrape targets
 (user, 2026-11-13): a company known only as some holder's 13D/G issuer has few
-statements in the graph, and its table names the rest.
+statements in the graph, and its table names the rest. For a company that is gone it is
+the last one of its time ([*The last table of a company that is
+gone*](13dg.md#the-last-table-of-a-company-that-is-gone)).
+
+A holding that has ended points at its company like an open one (`_table_issuers`, findings
+item 483). Until 2026-12-31 only the open ones did, and Comcast showed Microsoft until 2008
+and nobody since, Klaviyo and Chewy the Lone Pine Capital of years ago: 48 companies whose
+own table of that year named their holders, and 45 that are gone. A company is not asked
+again once the end of its shares has ended its holdings and none is left open.
 
 Measured on dev (2026-11-13, read-only): 956 companies, 654 with a table, about 1,100
 holdings written (BlackRock about 310, Vanguard about 180), about 450 rows covered by a
@@ -322,6 +334,11 @@ Stock").
   Vanguard on Class A).
 - A "Title of Class" heading that spans the percent columns is a heading over a column
   per class, not a class column (Universal Health Services, LENSAR).
+- Liberty Media and its sister companies name the classes by their trading symbols, under
+  "Title of Series". The proxy's first page says what each stands for: "Series A Liberty
+  Formula One common stock, par value $0.01 per share (FWONA)". The table is read as if it
+  said that itself (`_by_class`). Before, the 8.8 % of Linonia Partnership, of Liberty
+  Media's Series A, read as 8.8 % of the company.
 
 Why: before, Liberty Global read as "c/o Liberty Global Ltd." 67.8 %, "Clarendon House"
 13.6 % and "Chairman, Chief Executive Officer &" 22.2 %; now John C. Malone holds 67.8 %
@@ -529,8 +546,8 @@ the reader. Of 14,733 name cells in 915 proxies, 281 gave other names after the 
   of the votes*).
 - The table's **day** (next section) is the start, as a lower bound (`since_basis`
   first_reported) and `event_date`.
-- The edge carries `filing_type` "DEF 14A" or "10-K/A", `read_from` table, the filing as
-  `source_url`.
+- The edge carries `filing_type` "DEF 14A", "DEFC14A" (a contested election's proxy) or
+  "10-K/A", `read_from` table, the filing as `source_url`.
 
 A data row's figure has a digit. Why: Skydance's header row ("Name of Beneficial Owner |
 Shares | % | Shares | %") was once taken for the first data row — "%" looked like a
@@ -645,6 +662,45 @@ Co. Inc. by its name key.
 Why: the fuzzy resolver the measurement first used put MUFG's 24 % of Morgan Stanley on
 "Morgan Stanley MUFG Securities Co., Ltd.".
 
+#### Over a statement that speaks for today no more
+
+`_overtaken`, findings item 481.
+
+A 13D/G answers for its holder's row: it is the holder's own word, with the count behind it.
+Until 2027-01-01 it did so however old it was. The row was not written, and the finishing step
+then dimmed the statement for its age. CNH's page showed Exor with 26.9 %, a figure of 2016,
+greyed out and not counted, where CNH's own table of 2026 says 29.6 %. On dev that was so of 92
+rows at 70 companies.
+
+The row is written where the statement was filed before the day the table speaks as of, and
+
+- [its form's window](13dg.md#how-long-a-statement-speaks) has passed, or
+- it is the holder's last report ("5 percent or less") on **another class** than the row. Todd
+  McKinnon's, of 2024, is on Okta's Class A; the table of 2026 gives them 84.7 % of Class B. It is
+  another class where the two name different letters, or where the statement says "Common
+  Stock" and the table knows one without a letter beside the lettered row.
+
+A last report on the same class answers for the row, however old it is: the table then quotes
+an earlier statement. FMR had reported 4.5 % of Bancorp three weeks before the proxy of May 2026
+gave it 11.3 %. And the table has to speak for today itself: that of a company that is gone
+([its last one](13dg.md#the-last-table-of-a-company-that-is-gone)) overtakes nobody.
+
+What is written, and what stays:
+
+- The row stands on the pair's own holding, in the statement's place: its percentage, its class
+  and its day, the older of the two beginnings. The statement stays as the holder's claim, and the
+  [stake history](../data-model.md#a-step-from-a-statement-to-the-companys-table) has the step from
+  one to the other.
+- The holder of the statement is the holder of the row, as it was while the one covered the other
+  (`_the_one_of_before`): "Chris Comparato" in Toast's table is the Christopher P. Comparato who
+  reported. A party to a filing group is asked for too.
+- Rows of several signers of one overtaken joint report are of the same shares as a rule, each
+  printed with its own number. The largest is written (`_inside_another`): George M. Marcus 39.4 %
+  of Marcus & Millichap, and not the 37.1 of the company that holds most of them for Marcus.
+- Whoever reads the old statement again, the holder's own scrape or the issuer's, writes its claim
+  and leaves the row (`sec_writer._behind_the_table`). A statement filed after the table's day takes
+  the holding back, and so does a last report nobody had read yet.
+
 ### Which rows are not written
 
 #### A row under 5 %
@@ -668,9 +724,34 @@ than 100 %.
   voting trust) — written on none; the table does not say which holds it (the item-111
   rule: one block, one owner).
 
+#### A part of another security than the company's shares
+
+`_is_part_of`.
+
+A row says how many shares it is and what percentage, and so of how many. Where that is far
+more than the company has, the row speaks of something else. AllianceBernstein Holding L.P. has
+92,284,367 units on the exchange and about a third of the partnership that does the business,
+and its annual report prints who holds the units of that one: Equitable Holdings with
+202,370,757, "68.3 %".
+
+- The company's own count is the last one before the table's day or the first after it, the
+  larger of the two (`sec_shares.SharesOverTime`): a table is set in the new shares where a split
+  lies between them (Booking's of April 2026, where one share became 25). Up to twice that passes
+  (`company_share.DRIFT`).
+- Of several counts in a row the smallest decides. RealLoys prints Gust Kepler's preferred
+  shares beside the common ones, and by the larger number the right 13.9 % would be refused.
+- A row that names a lettered class is not asked, for its base is one class. Nor is one a model
+  has read, which brings no count.
+- A company that states no count refuses nobody. One whose count was lost to the network has the
+  row left out and its table read again, as [a lost name search](#a-holder-nobody-looked-up-is-not-a-holder-edgar-does-not-know) has.
+
+Of 485 rows of 5 % or more with a count and without a class, at 172 companies of a copy of dev,
+it refuses this one.
+
 #### A pair a 13D/G statement speaks for
 
-One open, or one that ended on or after the table's date.
+One open that [the table has not overtaken](#over-a-statement-that-speaks-for-today-no-more), or
+one that ended on or after the table's date.
 
 - Berkshire's 13G/A on Pool closed 2026-03-31, after the table's 2026-03-26 filing, and
   the table must not reopen it.
@@ -693,7 +774,12 @@ whole or not at all (`_same_holder`, findings item 467).
   file in its place at 180 companies.
 
 The pass that looks a row up in EDGAR's index first (`write_older_statements`) judges by
-the same rule.
+the same rule (`_answered`).
+
+A name the holder took only after its statement answers as a whole or not at all: Barclays
+Global Investors' 13G/A of 2007 stood for Apple's row "BlackRock, Inc.", because its filer is
+BlackRock Institutional Trust Company since BlackRock bought it
+([13dg.md](13dg.md#a-name-the-holder-took-later), findings item 479).
 
 One statement covers less than its names say: the one its filer made under the name its
 parent bears today. "BlackRock, Inc." in a proxy of 2026 is the new BlackRock, not the
@@ -825,8 +911,9 @@ What the code does: before the table's rows are written, `write_older_statements
   co-filer's row with it.
 - Not asked by the issuer's own scrape, which has read its statements.
 - A statement filed after the table stays `write_statements_since`'s, and one the graph
-  holds (by the filer's CIK) is not read again. Nor is one of a party to a filing group the
-  graph holds, see [below](#the-parties-of-a-filing-group-are-held-too).
+  holds (by the filer's CIK) is not read again, save
+  [as its holder's own scrape read it](#one-its-holders-own-scrape-has-written). Nor is one of
+  a party to a filing group the graph holds, see [below](#the-parties-of-a-filing-group-are-held-too).
 
 ##### Which older statements are read
 
@@ -878,6 +965,33 @@ An older 13G that names no row is not read: it was due again every February, and
 that was not filed again is no holder's word.
 
 The index is now asked for every table (before: only when a row was uncovered).
+
+##### One its holder's own scrape has written
+
+`_as_its_holder_read_it`, findings item 480.
+
+A holder's scrape reads the statement and nothing of the issuer, so the percentage stands as
+filed. The issuer's side divides every statement by [the newest share total](13dg.md#older-holdings-are-restated-against-the-newest-total). At a company nobody scraped the two met:
+Berkshire's 26.5 % of Kraft Heinz, as filed, beside the others' parts of today's shares, of
+which Berkshire's are 27.5 %.
+
+- Such a statement is read here once more and divided with the others. It is one whose address
+  lies in its holder's folder at EDGAR, and that no newer total has been applied to.
+- Not one that has ended or speaks for today no more: a last report says what its holder
+  [reported](13dg.md#the-figure-of-a-statement-that-speaks-for-today-no-more).
+- A joint 13D stays its filer's line, and is read as that scrape reads it
+  (`sec_13dg._as_its_filer_has_it`): what the filer shares the power over with companies of its
+  own is its stake. The issuer's side writes [the group](13dg.md#a-voting-group-or-a-joint-filing) for it, and has the
+  figure as the votes of all. Without that Naspers' 43.2 % of Skillsoft, Occidental's 72.9 % of NET
+  Power, Altria's 41.0 % of Cronos and Nestlé's 14.3 % of Seres stood without a percentage in the
+  normal view, seen in a comparison of two whole runs. The filer's scrape has written the group
+  where the report says more than that line.
+- One that no newer total changes is read again at the next pass, one or two requests that are
+  answered from the disk.
+
+On a copy of dev 208 holdings stood as their holders had filed them, 92 of them at companies
+with a table, and 38 of these changed with today's total. At the companies of the other 116
+nobody is divided, and they agree among themselves.
 
 ##### The parties of a filing group are held too
 
@@ -944,6 +1058,49 @@ and the pass reads the table again at its end, as for a lost name search.
 
 Cost, measured: 409 index requests for the 336 companies and about two per statement
 read — roughly 1,500 requests a rebuild.
+
+#### A company without a table
+
+Findings item 492; the user, 2027-01-02. `write_statements_in_force`.
+
+Both readings above start from a table, and a fifth of the companies has none that is read
+here. Of the 1,088 a 13D/G or table holding points at (the graph of 2026-12-31):
+
+| | |
+|---|---|
+| With a table in force | 781 |
+| Registered funds | 58 |
+| Gone, and no table of their time | 45 |
+| Numbers nobody reports under | 9: an old one of the company, a fund manager's |
+| **Going on without one** | **195** |
+| … whose newest annual report is a 20-F or a 40-F | 146: a foreign company states its holders there |
+| … a 10-K | 24: partnerships, private funds, young companies |
+| … that have filed none | 25: most were listed within the year |
+
+Of the 195, 178 showed one holder in force or nobody, the one that had been scraped for
+itself, as if the others held nothing. What those filed is at EDGAR all the same.
+
+- **Which statements.** Those that speak for today (`maintenance.restated`): a 13D and a 13G
+  filed since 2024 for five years, an older 13G for fifteen months. Nobody here can say that a
+  holder has left but the holder, so nothing older is taken.
+- **Nothing twice.** One request to the index of the company's filers, and nothing more where
+  the graph has what they filed. An older statement than the one the graph has of a filer is
+  not opened, and neither is one of a group's party from before its group's.
+- **All in one call**, those the graph has among them, as the company's own scrape would: one
+  total divides their counts (findings item 248), the parties of a joint report are not taken
+  for holders of their own (item 93), and a holding its holder's own scrape left as filed gets
+  the total of the others (item 480).
+- **Who has left** says so in a statement of its own, and that ends what is read in the same
+  call. So the statement the graph has is read beside a newer one of its filer: no table asks
+  later who is still there.
+- What a rule has ended stays ended (`settle_ends`).
+
+It runs in the first half of the pass, `write-table-statements`, before the securities bridge,
+and in the second only for a company whose index of filers did not answer. A company's own
+scrape reads its statements itself. Not asked for are a registered fund, a company that is gone,
+and a number that has neither a periodic report nor a registration of shares (`_reports_itself`):
+Vanguard's 13G of April 2026 on Liberty Media stands under 0000869614, a number of the early
+nineties, whose page would have shown a holder of today.
 
 ### Precedence, and the end
 
@@ -1393,7 +1550,10 @@ moves no cell number.
 - the security it names is in the text that was sent;
 - the heading above the figure does not say something else: a share of the votes needs one
   that speaks of votes, a share of a class one that does not, and a heading that names a
-  security names the same one.
+  security names the same one. A table printed in parts has its headings over the first one
+  alone, and a part without any is read by those of the part before it, where both have the
+  same number of columns: Duolingo's two founders stand in a second part, and their 40.0 and
+  35.8 % of the votes had nothing over them.
 
 A holder that fails stays as our own reader has it, and the command prints why.
 
@@ -1402,6 +1562,22 @@ the percentage give the same total on every row, so a percentage far off that to
 probably taken from another column. But a holder whose shares include convertible ones is off
 by them and right (EchoStar, LENSAR). Such a percentage counts only where our own reader has it
 too.
+
+**A figure can stand beside a name and be no stake.** The answer points at every percentage the
+table has for a holder, as it was asked to. Which of them says what the holder owns, code
+decides (findings item 487). Of the 2,817 holders of the first 651 tables these rules touch 20:
+
+| The table | What counts |
+|---|---|
+| splits a holder's figure into lines below the name: Reddit's founder 7.4 % of the Class B, "Shares subject to voting proxy" 89.7, "Total" 97.1 | the line of the name. The others' shares stand in rows of their own, and with the total all votes together came to 141 % |
+| gives a holder a line for each class, with the address beside the later ones: John C. Malone has 2.6 % of Liberty Global's Class A beside the name, 67.8 % of its Class B beside "c/o Liberty Global Ltd." (findings item 491) | each class once, by its first line, where the line names it. The class of the name's line once more splits that one |
+| gives the holder one share of a class that is there for its votes: 50 % of IREN's "B Class", beside 3.22 % of the ordinary shares, 19.76 % of the votes | the ordinary shares and the votes. Without a column of the votes the small class stays: a few thousand shares can hold them all |
+| has a group's row and one of the holder's own: "trusts established by Brian Armstrong with Independent Trustee" 24.0 %, Brian Armstrong 62.5 (Coinbase) | the holder's own row. Whose the group's is, nobody says |
+| is printed twice, today and as if the preferred had been converted: 1.6 %, then 8.0 (Jasper) | the first, as in our own reader. A second table about another class counts beside it |
+| gives percentages of a class with next to no shares, made of options: 48.4 % of Constellation's 26,000 Class 1 shares for somebody who owns none | only what our own reader has too. The sign is that the rows come to no common total, 27,000 on one and 313,000 on another. Shares that are held do |
+
+A cell can hold a line for each class: Lamar has "165,035 10,557,835" beside "* 73.22% (8)". The
+count is taken from the percentage's line (`_shares`).
 
 ### Two readings made one
 

@@ -16,7 +16,9 @@ from app.suppressions import Guard, load_keys, is_suppressed, load_suppressed_no
 from app.pins import load_pins, apply_pin
 from app.claims import KIND_OWNS, record_claim
 from app.db.edge_filters import _NOT_A_SHORTCUT, not_ended
+from app.ownership_summary import one_line_per_report
 from app.source_names import _source_names
+from app.stake_history import settle_pair
 from app.subsidiary_tree import SUBTREE_DEFAULT_NODES, SUBTREE_MAX_NODES, subsidiary_tree_of
 from app.timeline import HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT, ownership_history_of
 from app.turns import LARGE_ANSWER
@@ -111,7 +113,8 @@ def close_owns_relationship(owner_id: str, owned_id: str, until: str, _: dict = 
         )
         if not result.single():
             raise HTTPException(status_code=404, detail="Active relationship not found")
-        return {"message": "Ownership relationship closed"}
+    settle_pair(owner_id, owned_id, until)
+    return {"message": "Ownership relationship closed"}
 
 
 @router.post("/roles")
@@ -234,7 +237,8 @@ def owners_of(entity_id: str, limit: int = OWNERS_DEFAULT_LIMIT) -> tuple[list[d
     # (owner)-[:OWNS]->(e {id}) form makes ArcadeDB scan every node at scale.
     # Same shortcut rule as the profile's sections (app/profile.py): a redundant
     # ultimate-parent edge would list the same owner twice here while the
-    # graph view (which filters) shows it once.
+    # graph view (which filters) shows it once — and so would a joint 13D, once
+    # as its group's line and once as its filer's.
     query = f"""
         MATCH (e:Entity {{id: $entity_id}})<-[r:OWNS]-(owner)
         WHERE {not_ended("r")} AND {_NOT_A_SHORTCUT.format(rel="r")}
@@ -258,7 +262,7 @@ def owners_of(entity_id: str, limit: int = OWNERS_DEFAULT_LIMIT) -> tuple[list[d
                 continue
             rel = apply_pin(pins, owner.get("id"), entity_id, dict(record["r"]))
             out.append({"owner": owner, "relationship": rel})
-        return Guard(hidden, sup).clean(out), truncated
+        return Guard(hidden, sup).clean(one_line_per_report(out)), truncated
 
 
 @router.get("/owners/{entity_id:path}")

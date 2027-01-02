@@ -48,6 +48,7 @@ def subsidiary_tree_of(entity_id: str, max_nodes: int = SUBTREE_DEFAULT_NODES,
     """
     from app.db.arcadedb import run_sql
     root = run_sql("SELECT @rid AS rid FROM Entity WHERE id = :id", {"id": entity_id})
+    from_a_group = not root
     if not root:
         # a 13D filing group (its own vertex type since 2026-10-26): its tree is
         # the company it holds — one more indexed point read, never a scan
@@ -111,7 +112,9 @@ def subsidiary_tree_of(entity_id: str, max_nodes: int = SUBTREE_DEFAULT_NODES,
     # … and the two readings of the holding (app.stake_views, item 176)
     issuers = {n["entity"].get("id"): n["entity"] for n in nodes}
     for e in edges:
-        stake_views.attach(e["relationship"], stake_views.is_multi_class(issuers.get(e["to_id"]), [e["relationship"]]))
+        stake_views.on_day(e["relationship"], as_of)
+        stake_views.attach(e["relationship"], *stake_views.classes_of(issuers.get(e["to_id"]), [e["relationship"]]),
+                           group=from_a_group and e["from_id"] == entity_id)
         co_filers.attach(e["relationship"])     # a joint 13G's other reporting persons, as a list (item 241)
     # The whole tree's size, even where the nodes were capped: a heading that
     # says "2,000" over a tree of 2,734 is the cap, not the count.

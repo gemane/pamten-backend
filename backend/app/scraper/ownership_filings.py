@@ -9,8 +9,9 @@ import logging
 from datetime import datetime, timezone
 
 from app import entity_resolution, industry, voting_groups
+from app.accession import accession_of
 from app.database import db
-from app.scraper import graph_writer, group_members, mapper, sec_13dg_text, sec_writer
+from app.scraper import graph_writer, group_members, mapper, sec_13dg, sec_13dg_text, sec_writer
 from app.scraper.names import without_titles
 
 log = logging.getLogger(__name__)
@@ -512,18 +513,19 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             sec_writer._settle_group_membership(group_id, day, joined)
 
             figure = _group_figure(filing)
+            bloc = filing.get("group_shares") or filing.get("voting_shares")
             sec_writer._upsert_owns_sec(
                 owner_id=group_id, owned_id=target_id, source_id=source_id,
                 owner_label="VotingGroup",
                 read_from=filing.get("read_from"),
                 ownership_type=group_ownership_type(figure["bloc_percent"], filing.get("ownership_type")),
                 file_date=filing.get("file_date"),
-                # No stake: the group's members hold the shares individually, and
-                # a bloc percentage summed with theirs would exceed the company.
-                # A joint filing's figure is one holding, but a controller's own
-                # statement may already hold its vehicle's block (Lennar: Stuart
-                # Miller 60.4 % beside MP Alpha's 58.6 %) — counting it waits for
-                # those to be merged (findings item 107); the label is item 103's.
+                # No stake, which is one holder's: what the parties report
+                # together is the bloc's, and a sum has to know it from theirs.
+                # The ownership reading shows it and counts its parties' own
+                # holdings in it (`stake_views._count_blocs_once`, findings
+                # item 394). Until then the group's line had votes only (item
+                # 107): added to its parties' it made 119 % of Lennar.
                 stake_percent=None,
                 # … and it is a percentage of ONE share class: what the group
                 # votes at a company with several is the issuer's to state
@@ -531,7 +533,16 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 **figure,
                 # The bloc's count belongs on the group's edge above all: this
                 # is the one place it is not a number repeated by nine parties.
-                voting_shares=filing.get("group_shares") or filing.get("voting_shares"),
+                voting_shares=bloc,
+                # … and how many of them are the parties' own, as a holder's is
+                # what it can dispose of: 769,576,631 of the 1,031,561,286
+                # AB InBev's nine vote. All of them, where the statement does not
+                # tell. Always beside the bloc's: a count left out keeps the last one
+                shares=filing.get("group_owned") or bloc,
+                # … and how many of them are issued: CD&R's 42.5 % of Columbus McKinnon
+                # are preferred stock that has still to be converted (findings item 491)
+                held_shares=filing.get("group_held_shares"), held_percent=filing.get("group_held_percent"),
+                counts_unissued=bool(filing.get("group_counts_unissued")),
                 share_class=filing.get("share_class"),
                 filing_type=filing.get("filing_type"),
                 source_url=filing.get("source_url"),
@@ -547,16 +558,16 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
                 until=filing.get("until"),
                 final_report=filing.get("final_report"),   # the group's last report
             )
-            # Retire the edge this filing used to produce. Before groups existed
-            # the bloc was written straight onto the filer, and that row is not
-            # merely stale — it is the same filing, now represented by the group,
-            # so leaving it would show the company both its group and BRC each
-            # voting 52.3%. Scoped hard: same source, same filer, no stake of its
-            # own, so a member's genuine holding is untouched.
+            # Retire the edge an earlier filing used to produce. Before groups
+            # existed the bloc was written straight onto the filer, and leaving
+            # that row would show the company both its group and BRC each voting
+            # 52.3%. Scoped hard: same source, same filer, no stake of its own, so
+            # a member's genuine holding is untouched — and not what the filer's
+            # own scrape has read off this very statement.
             _keep_cover_cusip(target_id, filing.get("issuer_cusip"), owner_id=group_id,
                               source_url=filing.get("source_url"))
             sec_writer._retire_superseded_bloc_edge(investor_node_id, target_id, source_id,
-                                         "Person" if is_individual else "Entity")
+                                         "Person" if is_individual else "Entity", filing.get("source_url"))
             log.info("SEC EDGAR: wrote voting group of %d over %r (filed by %r)",
                      len(roster), target_name, investor_name)
             continue
@@ -577,6 +588,7 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             event_date=filing.get("event_date"),
             filed_stake_percent=filing.get("filed_stake_percent"),
             held_shares=filing.get("held_shares"), held_percent=filing.get("held_percent"),
+            counts_unissued=bool(filing.get("counts_unissued")),      # … or may hold others (item 252)
             since_date=filing.get("since"), since_basis=filing.get("since_basis"),
             voting_shares=filing.get("voting_shares"),
             source_url=filing.get("source_url"),
@@ -603,6 +615,31 @@ def _write_ownership_filings(target_id: str, target_name: str, filings: list[dic
             investor_name, target_name, filing.get("form_type"),
         )
     _end_what_passed_to_an_estate(target_id, filings)
+
+
+def write_joint_statements(joint: list[dict], source_id: str, scraped: list[dict]) -> list[str]:
+    """Write the joint 13Ds a filer's own scrape has met that say more than the
+    filer's line (`sec_holdings.fetch_filer_holdings`): each is read as the
+    company's own scrape reads it, and written with all its parties. Cascade
+    Investment's scrape knew of its 6.5 % of Deere, and nobody was told that
+    William H. Gates III signs for 7.8 % (findings item 394). Returns the
+    companies, by their nodes' ids, of which one was written. The filer's own
+    holding is written beside the group's as ever, for the filer's page.
+
+    Not where a group of the company has the statement: then the company's side
+    has read it, beside the other holders', whose totals its count is judged by."""
+    written = []
+    for stated in joint:
+        name, cik, entry = stated["subject_name"], stated["subject_cik"], stated["entry"]
+        company_id = graph_writer._upsert_entity_by_name(name=name, entity_type="company", cik=cik, source_id=source_id)
+        with db.get_session() as session:
+            known = {accession_of(row["url"]) for row in session.run(
+                "MATCH (e:Entity {id: $id})<-[r:OWNS]-(g:VotingGroup) RETURN r.source_url AS url", id=company_id)}
+        if entry["accession"] not in known:
+            _write_ownership_filings(company_id, name, sec_13dg.fetch_ownership_filings(name, cik, entries=[entry]),
+                                     source_id, scraped)
+            written.append(company_id)
+    return written
 
 
 def _end_what_passed_to_an_estate(target_id: str, filings: list[dict]) -> None:

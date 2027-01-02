@@ -108,6 +108,15 @@ class TestWhichSeatsADepartureEnds:
     def test_by_what_it_names(self, role, ended):
         assert {seat for seat in self.SEATS if sec_writer._ends_with(role, seat)} == ended
 
+    @pytest.mark.parametrize("role, keeps, ended", [
+        ("Interim Chief Executive Officer", ["Senior Advisor"], {"Interim CEO"}),
+        ("Senior Vice President, Finance", ["Vice President, Tax"], {"SVP, Finance"}),
+        ("Senior Vice President, Finance and Tax", ["Vice President, Finance"], set()),
+    ])
+    def test_a_post_in_its_own_words(self, role, keeps, ended):
+        """Where the graph has a name for neither the post given up nor the one kept (findings item 486)."""
+        assert {seat for seat in self.SEATS if sec_writer._ends_with(role, seat, keeps)} == ended
+
 
 class TestEveryRunnerCallSitePassesIt:
     _CALL = re.compile(r"_(?:upsert|close)_role_sec\((?P<args>.*?)\)\n", re.S)

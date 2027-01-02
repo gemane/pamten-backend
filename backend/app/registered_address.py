@@ -31,6 +31,8 @@ from app.scraper.mapper import normalize_address
 #: the stored key and readable address of the registered office
 KEY = field(REGISTERED, "key")
 FULL = field(REGISTERED, "full")
+#: … and the same in Latin letters, where the register has it in another script
+LATIN = field(REGISTERED, "full_latin")
 
 #: a formation agent's door can hold tens of thousands of UK companies; the
 #: list is paged, the count is always the true one
@@ -77,7 +79,7 @@ def _page(session, key: str, hidden: set, exclude: str | None, limit: int, offse
 
 def co_registered(session, entity: dict, hidden: set, limit: int) -> dict | None:
     """The profile's `registered_address` section: the company's registered
-    office and the others registered at it — `{key, address, count,
+    office and the others registered at it — `{key, address, address_latin, count,
     entities}` — or None when the company states no registered office. `count`
     is the true number of OTHER companies there; `entities` the first `limit`
     of them by name, at most PROFILE_ROWS."""
@@ -88,6 +90,7 @@ def co_registered(session, entity: dict, hidden: set, limit: int) -> dict | None
     return {
         "key": key,
         "address": entity.get(FULL),
+        "address_latin": entity.get(LATIN),
         "count": _visible_count(session, key, hidden, eid),
         "entities": _page(session, key, hidden, eid, min(limit, PROFILE_ROWS), 0),
     }
@@ -112,4 +115,5 @@ def companies_at(session, key: str, hidden: set, limit: int, offset: int = 0) ->
         if e.get(FULL):
             spellings[e[FULL]] = spellings.get(e[FULL], 0) + 1
     address = max(spellings, key=lambda s: (spellings[s], s)) if spellings else None
-    return {"key": k, "address": address, "count": count, "offset": offset, "entities": entities}
+    latin = next((e[LATIN] for e in entities if e.get(LATIN)), None)
+    return {"key": k, "address": address, "address_latin": latin, "count": count, "offset": offset, "entities": entities}

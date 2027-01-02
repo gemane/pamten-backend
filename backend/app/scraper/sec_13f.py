@@ -1,6 +1,7 @@
 """
-SEC EDGAR — quarterly Form 13F: the managers holding an issuer's shares, the
-filing deadlines, and a manager's affiliated filers.
+SEC EDGAR — quarterly Form 13F: the managers holding an issuer's shares, a
+manager's own lists quarter by quarter, the filing deadlines, and a manager's
+affiliated filers.
 
 Source, rate limits and licence: see `sec_edgar`.
 """
@@ -8,15 +9,19 @@ Source, rate limits and licence: see `sec_edgar`.
 import json
 import re
 import zlib
-from datetime import datetime, timedelta, timezone
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from itertools import islice
 import logging
+from statistics import median
 import xml.etree.ElementTree as ET
 
 import httpx
 from app.scraper import sec_13dg_xml, sec_client
+from app.scraper.cusip import PLACEHOLDER_CUSIP, cusip_valid
 from app.scraper.mapper import _US_STATE_CODES, NAME_FORMS, name_words, strip_edgar_tag
+from app.share_class import names_a_bundle
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +52,20 @@ def next_13f_deadline(today):
                  for y in (today.year - 1, today.year, today.year + 1)
                  for m, d in ((3, 31), (6, 30), (9, 30), (12, 31))]
     return min(d for d in deadlines if d > today)
+
+
+_QUARTER_ENDS = ("03-31", "06-30", "09-30", "12-31")
+
+
+def quarter_end(day: str) -> str:
+    """The last day of the quarter an ISO day lies in."""
+    return next(f"{day[:4]}-{end}" for end in _QUARTER_ENDS if day[5:10] <= end)
+
+
+def quarter_before(day: str) -> str:
+    """The last day of the quarter before the one an ISO day lies in."""
+    i = _QUARTER_ENDS.index(quarter_end(day)[5:])
+    return f"{day[:4]}-{_QUARTER_ENDS[i - 1]}" if i else f"{int(day[:4]) - 1}-{_QUARTER_ENDS[-1]}"
 
 
 _AFFILIATE_FORMS = ("13F-NT", "13F-HR")
@@ -158,14 +177,14 @@ def _13f_base_params(window_days: int) -> dict:
 
 
 def _13f_entry(hit: dict) -> dict | None:
-    """One EFTS hit as {accession, filer_cik, file_date, display_name}."""
+    """One EFTS hit as {accession, filer_cik, period, file_date, display_name}."""
     src = hit.get("_source", {})
     accession = (hit.get("_id") or "").split(":")[0]
     ciks = src.get("ciks") or []
     if not accession or not ciks:
         return None
     return {"accession": accession, "filer_cik": ciks[0].lstrip("0") or "0",
-            "file_date": src.get("file_date") or "",
+            "period": src.get("period_ending") or "", "file_date": src.get("file_date") or "",
             "display_name": (src.get("display_names") or [""])[0]}
 
 
@@ -173,11 +192,22 @@ def _cik10(cik) -> str:
     return sec_client._cik_int(cik).zfill(10)
 
 
-def _newer(entry: dict, held: dict | None) -> bool:
-    """Whether `entry` was filed after `held`, the same filer's; of one day, the
-    higher accession number — an amendment restates the table it follows, and
-    which of the two a search ranks first must not decide."""
-    return held is None or (entry["file_date"], entry["accession"]) > (held["file_date"], held["accession"])
+def _newest(entry: dict, held: dict | None) -> dict:
+    """Which of a filer's two filings its holdings are read in: that of the later
+    quarter, and of one quarter the one filed last — of one day, the higher
+    accession number; which of them a search ranks first must not decide. The
+    others of that quarter stay beside it under "before", the newest first, for
+    an amendment may only add to the list it follows (`_13f_list`).
+
+    The quarter comes first because managers correct lists of long ago. Royal Bank
+    of Canada filed its list of 30 September 2026 and, two days later, a correction
+    of the one of June: by the day of filing alone June's was read, and its holding
+    of Berkshire stood dimmed as not confirmed, as three others did."""
+    if held is None or entry["period"] != held["period"]:
+        return entry if held is None or entry["period"] > held["period"] else held
+    of_quarter = {e["accession"]: e for f in (held, entry) for e in (f, *f.get("before", ()))}
+    newest, *before = sorted(of_quarter.values(), key=lambda e: (e["file_date"], e["accession"]), reverse=True)
+    return {**newest, "before": [{k: v for k, v in e.items() if k != "before"} for e in before]} if before else newest
 
 
 def _13f_priority_filings(query: str, window_days: int, priority: list[str]) -> tuple[dict[str, dict], int]:
@@ -215,8 +245,8 @@ def _13f_priority_filings(query: str, window_days: int, priority: list[str]) -> 
                 cik = entry and _cik10(entry["filer_cik"])
                 # only the filers asked for: a co-filer on the same
                 # filing is not a graph-known holder
-                if entry and cik in wanted and _newer(entry, found.get(cik)):
-                    found[cik] = entry
+                if entry and cik in wanted:
+                    found[cik] = _newest(entry, found.get(cik))
             offset += max(len(hits), _13F_PAGE)
             if not hits or offset >= qtotal:
                 break
@@ -235,9 +265,8 @@ def _13f_filings_for(query: str, limit: int, window_days: int = _13F_WINDOW_DAYS
     position from years ago is not a current holding, however relevant the
     document. Within the window, for a rarely-held issuer (SpaceX: 91 filings)
     `limit` covers everything; for a mega-cap it is a sample — the caller
-    reports fetched-vs-total so nobody mistakes one for the other. Amendments
-    (13F-HR/A) restate the whole table, so per filer only the newest accession
-    survives.
+    reports fetched-vs-total so nobody mistakes one for the other. Per filer only
+    the filings of its newest quarter survive (`_newest`).
     """
     base_params = _13f_base_params(window_days)
     seen_acc: set[str] = set()
@@ -287,8 +316,7 @@ def _13f_filings_for(query: str, limit: int, window_days: int = _13F_WINDOW_DAYS
             if not entry or entry["accession"] in seen_acc:
                 continue
             seen_acc.add(entry["accession"])
-            if _newer(entry, by_filer.get(entry["filer_cik"])):
-                by_filer[entry["filer_cik"]] = entry
+            by_filer[entry["filer_cik"]] = _newest(entry, by_filer.get(entry["filer_cik"]))
         offset += max(len(hits), _13F_PAGE)
         if offset >= total or len(seen_acc) >= discover_cap:
             break
@@ -319,8 +347,7 @@ def _13f_selection(searches: list[dict], known: set[str], limit: int) -> tuple[l
     sample: dict[str, None] = {}
     for s in searches:
         for f in [*s["filings"], *s["by_cik"].values()]:
-            if _newer(f, newest.get(_cik10(f["filer_cik"]))):
-                newest[_cik10(f["filer_cik"])] = f
+            newest[_cik10(f["filer_cik"])] = _newest(f, newest.get(_cik10(f["filer_cik"])))
         others = (c for f in s["filings"] if (c := _cik10(f["filer_cik"])) not in known)
         sample.update(dict.fromkeys(islice(others, limit)))
     of_known = [c for c in newest if c in known]
@@ -364,7 +391,6 @@ def _valid_cusip(raw: str | None) -> str | None:
     c = (raw or "").strip().upper()
     # ... and nine zeros stand for "no CUSIP" (findings item 227): a node that
     # knew them would be given every filer's placeholder rows
-    from app.scraper.cusip import PLACEHOLDER_CUSIP
     return c if len(c) == 9 and c.isalnum() and c != PLACEHOLDER_CUSIP else None
 
 
@@ -376,10 +402,14 @@ _RECEIPT_TITLE = re.compile(r"\b(?:ADS|ADR|GDS|GDR)S?\b|\bSPON|DEPOSIT[AO]R|\bDE
 
 
 #: A `titleOfClass` that names something else than the issuer's shares:
-#: preferred stock ("PERP PFD CNV A", "PREF CONV", "PRF"), warrants ("*W EXP
-#: 08/03/202", "WTS", "WARR"), rights. All carry the issuer's name, so the
-#: name match takes them for its shares (findings item 340).
-_OTHER_SECURITY = re.compile(r"\bpfd\b|\bprf\b|\bpref\b|prefer|\bwarr|\bwts?\b|\*w\b|\brights?\b|\brts\b", re.I)
+#: preferred stock ("PERP PFD CNV A", "PREF CONV", "PRF", "6.5 DEP CUM SR D"),
+#: warrants ("*W EXP 08/03/202", "WTS", "WARR"), rights, notes that trade like
+#: shares ("7.25 CV SR NT 24", "NT LKD 38"; but "FLTG RATE NT ETF" and "US TREAS
+#: 5 YR NT" are funds). All carry the issuer's name, so the name match takes them
+#: for its shares (findings item 340).
+_OTHER_SECURITY = re.compile(
+    r"\bpfd\b|\bprf\b|\bpref\b|prefer|\d%?\s+dep\b|\bwarr|\bwts?\b|\*w\b|\brights?\b|\brts\b"
+    r"|(?<!yr )(?<!rate )\b(?:nts?|notes?)\b", re.I)
 #: … and the wordings that name a convertible or perpetual preferred issue
 #: ("SERIES A PERP PF", "SER A MAND CNV", "6.25 CON SER D", "CONV") only where
 #: nothing in the title names a share.
@@ -388,8 +418,8 @@ _SHARE_TITLE = re.compile(r"\bcom\b|common|\bcl\b|\bclass\b|\bord\b|ordinary|\bc
 
 
 def names_other_security(title: str | None) -> bool:
-    """Does a 13F row's title name preferred stock, a warrant or a right
-    rather than a share of the issuer?"""
+    """Does a 13F row's title name preferred stock, a warrant, a right or a
+    note rather than a share of the issuer?"""
     t = title or ""
     return bool(_OTHER_SECURITY.search(t) or (_CONVERTIBLE.search(t) and not _SHARE_TITLE.search(t)))
 
@@ -402,6 +432,17 @@ def names_other_security(title: str | None) -> bool:
 #: and an option's number, a CUSIP with 90 or 95 for the class, decides nothing:
 #: New Jersey's police pension fund writes 91 of its shareholdings so.
 _OPTION_TITLE = re.compile(r"(?:put|call)s?", re.I)
+
+
+def _is_a_bond(cusip: str | None) -> bool:
+    """Whether a security's number is that of a bond: it has a letter in the
+    seventh place, where a share's has a digit. 4,206 rows in 182 of 3,324 lists
+    count a bond's principal as shares: the State of Wisconsin 4,000,000 of Liberty
+    Media (531229AP7, "NOTE 3.750% 3/1"), others under "CMN". (So do iShares' bond
+    funds, whose holders nobody asks for.) Two numbers that look like one are none:
+    a share's with a slip, whose check digit does not fit ("012621E10" for CNO's
+    12621E103), and a London number behind two zeros (AB InBev, "00BYYHL23")."""
+    return bool(cusip) and cusip[:3].isdigit() and cusip[6].isalpha() and cusip_valid(cusip)
 
 
 def _13f_rows(info_xml: str) -> list[dict]:
@@ -421,13 +462,20 @@ def _13f_rows(info_xml: str) -> list[dict]:
         title = sec_13dg_xml._xml_child(t, "titleOfClass")
         if sec_13dg_xml._xml_child(t, "putCall") or _OPTION_TITLE.fullmatch(title or ""):
             continue
+        cusip = _valid_cusip(sec_13dg_xml._xml_child(t, "cusip"))
+        if _is_a_bond(cusip):
+            continue
         rows.append({
             "issuer":  sec_13dg_xml._xml_child(t, "nameOfIssuer"),
             "class":   title,
-            "cusip":   _valid_cusip(sec_13dg_xml._xml_child(t, "cusip")),
+            "cusip":   cusip,
             "value":   sec_13dg_xml._xml_num(t, "value"),
             "shares":  sec_13dg_xml._xml_num(t, "sshPrnamt"),
         })
+        # the managers included in this list whose shares the row's are, by the
+        # numbers the cover gives them ("1,2,13")
+        if managers := re.findall(r"\d+", sec_13dg_xml._xml_child(t, "otherManager") or ""):
+            rows[-1]["managers"] = [int(m) for m in managers]
     return rows
 
 
@@ -505,20 +553,63 @@ def _issuer_code(cusip: str | None) -> str | None:
     return valid[:6] if valid else None
 
 
+def _is_of(row: dict, codes: set[str], names: list[str]) -> bool:
+    """Whether a row is about the issuer with these ``codes`` (`_issuer_code`)
+    that goes by these ``names``: by the one or the other."""
+    return _issuer_code(row["cusip"]) in codes or _13f_issuer_matches(names, row["issuer"])
+
+
+def rows_of_issuers(rows: list[dict], issuers: dict[str, tuple[set[str], list[str]]]) -> dict[str, list[dict]]:
+    """The rows of one list about each of ``issuers``, {key: (codes, names)}, as
+    {key: rows} (`_is_of`). A big manager's list has fifty thousand rows, and the
+    statements it has filed are about some hundred issuers."""
+    near: dict[str, set[str]] = {}            # an issuer's code, or the first word of a name → the issuers to look at
+    for key, (codes, names) in issuers.items():
+        for sign in {*codes, *(words[0] for n in names if (words := _13f_name(n)[0]))}:
+            near.setdefault(sign, set()).add(key)
+    found: dict[str, list[dict]] = {}
+    for row in rows:
+        words = _13f_name(row["issuer"] or "")[0]
+        for key in {*near.get(_issuer_code(row["cusip"]) or "", ()), *near.get(words[0] if words else "", ())}:
+            if _is_of(row, *issuers[key]):
+                found.setdefault(key, []).append(row)
+    return found
+
+
+def _packed(rows: list[dict]) -> bytes:
+    return zlib.compress(json.dumps(rows).encode())
+
+
+def _unpacked(table: dict) -> list[dict]:
+    return json.loads(zlib.decompress(table["rows"]))
+
+
 def _13f_table(filing: dict) -> dict | None:
-    """One filing as {rows: its information table's (`_13f_rows`), packed — a big
-    manager's has ten thousand, and a run keeps some hundreds of tables until it
-    knows every identifier —, period, manager, signed: the name under it}; None
-    when it has no table. Raises when a request was lost (`_13f_documents`)."""
+    """One filing as {accession, rows: its information table's (`_13f_rows`), packed —
+    a big manager's has ten thousand, and a run keeps some hundreds of tables until
+    it knows every identifier —, period, manager, signed: the name under it, adds:
+    whether its cover calls it an amendment that adds holdings, whole: whether it is
+    everything the manager holds — no other one reports a part of it (a "combination
+    report"), and no position is kept confidential —, includes: the managers whose
+    holdings it lists as well, {number in the rows: CIK}}; None when it has no
+    table. Raises when a request was lost (`_13f_documents`)."""
     info, primary = _13f_documents(filing["filer_cik"], filing["accession"])
     if not info:
         return None
-    period = manager = signed = None
+    period = manager = signed = amends = None
+    whole, includes = False, {}
     if primary:
         try:
             proot = ET.fromstring(primary)
             period = sec_client._iso_date(sec_13dg_xml._xml_child(proot, "periodOfReport"))
             manager = sec_13dg_xml._xml_child(proot, "name")
+            amends = sec_13dg_xml._xml_child(proot, "amendmentType")
+            whole = ((sec_13dg_xml._xml_child(proot, "reportType") or "").upper() == "13F HOLDINGS REPORT"
+                     and (sec_13dg_xml._xml_child(proot, "isConfidentialOmitted") or "").lower() not in ("true", "1"))
+            for m in proot.findall(".//{*}otherManagers2Info/{*}otherManager2"):
+                number, cik = (sec_13dg_xml._xml_child(m, tag) or "" for tag in ("sequenceNumber", "cik"))
+                if number.isdigit() and cik.isdigit():
+                    includes[int(number)] = _cik10(cik)
             block = proot.find(".//{*}signatureBlock")
             signed = sec_13dg_xml._xml_child(block, "name") if block is not None else None
         except ET.ParseError:
@@ -526,8 +617,202 @@ def _13f_table(filing: dict) -> dict | None:
     if not manager:
         # "Gigafund Management Company, LLC  (CIK 0001713833)" → the name
         manager = re.sub(r"\s*\(CIK[^)]*\)\s*$", "", filing["display_name"]).strip()
-    return {"rows": zlib.compress(json.dumps(_13f_rows(info)).encode()), "period": period,
-            "manager": manager, "signed": signed}
+    return {"accession": filing["accession"], "rows": _packed(_13f_rows(info)), "period": period,
+            "manager": manager, "signed": signed, "adds": (amends or "").upper() == "NEW HOLDINGS",
+            "whole": whole, "includes": includes}
+
+
+def _13f_list(filing: dict) -> dict | None:
+    """A manager's list of one quarter as its filings leave it (`_newest`): the
+    table of the newest one, and the rows of the one before it too when the newest
+    is an amendment that adds holdings. A row added names its own ``accession``.
+
+    Only one marked "NEW HOLDINGS" adds: Berkshire's of 15 May 2024 names the one
+    position it had kept confidential. But 9 of 44 marked so state the whole list
+    again, with figures corrected — T. Rowe Price Investment Management's for the
+    end of 2025 has all 873 securities of the first, 602 of them with another count
+    or value —, and adding those would double the list: one that names half of the
+    securities before it is the list."""
+    read, older = _13f_table(filing), filing.get("before")
+    if not older or (read and not read["adds"]):
+        return read
+    under = _13f_list({**older[0], "before": older[1:]})
+    if not read or not under:
+        return read or under
+    held, new = _unpacked(under), _unpacked(read)
+    listed = {r["cusip"] for r in held}
+    if 2 * len(listed & {r["cusip"] for r in new}) >= len(listed):
+        return read
+    return {**under, "rows": _packed([*held, *({**r, "accession": read["accession"]} for r in new)])}
+
+
+def _per_title(filing: dict, read: dict, rows: list[dict]) -> list[dict]:
+    """One manager's ``rows`` about an issuer as its positions, one per title, the
+    counts and values of a title's rows added up; ``read``: the list they stand in
+    (`_13f_list`). `_cusips` are the numbers a position's rows give, for
+    `_tell_apart`."""
+    by_class: dict[str, dict] = {}
+    for row in rows:
+        agg = by_class.setdefault(row["class"] or "", {"shares": 0, "value": 0, "cusips": set()})
+        agg["shares"] += row["shares"] or 0
+        agg["value"] += row["value"] or 0
+        agg["accession"] = row.get("accession") or read["accession"]
+        if row["cusip"]:
+            agg["cusips"].add(row["cusip"])
+    return [{
+        "filer_cik":   filing["filer_cik"],
+        "filer_name":  read["manager"],
+        "signed":      read["signed"],
+        "shares":      agg["shares"],
+        "value_usd":   agg["value"] or None,
+        "share_class": share_class or None,
+        "_cusips":     agg["cusips"],
+        "period":      read["period"] or filing["file_date"],
+        "source_url":  sec_client._filing_index_url(filing["filer_cik"], agg["accession"]),
+    } for share_class, agg in by_class.items() if agg["shares"]]
+
+
+def _tell_apart(positions: list[dict], rows: list[dict], receipts: set[str] = frozenset()) -> None:
+    """Put on each of the ``positions`` in one issuer (`_per_title`), which are
+    of its ``rows``, whether it is in depositary receipts (`receipt`), whether
+    its number says that it is the share of a company abroad itself
+    (`foreign_share`), and whether it is no share of the issuer
+    (`other_security`).
+
+    Which positions are in depositary receipts, not shares (findings item
+    179): the caller divides those by a count of receipts. TSMC's filers hold
+    the ADS (874039100, five shares each) and, one of them, the Taiwan share
+    itself (Y84629107, "COM") — so it is told per position, by the CUSIP any
+    filer titles as a receipt (``receipts``: others known to be one), else by
+    the position's own title. The number of a security from abroad begins with
+    a letter, and that of a receipt on it, which a bank in the United States
+    issues, with a digit: of 55,829 such rows on 428 lists of 2026-09-30 32 say
+    "ADR", over the shares of ASML, CRH, Ferrari and Ascendis.
+    Likewise which are no shares of the issuer at all (findings item 340):
+    Wells Fargo's convertible preferred (949746804) is "PERP PFD CNV A" for 32
+    of 36 filers and "CMN" for one. Here most of a CUSIP's rows decide — one
+    filer's slip over the common stock's CUSIP must not take every holder's
+    shares away — and the position's own title where it has no CUSIP."""
+    receipts = {*receipts, *(r["cusip"] for r in rows if r["cusip"] and _RECEIPT_TITLE.search(r["class"] or ""))}
+    others = _no_shares(rows)
+    for p in positions:
+        cs = p.pop("_cusips")
+        p["receipt"] = bool(cs & receipts) or bool(_RECEIPT_TITLE.search(p["share_class"] or ""))
+        p["foreign_share"] = bool(cs) and all(c[0].isalpha() for c in cs) and not names_a_bundle(p["share_class"])
+        p["other_security"] = cs <= others if cs else names_other_security(p["share_class"])
+
+
+#: A unit as the SEC's list of 13F securities titles it: "UNIT 02/15/2029", "UNIT
+#: 99/99/9999". A blank-check company's is one share and a part of a warrant,
+#: Carnival's is its share, and each costs about what a share does. PPL's is a
+#: contract to buy shares in 2029, paid for with a bond, and no share yet.
+_UNIT_TITLE = re.compile(r"\bunits?\b.*\d\d/\d\d/\d{4}", re.I)
+#: How far a unit's price may lie from a share's where it is one: a quarter. In
+#: 3,324 lists 838 issuers' units lie within it, four of them such contracts all
+#: the same (Dominion, Black Hills, Tyson, Essential Utilities), and 77 do not.
+_LIKE_A_SHARE = 0.25
+
+
+def _no_shares(rows: list[dict]) -> set[str]:
+    """The CUSIPs that most of ``rows``, those about one issuer, title as another
+    security than the share, and those of the units that cost something else than
+    the shares beside them (`_UNIT_TITLE`)."""
+    of: dict[str, list[dict]] = {}
+    for r in rows:
+        if r["cusip"]:
+            of.setdefault(r["cusip"], []).append(r)
+    price = {c: median(each) for c, its in of.items() if (each := [r["value"] / r["shares"] for r in its if r["value"] and r["shares"]])}
+    others = {c for c, its in of.items() if 2 * sum(names_other_security(r["class"]) for r in its) > len(its)}
+    units = {c for c, its in of.items() if c in price and any(_UNIT_TITLE.search(r["class"] or "") for r in its)}
+    shares = [price[c] for c in price.keys() - others - units]
+    return others | {c for c in units if shares and not any(abs(price[c] / p - 1) < _LIKE_A_SHARE for p in shares)}
+
+
+def positions_in(listed: dict, rows: list[dict], receipts: set[str] = frozenset()) -> list[dict]:
+    """The manager's positions in one issuer, as `fetch_13f_holders` gives them:
+    from the ``rows`` about it on the list ``listed`` (`fetch_13f_list`).
+    ``receipts``: the CUSIPs the caller knows to be of depositary receipts."""
+    positions = _per_title(listed, listed, rows)
+    _tell_apart(positions, rows, receipts)
+    return positions
+
+
+def shares_by_number(rows: list[dict]) -> dict[str, dict]:
+    """{a security's number (CUSIP): {"shares", "value_usd", "class"}} of one
+    manager's ``rows`` about an issuer, as far as they are of its shares: no
+    preferred stock, no warrant, no depositary receipt (`_tell_apart`). For who has to
+    tell the issuer's classes apart, which many a list calls "COM" alike; the title
+    is the one that names the most shares."""
+    receipts = {r["cusip"] for r in rows if r["cusip"] and _RECEIPT_TITLE.search(r["class"] or "")}
+    none = receipts | _no_shares(rows)
+    said: dict[str, Counter] = {}
+    out: dict[str, dict] = {}
+    for r in rows:
+        if not r["cusip"] or r["cusip"] in none or not r["shares"]:
+            continue
+        held = out.setdefault(r["cusip"], {"shares": 0, "value_usd": 0})
+        held["shares"] += r["shares"]
+        held["value_usd"] += r["value"] or 0
+        said.setdefault(r["cusip"], Counter())[r["class"] or ""] += r["shares"]
+    for number, titles in said.items():
+        out[number]["class"] = max(titles, key=lambda t: (titles[t], t))
+    return out
+
+
+#: The first quarter whose lists are XML documents; those before it are text.
+_FIRST_XML_QUARTER = "2013-06-30"
+
+
+def fetch_13f_filings(cik: str, since: str = "") -> dict[str, dict]:
+    """The quarterly lists a manager filed itself: {the quarter's last day: the
+    filing its list is read in (`_newest`)}, from the quarter on that ends on
+    ``since`` or after it, and none that is not XML yet. {} for who files none.
+    One request, and one more for each older page of the filer's record that
+    reaches so far; raises when one was lost, for a list nobody asked for is not
+    a quarter without one."""
+    since = max(since, _FIRST_XML_QUARTER)
+    try:
+        record = sec_client._submissions(cik)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:          # a number EDGAR does not know
+            return {}
+        raise
+    filings = record.get("filings") or {}
+    pages = [filings.get("recent") or {},
+             *(sec_client._get(f"{sec_client.SUBMISSIONS_URL}/{p['name']}") for p in filings.get("files") or []
+               if p.get("name") and (p.get("filingTo") or since) >= since)]
+    found: dict[str, dict] = {}
+    for page in pages:
+        for form, accession, filed, quarter in zip(*(page.get(k) or [] for k in ("form", "accessionNumber", "filingDate", "reportDate"))):
+            if form in ("13F-HR", "13F-HR/A") and (quarter or "") >= since:
+                found[quarter] = _newest({"accession": accession, "filer_cik": str(int(cik)), "period": quarter,
+                                          "file_date": filed, "display_name": record.get("name") or ""}, found.get(quarter))
+    return found
+
+
+def fetch_13f_list(filing: dict, issuers: dict[str, tuple[list[str], list[str]]]) -> dict | None:
+    """One manager's list of a quarter (``filing``: of `fetch_13f_filings`) as far
+    as it is about ``issuers``, {key: (CUSIPs, names)}: what its cover says
+    (`_13f_table`), its ``source_url``, and under ``about`` {key: its rows}. None
+    for a filing without a table; raises when a request was lost."""
+    read = _13f_list(filing)
+    if not read:
+        return None
+    about = rows_of_issuers(_unpacked(read), {key: ({code for c in cusips if (code := _issuer_code(c))}, names)
+                                              for key, (cusips, names) in issuers.items()})
+    return {**filing, **{k: v for k, v in read.items() if k != "rows"}, "about": about,
+            "source_url": sec_client._filing_index_url(filing["filer_cik"], read["accession"])}
+
+
+def managers_listing(cusip: str, quarter: str) -> set[str]:
+    """Managers (10-digit CIKs) whose list of the ``quarter`` names this security:
+    as many as the first page of EDGAR's index gives, a hundred at most. The list
+    is due 45 days after the quarter; one of another quarter that was filed in the
+    same weeks does not count. Raises when the index did not answer."""
+    ended = date.fromisoformat(quarter)
+    hits = sec_client.search({"forms": "13F-HR", "dateRange": "custom", "startdt": (ended + timedelta(days=1)).isoformat(),
+                              "enddt": (ended + timedelta(days=75)).isoformat(), "q": f'"{cusip}"'})["hits"]["hits"]
+    return {_cik10(e["filer_cik"]) for e in map(_13f_entry, hits) if e and e["period"] == quarter}
 
 
 def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str], cusips: list[str]) -> dict:
@@ -544,61 +829,23 @@ def _13f_positions(filings: list[dict], tables: dict[str, dict], names: list[str
     issuer_codes = {code for c in cusips if (code := _issuer_code(c))}
     holders: list[dict] = []
     period_seen = None
-    cusip_counts: dict[str, int] = {}
+    its_rows: list[dict] = []
     cusip_filers: dict[str, set] = {}
-    receipt_cusips: set[str] = set()
-    other_titles: dict[str, list[int]] = {}       # cusip → [rows titled as another security, rows]
     for f in filings:
         read = tables.get(f["accession"])
         if not read:
             continue
-        by_class: dict[str, dict] = {}
-        for row in json.loads(zlib.decompress(read["rows"])):
-            if _issuer_code(row["cusip"]) not in issuer_codes and not _13f_issuer_matches(names, row["issuer"]):
-                continue
+        rows = [row for row in _unpacked(read) if _is_of(row, issuer_codes, names)]
+        its_rows += rows
+        for row in rows:
             if row["cusip"]:
-                cusip_counts[row["cusip"]] = cusip_counts.get(row["cusip"], 0) + 1
                 cusip_filers.setdefault(row["cusip"], set()).add(f["filer_cik"])
-                if _RECEIPT_TITLE.search(row["class"] or ""):
-                    receipt_cusips.add(row["cusip"])
-                said = other_titles.setdefault(row["cusip"], [0, 0])
-                said[0] += names_other_security(row["class"])
-                said[1] += 1
-            agg = by_class.setdefault(row["class"] or "", {"shares": 0, "value": 0, "cusips": set()})
-            agg["shares"] += row["shares"] or 0
-            agg["value"] += row["value"] or 0
-            if row["cusip"]:
-                agg["cusips"].add(row["cusip"])
-        for share_class, agg in by_class.items():
-            if not agg["shares"]:
-                continue
-            holders.append({
-                "filer_cik":   f["filer_cik"],
-                "filer_name":  read["manager"],
-                "signed":      read["signed"],
-                "shares":      agg["shares"],
-                "value_usd":   agg["value"] or None,
-                "share_class": share_class or None,
-                "_cusips":     agg["cusips"],
-                "period":      read["period"] or f["file_date"],
-                "source_url":  sec_client._filing_index_url(f["filer_cik"], f["accession"]),
-            })
-            period_seen = period_seen or read["period"]
-    # Which positions are in depositary receipts, not shares (findings item
-    # 179): the caller divides those by a count of receipts. TSMC's filers hold
-    # the ADS (874039100, five shares each) and, one of them, the Taiwan share
-    # itself (Y84629107, "COM") — so it is told per position, by the CUSIP any
-    # filer titles as a receipt, else by the position's own title.
-    # Likewise which are no shares of the issuer at all (findings item 340):
-    # Wells Fargo's convertible preferred (949746804) is "PERP PFD CNV A" for 32
-    # of 36 filers and "CMN" for one. Here most of a CUSIP's rows decide — one
-    # filer's slip over the common stock's CUSIP must not take every holder's
-    # shares away — and the position's own title where it has no CUSIP.
-    other_cusips = {c for c, (other, rows) in other_titles.items() if other * 2 > rows}
-    for h in holders:
-        cs = h.pop("_cusips")
-        h["receipt"] = bool(cs & receipt_cusips) or bool(_RECEIPT_TITLE.search(h["share_class"] or ""))
-        h["other_security"] = cs <= other_cusips if cs else names_other_security(h["share_class"])
+        held = _per_title(f, read, rows)
+        holders += held
+        period_seen = period_seen or (read["period"] if held else None)
+    _tell_apart(holders, its_rows)
+    cusip_counts = Counter(row["cusip"] for row in its_rows if row["cusip"])
+    other_cusips = _no_shares(its_rows)
     # A cusip is believed only when INDEPENDENT filers corroborate it: three
     # distinct managers labelling the same security with the company's name.
     # One filer's typo (a mislabelled Zebra row) must not join the union —
@@ -673,7 +920,7 @@ def fetch_13f_holders(company_name: str, known_names: list | None = None,
             if f["accession"] in tables:
                 continue
             try:
-                read = _13f_table(f)
+                read = _13f_list(f)
             except httpx.HTTPError as exc:       # logged and counted by the client
                 log.warning("SEC EDGAR 13F: the filing %s of %s could not be read (%s)",
                             f["accession"], f["display_name"], type(exc).__name__)

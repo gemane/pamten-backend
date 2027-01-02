@@ -13,7 +13,7 @@ PORTFOLIOS LP", met the row "First Trust Advisors" the same way.
 """
 import pytest
 
-from app.scraper.table_pass import (OLDER_13D_MAX, _names_the_holder, _older_entries,
+from app.scraper.table_pass import (OLDER_13D_MAX, _as_its_holder_read_it, _names_the_holder, _older_entries,
                                     _older_statements_to_write, _pin_to_statement, _statement_names)
 
 TABLE_DAY = "2026-12-17"
@@ -178,6 +178,20 @@ def test_a_partys_row_is_nobody_elses():
     assert _pinned("Lewis R. Holding", uncle, ["sec:uncle"], ["Lewis R. Holding"]) == "sec:uncle"
     # … and a person under another spelling still is, where no party bears the name
     assert _pinned("Jeff T. Green", {"g": ["Jeffrey T. Green"]}, ["g"], ["Lewis R. Holding II"]) == "g"
+
+
+@pytest.mark.parametrize("more, its", [
+    ({}, True),
+    ({"source_url": "https://www.sec.gov/Archives/edgar/data/1637459/000095012324001981/0000950123-24-001981-index.htm"}, False),
+    ({"source_url": "https://www.sec.gov/Archives/edgar/data/0001637459/000095012324001981/"}, False),     # Kraft Heinz's own folder
+    ({"source_url": None}, False), ({"divided": True}, False), ({"past": True}, False), ({"olabel": "VotingGroup"}, False),
+])
+def test_whose_scrape_a_statement_was_read_by(more, its):
+    """Berkshire's 13G/A of February 2024 on Kraft Heinz stood at 26.5 %, as filed, beside holders divided by the
+    share count of today (findings item 480): Berkshire had been scraped, Kraft Heinz never."""
+    held = {"olabel": "Entity", "past": False, "divided": False,
+            "source_url": "https://www.sec.gov/Archives/edgar/data/1067983/000095012324001981/0000950123-24-001981-index.htm"}
+    assert _as_its_holder_read_it({**held, **more}, "0001637459") is its
 
 
 def test_the_statements_keep_the_order_they_were_read_in():

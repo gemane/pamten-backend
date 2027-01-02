@@ -55,9 +55,10 @@ A holder of the target alone gets nothing: its part of the issued shares is a
 lower bound of a holding no statement about the acquirer states.
 
 `mark_all` is the finishing step (`manage.py mark-merger-estimates`), after
-`mark-share-deals`, whose list (`Entity.sec_deals`) names the mergers. The
-SEC writer clears the estimate with every rewrite of the holding
-(`CLEAR_CYPHER`): the holder's next statement is the answer it stood in for.
+`mark-share-deals`, whose list (`Entity.sec_deals`) names the mergers; the
+issuer's own scrape runs it for that issuer. The SEC writer leaves the estimate
+on the statement it was made for and clears it with another
+(`sec_writer._kept_marks`): the holder's next one is the answer it stood in for.
 """
 from __future__ import annotations
 
@@ -73,7 +74,6 @@ log = logging.getLogger(__name__)
 
 #: The five properties, set and cleared together.
 PROPS: tuple = ("merger_percent", "merger_target_percent", "merger_target_name", "merger_day", "merger_source_url")
-CLEAR_CYPHER = ", ".join(f"r.{p} = null" for p in PROPS)
 
 #: The acquirer's count across the closing, new over old: the back-test's
 #: range. Under 5 % more is ordinary issuance; above three times the count a
@@ -89,9 +89,6 @@ TARGET_MAX_AGE_DAYS = 550
 #: The target's statements read for one holder, at the most — the newest as
 #: of the closing is among its last few.
 TARGET_READS = 4
-
-#: Hits of the target's index looked through for the holder.
-INDEX_SCAN = 800
 
 _STATEMENT = re.compile(r"13[DG]", re.I)
 
@@ -130,40 +127,6 @@ def issued(counts: "sec_shares.SharesOverTime", day: str) -> tuple[float, float]
     if before is None or after is None or len(before.by_class or {}) > 1 or before.foreign or after.foreign:
         return None                     # a 20-F filer's holders count depositary shares: another reading
     return before.total, after.total
-
-
-def _target_entries(target_cik: str) -> dict[str, list[dict]] | None:
-    """Per filer, the 13D/G filings about the target that EDGAR's index lists,
-    newest first — every one, where `table_pass._statement_filers` keeps the
-    newest alone: after a merger that is the holder's exit. None when the
-    index did not answer."""
-    import httpx
-    from app.scraper import sec_writer
-    own = sec_client._cik10(target_cik)
-    hits: list[dict] = []
-    try:
-        while len(hits) < INDEX_SCAN:
-            res = sec_client.search({"ciks": own, "forms": sec_writer._STATEMENT_FORMS, "from": len(hits)})
-            page = (res.get("hits") or {}).get("hits") or []
-            hits += page
-            if not page or len(hits) >= (((res.get("hits") or {}).get("total") or {}).get("value") or 0):
-                break
-    except httpx.HTTPError as exc:
-        log.warning("merger estimate: the index of 13D/G filers of CIK %s did not answer: %s", target_cik, exc)
-        return None
-    per: dict[str, dict[str, dict]] = {}
-    for hit in sec_client._hits_about(hits, own):
-        src = hit.get("_source") or {}
-        accession, filed = src.get("adsh"), _day(src.get("file_date"))
-        if not accession or not filed:
-            continue
-        for party in src.get("ciks") or []:
-            party = sec_client._cik10(party)
-            if party != own:
-                per.setdefault(party, {})[accession] = {
-                    "cik": party, "file_date": filed, "form_type": src.get("form") or src.get("file_type") or "",
-                    "accession": accession, "index_url": sec_client._filing_index_url(target_cik, accession)}
-    return {party: sorted(found.values(), key=lambda e: e["file_date"], reverse=True) for party, found in per.items()}
 
 
 def _target_statement(target_name: str | None, target_cik: str, entries: list[dict], holder_cik: str,
@@ -238,7 +201,7 @@ def mark_issuer(owned_id: str, cik: str, deals: list[str] | None, dry_run: bool 
         f"@out.sec_cik AS holder_cik, @out.id AS holder_id, @out.name AS holder_name, {', '.join(PROPS)} "
         f"FROM {edges_sql('OWNS', 'in')} WHERE source_id = 'sec-edgar'", {"id": owned_id})
     counts = counts or sec_shares.SharesOverTime(sec_client._cik10(cik))
-    target_entries = target_entries or _target_entries
+    target_entries = target_entries or sec_client.statements_by_filer
     target_statement = target_statement or _target_statement
     rises: dict[str, tuple | None] = {}
     indexes: dict[str, dict | None] = {}
@@ -283,15 +246,16 @@ def mark_all(dry_run: bool = False, only: str | None = None) -> dict:
     of whose holdings carries an estimate from an earlier run, so it is
     cleared when it no longer holds. Reads EDGAR (the issuer's share counts,
     the target's 13D/G filers and their statements); writes the five
-    properties and nothing else. ``only``: one issuer id."""
+    properties and nothing else. ``only``: one issuer id, for the scrape that
+    has just written its holders' statements."""
     from app.db.arcadedb import run_query, run_sql
-    ids = {r["id"] for r in run_sql("SELECT id FROM Entity WHERE sec_deals IS NOT NULL", {})}
+    ids = {r["id"] for r in run_sql("SELECT id FROM Entity WHERE " + ("id = :only AND " if only else "")
+                                    + "sec_deals IS NOT NULL", {"only": only})}
     ids |= {r["id"] for r in run_query(
-        "MATCH ()-[r:OWNS]->(e:Entity) WHERE r.merger_percent IS NOT NULL RETURN DISTINCT e.id AS id", {})}
+        ("MATCH (e:Entity {id: $only})<-[r:OWNS]-() " if only else "MATCH ()-[r:OWNS]->(e:Entity) ")
+        + "WHERE r.merger_percent IS NOT NULL RETURN DISTINCT e.id AS id", {"only": only})}
     res = {"issuers": 0, "set": 0, "cleared": 0, "kept": 0, "failed": 0, "lines": []}
     for issuer_id in sorted(ids):
-        if only and issuer_id != only:
-            continue
         rows = run_sql("SELECT id, name, sec_cik, sec_deals, share_classes FROM Entity WHERE id = :id", {"id": issuer_id})
         if not rows or not rows[0].get("sec_cik"):
             continue

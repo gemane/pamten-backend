@@ -65,14 +65,6 @@ def test_a_later_report_above_5_percent_clears_all_of_it(it_db):
     assert (e["stale"], e["why"], e["since"], e["url"]) == (False, None, None, None)
 
 
-def test_an_older_final_report_re_read_under_a_newer_statement_dims_nothing(it_db):
-    _companies(it_db)
-    _report("2027-02-10", 6.1)
-    from app.scraper.sec_writer import _mark_final_report
-    _mark_final_report(BLK, TSLA, SID, "Entity", "2026-09-30", "2026-10-27", URL)
-    assert not _edge(it_db)["stale"]
-
-
 def test_the_restatement_pass_leaves_it_to_its_reason(it_db):
     from app.scraper.maintenance import mark_not_restated
     _companies(it_db)

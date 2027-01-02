@@ -35,7 +35,7 @@ def test_step_7_runs_the_backend_s_one_list_step_by_step():
     for cmd in ("dedupe-entities", "heal-ends-at-dissolution", "ch-officers", "dedupe-persons", "prove-persons", "geocode",
                 "close-reported-by-parent", "close-ended-classes", "close-absent-from-table",
                 "write-table-statements", "write-group-history",
-                "close-held-by-subsidiary", "mark-shortcuts", "mark-stale", "gleif-isin-bridge"):
+                "close-held-by-subsidiary", "mark-shortcuts", "mark-stale", "mark-own-lists", "gleif-isin-bridge"):
         assert f"manage.py {cmd}" not in code, cmd
     assert "SCRAPER_" not in code and "export SCRAPER_ENABLED" not in SCRIPT   # the profile gives each step its flags
 

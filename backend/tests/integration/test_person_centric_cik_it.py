@@ -186,7 +186,8 @@ def _ask_alone(found=None, ends=()):
         return (found or {}).get(name)
     with patch.object(sec_shares, "fetch_shares_outstanding_detail", return_value=None), \
          patch.object(sec_client, "_submissions", return_value={}), \
-         patch.object(sec_class_end, "class_ends", side_effect=ends if isinstance(ends, Exception) else [list(ends)]) as read, \
+         patch.object(sec_class_end, "class_ends",
+                      side_effect=ends if callable(ends) or isinstance(ends, Exception) else [list(ends)]) as read, \
          patch.object(sec_insiders, "fetch_departures", return_value=[]), \
          patch.object(sec_insiders, "fetch_insider_holding", side_effect=fake_holding), \
          patch.object(sources, "get_source_enabled", return_value=True), \
@@ -237,6 +238,43 @@ def test_an_insider_read_again_after_the_takeover_keeps_the_one_ended_holding(se
 def test_a_list_nobody_could_read_leaves_what_was_written(sec):
     _ask_alone({"Robyn Denholm": HOLDING}, ends=RuntimeError("timeout"))
     assert _held(sec) == [(None, None, None)]
+
+
+def test_a_holding_that_had_ended_stays_so_when_the_list_does_not_come(sec):
+    """A seat's Form 4 belongs to another entry of the same CIK, whose holding the pass writes once
+    more on every run: it opens it, and asks for the company's list to end it again (findings item 478)."""
+    from app.scraper import sec_client
+    sec.run_command("CREATE (p:Person {id:'sec:0001242782', full_name:'DENHOLM ROBYN M', sec_cik:'0001242782'})")
+    ended = [("2026-01-16", "class_ended", TAKEN_OVER["url"])]
+
+    def ask_again():
+        return _ask_alone({"Robyn Denholm": HOLDING}, ends=answer)
+
+    def lost(*a, **k):
+        sec_client._lost_requests.get().append("https://data.sec.gov/lost")
+        return []
+    answer = [TAKEN_OVER]
+    ask_again()
+    assert _held(sec) == ended
+    for answer in (RuntimeError("timeout"), lost):
+        assert ask_again() == ["Robyn Denholm"]
+        assert _held(sec) == ended
+    answer = []                                                  # read, and no class of the company has ended
+    ask_again()
+    assert _held(sec) == [(None, None, None)]
+
+
+def test_a_seats_form_4_gets_its_share_of_a_company_with_classes(sec):
+    """Until the next finishing step it was a percentage of one class alone (findings item 478)."""
+    from app.scraper.sec_shares import SharesOutstanding
+    COUNTED = SharesOutstanding(4e9, "2026-10-30", {"A": 3e9, "B": 1e9})
+    form = {**HOLDING, "share_class": "Class A Common Stock", "shares_owned": 40_000_000.0, "stake_percent": 1.3333,
+            "shares_outstanding": 3_000_000_000.0, "denominator_date": "2025-05-01"}
+    with patch("app.scraper.company_share._classes_of", return_value=({"A": 3e9, "B": 1e9}, 2, COUNTED)):
+        _ask_alone({"Robyn Denholm": form})
+    [edge] = sec.run_command("MATCH (:Person)-[r:OWNS]->(:Entity {id:'tsla'}) RETURN r.stake_percent AS pct, "
+                             "r.company_percent AS whole, r.company_as_of AS day")
+    assert (edge["pct"], edge["whole"], edge["day"]) == (1.3333, 1.0, "2026-10-30")
 
 
 def test_seat_holders_are_asked_in_turn(graph):

@@ -767,7 +767,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
     Enriches, does not discover: the company must already be in the graph (any
     source), because the write needs a node to point at and the matching needs
     its names. Percentages are computed, never transcribed — 13F reports counts
-    and dollars, and stake = shares / shares outstanding via `_pct_of`, with its
+    and dollars, and stake = shares / shares outstanding via `pct_of`, with its
     precision floor (a real but tiny position gets no percentage rather than a
     false 0.0%). votingAuthority is deliberately NOT written: it states the
     manager's authority over its own held shares, not a bloc's share of the
@@ -785,11 +785,11 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
 
     from app.name_search import resolve_best_entity
     from app.scraper.run_log import record_run
-    from app.scraper.sec_13dg_text import _pct_of
+    from app.stake_figures import pct_of
     from app.scraper.sec_13f import (_13F_WINDOW_DAYS, fetch_13f_holders, latest_13f_deadline,
                                      next_13f_deadline)
     from app.scraper.sec_client import _cik10, filer_records_for_a_pass
-    from app.scraper import sec_shares
+    from app.scraper import company_share, sec_shares
     from app.scraper.sec_writer import mark_13f_stale
 
     entity = resolve_best_entity(company, None)
@@ -874,7 +874,8 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
         # findings item 179), so the denominator is per position.
         detail = None
         if entity.get("sec_cik"):
-            detail = sec_shares._as_detail(sec_shares.fetch_shares_outstanding_detail(_cik10(entity["sec_cik"])))
+            detail = company_share.whole_company(
+                sec_shares._as_detail(sec_shares.fetch_shares_outstanding_detail(_cik10(entity["sec_cik"]))))
         outstanding = sec_shares.unbundled_total(detail)
 
         # Union-stamp every CUSIP seen: one issuer legitimately circulates
@@ -898,7 +899,7 @@ def run_sec_13f(company: str, limit: int = 100, window_days: int | None = None,
             if not filer_id:
                 continue
             held_of = sec_shares.total_for_13f(detail, h)
-            pct = _pct_of(h["shares"], held_of)
+            pct = pct_of(h["shares"], held_of)
             sec_writer._upsert_owns_sec(
                 owner_id=filer_id, owned_id=company_id, source_id=source_id, owner_label=label,
                 read_from=edge_schema.READ_FIELD,  # the 13F information table's XML
@@ -1027,9 +1028,11 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
     if label == "Entity":
         ownership_filings._record_sec_industry(filer_id, cik, source_id)
 
-    holdings = fetch_filer_holdings(cik, limit=limit)
+    joint: list[dict] = []           # the joint 13Ds that say more than its own line (findings item 394)
+    holdings = fetch_filer_holdings(cik, limit=limit, joint=joint)
     written = closed = 0
-    touched: list[str] = []
+    touched = ownership_filings.write_joint_statements(joint, source_id, [])
+    restated = list(touched)         # … of which another statement than before was written
     for h in holdings:
         subject_name = (h.get("subject_name") or "").strip()
         if not subject_name:
@@ -1041,7 +1044,8 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
             headquarters=fetch_filer_headquarters(h["subject_cik"]) if h.get("subject_cik") else None,
             website=fetch_filer_website(h["subject_cik"]) if h.get("subject_cik") else None)
         ownership_filings._record_sec_industry(subject_id, h.get("subject_cik"), source_id)
-        sec_writer.upsert_filer_holding(filer_id, subject_id, source_id, h, owner_label=label)
+        if sec_writer.upsert_filer_holding(filer_id, subject_id, source_id, h, owner_label=label):
+            restated.append(subject_id)
         # after the edge: the statement's CUSIP is kept on it (findings item 178)
         ownership_filings._keep_cover_cusip(subject_id, h.get("subject_cusip"), owner_id=filer_id,
                                      source_url=h.get("source_url"))
@@ -1053,6 +1057,8 @@ def run_sec_holdings(cik: str, limit: int = 100, succeeds_cik: str | None = None
     from app.scraper.sec_writer import close_reported_by_parent
     for owned in dict.fromkeys(t for t in touched if t):
         close_reported_by_parent(owned_id=owned)
+    from app.scraper import company_share
+    company_share.mark_restated(restated)
 
     # Group structure from the 13F cover page — one extra request, and a far
     # better signal than name matching.

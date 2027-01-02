@@ -80,8 +80,11 @@ OWNS_PROPS: tuple = (
     "co_filers",
     # The percentage of its SHARE CLASS a 13D filing group's statement reports —
     # or the statement of one party to a voting agreement, which repeats the
-    # bloc's — with the bloc's own count (`voting_shares`). No stake, the
-    # parties hold the shares; and no share of the votes: TPG's founders report
+    # bloc's — with the bloc's own count (`voting_shares`). On the group's
+    # holding `shares` says how many of these are its parties' own (findings
+    # item 394), which is fewer where they vote others' too
+    # (`stake_figures.owned_together`). No stake, which is one holder's;
+    # and no share of the votes: TPG's founders report
     # 54 % of the Class A stock and cast 93.7 % of the votes. It stood in
     # `voting_power_pct` until findings item 378, and every reader took it for
     # that. With one class of shares the two are the same number, which is the
@@ -196,12 +199,23 @@ OWNS_PROPS: tuple = (
     # percentage of ONE class ("81.2 % of Class A, assuming my own
     # conversion"): those do not add up, these do. Derived, never a source's
     # statement — set and cleared together (COMPANY_SHARE) by the finishing
-    # step `mark-company-shares`, cleared by the SEC writer with every rewrite
-    # of the holding. Unset for a one-class issuer, a holding without a count,
-    # a statement older than a split.
+    # step `mark-company-shares` and at the end of a scrape, cleared by the SEC
+    # writer with another statement or count (`sec_writer._kept_marks`). Unset
+    # for a one-class issuer, a holding without a count, a statement older than
+    # a split.
     "company_percent",
     "company_shares",
     "company_as_of",
+    # … and True where that share is known to leave shares out ("at least"): the
+    # statement is about one class, another one trades as well, and nobody says how
+    # many of it the holder has (`company_share._leaves_out`, findings item 474)
+    "company_partial",
+    # What the holder has of the issuer's OTHER classes, as its own quarterly list
+    # names them beside the class the statement is about (`app/other_classes.py`):
+    # one JSON text, counted in `company_percent`. Unset where nobody could be asked.
+    # Set by the finishing step `mark-own-lists`, kept by the SEC writer as long as
+    # the holder's statement is about the same class.
+    "other_classes",
     # An ESTIMATE of what a holder of both companies of a share merger holds of
     # the merged one, where its 13D/G statement is from before the closing
     # (findings item 309, app/scraper/merger_share.py): the recalculated
@@ -210,14 +224,39 @@ OWNS_PROPS: tuple = (
     # last statement about it said (`merger_source_url`), across the merger
     # closed on `merger_day`. Derived, never a source's statement — set and
     # cleared together (MERGER_ESTIMATE) by the finishing step
-    # `mark-merger-estimates`, cleared by the SEC writer with every rewrite of
-    # the holding: the holder's next statement is the answer. Shown and added
-    # in the ownership reading (`stake_views`), marked as an estimate.
+    # `mark-merger-estimates` and at the end of a scrape, cleared by the SEC
+    # writer with the holder's next statement: that is the answer. Shown and
+    # added in the ownership reading (`stake_views`), marked as an estimate.
     "merger_percent",
     "merger_target_percent",
     "merger_target_name",
     "merger_day",
     "merger_source_url",
+    # What the holder's OWN quarterly list (its Form 13F) says of a holding whose
+    # statement speaks for today no more: its last report, one nobody restated
+    # in its window, a row of an ownership table of years ago; and of one whose
+    # statement is in force and from before the list
+    # (app/scraper/own_lists.py; the user, 2026-12-31 and 2027-01-02). The statement stays what
+    # it is in every field of its own. Beside it `own_list_shares` are the
+    # issuer's shares, of all classes, on the list of the quarter that ended on
+    # `own_list_day`, `own_list_percent` is that count over all the issuer's
+    # shares (none where it rounds to 0.0), `own_list_class` the titles the list
+    # gives them and `own_list_url` the list. Neither count nor percentage where
+    # the statement is as new as the list: it stands with its own, and the list
+    # says no more than that the shares are still there. `own_list_partial` is
+    # True where the list is known to carry only a part of what the holder
+    # reports ("at least"), `own_list_why` the mark of `STALE_REASONS` the
+    # holding would have without the list, none where it is in force. Set and cleared together (OWN_LIST) by
+    # the finishing step `mark-own-lists`, kept by the SEC writer as long as the
+    # edge carries the same statement (`sec_writer._kept_marks`); a holding that
+    # has them is not dimmed.
+    "own_list_day",
+    "own_list_url",
+    "own_list_shares",
+    "own_list_percent",
+    "own_list_class",
+    "own_list_partial",
+    "own_list_why",
     # Of a 13D/G's count, the shares the holder HOLDS — issued shares, without
     # the warrants, options and notes its beneficial ownership counts as well
     # (findings item 253, option B): `held_shares`, and `held_percent` — them
@@ -228,8 +267,23 @@ OWNS_PROPS: tuple = (
     # added up with these (`stake_views`), because shares still to be issued
     # are in nobody's total — Wolfspeed's holders made 108 % with them. Set
     # by the SEC writer with the statement and cleared by its next one.
+    # Where no reading tells the two apart, the holder's own quarterly list does
+    # (findings item 252): `held_shares` is then the count on the list of
+    # `held_day`, whose address is `held_url`. So it is where the list is a later
+    # word than the statement's own, which `filed_held_shares` keeps meanwhile (item
+    # 491). The finishing step `mark-own-lists` sets and clears these five.
     "held_shares",
     "held_percent",
+    "held_day",
+    "held_url",
+    "filed_held_shares",
+    # The count behind the percentage may hold shares still to be issued: the
+    # statement's explanation speaks of warrants, options or notes to convert, and
+    # no checked reading says that it counts none (`sec_13dg.makeup_fields`,
+    # findings item 252). True or unset; the statement's word, written and replaced
+    # with it. Whom `mark-own-lists` asks about, and a reason why a company's
+    # holders can make more than 100 %.
+    "counts_unissued",
     # What the percentage is a percentage OF, where it is not the company's
     # own shares (findings item 239, app/scraper/security_kind.py):
     # `fund_series` (one fund of an umbrella trust), `preferred`, `debt`.
@@ -260,14 +314,20 @@ COUNTED_IN: tuple = ("counted_in", "counted_in_extent", "counted_in_basis", "cou
                      "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from")
 
 #: The issued shares among a 13D/G's count — one unit.
-HELD: tuple = ("held_shares", "held_percent")
+HELD: tuple = ("held_shares", "held_percent", "held_day", "held_url", "filed_held_shares")
 
 #: The holding as a share of the whole company — one unit (company_share.PROPS).
-COMPANY_SHARE: tuple = ("company_percent", "company_shares", "company_as_of")
+COMPANY_SHARE: tuple = ("company_percent", "company_shares", "company_as_of", "company_partial")
+#: … and what it counts of the classes the statement does not speak of (app.other_classes).
+OTHER_CLASSES: tuple = ("other_classes",)
 
 #: The estimate across a share merger — one unit (merger_share.PROPS).
 MERGER_ESTIMATE: tuple = ("merger_percent", "merger_target_percent", "merger_target_name", "merger_day",
                           "merger_source_url")
+
+#: What the holder's own quarterly list says of the holding — one unit (own_lists).
+OWN_LIST: tuple = ("own_list_day", "own_list_url", "own_list_shares", "own_list_percent", "own_list_class",
+                   "own_list_partial", "own_list_why")
 
 ROLE_PROPS: tuple = (
     "role",
@@ -301,10 +361,22 @@ READ_FIELD, READ_TABLE, READ_FORM = "field", "table", "form"
 READ_LAYOUT, READ_PROSE, READ_NARRATIVE = "layout", "prose", "narrative"
 READ_GRADES: tuple = (READ_FIELD, READ_TABLE, READ_FORM, READ_LAYOUT, READ_PROSE, READ_NARRATIVE)
 
+#: The forms an issuer's ownership table is read from, and so the `filing_type` of
+#: a holding its row gives: the proxy, that of a contested election, and a 10-K/A
+#: whose Part III stands in for it (Skydance, 2026).
+TABLE_FORMS = ("DEF 14A", "DEFC14A", "10-K/A")
+
 #: `until_reason` of a dead person's holding: their estate reports it now, under
 #: the number that was theirs. The reader says so (`sec_13dg.fetch_ownership_filings`),
 #: the writer ends it (`sec_writer.close_passed_to_estate`, findings item 341).
 PASSED_TO_ESTATE = "passed_to_estate"
+#: `stale_reason` of a holder's last report (STALE_REASONS, findings item 35)
+FINAL_REPORT = "final_report"
+
+
+def is_table_filing(filing_type: str | None) -> bool:
+    """A holding read from the issuer's ownership table (findings item 86)."""
+    return (filing_type or "").strip().upper() in TABLE_FORMS
 
 
 def read_rank(grade: str | None) -> int:
@@ -374,6 +446,7 @@ STALE_REASONS: dict[str, str] = {
     "unconfirmed":       "no source has confirmed this community-tier edge since `stale_since`",
     "lei_lapsed":        "the GLEIF relationship record lapsed; last updated `stale_since`",
     "not_restated":      "the holder's last Schedule 13D/G, filed `stale_since`, is older than the form's restatement window (maintenance.RESTATEMENT_WINDOW_DAYS)",
+    "table_outdated":    "the issuer's last ownership table to name the holder, filed `stale_since`, is older than proxy_statement.TABLE_MAX_AGE_DAYS",
     "final_report":      "the holder's last Schedule 13D/G says so in Item 5 — at 5 % or less as of `stale_since` (`stale_source_url`), it reports no more",
 }
 

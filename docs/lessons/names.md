@@ -180,7 +180,10 @@ a file to point at.
       tag after a name takes eight shapes on 52 dev names ("/DE/", "CO/MN", "/NY", "/E9/",
       "/London/", "/ CAN", "Co/The", "\\"), and three keys had grown three rules, each
       catching some (2026-10-30). Query the real names first, make the result the test
-      table, and give every key the one helper (`mapper.strip_edgar_tag`).
+      table, and give every key the one helper (`mapper.strip_edgar_tag`). Query the
+      source's names, not only ours: a ninth shape stood in EDGAR's own list all along
+      ("CHURCHILL CAPITAL CORP X/CAYMAN", 105 names), and Infleqtion, Inc. kept the name
+      it had given up, because that one was no former name of its record (2027-01-02).
 
 - [ ] **A name cell holds more than the name: lift the notes off before matching.** Filers write
       former names, trade names, their own shorthand, stake notes and tax ids into the name
@@ -333,6 +336,15 @@ a file to point at.
       2024 on a subsidiary (findings item 469, `former_names.gave_up`). Ask it wherever a
       name on one paper is matched to a name on another, and in the pass that looks for
       what is missing as well as in the one that writes.
+
+- [ ] **A record that learns its present name learns whose it is now, not whose it was.** Once
+      every company was written under the register's name with its former ones (item 371), Barclays
+      Global Investors' reports of 2004 and 2007 belonged to "BlackRock Institutional Trust
+      Company", and one shared word made them answer for the row "BlackRock, Inc." in the proxies of
+      2026: BlackRock's 7.1 % of Apple was not written (findings item 479). Compare a paper with
+      the names of its own day (`former_names.taken_after`); a later name counts whole or not at
+      all. The other way round stays loose, for a paper may be behind with its names. When a fix
+      gives records more names, ask every rule that takes "any of its names" what each one now does.
 
 - [ ] **A former name comes with its date, if the source has one.** Registers record renames
       dated (Companies House `PreviousName_n.CONDATE`, EDGAR `formerNames[].to`); keep the

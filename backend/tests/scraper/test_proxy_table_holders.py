@@ -23,6 +23,31 @@ def _big(table: dict) -> dict:
 
 # ── the reader ──────────────────────────────────────────────────────────────
 
+def test_a_table_that_names_the_series_by_their_trading_symbols():
+    """Liberty Media's has "FWONA", "FWONB" and "FWONK" under "Title of Series", which its
+    first page defines. Linonia's 8.8 % is of the Series A, and read as 8.8 % of the company."""
+    table = _table("liberty_media_def14a_2026.html")
+    assert {r["name"]: (r["stake_pct"], r["share_class"], r["percents"], r["voting_power_pct"]) for r in table["rows"]} == {
+        "John C. Malone": (97.3, "Series B", [1.0, 97.3, 1.1], 49.0), "Linonia Partnership LP": (8.8, "Series A", [8.8], 4.4),
+        "Vanguard Group Inc.": (9.4, "Series C", [8.8, 9.4], 4.4)}
+    assert table["as_of"] == "2026-01-31"
+
+
+@pytest.mark.parametrize("sentence, read", [
+    ("our Class B common stock (EXMB)", "Class B"), ("the Class B Common Shares, $0.001 par value per share (“EXMB”)", "Class B"),
+    ('our Class B common stock, no par value ( "EXMB" )', "Class B"), ("Class B ordinary shares, par value £0.10 (EXMB)", "Class B"),
+    ("shares of Class B common stock, as a Schedule 13G of Example Management LLC (EXMB) says", None),       # a holder's abbreviation
+    ("our Class B common stock and our preferred stock (EXMB)", None), ("the Class B plan (EXMB)", None),
+    ("our Class B common stock (EXMA)", None), ("our Class B common stock (exmb)", None),
+])
+def test_what_a_symbol_stands_for_the_proxy_says(sentence, read):
+    html = _html(["Name of Beneficial Owner", "Title of Class", "Shares Beneficially Owned", "Percent of Class"],
+                 ["Jane Doe", "EXMB", "1,200,000", "12.0%"], ["Richard Roe", "Class A", "900,000", "9.0%"],
+                 ["Example Partners LP", "EXMZ", "800,000", "8.0%"])
+    rows = read_holder_table(html.replace("<table>", f"<p>We ask the holders of {sentence} for their votes.</p><table>", 1))["rows"]
+    assert [(r["name"], r["share_class"]) for r in rows] == [
+        ("Jane Doe", read or "EXMB"), ("Richard Roe", "Class A"), ("Example Partners LP", "EXMZ")]
+
 def test_skydance_10ka_names_harbor_lights_with_all_of_class_a():
     """Its header row "Name of Beneficial Owner | Shares | % | Shares | %" was
     taken for the first data row ("%" looked like a figure), so the table read
@@ -353,16 +378,18 @@ def test_the_form4_reader_yields_to_a_table_stake(claims, stated):
         assert stated_by_13dg("o", "i", "s") is stated
 
 
-def test_a_10ka_table_claim_shares_the_proxy_family():
+def test_the_claims_of_every_table_are_one_family():
+    # a company's own proxy of a contested election replaces last year's (findings item 482)
     from app.claims import filing_family
-    assert filing_family("10-K/A") == filing_family("DEF 14A") == "def14a"
+    from app.scraper.proxy_statement import TABLE_FORMS
+    assert {filing_family(form) for form in TABLE_FORMS} == {"def14a"} and "DEFC14A" in TABLE_FORMS
     assert filing_family("10-K XBRL") != "def14a"
 
 
-def test_the_writer_knows_every_form_the_reader_reads():
-    from app.scraper.proxy_statement import TABLE_FORMS
-    from app.scraper.sec_writer import TABLE_FILING_TYPES
-    assert set(TABLE_FORMS) == TABLE_FILING_TYPES
+@pytest.mark.parametrize("form, table", [("DEF 14A", True), ("10-K/a ", True), ("10-K XBRL", False), ("13G/A", False), (None, False)])
+def test_which_holdings_are_a_tables_rows(form, table):
+    from app.scraper.edge_schema import is_table_filing
+    assert is_table_filing(form) is table
 
 
 @pytest.mark.parametrize("header, cls", [
@@ -390,17 +417,18 @@ MINIMED = "0002062583"
 
 
 def _submissions(*filings):
-    return {"filings": {"recent": {"form": [f for f, _, _ in filings], "filingDate": [d for _, d, _ in filings],
-                                   "accessionNumber": [a for _, _, a in filings]}}}
+    """The record from (form, day, accession number) rows, each about the issuer: it bears its file
+    number — or from (…, ""), one of the issuer's own about another company, which bears none."""
+    return {"filings": {"recent": {"form": [f[0] for f in filings], "filingDate": [f[1] for f in filings],
+                                   "accessionNumber": [f[2] for f in filings],
+                                   "fileNumber": [f[3] if len(f) > 3 else "005-95001" for f in filings]}}}
 
 
-def _since(submissions, feed=(), day="2026-08-21", own_account=()):
+def _since(submissions, feed=(), day="2026-08-21"):
     from app.scraper import sec_13dg
     from app.scraper.table_pass import _statements_since
-    with patch.object(sec_13dg, "_ownership_feed_entries", return_value=iter(feed)) as asked, \
-         patch.object(sec_13dg, "_own_account_statements", return_value=set(own_account)) as index:
+    with patch.object(sec_13dg, "_ownership_feed_entries", return_value=iter(feed)) as asked:
         out = _statements_since(MINIMED, day, submissions)
-    _since.index_asked = index.call_count
     return out, asked.called
 
 
@@ -409,7 +437,7 @@ def test_the_statements_since_the_table_come_from_the_submissions_already_read()
     own: no feed request, and nothing filed on or before the proxy's day."""
     subs = _submissions(("SCHEDULE 13G", "2026-11-06", "0000315066-26-002944"), ("4", "2026-10-30", "0002111492-26-000008"),
                         ("SCHEDULE 13G/A", "2026-10-16", "0001999371-26-022971"),
-                        ("SCHEDULE 13G", "2026-09-30", "0002062583-26-000001"),      # its own, about another company
+                        ("SCHEDULE 13G", "2026-09-30", "0002062583-26-000001", ""),      # its own, about another company
                         ("DEF 14A", "2026-08-21", "0001140361-26-034021"), ("SCHEDULE 13G", "2026-08-21", "0000000001-26-000001"),
                         ("SCHEDULE 13G", "2026-02-10", "0001613103-26-000001"))
     out, asked = _since(subs)
@@ -422,16 +450,13 @@ def test_the_statements_since_the_table_come_from_the_submissions_already_read()
 def test_a_statement_about_the_issuer_filed_through_its_own_account_is_one_of_them():
     """Findings item 327: a founder's 13D/A often goes in through the company's
     filer account, so the company's CIK opens its accession number — as it
-    opens the company's own statements about others. The index tells them
-    apart, and is asked once, only when the list has such a filing."""
-    founder, outbound = "0002062583-26-000009", "0002062583-26-000001"
-    subs = _submissions(("SCHEDULE 13D/A", "2026-11-20", founder), ("SCHEDULE 13G", "2026-09-30", outbound),
-                        ("SCHEDULE 13G/A", "2026-10-16", "0001999371-26-022971"), ("DEF 14A", "2026-08-21", "x"))
-    out, _ = _since(subs, own_account={founder})
+    opens the company's own statements about others, unless an agent sent
+    them in. The file number tells them apart."""
+    founder, outbound, by_agent = "0002062583-26-000009", "0002062583-26-000001", "0001193125-26-000001"
+    out, _ = _since(_submissions(("SCHEDULE 13D/A", "2026-11-20", founder), ("SCHEDULE 13G", "2026-09-30", outbound, ""),
+                                 ("SCHEDULE 13G", "2026-09-29", by_agent, ""), ("SCHEDULE 13G/A", "2026-10-16", "0001999371-26-022971"),
+                                 ("DEF 14A", "2026-08-21", "x")))
     assert [e["accession"] for e in out] == [founder, "0001999371-26-022971"]
-    assert _since.index_asked == 1
-    out, _ = _since(_submissions(("SCHEDULE 13G/A", "2026-10-16", "0001999371-26-022971"), ("DEF 14A", "2026-08-21", "x")))
-    assert len(out) == 1 and _since.index_asked == 0, "no own-account filing, no request"
 
 
 def test_a_recent_list_that_does_not_reach_the_table_falls_back_to_the_feed():
@@ -768,6 +793,20 @@ def test_a_voting_power_column_of_vote_counts_is_no_percent_column():
         ("Alpha Holdings LLC", 12.5, None), ("Beta Partners LP", 6.3, None)]
 
 
+@pytest.mark.parametrize("cells, count", [
+    ("202,370,757(1)|68.3%", 202_370_757),
+    ("1000000|12.5%", 1_000_000),
+    # two classes, each with its number: the smaller one
+    ("9,681,997|4.3%|20,569,882|12.1%", 9_681_997),
+    # a footnote's mark, a percentage, a small number, an amount of money are none
+    ("(3)|12.5%|10", None), ("—|12.5%", None), ("12.50|12.5%", None),
+])
+def test_a_row_says_how_many_shares_it_speaks_of(cells, count):
+    heads = "Name of Beneficial Owner" + "|Shares Beneficially Owned|Percent of Class" * (1 + cells.count("%") // 2)
+    row = read_holder_table(_rows_html(heads, f"Alpha Holdings LLC|{cells}"))["rows"][0]
+    assert row["count"] == count
+
+
 def test_whirlpool_a_table_that_opens_each_row_with_a_date():
     """findings item 143: "Schedule 13G Filed On | Name and Address of
     Beneficial Owner | Shares Beneficially Owned | Percent of Class" — the
@@ -1039,6 +1078,7 @@ def _pinned(row, people: dict, companies: dict | None = None):
     ("Mihael H. Polymeropoulos, M.D.", "Mihael Hristos Polymeropoulos", True),
     ("Jeff T. Green", "GREEN JEFFREY T", True),                     # EDGAR's order
     ("Dr. Timothy Crain", "Timothy Price Crain, II", True),         # Intuitive Machines: the only Crain there
+    ("Prof. Dr. Fritz Prinz", "Fritz Prinz", True),                 # QuantumScape
     ("H. Michael Schwartz, Chairman of the Board of Directors, Chief Executive Officer and President",
      "H. Michael Schwartz", True),                                  # SmartStop: the title tail
     ("Sarah Conine", "Steven Conine", False),                       # Wayfair: two people of one family

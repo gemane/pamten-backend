@@ -1,7 +1,8 @@
 """How many shares one depositary share represents (app/scraper/sec_ads.py,
 findings item 173). Every sentence is from a real filing: the 20-F covers of
 2026 (Alibaba, MUFG, Infosys, Toyota, Embraer, América Móvil, ZTO, Petrobras,
-Televisa), TSMC's 20-F body and the F-6 fee tables."""
+Televisa, TAL, New Oriental), TSMC's and Fresenius Medical Care's 20-F bodies and
+the F-6 fee tables."""
 import pytest
 
 from app.scraper import sec_ads
@@ -25,6 +26,22 @@ STATED = [
     ("each American Depositary Share representing one (1) common share, without par value, of Embraer S.A.", 1, "", False),
     ("each ADS representing one-half of one ordinary share", 0.5, "", False),
     ("each Global Depositary Share representing twenty-five ordinary shares", 25, "", False),
+    # several receipts for one share
+    ("American Depositary Shares, each three representing one Class A common share * NYSE: TAL", 1 / 3, "A", False),
+    ("“ADSs” refers to our American depositary shares, each three of which represent one Class A common share;", 1 / 3, "A", False),
+    ("“ADSs” refers to our American depositary shares, four of which represent one Class A ordinary share.", 0.25, "A", False),
+    ("American depositary shares (four American depositary shares representing one Class A ordinary share)", 0.25, "A", False),
+    ("Where ADSs are held, two ADSs represent one share.", 0.5, "", False),
+    ("to 10 ADSs representing 1 Class A ordinary share.", 0.1, "A", False),
+    ("twenty-five (25) ADSs representing one (1) ordinary share", 0.04, "", False),
+    # a change: the former ratio is over
+    ("the ratio of ADSs to Class A common shares was changed from one ADS representing two Class A common shares to "
+     "three ADSs representing one Class A common share.", 1 / 3, "A", False),
+    ("the ratio of ADSs to our common shares was changed from one ADS representing one common share to one ADS "
+     "representing ten common shares.", 10, "", False),
+    ("share ratio from a ratio of ten ADSs representing one ordinary share to each ADS representing 8 ordinary shares", 8, "", False),
+    ("Two ADSs represent one Class A ordinary share before November 14, 2022, and one ADS represent five Class A ordinary "
+     "shares effective from November 14, 2022;", 5, "A", False),
 ]
 
 NOT_A_RATIO = [
@@ -40,12 +57,20 @@ NOT_A_RATIO = [
     "American Depositary Shares, each representing 5% of the ordinary shares",                    # a percentage is no count
     "ADSs, each representing two units of common stock and one warrant",                          # nor a unit a share
     "the deposited securities represented by one unit of American Depositary Shares",
+    "1,841,500 ADSs representing 1,683,000 Class A ordinary shares",                             # a position
+    "its 2,500 ADSs represent one of the largest holdings of our shares",
+    "one (1) ADS representing one (1) right to a share",
 ]
 
 
 @pytest.mark.parametrize("sentence,ratio,cls,preferred", STATED)
 def test_the_sentence_states_the_ratio(sentence, ratio, cls, preferred):
     assert sec_ads.statements(sentence) == [sec_ads.AdsStatement(float(ratio), cls, preferred)]
+
+
+def test_in_the_order_of_the_text():
+    both = "each ADS representing two ordinary shares … three ADSs representing one ordinary share … each ADS representing five ordinary shares"
+    assert [s.ratio for s in sec_ads.statements(both)] == [2, 1 / 3, 5]
 
 
 @pytest.mark.parametrize("sentence", NOT_A_RATIO)

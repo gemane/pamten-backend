@@ -31,10 +31,15 @@ Where the ratio is stated, and what the filings taught (2026-11-30, fourteen
   such a sentence, and none from the one about the CPO;
 - an issuer may register receipts for its preferred shares beside those for
   the common (Petrobras, two each): the preferred programme's ratio says
-  nothing about the common count and is left out.
-
-Not read: a ratio below one stated the other way round ("ten ADSs represent
-one share"). Nothing is stored for it and the holding stays a count.
+  nothing about the common count and is left out;
+- where one share is several receipts the sentence is turned round: TAL's
+  "each three representing one Class A common share", Fresenius Medical Care's
+  "two ADSs represent one share";
+- a change is told with both ratios, the former one first: "changed from one
+  ADS representing two Class A common shares to three ADSs representing one",
+  a footnote on TAL's cover since 2017, or "two ADSs represent one Class A
+  ordinary share before November 14, 2022, and one ADS represent five". What
+  follows "from", or stands in front of "before", is over.
 """
 from __future__ import annotations
 
@@ -71,7 +76,7 @@ _NUM = (r"(?P<frac>one[\s-](?:%s))\s+of\s+(?:one|a)\b"
 _SUBJECT = (r"(?:(?:American|Global)\s+Depositary\s+(?:Shares?|Receipts?)|\b(?:ADS|ADR|GDS|GDR)s?\b)")
 #: nothing between the receipt and its own verb may start another statement
 _GAP = r"(?:(?!\beach\b|represent)[^.;]){0,140}?"
-_VERB = r"(?:represent(?:s|ing)|(?:is\s+)?represented\s+by)\s+(?:the\s+right\s+to\s+receive\s+)?"
+_VERB = r"(?:represent(?:s|ing)?|(?:is\s+)?represented\s+by)\s+(?:the\s+right\s+to\s+receive\s+)?"
 #: what it stands for: the words up to "share(s)" or "stock", inside one clause
 _DEPOSITED = r"(?:\s*\(\d+\))?(?P<what>[^.;,()]{0,70}?\b(?:shares?|stock)\b(?:\s+of\s+(?:\w+\s+){0,3}?(?:stock|shares?)\b)?)"
 
@@ -80,6 +85,19 @@ _STATEMENT = re.compile(
     r"|\b(?:each|one|every)\s+%(subj)s\s+%(verb)s)"                  # "each ADS represents …"
     r"(?:%(num)s)%(what)s" % {"subj": _SUBJECT, "gap": _GAP, "verb": _VERB, "num": _NUM, "what": _DEPOSITED},
     re.I)
+
+#: the same turned round: "ADSs, each three representing one …", "ADSs, four of
+#: which represent one …", "two ADSs represent one …"
+_SEVERAL = r"(?<![\d,.])(?P<%%s>\d{1,3}|(?:%s)(?:[\s-](?:%s))?)(?:\s*\(\d+\))?" % (_WORD, "|".join(_UNITS))
+_TURNED_ROUND = re.compile(
+    r"(?:%(subj)s%(gap)s(?:\b(?:each|every)\s+%(a)s(?:\s+of\s+which)?|%(b)s\s+of\s+which)"
+    r"|%(c)s\s+%(subj)s)\s+%(verb)s(?:one|1)\b%(what)s"
+    % {"subj": _SUBJECT, "gap": _GAP, "verb": _VERB, "what": _DEPOSITED,
+       "a": _SEVERAL % "a", "b": _SEVERAL % "b", "c": _SEVERAL % "c"},
+    re.I)
+#: what stands before the former ratio, where a text tells of a change, or behind it
+_CHANGED_FROM = re.compile(r"\bfrom\s+(?:a\s+)?(?:ratio\s+of\s+)?$", re.I)
+_UNTIL_THEN = re.compile(r"\s*(?:before|prior\s+to|until)\b", re.I)
 
 #: a deposited security that is no share of the issuer's capital count
 _NOT_A_SHARE = re.compile(r"certificat|\bunits?\b|depositar|\bnotes?\b|warrant|\bbonds?\b|debenture", re.I)
@@ -94,12 +112,17 @@ COVER_CHARS = 12_000
 
 
 def _number(m: re.Match) -> float | None:
-    if m.group("digits"):
-        return float(m.group("digits"))
     if m.group("frac"):
         return 1.0 / _PARTS[re.split(r"[\s-]", m.group("frac").lower())[-1]]
+    return _count(m.group("digits") or m.group("words"))
+
+
+def _count(said: str) -> float | None:
+    """A number in digits or in words: "20", "twenty-five", "one hundred"."""
+    if said[0].isdigit():
+        return float(said)
     total = 0
-    for w in re.split(r"[\s-]+", m.group("words").lower()):
+    for w in re.split(r"[\s-]+", said.lower()):
         if w == "hundred":
             total = (total or 1) * 100
         else:
@@ -122,15 +145,17 @@ def plain_text(text: str) -> str:
 
 def statements(plain: str) -> list[AdsStatement]:
     """Every sentence of a marked-down text (`plain_text`) that says how many
-    shares one depositary share represents. Pure."""
-    out = []
-    for m in _STATEMENT.finditer(plain or ""):
-        what = m.group("what")
-        ratio = _number(m)
-        if not ratio or _NOT_A_SHARE.search(what):
-            continue
-        out.append(AdsStatement(ratio, _share_class(what), bool(re.search(r"prefer", what, re.I))))
-    return out
+    shares one depositary share represents, in the order of the text; without the
+    former ratio, where it tells of a change. Pure."""
+    plain = plain or ""
+    found = [(m, _number(m)) for m in _STATEMENT.finditer(plain)]
+    for m in _TURNED_ROUND.finditer(plain):
+        several = _count(m.group("a") or m.group("b") or m.group("c"))
+        found.append((m, 1 / several if several and several > 1 else None))
+    return [AdsStatement(ratio, _share_class(m.group("what")), bool(re.search(r"prefer", m.group("what"), re.I)))
+            for m, ratio in sorted(found, key=lambda f: f[0].start())
+            if ratio and not _NOT_A_SHARE.search(m.group("what"))
+            and not _CHANGED_FROM.search(plain[:m.start()][-40:]) and not _UNTIL_THEN.match(plain, m.end())]
 
 
 def the_ratio(found: list[AdsStatement]) -> AdsStatement | None:

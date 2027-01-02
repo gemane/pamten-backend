@@ -162,7 +162,8 @@ Only a fact that counts a class of the issuer's own shares is taken from a cover
   their sum as `us-gaap:CommonStockMember`; Baozun states the sum on the equity-components
   axis, Amer Sports without any. An unlettered count equal to the other ordinary classes
   together is left out; one that is not (Constellation Brands' Class 1, TPG's non-voting
-  shares) is a class.
+  shares) is a class. A sum may also name the classes it is of (`_SEVERAL_CLASSES`, findings
+  item 330): FinVolution's `CommonClassAAndClassBMember`, beside each class alone.
 
 - A company with tracking stocks counts a class A, B and C of each (`_class_keys`, findings
   item 350). They are two stocks with one letter, so each class goes under the stock's name
@@ -225,7 +226,10 @@ insider's holding (`sec_insiders.split_shared_blocks`, in the issuer's insider s
 Two conditions:
 
 - it is at least 0.1 % of its class (`VEHICLE_MIN_PCT`);
-- its words name a holder (a capitalised name, no "See footnote").
+- its words name a holder. "See footnote" does not, and neither do words that say only what
+  kind of holder it is: "LLC", "Family Trust", "401(k) Plan" (`sec_insiders._A_KIND`). Of the
+  1,141 wordings with a capital in the 6,729 stored forms that list such a position, 223 say no
+  more than that.
 
 What follows from it:
 
@@ -252,6 +256,7 @@ coincidences.
 | five of Innovex's Amberjack and Intervale funds (reported by two of their general partners) | two unrelated insiders 2,000 "Spouse" |
 | | Alignment Healthcare's General Atlantic funds write "See footnote" |
 | | NYT's Sulzberger family a bare "trust" |
+| | a couple at TWFG 342,362 shares "By LLC", which stood there as an owner called LLC |
 
 #### The limits
 
@@ -614,7 +619,7 @@ Two things EDGAR has say who sits on the board, and neither does alone:
 
 | Source | What it gives | What it lacks |
 |---|---|---|
-| **The proxy's ownership table** (the newest DEF 14A, or 10-K/A that carries the table — `proxy_statement.latest_table`) | every director, nominee and named executive officer as of its record date | by name only |
+| **The proxy's ownership table** (the newest DEF 14A, the company's own DEFC14A, or 10-K/A that carries the table — `proxy_statement.latest_table`) | every director, nominee and named executive officer as of its record date | by name only |
 | **The issuer's reporting owners** (`cgi-bin/own-disp?action=getissuer&CIK=…`, one request; `issuer_owners`) | everyone who ever filed a Form 3/4/5 about the company, with the person's CIK and a "Type of Owner" (director / officer: title / 10 percent owner) | Berkshire's 23 include Bill Gates, David Gottesman and Thomas Murphy sr., long gone: leaving a board needs no filing |
 
 A person the proxy names **and** the owner list holds as a director who is no officer
@@ -1031,6 +1036,22 @@ rules it has for its own reading.
 
 What has happened without a day in the text happened on the day of the report, in both readings.
 A month alone is no day.
+
+**Two posts the graph has no name for.** Who gives up one and goes on in another ("Chief
+Accounting Officer and Controller", now "Vice President, Treasurer and Tax") leaves some of their
+seats and keeps the rest. The seats are called what a Form 4's thirty characters say, so
+`officer_title.gives_up` compares the jobs, not the titles: a seat ends when every job it names
+is one of the post's and one at least is not kept.
+
+- "Interim Chief Financial Officer" is the seat "Interim CFO", a "Corp. Controller" a controller.
+- The rank beside a job says nothing: "SVP, Chief Accounting Officer" ends as well. It counts for
+  a seat that has nothing else ("EVP").
+- A word that limits a job stays with it. Who gives up "President, Automotive" is still "President".
+
+**Whose chair it is.** "Executive Chairman of the Board of Directors" is one post, the chair. Who
+gives it up and goes on as "non-executive Chairman of the Board" or as lead director does not leave
+the board: LifeStance's Kenneth Burdick on 2026-03-16. Where they keep nothing on the board, the
+same words end both seats, as before.
 
 **What it cannot do.** It adds no person and no seat: an entry about somebody the graph does not
 list is nobody's. It asks for no rule of its own to end a seat: the days go the way of our own

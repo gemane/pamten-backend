@@ -18,7 +18,7 @@ from app import addresses
 from app.db.paging import iter_id_pages
 from app.merged_ids import record_merge_sql
 from app.searchable import asked_for, of_company
-from app.scraper.edge_schema import OWNS_PROPS, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL
+from app.scraper.edge_schema import FINAL_REPORT, OWN_LIST, OWNS_PROPS, STALE_CLEAR, STALE_CLEAR_CYPHER, STALE_CLEAR_SQL
 from app.scraper.owns_merge import fold as _fold_edges
 
 log = logging.getLogger(__name__)
@@ -525,8 +525,10 @@ _MERGE_SKIP_PROPS = frozenset({
 
 #: What one statement says, and is carried across together or not at all: the
 #: loser's currency beside the survivor's amount would be a wrong number
-#: (findings item 477). The figure first; the others mean nothing without it.
-_ONE_STATEMENT = (("revenue", "revenue_currency", "revenue_as_of"), ("employees", "employees_as_of"))
+#: (findings item 477), and another register's address would stand with this one's
+#: in Latin letters. The figure first; the others mean nothing without it.
+_ONE_STATEMENT = (("revenue", "revenue_currency", "revenue_as_of"), ("employees", "employees_as_of"),
+                  *((addresses.field(kind, "full"), *(addresses.field(kind, p) for p in addresses.LATIN)) for kind in addresses.KINDS))
 
 
 def _merge_entity_props(keep: dict, dead: dict) -> dict:
@@ -835,6 +837,12 @@ _UK_HEAL_COLUMNS = ("id, @rid AS rid, address, "
 #: to 202 % — because the register tier is exempt from `mark_stale_ownership`.
 RESTATEMENT_WINDOW_DAYS: dict[str, int] = {"13G": 455, "13D": 1826}
 NOT_RESTATED = "not_restated"
+#: The same for a row of the issuer's own ownership table, which comes with a
+#: proxy every year (findings item 444): once the table is too old to be read
+#: (`proxy_statement.TABLE_MAX_AGE_DAYS`), its rows say nothing about today
+#: either. The rows of a company that has filed no proxy since stood as holdings
+#: of today for good
+TABLE_OUTDATED = "table_outdated"
 #: The 13G whose silence says no more than a 13D's (findings item 33). The
 #: SEC's 2023 amendments (Release 33-11253, compliance from 2024-09-30)
 #: replaced the annual amendment — within 45 days of a year end in which
@@ -860,52 +868,95 @@ def restatement_window(family: str, filed: str) -> int:
     return RESTATEMENT_WINDOW_DAYS[family]
 
 
-def restated(filing_type: str | None, filed: str | None, today: str) -> bool | None:
-    """Whether a 13D/G filed on `filed` still speaks for the holding on
-    `today`: None when the record is not a 13D/G or carries no filing date
-    (nothing to judge), else whether it is younger than its family's window."""
-    from datetime import date
+def _window(filing_type: str | None, filed: str) -> int | None:
+    """Days a record filed on `filed` speaks for its holding: a 13D/G statement,
+    or a row of the issuer's ownership table. None for any other record."""
+    from app.scraper.proxy_statement import TABLE_FORMS, TABLE_MAX_AGE_DAYS
+    if filing_type in TABLE_FORMS:
+        return TABLE_MAX_AGE_DAYS
     family = restatement_family(filing_type)
-    if family is None or not filed or len(str(filed)) < 10:
+    return restatement_window(family, filed) if family else None
+
+
+def restated(filing_type: str | None, filed: str | None, today: str) -> bool | None:
+    """Whether a record filed on `filed` still speaks for the holding on
+    `today`: None when it is neither a 13D/G nor a table's row or carries no
+    filing date (nothing to judge), else whether it is younger than its window."""
+    from datetime import date
+    window = _window(filing_type, str(filed))
+    if window is None or not filed or len(str(filed)) < 10:
         return None
     try:
         age = (date.fromisoformat(today[:10]) - date.fromisoformat(str(filed)[:10])).days
     except ValueError:
         return None
-    return age <= restatement_window(family, str(filed))
+    return age <= window
+
+
+def outlived(filing_type: str | None, filed: str | None, today: str) -> dict:
+    """The mark of a 13D/G statement or a table's row whose window has passed
+    (`restated`), as the edge's stale fields — {} where it still speaks for the
+    holding, or is neither. Put on by whoever writes the record
+    (`sec_writer._upsert_owns_sec`, findings item 478) and, as the days pass, by
+    `mark_not_restated`."""
+    if restated(filing_type, filed, today) is not False:
+        return {}
+    return {**STALE_CLEAR, "stale": True, "stale_reason": NOT_RESTATED if restatement_family(filing_type) else TABLE_OUTDATED,
+            "stale_since": str(filed)[:10]}
+
+
+def last_report(day: str, source_url: str | None) -> dict:
+    """The mark of a holding whose holder has said that it reports it for the last
+    time ("5 percent or less"), as the edge's stale fields. ``day``: the one the
+    report speaks of."""
+    return {"stale": True, "stale_reason": FINAL_REPORT, "stale_since": str(day)[:10], "stale_source_url": source_url}
 
 
 def mark_not_restated(today: str | None = None) -> dict:
     """Dim every open Schedule 13D/G holding whose last statement is older
-    than its form's restatement window (`RESTATEMENT_WINDOW_DAYS`), and
+    than its form's restatement window (`RESTATEMENT_WINDOW_DAYS`), and every
+    open row of an ownership table too old to be read (`TABLE_OUTDATED`), and
     clear the mark where a newer filing has since refreshed the edge. The
     holding's `source_date` is its last restatement — each newer amendment
     replaces it (sec_writer) — so `stale_since` is that filing date. An
-    edge dimmed for another reason is left to that reason. Never closes."""
+    edge dimmed for another reason is left to that reason, and one whose holder's
+    own quarterly list names the shares since is not dimmed (`own_lists`). Never
+    closes. The writer dims a statement that is too old when it writes it
+    (`outlived`); this pass is for the ones that have grown old since.
+
+    Whatever is dimmed here, and a holder's last report, states the percentage
+    its holder reported: what it had been recalculated to while it stood for the
+    holding goes, since a total of today says nothing about a count of then
+    (`sec_13dg._for_today`)."""
     from datetime import datetime, timezone
+    from app.stake_history import settle_ended
     today = today or datetime.now(timezone.utc).date().isoformat()
     rows = run_sql(
-        "SELECT @rid AS rid, filing_type, source_date, stale, stale_reason FROM OWNS "
-        "WHERE until IS NULL AND source_id = :sid AND filing_type IS NOT NULL",
+        "SELECT @rid AS rid, filing_type, source_date, event_date, filed_stake_percent, stale, stale_reason, own_list_why "
+        "FROM OWNS WHERE until IS NULL AND source_id = :sid AND filing_type IS NOT NULL",
         {"sid": "sec-edgar"})
-    marked = cleared = 0
+    marked = cleared = as_filed = 0
     judged = 0
     for r in rows:
         fresh = restated(r.get("filing_type"), r.get("source_date"), today)
         if fresh is None:
             continue
         judged += 1
-        if not fresh and not r.get("stale"):
-            run_sql(f"UPDATE {r['rid']} SET stale = true, stale_reason = :reason, "
-                    "stale_since = :since, stale_source_url = null",
-                    {"reason": NOT_RESTATED, "since": str(r["source_date"])[:10]})
+        if not fresh and not r.get("stale") and not r.get("own_list_why"):
+            # what the list said beside a statement in force goes: it is held against one that has run out anew
+            mark = {**dict.fromkeys(OWN_LIST), **outlived(r.get("filing_type"), r.get("source_date"), today)}
+            run_sql(f"UPDATE {r['rid']} SET " + ", ".join(f"{k} = :{k}" for k in mark), mark)
             marked += 1
-        elif fresh and r.get("stale") and r.get("stale_reason") == NOT_RESTATED:
+        elif fresh and r.get("stale") and r.get("stale_reason") in (NOT_RESTATED, TABLE_OUTDATED):
             run_sql(f"UPDATE {r['rid']} SET {STALE_CLEAR_SQL}")
             cleared += 1
-    return {"today": today, "judged": judged, "marked": marked, "cleared": cleared,
+        if r.get("filed_stake_percent") is not None and (not fresh or FINAL_REPORT in (r.get("stale_reason"), r.get("own_list_why"))):
+            settle_ended(r["rid"], str(r.get("event_date") or r["source_date"])[:10])
+            as_filed += 1
+    return {"today": today, "judged": judged, "marked": marked, "cleared": cleared, "as_filed": as_filed,
             "windows": {**RESTATEMENT_WINDOW_DAYS,
-                        f"13G since {MATERIAL_CHANGE_13G_SINCE}": restatement_window("13G", MATERIAL_CHANGE_13G_SINCE)}}
+                        f"13G since {MATERIAL_CHANGE_13G_SINCE}": restatement_window("13G", MATERIAL_CHANGE_13G_SINCE),
+                        "ownership table": _window("DEF 14A", today)}}
 
 
 def mark_stale_ownership(days: int = STALE_AFTER_DAYS) -> dict:

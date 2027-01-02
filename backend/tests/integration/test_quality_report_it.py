@@ -7,6 +7,8 @@ counted once, a contradiction actually detected, a source's edges attributed to
 that source. Every figure here is aggregation over real rows — exactly the kind
 of code a mocked session lets lie.
 """
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 pytestmark = pytest.mark.integration
@@ -23,7 +25,8 @@ def graph(it_db):
     it_db.run_command(
         "MATCH (a {id:'co-a'}), (b {id:'co-b'}) CREATE (a)-[:OWNS {stake_percent:7.5, "
         "ownership_type:'minority', source_id:'src-sec', read_from:'prose', "
-        "source_url:'https://www.sec.gov/f/1', last_scraped_at:'2026-08-01T00:00:00Z'}]->(b)")
+        "source_url:'https://www.sec.gov/f/1', last_scraped_at:$seen}]->(b)",
+        {"seen": (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()})
     for src in ("src-sec", "src-wd"):
         it_db.run_command(
             "CREATE (c:Claim {claim_key:$k, kind:'owns', from_id:'co-a', to_id:'co-b', "
@@ -61,7 +64,7 @@ class TestTheFiguresAreRight:
         assert "read from" in text and "prose" in text and "narrative" in text
 
     def test_freshness_is_windowed(self, graph):
-        # The SEC edge was confirmed this month; the Wikidata one in 2020. If the
+        # The SEC edge was confirmed three days ago; the Wikidata one in 2020. If the
         # windows did not discriminate, staleness would be invisible — which is
         # the state the graph was in before the report existed.
         from app.quality import quality_report

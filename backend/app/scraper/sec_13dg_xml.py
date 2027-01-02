@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 import httpx
 
 from app.scraper import sec_13dg_text, sec_client, sec_last_report
+from app.stake_figures import class_total
 from app.scraper.mapper import legal_form_of
 from app.scraper.names import without_shorthand, without_titles
 
@@ -101,7 +102,7 @@ def _stake_from_person(xml: dict, person: dict) -> tuple:
             if person.get(k) is not None}
     total = sec_13dg_text._shares_outstanding(xml.get("comment_text") or "")
     if not total:
-        total = _derive_total(person.get("aggregate"), person.get("percent"))
+        total = class_total(person.get("aggregate"), person.get("percent"))
         if total:
             log.info("SEC EDGAR: derived %s shares outstanding for %r from %s at %s%%",
                      total, person["name"], person.get("aggregate"), person.get("percent"))
@@ -138,9 +139,10 @@ def _shares_held(rows: dict, aggregate: int | None, in_group: bool = True,
     Sole where it has any, otherwise the shares it disposes of jointly (BRC can
     sell nothing alone, but the Stichting it co-owns holds 771,096,582), and the
     reported aggregate only when neither row is given. That is the rule for a
-    member of a bloc (`in_group`), whose aggregate is the group's; a filer
-    alone holds the aggregate it reports, and the rows only where it reports
-    none — sole and shared together.
+    member of a bloc (`in_group`) whose aggregate is the group's; one whose own
+    rows make the aggregate, and a filer alone, hold the aggregate they report,
+    and a filer alone the rows only where it reports none — sole and shared
+    together.
 
     ``stated_totals``: every count of shares outstanding the statement itself
     gives (`sec_13dg_text._stated_totals`) — never one derived from its aggregate.
@@ -185,11 +187,24 @@ def _shares_held(rows: dict, aggregate: int | None, in_group: bool = True,
         if sole or shared:
             held = (sole or 0) + (shared or 0)
             return min(held, aggregate) if aggregate else held
+    elif aggregate and not sec_13dg_text._votes_shares_of_others(rows) and _makes_the_aggregate(rows, aggregate):
+        # A party whose percentage stands for all it sells and votes, alone and
+        # with others: Igor Zyuzin's 49.33 % of Mechel is 205,335,808 shares;
+        # the 110,238,398 of the sole row are 26 % of the class.
+        return aggregate
     if sole:
         return sole
     if shared:
         return shared
     return aggregate
+
+
+def _makes_the_aggregate(rows: dict, aggregate: int) -> bool:
+    """Do a person's own rows, sole and shared together, add up to the aggregate
+    — give or take what a cover mistypes? Exor's on Ferrari do not: 44,435,280
+    of an aggregate of 63,329,575, which counts the Ferrari family's too."""
+    return any(abs((rows.get(f"sole_{power}") or 0) + (rows.get(f"shared_{power}") or 0) - aggregate) <= 0.005 * aggregate
+               for power in ("dispositive", "voting"))
 
 
 def _is_percent_of(count: int, total: int | None, percent: float | None) -> bool:
@@ -209,17 +224,6 @@ def _is_the_percent(value: int | None, percent: float | None, aggregate: int | N
     if not value or percent is None or not aggregate:
         return False
     return value in (int(percent), round(percent)) and aggregate > 100 * value
-
-
-def _derive_total(aggregate: int | None, percent: float | None) -> int | None:
-    """Shares outstanding implied by "this many shares are that percent".
-
-    `percent > 0` is not defensive dressing: a 13G/A amending to 0% — the
-    filer announcing it has exited — is common, and would divide by zero.
-    """
-    if not aggregate or not percent or percent <= 0:
-        return None
-    return round(aggregate / (percent / 100))
 
 
 def _sgml_group_members(subject_cik: str, accession: str) -> list[dict] | None:

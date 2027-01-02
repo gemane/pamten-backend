@@ -36,7 +36,8 @@ FUND_SERIES, PREFERRED, DEBT = "fund_series", "preferred", "debt"
 KINDS = (FUND_SERIES, PREFERRED, DEBT)
 
 _FUND = re.compile(r"\b(?:etfs?|funds?|portfolios?)\b")
-_DEBT = re.compile(r"\b(?:notes?|debentures?|bonds?)\b")
+_DEBT = re.compile(r"\b(?:notes?|debentures?|bonds?|etns?)\b")
+_LISTED_NOTE = re.compile(r"\b(?:etns?|exchange[ -]traded notes?)\b", re.IGNORECASE)
 _OWN_SHARES = re.compile(r"\b(?:common|ordinary)\b")
 #: words of a title that name the KIND of fund, not a fund: "Exchange Traded Fund"
 _GENERIC = frozenset("exchange traded closed open end ended fund funds etf etfs shares share of the units unit "
@@ -50,14 +51,34 @@ def _words(text: str | None) -> list[str]:
     return re.findall(r"[a-z0-9]+", (text or "").lower().replace("-", " ").replace("'", ""))
 
 
-def _one_fund(issuer_name: str | None) -> bool:
+def _one_fund(issuer_name: str | None, tail: frozenset = _NAME_TAIL) -> bool:
     """Is the issuer itself ONE fund ("PowerShares DB Silver Fund", "New America
     High Income Fund Inc")? Its name ends with the word, a legal form or a
     number aside. "SPDR Index Shares Funds" and "iShares Trust" issue many."""
     words = _words(issuer_name)
-    while words and words[-1] in _NAME_TAIL:
+    while words and words[-1] in tail:
         words.pop()
     return bool(words) and words[-1] in ("fund", "etf")
+
+
+def names_a_note(line: str) -> bool:
+    """Does a cover name listed notes where it should name the company that
+    issues them ("iPath S&P 500 Dynamic VIX ETN", about Barclays)?"""
+    return bool(_LISTED_NOTE.search(line))
+
+
+def of_the_line(line: str | None, issuer_names: list[str]) -> str | None:
+    """`fund_series` or `debt` where a cover names, on the line for the issuer,
+    one thing the issuer issues and not the issuer: "ISHARES IBONDS DEC 2034
+    TERM CORPORATE ETF (Name of Issuer) Common Stock (Title of Class of
+    Securities)", filed about iShares Trust (findings item 488). None for the
+    issuer's own name, which for a closed-end fund is a fund's, in any spelling
+    of it. "VanEck ETF Trust" is no fund: it issues many."""
+    if not line or names_a_note(line):
+        return DEBT if line else None
+    no_trust = _NAME_TAIL - {"trust"}
+    kinds = [None if _one_fund(name, no_trust) else kind(line, name) for name in issuer_names]
+    return kinds[0] if kinds and all(k == FUND_SERIES for k in kinds) else None
 
 
 def _same_name(title: str, issuer_name: str | None) -> bool:

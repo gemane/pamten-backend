@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13g" xmlns:com="http://www.sec.gov/edgar/common">
+  <schemaVersion>X0202</schemaVersion>
+<headerData>
+    <submissionType>SCHEDULE 13G/A</submissionType>
+    <previousAccessionNumber>0001145443-26-000087</previousAccessionNumber>
+    <filerInfo>
+      <filer>
+        <filerCredentials>
+          <!-- Field: Pseudo-Tag; ID: Name; Data: MANULIFE FINANCIAL CORP -->
+          <cik>0001086888</cik>
+          <ccc>XXXXXXXX</ccc>
+        </filerCredentials>
+      </filer>
+      <liveTestFlag>LIVE</liveTestFlag>
+    </filerInfo>
+  </headerData>
+  <formData>
+    <coverPageHeader>
+      <amendmentNo>2</amendmentNo>
+      <securitiesClassTitle>Common Stock</securitiesClassTitle>
+      <eventDateRequiresFilingThisStatement>09/30/2026</eventDateRequiresFilingThisStatement>
+      <issuerInfo>
+        <issuerCik>0001789940</issuerCik>
+        <issuerName>First Watch Restaurant Group, Inc.</issuerName>
+        <issuerCusips>
+          <issuerCusipNumber>33748L101</issuerCusipNumber>
+        </issuerCusips>
+      </issuerInfo>
+      <designateRulesPursuantThisScheduleFiled>
+        <designateRulePursuantThisScheduleFiled>Rule 13d-1(b)</designateRulePursuantThisScheduleFiled>
+      </designateRulesPursuantThisScheduleFiled>
+    </coverPageHeader>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>Manulife Financial Corporation</reportingPersonName>
+      <citizenshipOrOrganization>Z4</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>0.00</soleVotingPower>
+        <sharedVotingPower>0.00</sharedVotingPower>
+        <soleDispositivePower>0.00</soleDispositivePower>
+        <sharedDispositivePower>0.00</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>0.00</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>0</classPercent>
+      <typeOfReportingPerson>HC</typeOfReportingPerson>
+    </coverPageHeaderReportingPersonDetails>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>Manulife Investment Management Limited</reportingPersonName>
+      <citizenshipOrOrganization>Z4</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>13639.00</soleVotingPower>
+        <sharedVotingPower>0.00</sharedVotingPower>
+        <soleDispositivePower>13639.00</soleDispositivePower>
+        <sharedDispositivePower>0.00</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>13639.00</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>0.02</classPercent>
+      <typeOfReportingPerson>FI</typeOfReportingPerson>
+    </coverPageHeaderReportingPersonDetails>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>Manulife Investment Management (US) LLC</reportingPersonName>
+      <citizenshipOrOrganization>DE</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>3810432.00</soleVotingPower>
+        <sharedVotingPower>0.00</sharedVotingPower>
+        <soleDispositivePower>3810432.00</soleDispositivePower>
+        <sharedDispositivePower>0.00</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>3810432.00</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>6.17</classPercent>
+      <typeOfReportingPerson>IA</typeOfReportingPerson>
+    </coverPageHeaderReportingPersonDetails>
+    <items>
+      <item1>
+        <issuerName>First Watch Restaurant Group, Inc.</issuerName>
+      </item1>
+      <item2>
+        <filingPersonName>This filing is made on behalf of Manulife Financial Corporation ("MFC") and MFC's indirect,  wholly-owned subsidiaries, Manulife Investment Management (US) LLC ("MIM (US)") and  Manulife Investment Management Limited ("MIML")</filingPersonName>
+        <citizenship>MFC and MIML are organized and exist under the laws of Canada.
+MIM (US) is organized and exists under the laws of the State of Delaware.</citizenship>
+      </item2>
+      <item3>
+        <notApplicableFlag>N</notApplicableFlag>
+        <typeOfPersonFiling>IA</typeOfPersonFiling>
+        <typeOfPersonFiling>HC</typeOfPersonFiling>
+        <typeOfPersonFiling>FI</typeOfPersonFiling>
+        <otherTypeOfPersonFiling>FI</otherTypeOfPersonFiling>
+      </item3>
+      <item4>
+        <amountBeneficiallyOwned>MIM (US) has beneficial ownership of 3,810,432 shares of Common Stock and MIML has beneficial ownership of 13,639 shares of  Common Stock. Through its parent-subsidiary relationship to MIM (US) and MIML, MFC may be deemed to have beneficial ownership of  these same shares.</amountBeneficiallyOwned>
+        <classPercent>Of the 61,726,533 shares of Common Stock outstanding as of October 30, 2026, according to the Form 10-Q filed by the issuer with the  Securities and Exchange Commission on November 3, 2026 MIM (US) held 6.17% and MIML held 0.02%.</classPercent>
+        <numberOfSharesPersonHas>
+          <solePowerOrDirectToVote>Incorporated by reference to Item 5 of the cover page pertaining to each reporting person.</solePowerOrDirectToVote>
+          <sharedPowerOrDirectToVote>Incorporated by reference to Item 6 of the cover page pertaining to each reporting person.</sharedPowerOrDirectToVote>
+          <solePowerOrDirectToDispose>Incorporated by reference to Item 7 of the cover page pertaining to each reporting person.</solePowerOrDirectToDispose>
+          <sharedPowerOrDirectToDispose>Incorporated by reference to Item 8 of the cover page pertaining to each reporting person.</sharedPowerOrDirectToDispose>
+        </numberOfSharesPersonHas>
+      </item4>
+    </items>
+    <exhibitInfo>EXHIBIT A - JOINT FILING AGREEMENT</exhibitInfo>
+  </formData>
+</edgarSubmission>

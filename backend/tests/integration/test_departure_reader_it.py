@@ -36,11 +36,11 @@ def _seat(role, person="gomez", cites="u-form4", since="2021-05-01"):
     _upsert_role_sec(person, TST, role, SEC, since=since, source_url=cites, source_date="2026-05-20", filing_type="Form 4", read_from="field")
 
 
-def _scrape():
+def _scrape(text=TOAST):
     """The pass over the seat holders of a scrape, with the 8-K at hand."""
     from app.scraper import runner_sec
     with patch("app.scraper.sec_client._submissions", return_value=SUBMISSIONS), \
-         patch("app.scraper.sec_client._get_text", return_value=f"<p>Item 5.02 {TOAST}</p><p>SIGNATURES</p>"), \
+         patch("app.scraper.sec_client._get_text", return_value=f"<p>Item 5.02 {text}</p><p>SIGNATURES</p>"), \
          patch("app.scraper.sec_insiders.fetch_insider_holding", return_value=None):
         runner_sec._seat_holders_pass(TST, CIK, "Toast, Inc.", None, SEC, [])
 
@@ -55,9 +55,9 @@ def _claims(db):
         "SELECT role, until, until_read_by_model, until_read_from, read_from, read_by_model FROM Claim WHERE kind = 'role'")}
 
 
-def _keep(leaving=(), others=()):
+def _keep(leaving=(), others=(), text=TOAST):
     from app.scraper import departure_reader as dr
-    assert dr.SHELF.save(answered(TOAST, "2026-10-28", leaving, others, company="Toast, Inc."))
+    assert dr.SHELF.save(answered(text, "2026-10-28", leaving, others, company="Toast, Inc."))
 
 
 def test_without_an_answer_our_own_reading_ends_the_seat(toast):
@@ -105,6 +105,17 @@ def test_who_stays_by_the_model_keeps_the_seat(toast):
     _keep(others=["Elena Gomez"])
     _scrape()
     assert {until for until, _ in _seats(toast).values()} == {None}
+
+
+def test_a_post_the_graph_has_no_name_for_ends_however_it_is_worded(toast):
+    """Who goes on in another such post: the seats that name what is given up, and none that is kept (findings item 486)."""
+    text = "Effective November 30, 2026, Ms. Elena Gomez, Chief Accounting Officer and Controller, assumed the role of Controller and Treasurer."
+    for role in ("SVP, Chief Accounting Officer", "Corporate Controller", "VP, Treasurer"):
+        _seat(role)
+    _keep([leaves("Elena Gomez", text, "November 30, 2026", ["Chief Accounting Officer and Controller"], ["Controller and Treasurer"])], text=text)
+    _scrape(text)
+    assert _seats(toast) == {"SVP, Chief Accounting Officer": ("2026-11-30", INDEX),
+                             **dict.fromkeys(("CFO", "President", "Executive Adviser", "Corporate Controller", "VP, Treasurer"), (None, None))}
 
 
 def test_a_later_insider_form_holds_the_seat_whoever_read_the_prose(toast):

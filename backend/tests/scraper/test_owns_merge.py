@@ -112,11 +112,32 @@ class TestFold:
         # survivor it stands beside that count, or it is not there at all
         gleif = dict(GLEIF, last_scraped_at="2026-09-01")
         sec = dict(SEC_EX21, shares=38192307, company_percent=75.17, company_shares=50808158,
-                   company_as_of="2026-10-30", last_scraped_at="2026-09-20")
+                   company_as_of="2026-10-30", company_partial=True, other_classes="[]", last_scraped_at="2026-09-20")
         out = fold([gleif, sec], gleif)
         assert (out["company_percent"], out["company_shares"], out["company_as_of"]) == (75.17, 50808158, "2026-10-30")
+        assert (out["company_partial"], out["other_classes"]) == (True, "[]")           # … nor are the classes beside it
         # ... and a value on the edge whose answer loses does not stay behind
         assert fold([dict(gleif, company_percent=1.0), sec], dict(gleif, company_percent=1.0))["company_percent"] == 75.17
+
+    def test_what_the_holders_own_list_says_goes_where_its_statement_goes(self):
+        from app.scraper.edge_schema import OWN_LIST
+        block = dict(own_list_day="2026-09-30", own_list_url="https://www.sec.gov/x", own_list_shares=400.0, own_list_percent=2.0,
+                     own_list_class="COM", own_list_partial=True, own_list_why="final_report")
+        assert set(block) == set(OWN_LIST)
+        gleif, sec = dict(GLEIF, last_scraped_at="2026-09-01"), dict(SEC_EX21, filing_type="13G/A", stake_percent=5.0, **block)
+        assert {f: fold([gleif, sec], gleif)[f] for f in OWN_LIST} == block
+        old, new = dict(sec, source_date="2026-02-10"), dict(SEC_EX21, filing_type="13G/A", stake_percent=6.0, source_date="2026-11-12")
+        assert {f: fold([old, new], old)[f] for f in OWN_LIST} == dict.fromkeys(OWN_LIST)
+
+    def test_the_shares_held_go_where_their_statement_goes(self):
+        # all five or none: a list's count without the day of the list, or beside another statement's own, says something nobody did
+        from app.scraper.edge_schema import HELD
+        held = dict(held_shares=0.0, held_percent=0.0, held_day="2026-09-30", held_url="https://www.sec.gov/x", filed_held_shares=2649195.0)
+        assert set(held) == set(HELD)
+        gleif, sec = dict(GLEIF, last_scraped_at="2026-09-01"), dict(SEC_EX21, filing_type="13G", stake_percent=9.99, **held)
+        assert {f: fold([gleif, sec], gleif)[f] for f in HELD} == held
+        old, new = dict(sec, source_date="2026-08-17"), dict(SEC_EX21, filing_type="13G/A", stake_percent=6.0, source_date="2026-11-12")
+        assert {f: fold([old, new], old)[f] for f in HELD} == dict.fromkeys(HELD)
 
     def test_a_survivor_that_already_holds_the_answer_only_gains_what_it_lacks(self):
         psc = dict(PSC, since="2016-04-06")

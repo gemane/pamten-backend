@@ -4,6 +4,7 @@ The rules ran once by hand and found what nobody had seen. They run with every r
 each needs its case here: a rule that asks for a field no record has never finds anything, and
 nothing would say so."""
 import importlib.util
+import json
 import pathlib
 
 import pytest
@@ -62,6 +63,8 @@ HOLDING, SEAT = SOUND["OWNS"][0], SOUND["HAS_ROLE"][0]
 OWNS, ROLE, E0, E1, P0 = ("OWNS", 0), ("HAS_ROLE", 0), ("Entity", 0), ("Entity", 1), ("Person", 0)
 FORM = "https://www.sec.gov/Archives/edgar/data/2/000000000221000001/0000000002-21-000001-index.htm"
 ENDED = {"until": "2021-01-01", "until_source_url": FORM}
+OTHER_CLASS = {"class": "Class C Capital Stock", "shares": 300, "percent": 3.0, "day": "2026-09-30", "url": FORM}
+BY_LIST = {"counts_unissued": True, "held_shares": 60, "held_percent": 6.0, "held_day": "2026-09-30", "held_url": FORM}
 OFFICERS = "https://find-and-update.company-information.service.gov.uk/company/00000001/officers"
 JANES = (("OWNS", {**HOLDING, "@rid": "#3:1", "@out": "#2:0"}), ("Claim", {"kind": "owns", "from_id": JANE, "to_id": ISSUER}))
 
@@ -80,10 +83,34 @@ def _two_groups(held=(), **second):
     return rows
 
 
+def _older_report(name="Sample Capital LP", **more):
+    """ISSUER's holder ``name`` by a report of 2019, a year before that of Example Holding Inc."""
+    return [("Entity", {"@rid": "#1:2", "id": "sec:0000000004", "name": name, "sec_cik": "0000000004"}),
+            ("OWNS", {**HOLDING, "@rid": "#3:1", "@out": "#1:2", "source_date": "2019-02-14", "since": "2018-12-31", **more}),
+            ("Claim", {"kind": "owns", "from_id": "sec:0000000004", "to_id": ISSUER})]
+
+
+def _a_group(*keys, kind="joint_filing"):
+    """A filing group whose statement of 2020 on ISSUER names the parties ``keys``."""
+    group = {"@rid": "#6:0", "id": "33333333-3333-3333-3333-333333333333", "name": "Joint filing", "kind": kind, "member_keys": list(keys)}
+    return [("VotingGroup", group), ("OWNS", {**HOLDING, "@rid": "#3:2", "@out": "#6:0", "filing_type": "13D"}),
+            ("Claim", {"kind": "owns", "from_id": group["id"], "to_id": ISSUER})]
+
+
+#: Example Holding's 13G as a joint one, by a co-filer whose name EDGAR writes in another order
+JOINT = {OWNS: {"co_filers": '[{"name":"LP Sample, Capital","type":"PN"}]'}}
+
 #: (rule, what of the sound graph is changed, records added)
 CASES = [
     ("one Schedule 13D under two groups", {}, _two_groups()),
     ("one Schedule 13D under two groups", {}, _two_groups(member_keys=["|sample", "1|e. example"])),     # one number, two spellings
+    ("co-filer that states more than the joint holding",
+     {OWNS: {"co_filers": '[{"name":"A","shares":90},{"name":"B","percent":10.1},{"name":"C","percent":12.5}]'}}, ()),
+    ("co-filer that states more than the joint holding",
+     {OWNS: {"filed_stake_percent": 9.0, "co_filers": '[{"name":"A","percent":9.4}]'}}, ()),
+    ("open holding of a party to a newer joint report", JOINT, _older_report()),
+    ("open holding of a party to a newer joint report", {}, _older_report() + _a_group("0000000004|another name")),
+    ("open holding of a party to a newer joint report", {}, _older_report() + _a_group("|capital lp sample")),
     ("holding ends before it begins", {OWNS: {"until": "2018-06-30"}}, ()),
     ("holding ends in the future", {OWNS: {"until": "2027-06-30"}}, ()),
     ("holding begins in the future", {OWNS: {"since": "2027-06-30"}}, ()),
@@ -95,8 +122,20 @@ CASES = [
     ("holding older than the company held", {OWNS: {"since": "1999-12-31"}}, ()),
     ("shares by the total are not the percentage", {OWNS: {"stake_percent": 2.3}}, ()),
     ("more held than the percentage says", {OWNS: {"held_percent": 10.4}}, ()),
+    ("ended holding by a later share total", {OWNS: {**ENDED, "denominator_date": "2021-06-30"}}, ()),
     ("ended and marked as outdated", {OWNS: {**ENDED, "stale": True, "stale_reason": "final_report"}}, ()),
     ("outdated without a reason", {OWNS: {"stale": True}}, ()),
+    ("outdated though its holder's own list names the shares",
+     {OWNS: {"stale": True, "stale_reason": "final_report", "own_list_day": "2026-09-30", "own_list_url": FORM, "own_list_why": "final_report"}}, ()),
+    ("figure of a holder's list without the list", {OWNS: {"own_list_percent": 2.0, "own_list_day": "2026-09-30", "own_list_shares": 20.0}}, ()),
+    ("figure of a holder's list without the list", {OWNS: {"own_list_why": "final_report"}}, ()),
+    ("a holder's list that says nothing beside a statement in force", {OWNS: {"own_list_day": "2026-09-30", "own_list_url": FORM}}, ()),      # item 493
+    *(("issued shares by a list without the list or the count they are of", {OWNS: {**BY_LIST, gone: None}}, ())      # item 252
+      for gone in ("held_url", "held_shares", "counts_unissued")),
+    ("issued shares by a list beside a statement that has run out", {OWNS: {**BY_LIST, "stale": True, "stale_reason": "final_report"}}, ()),
+    ("at least a share that is not stated", {OWNS: {"company_partial": True}}, ()),
+    *(("shares of another class without the list or the statement that names them", {OWNS: {"other_classes": json.dumps([{**OTHER_CLASS, gone: None}])}}, ())
+      for gone in ("class", "day", "url")),
     ("holding without a source", {OWNS: {"source_id": None}}, ()),
     ("seat ends before it begins", {ROLE: {**ENDED, "until": "2009-01-01"}}, ()),
     ("seat begins in the future", {ROLE: {"since": "2027-01-01"}}, ()),
@@ -176,7 +215,13 @@ class TestTheRules:
         ({OWNS: {"stake_percent": 10.9}}, ()),                      # a rounded percentage
         ({OWNS: {"stake_percent": 2.3, "count_contradicts_percent": True}}, ()),    # said already
         ({OWNS: {"held_percent": 10.0}}, ()),
+        ({OWNS: BY_LIST}, ()), ({OWNS: {**BY_LIST, "held_shares": 0, "held_percent": 0.0}}, ()), ({OWNS: {"counts_unissued": True}}, ()),
+        ({OWNS: {"denominator_date": "2021-06-30"}}, ()),           # a holding of today
+        ({OWNS: {**ENDED, "denominator_date": "2021-01-01"}}, ()),  # a total of its last day, and one of before
+        ({OWNS: {**ENDED, "denominator_date": "2020-06-30"}}, ()),
         ({OWNS: {"stale": True, "stale_reason": "final_report"}}, ()),
+        ({OWNS: {"company_percent": 2.4, "company_partial": True, "other_classes": json.dumps(      # item 474
+            [{"class": "Class A Common Stock", "own": True}, {**OTHER_CLASS, "shares": 0}, {"unequal": True}])}}, ()),
         ({ROLE: {**ENDED, "until": "2027-03-31"}}, ()),             # a departure that is announced (item 415)
         ({ROLE: ENDED}, [("HAS_ROLE", {**SEAT, **ENDED, "@rid": "#4:1", "since": "2001", "until": "2005-05-01"})]),
         ({ROLE: {"source_id": "wikidata", "until": "2021-01-01"}}, ()),     # an item states an end, no record of it
@@ -194,6 +239,14 @@ class TestTheRules:
             {"continued_days": ["2024-11-09", "2025-03-01"]}, {"continued_days": []}, {"member_keys": ["|sample", "2|other"]},
             {"held": ENDED})),
         ({}, [(t, {**r, "continued_days": None} if t == "VotingGroup" else r) for t, r in _two_groups()]),
+        # the filer's own line, a co-filer with less, one within the rounding (item 385)
+        ({OWNS: {"co_filers": '[{"own":true,"percent":12.0},{"name":"A","percent":4.0},{"name":"B","percent":10.05}]'}}, ()),
+        ({OWNS: {"filing_type": "PSC", "co_filers": '[{"name":"A","percent":12.0}]'}}, ()),
+        *((JOINT, _older_report(**other)) for other in (            # reported since, over, of a stranger, by another rulebook
+            {"source_date": "2020-02-14"}, {"source_date": "2020-08-14"}, {**ENDED, "until": "2020-01-31"}, {"name": "Sample Capital II LP"},
+            {"filing_type": "13F"})),
+        ({}, _older_report() + _a_group("0000000004|sample capital lp", kind="voting_pact")),       # each with a holding of its own
+        ({}, _older_report() + _a_group("0000000005|another name")),
         # the day a former name ended is no word of it; how it is written in the text does not matter
         ({E1: {"aliases": ["EXAMPLE, Corp!"], "former_names": ["Corp|2020-01-01", "Example"], "search_text": "Example CORP"}}, ()),
     ])

@@ -10,7 +10,7 @@ BlackRock; since then The Vanguard Group's 13G/A states 0 % and Cox
 Enterprises filed a 13D."""
 import json
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,12 +26,26 @@ SUBS = {"cik": GCI, "filings": {"recent": {
     "form": ["SCHEDULE 13D", "SCHEDULE 13G/A", "DEF 14A", "10-K"],
     "filingDate": ["2026-08-25", "2026-03-26", "2026-03-12", "2026-02-01"],
     "accessionNumber": ["0000000042-26-000001", VANGUARD_EXIT, "0001140361-26-000001", "0002057463-26-000001"],
+    "fileNumber": ["005-94001", "005-94001", "001-41999", "001-41999"],
     "primaryDocument": ["primary_doc.xml", "primary_doc.xml", "def14a.htm", "10k.htm"]}}}
 COX = {"schedule": "13D", "issuer_cik": GCI, "issuer_name": "GCI Liberty Inc", "issuer_cusip": None,
        "class_title": "Common Stock", "event_date": "2026-08-20", "final_report": None, "filer_cik": "0000000042",
        "comment_text": "", "persons": [{"name": "Cox Enterprises, Inc.", "cik": "0000000042", "percent": 28.7,
                                         "aggregate": 2870.0, "sole_voting": 2870.0, "shared_voting": 0.0,
                                         "sole_dispositive": 2870.0, "shared_dispositive": 0.0, "type_code": "CO"}]}
+
+
+class _Day(date):
+    @classmethod
+    def today(cls):
+        return cls(2027, 1, 1)
+
+
+@pytest.fixture(autouse=True)
+def the_day(monkeypatch):
+    """Each test on one day: which statements and tables speak for today still goes by it."""
+    monkeypatch.setattr("app.scraper.sec_writer.today", lambda: _Day.today().isoformat())
+    monkeypatch.setattr("app.scraper.proxy_statement.date", _Day)
 
 
 def _row(name, pct):
@@ -122,6 +136,22 @@ def test_a_table_that_names_no_large_holder_is_said_by_the_companys_name(it_db, 
     assert res["nobody"] == (["GCI Liberty Inc"] if silent else []) and res["tables"] == 1
 
 
+def test_a_registered_funds_table_is_not_read(it_db):
+    """Its proxy lists the holders of a series, not of a company."""
+    from app.scraper import sec_client
+    from app.scraper.table_pass import write_table_statements
+    _seed(it_db)
+    recent = SUBS["filings"]["recent"]
+    subs = {"cik": GCI, "filings": {"recent": {
+        "form": ["N-CSR", *recent["form"]], "filingDate": ["2026-12-04", *recent["filingDate"]],
+        "accessionNumber": ["0002057463-26-000011", *recent["accessionNumber"]], "fileNumber": ["811-00001", *recent["fileNumber"]],
+        "primaryDocument": ["ncsr.htm", *recent["primaryDocument"]]}}}
+    with _edgar() as opened, patch.object(sec_client, "_submissions", return_value=subs):
+        res = write_table_statements()
+    assert (res["companies"], res["tables"], res["statements"], opened) == (1, 0, 0, [])
+    assert set(_open(it_db)) == {"BlackRock, Inc."}
+
+
 def test_an_amended_annual_report_without_a_table_is_not_the_table(it_db):
     """Findings item 298: a 10-K/A filed after the proxy for something else
     (LENSAR's corrected audit report) carries no table. The statements are read
@@ -133,7 +163,7 @@ def test_an_amended_annual_report_without_a_table_is_not_the_table(it_db):
     recent = SUBS["filings"]["recent"]
     subs = {"cik": GCI, "filings": {"recent": {
         "form": ["10-K/A", *recent["form"]], "filingDate": ["2026-12-18", *recent["filingDate"]],
-        "accessionNumber": ["0002057463-26-000009", *recent["accessionNumber"]],
+        "accessionNumber": ["0002057463-26-000009", *recent["accessionNumber"]], "fileNumber": ["001-41999", *recent["fileNumber"]],
         "primaryDocument": ["amendment2.htm", *recent["primaryDocument"]]}}}
     rows = [{"name": r["name"], "percents": [r["stake_pct"]]} for r in TABLE["rows"]]
     with _edgar(), \

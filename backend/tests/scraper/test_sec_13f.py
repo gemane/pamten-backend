@@ -12,7 +12,7 @@ import pytest
 
 from app.scraper import sec_13dg_xml, sec_13f, sec_client, sec_shares
 from app.scraper.sec_13f import fetch_13f_holders
-from tests.scraper.edgar_13f import A, B, BRK, CLASS_A, CLASS_B, DAY, ODD_B, Edgar13F, berkshire
+from tests.scraper.edgar_13f import A, B, BRK, CLASS_A, CLASS_B, DAY, ODD_B, QUARTER, SOLAR, Edgar13F, berkshire
 
 FIX = pathlib.Path(__file__).parent / "fixtures"
 
@@ -453,6 +453,17 @@ class TestFetch13FHolders:
             docs = docs.replace("<titleOfClass>None</titleOfClass>", "")
         assert [r["shares"] for r in sec_13f._13f_rows(docs)] == [545524, *([682000] if counted else [])]
 
+    @pytest.mark.parametrize("title, cusip, counted", [
+        ("NOTE 3.750% 3/1", "531229AP7", False), ("OTHER", "531229AP7", False),
+        ("CMN", "531229AP7", False),                 # the number tells, not the title
+        ("COM", "012621E10", True),                  # CNO's 12621E103 behind a zero: the check digit does not fit
+        ("COMMON STOCK - FOREIGN", "00BYYHL23", True),        # AB InBev's number in London behind two zeros
+        ("COM SER A", "531229771", True), ("COM SER A", "N/A", True)])
+    def test_a_bond_counted_as_shares(self, title, cusip, counted):
+        """The State of Wisconsin states 4,000,000 "SH" of Liberty Media's convertible notes."""
+        rows = sec_13f._13f_rows(_table(("LIBERTY MEDIA CORP DEL", title, cusip, 4_000_000)))
+        assert [r["shares"] for r in rows] == ([4_000_000] if counted else [])
+
     def test_namespaced_tables_parse_like_plain_ones(self):
         # BNP's agent writes ns1:-prefixed XML; Gigafund's writes bare tags.
         # The {*} wildcard must serve both or half the filings silently vanish.
@@ -797,6 +808,71 @@ class TestAnyStart:
         assert len(out["holders"]) == 3 and edgar.searched[0][0] == "WELLS FARGO & COMPANY"
 
 
+class TestTheListOfAQuarter:
+    """A manager's holdings are read in the list of its newest quarter, as its
+    amendments leave it (`sec_13f._newest`, `_13f_list`)."""
+
+    JUNE, LIST, LATE = "2026-06-30", "2026-11-16", "2026-11-18"
+
+    @staticmethod
+    def _read(*filings):
+        """({(shares, quarter, which of the filings it cites), …}, the run's answer, the EDGAR asked)"""
+        edgar = Edgar13F([("301", *f) for f in filings])
+        with edgar.serve():
+            out = fetch_13f_holders(BRK, known_names=[BRK], cusips=[A, B])
+        cited = {f[1]: i for i, f in enumerate(edgar.filings)}
+        return {(h["shares"], h["period"], cited[h["source_url"].split("/")[-1][:20]]) for h in out["holders"]}, out, edgar
+
+    @pytest.mark.parametrize("turn", [1, -1])
+    def test_a_late_correction_of_june_is_not_the_newest_list(self, turn):
+        """Royal Bank of Canada at Berkshire, 2026-12-30."""
+        september, june = (self.LIST, [(*CLASS_A, 5)]), (self.LATE, [(*CLASS_A, 4)], self.JUNE, "RESTATEMENT")
+        held, out, _ = self._read(*[september, june][::turn])
+        assert held == {(5, "2026-09-30", 0 if turn == 1 else 1)} and out["filings_fetched"] == 1
+
+    def test_the_quarter_decides_between_two_searches_too(self):
+        held, _, _ = self._read((self.LATE, [(*CLASS_A, 4)], self.JUNE, "RESTATEMENT"), (self.LIST, [(*CLASS_B, 5)]))
+        assert held == {(5, "2026-09-30", 1)}
+
+    def test_an_amendment_that_restates_the_list_replaces_it(self):
+        held, _, edgar = self._read((self.LIST, [(*CLASS_A, 5), (*CLASS_B, 9)]), (self.LATE, [(*CLASS_A, 6)], QUARTER, "RESTATEMENT"))
+        assert held == {(6, QUARTER, 1)} and len(edgar.fetched) == 1
+
+    def test_one_that_adds_holdings_leaves_it_standing(self):
+        held, _, _ = self._read((self.LIST, [(*CLASS_A, 5), SOLAR, ("ACME", "COM", "000360206", 1)]),
+                                (self.LATE, [(*CLASS_B, 9)], QUARTER, "NEW HOLDINGS"))
+        assert held == {(5, QUARTER, 0), (9, QUARTER, 1)}
+
+    def test_what_it_adds_to_a_position_is_added(self):
+        """Invesco's of 31 March 2026: 101 rows, each of a security its list has."""
+        held, _, _ = self._read((self.LIST, [(*CLASS_A, 5), SOLAR, ("ACME", "COM", "000360206", 1)]),
+                                (self.LATE, [(*CLASS_A, 2)], QUARTER, "NEW HOLDINGS"))
+        assert held == {(7, QUARTER, 1)}
+
+    def test_one_after_the_other(self):
+        """Davidson Kempner's: five amendments to one list, each naming what was confidential till then."""
+        held, _, _ = self._read((self.LIST, [(*CLASS_A, 5), SOLAR, ("ACME", "COM", "000360206", 1)]),
+                                ("2026-11-17", [(*CLASS_A, 2)], QUARTER, "NEW HOLDINGS"), (self.LATE, [(*CLASS_A, 1)], QUARTER, "NEW HOLDINGS"))
+        assert held == {(8, QUARTER, 2)}
+
+    @pytest.mark.parametrize("named, shares", [([(*CLASS_A, 6), SOLAR], 6),                                    # two of four: the list again
+                                               ([(*CLASS_A, 6)], 11)])
+    def test_one_that_names_half_of_the_list_is_the_list_again(self, named, shares):
+        """T. Rowe Price Investment Management's of 31 December 2025 is marked as adding and states every position anew."""
+        rest = [("ACME", "COM", "000360206", 1), ("ROE", "COM", "000361105", 1)]
+        held, _, _ = self._read((self.LIST, [(*CLASS_A, 5), SOLAR, *rest]), (self.LATE, named, QUARTER, "NEW HOLDINGS"))
+        assert held == {(shares, QUARTER, 1)}
+
+    @pytest.mark.parametrize("answer, failed, shares", [(503, 1, []),         # lost: a holder is missing, and counted
+                                                        (404, 0, [5])])       # an amendment without a table changes none
+    def test_an_amendment_whose_table_does_not_come(self, answer, failed, shares):
+        edgar = Edgar13F([("301", self.LIST, [(*CLASS_A, 5), SOLAR]), ("301", self.LATE, [(*CLASS_B, 9)], QUARTER, "RESTATEMENT")],
+                         lost={("301", "infotable.xml"): 1}, answer=answer)
+        with edgar.serve():
+            out = fetch_13f_holders(BRK, known_names=[BRK], cusips=[A, B])
+        assert (out["tables_failed"], [h["shares"] for h in out["holders"]]) == (failed, shares)
+
+
 class TestQuarterlyDeadlines:
     """The gate's calendar: quarter end + 45 days, computed not hardcoded."""
 
@@ -1053,6 +1129,17 @@ class TestReceiptPositions:
                              "2222222": [(self.TSM, "COM", "874039100", 20)]})
         assert got == {("1111111", "ADS"): True, ("2222222", "COM"): True}
 
+    @pytest.mark.parametrize("numbers, title, itself", [
+        (["Y84629107"], "COM", True),
+        (["874039100"], "COM", False),             # a receipt has a number of the United States
+        (["Y84629107", "874039100"], "COM", False),
+        (["Y84629107"], "CPO", False),             # a bundle traded abroad has one from abroad, too: Televisa's P4987V137
+        ([None], "COM", False)])
+    def test_a_number_from_abroad_is_the_shares_own(self, numbers, title, itself):
+        positions = [{"share_class": title, "_cusips": {n for n in numbers if n}}]
+        sec_13f._tell_apart(positions, [])
+        assert positions[0]["foreign_share"] is itself
+
     def test_the_share_itself_is_no_receipt(self):
         # one TSMC filer holds the Taiwan share: 'COM', Y84629107
         got = self._holders({"1111111": [(self.TSM, "SPONSORED ADS", "874039100", 10)],
@@ -1084,14 +1171,16 @@ class TestOtherSecurities:
 
     @pytest.mark.parametrize("title", [
         "PERP PFD CNV A", "PREF CONV", "PRF", "Preferred", "9.250% FXD PFD I", "SERIES A PERP PF",
-        "SER A MAND CNV", "6.25 CON SER D", "CONV", "*W EXP 08/03/202", "WT", "WTS", "WARR", "Warrant", "RIGHTS"])
+        "SER A MAND CNV", "6.25 CON SER D", "CONV", "*W EXP 08/03/202", "WT", "WTS", "WARR", "Warrant", "RIGHTS",
+        "6.5 DEP CUM SR D", "7 DEP CM SR A WI", "7.25% DEP SHS A", "7.25 CV SR NT 24", "NT LKD 38", "MEDIUM TERM NTS", "NOTE 12/1"])
     def test_no_share(self, title):
         from app.scraper.sec_13f import names_other_security
         assert names_other_security(title) is True
 
     @pytest.mark.parametrize("title", [
         "COM", "CL A", "CL B NEW", "CAP STK CL C", "COM UT LTD PTN", "COM SER C", "SER A GCI GROUP", "CMN", "Equity",
-        "SPONSORED ADS", "SHS", "ORD", "CL B CONV", "UNIT", "WTW COM", "", None])
+        "SPONSORED ADS", "SHS", "ORD", "CL B CONV", "UNIT", "WTW COM", "", None,
+        "AMERICAN DEP SHS", "FLTG RATE NT ETF", "US TREAS 5 YR NT"])
     def test_a_share_or_not_told(self, title):
         from app.scraper.sec_13f import names_other_security
         assert names_other_security(title) is False
@@ -1123,6 +1212,31 @@ class TestOtherSecurities:
     def test_a_tie_stays_a_share(self):
         got = self._holders({"1111111": [("PFD", "949746101", 10)], "2222222": [("COM", "949746101", 20)]})
         assert set(got.values()) == {False}
+
+    @pytest.mark.parametrize("unit, price, no_share", [
+        ("UNIT 02/15/2029", 46.6, True), ("UNIT 02/01/2029", 9.0, True),              # PPL's at 1.3 times its share, VSE's at a quarter
+        ("UNIT 01/30/2031", 36.5, False), ("UNIT 99/99/9999", 35.7, False),           # a blank-check company's, Carnival's
+        ("UNIT", 46.6, False), ("COM UNIT", 46.6, False)])
+    def test_a_unit_is_a_share_where_it_costs_what_one_does(self, unit, price, no_share):
+        rows = [{"cusip": "69351T106", "class": "COM", "shares": 1000, "value": 35_700},
+                {"cusip": "69351T866", "class": unit, "shares": 10, "value": price * 10},
+                {"cusip": "69351T866", "class": unit, "shares": 20, "value": None}]
+        assert sec_13f._no_shares(rows) == ({"69351T866"} if no_share else set())
+
+    def test_a_unit_beside_no_share_or_without_a_price_is_not_told(self):
+        unit = {"cusip": "69351T866", "class": "UNIT 02/15/2029", "shares": 10, "value": 466}
+        pfd = {"cusip": "69351T700", "class": "PFD", "shares": 10, "value": 250}
+        assert sec_13f._no_shares([unit, pfd]) == {"69351T700"}
+        assert sec_13f._no_shares([{**unit, "value": None}, {"cusip": "69351T106", "class": "COM", "shares": 10, "value": 357}]) == set()
+
+    def test_the_shares_of_each_number(self):
+        """What tells the classes of a company apart (findings item 474): the title most of its shares bear, no receipt,
+        no preferred stock, no row without a number or a count."""
+        rows = [{"cusip": c, "class": t, "shares": n, "value": v} for c, t, n, v in (
+            ("98954M101", "COM", 10, 500), ("98954M101", "CL A", 90, 4500), ("98954M200", "CL C CAP STK", 7, None),
+            ("98954M309", "SPONSORED ADS", 4, 200), ("98954M408", "PFD SER A", 5, 250), (None, "CL A", 6, 300), ("98954M507", "CL D", None, 1))]
+        assert sec_13f.shares_by_number(rows) == {"98954M101": {"shares": 100, "value_usd": 5000, "class": "CL A"},
+                                                  "98954M200": {"shares": 7, "value_usd": 0, "class": "CL C CAP STK"}}
 
     def test_without_a_cusip_the_own_title_decides(self):
         got = self._holders({"1111111": [("PFD", "N/A", 10)], "2222222": [("COM", "N/A", 20)]})

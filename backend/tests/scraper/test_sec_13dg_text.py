@@ -96,6 +96,7 @@ class TestIssuerVerification:
             <filing-href>https://x.test/old-index.htm</filing-href>
             <filing-date>2021-02-01</filing-date>
             <accession-number>0001104659-21-000001</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         old_index = ('<span class="companyName">Vanguard Group Inc (Filed by)'
@@ -121,6 +122,33 @@ class TestIssuerVerification:
         # rows in its text — the SEC's labels, the filer's figure
         assert results[0]["read_from"] == "form"
 
+    @pytest.mark.parametrize("cover, kept", [
+        # FPR Partners' way, and the fund Segall Bryant & Hamill filed under BlackRock's number (findings item 488)
+        (f"BlackRock, Inc. {'-' * 80} (Name of Issuer) Common Stock {'-' * 80} (Title of Class of Securities)", ["Common Stock"]),
+        ("Name of Issuer: IShares Core Dividend ETF Title of Class of Securities: Common Stock", []),
+        ("BlackRock High Yield ETF (Name of Issuer) Common Stock (Title of Class of Securities)", ["BlackRock High Yield ETF"]),
+    ])
+    def test_the_scan_goes_by_the_whole_name(self, cover, kept):
+        from unittest.mock import patch
+        from app.scraper import sec_13dg, sec_client, sec_filer
+        atom = """<?xml version="1.0"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry><category term="SC 13G"/><content type="text/xml">
+            <filing-href>https://x.test/a-index.htm</filing-href>
+            <filing-date>2024-02-01</filing-date>
+            <accession-number>0001104659-24-000001</accession-number>
+            <file-number>005-00001</file-number>
+          </content></entry>
+        </feed>"""
+        index = ('<span class="companyName">Doe Capital LP (Filed by)</span> <a href="x">CIK=0000102909</a>'
+                 '<table><tr><td><a href="/Archives/edgar/data/1/a.htm">doc</a></td><td>SC 13G</td></tr></table>')
+        pages = {"https://x.test/a-index.htm": index, "https://www.sec.gov/Archives/edgar/data/1/a.htm":
+                 f"SCHEDULE 13G {cover} PERCENT OF CLASS REPRESENTED BY AMOUNT IN ROW 11: 7.8% "}
+        with patch.object(sec_client, "_get_text", side_effect=_serve(atom, pages)), \
+             patch.object(sec_filer, "fetch_former_names", return_value=[]):
+            got = sec_13dg.fetch_ownership_filings("BlackRock, Inc.", "2012383")
+        assert [r["share_class"] for r in got] == kept
+
     def test_no_issuer_is_not_a_mismatch(self):
         # Old text filings may not parse. A positive mismatch is the only safe
         # ground to throw a filing away.
@@ -136,6 +164,81 @@ class TestIssuerVerification:
         assert _issuer_matches("The Group Inc", "Eve Holding, Inc") is True
         assert _issuer_matches(["The Group Inc", "Holdings Co"], "Eve Holding, Inc") is True
 
+    #: Findings item 488: pieces of real covers. The hundred characters before the label held the line drawn
+    #: between the two as well, and what was left of the name was another company's.
+    @pytest.mark.parametrize("cover, name", [
+        # FPR Partners on CommScope, eighty dashes; Citadel's "_ ) *"
+        (f"SCHEDULE 13G Under the Securities Exchange Act of 1934 (Amendment No. 3)* CommScope Holding Company, Inc. "
+         f"{'-' * 80} (Name of Issuer) Common Stock {'-' * 80} (Title of Class of Securities)", "CommScope Holding Company, Inc"),
+        ("SCHEDULE 13G Under the Securities Exchange Act of 1934 (Amendment No. _ ) * Hertz Global Holdings, Inc. (Name of Issuer) "
+         "Common Stock (Title of Class of Securities)", "Hertz Global Holdings, Inc"),
+        # with what the form prints above it: the rules, the box of the OMB, the mark of a footnote
+        ("INFORMATION TO BE INCLUDED IN STATEMENTS FILED PURSUANT TO 13d-1(a) AND AMENDMENTS THERETO FILED PURSUANT TO 13d-2(a) "
+         "Compass Minerals International, Inc. (Name of Issuer) Common Stock (Title of Class of Securities)",
+         "Compass Minerals International, Inc"),
+        ("AMENDMENTS THERETO FILED PURSUANT TO RULE 13d-2(b) (Amendment No. )1 Becton, Dickinson and Company (Name of Issuer)",
+         "Becton, Dickinson and Company"),
+        ("(Amendment No. 4) INFORMATION TO BE INCLUDED IN STATEMENTS FILED PURSUANT TO RULES 13d-1(b), (c) AND (d) AND AMENDMENTS "
+         "THERETO FILED PURSUANT TO RULE 13d-2(b) General Communication, Inc. (Name of Issuer)", "General Communication, Inc"),
+        ("(Amendment No. 5 )(1) Hotjobs.com, Ltd. ------------- (Name of Issuer)", "Hotjobs.com, Ltd"),
+        ("(Amendment No. 1 )/1/ DAVITA INC. (Name of Issuer)", "DAVITA INC"),
+        ("Under the Securities Exchange Act of l934 (Amendment No. 1 - Exit Filing)* OVERSTOCK.COM, INC. (Name of Issuer)",
+         "OVERSTOCK.COM, INC"),
+        ("(Amendment No. 1)* 3D Systems Corp (Name of Issuer)", "3D Systems Corp"),        # a digit of its own
+        # with brackets of its own
+        ("(Amendment No. 2)* Gores Metropoulos Inc. (GMHI) (Name of Issuer) Class A (Title of Class of Securities)",
+         "Gores Metropoulos Inc. (GMHI)"),
+        # behind its label
+        ("Under the Securities Exchange Act of 1934 (Name of Issuer): Yelp Inc. (Title of Class of Securities): Common Stock "
+         "(CUSIP Number): 985817105", "Yelp Inc"),
+        ("SCHEDULE 13G Amendment No. 10 (Name of Issuer) BIO-RAD LABORATORIES INC CL A (Title of Class of Securities) "
+         "Common Stock (CUSIP Number) 090572207", "BIO-RAD LABORATORIES INC CL A"),
+        ("Name of issuer: Bluebird Bio Inc Title of Class of Securities: Common Stock CUSIP Number: 09609G100", "Bluebird Bio Inc"),
+        # nothing but the form's words, or nothing: no name
+        ("SCHEDULE 13G Amendment No. 7 (Name of Issuer) (Title of Class of Securities)", None),
+        ("(Amendment No. 1)* 10 (Name of Issuer)", None),
+    ])
+    def test_the_name_is_read_whole(self, cover, name):
+        assert sec_13dg_text._parse_issuer_from_text(cover) == name
+
+    @pytest.mark.parametrize("text, name", [
+        ("Item 1(a) - Name of Issuer: Samsara Inc. Item 1(b) - Address of Issuer's Principal Executive Offices: 1 De Haro Street", "Samsara Inc"),
+        ("Item 1. (a) Name of Issuer: Hertz Global Holdings, Inc. (b) Address of Issuer's Principal Executive Offices:", "Hertz Global Holdings, Inc"),
+        ("ITEM 1 (A). NAME OF ISSUER ------------ OMNICOM GROUP, INC. ITEM 1 (B). ADDRESS OF ISSUER'S PRINCIPAL", "OMNICOM GROUP, INC"),
+        (f"Item 1(a) Name of Issuer: {'-' * 71} BLUEBIRD BIO INC {'-' * 71} Item 1(b) Address of Issuer's Principal", "BLUEBIRD BIO INC"),
+        ("Item 1(a) Name of Issuer: Item 1(b) Address of Issuer's Principal Executive Offices:", None),
+        ("Item 1(a) Name of Issuer: Reference is made to page 1 of this Schedule 13G Item 1(b) Address of Issuer's", None),
+        ("Item 2(a) Name of Person Filing: Doe Capital LP Item 2(b) Address of Principal Business Office", None),
+    ])
+    def test_item_1_states_it_again(self, text, name):
+        assert sec_13dg_text._issuer_in_item_1(text) == name
+
+    def test_it_takes_both_to_say_another(self):
+        cover, item = "{} (Name of Issuer) Common Stock (Title of Class of Securities) ", "Item 1(a) Name of Issuer: {} Item 1(b) Address of Issuer's"
+        other = sec_13dg_text.another_issuer
+        assert other(cover.format("Samasara Inc.") + item.format("Samsara Inc."), ["Samsara Inc."]) is None       # one slip
+        assert other(cover.format("Samsara Inc.") + item.format("Doe Example Inc."), ["Samsara Inc."]) is None    # a copied item
+        assert other(cover.format("IShares Core Dividend ETF") + item.format("IShares Core Dividend ETF"), ["BlackRock, Inc."]) == \
+            "IShares Core Dividend ETF"                                                                            # 0001006378-24-000016
+        assert other(self.EVE_COVER, ["Embraer"]) == "Eve Holding, Inc"                                             # a 13D has no Item 1(a)
+        assert other(item.format("Meredith Corp."), ["MTS SYSTEMS CORP"]) == "Meredith Corp"
+        assert other("no cover page here at all", ["Embraer"]) is None
+
+    def test_the_name_of_its_notes_is_no_other_company(self):
+        text = ("iPath S&P 500 Dynamic VIX ETN (Name of Issuer) Exchange Traded Notes (Title of Class of Securities) "
+                "Item 1(a) Name of Issuer: Doe Partners LP Item 1(b) Address of Issuer's")
+        assert sec_13dg_text.another_issuer(text, ["BARCLAYS PLC"]) is None
+
+    @pytest.mark.parametrize("ours, theirs, same", [
+        ("SouthState Corp", "SOUTH STATE CORPORATION", True), ("TripAdvisor, Inc.", "Trip Advisor, Inc", True),
+        ("RENAISSANCERE HOLDINGS LTD", "RENAISSANCE RE HLDGS LTD", True), ("IAC/INTERACTIVECORP", "IACINTERACTIVECORP", True),
+        ("FIRST CITIZENS BANCSHARES INC /DE/", "F IRST C ITIZENS B ANC S HARES , I NC .", True),        # small capitals
+        ("SouthState Corp", "South States Corp", False), ("Embraer", "Eve Holding, Inc", False),
+        ("The Group Inc", "Eve Holding, Inc", True),                                                    # no name to compare
+    ])
+    def test_a_name_spaced_otherwise_is_the_same(self, ours, theirs, same):
+        assert sec_13dg_text._issuer_matches(ours, theirs) is same
+
     def test_a_mismatched_filing_produces_no_investor(self):
         # End to end through fetch_ownership_filings: the Eve filing arrives via
         # the Atom feed exactly as the real one did (agent accession prefix, so
@@ -150,16 +253,19 @@ class TestIssuerVerification:
             <filing-href>https://x.test/eve-index.htm</filing-href>
             <filing-date>2024-09-05</filing-date>
             <accession-number>0001292814-24-003347</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
           <entry><category term="SC 13G"/><content type="text/xml">
             <filing-href>https://x.test/blk-index.htm</filing-href>
             <filing-date>2023-02-01</filing-date>
             <accession-number>0001306550-23-008505</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
           <entry><category term="SC 13D"/><content type="text/xml">
             <filing-href>https://x.test/self-index.htm</filing-href>
             <filing-date>2025-01-01</filing-date>
             <accession-number>0001292814-25-000001</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         eve_index = ('<span class="companyName">Embraer Aircraft Holding, Inc. (Filed by)'
@@ -327,6 +433,7 @@ class TestBeneficialOwnershipVsRealStake:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2024-09-27</filing-date>
             <accession-number>0001193125-24-230346</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         index = ('<span class="companyName">Altria Group, Inc. (Filed by)'
@@ -354,6 +461,7 @@ class TestBeneficialOwnershipVsRealStake:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2024-09-27</filing-date>
             <accession-number>0001193125-24-230346</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         index = ('<span class="companyName">Altria Group, Inc. (Filed by)'
@@ -389,6 +497,24 @@ class TestClassTitleFromCoverPages:
     def test_a_cover_without_the_label_yields_nothing(self):
         from app.scraper.sec_13dg_text import _parse_class_title_from_text
         assert _parse_class_title_from_text("no class label anywhere here") is None
+
+    @pytest.mark.parametrize("cover, issuer, security", [
+        # one fund of a trust, named where the issuer stands: "Common Stock" is no answer (findings item 488)
+        ("ISHARES IBONDS DEC 2034 TERM CORPORATE ETF (Name of Issuer) Common Stock (Title of Class of Securities)", "iSHARES TRUST",
+         "ISHARES IBONDS DEC 2034 TERM CORPORATE ETF"),
+        ("SPDR S&P 400 MID CAP VALUE ETF (Name of Issuer) COM NEW (Title of Class of Securities)", "SPDR SERIES TRUST",
+         "SPDR S&P 400 MID CAP VALUE ETF"),
+        ("ETRACS Alerian MLP Infrastructure ETN Series B (Name of Issuer) Shares of Beneficial Interest (Title of Class of Securities)",
+         "UBS AG", "ETRACS Alerian MLP Infrastructure ETN Series B"),
+        # a title that tells it, and the shares of the company or of the fund that is the issuer
+        ("iPath S&P 500 Dynamic VIX ETN (Name of Issuer) Exchange Traded Notes (Title of Class of Securities)", "BARCLAYS PLC", "Exchange Traded Notes"),
+        ("The New America High Income Fund, Inc. (HYB) (Name of Issuer) Common Stock (Title of Class of Securities)",
+         "NEW AMERICA HIGH INCOME FUND INC", "Common Stock"),
+        ("Eve Holding, Inc. (Name of Issuer) Common Stock (Title of Class of Securities)", "Eve Holding, Inc.", "Common Stock"),
+        ("Eve Holding, Inc. (Name of Issuer)", "Eve Holding, Inc.", None),
+    ])
+    def test_what_the_percentages_are_of(self, cover, issuer, security):
+        assert sec_13dg_text.security_reported_on(cover, [issuer]) == security
 
     #: Findings item 364: pieces of real covers. One in six gave no title, others a cut one or the issuer's name.
     @pytest.mark.parametrize("cover, title", [
@@ -614,25 +740,25 @@ class TestANegligibleHoldingIsNotZero:
     indistinguishable from a filer who has actually exited."""
 
     def test_a_real_but_tiny_holding_has_no_percentage(self):
-        from app.scraper.sec_13dg_text import _pct_of
-        assert _pct_of(1139, 14_935_826_000) is None
-        assert _pct_of(250, 734_000_000) is None
+        from app.stake_figures import pct_of
+        assert pct_of(1139, 14_935_826_000) is None
+        assert pct_of(250, 734_000_000) is None
 
     def test_a_holding_above_the_floor_keeps_its_number(self):
-        from app.scraper.sec_13dg_text import _pct_of
-        assert _pct_of(159121937, 1965328900) == 8.0965
-        assert _pct_of(1, 1_000_000) == 0.0001      # exactly at four decimals
+        from app.stake_figures import pct_of
+        assert pct_of(159121937, 1965328900) == 8.0965
+        assert pct_of(1, 1_000_000) == 0.0001      # exactly at four decimals
 
     def test_holding_nothing_really_is_zero(self):
         """The exit rule reads a zero as "has left"; a genuine zero must stay 0.0
         or `not pct and not voting` stops firing and exits go unrecorded."""
-        from app.scraper.sec_13dg_text import _pct_of
-        assert _pct_of(0, 1_000_000) == 0.0
+        from app.stake_figures import pct_of
+        assert pct_of(0, 1_000_000) == 0.0
 
     def test_no_denominator_no_percentage(self):
-        from app.scraper.sec_13dg_text import _pct_of
-        assert _pct_of(1139, None) is None
-        assert _pct_of(None, 1_000_000) is None
+        from app.stake_figures import pct_of
+        assert pct_of(1139, None) is None
+        assert pct_of(None, 1_000_000) is None
 
     def test_every_stake_computation_goes_through_it(self):
         """Three sites divided shares by shares-outstanding, each rounding to 4
@@ -640,20 +766,21 @@ class TestANegligibleHoldingIsNotZero:
         for. They share the helper now, so the floor rule cannot drift apart."""
         import inspect
         import re
+        from app import stake_figures
         from app.scraper import (sec_13dg, sec_13dg_text, sec_13dg_xml, sec_13f, sec_edgar, sec_holdings,
                                  sec_insiders, sec_shares)
         # every module that reads a stake (sec_edgar.py was one file until 2026-11-25)
         src = "".join(inspect.getsource(m) for m in (sec_13dg, sec_13dg_text, sec_13dg_xml, sec_13f, sec_edgar,
-                                                      sec_holdings, sec_insiders, sec_shares))
-        helper = inspect.getsource(sec_13dg_text._pct_of)
+                                                      sec_holdings, sec_insiders, sec_shares, stake_figures))
+        helper = inspect.getsource(stake_figures.pct_of)
         elsewhere = src.replace(helper, "")
         assert not re.search(r"round\([^)]*/[^)]*\*\s*100,\s*4\)", elsewhere), \
-            "a stake is rounded outside _pct_of — the floor rule will drift"
+            "a stake is rounded outside pct_of — the floor rule will drift"
         # the call sites: the two 13D/G cover rules, the newest-denominator
         # restatement, the same on a statement's own basis (`_on_own_basis`,
-        # findings item 253), the held shares among a count (`_held_percent`, the
+        # findings item 253), the held shares among a count (`held_percent`, the
         # same item's option B), and `stake_for`, which every Form 4 holding goes through
-        assert elsewhere.count("_pct_of(") == 6
+        assert elsewhere.count("pct_of(") == 6
 
 
 class TestJointFilingCoverPages:
@@ -822,7 +949,8 @@ class TestJointFilingCoverPages:
         rows = sec_13dg_text._co_filers_from_covers(self._joint(self.BAIDU), "Baidu, Inc.", "SC 13G/A")
         assert [(r["name"], r["percent"]) for r in rows] == [("Baidu Holdings Limited", 8.74)]
 
-    def test_end_to_end_the_holding_company_is_a_company_with_its_own_stake(self):
+    def test_end_to_end_the_holding_company_is_a_company_with_the_reports_stake(self):
+        """Its own 9.2 % stand beside it, the 10.4 % of whoever controls it are the holding (findings item 385)."""
         from unittest.mock import patch
         from app.scraper import sec_13dg, sec_client, sec_filer
         atom = """<?xml version="1.0"?>
@@ -831,6 +959,7 @@ class TestJointFilingCoverPages:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2009-04-07</filing-date>
             <accession-number>0000950123-09-006192</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         index = ('<span class="companyName">Cia. Bozano (Filed by)</span>'
@@ -846,8 +975,9 @@ class TestJointFilingCoverPages:
         row = res[0]
         assert row["investor_name"] == "Cia. Bozano"
         assert row["is_individual"] is False
-        assert row["stake_percent"] == 9.2
-        assert row["shares"] == 66_236_689
+        assert row["stake_percent"] == 10.4
+        assert row["shares"] == 75_133_609
+        assert row["co_filers"][0] == {"own": True, "shares": 66_236_689, "percent": 9.2}
         assert row["shares_outstanding"] == 722_766_139
         assert row["share_class"] == "Common Shares"
 
@@ -1264,6 +1394,7 @@ class TestThirteenGCoFilersAreAFamilyNotABloc:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2023-02-14</filing-date>
             <accession-number>0001193125-23-038333</accession-number>
+            <file-number>005-00001</file-number>
           </content></entry>
         </feed>"""
         index = ('<span class="companyName">BERKSHIRE HATHAWAY INC (Filed by)</span>'
@@ -1305,8 +1436,9 @@ class TestDateOfEvent:
         assert _event_date("02/07/2025") == "2025-02-07"
         assert _event_date("3/1/2020") == "2020-03-01"
         assert _event_date("March 10, 2020") == "2020-03-10"
-        assert _event_date("Sept. 3 2019") is None                 # not a month we read: no guess
-        assert _event_date("Sep. 3, 2019") is None
+        assert _event_date("Sept. 3 2019") == "2019-09-03"
+        assert _event_date("Se. 3, 2019") is None                  # not a month we read: no guess
+        assert _event_date("Decmeber 31, 2017") is None
         assert _event_date("September 3 2019") == "2019-09-03"
 
     def test_nothing_is_guessed(self):
@@ -1344,6 +1476,15 @@ class TestDateOfEvent:
         ("CUSIP Number: 004337101 Date of Event Which Requires Filing of this Statement: 12/31/2018 "
          "Check the appropriate box", "2018-12-31"),
         ("(Date of Event Which Requires Filing of this Statement): March 3, 2015", "2015-03-03"),
+        # … or the caption first and the date under it: Vanguard on Sirius XM (0000932471-24-001217)
+        ("Common Stock (CUSIP Number) 829933100 (Date of Event Which Requires Filing of this Statement) "
+         "September 30, 2024 Check the appropriate box", "2024-09-30"),
+        ("(CUSIP Number) (Date of Event which Requires Filing of this Statement December 31, 2016 --- Check", "2016-12-31"),
+        # with a date on either side the one above is the answer
+        ("December 31, 2019 (Date of Event which Requires Filing of this Statement) February 14, 2020 Check", "2019-12-31"),
+        # a law firm's covers name the day of the filing, and in brackets the day of the event
+        ("Notices and Communications) May 7, 2024 (May 6, 2024) (Date of Event which Requires Filing of this Statement)",
+         "2024-05-06"),
     ])
     def test_a_typed_cover_carries_it(self, cover, day):
         """Findings item 271: the rule under an answer and the caption used as a label."""
@@ -1353,15 +1494,53 @@ class TestDateOfEvent:
     @pytest.mark.parametrize("cover", [
         # words between the date and its caption: the date belongs to something else
         "filed on March 3, 2015 by the persons named in the (Date of Event Which Requires Filing of this Statement)",
-        # the caption without its colon is followed by the next row's text, not by the date
+        # the caption is followed by the next row's text, not by the date
         "(Date of Event Which Requires Filing of this Statement) Check the box 12/31/2018",
-        "(Date of Event Which Requires Filing of this Statement) 12/31/2018",
         # a date that is none
         "02/30/2018 ---------- (Date of Event Which Requires Filing of this Statement)",
+        "December 31, 20220 (Date of Event Which Requires Filing of this Statement)",
+        "(Date of Event Which Requires Filing of this Statement): December 31, 20220",
+        "13/31/15 (Date of Event Which Requires Filing of this Statement)",
+        # the bracket is that of a note on the shares
+        "the supplement dated as of February 8, 2018) (Date of Event which Requires Filing of this Statement)",
+        "Calendar Year 2016 (Date of Event Which Requires Filing of this Statement) Check",
+        "February 2023 (Date of Event Which Requires Filing of This Statement) If",
+        "N/A (Date of Event Which Requires Filing of this Statement) Check",
+        "December 31, 20 (Date of Event Which Requires Filing of this Statement) Check",
+        # the end of a number is no date
+        "(CUSIP Number) 874039-10-0 (Date of Event Which Requires Filing of this Statement) Check",
+        "Contract No. 8809-10-21 (Date of Event Which Requires Filing of this Statement) Check",
+        # … and what stands far behind the caption is not its answer
+        "(Date of Event Which Requires Filing of this Statement Check the appropriate box to designate the rule 12/31/2018",
     ])
     def test_a_date_that_is_not_the_caption_s_is_not_read(self, cover):
         from app.scraper.sec_13dg_text import _parse_event_date_from_text
         assert _parse_event_date_from_text(cover) is None
+
+    @pytest.mark.parametrize("written, day", [
+        ("DECEMBER 31,2012", "2012-12-31"), ("November 30 , 2022", "2022-11-30"), ("December 31, 200 6", "2006-12-31"),
+        ("December 31 st , 2019", "2019-12-31"), ("Apr 17th,2024", "2024-04-17"), ("August5, 2024", "2024-08-05"),
+        ("Jan 31, 2024", "2024-01-31"), ("Sept. 5, 2008", "2008-09-05"),
+        ("30th April 2016", "2016-04-30"), ("14 December 2018", "2018-12-14"), ("31-Dec-20", "2020-12-31"),
+        ("12/31/15", "2015-12-31"), ("3/7/03", "2003-03-07"), ("12/31/97", "1997-12-31"), ("12-31-2019", "2019-12-31"),
+        ("December 31, 2023**", "2023-12-31"), ("April 21, 2023†", "2023-04-21"), ("September 30, 2020 (1)", "2020-09-30"),
+        ("December 20, 2022 1", "2022-12-20"),
+    ])
+    def test_the_spellings_of_a_date_above_its_caption(self, written, day):
+        from app.scraper.sec_13dg_text import _parse_event_date_from_text
+        for cover in (f"(CUSIP Number) {written} (Date of Event Which Requires Filing of this Statement) Check",
+                      f"(CUSIP Number) ___{written}___ (Date of Event Which Requires Filing of this Statement) Check",
+                      f"(CUSIP Number) {written} - ------------ (Date of Event Which Requires Filing of this Statement) Check"):
+            assert _parse_event_date_from_text(cover) == day
+
+    @pytest.mark.parametrize("caption", [
+        "(Date of Event to Which This Filing Relates)", "(Date of Event That Requires Filing of this Statement)",
+        "(Date of Event, which Requires Filing of this Statement)", "(Date of Events Which Require Filing of this Statement)",
+        "(Date of Event(s) Which Require(s) Filing of this Statement)", "(Date of Event)",
+    ])
+    def test_the_wordings_of_the_caption(self, caption):
+        from app.scraper.sec_13dg_text import _parse_event_date_from_text
+        assert _parse_event_date_from_text(f"(CUSIP Number) April 11, 2016 {caption} Check the box") == "2016-04-11"
 
     def test_the_filer_side_holding_carries_it(self):
         from unittest.mock import patch
@@ -1394,6 +1573,7 @@ class TestWhenAHoldingBegan:
             <filing-href>https://x.test/i.htm</filing-href>
             <filing-date>2026-04-29</filing-date>
             <accession-number>0002100119-26-000139</accession-number>
+            <file-number>005-33632</file-number>
           </content></entry>
         </feed>"""
         url = ("https://www.sec.gov/Archives/edgar/data/320193/"
@@ -1475,6 +1655,13 @@ class TestThePersonAsTheDocumentWritesThem:
         ("Evans Craig E", ["Craig Evans", "Julia Song"], "Craig Evans"),
         # the exact words win over a looser match
         ("SMITH JOHN A", ["John Smith", "John A. Smith"], "John A. Smith"),
+        # a footnote's mark is no part of a name, and two marks are no two spellings; a cover's
+        # names come without the bracket at their end (`_page_name`)
+        ("EXAMPLE RICHARD", ["Jane A. Example (1", "Richard J. Example (1"], "Richard J. Example"),
+        ("Example Daniel", ["Daniel Example*", "Daniel Example (2)"], "Daniel Example"),
+        ("EXAMPLE ROBERT I", ["Robert I. Example (i"], "Robert I. Example"),
+        # a second first name in brackets belongs to it, and gets its bracket back
+        ("EXAMPLE JON JONATHAN", ["Jonathan Example (Jon"], "Jonathan Example (Jon)"),
     ])
     def test_the_same_words_in_another_order(self, filer, written, own):
         from app.scraper.sec_13dg_text import _own_spelling

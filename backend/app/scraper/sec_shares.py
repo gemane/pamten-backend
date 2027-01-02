@@ -6,12 +6,14 @@ Source, rate limits and licence: see `sec_edgar`.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
+from html import unescape
 import logging
 
 import httpx
 from app.scraper import sec_client
+from app.share_class import class_letter
 
 log = logging.getLogger(__name__)
 
@@ -42,13 +44,23 @@ class SharesOutstanding:
     `(stated on, shares per depositary share, class letter of the deposited
     share)`. The ratio changes — Embraer's was four until its F-6 of
     2026-10-30 said one — so a holding takes the one in force on its own date
-    (`ads_ratio`)."""
+    (`ads_ratio`).
+
+    `unequal` says that a share of one class is worth a part of another's by the
+    company's own report (`classes_share_unequally`): the counts of the two make no
+    whole.
+
+    `listed` are the classes of a company at home that anybody can buy, `(letter,
+    title)` as its cover registers them (`listed_classes`): Zillow's A and C, not
+    the B its founders have. Empty where the count names no class."""
     total: float
     as_of: str | None
     by_class: dict[str, float]
     underlying: bool = False
     foreign: bool = False
     ads_ratios: tuple[tuple[str, float, str], ...] = ()
+    unequal: bool = False
+    listed: tuple[tuple[str, str], ...] = ()
 
     def ads_ratio(self, on: str | None = None) -> tuple[float, str] | None:
         """`(shares per depositary share, class letter)` in force on `on`: the
@@ -84,7 +96,8 @@ def _as_detail(x: "SharesOutstanding | dict | float | int | None") -> "SharesOut
     if isinstance(x, dict):
         return SharesOutstanding(float(x["total"]), x.get("as_of"), dict(x.get("by_class") or {}),
                                  bool(x.get("underlying")), bool(x.get("foreign")),
-                                 tuple((str(d), float(r), str(c)) for d, r, c in x.get("ads_ratios") or ()))
+                                 tuple((str(d), float(r), str(c)) for d, r, c in x.get("ads_ratios") or ()),
+                                 bool(x.get("unequal")), tuple((str(k), str(t)) for k, t in x.get("listed") or ()))
     return SharesOutstanding(float(x), None, {})
 
 
@@ -115,24 +128,28 @@ _PREFERRED_TITLE = re.compile(r"prefer|\bpfd\b|\bpref\b", re.I)
 
 def total_for_13f(detail: "SharesOutstanding | None", holding: dict) -> float | None:
     """What one 13F position (`sec_13f.fetch_13f_holders`) is divided by.
+    ``detail``: the issuer's count (`company_share.whole_company`).
 
     A 13F row names no class the issuer's counts could be matched to, so it
     gets the issuer's total — except at a 20-F filer, whose count is of shares
     while the position is usually in depositary receipts (`holding["receipt"]`):
-    that one is divided by the receipts the shares make, at the ratio of the
+    that one is divided by the receipts all the shares would make, at the ratio of the
     position's quarter, and by nothing when the issuer states no ratio or the
     receipt is on its preferred share. Nothing divides a position that is no
     share of the issuer (`holding["other_security"]`, findings item 340). TSMC's 13F holders of ADSs stood over
     25,932,524,521 shares, a fifth of their stake (findings item 179). A
     position in the share itself keeps the total, as a domestic issuer's does;
-    never a 20-F cover's count (`unbundled_total`)."""
+    a 20-F cover's count (`unbundled_total`) only where the position's number says
+    that it is the share (`holding["foreign_share"]`): VTEX, Afya and Nu list their
+    class A itself."""
     if detail is None or holding.get("other_security"):
         return None
     if (detail.foreign or detail.underlying) and holding.get("receipt"):
         if _PREFERRED_TITLE.search(holding.get("share_class") or ""):
             return None
-        return receipts_outstanding(detail, holding.get("period"))
-    return unbundled_total(detail)
+        stated = detail.ads_ratio(holding.get("period"))
+        return detail.total / stated[0] if stated else None
+    return detail.total if holding.get("foreign_share") else unbundled_total(detail)
 
 
 def one_holding_per_filer(detail: "SharesOutstanding | None", positions: list[dict]) -> list[dict]:
@@ -249,19 +266,16 @@ class SharesOverTime:
                 continue
         return self._cover(day, floor)
 
+    def classes_at(self, day: str) -> "SharesOutstanding | None":
+        """The count per class on ``day``: the cover of the report filed last
+        before it. `at` asks the plain-tag series first, which names no class."""
+        return self._cover(day, _freshness_floor(day))
+
     def _cover(self, day: str, floor: str) -> "SharesOutstanding | None":
         """The counts on the cover of the report filed last before ``day``,
         where they are dated from ``floor`` to that day."""
-        report = _newest_report(self.cik, _COVER_FORMS, before=day, read=self._reports)
-        if report is None:
-            return None
-        form, _filed, html = report
-        detail = cover_counts(cover_facts(html), html, foreign=form == "20-F")
-        if detail is None or not detail.as_of or not floor <= detail.as_of <= day:
-            return None
-        if form != "20-F":
-            return detail
-        return SharesOutstanding(detail.total, detail.as_of, detail.by_class, underlying=True, foreign=True)
+        detail = _on_the_cover(_newest_report(self.cik, _COVER_FORMS, before=day, read=self._reports))
+        return detail if detail is not None and detail.as_of and floor <= detail.as_of <= day else None
 
     def first_from(self, day: str | None, within_days: int = 200) -> "SharesOutstanding | None":
         """The first count the issuer reported dated on ``day`` or after it,
@@ -468,17 +482,69 @@ def _shares_outstanding_from_cover(cik: str, on: str | None = None,
     EDGAR: its count is taken only while it is as fresh as a plain-tag value
     must be (`DENOMINATOR_MAX_AGE_DAYS` before `on`)."""
     report = _newest_report(cik, _COVER_FORMS)
-    if report is None:
+    detail = _on_the_cover(report)
+    if detail is None:
         return None
-    form, filed, html = report
-    detail = cover_counts(cover_facts(html), html, foreign=form == "20-F")
-    if detail is None or form != "20-F":
-        return detail
-    if not detail.as_of or detail.as_of < _freshness_floor(on):
+    _, filed, html = report
+    if detail.foreign and (not detail.as_of or detail.as_of < _freshness_floor(on)):
         log.info("SEC EDGAR: the 20-F cover of CIK %s counts shares as of %s — not current", cik, detail.as_of)
         return None
-    return _with_ads_ratios(SharesOutstanding(detail.total, detail.as_of, detail.by_class,
-                                              underlying=True, foreign=True), cik, f6, (filed, html))
+    if len(detail.by_class) > 1 and classes_share_unequally(html, detail.foreign):
+        detail = replace(detail, unequal=True)
+    return _with_ads_ratios(detail, cik, f6, (filed, html)) if detail.foreign else detail
+
+
+def newest_cover(cik: str) -> "SharesOutstanding | None":
+    """The counts on the cover of the issuer's newest 10-Q/10-K/20-F, however
+    old they are. No denominator any more (`_shares_outstanding_from_cover`),
+    but they still tell how many classes there are: Fang Holdings' last 20-F
+    counts the shares of 2024, and General Atlantic's 9.8 % is of its Class A
+    all the same."""
+    return _on_the_cover(_newest_report(cik, _COVER_FORMS))
+
+
+def _on_the_cover(report: tuple[str, str, str] | None) -> "SharesOutstanding | None":
+    """What the cover of a report (`_newest_report`) counts, a 20-F's marked
+    as the underlying shares, and which of a domestic company's classes trade."""
+    if report is None:
+        return None
+    form, _, html = report
+    detail = cover_counts(cover_facts(html), html, foreign=form == "20-F")
+    if detail is not None and form == "20-F":
+        return replace(detail, underlying=True, foreign=True)
+    return replace(detail, listed=listed_classes(html)) if detail is not None and detail.by_class else detail
+
+
+#: The cover's table of the securities registered on an exchange: each row's title
+#: and trading symbol are facts of one context.
+_REGISTERED = re.compile(r'<ix:nonNumeric\b([^>]*\bname="dei:(TradingSymbol|Security12bTitle)"[^>]*)>(.*?)</ix:nonNumeric>', re.S)
+_SYMBOL = re.compile(r"(?!NONE$|N/?A$)[A-Z][A-Z0-9.\-/ ]{0,9}")
+#: … which lists more than shares: "Warrants, each exercisable for one share of Class A
+#: Common Stock", "Rights to purchase Series A Junior Participating Preferred Stock".
+_NO_CLASS_OF_SHARES = re.compile(r"warrant|\bunits?\b|\brights?\b|\bnotes?\b|debenture|prefer|depositary", re.I)
+
+
+def listed_classes(html: str) -> tuple[tuple[str, str], ...]:
+    """The classes of shares with a trading symbol of their own on a report's
+    cover, each `(its letter, its title there)`, "" for common shares without a
+    letter. Pure.
+
+    Only eleven of the hundred or so companies on dev whose holdings are measured
+    against the whole company have two (Alphabet, Fox, News Corp, Zillow, Lennar
+    …): there a manager holds both, and a statement about one is not all it has
+    (findings item 474). Elsewhere the other class is the founders'."""
+    rows: dict[str | None, dict[str, str]] = {}
+    for attributes, fact, said in _REGISTERED.findall(html):
+        context = re.search(r'contextRef="([^"]+)"', attributes)
+        words = " ".join(unescape(re.sub(r"<[^>]+>", " ", said)).split()).replace(" ,", ",")
+        rows.setdefault(context and context.group(1), {}).setdefault(fact, words)
+    out: dict[str, str] = {}
+    for row in rows.values():
+        title = row.get("Security12bTitle") or ""
+        letter = class_letter(title)
+        if letter is not None and _SYMBOL.fullmatch(row.get("TradingSymbol") or "") and not _NO_CLASS_OF_SHARES.search(title):
+            out.setdefault(letter, title)
+    return tuple(sorted(out.items()))
 
 
 def _with_ads_ratios(detail: SharesOutstanding, cik: str, f6: dict | None = None,
@@ -507,8 +573,69 @@ def _with_ads_ratios(detail: SharesOutstanding, cik: str, f6: dict | None = None
     if not stated:
         return detail
     stated.sort(key=lambda r: r[0])
-    return SharesOutstanding(detail.total, detail.as_of, detail.by_class, detail.underlying,
-                             detail.foreign, tuple(stated))
+    return replace(detail, ads_ratios=tuple(stated))
+
+
+def files_20f(cik: str) -> bool:
+    """Does the filer report as a foreign company: is the newest of its reports
+    a 20-F? From its record alone. A number nobody files under has none (404:
+    Alibaba ZT Investment, a party of its parent's 13D). Raises where the
+    record cannot be read."""
+    try:
+        record = sec_client._submissions(cik)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 404:
+            raise
+        return False
+    listed = ((record.get("filings") or {}).get("recent") or {}).get("form") or []
+    return next((f for f in listed if f in _COVER_FORMS), None) == "20-F"
+
+
+#: "Class B shares with a nominal value of CHF 0.01", "Class A ordinary shares,
+#: par value US$0.0001 per share" — up to the next class named: Lilium's "one Class A
+#: share and one Class C ordinary share, nominal value € 0.02" is of Class C.
+_NOMINAL_VALUE = re.compile(
+    r"\bclass\s+([a-z])\b(?:(?!\bclass\s+[a-z]\b).){0,60}?\b(?:par|nominal|face)\s+value\b"
+    r"(?:\s+(?:of|is|equal\s+to))?\s*:?\s*(?:[a-z]{1,5}\.?\s?)?[$€£¥]?\s?(\d*\.?\d+)", re.I)
+
+
+#: "the right to receive dividends per share equal to 35 times the value of the
+#: dividends received per common share" (Gol's preferred; Azul's: seventy-five) — and
+#: not a Chinese company's "fine ranging from one to three times the amount overdue"
+_TIMES_THE_DIVIDEND = re.compile(r"\bdividends?\b.{0,80}?\btimes\s+the\s+(?:value|amount)\b", re.I)
+
+
+#: Under the income statement of the two US companies whose classes are no equal parts of them: "Net earnings per
+#: average equivalent Class B share outstanding is equal to one-fifteen-hundredth of the equivalent Class A amount"
+#: (Berkshire Hathaway), "… are one-fifth of the equivalent Class A share" (Biglari Holdings).
+_A_PART_OF_THE_OTHER = re.compile(r"\bequivalent class [a-z] share outstanding (?:is|are) (?:equal to )?one-", re.I)
+
+
+def classes_share_unequally(report_html: str, abroad: bool = True) -> bool:
+    """Is a share of one of a company's classes a part of another's, by the text of
+    its report? A US company says so beside its earnings per share: of 171 with
+    several classes Berkshire Hathaway and Biglari Holdings. By a foreign one's
+    20-F (``abroad``) it is where it gets a multiple of the other's dividend, or two
+    lettered classes have no nominal value in common (findings item 330).
+
+    A share abroad is a part of the capital by its nominal value, and the cover
+    states the counts alone. Sunrise's Class B has a tenth of Class A's (CHF
+    0.01 and 0.10) and gets a tenth of the dividend; Wise's Class B, of a
+    billionth of a dollar, casts nine votes and gets nothing. Six of 67 reports
+    of companies with several classes: these two, Gol, Lilium, and Grifols and
+    Nebius, whose classes do share alike — which only the articles say, so
+    nothing is said about them either."""
+    from app.scraper import sec_ads
+    plain = sec_ads.plain_text(report_html)
+    if not abroad:
+        return bool(_A_PART_OF_THE_OTHER.search(plain))
+    if _TIMES_THE_DIVIDEND.search(plain):
+        return True
+    stated: dict[str, set[float]] = {}
+    for m in _NOMINAL_VALUE.finditer(plain):
+        stated.setdefault(m.group(1).upper(), set()).add(float(m.group(2)))
+    classes = list(stated.values())
+    return any(a.isdisjoint(b) for i, a in enumerate(classes) for b in classes[:i])
 
 
 def cover_facts(html: str) -> dict[str, float]:
@@ -601,6 +728,13 @@ def _class_key(member: str | None, foreign: bool = False) -> str | None:
 _CLASS_AXIS = re.compile(r"Class(?:es)?Of(?:Stock|ShareCapital|OrdinaryShares)Axis$|(?:Equity)?ComponentsAxis$|ComponentsOfEquityAxis$")
 
 
+#: A member that counts several classes together: FinVolution's
+#: `CommonClassAAndClassBMember`, `CommonClassAndCommonClassBMember` of Chicken
+#: Soup for the Soul Entertainment.
+_SEVERAL_CLASSES = re.compile(
+    r"Class[A-Z]?(?:Common|Ordinary|Stock|Shares?)*And(?:Common)?(?:Class)?[A-Z](?=Common|Ordinary|Member)")
+
+
 #: A member that names a class of a stock: `CommonClassAMember`,
 #: `LibertyLiveGroupCommonClassCMember` — (the stock, the letter).
 _CLASS_MEMBER = re.compile(r"^(.*?)(?:Common)?Class([A-Z](?![a-z]))?Member$")
@@ -617,8 +751,13 @@ def _class_keys(members: list[str | None], foreign: bool) -> dict[str | None, st
       two stocks with one letter — 223.6 M shares of Formula One's Series C and
       63.8 M of Liberty Live's, on its cover of 2025-08-07 — and were added up.
       Each is a class of its own, under the stock's name, like any other class
-      that is not simply the ordinary share."""
+      that is not simply the ordinary share.
+    * A count of several classes together is their total. Read by its first
+      letter, FinVolution's 1,216,442,834 were added to the 649,742,834 Class A
+      they contain. Beside another count it is none; alone it is all the shares."""
     keys = {m: _class_key(m, foreign) for m in members}
+    for m in [m for m in keys if m and _SEVERAL_CLASSES.search(m)]:
+        keys[m] = None if any(key is not None for other, key in keys.items() if other != m) else ""
     named = {m: got.groups() for m in keys if m and keys[m] is not None and (got := _CLASS_MEMBER.match(m))}
     several = len({stock for stock, _letter in named.values() if stock}) > 1
     for m, (stock, letter) in named.items():

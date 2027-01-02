@@ -45,6 +45,12 @@ Two guards keep a class end that is no end of the holdings:
   share 1:1 (ONEOK, 2026-09; the holders keep their stake) and Sirius XM's 2024
   merger ran through it too. The forms cannot tell those apart, so neither ends
   here; the issuer's own proxy table (findings item 86) can.
+  A successor may file them on its own list alone. The old registrant's 8-K
+  names it then: "each share … converted into … one share of common stock of
+  Sysco Holdings Corporation, which became the successor issuer to the
+  Registrant pursuant to Rule 12g-3(a)" (Sysco, 2026-12-16; findings item 484).
+  Its holders hold on, and report on the new company from then on, so the end
+  waits until they have had the time to: the grace of the next guard.
 - **Still a 13D/G subject.** A new 13D or 13G filed on the issuer after the end,
   or an amendment more than 60 days after it — and after the next February 20,
   when the annual 13G/As (the holders' exits) are in — means its shares are still held and reported (a multi-class
@@ -77,6 +83,11 @@ were exchanged for new ones of the same name.
 A fund trust (it files N-CEN / N-CSR / N-PORT) is skipped: a 25-NSE retires one
 of its hundreds of series, and a statement does not say which one it is about.
 
+**A company that is gone without such a proof** (findings item 444): a bankrupt
+one, one struck off for the listing rules, one gone dark. Its shares may live on,
+so nothing ends here. But it files no proxy any more, and its last ownership
+table is judged by the day it left, not by today (`left_on`).
+
 Nothing here writes: `class_ends` answers what EDGAR says, and
 `sec_writer.close_at_class_end` applies it.
 """
@@ -86,6 +97,8 @@ import html
 import logging
 import re
 from datetime import date, timedelta
+
+import httpx
 
 from app.scraper import sec_client
 from app.share_class import class_name
@@ -102,6 +115,10 @@ SUBJECT_GRACE_FEB = "02-20"
 #: a successor registration (8-K12B / 8-K12G3) this close to the end means the
 #: class was taken over by a successor issuer, not ended
 SUCCESSOR_WINDOW_DAYS = 30
+#: what an 8-K reports whose company's shares are taken over: the end of their
+#: listing, and the change of their holders' rights
+_TAKEN_OVER_ITEMS = ("3.01", "3.03")
+_SUCCESSOR_ISSUER = re.compile(r"\b12g-3\b|\bsuccessor\s+(?:issuer|registrant)\b")
 #: a Form 15 of the issuer within this many days of a 25-NSE for its depositary
 #: receipts: the registrant gave the registration up, so the shares under the
 #: receipts ended with them (and for any class: the two are one end).
@@ -119,11 +136,20 @@ SUBJECT_READ_MAX = 6
 #: on: all of them, or nothing is said (Liberty Media: 71 since July 2023)
 CLASS_READ_MAX = 100
 
+#: the reports a registrant owes for as long as it is one. Before 2009 a small
+#: company's had names of their own (10-KSB, 10QSB)
+_PERIODIC = re.compile(r"^(10-?[KQ](405|SB|SB40|T)?|20-F|40-F|6-K)$")
+#: the notices that a registration or a listing ends, whatever the reason
+_NOTICE = re.compile(r"^(15-.*|15F-.*|25|25-NSE|REVOKED)$")
+#: this long without a report, a registrant is none any more. The longest gap of
+#: one that still files is under five months, from its third quarter's report to
+#: the year's
+SILENT_DAYS = 180
+
 _FORM15 = ("15-12B", "15-12G", "15-15D")
 #: the exchange's notice only: a Form 25 the issuer files itself is a voluntary
 #: withdrawal (Rule 12d2-2(c) — an exchange switch), never an end
 _FORM25 = ("25-NSE",)
-_SUBJECT = re.compile(r"^(SC |SCHEDULE )?13[DG](/A)?$")
 #: forms only an investment company files: a fund trust lists hundreds of series,
 #: and a 25-NSE retires one fund (iShares Trust, 2026: ten ETFs) — no end of the
 #: trust's other series, and a statement does not say which series it is about
@@ -283,11 +309,9 @@ def statement_after(cik: str, name: str, form: str, filed: str,
     percentage, or one naming an issuer this company is not known as; then
     the day alone can say that it speaks of a time before the end. A
     statement the company filed itself, or whose fields name another issuer's
-    CIK, is about another company and reports no position here: SINA's 13G/A
-    of 2024-02-07 is SINA's own on Weibo, Activision Blizzard's of 2024-06-11
-    its own on Playstudios — filed through an agent, so the accession does not
-    open with the company's CIK, and both kept the company "still held" years
-    after its shares had ceased."""
+    CIK, reports no holder's position here. (The company's statements about
+    others, SINA's on Weibo three years after SINA's own shares had ceased, do
+    not come this far: `sec_client.statements_about`, findings item 485.)"""
     from app.scraper import sec_13dg
     entry = {"index_url": sec_client._filing_index_url(cik, accession), "form_type": form,
              "file_date": filed, "accession": accession}
@@ -376,17 +400,44 @@ def its_class_ended(title: str | None, end: dict) -> bool:
     return True
 
 
-def class_ends(cik: str, submissions: dict | None = None, refused: list[dict] | None = None) -> list[dict]:
+def _names_a_successor(cik: str, submissions: dict, day: str) -> bool:
+    """Whether the registrant says, in an 8-K within SUCCESSOR_WINDOW_DAYS of the
+    end of its shares, that another company became their successor issuer. One
+    that cannot be read may say so: nothing is closed on what was not read."""
+    from app.scraper.sec_deals import _filings, _plain
+    for f in _filings(submissions):
+        if (f["form"] != "8-K" or not f["document"] or not any(i in f["items"] for i in _TAKEN_OVER_ITEMS)
+                or not _days(day, -SUCCESSOR_WINDOW_DAYS) <= f["day"] <= _days(day, SUCCESSOR_WINDOW_DAYS)):
+            continue
+        try:
+            text = sec_client._get_text(f"{sec_client.ARCHIVES_URL}/{sec_client._cik_int(cik)}/"
+                                        f"{f['accession'].replace('-', '')}/{f['document']}")
+        except httpx.HTTPError as exc:
+            log.warning("SEC: could not read the 8-K %s of CIK %s: %s", f["accession"], cik, exc)
+            return True
+        if _SUCCESSOR_ISSUER.search(_plain(text)):
+            return True
+    return False
+
+
+def class_ends(cik: str, submissions: dict | None = None, refused: list[dict] | None = None,
+               today: date | None = None) -> list[dict]:
     """The days an equity class of `cik` ended, oldest first, as EDGAR states
-    them: [{"date", "form", "class", "url"}] — only ends that pass both guards
-    (see the module docstring). One request for the submissions (unless
+    them: [{"date", "form", "class", "url", "given_up"}] — only ends that pass both
+    guards (see the module docstring). One request for the submissions (unless
     given), one per Form 15 / 25 found, and the reading of the 13D/G filed
     after an end that passed the rest; a document that cannot be read is
     skipped, an unreadable submissions file raises (the caller decides).
 
+    ``given_up``: the registration went with the class, there is a Form 15
+    within RECEIPT_WINDOW_DAYS of the end.
+
     ``refused``: a list that receives the ends the second guard refused, the
     issuer being held on — with what `its_class_ended` needs to say whether one
-    of them ended a class of its own."""
+    of them ended a class of its own.
+
+    An end within the grace of ``today`` costs the 8-Ks around it as well, one or
+    two a company: they say whether a successor issuer took the shares over."""
     subs = submissions if submissions is not None else sec_client._submissions(cik)
     recent = (subs.get("filings") or {}).get("recent") or {}
     rows = list(zip(recent.get("form") or [], recent.get("filingDate") or [],
@@ -399,12 +450,9 @@ def class_ends(cik: str, submissions: dict | None = None, refused: list[dict] | 
     deregistered = sorted(d for f, d, _, _ in rows if f.startswith("15"))
     # an amendment is how a holder files its exit after a merger, so it is
     # judged after the grace; a NEW statement means a new holder of the issuer
-    # the 13D/G filed ON the issuer; its own about other companies (its CIK
-    # opens the accession) say nothing about who holds it — Arch Capital's
-    # newest "13G on it" was Arch's own
-    own = sec_client._cik10(cik)
-    statements = [(f, d, a) for f, d, a, _ in rows
-                  if _SUBJECT.match(f) and a.replace("-", "")[:10] != own]
+    # the 13D/G filed ON the issuer; its own about other companies say nothing
+    # about who holds it — Arch Capital's newest "13G on it" was Arch's own
+    statements = [(s["form"], s["date"], s["accession"]) for s in sec_client.statements_about(subs)]
     read: dict = {}
     struck: list[tuple[str, str]] = []      # every class end EDGAR lists, whatever the guards make of it
     base = f"{sec_client.ARCHIVES_URL}/{sec_client._cik_int(cik)}"
@@ -413,6 +461,7 @@ def class_ends(cik: str, submissions: dict | None = None, refused: list[dict] | 
         if form not in _FORM15 and form not in _FORM25:
             continue
         folder = f"{base}/{acc.replace('-', '')}"
+        given_up = any(_days(day, -RECEIPT_WINDOW_DAYS) <= d <= _days(day, RECEIPT_WINDOW_DAYS) for d in deregistered)
         try:
             if form in _FORM15:
                 url = f"{folder}/{doc}"
@@ -428,9 +477,7 @@ def class_ends(cik: str, submissions: dict | None = None, refused: list[dict] | 
                 # when the registrant gave its registration up — Teva moved its listing
                 # from ADSs to the ordinary shares (25-NSE 2026-09-14) and reports on,
                 # and the notice closed Migdal's 13G on it (findings item 235)
-                if ended and kind == "receipt" and not any(
-                        _days(day, -RECEIPT_WINDOW_DAYS) <= d <= _days(day, RECEIPT_WINDOW_DAYS)
-                        for d in deregistered):
+                if ended and kind == "receipt" and not given_up:
                     log.info("SEC: CIK %s 25-NSE %s — its depositary receipts ended, the registration did not; "
                              "no end", cik, day)
                     ended = False
@@ -456,6 +503,30 @@ def class_ends(cik: str, submissions: dict | None = None, refused: list[dict] | 
                 refused.append({"date": day, "form": form, "class": cls or "", "url": f"{folder}/{acc}-index.htm", "cik": cik,
                                 "name": str(subs.get("name") or ""), "since": since, "read": read, "struck": struck})
             continue
+        if (today or date.today()).isoformat() <= _grace_until(day) and _names_a_successor(cik, subs, day):
+            log.info("SEC: CIK %s %s %s — another company became the successor issuer; its holders have until %s "
+                     "to report on that one, no end before", cik, form, day, _grace_until(day))
+            continue
         ends.append({"date": day, "form": form, "class": cls,
-                     "url": f"{folder}/{acc}-index.htm"})
+                     "url": f"{folder}/{acc}-index.htm", "given_up": given_up})
     return sorted(ends, key=lambda e: e["date"])
+
+
+def left_on(cik: str, submissions: dict, today: date | None = None) -> str | None:
+    """The day from which the holders of ``cik`` had nothing left to report on, or
+    None for a company that goes on (findings item 444):
+
+    - the newest day on which its shares ceased to exist (`class_ends`), also
+      where it reports on for its bonds, as Avon did for three years;
+    - without that proof the first notice after its last annual or quarterly
+      report (a delisting, a deregistration, the SEC's revocation), at the latest
+      SILENT_DAYS after that report: Divine went bankrupt in 2003, and its
+      registration was revoked in 2010."""
+    if ends := class_ends(cik, submissions, today=today):
+        return ends[-1]["date"]
+    recent = (submissions.get("filings") or {}).get("recent") or {}
+    filed = list(zip(recent.get("form") or [], recent.get("filingDate") or []))
+    last = max((day for form, day in filed if _PERIODIC.match(form)), default=None)
+    if not last or _days(last, SILENT_DAYS) >= (today or date.today()).isoformat():
+        return None
+    return min([day for form, day in filed if _NOTICE.match(form) and day >= last] + [_days(last, SILENT_DAYS)])
