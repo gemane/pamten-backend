@@ -65,10 +65,10 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
   of the UK companies from the Companies House API (`ch-officers`, since 2026-11-24 — never `--history`;
   needs `COMPANIES_HOUSE_API_KEY`, a few minutes; rebuilds before it hold no register officers), persons, geocode,
   close-absent-from-table
-  (those the issuer's own proxy table no longer names, item 99 — and it writes the table's 5 % holders no 13D/G covers, for every company it reads, item 113; first it reads and writes the 13D/G statements filed since each table and leaves out a holder that reported no position since, item 116 — about 4,200 statements, +25 min; and the newest statement, filed BEFORE the table, of each holder the table names, found through EDGAR's index of the issuer's 13D/G filers, item 157 — about 400 index requests and 1,000 to read the statements; the log line reads "N statement holders written — their newest 13D/G, filed before its …"; a subsidiary's statement its parent's newer one replaces is closed on the way, "N closed — reported by the holder's parent in a newer 13D/G", item 211), close-reported-by-parent (the whole graph, AFTER the table pass, which writes the old BlackRock's statements beside the new parent's, item 211), close-ended-classes (the 13D/G and table holdings whose shares ceased — a
+  (those the issuer's own proxy table no longer names, item 99 — and it writes the table's 5 % holders no 13D/G covers, for every company it reads, item 113; first it reads and writes the 13D/G statements filed since each table and leaves out a holder that reported no position since, item 116 — about 4,200 statements, +25 min; and the newest statement, filed BEFORE the table, of each holder the table names, found through EDGAR's index of the issuer's 13D/G filers, item 157 — about 400 index requests and 1,000 to read the statements; the log line reads "N statement holders written — their newest 13D/G, filed before its …"; a subsidiary's statement its parent's newer one replaces is closed on the way, "N closed — reported by the holder's parent, or in a joint report, in a newer 13D/G", items 211 and 385), close-reported-by-parent (the whole graph, AFTER the table pass, which writes the old BlackRock's statements beside the new parent's, item 211), close-ended-classes (the 13D/G and table holdings whose shares ceased — a
   merger's 25-NSE, a takeover's Form 15; reads EDGAR with the flags on, item 99; AFTER the table pass, which writes the holders it closes, item 194), close-held-by-subsidiary (those whose
   holder the issuer's own subsidiary list names, item 99 part 3), mark-shortcuts,
-  mark-stale, mark-statement-overlaps — the holdings another holder's own statement counts again, from the cases in the bucket, item 170, mark-company-shares — each holding of a company with several share classes as a share of the whole company, beside the filed percentage; reads EDGAR for about 220 issuers' share counts, item 176, mark-share-deals — what a company reported as completed where its share total rose by a tenth or more above its holders' statements; reads EDGAR's index for about 115 issuers, item 257, mark-merger-estimates — an estimate for a holder of both companies of a share merger, beside its recalculated percentage; reads the issuer's counts and the target's statements, item 309), 8 read-only checks (with the snapshot's over-100 % and cycle lists, item 97), the
+  mark-stale, mark-own-lists — what the holders' own quarterly lists (Form 13F) say of a statement that has run out, of a company's second class of shares and of shares nobody has issued yet; about 3,000 documents and half an hour the first time, items 283, 474 and 252, mark-statement-overlaps — the holdings another holder's own statement counts again, from the cases in the bucket, item 170, mark-company-shares — each holding of a company with several share classes as a share of the whole company, beside the filed percentage; reads EDGAR for about 325 issuers' share counts and its index of who filed about 180 of them, items 176 and 375, mark-share-deals — what a company reported as completed where its share total rose by a tenth or more above its holders' statements; reads EDGAR's index for about 115 issuers, item 257, mark-merger-estimates — an estimate for a holder of both companies of a share merger, beside its recalculated percentage; reads the issuer's counts and the target's statements, item 309), 8 read-only checks (with the snapshot's over-100 % and cycle lists, item 97), the
   calls to each source and the bucket since step 1
   (`manage.py source-calls`, `SourceCall` rows — step 0's shell downloads are not counted; under EDGAR what was asked, by request type: the filer record, a filing document, a name search …, findings item 135) and
   `after.json` (which keeps them, so the diff shows the change from the last rebuild).
@@ -130,6 +130,9 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
 `grep -E "^########|FAILED|=== " <kit>/rebuild.log`. Do not poll; the job notifies.
 
 ### 5. After
+- **[`expected.md`](expected.md) says what this rebuild is expected to change**, finding by finding. Read it beside the diff. It
+  is written anew with each round of findings; what stands below is what to look at after every rebuild, and what earlier
+  rounds brought.
 - Exit code and `✅ REBUILD DONE`; any `❌ FAILED` (a crash in a step: read the step's
   output, fix forward in a PR — never patch the data by hand; the accounts restore may need
   running by hand when the job died before step 5).
@@ -146,7 +149,7 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   `total` counts filers, not positions (Berkshire: about 360 where it was 514), a holder of both classes carries
   `share_class` "CL B NEW, CL A" with both counts and values (Morgan Stanley 27,493,279 shares, $14.3 bn, where 809
   stood), and the diff shows no "!" for a Berkshire history row of 2026-09-30 there twice. `mark-company-shares` must
-  still call Berkshire's classes "of unequal weight".
+  still say of Berkshire's classes that a share of one "is a part of another's by its own report".
 - Single requests lost to the network (findings item 45): `grep -c "request lost" <kit>/rebuild.log`,
   and the per-target `lost N` in the replay lines; a target whose count dropped next to a
   `lost N` is the network, not the code — say so in the verify.
@@ -335,7 +338,7 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
 - **A parent's report corrects the table's day** (findings item 392, since the rebuild after 2026-12-29): the old
   BlackRock's holdings of Tesla and of Franklin Templeton end `reported_by_parent`, on 2026-09-30 and 2026-03-31, however
   often the two were scraped; before, "not in the issuer's table" on the proxy's day when a scrape came before
-  BlackRock's subsidiary list. "N closed — reported by the holder's parent" counts these corrections too.
+  BlackRock's subsidiary list. "N closed — reported by the holder's parent, or in a joint report" counts these corrections too.
 - **What an insider held of a company taken over** (no number, since the rebuild after 2026-12-29): a Form 4's holding
   ends with its class as a 13D/G's does. Expected: three more holdings `class_ended`, James Kevin Scott → LinkedIn
   (2016-12-08), Jonathan S Halkyard → NV Energy (2013-12-20) and Jean Schmitt → AuthenTec (2012-10-04).
@@ -398,11 +401,18 @@ start time (Vienna) and the commit in the findings list's state line. Progress, 
   voting power its DEF 14A … states", and in the summary "N holder(s) with a 13D/G of their own carry the voting
   power their issuer's table states" (about 115 expected at the multi-class companies, more with the others);
   the snapshot's claims of filing DEF 14A grow by as many. No stake changes.
-- **The share of the whole company** (findings item 176, since 2026-12-02): the last finishing step,
-  `mark-company-shares`, prints one line per issuer it set or cleared and a summary ("N issuer(s) whose holdings
-  name a class, M with several classes … K holding(s) set"); the snapshot counts the holdings that carry the
-  value (`owns_company_share`). An issuer "of unequal weight" (Berkshire) gets none on purpose; "not read" above
-  0 is the network — those issuers keep what they had, which after a rebuild is nothing.
+- **The share of the whole company** (findings item 176, since 2026-12-02): the finishing step
+  `mark-company-shares` prints one line per issuer it set or cleared and a summary ("N issuer(s) … M with several
+  classes of ordinary shares (U of unequal weight, left out): K holding(s) set …"); the snapshot counts the holdings
+  that carry the value (`owns_company_share`), those that are "at least" that, and those with another class beside
+  them, by the holder's list or by a second 13D/G (items 474 and 375). An issuer "of unequal weight" (Berkshire,
+  Biglari) gets none on purpose; "not read" above 0 is the network — those issuers keep what they had, which after a
+  rebuild is nothing.
+- **What the holders' own lists say** (findings items 283, 474 and 252, since the rebuild after 2026-12-30): the finishing
+  step `mark-own-lists` prints one line per holding it changed or could not decide, and three sums: statements that
+  have run out, other classes, shares not issued yet. The snapshot counts them (`owns_own_list`,
+  `owns_counts_unissued`). "not read" above 0 is the network. Lists come out four times a year, 45 days after the
+  quarter: a rebuild after such a day shows other figures and other ends, which are no finding.
 - **The deals beside a risen share total** (findings item 257, since the rebuild after 2026-12-19): the last
   finishing step, `mark-share-deals`, asks EDGAR's index for every issuer whose share total stands a tenth or
   more above what its holders' statements divided by (115 on the 12-19 graph — a quarter until 2026-12-20, then 61; the filer record, an 8-K and up to
