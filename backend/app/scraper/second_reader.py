@@ -270,6 +270,10 @@ class _Case:
         """The words a row has in the column of the names, or left of it."""
         return " ".join(s for a, _, s in self.grids[table][row] if a <= column)
 
+    def classes(self, table: int, row: int) -> set[str | None]:
+        """The securities a row's cells name."""
+        return {_which(s) for _, _, s in self.grids[table][row]} - {None}
+
 
 def _refused(holder: dict, case: _Case, next_name: int | None) -> str | None:
     """Why a holder of the answer does not count, or None. Measured on the
@@ -329,16 +333,20 @@ def _stakes(holder: dict, case: _Case) -> dict:
     * those of a line below their own that has words in the names' column. Reddit's table splits Steven
       Huffman's 97.1 % of the Class B into 7.4 on the line of the name and 89.7 "subject to voting proxy",
       and these belong to two holders with rows of their own: all votes together came to 141 %. A line
-      that names a class goes on with the holder. Where the line of the name has no percentage, the lines
-      below it are an address, and the figure beside it is the holder's;
+      that names a class goes on with the holder, and so does one with the next class in a column of its own
+      beside an address: "c/o Liberty Global Ltd. | Liberty Global Class B | 8,787,373 | 67.8%" (item 491).
+      Where the line of the name has no percentage, the lines below it are an address, and the figure beside
+      it is the holder's;
     * that of a class they have next to nothing of, where the table states their votes. One share is 50 % of
       IREN's "B Class" and is there for its votes, 19.76 % in the next column: each of the two founders
       owns 3.22 % of the company."""
     table, row, column = _ref(holder["cell"])
     percents = holder["percents"]
-    if any(_ref(p["cell"])[1] == row for p in percents):
-        percents = [p for p in percents for words in [case.begins(table, _ref(p["cell"])[1], column)]
-                    if _ref(p["cell"])[1] == row or not _LETTERS.search(words) or _which(words)]
+    said = {_which(p["security"]) for p in percents if _ref(p["cell"])[1] == row}
+    if said:
+        percents = [p for p in percents for line in [_ref(p["cell"])[1]] for words in [case.begins(table, line, column)]
+                    if line == row or not _LETTERS.search(words) or _which(words)
+                    or _which(p["security"]) not in said and _which(p["security"]) in case.classes(table, line)]
     if any(p["of"] == "votes" for p in percents):
         held = {p["cell"]: _shares(p, case) for p in percents
                 if p["of"] == "class" and p["shares"] and not ps._is_preferred(p["security"] or "")}

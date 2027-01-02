@@ -234,6 +234,35 @@ class TestWhatIsNoStakeOfTheirs:
         [row], refused = sr.rows_of(tables, {"holders": [whom], "others": []})
         assert (row["stake_pct"], refused) == (8.2, [])
 
+    def _malone(self, *below, first=("Liberty Global Class A", "4,479,482", "2.6%", "30.3%")):
+        """Liberty Global 2026: a line for every class, and the address on the lines below the name."""
+        rows = [["Name and Address of Beneficial Owner", "Title of Class", "Amount and Nature", "Percent of Class", "Voting Power"],
+                ["John C. Malone", *first], *([*line[:4], ""] for line in below),
+                ["Robert R. Bennett", "Liberty Global Class B", "981,873", "7.6%", "3.2%"]]
+        tables, (title, count, pct, votes) = sr.case_of(page(rows)), first
+        whom = holder(tables, "John C. Malone", *([(pct, count, "class", title)] if pct else []), (votes, None, "votes", None))
+        for words, title, count, pct, *said in below:
+            whom["percents"] += holder(tables, words, (pct, count, "class", said[0] if said else title))["percents"]
+        [row], refused = sr.rows_of(tables, {"holders": [whom], "others": []})
+        assert not refused
+        return row["stake_pct"], row["share_class"], row["voting_power_pct"], row["percents"]
+
+    def test_the_next_class_beside_the_holders_address_is_theirs(self):
+        """Dropped as somebody else's, the 67.8 % of the Class B left 2.6 % of the Class A (findings item 491)."""
+        b = ("c/o Liberty Global Ltd.", "Liberty Global Class B", "8,787,373", "67.8%")
+        c = ("Clarendon House, 2 Church Street", "Liberty Global Class C", "20,336,441", "13.6%")
+        assert self._malone(b, c) == (67.8, "Class B", 30.3, [2.6, 67.8, 13.6])
+        # of the first class the table has an asterisk (Michael T. Fries)
+        assert self._malone(b, first=("Liberty Global Class A", "1,416,118", "", "9.9%")) == (67.8, "Class B", 9.9, [67.8])
+
+    def test_the_same_class_once_more_is_not_theirs(self):
+        proxy = ("Shares subject to voting proxy", "Liberty Global Class A", "8,787,373", "67.8%")
+        assert self._malone(proxy) == (2.6, "Class A", 30.3, [2.6])
+        # nor one the line does not name, whatever the answer says
+        nameless = ("Shares subject to voting proxy", "", "8,787,373", "67.8%", "Liberty Global Class B")
+        assert self._malone(nameless) == (2.6, "Class A", 30.3, [2.6])
+        assert self._malone(nameless, first=("Liberty Global Class A", "1,416,118", "", "9.9%")) == (None, None, 9.9, [])
+
     @staticmethod
     def _iren(count="1", votes="19.76%", second="B Class Shares", cast="—"):
         rows = [["Name", "Ordinary Shares Number", "Percentage of Ordinary Shares", f"{second} Number", f"Percentage of {second}", "Number of Votes",

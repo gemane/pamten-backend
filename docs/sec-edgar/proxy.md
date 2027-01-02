@@ -1570,6 +1570,7 @@ decides (findings item 487). Of the 2,817 holders of the first 651 tables these 
 | The table | What counts |
 |---|---|
 | splits a holder's figure into lines below the name: Reddit's founder 7.4 % of the Class B, "Shares subject to voting proxy" 89.7, "Total" 97.1 | the line of the name. The others' shares stand in rows of their own, and with the total all votes together came to 141 % |
+| gives a holder a line for each class, with the address beside the later ones: John C. Malone has 2.6 % of Liberty Global's Class A beside the name, 67.8 % of its Class B beside "c/o Liberty Global Ltd." (findings item 491) | each class once, by its first line, where the line names it. The class of the name's line once more splits that one |
 | gives the holder one share of a class that is there for its votes: 50 % of IREN's "B Class", beside 3.22 % of the ordinary shares, 19.76 % of the votes | the ordinary shares and the votes. Without a column of the votes the small class stays: a few thousand shares can hold them all |
 | has a group's row and one of the holder's own: "trusts established by Brian Armstrong with Independent Trustee" 24.0 %, Brian Armstrong 62.5 (Coinbase) | the holder's own row. Whose the group's is, nobody says |
 | is printed twice, today and as if the preferred had been converted: 1.6 %, then 8.0 (Jasper) | the first, as in our own reader. A second table about another class counts beside it |
