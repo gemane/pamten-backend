@@ -10,6 +10,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+from app.claims import KIND_OWNS, claims_for
 from app.config import settings
 from app.db import edge_filters
 from app.scraper import runner_sec, sec_client
@@ -179,6 +180,45 @@ def test_the_holders_exit_is_the_end_of_the_spell_a_rule_had_closed(pair):
         edge = _edge(pair)                                       # one spell, not a second one beside it
         assert _ended(edge) == ("2026-03-31", None, None)
         assert edge.get("voting_power_pct") is None              # the table stated the votes of what it held before
+
+
+def _list(period="2026-09-30", shares=7_700_000):
+    """The holder's quarterly list (Form 13F), as `run_sec_13f` writes its position."""
+    return _upsert_owns_sec(owner_id=HOLDER, owned_id=ISSUER, source_id=SID, ownership_type="minority", file_date=period,
+                            stake_percent=shares / 1e6, shares=shares, shares_outstanding=100_000_000, share_class="CL A",
+                            filing_type="13F", filing_dates_the_stake=False, since_date=period, since_basis="first_reported",
+                            source_url=URL.format(20, "000000002026000077"))
+
+
+def _word(edge) -> tuple:
+    return edge["filing_type"], edge["source_date"], edge["stake_percent"], edge["shares"], edge.get("until")
+
+
+@pytest.mark.parametrize("holders_side", [True, False])
+def test_a_report_of_before_the_holders_list_does_not_come_back_over_it(pair, holders_side):
+    """State Street's holding of Berkshire, after a visitor had asked for the company."""
+    _write(holders_side)
+    _list()
+    there = ("13F", "2026-09-30", 7.7, 7_700_000, None)
+    assert _word(_edge(pair)) == there
+    assert _write(holders_side) is False
+    assert _write(holders_side, until="2025-06-30", event_date="2025-06-30", file_date="2025-08-14", stake_percent=0.0, shares=0,
+                  source_url=LATER) is False                               # nor does an exit of then
+    assert _write(holders_side, file_date="2026-11-14", event_date="2026-08-31", source_url=LATER) is False      # filed after the quarter
+    assert _word(_edge(pair)) == there and _edge(pair)["since"] == "2024-02-09"
+    assert {c["filing_type"] for c in claims_for(from_id=HOLDER, to_id=ISSUER, kind=KIND_OWNS)} == {"13G/A", "13F"}
+
+
+def test_a_report_of_after_the_list_takes_the_holding_and_keeps_it(pair):
+    _list()
+    newer = dict(file_date="2026-12-10", event_date="2026-11-30", stake_percent=8.2, shares=8_200_000, source_url=LATER)
+    _write(**newer)
+    there = ("13G/A", "2026-12-10", 8.2, 8_200_000, None)
+    assert _word(_edge(pair)) == there
+    assert _list() is False
+    assert _word(_edge(pair)) == there
+    _list(period="2026-12-31", shares=7_900_000)                           # the next quarter's list is the newer word again
+    assert _word(_edge(pair)) == ("13F", "2026-12-31", 7.9, 7_900_000, None)
 
 
 def test_an_exit_from_before_the_spell_began_ends_no_later_one(pair):

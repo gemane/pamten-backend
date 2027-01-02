@@ -804,6 +804,25 @@ def _behind_the_table(held: dict, statement: dict, before: dict | None) -> bool:
     return bool(outlived(statement.get("filing_type"), statement.get("source_date"), today()))
 
 
+def _of_an_earlier_day(held: dict, statement: dict) -> bool:
+    """Whether the pair's open holding (``held``) and the filing about to be
+    written (``statement``) are the holder's 13D/G and its quarterly list (Form
+    13F), in either order, and the one that is there speaks of the later day. The
+    other is then kept as a claim alone.
+
+    Who reads a company again reads its holders' statements, not their lists, and
+    State Street's 13G/A about 31 December 2023 came back over its list of 30
+    September 2026: 69,350,944 shares of Berkshire for 77,279,827. Nor does an
+    exit of before the list's day end what the list still names. Of one day the
+    statement stands, which says what its percentage is of."""
+    there, new = held.get("filing_type"), statement.get("filing_type")
+    if held.get("until") or not (there == "13F" and is_beneficial_ownership_filing(new)
+                                 or new == "13F" and is_beneficial_ownership_filing(there)):
+        return False
+    was, now = _day_spoken_of(held), _day_spoken_of(statement)
+    return now < was or (now == was and new == "13F")
+
+
 def _stays_ended(held: dict, statement: dict, same: bool, holders_side: bool) -> bool:
     """Whether the end a rule set on the pair's spell (``held``) stands when
     ``statement`` is written onto it.
@@ -1015,12 +1034,13 @@ def _upsert_owns_sec(owner_id: str, owned_id: str, source_id: str,
             existing, active_only = _own_edge(session, owner_label, owner_id, owned_id, source_id,
                                               until, since or file_date)
     held = existing["r"] if existing else {}
-    behind = False
+    filing = {"filing_type": filing_type, "source_date": file_date, "event_date": event_date, "source_url": source_url,
+              "share_class": share_class, "until": until, "final": final_report}
+    behind = _of_an_earlier_day(held, filing)
     if is_table_filing(held.get("filing_type")) and is_beneficial_ownership_filing(filing_type):
         before = next((c for c in claims_for(from_id=owner_id, to_id=owned_id, kind=KIND_OWNS)
                        if c.get("source_id") == source_id and is_beneficial_ownership_filing(c.get("filing_type"))), None)
-        behind = _behind_the_table(held, {"filing_type": filing_type, "source_date": file_date, "source_url": source_url,
-                                          "share_class": share_class, "until": until, "final": final_report}, before)
+        behind = _behind_the_table(held, filing, before)
     same = _same_statement(held, source_url, shares)
     if same and shares and stake_percent is not None:
         if filed_figure_only and denominator_date is None:

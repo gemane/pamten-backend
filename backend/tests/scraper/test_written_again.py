@@ -215,6 +215,44 @@ def test_a_last_report_is_the_last_word_on_its_class():
     assert _behind(**{**last, "share_class": "Class A Common Stock"})      # the table names another class
 
 
+# ── a 13D/G beside the holder's own quarterly list (Form 13F) ────────────────
+
+LIST = {"filing_type": "13F", "source_date": "2026-09-30", "event_date": None, "until": None}
+
+
+def _report(about, filed="2026-12-01", form="13G/A", **more) -> dict:
+    return {"filing_type": form, "source_date": filed, "event_date": about, "until": None, **more}
+
+
+@pytest.mark.parametrize("about, filed, the_list_stands", [
+    ("2023-12-31", "2024-01-29", True), ("2026-09-29", "2026-11-14", True),      # filed after the quarter, about a day before its end
+    ("2026-09-30", "2026-11-14", False), ("2026-11-20", "2026-11-30", False),
+    (None, "2026-02-10", True), (None, "2026-11-14", False),                     # without a day of its own it counts from its filing
+])
+def test_of_a_holders_report_and_its_list_the_one_about_the_later_day_stands(about, filed, the_list_stands):
+    report = _report(about, filed)
+    assert w._of_an_earlier_day(LIST, report) is the_list_stands
+    assert w._of_an_earlier_day(report, LIST) is not the_list_stands             # whichever is read first
+
+
+def test_an_exit_of_before_the_lists_day_ends_nothing_the_list_names():
+    assert w._of_an_earlier_day(LIST, _report("2025-06-30", "2025-08-14", until="2025-06-30"))
+    assert not w._of_an_earlier_day(LIST, _report("2026-11-30", "2026-12-02", until="2026-11-30"))
+
+
+@pytest.mark.parametrize("there, new", [
+    ({"filing_type": "13F"}, {"filing_type": "13F"}), ({"filing_type": "13F"}, {"filing_type": "Form 4"}),
+    ({"filing_type": "Form 4"}, {"filing_type": "13F"}), ({"filing_type": "DEF 14A"}, {"filing_type": "13F"}),
+    ({"filing_type": "13G"}, {"filing_type": "13G/A"}), ({}, {"filing_type": "13G"}), ({}, {"filing_type": "13F"}),
+])
+def test_only_these_two_are_compared_by_their_day(there, new):
+    assert not w._of_an_earlier_day({"source_date": "2026-09-30", **there} if there else {}, {"source_date": "2024-01-29", **new})
+
+
+def test_a_holding_that_has_ended_keeps_no_later_one_out():
+    assert not w._of_an_earlier_day({**LIST, "until": "2026-10-15"}, _report("2023-12-31", "2024-01-29"))
+
+
 # ── what the ownership table just read says about an end ─────────────────────
 
 @pytest.mark.parametrize("heard, own_table, judged", [
