@@ -1718,10 +1718,12 @@ def _own_spelling(filer_name: str, written: list[str]) -> str | None:
 
     EDGAR's record names a person surname first ("ICAHN CARL C"); the cover
     page of the same filing says "Carl C. Icahn". The one name in `written`
-    that is this person; None when none is, or when two different ones are
-    (which of them is the filer cannot be told)."""
+    that is this person, without the mark of a footnote behind it ("Alice N.
+    Schwartz (1", whose bracket `_page_name` cut); None when none is, or when
+    two different ones are (which of them is the filer cannot be told)."""
     words = _person_words(filer_name)
-    found = {n.strip() for n in written if n and _same_person(words, _person_words(n))}
+    found = {without_footnote_marks(n + ")" * (n.count("(") - n.count(")")))
+             for n in written if n and _same_person(words, _person_words(n))}
     exact = {n for n in found if sorted(_person_words(n)) == sorted(words)}
     for names in (exact, found):
         if len({tuple(_person_words(n)) for n in names}) == 1:

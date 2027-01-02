@@ -268,8 +268,8 @@ def without_affiliates(name: str | None) -> str:
     return _AFFILIATES_TAIL.sub("", name or "").strip()
 
 
-#: a footnote's mark: "(1)", "(2)" touching the word before it, "†", "**", a superscript
-_FOOTNOTE_MARK = _re.compile(r"[†‡§*¹²³⁴⁵⁶⁷⁸⁹⁰]+|\(\s*\d+\s*\)")
+#: a footnote's mark: "(1)", "(2)" touching the word before it, "(i)", "†", "**", a superscript
+_FOOTNOTE_MARK = _re.compile(r"[†‡§*¹²³⁴⁵⁶⁷⁸⁹⁰]+|\(\s*(?:\d+|[ivx]+)\s*\)")
 
 
 def without_footnote_marks(text: str | None) -> str:

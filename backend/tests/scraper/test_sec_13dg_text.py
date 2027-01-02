@@ -1655,6 +1655,13 @@ class TestThePersonAsTheDocumentWritesThem:
         ("Evans Craig E", ["Craig Evans", "Julia Song"], "Craig Evans"),
         # the exact words win over a looser match
         ("SMITH JOHN A", ["John Smith", "John A. Smith"], "John A. Smith"),
+        # a footnote's mark is no part of a name, and two marks are no two spellings; a cover's
+        # names come without the bracket at their end (`_page_name`)
+        ("EXAMPLE RICHARD", ["Jane A. Example (1", "Richard J. Example (1"], "Richard J. Example"),
+        ("Example Daniel", ["Daniel Example*", "Daniel Example (2)"], "Daniel Example"),
+        ("EXAMPLE ROBERT I", ["Robert I. Example (i"], "Robert I. Example"),
+        # a second first name in brackets belongs to it, and gets its bracket back
+        ("EXAMPLE JON JONATHAN", ["Jonathan Example (Jon"], "Jonathan Example (Jon)"),
     ])
     def test_the_same_words_in_another_order(self, filer, written, own):
         from app.scraper.sec_13dg_text import _own_spelling
