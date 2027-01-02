@@ -52,7 +52,7 @@ second run that day), `chmod 700` it. The scripts find their folder themselves.
   2 bulk import under the import lock (the test chain: GLEIF seeds → family → names → succession → names of its endpoints; UK PSC), 3 `finish-import.sh`, 4 GLEIF history, 5 accounts
   back, 6 replay, 7 finishing what the scrapes added (first the statements around every issuer's ownership table,
   `write-table-statements` — the 13D/G filed since each table and the newest older one of each holder it
-  names, about 3,300 holders; the first half of the table pass, before the bridge, which links through
+  names, about 3,300 holders, and those that speak for today at the companies without a table, item 492; the first half of the table pass, before the bridge, which links through
   their covers' CUSIPs, item 249 — then the parties the 13D groups had, `write-group-history`, item 339; then the securities bridge
   `gleif-isin-bridge --apply` (CUSIP → ISIN → LEI, item 71), which re-keys sec: nodes to
   lei:; then the successions of every LEI the graph holds now — `lei_ids.py` writes

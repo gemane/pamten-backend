@@ -962,8 +962,9 @@ def _args_close_held_by_subsidiary(subparsers):
 
 def cmd_write_table_statements(args):
     """Read and write the 13D/G statements around every issuer's ownership table — those filed since it
-    (findings item 116) and the newest older one of each holder it names (item 157) — before the
-    identity steps, whose securities bridge links through their covers (item 249)."""
+    (findings item 116) and the newest older one of each holder it names (item 157); for a company
+    without one those that speak for today (item 492) — before the identity steps, whose securities
+    bridge links through their covers (item 249)."""
     _apply_direct_db_url(args)
     from app.config import settings
     if not (settings.SCRAPER_ENABLED and settings.SCRAPER_SEC_EDGAR_ENABLED):
@@ -978,6 +979,8 @@ def cmd_write_table_statements(args):
           f"{res['older']} of statements filed before it "
           f"({res['tables']} tables of {res['read']} companies read, {res['failed']} failed); "
           "the table pass (`close-absent-from-table`) writes the tables' own rows and closes")
+    print(f"  {res['in_force']} more at the {res['no_table']} companies that have no ownership table, of the statements "
+          "that speak for today (findings item 492)")
     if res["nobody"]:
         print(f"  ! {len(res['nobody'])} table(s) name no holder of 5 % or more — the company has none, or the "
               f"reader does not know the table's layout (findings item 384): {', '.join(res['nobody'])}")
@@ -988,7 +991,8 @@ def _args_write_table_statements(subparsers):
     p_wts = subparsers.add_parser(
         'write-table-statements',
         help="Read and write the Schedule 13D/G statements around every issuer's newest ownership "
-             "table: those filed since it, and the newest older one of each holder it names. The first "
+             "table: those filed since it, and the newest older one of each holder it names; for a company "
+             "without a table those that speak for today. The first "
              "half of the table pass, run before the securities bridge (its second half is "
              "`close-absent-from-table`). Reads EDGAR: needs the scraper flags on")
     p_wts.add_argument('--limit', type=int, help='Only the first N companies (a trial run; leaves no record '
@@ -1051,6 +1055,12 @@ def cmd_close_absent_from_table(args):
           f"them; {res['exited']} table holders reported no position "
           f"since and were not written "
           f"({res['tables']} tables of {res['read']} companies read, {res['failed']} failed)")
+    if res.get("in_force"):
+        print(f"  {res['in_force']} holders written at companies that have no ownership table, of the 13D/G statements that "
+              "speak for today")
+    if res.get("unasked"):
+        print(f"  ! {res['unasked']} companies without an ownership table: EDGAR did not answer who filed on them, and their "
+              "holders' statements are not read (run the command again)")
     if res.get("counted_in"):
         print(f"  {res['counted_in']} holder(s) are counted in another holder's row by their table's footnotes "
               "(as a model read them) — their stake is left out of the company's total")

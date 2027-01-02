@@ -12,13 +12,16 @@ The numbers are of a copy of dev of that day, on which the code of the round was
 - **The first load takes longer**: about 40 minutes more in `write-table-statements` and the table pass,
   which now read the last ownership table of companies that are gone and of those whose holders were
   asked for under another company (findings items 444, 483).
+- **`write-table-statements` prints one line more** and takes 15 to 20 minutes longer: "747 more at the 195 companies that have no
+  ownership table, of the statements that speak for today", and a line per company "… it has no ownership table, and their 13D/G speak
+  for today" (findings item 492). `close-absent-from-table` says the same only for a company whose index of filers was lost in the first step.
 - **One finishing step more**, `mark-own-lists`, right after `mark-stale`: what the holders' own quarterly
   lists (Form 13F) say. The first run reads about 3,000 documents and takes half an hour, a later one 13 to
   18 minutes. It prints three lines:
-  - the holdings whose last report has run out: about 1,813 asked, 975 named on the newest list (674 of them with a
-    figure of today, 301 with the report's own), 197 ended, 641 left as earlier reports;
+  - the holdings whose last report has run out: about 2,020 asked, 1,049 named on the newest list (726 of them with a
+    figure of today, 323 with the report's own), 221 ended, 750 left as earlier reports;
   - the other class of companies with two that are traded: 13 companies, 43 holdings;
-  - the holdings whose 13D/G may count shares still to be issued and whose holder has fewer: 34 at 23 companies.
+  - the holdings whose 13D/G may count shares still to be issued and whose holder has fewer: 35 at 24 companies.
 - `mark-stale` says how many holdings state the percentage reported then (about 900).
 - `mark-company-shares` prints "N changed by another 13D/G of the holder, about a second class" (13), asks EDGAR's
   index about 180 times more and the filer record of every company that may file 20-Fs (about 1,000 more).
@@ -27,8 +30,8 @@ The numbers are of a copy of dev of that day, on which the code of the round was
   its own shares" (one, AllianceBernstein Holding), and "… in a joint report" beside "reported by the holder's parent".
 - `close-ended-classes` closes fewer than last time: `write-table-statements` no longer opens what it had closed
   (item 478). The end state is the same.
-- In the snapshot: `owns_company_share` about 886 set (628 before), 62 "at least", 48 with another class, 13 of them by a second
-  13D/G. New are `owns_own_list` (about 975 named, 674 with a figure, 36 "at least") and `owns_counts_unissued` (about 505 set, 34
+- In the snapshot: `owns_company_share` about 1,125 set (628 before), 62 "at least", 48 with another class, 13 of them by a second
+  13D/G. New are `owns_own_list` (about 1,049 named, 726 with a figure, 39 "at least") and `owns_counts_unissued` (about 672 set, 35
   of them issued by a list).
 - **Field by field**: nearly every StakeHistory row is new with `share_class`, and every group's holding with `shares`.
 
@@ -99,7 +102,7 @@ Immunic is off both lists (77.5).
   added"), Ads-Tec ← Bosch 21.44, Upstream Bio 10.7, OneWater 10.9, Mechel; the 14th, Better Home 6.3, ends 2026-08-28. Mechel has two family reports, 49.33 and
   21.64, and the one of 2014 is gone. Newly read totals: Hyatt 6.92 and 1.33, Q32 Bio 11.5.
 
-### More holders (items 444, 482, 483, 484, 485, 488, 479)
+### More holders (items 444, 482, 483, 484, 485, 488, 479, 492)
 
 - 444 and 483: about 1,150 holdings more at 218 companies and none gone (the finished code on a copy of the graph of 2026-12-30): 642 `class_ended`, 99 ended
   by the holder's own word, 28 `reported_by_parent`, 204 open, 170 dimmed. About 430 companies, 115 persons and 50 filing groups more come with them.
@@ -115,6 +118,13 @@ Immunic is off both lists (77.5).
 - 488: AXA Financial → SPDR Series Trust 5.8 is `fund_series`; no Segall Bryant & Hamill at BlackRock.
 - 479: Apple has BlackRock, Inc. 7.1 % (its proxy of 2026-01-08) and BlackRock Finance's ended `reported_by_parent`; DaVita's trust (7.26) ended 2026-04-22,
   Mentari's YA II PN (9.99) 2025-11-03.
+- 492: a company that goes on without an ownership table (195, of them 146 foreign ones) has the holders whose own 13D/G speaks for today: 747
+  holdings more at 163 companies, 578 of them in force, 123 last reports (dimmed), 46 ended by a later step of the same run (24 by the holder's own
+  list, 22 as reported by a parent). About 460 companies, 194 persons and 107 filing groups come with them, and 39 companies have a total for the first
+  time. Hess Midstream and BBB Foods 12 and 13 holders where one stood, Globant 11, MakeMyTrip 11, Inventiva 13, HUYA 6, Alliancebernstein L.P. 2. None are on a number
+  that nobody reports under any more: LIBERTY MEDIA CORPORATION (sec:0000869614), CONCENTRIX CORP (sec:0001052648), Ctrip.com (sec:0001788956).
+  **Over 100 % now as well**, each with the page's note, and no finding of this item (item 496 has the causes): Hess Midstream 113.8, Stevanato Group 136.4, Amer
+  Sports 112.0, Bending Spoons 105.3, Goodvision AI 104.3, Ads-Tec Energy 104.0.
 
 ### An address in another script (item 494)
 
@@ -151,3 +161,4 @@ The kit has nine rules more. On the records of 2026-12-30 they find 294 history 
 none of the first and the last, at most two of the second. The new rules about the lists (two), the other classes (two) and the issued shares (two) should find nothing. "open seat at over 95" has four cases more, for the
 year has changed (Morris Chang, Ozires Silva, and Rupert Murdoch twice, all born in 1931), and "shares by the total are not the
 percentage" four more with the holders of 444: three at McClatchy and Maveron at zulily, ended holdings of companies with two classes, stated so by the holders.
+Two more with those of 492, both of a class over the count of all classes: Oran Holtzman → Oddity Tech (24.3) and Xiaomi → iQIYI (8.8).

@@ -37,6 +37,7 @@ Part of [the SEC EDGAR scraper notes](../sec_edgar_scraper.md) — voting power,
   - [The statements the table pass reads first](#the-statements-the-table-pass-reads-first)
     - [The statements filed since the table](#the-statements-filed-since-the-table)
     - [A table holder's own statement comes first](#a-table-holders-own-statement-comes-first)
+    - [A company without a table](#a-company-without-a-table)
   - [Precedence, and the end](#precedence-and-the-end)
   - [When a request was lost](#when-a-request-was-lost)
     - [Not after a scrape that lost its owners](#not-after-a-scrape-that-lost-its-owners)
@@ -203,7 +204,8 @@ filing, one request).
   Research, Annaly, Lamar Advertising, Chesapeake Energy, Priceline …). The table pass
   takes over that reading (which table, who reported no position since) from an
   `ImportState` record and opens no statement twice; an issuer whose index of filers did
-  not answer in the first step is read again in the second.
+  not answer in the first step is read again in the second. A company that has no table gets
+  the statements that speak for today ([*A company without a table*](#a-company-without-a-table)).
 
 Why the whole-graph pass is needed: a holder is found among the nodes the graph holds,
 so the issuer's own scrape depends on what was scraped before it. Security Benefit Life
@@ -1056,6 +1058,49 @@ and the pass reads the table again at its end, as for a lost name search.
 
 Cost, measured: 409 index requests for the 336 companies and about two per statement
 read — roughly 1,500 requests a rebuild.
+
+#### A company without a table
+
+Findings item 492; the user, 2027-01-02. `write_statements_in_force`.
+
+Both readings above start from a table, and a fifth of the companies has none that is read
+here. Of the 1,088 a 13D/G or table holding points at (the graph of 2026-12-31):
+
+| | |
+|---|---|
+| With a table in force | 781 |
+| Registered funds | 58 |
+| Gone, and no table of their time | 45 |
+| Numbers nobody reports under | 9: an old one of the company, a fund manager's |
+| **Going on without one** | **195** |
+| … whose newest annual report is a 20-F or a 40-F | 146: a foreign company states its holders there |
+| … a 10-K | 24: partnerships, private funds, young companies |
+| … that have filed none | 25: most were listed within the year |
+
+Of the 195, 178 showed one holder in force or nobody, the one that had been scraped for
+itself, as if the others held nothing. What those filed is at EDGAR all the same.
+
+- **Which statements.** Those that speak for today (`maintenance.restated`): a 13D and a 13G
+  filed since 2024 for five years, an older 13G for fifteen months. Nobody here can say that a
+  holder has left but the holder, so nothing older is taken.
+- **Nothing twice.** One request to the index of the company's filers, and nothing more where
+  the graph has what they filed. An older statement than the one the graph has of a filer is
+  not opened, and neither is one of a group's party from before its group's.
+- **All in one call**, those the graph has among them, as the company's own scrape would: one
+  total divides their counts (findings item 248), the parties of a joint report are not taken
+  for holders of their own (item 93), and a holding its holder's own scrape left as filed gets
+  the total of the others (item 480).
+- **Who has left** says so in a statement of its own, and that ends what is read in the same
+  call. So the statement the graph has is read beside a newer one of its filer: no table asks
+  later who is still there.
+- What a rule has ended stays ended (`settle_ends`).
+
+It runs in the first half of the pass, `write-table-statements`, before the securities bridge,
+and in the second only for a company whose index of filers did not answer. A company's own
+scrape reads its statements itself. Not asked for are a registered fund, a company that is gone,
+and a number that has neither a periodic report nor a registration of shares (`_reports_itself`):
+Vanguard's 13G of April 2026 on Liberty Media stands under 0000869614, a number of the early
+nineties, whose page would have shown a holder of today.
 
 ### Precedence, and the end
 

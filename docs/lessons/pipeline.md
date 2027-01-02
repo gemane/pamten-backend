@@ -189,6 +189,15 @@ a file to point at.
       names its holders (findings item 483). Select by what the pass is about, a company with a
       statement, and leave out only what it has finished.
 
+- [ ] **A pass that starts from a document does nothing where there is no such document:
+      count those, and ask what else says it.** The table pass read a company's holders around
+      its ownership table, the statements filed since and the newest older ones of those it
+      names. A foreign company prints no such table, and neither does a partnership or a company
+      listed last spring: 195 of 1,088, and 178 of them showed one holder or nobody, as if the
+      others held nothing (findings item 492). The holders' own statements are at the source
+      without any table. A step that answers "nothing found" for a fifth of its work is a
+      branch to write, not an empty result.
+
 - [ ] **A rule that needs facts from two imports runs after each of them.** The GLEIF
       registration-day rule compares an edge (relationship import) with a company's
       LEI registration date (company import). The full import loads companies first,
