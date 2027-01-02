@@ -392,6 +392,11 @@ a file to point at.
       them, and then it does not. Rule those out (one class of shares, a whole list, a
       manager whose lists carry what it reports elsewhere), and let the page say what the list
       shows, not the reason somebody would suppose.
+      **And a better reading of an old paper is still of its old day.** Once a model had told how
+      many of its shares a 13G of August says are issued, that count would have taken the place of
+      the list of September, which had only been asked because nobody knew: 8 % of Jasper came back
+      for a holder whose list has none of it (findings item 491). Compare the days before the
+      sources, and after such a run every sum that rises.
 
 - [ ] **Another source's newer figure is one only where the two agreed on an older day.** A
       manager's list of September knows more than its 13G of March if its list of March had what

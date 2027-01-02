@@ -303,6 +303,7 @@ _TYPED_PROPERTIES: list[tuple[str, str, str]] = [
     # the issued shares among a 13D/G's count (item 253, option B), and whether it may hold others (item 252)
     ("OWNS", "held_shares",        "DOUBLE"),
     ("OWNS", "held_percent",       "DOUBLE"),
+    ("OWNS", "filed_held_shares",  "DOUBLE"),
     ("OWNS", "counts_unissued",    "BOOLEAN"),
     # what the percentage is of, where not the company's own shares (item 239)
     ("OWNS", "security_kind",      "STRING"),

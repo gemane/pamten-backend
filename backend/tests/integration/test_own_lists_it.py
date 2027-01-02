@@ -600,6 +600,27 @@ class TestHowManyOfTheSharesAreIssued:
         self._in_force(held_shares=700, held_percent=3.5)
         assert self._told(_mark(LESS)) == (1, 0, 0, 0, 0) and self._held(graph) == (700, 3.5, None)
 
+    def test_until_a_later_list_says_otherwise(self, graph):
+        """Its own count is kept beside, and stands again when a list says nothing (findings item 491)."""
+        june, hidden = a_list(JUN, (*ACME, 700)), a_list(SEP, (*ACME, 600), confidential="true")
+        for statement in (700, None):
+            self._in_force(held_shares=700, held_percent=3.5)
+            assert self._told(_mark(june, LESS)) == (1, 0, 1, 1, 0) and self._held(graph) == (600, 3.0, SEP)
+            self._in_force(held_shares=statement, held_percent=statement and 3.5)       # read again, with the answer about it or without
+            assert self._told(_mark(june, LESS)) == (1, 0, 1, 0, 0) and self._held(graph) == (600, 3.0, SEP)
+            assert self._told(_mark(june, hidden, dry_run=True)) == (1, 0, 0, 1, 0) and self._held(graph)[0] == 600
+            assert self._told(_mark(june, hidden, total=28_000)) == (1, 0, 0, 1, 0) and self._held(graph) == (700, 2.5, None)
+            assert self._told(_mark(june, hidden)) == (1, 0, 0, 0, 0)
+
+    def test_an_answer_that_comes_after_the_list_is_kept_beside_it(self, graph):
+        self._in_force()
+        _mark(a_list(JUN, (*ACME, 500)), LESS)
+        assert self._held(graph) == (600, 3.0, SEP)
+        self._in_force(held_shares=700, held_percent=3.5)
+        assert self._held(graph) == (600, 3.0, SEP)
+        _mark(a_list(JUN, (*ACME, 500)), LESS)                             # … and the two do not count alike
+        assert self._held(graph) == (700, 3.5, None)
+
     def test_who_is_asked(self, graph):
         """Every holder with a number whose statement is in force; no filing group, which files no list."""
         graph.run_command("CREATE (:VotingGroup {id: 'g', sec_cik: '0000000306'})")

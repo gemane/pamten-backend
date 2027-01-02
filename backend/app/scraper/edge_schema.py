@@ -269,12 +269,14 @@ OWNS_PROPS: tuple = (
     # by the SEC writer with the statement and cleared by its next one.
     # Where no reading tells the two apart, the holder's own quarterly list does
     # (findings item 252): `held_shares` is then the count on the list of
-    # `held_day`, whose address is `held_url`. The finishing step
-    # `mark-own-lists` sets and clears these four.
+    # `held_day`, whose address is `held_url`. So it is where the list is a later
+    # word than the statement's own, which `filed_held_shares` keeps meanwhile (item
+    # 491). The finishing step `mark-own-lists` sets and clears these five.
     "held_shares",
     "held_percent",
     "held_day",
     "held_url",
+    "filed_held_shares",
     # The count behind the percentage may hold shares still to be issued: the
     # statement's explanation speaks of warrants, options or notes to convert, and
     # no checked reading says that it counts none (`sec_13dg.makeup_fields`,
@@ -312,7 +314,7 @@ COUNTED_IN: tuple = ("counted_in", "counted_in_extent", "counted_in_basis", "cou
                      "counted_in_via", "counted_in_model", "counted_in_source_url", "counted_in_read_from")
 
 #: The issued shares among a 13D/G's count — one unit.
-HELD: tuple = ("held_shares", "held_percent", "held_day", "held_url")
+HELD: tuple = ("held_shares", "held_percent", "held_day", "held_url", "filed_held_shares")
 
 #: The holding as a share of the whole company — one unit (company_share.PROPS).
 COMPANY_SHARE: tuple = ("company_percent", "company_shares", "company_as_of", "company_partial")

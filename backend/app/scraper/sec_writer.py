@@ -759,7 +759,8 @@ def _kept_marks(held: dict, bag: dict, same: bool) -> dict:
       from one statement in force to the next on the same class: it speaks of
       those alone;
     - the issued shares among the count of this very statement, where the list has
-      said how many they are, and the statement's own reading does not (HELD);
+      said how many they are (HELD). The statement's own reading comes before a
+      list of its day; a later one leaves it beside (`filed_held_shares`);
     - a count of the same statement that this reading of it has missed. Beside
       another one it is a former day's: the company's table gives Exor 29.6 % of
       CNH in 2026, and no count; that of Exor's report of 2016 is none of it."""
@@ -770,8 +771,11 @@ def _kept_marks(held: dict, bag: dict, same: bool) -> dict:
         kept.update({f: held.get(f) for f in OWN_LIST})
     if not (held.get("until") or bag["until"] or bag["stale"]) and _class_key(held.get("share_class")) == _class_key(bag["share_class"]):
         kept.update({f: held.get(f) for f in OTHER_CLASSES})
-    if same and held.get("held_day") and bag["held_shares"] is None and not (bag["until"] or bag["stale"]):
+    own = bag.get("held_shares")
+    if same and held.get("held_day") and not (bag["until"] or bag["stale"]) and (own is None or held["held_day"] > _day_spoken_of(bag)):
         kept.update({f: held.get(f) for f in HELD})
+        if own is not None:
+            kept["filed_held_shares"] = own
     if not same or bag["until"] or bag["stale"] or bag["count_contradicts_percent"]:
         return kept
     if held.get("share_class") == bag["share_class"]:

@@ -113,14 +113,16 @@ def test_what_the_list_names_of_the_other_classes_stays_beside_a_statement_on_th
     ({}, {}, True, True),
     ({}, {}, False, False),                                                # another statement, another count
     ({"held_day": None}, {}, True, False),                                 # what the statement says itself every reading of it says
-    ({}, {"held_shares": 700, "held_percent": 3.5}, True, False),          # … and that comes first
+    ({}, {"held_shares": 700, "event_date": "2026-09-30"}, True, False),   # … and that comes before a list of its day
+    ({}, {"held_shares": 700, "event_date": "2026-08-17"}, True, True),    # … not before a later one (findings item 491)
+    ({}, {"held_shares": 700, "event_date": None, "source_date": "2026-10-05"}, True, False),
     ({}, {"until": "2026-11-30"}, True, False), ({}, {"stale": True}, True, False),
 ])
 def test_how_many_of_the_shares_are_issued_by_the_holders_list(held, bag, same, stays):
     """The next reading of Slate Path's statement on Wolfspeed says as little of it as the last (findings item 252)."""
-    by_list = {"held_shares": 600, "held_percent": 3.0, "held_day": "2026-09-30", "held_url": OTHER}
+    by_list = {"held_shares": 600, "held_percent": 3.0, "held_day": "2026-09-30", "held_url": OTHER, "filed_held_shares": 650}
     kept = w._kept_marks({**HELD, **by_list, **held}, {**SAID, "held_shares": None, **bag}, same)
-    assert {f: kept[f] for f in by_list if f in kept} == (by_list if stays else {})
+    assert {f: kept[f] for f in by_list if f in kept} == ({**by_list, "filed_held_shares": bag.get("held_shares", 650)} if stays else {})
 
 
 def test_what_was_worked_out_stands_on_what_it_was_worked_out_from():

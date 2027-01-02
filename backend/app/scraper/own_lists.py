@@ -70,7 +70,9 @@ their numbers, as the statements about the company have them.
 many they are, nobody could add it up: Slate Path's 9.99 % of Wolfspeed holds warrants
 and notes, and the company's holders made 103.5 %. No list names those as shares. So
 where a statement in force may count some (`counts_unissued`), the newest list says how
-many shares the holder has (`edge_schema.HELD`), beside the percentage it reported.
+many shares the holder has (`edge_schema.HELD`), beside the percentage it reported. A
+statement that says it itself comes before a list of its own day, and a later list before
+the statement (findings item 491).
 
 The finishing step `mark-own-lists` (`mark_all`) asks the lists, for every holding
 by a 13D/G or a row of an ownership table, and again for those that carry a list's
@@ -93,7 +95,7 @@ from app.scraper import company_share, sec_13dg, sec_13f, sec_client, sec_shares
 from app.scraper.edge_schema import FINAL_REPORT, HELD, OWN_LIST, STALE_CLEAR, is_table_filing
 from app.scraper.maintenance import NOT_RESTATED, TABLE_OUTDATED, last_report, outlived
 from app.share_class import class_letter, classes_by_number, classes_meant
-from app.stake_figures import owned_together, pct_of
+from app.stake_figures import held_percent, owned_together, pct_of
 from app.voting_groups import JOINT_FILING
 
 log = logging.getLogger(__name__)
@@ -278,10 +280,16 @@ def _positions(listed: dict, rows: list[dict], detail) -> list[dict]:
             if not p["other_security"] and not (p["receipt"] and _at_home(detail))]
 
 
+def _told_apart(e: dict) -> float | None:
+    """How many of the shares it counts are issued, by the statement of ``e`` itself; None
+    where it does not say. A later list's count may stand in its place (HELD)."""
+    return e.get("filed_held_shares" if e.get("held_day") else "held_shares")
+
+
 def _said(e: dict) -> float | None:
     """How many shares the statement of ``e`` says the holder has: those that are
-    issued, where it tells them apart (HELD; not where a list has), else its count."""
-    return (None if e.get("held_day") else e.get("held_shares")) or e.get("shares")
+    issued, where it tells them apart, else its count."""
+    return _told_apart(e) or e.get("shares")
 
 
 def _base(e: dict) -> float | None:
@@ -453,8 +461,11 @@ def _figure(e: dict, lists: _Lists, rows: list[dict], edgar: _Edgar) -> dict | s
 
 def _alike(e: dict, lists: _Lists, detail) -> bool:
     """Whether a list of the statement's own time has as many shares as the statement of
-    ``e`` counts, to `WHOLE` of them on either side."""
-    return bool(_said(e)) and any(WHOLE <= _part(e, lists.on(q), detail, q) <= 1 / WHOLE for q in _of_its_time(e) if lists.on(q))
+    ``e`` counts, to `WHOLE` of them on either side; none, where none of them is issued."""
+    its_time = [q for q in _of_its_time(e) if lists.on(q)]
+    if _told_apart(e) == 0:
+        return any(not _share_rows(e, lists.on(q)) for q in its_time)
+    return bool(_said(e)) and any(WHOLE <= _part(e, lists.on(q), detail, q) <= 1 / WHOLE for q in its_time)
 
 
 def _same_total(e: dict, detail, edgar: _Edgar) -> bool:
@@ -526,8 +537,10 @@ def _newer(e: dict, lists: _Lists, recent: str, edgar: _Edgar) -> _Word:
 
 def _issued(e: dict, lists: _Lists, recent: str, edgar: _Edgar) -> dict | None:
     """The values of HELD by the manager's newest list, for the holding ``e`` whose
-    statement may count shares still to be issued and does not say how many. None
-    where the statement says it, or the list does not:
+    statement may count shares still to be issued. None where the statement says itself
+    how many are, unless the list is a later word: of another day, and the one of the
+    statement's time has as many as it says (`_alike`). And None where the list does not
+    say it:
 
     * it is older than the statement's day, or of no quarter that counts for today;
     * it is not all the manager holds, or the company's shares are listed elsewhere
@@ -540,14 +553,17 @@ def _issued(e: dict, lists: _Lists, recent: str, edgar: _Edgar) -> dict | None:
       shares to name: then `WITNESSES` others list them, by one of the numbers the
       company has;
     * it leaves the holder no less than it reported, in per cent as they are shown.
-      Then there is nothing to take off."""
-    newest, stake = lists.newest(), e.get("stake_percent")
-    if not e.get("counts_unissued") or (e.get("held_shares") is not None and not e.get("held_day")):
+      Then there is nothing to take off: where the statement took some off, they have
+      been issued since."""
+    newest, stake, own = lists.newest(), e.get("stake_percent"), _told_apart(e)
+    if not e.get("counts_unissued") or not stake or not newest or newest < max(recent, sec_writer._day_spoken_of(e)):
         return None
-    if not stake or not newest or newest < max(recent, sec_writer._day_spoken_of(e)):
+    if own is not None and _of_its_time(e) == [newest]:
         return None
     listed, detail = lists.on(newest), edgar.share_count(e.get("issuer_sec_cik"))
     if not listed["whole"] or not _at_home(detail) or len(detail.by_class) > 1:
+        return None
+    if own is not None and not _alike(e, lists, detail):
         return None
     if _share_rows(e, listed):
         positions = _positions(listed, _without_anothers(e, listed, _rows(e, listed)), detail)
@@ -561,8 +577,10 @@ def _issued(e: dict, lists: _Lists, recent: str, edgar: _Edgar) -> dict | None:
         return None
     pct = pct_of(shares, detail.total)
     if round(pct or 0, 2) >= round(stake, 2):
-        return None
-    return {"held_shares": shares, "held_percent": pct, "held_day": newest, "held_url": url}
+        if own is None:
+            return None
+        shares, pct = min(shares, e["shares"]), stake
+    return {"held_shares": shares, "held_percent": pct, "held_day": newest, "held_url": url, "filed_held_shares": own}
 
 
 def _per_class(rows: list[dict], company: _Company) -> dict[str, dict]:
@@ -673,16 +691,20 @@ def _write(e: dict, word: _Word, dry_run: bool) -> str:
     return done
 
 
-def _write_issued(e: dict, held: dict | None, dry_run: bool) -> bool:
+def _write_issued(e: dict, held: dict | None, edgar: _Edgar, dry_run: bool) -> bool:
     """Put on the holding ``e`` how many issued shares its holder's list names
     (`_issued`), or take off what a list had said; whether that changed it. What the
-    statement says itself stays."""
+    statement says itself stays, or stands again."""
     from app.db.arcadedb import run_sql
-    if (held is None and not e.get("held_day")) or (held and all(e.get(f) == held[f] for f in HELD)):
+    if held is None and e.get("held_day"):
+        own, held = _told_apart(e), dict.fromkeys(HELD)
+        if own is not None:
+            detail = edgar.share_count(e.get("issuer_sec_cik"))
+            held.update(held_shares=own, held_percent=held_percent(e.get("shares"), e.get("stake_percent"), own, detail and detail.total))
+    if held is None or all(e.get(f) == held[f] for f in HELD):
         return False
     if not dry_run:
-        fields = held or dict.fromkeys(HELD)
-        run_sql(f"UPDATE {e['rid']} SET " + ", ".join(f"{f} = :{f}" for f in fields), fields)
+        run_sql(f"UPDATE {e['rid']} SET " + ", ".join(f"{f} = :{f}" for f in held), held)
     return True
 
 
@@ -798,7 +820,7 @@ def mark_all(dry_run: bool = False, holder: str | None = None) -> dict:
                         issued = (_issued(e, lists, recent, edgar)
                                   if by_itself and e["issuer"] not in several and parts[True] <= parts[False] else None)
                         res["issued"] += issued is not None
-                        res["issued_changed"] += _write_issued(e, issued, dry_run)
+                        res["issued_changed"] += _write_issued(e, issued, edgar, dry_run)
                 except Exception as exc:  # noqa: BLE001 - nor a list, or a company's share count
                     log.warning("own lists: %s → %s not judged: %s", name, e.get("issuer_name"), exc)
                     res["failed"] += 1

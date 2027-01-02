@@ -23,7 +23,7 @@ The numbers are of a copy of dev of that day, on which the code of the round was
     with the list's figure, 14 ended; the others stand with their own, 742 because the list of the statement's own day has another
     count, 21 because the company's newest share count is of other shares;
   - the other class of companies with two that are traded: 13 companies, 43 holdings;
-  - the holdings whose 13D/G may count shares still to be issued and whose holder has fewer: 35 at 24 companies.
+  - the holdings whose 13D/G may count shares still to be issued and whose holder's list has another count: 37 at 26 companies.
 - `mark-stale` says how many holdings state the percentage reported then (about 900).
 - `mark-company-shares` prints "N changed by another 13D/G of the holder, about a second class" (13), asks EDGAR's
   index about 180 times more and the filer record of every company that may file 20-Fs (about 1,000 more).
@@ -33,8 +33,8 @@ The numbers are of a copy of dev of that day, on which the code of the round was
 - `close-ended-classes` closes fewer than last time: `write-table-statements` no longer opens what it had closed
   (item 478). The end state is the same.
 - In the snapshot: `owns_company_share` about 1,125 set (628 before), 62 "at least", 48 with another class, 13 of them by a second
-  13D/G. New are `owns_own_list` (about 1,050 named, 727 with a figure, 39 "at least", 834 "beside one in force") and `owns_counts_unissued` (about 672 set, 35
-  of them issued by a list).
+  13D/G. New are `owns_own_list` (about 1,050 named, 727 with a figure, 39 "at least", 834 "beside one in force") and `owns_counts_unissued` (about 650 set, 37
+  of them issued by a list, 96 by the statement itself).
 - **Field by field**: nearly every StakeHistory row is new with `share_class`, and every group's holding with `shares`.
 
 ## What the page shows otherwise
@@ -84,12 +84,25 @@ The numbers are of a copy of dev of that day, on which the code of the round was
   27.49, Wealthfront ← Tiger Global 10.10, Clarivate ← Exor 10.53, Nasdaq ← Investor AB 10.48, Deere ← Cascade 7.32, Ecolab ← Cascade 11.00, First
   Citizens ← Harris 8.99. As filed stay Skillsoft ← Naspers 43.2, NET Power ← Occidental 72.9, Seres ← Nestlé 14.29, Cronos ← Altria 41.0.
 
-### How many of the shares are issued (item 252)
+### How many of the shares are issued (items 252 and 491)
 
-34 holdings at 23 companies have `held_day`: Occidental ← Berkshire 32.7 reported and 26.5 held, Allogene ← Pfizer 9.0 and 6.4, Immunic's Janus, Commodore
-and Deep Track 0, Wolfspeed ← Jane Street 5.1 and 1.6, Achieve ← Janus 2.5, Logos 6.3, Paradigm 4.5. Over 100 % of the shares stay
-three companies, Wolfspeed 106.7 (three last reports count again), Avere 124.5 and Fulcrum 119.8, and of the votes Pagaya 125.9 beside them.
-Immunic is off both lists (77.5).
+- 37 holdings have `held_day`, a count by their holder's list: Occidental ← Berkshire 32.7 reported and 26.5 held, Allogene ← Pfizer 9.0 and 6.4, Immunic's
+  Commodore and Deep Track 0, Wolfspeed ← Jane Street 5.1 and 1.6, Achieve ← Janus 2.5 and Paradigm 4.5 …
+- 20 of them have `filed_held_shares` beside it, the statement's own count, which the later list took the place of (491): Jasper ← Velan 0 (7.97), Pasithea ← Squadron 0
+  (5.71), Nurix ← Redmile 7.23 (3.72), Establishment Labs ← RTW 8.94 (8.62), Kartoon ← Anson 7.70 (8.32).
+- The paid answers of 2027-01-02 are in the bucket and show for the first time (185 statements, 54 tables; no model is asked). 66 lines say how many of their shares are
+  issued that did not: NVIDIA → Nebius 7.98, 9.3 filed, 0.46 held; CVI → SEALSQ 9.9 and 1.4; Gil Shwed → Check Point 26.2 and 24.8; Lantheus → Radiopharm 17.3 and 12.4.
+  25 have lost the mark `counts_unissued`, nothing is still to come: John C. Malone → Liberty Global, Na Gai → Goodvision, three groups of Uxin.
+- 22 of the 66 are joint filings' lines, the first with `held_shares`: Columbus McKinnon 42.5 and 0, QXO 27.58 and 0.13, Grove 23.7 and 0, Jade 19.99 and 7.48, Viridian 14.04 and
+  4.61, NovaGold 20.1 and 19.1. LENSAR's 55.9 and Foghorn's 27.2 keep the mark alone.
+- Liberty Global's John C. Malone 67.8, Michael T. Fries 22.2 and Robert R. Bennett 7.6 % of Class B; Comcast's Brian L. Roberts 100 % of Class B.
+- **47 totals change by it**, 31 by more than a point, 17 by more than five, nearly all downwards. Before → after: Columbus McKinnon 62.7 → 20.2, QXO 64.9 → 37.5, Grove 77.3 →
+  53.6, Immunic 77.5 → 54.9 (and a free float again, 23.6), Infinity Natural Resources 100.4 → 78.2, Purple Biotech 38.6 → 18.6, Achieve 69.1 → 53.2, Satellogic 38.3 → 25.2, Spirit
+  Aviation 59.3 → 46.5, Jade 82.0 → 69.5, Seaport 75.1 → 63.5, POET 22.9 → 12.9, Viridian 63.7 → 54.3, SEALSQ 9.9 → 1.4, Pasithea 47.7 → 42.4, AmpliTech 24.1 → 21.0. Up go Nurix 49.1 → 52.6
+  (Redmile holds more by its list) and Super Micro 30.8 → 31.9 (Jane Street's own report says 1.3 %, its list 0.2). No company loses its total.
+- The votes of Columbus McKinnon (20.2) and QXO (37.5) are counted too low: their convertible preferred stock votes already, as both companies' proxies say (item 499, open).
+- Of the companies over 100 % of the shares on 2026-12-30 three stay, Wolfspeed 106.7 (three last reports count again), Avere 124.5 and Fulcrum 119.8, and of the votes Pagaya
+  125.9 beside them. Immunic is off both lists.
 
 ### One report, one line (items 385, 394, 427)
 

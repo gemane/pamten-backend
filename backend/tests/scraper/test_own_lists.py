@@ -671,7 +671,7 @@ class TestWhatIsIssued:
 
     def test_how_many_shares_the_newest_list_has(self):
         held = _issued(_with_warrants(), a_list(SEP, (*ACME, 600), (*ACME, 50), SOLAR))
-        assert held == {"held_shares": 650, "held_percent": 3.25, "held_day": SEP,
+        assert held == {"held_shares": 650, "held_percent": 3.25, "held_day": SEP, "filed_held_shares": None,
                         "held_url": "https://www.sec.gov/Archives/edgar/data/301/000000030126000000/0000000301-26-000000-index.htm"}
 
     def test_only_of_a_statement_that_may_count_others_and_does_not_say_how_many(self):
@@ -679,6 +679,36 @@ class TestWhatIsIssued:
         assert _issued(_with_warrants(counts_unissued=None), lists) is None and _issued(_with_warrants(stake_percent=None), lists) is None
         assert _issued(_with_warrants(held_shares=700, held_percent=3.5), lists) is None and _issued(_with_warrants(held_shares=0), lists) is None
         assert _issued(_with_warrants(held_shares=700, held_percent=3.5, held_day=JUN), lists)["held_shares"] == 600       # a list of before
+
+    @pytest.mark.parametrize("june, september, said", [
+        (700, 600, 600), (700, 900, 900), (670, 600, 600), (660, 600, None),       # the two have to count alike in June
+        (700, 1000, 1000), (700, 1200, 1000),                                      # all it reported is issued by now
+        (None, 600, None), (None, 700, 700)])
+    def test_a_later_list_comes_before_what_the_statement_says_itself(self, june, september, said):
+        """Findings item 491. Redmile told 4,073,787 issued shares of Nurix apart in June, and lists 7,901,085 in September."""
+        e = _with_warrants(held_shares=700, held_percent=3.5)
+        lists = [a_list(JUN, (*ACME, june) if june else SOLAR), a_list(SEP, (*ACME, september))]
+        held = _issued(e, *lists)
+        assert (held and (held["held_shares"], held["held_percent"], held["held_day"], held["filed_held_shares"])) == (said and (said, said / 200, SEP, 700))
+        if held:
+            assert _issued({**e, **held}, *lists) == held                          # asked again it says the same
+            assert _issued({**e, **held, "filed_held_shares": 500}, *lists) is None
+
+    @pytest.mark.parametrize("day, said", [("2026-09-25", 660), ("2026-09-28", None), ("2026-09-30", None)])
+    def test_and_not_before_a_statement_of_its_own_day(self, day, said):
+        held = _issued(_with_warrants(held_shares=650, held_percent=3.25, event_date=day, source_date="2026-10-08"), a_list(SEP, (*ACME, 660)))
+        assert (held and held["held_shares"]) == said
+
+    @pytest.mark.parametrize("june, said", [(SOLAR, 600), ((*ACME, 100), None)])
+    def test_where_none_of_them_was_issued(self, june, said):
+        held = _issued(_with_warrants(held_shares=0), a_list(JUN, june), a_list(SEP, (*ACME, 600)))
+        assert (held and (held["held_shares"], held["filed_held_shares"])) == (said and (said, 0))
+
+    def test_that_a_later_list_has_none_of_them_left(self):
+        """Velan's on Jasper: 2,649,195 shares in August, and none on the list of September."""
+        e, june = _with_warrants(held_shares=700, held_percent=3.5), a_list(JUN, (*ACME, 700))
+        assert _issued(e, june, a_list(SEP, SOLAR), *others(SEP))["held_shares"] == 0
+        assert _issued(e, june, a_list(SEP, SOLAR), *others(SEP, n=2)) is None
 
     @pytest.mark.parametrize("day, quarter, recent, said", [
         ("2026-09-30", SEP, JUN, 600), ("2026-10-01", SEP, JUN, None), ("2026-03-15", MAR, MAR, 600), ("2026-03-15", MAR, JUN, None)])
@@ -742,7 +772,9 @@ class TestWhatIsIssued:
 
 def test_a_lists_word_about_the_issued_shares_is_not_the_statements():
     """Else what the step says would hang on what it had said the quarter before."""
-    assert [own_lists._said(_holding(**kw)) for kw in ({}, {"held_shares": 700}, {"held_shares": 0}, {"held_shares": 700, "held_day": SEP})] == [1000, 700, 1000, 1000]
+    assert [own_lists._said(_holding(**kw)) for kw in (
+        {}, {"held_shares": 700}, {"held_shares": 0}, {"held_shares": 700, "held_day": SEP},
+        {"held_shares": 700, "held_day": SEP, "filed_held_shares": 800})] == [1000, 700, 1000, 1000, 800]
 
 
 # ── the other class of a company that has two ────────────────────────────────

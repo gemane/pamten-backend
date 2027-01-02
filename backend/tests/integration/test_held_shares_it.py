@@ -40,7 +40,7 @@ def _write(owner=REA, pct=39.9, shares=18_745_855, url=URL, filed="2026-05-11", 
 def _edge(it_db, owner=REA):
     [row] = it_db.run_command(
         "MATCH (:Entity {id: $a})-[r:OWNS]->(:Entity {id: $b}) RETURN r.stake_percent AS pct, r.shares AS shares, "
-        "r.held_shares AS held, r.held_percent AS held_pct, r.held_day AS day, r.held_url AS url, r.counts_unissued AS unissued",
+        "r.held_shares AS held, r.held_percent AS held_pct, r.held_day AS day, r.held_url AS url, r.filed_held_shares AS own, r.counts_unissued AS unissued",
         {"a": owner, "b": WOLF})
     return row
 
@@ -87,8 +87,9 @@ def test_what_the_holders_list_says_stays_beside_the_same_statement(it_db):
     _write(counts_unissued=True)
     by_list = (16_000_000, 29.86, "2026-09-30", "https://www.sec.gov/list")
 
-    def listed():
-        it_db.run_command("MATCH ()-[r:OWNS]->() SET r.held_shares = $s, r.held_percent = $p, r.held_day = $d, r.held_url = $u", dict(zip("spdu", by_list)))
+    def listed(day="2026-09-30"):
+        it_db.run_command("MATCH ()-[r:OWNS]->() SET r.held_shares = $s, r.held_percent = $p, r.held_day = $d, r.held_url = $u",
+                          {**dict(zip("spdu", by_list)), "d": day})
 
     def held():
         e = _edge(it_db)
@@ -101,8 +102,13 @@ def test_what_the_holders_list_says_stays_beside_the_same_statement(it_db):
         "ownership_type": "controlling", "file_date": "2026-05-11", "stake_percent": 39.9, "shares": 18_745_855, "share_class": "Common Stock",
         "filing_type": "13G/A", "source_url": URL, "counts_unissued": True})
     assert held() == by_list
-    _write(counts_unissued=True, held_shares=16_852_372, held_percent=31.4516)        # the statement's own words have been read since
-    assert held() == (16_852_372, 31.4516, None, None)
+    own = {"held_shares": 16_852_372, "held_percent": 31.4516}                         # the statement's own words have been read since
+    for _ in range(2):
+        _write(counts_unissued=True, **own)
+        assert (held(), _edge(it_db)["own"]) == (by_list, 16_852_372)                  # … and the list is of a later day (findings item 491)
+    listed(day="2026-03-31")
+    _write(counts_unissued=True, **own)
+    assert (held(), _edge(it_db)["own"]) == ((16_852_372, 31.4516, None, None), None)
     listed()
     _write(pct=38.0, shares=18_000_000, url=URL.replace("054624", "060001"), filed="2026-08-11", counts_unissued=True)
     assert held() == (None,) * 4

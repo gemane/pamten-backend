@@ -1003,7 +1003,9 @@ the seat as held.
   count (`shares`). The ownership reading adds a company's
   holders up with these ([13dg.md](sec-edgar/13dg.md#the-shares-that-are-held)).
 - **`held_day`** / **`held_url`** — set where the two above are those of the holder's newest
-  quarterly list (its Form 13F): the last day of its quarter, and the list. Written and taken
+  quarterly list (its Form 13F): the last day of its quarter, and the list.
+  **`filed_held_shares`** is then the statement's own count, where it states one and the list is
+  the later word. Written and taken
   off with them by the finishing step `mark-own-lists`, kept by the SEC writer with the same
   statement only ([13f.md](sec-edgar/13f.md#how-many-of-the-shares-a-statement-counts-are-issued)).
 - **`counts_unissued`** — true where the words of a Schedule 13D/G say that its count may hold

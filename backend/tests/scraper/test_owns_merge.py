@@ -129,6 +129,16 @@ class TestFold:
         old, new = dict(sec, source_date="2026-02-10"), dict(SEC_EX21, filing_type="13G/A", stake_percent=6.0, source_date="2026-11-12")
         assert {f: fold([old, new], old)[f] for f in OWN_LIST} == dict.fromkeys(OWN_LIST)
 
+    def test_the_shares_held_go_where_their_statement_goes(self):
+        # all five or none: a list's count without the day of the list, or beside another statement's own, says something nobody did
+        from app.scraper.edge_schema import HELD
+        held = dict(held_shares=0.0, held_percent=0.0, held_day="2026-09-30", held_url="https://www.sec.gov/x", filed_held_shares=2649195.0)
+        assert set(held) == set(HELD)
+        gleif, sec = dict(GLEIF, last_scraped_at="2026-09-01"), dict(SEC_EX21, filing_type="13G", stake_percent=9.99, **held)
+        assert {f: fold([gleif, sec], gleif)[f] for f in HELD} == held
+        old, new = dict(sec, source_date="2026-08-17"), dict(SEC_EX21, filing_type="13G/A", stake_percent=6.0, source_date="2026-11-12")
+        assert {f: fold([old, new], old)[f] for f in HELD} == dict.fromkeys(HELD)
+
     def test_a_survivor_that_already_holds_the_answer_only_gains_what_it_lacks(self):
         psc = dict(PSC, since="2016-04-06")
         sec = dict(SEC_EX21, direct_or_indirect="direct", since=None)

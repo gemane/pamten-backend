@@ -76,7 +76,7 @@ ANSWER_FIELDS: tuple = (
     "own_list_day", "own_list_url", "own_list_shares", "own_list_percent", "own_list_class", "own_list_partial", "own_list_why",
     # the issued shares among that count (edge_schema.HELD): part of the same statement,
     # and whether it may hold others
-    "held_shares", "held_percent", "held_day", "held_url", "counts_unissued",
+    "held_shares", "held_percent", "held_day", "held_url", "filed_held_shares", "counts_unissued",
     # what that answer's percentage is of (item 239): read off its `share_class`
     "security_kind",
     # that answer's percent is a ceiling (item 291): the statement's word about its number
