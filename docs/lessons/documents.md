@@ -740,7 +740,10 @@ a file to point at.
       the diff is the guard (14 refused → split, nothing else moved). And look for the
       answer that names no number: it passed with a quote alone. "No unissued share" stood
       for three statements of Millennium's on a clause every one of its statements carries
-      (findings item 260), so it needs the stated total's proof as well.
+      (findings item 260), so it needs the stated total's proof as well. Look at what such a
+      check refuses after every paid run, too: "a cap's percent proves nothing" had turned away
+      the answers whose count is the cap's share of the class and the warrants together, to
+      the share. The percent is the cap; the count is not, and it proves (findings item 491).
 
 - [ ] **A percentage each holder computes for itself is shown, not added.** A 13D/G percent
       counts the holder's own warrants, options and notes in its count and in its total

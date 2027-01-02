@@ -110,7 +110,8 @@ class TestTheCheck:
         {"held": None}, {"unissued": None}, {"unissued": 0},
         {"held": 18_745_856, "unissued": -1},
         {"quote_unissued": "1,893,483 shares issuable upon conversion of the Notes"},       # not verbatim
-        {"quote_unissued": "currently issuable upon conversion of the Notes held by REA"},  # verbatim, without the number
+        {"quote_unissued": "currently issuable upon conversion of the Notes held by REA",   # verbatim, without the number
+         "stated_total": None, "quote_total": None},
         {"quote_held": "shares of Common Stock held by REA", "stated_total": None, "quote_total": None},
         {"quote_held": None, "stated_total": None, "quote_total": None},
         {"stated_total": 53_581_878},                                 # not in the quote
@@ -152,10 +153,131 @@ class TestTheCheck:
         assert self._avoro(quote_total="Based on the shares of Common Stock outstanding as of November 2, 2026.") is None
         assert self._avoro(text=f"{self.AVORO} Based on 140,857,021 shares outstanding.") is None     # the total's quote is not verbatim
 
-    def test_a_cap_proves_nothing(self):
-        """A blocker's percent is the cap, whatever the count is made of (Slate Path on Wolfspeed)."""
-        cap = "The warrants are subject to a 9.64% beneficial ownership limitation."
-        assert self._avoro(text=f"{self.AVORO} {self.AVORO_TOTAL} {cap}", capped=True, quote_reason=cap) is None
+    def _capped(self, count, held, unissued, total, warrants, percent=9.99, **over):
+        outstanding, cap = f"based upon {total:,} Shares outstanding", "to the extent they would own more than 9.99% of the Shares"
+        answer = _answer(**{"held": held, "unissued": unissued, "stated_total": total, "quote_held": None, "quote_unissued": warrants,
+                            "quote_total": outstanding, "capped": True, "quote_reason": cap, **over})
+        return se.check(answer, _record(text=f"{warrants}, {outstanding}, and may not be exercised {cap}.", aggregate=count, percent=percent))
+
+    def test_a_caps_percent_proves_a_split_whose_count_is_the_caps_share_of_both(self):
+        """RTW on Stoke: 6,537,475 ÷ (64,526,242 + 913,950) = 9.99 %, filed as 9.9, and the held shares are printed nowhere (item 491)."""
+        warrants = "The amounts reported herein assume the exercise of warrants … to purchase 913,950 Shares"
+        assert self._capped(6_537_475, 5_623_525, 913_950, 64_526_242, warrants, percent=9.9) == {
+            "kind": "capped", "held": 5_623_525, "unissued": 913_950}
+
+    def test_a_cap_proves_nothing_of_a_count_that_is_not_its_share(self):
+        """Slate Path on Wolfspeed: 12.8 % of the class and its own warrants, beside a percent that is the cap alone."""
+        warrants = "Includes 2,000,000 shares issuable upon exercise of warrants"
+        assert self._capped(6_438_156, 4_438_156, 2_000_000, 48_338_641, warrants) is None
+
+    # Findings item 491 — what else the filing's own total proves
+    @pytest.mark.parametrize("count, unissued, total, percent, stands", [
+        (2_329_749, 229_749, 23_091_062, 9.99, True),         # Adage on Pasithea: 9.990 with them, 10.089 without
+        (22_895_125, 14_221_486, 656_965_384, 3.4, True),     # Jane Street on Super Micro: 3.411, 3.485
+        (2_329_749, 229_749, 23_091_062, 10.03, False),       # neither gives it to the last digit
+        (2_329_749, 4_749, 23_091_062, 10.09, False),         # so small that both give it
+    ])
+    def test_a_small_split_shows_in_the_last_digit_of_the_percent(self, count, unissued, total, percent, stands):
+        words, outstanding = f"Includes {unissued:,} shares of Common Stock issuable upon exercise of warrants", f"based on {total:,} shares outstanding"
+        answer = _answer(held=count - unissued, unissued=unissued, stated_total=total, quote_held=None, quote_unissued=words,
+                         quote_total=outstanding)
+        found = se.check(answer, _record(text=f"{words}, {outstanding}.", aggregate=count, percent=percent))
+        assert (found or {}).get("kind") == ("split" if stands else None)
+
+    def test_unissued_may_be_what_is_left_beside_the_held_shares(self):
+        """CVI on SEALSQ prints the held shares alone."""
+        both = "consists of (i) 3,136,465 Shares, and (ii) Shares issuable upon the exercise of warrants"
+        cvi = (24_377_058, 3_136_465, 21_240_593, 222_773_999, both)
+        assert self._capped(*cvi) == {"kind": "capped", "held": 3_136_465, "unissued": 21_240_593}
+        # neither of the two numbers: the split is the model's own
+        assert self._capped(*cvi[:4], "(ii) Shares issuable upon the exercise of warrants") is None
+        # the held one, in a passage that says nothing of shares to come
+        assert self._capped(*cvi[:4], "The number of Shares reported consists of (i) 3,136,465 Shares") is None
+        # a total that proves nothing, for the percent is another
+        assert self._capped(*cvi[:3], 202_773_999, both) is None
+
+    @pytest.mark.parametrize("words, stands", [
+        (f"{HELD} and (ii) shares of Common Stock currently issuable upon conversion of the Notes", True),
+        ("it beneficially owns 18,745,855 shares, among them shares issuable upon conversion of the Notes", True),
+        ("it holds Notes convertible into 11,893,483 shares", False),
+    ])
+    def test_a_passage_may_name_what_they_are_the_rest_beside(self, words, stands):
+        """The held shares or the whole count, which are more than the unissued ones, and no other such number."""
+        found = se.check(_answer(quote_unissued=words), _record(text=f"{HELD}. {words}. {TOTAL}"))
+        assert (found or {}).get("kind") == ("split" if stands else None)
+
+    def test_a_passage_may_name_more_of_them_than_the_count_has_behind_a_cap_alone(self):
+        """Logos on Yarrow: the cap lets in 647,511 of the 1,267,556."""
+        words = "The shares reported herein consist of 360,000 shares of Common Stock and prefunded warrants to acquire 1,267,556 shares"
+        logos = (1_007_511, 360_000, 647_511, 9_437_693, words)
+        assert self._capped(*logos) == {"kind": "capped", "held": 360_000, "unissued": 647_511}
+        assert self._capped(*logos, capped=False) is None
+        # Liberty 77 on Satellogic has two warrants in two sentences: the passage names the smaller one
+        held = "beneficially own 30,000,000 Class A Shares, comprising (i) 10,000,000 Class A Shares and (ii) 20,000,000 issuable upon exercise"
+        small, outstanding = "the 2,500,000 Class A Shares issuable upon exercise of the Liberty Advisory Fee Warrants", "based on 137,661,456 shares"
+        answer = _answer(held=10_000_000, unissued=22_500_000, stated_total=137_661_456, quote_held=held, quote_unissued=small,
+                         quote_total=outstanding)
+        record = _record(text=f"{held}. In addition, they may own {small}, {outstanding}.", aggregate=32_500_000, percent=20.3)
+        assert se.check(answer, record)["kind"] == "split"
+
+    def test_unissued_may_be_the_whole_count(self):
+        """MMCAP on POET: 19,155,361 ÷ (172,590,000 + 19,155,361) = 9.99 %, and nothing is held."""
+        words = "which consists entirely of Common Shares underlying warrants that can be exercised within 60 days"
+        mmcap = (19_155_361, 0, 19_155_361, 172_590_000, words)
+        assert self._capped(*mmcap, capped=False) == {
+            "kind": "split", "held": 0, "unissued": 19_155_361, "stated_total": 172_590_000}
+        assert self._capped(*mmcap, capped=False, stated_total=None) is None
+
+    # TPG and Frazier on Achieve: what was outstanding in March, and what was issued in April
+    SINCE = ("the sum of (i) 53,239,988 shares of Common Stock outstanding on March 24, 2026, as set forth in the Annual Report on "
+             "Form 10-K, and (ii) 49,418,069 shares of Common Stock sold by the Issuer on April 17, 2026")
+
+    def test_a_total_may_stand_there_in_its_parts(self):
+        both = "(i) 6,877,580 shares of Common Stock and (ii) 6,877,580 shares of Common Stock issuable upon exercise of 6,877,580 Warrants"
+        split = {"held": 6_877_580, "unissued": 6_877_580, "stated_total": 102_658_057, "quote_held": both, "quote_unissued": both,
+                 "quote_total": self.SINCE}
+        record = _record(text=f"{both}, based on {self.SINCE}.", aggregate=13_755_160, percent=12.6)
+        assert se.check(_answer(**split), record) == {
+            "kind": "split", "held": 6_877_580, "unissued": 6_877_580, "stated_total": 102_658_057}
+        assert se.check(_answer(**{**split, "stated_total": 102_658_058}), record) is None       # no sum of its quote
+        # a sum of it that is not the total: the count would be 13.4 % of it, and 22.9 % of the March count
+        assert se.check(_answer(**{**split, "stated_total": 53_240_012}), record) is None
+
+    def test_a_plain_count_of_a_total_in_its_parts(self):
+        why = "each of which cannot be exercised, if the holder would own more than 9.99%"
+        no = {"counts_unissued": "no", "held": 6_625_788, "unissued": None, "stated_total": 102_658_057, "quote_held": None,
+              "quote_unissued": None, "quote_total": self.SINCE, "quote_reason": why}
+        record = _record(text=f"{self.SINCE}; Warrants {why}.", aggregate=6_625_788, percent=6.5)
+        assert se.check(_answer(**no), record) == {"kind": "plain", "stated_total": 102_658_057}
+        assert se.check(_answer(**no), {**record, "percent": 6.1}) is None
+
+    def test_a_no_by_a_total_with_the_warrants_in_it_is_none(self):
+        """TPG on Achieve, had a model overlooked the warrants: 13,755,160 is 12.6 % of a total that counts them too."""
+        total = ("a total of 109,535,637 shares of Common Stock outstanding, which is the sum of (i) the 102,658,057 shares outstanding "
+                 "and (ii) the 6,877,580 shares of Common Stock issuable upon exercise of the Warrants reported herein")
+        no = {"counts_unissued": "no", "held": None, "unissued": None, "stated_total": 109_535_637, "quote_held": None,
+              "quote_unissued": None, "quote_total": total, "quote_reason": "reported herein"}
+        record = _record(text=f"This assumes {total}.", aggregate=13_755_160, percent=12.6)
+        assert se.check(_answer(**no), record) is None
+        issued = total.replace("issuable", "issued")
+        assert se.check(_answer(**{**no, "quote_total": issued}), {**record, "text": f"This assumes {issued}."})["kind"] == "plain"
+
+    def test_a_no_beside_a_cap_needs_the_count_stated_as_held(self):
+        """A count that is the cap's share of the total gives the percent, whatever it is made of."""
+        why = "exclude shares of Common Stock issuable upon exercise of Pre-Funded Warrants in excess of such beneficial ownership limitations"
+
+        def no(count, total, percent, held):
+            outstanding = f"based on {total:,} shares outstanding"
+            answer = _answer(counts_unissued="no", held=count, unissued=0, capped=True, stated_total=total, quote_held=held,
+                             quote_unissued=None, quote_total=outstanding, quote_reason=why)
+            return se.check(answer, _record(text=f"{held}, {outstanding}. The securities {why}.", aggregate=count, percent=percent))
+        # Fairmount on Mentari
+        mentari = (10_555_507, 52_813_914, 19.99)
+        assert no(*mentari, "10,555,507 shares of Common Stock directly held by Fund II") == {"kind": "plain", "stated_total": 52_813_914}
+        assert no(*mentari, "shares of Common Stock directly held by Fund II") is None
+        # Deep Track on LB Pharmaceuticals: by fund
+        by_fund = "DTBMF and DTSOF directly hold 2,686,138 and 666,666 shares of Common Stock, respectively"
+        assert no(3_352_804, 28_605_673, 11.7, by_fund)["kind"] == "plain"
 
     # CSS on Wolfspeed: two convertible notes, their sum is printed nowhere
     CSS_HELD = "50 Common Share from a June 2026 listed Option"
@@ -178,7 +300,9 @@ class TestTheCheck:
 
     def test_parts_that_do_not_add_up_or_are_not_quoted_verbatim_fail(self):
         assert self._css(quote_unissued=self.CSS_NOTES.replace("1,380,810", "1,380,811")) is None    # not in the text
-        assert self._css(quote_unissued="1,655,693 Common Shares from conversion of the 2.5% Convertible Note due 2031") is None
+        one = "1,655,693 Common Shares from conversion of the 2.5% Convertible Note due 2031"
+        assert self._css(quote_unissued=one, quote_held=None) is None
+        assert self._css(quote_unissued=one)["kind"] == "split"                  # … and beside the held shares they are the rest
         made_up = "1,655,693 Common Shares from one note and 1,380,810 Common Shares from another"
         assert self._css(quote_unissued=made_up) is None                         # adds up, and stands nowhere in the text
         assert not se._adds_up(self.CSS_NOTES, self.CSS_NOTES, 1_655_693)        # one number alone is no sum
