@@ -171,6 +171,7 @@ The paid answers of 2026-12-31 (479 announcements, 651 tables) are in the bucket
 - Counts without a percentage at a joint 13D's parties: Zyuzin → Mechel 205,335,808, Nazar M. Khan → TeraWulf 27,958,151, Franklin Templeton → Clarion 28,909,241.
 - Berkshire's 13F holders by their newest quarter: Royal Bank of Canada 8,713,304 shares, Second Line Capital 4,620, Advus 1,462, P.A.W. 3, as of
   2026-09-30 and not dimmed; Weiss and Norges Bank stay `13f_not_confirmed`.
+- sec:0002007825 is called Infleqtion, Inc., formerly Churchill Capital Corp X (until 2026-02-18).
 - No person's name has a footnote's mark or an open bracket behind it: sec:0001034116 → Univision (4.4 %, ended 2007-03-29) had "(1".
 - AllianceBernstein Holding has no holder with 68.3 %: that row of its table is about its operating partnership.
 - Fritz Prinz → QuantumScape 23.3 % of Class B, 9.1 % of the votes ("Prof. Dr." is a title). The Linonia Partnership → Liberty Media 8.8 % of the Series A,

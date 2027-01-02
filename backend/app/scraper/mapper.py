@@ -349,8 +349,11 @@ _US_STATE_CODES = frozenset(
 #: the tag's other words: a re-used name ("/NEW/", "/OLD/"), an ADR, Canada,
 #: the filer-agent mark ("/ FA"), a foreign issuer ("SAMSUNG ELECTRONICS CO LTD
 #: /FI", "NESTLE SA /FI" — 14 titles in the tickers file, findings item 63),
-#: and the article EDGAR moves to the end ("Co/The")
-_EDGAR_TAG_WORDS = frozenset({"new", "old", "adr", "can", "fa", "fi", "the"})
+#: the article EDGAR moves to the end ("Co/The"), and a place it writes out or
+#: shortens without a slash behind it ("CHURCHILL CAPITAL CORP X/CAYMAN")
+_EDGAR_TAG_WORDS = frozenset(
+    "new old adr can fa fi the "
+    "bahamas bc bermuda california canada cayman ci cn delaware eng japan london panama switzerland texas uk".split())
 #: the last "/" or "\" segment of a name, with or without spaces and a closing slash
 _EDGAR_TAG = re.compile(r"(?<!\s)\s*+[/\\]\s*+([A-Za-z0-9][A-Za-z0-9-]*+)?+\s*+([/\\])?+\s*+$")
 _LAST_SLASH = re.compile(r"(?<!\s)\s*+/\s*+$")

@@ -139,6 +139,7 @@ class TestFilerAsRegistered:
         # dev's names of 2026-12-29 beside EDGAR's record (findings item 371)
         ("IAC/INTERACTIVECORP", "Match Group, Inc.", ["IAC/INTERACTIVECORP|2020-07-01"], True),
         ("Expedia, Inc.", "Expedia Group, Inc.", ["EXPEDIA INC|2018-03-20"], True),
+        ("Churchill Capital Corp X", "Infleqtion, Inc.", ["Churchill Capital Corp X/Cayman|2026-02-18"], True),
         # a security's title on a cover page, its class behind it, cut at 28 letters
         ("BIGLARI HOLDINGS INC-B", "Biglari Holdings Inc.", ["NBHSA Inc.|2018-04-02"], True),
         ("FIGMA INC-CL A", "Figma, Inc.", [], True),

@@ -180,7 +180,10 @@ a file to point at.
       tag after a name takes eight shapes on 52 dev names ("/DE/", "CO/MN", "/NY", "/E9/",
       "/London/", "/ CAN", "Co/The", "\\"), and three keys had grown three rules, each
       catching some (2026-10-30). Query the real names first, make the result the test
-      table, and give every key the one helper (`mapper.strip_edgar_tag`).
+      table, and give every key the one helper (`mapper.strip_edgar_tag`). Query the
+      source's names, not only ours: a ninth shape stood in EDGAR's own list all along
+      ("CHURCHILL CAPITAL CORP X/CAYMAN", 105 names), and Infleqtion, Inc. kept the name
+      it had given up, because that one was no former name of its record (2027-01-02).
 
 - [ ] **A name cell holds more than the name: lift the notes off before matching.** Filers write
       former names, trade names, their own shorthand, stake notes and tax ids into the name
